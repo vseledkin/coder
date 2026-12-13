@@ -589,6 +589,7 @@ impl Screen {
                 self.search = false;
             }
             K::Esc => {
+                self.suggestion = None;
                 if self.busy.is_some() {
                     cancel.store(true, Ordering::Relaxed);
                 } else if self.input.is_empty()
@@ -670,6 +671,17 @@ impl Screen {
             }
             K::Char('j') if ctrl => self.insert("\n"),
             K::Enter if alt || k.modifiers.intersects(M::SHIFT | M::CONTROL) => self.insert("\n"),
+            K::Tab
+                if self.input.is_empty()
+                    && !self.search
+                    && !self.history_search
+                    && self.suggestion.is_some()
+                    && self.busy.is_none() =>
+            {
+                let text = self.suggestion.take().unwrap_or_default();
+                self.set_input(text);
+                self.menu_closed = true;
+            }
             K::Enter | K::Tab => {
                 let choices = self.choices();
                 if let Some(value) = choices.get(self.selected) {

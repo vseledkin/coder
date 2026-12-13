@@ -168,9 +168,10 @@ pub fn run(
     driver.control.configure(&cli, &session.record.config)?;
     session.set_bash(cli.allow_bash)?;
     if session.record.route.model != route.model {
-        session.reprice(store, settings, &route);
+        session.change_model(store, &mut route, cli.effort.is_some());
     }
     if let Some(prompt) = prompt {
+        crate::hooks::start(&session);
         let expanded = skills::expand(store, settings, &prompt)?.unwrap_or(prompt);
         return match driver.turn(&mut session, &route, &expanded, false) {
             Ok(answer) => {
@@ -187,6 +188,8 @@ pub fn run(
         };
     }
     'chat: loop {
+        let mut hints = crate::hints::Hints::default();
+        crate::hooks::start(&session);
         driver.control.configure(&cli, &session.record.config)?;
         if crate::terminal::enabled() {
             crate::terminal::replay(&session, skills::names(store, settings)?);
@@ -215,10 +218,14 @@ pub fn run(
             if let Some(text) = first.as_deref() {
                 crate::terminal::delivered(text);
             }
-            let Some(line) = first.take().or_else(|| driver.control.line()) else {
+            let Some(line) = first
+                .take()
+                .or_else(|| driver.control.line_with(|| hints.poll(&mut session)))
+            else {
                 break 'chat;
             };
             let line = line.trim_end();
+            hints.dismiss(line);
             if line.is_empty() {
                 continue;
             }
@@ -255,8 +262,13 @@ pub fn run(
                     }
                 }
             }
-            if let Err(error) = driver.turn(&mut session, &route, line, true) {
-                ui_eprintln!("{error:#}");
+            let first_exchange = session.items.is_empty() && session.record.title.is_empty();
+            match driver.turn(&mut session, &route, line, true) {
+                Err(error) => ui_eprintln!("{error:#}"),
+                Ok(answer) if crate::terminal::enabled() && driver.control.cost_limit.is_none() => {
+                    hints.complete(store, client, &session, first_exchange, line, &answer);
+                }
+                Ok(_) => (),
             }
         }
     }
@@ -288,6 +300,7 @@ impl Console<'_> {
         attachments: bool,
     ) -> Result<String> {
         transport::preflight(self.store, route)?;
+        let started = std::time::Instant::now();
         self.control.begin();
         if let Err(e) = s.user(self.store, self.settings, route, prompt, attachments) {
             crate::terminal::receipt("error");
@@ -337,6 +350,7 @@ impl Console<'_> {
                 (status, e.to_string())
             }
         };
+        crate::hooks::finish(s, status, started);
         crate::terminal::receipt(status);
         s.result(status, &summary, self.control.interactive)?;
         s.log(json!({"type":"result","status":status,"summary":summary,"session":s.record.id,"model":route.model,"usage":s.meter.meta()}))?;
@@ -530,8 +544,7 @@ impl Console<'_> {
                 if !args.is_empty() {
                     if cmd == "/model" {
                         route.model = args.into();
-                        crate::catalog::fit(self.store, route);
-                        s.reprice(self.store, self.settings, route);
+                        s.change_model(self.store, route, false);
                     } else {
                         let offered = crate::catalog::efforts(self.store, route);
                         ensure!(
@@ -609,7 +622,10 @@ impl Console<'_> {
                 if let Some(task) = skills::expand(self.store, self.settings, line)? {
                     self.turn(s, route, &task, false)?;
                 } else {
-                    bail!("Unknown command {cmd}. See /help.");
+                    crate::terminal::correct(line);
+                    bail!(
+                        "Unknown command {cmd}. See /help. Add a space at the start to send it as text."
+                    );
                 }
             }
         }

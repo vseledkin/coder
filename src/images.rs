@@ -37,11 +37,96 @@ pub(crate) fn pasted_path(text: &str) -> Option<String> {
     ) {
         return None;
     }
-    // A backslash can be part of a real POSIX filename. Prefer the literal spelling.
+    resolve(path, quoted.is_none())
+}
+
+fn existing(path: &str) -> Option<String> {
+    let home = path
+        .strip_prefix("~/")
+        .and_then(|tail| std::env::home_dir().map(|h| h.join(tail)));
+    let path = home.as_deref().map_or(Some(path), Path::to_str)?;
     if Path::new(path).is_file() {
-        return Some(path.to_owned());
+        return Some(path.into());
     }
-    if quoted.is_some() || !path.contains('\\') {
+    // macOS uses a narrow no-break space before AM/PM in screenshot names.
+    let (stem, ext) = path.rsplit_once('.')?;
+    let prefix = stem
+        .strip_suffix("AM")
+        .or_else(|| stem.strip_suffix("PM"))?;
+    let other = if let Some(s) = prefix.strip_suffix(' ') {
+        format!("{s}\u{202f}")
+    } else {
+        format!("{} ", prefix.strip_suffix('\u{202f}')?)
+    };
+    let candidate = format!("{other}{}.{ext}", &stem[prefix.len()..]);
+    Path::new(&candidate).is_file().then_some(candidate)
+}
+
+fn windows(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\'))
+        || path
+            .strip_prefix(r"\\")
+            .or_else(|| path.strip_prefix("//"))
+            .is_some_and(|p| {
+                p.split(['\\', '/'])
+                    .take(3)
+                    .filter(|s| !s.is_empty())
+                    .count()
+                    == 3
+            })
+}
+
+fn translate(path: &str) -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    translate_with(Command::new("wslpath"), path)
+}
+
+fn translate_with(mut command: Command, path: &str) -> Option<String> {
+    let mut child = command
+        .args(["-a", "-u", path])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    if !child
+        .wait_timeout(Duration::from_secs(2))
+        .ok()
+        .flatten()
+        .is_some_and(|s| s.success())
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    let mut out = String::new();
+    child
+        .stdout
+        .take()?
+        .take(8192)
+        .read_to_string(&mut out)
+        .ok()?;
+    let out = out.trim_end_matches(['\n', '\r']);
+    if !Path::new(out).is_absolute() || out.contains('"') || out.chars().any(char::is_control) {
+        return None;
+    }
+    existing(out)
+}
+
+pub(crate) fn resolve(path: &str, escaped: bool) -> Option<String> {
+    if let Some(file) = existing(path) {
+        return Some(file);
+    }
+    if windows(path) {
+        return translate(path);
+    }
+    if !escaped || !path.contains('\\') {
         return None;
     }
     let mut chars = path.chars();
@@ -49,7 +134,7 @@ pub(crate) fn pasted_path(text: &str) -> Option<String> {
     while let Some(c) = chars.next() {
         decoded.push(if c == '\\' { chars.next()? } else { c });
     }
-    Path::new(&decoded).is_file().then_some(decoded)
+    existing(&decoded)
 }
 
 pub(crate) fn references(text: &str) -> impl Iterator<Item = (std::ops::Range<usize>, &Path)> {
@@ -235,15 +320,47 @@ pub(crate) fn mentioned(text: &str) -> impl Iterator<Item = std::path::PathBuf> 
             return None;
         }
         let raw = m.get(1).or_else(|| m.get(2)).or_else(|| m.get(3))?.as_str();
-        let home = raw
-            .strip_prefix("~/")
-            .and_then(|p| std::env::home_dir().map(|h| h.join(p)));
-        let path = home.as_deref().map_or(Some(raw), Path::to_str)?;
-        let path = if m.get(3).is_some() {
-            pasted_path(path)?
-        } else {
-            path.into()
-        };
-        Path::new(&path).is_file().then(|| path.into())
+        resolve(raw, m.get(3).is_some()).map(Into::into)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wsl_preserves_drive_and_unc_spelling_and_checks_converter_output() {
+        let tmp = tempfile::tempdir().unwrap();
+        let translated = tmp.path().join("a b.png");
+        fs::write(&translated, b"image").unwrap();
+        for path in [
+            r"C:\My Files\screen.png",
+            r"Z:/Data/image.png",
+            r"\\server\share\a.png",
+            "//server/share/a.png",
+        ] {
+            assert!(windows(path));
+            let mut cmd = Command::new("/bin/sh");
+            cmd.args([
+                "-c",
+                r#"test "$1" = -a && test "$2" = -u && test "$3" = "$EXPECTED" && echo "$OUT""#,
+                "wslpath",
+            ])
+            .env("EXPECTED", path)
+            .env("OUT", &translated);
+            assert_eq!(translate_with(cmd, path).as_deref(), translated.to_str());
+        }
+        for path in [
+            "/tmp/a.png",
+            "./image.png",
+            r"relative\name.png",
+            "D:relative.png",
+            "//dir/file.png",
+        ] {
+            assert!(!windows(path));
+        }
+        let mut bad = Command::new("/bin/sh");
+        bad.args(["-c", "echo relative.png", "wslpath"]);
+        assert!(translate_with(bad, r"C:\a.png").is_none());
+    }
 }

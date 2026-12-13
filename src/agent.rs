@@ -104,7 +104,7 @@ fn responses(
     {
         body["reasoning"]["summary"] = json!("auto");
     }
-    if let Some(cap) = http.summary_cap.or(http.output_cap) {
+    if let Some(cap) = http.responses_output_cap()? {
         body["max_output_tokens"] = json!(cap);
     }
     decode_response(http.request("/responses", Some(&body), Some(session))?)
@@ -179,6 +179,15 @@ fn chat(http: &Transport, history: &[Value], instructions: &str, tools: &[Value]
             body["max_completion_tokens"] = json!(cap);
         }
         crate::catalog::chat_reasoning(r, &mut body);
+        if http.summary_cap.is_none()
+            && let Some(extra) = http.request_extra.as_object()
+        {
+            for (key, value) in extra {
+                if !matches!(key.as_str(), "tools" | "tool_choice" | "messages" | "model") {
+                    body[key] = value.clone();
+                }
+            }
+        }
         let mut data = http.request("/chat/completions", Some(&body), None)?;
         let choice = data["choices"]
             .get_mut(0)
@@ -287,6 +296,34 @@ pub fn check_cost(session: &Session, control: &Control) -> Result<()> {
     Ok(())
 }
 
+/// Run an isolated, tool-free request without mutating the conversation.
+pub(crate) fn preview(
+    store: &Store,
+    client: &reqwest::blocking::Client,
+    route: &Route,
+    instructions: &str,
+    text: &str,
+) -> Result<String> {
+    let oauth = OpenAi::new(client);
+    let mut http = Transport::new(store, route, &oauth, None)?;
+    http.summary_cap = Some(512);
+    let input = [crate::session::message(&route.provider, "user", text)];
+    let result = match route.provider.as_str() {
+        RESPONSES => responses(
+            &http,
+            &input,
+            instructions,
+            &[],
+            &uuid::Uuid::new_v4().to_string(),
+        ),
+        CHAT | "copilot" => chat(&http, &input, instructions, &[]),
+        ANTHROPIC => anthropic(&http, &input, instructions, &[]),
+        _ => bail!("Unsupported provider"),
+    }?;
+    ensure!(result.calls.is_empty(), "Unexpected tool call");
+    Ok(result.text)
+}
+
 pub fn summary(
     http: &mut Transport<'_>,
     session: &mut Session,
@@ -372,13 +409,21 @@ pub fn run(
         let mut baseline = crate::compaction::checkpoint(session, route, &tools);
         session.log(json!({"type":"model_call","turn":session.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
         let result = match route.provider.as_str() {
-            RESPONSES => responses(
-                &http,
-                &session.items,
-                &session.instructions,
-                &tools,
-                &session.record.id,
-            ),
+            RESPONSES => {
+                let send =
+                    |s: &Session| responses(&http, &s.items, &s.instructions, &tools, &s.record.id);
+                match send(session) {
+                    Err(e)
+                        if e.is::<crate::transport::InvalidReasoning>()
+                            && session.discard_encrypted_reasoning()? =>
+                    {
+                        control.reset_stream();
+                        baseline = crate::compaction::checkpoint(session, route, &tools);
+                        send(session)
+                    }
+                    result => result,
+                }
+            }
             CHAT | "copilot" => chat(&http, &session.items, &session.instructions, &tools),
             ANTHROPIC => anthropic(&http, &session.items, &session.instructions, &tools),
             _ => bail!("Unsupported provider"),

@@ -29,7 +29,7 @@ use serde_json::Value;
 use std::{
     cell::RefCell,
     env, fs,
-    io::{self, BufRead, BufReader},
+    io::{self, BufRead, BufReader, Write},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -66,6 +66,8 @@ enum Update {
     Active(bool),
     Question(String, mpsc::Sender<char>),
     Input(String),
+    Correct(String),
+    Suggestion(Option<String>),
     Delta(String),
     End,
     Tool(String),
@@ -127,6 +129,12 @@ pub fn editor(path: std::path::PathBuf) {
 pub fn picker(store: &crate::auth::Store, current: &str) -> anyhow::Result<()> {
     send(Update::Picker(picker::Sessions::new(store, current)?));
     Ok(())
+}
+pub(crate) fn suggestion(text: Option<String>) {
+    send(Update::Suggestion(text));
+}
+pub(crate) fn correct(text: &str) {
+    send(Update::Correct(clean(text)));
 }
 pub fn input(text: String) {
     send(Update::Input(text));
@@ -334,11 +342,21 @@ impl Guard {
             ..Default::default()
         };
         let worker = thread::spawn(move || {
-            let _scope = scope;
-            if let Err(e) = screen.run(rx, tx, cancel.clone()) {
+            let result = screen.run(rx, tx, cancel.clone());
+            drop(scope);
+            if let Err(e) = result {
                 cancel.store(true, Ordering::Relaxed);
-                drop(_scope);
                 eprintln!("Terminal error: {e}. Try --plain.");
+            } else {
+                let width = terminal::size().map_or(80, |(w, _)| usize::from(w).max(8));
+                screen.log.close();
+                let rows = screen.log.rows(width, screen.expanded, screen.theme);
+                let mut stdout = io::stdout().lock();
+                for row in &rows[rows.len().saturating_sub(5000)..] {
+                    if writeln!(stdout, "{}", clean(&row.to_string()).trim_end()).is_err() {
+                        break;
+                    }
+                }
             }
         });
         Ok(Self(Some(worker), queue))
@@ -373,6 +391,7 @@ struct Screen {
     history: Vec<String>,
     images: Vec<tempfile::NamedTempFile>,
     draft: String,
+    suggestion: Option<String>,
     index: Option<usize>,
     input: String,
     cursor: usize,
@@ -516,6 +535,13 @@ impl Screen {
             Update::Editor(path) => {
                 if let Err(e) = self.external_editor(&path) {
                     self.log.push(Entry::Note(e.to_string(), true));
+                }
+            }
+            Update::Suggestion(text) => self.suggestion = text,
+            Update::Correct(text) => {
+                if self.input.is_empty() {
+                    self.set_input(text);
+                    self.menu_closed = true;
                 }
             }
             Update::Input(text) => self.set_input(clean(&text)),

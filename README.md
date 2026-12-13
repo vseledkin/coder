@@ -65,6 +65,25 @@ draft to take back the newest message still in the queue. On interruption
 or failure, Coder restores unsent messages before your draft. Slash commands
 wait until the task finishes. Piped lines run sequentially. Ctrl+C interrupts
 the model request, retry wait or Bash process group. Use `/quit` or EOF to exit.
+On exit, the full-screen UI writes up to 5,000 rendered lines to terminal
+scrollback. This can include command output. Unknown slash commands return
+to the draft for correction when the input is empty.
+
+### Automatic titles and suggestions
+
+By default, after the first successful exchange in a new full-screen chat,
+Coder asks the same model for a short title in the background. Set
+`"session_titles": "off"` in `config.json` to keep the first line as the title.
+A manual `/rename` takes priority. Enable `"next_question": true` to suggest
+a follow-up after each successful exchange. Press Tab to put it in the
+draft, edit it, then press Enter to send it. Esc dismisses the suggestion.
+
+These optional requests can incur charges. They use bounded conversation
+text without Bash logs, instructions, image data or tool definitions. They
+stay out of the transcript and session usage totals. Coder skips them
+when a cost cap is active and in plain, print and ACP modes.
+
+### Steering and keyboard shortcuts
 
 Interactive OpenAI Responses sessions with GPT-6 or newer try live steering
 over WebSocket. Set `"mid_turn_steering": true` for a compatible gateway
@@ -104,7 +123,10 @@ In full-screen chat, drop one image into the draft or paste its path by
 itself. The draft shows `explain @[Image #1] here`. Ctrl+O reveals the
 underlying `@"…"` reference. Coder handles quoted paths and shell-escaped
 spaces. A pasted sentence can keep its original spelling even when an
-image is attached. Coder reads the file at send time. Multiple references
+image is attached. Coder reads the file at send time. It tries a literal
+filename first, then checks for a regular or narrow no-break space before
+AM or PM in macOS screenshot names. On Linux, Coder can use `wslpath`
+to resolve absolute Windows drive and UNC paths. Multiple references
 to the same resolved file attach it once per message. If the provider rejects image data, Coder replaces the image
 parts in the current conversation with explanatory text and retries.
 The original files stay in the session.
@@ -155,7 +177,8 @@ With the built binary on PATH you can also script a task.
 printf '%s\n' 'Explain the design' | coder -p - --json
 coder -c -p "Give me an example"
 coder --resume 20261213-104215-abc --fork --allow-bash -p "Try a different approach"
-coder sessions --all
+coder sessions --all --limit 50
+coder sessions export 20261213-104215-abc --html > conversation.html
 coder sessions export 20261213-104215-abc -o conversation.html
 coder sessions rename 20261213-104215-abc "Design discussion"
 coder sessions rm 20261213-104215-abc
@@ -166,7 +189,7 @@ coder stats --days 30
 saved working directory and provider settings. Credentials are resolved
 again. Use `--allow-bash` on each invocation that should run commands, even
 on resume. Earlier messages and tool output remain in the conversation.
-A fork gets a new ID and inherits the conversation, attachments and usage
+`--fork-session` is an alias for `--fork`. A fork gets a new ID and inherits the conversation, attachments and usage
 totals. Rust stats exclude the duplicated portion of a fork's journal.
 Use `/rewind` to list stored messages. `/rewind NUMBER` archives the
 transcript, removes conversation turns starting at that message and puts
@@ -212,7 +235,33 @@ recorded by Coder. A rewind leaves earlier trace data intact.
 The `/effort` picker uses the selected provider and model. The synced
 catalog takes priority over bundled Freehand effort metadata. Changing
 models selects the nearest supported level. Responses requests honor
-`service_tier` from session settings.
+`service_tier` from session settings. If the provider rejects encrypted
+reasoning after a model switch, Coder removes those reasoning items and
+retries once, preserving the visible conversation and tool results.
+
+Set `model_options` in `config.json` to override the connection defaults for
+a particular model. Switching models restores the defaults for any fields
+the new model leaves unspecified. ChatGPT sign-in skips `max_output_tokens`
+because the plan endpoint rejects it. For example, with a Responses API key
+you can set
+
+```json
+{
+  "service_tier": "default",
+  "model_options": {
+    "gpt-6.3-astra": {
+      "service_tier": "priority",
+      "reasoning_effort": "high",
+      "max_output_tokens": 4096
+    }
+  }
+}
+```
+
+You can also set `context_window` and, for Chat Completions, `request_extra`
+at either level. Coder reserves `model`, `messages`, `tools` and `tool_choice`
+so additional request fields cannot change the selected model, replace
+history or enable tools. Auxiliary requests omit these extra fields.
 
 ## Connect an editor with ACP
 
@@ -244,8 +293,10 @@ Separate projects can run concurrently. Frames are limited to 16 MiB and
 prompts to eight images.
 
 Editor-supplied stdio and Streamable HTTP MCP servers are scoped to their
-session. Connections last for one agent turn. The client resupplies the
-configuration on load. Coder passes connection details privately to a local
+session. The same connection serves successive prompts, so stateful tools
+can retain their state. A second editor cannot take over a live binding.
+Cancellation closes the session broker before the cancellation reply.
+A later prompt can reconnect. The client resupplies its configuration on load. Coder passes connection details privately to a local
 broker and saves only server names and a temporary socket address. Tool
 results can contain sensitive data and enter the transcript like Bash output.
 
@@ -276,7 +327,7 @@ Each directory contributes `AGENTS.md` or, if absent, `CLAUDE.md`, up to
 40,000 characters per file.
 
 Bash commands run with your permissions, without a sandbox or per-command
-confirmation. Each gets a fresh shell and inherits the environment. Command
+confirmation. Each gets a fresh shell and inherits the environment by default. Command
 output goes back to the provider. Use a trusted directory and provider.
 The read-only rule for `external/` appears in the Bash tool description and
 [AGENTS.md](AGENTS.md). The shell has no filesystem isolation.
@@ -287,6 +338,41 @@ prompt → model ── final reply ──→ stdout
            │  └── Bash calls ──→ combined output and exit status
            └───────────────────────────────────┘
 ```
+
+### Bash environment and lifecycle hooks
+
+Configure filters and trusted hook commands in the user's `config.json`.
+For example, this configuration filters common secret names and runs
+a local policy script before Bash.
+
+```json
+{
+  "shell_environment_policy": {
+    "inherit": "all",
+    "ignore_default_excludes": false,
+    "exclude": ["PRIVATE_*"],
+    "set": {"PAGER": "cat"}
+  },
+  "hooks": {
+    "pre_bash": [{"command": "$HOME/.coder/hooks/check.sh", "timeout_s": 10}]
+  }
+}
+```
+
+Choose `all`, `core` or `none` for inheritance. The default exclusions
+match `*KEY*`, `*SECRET*` and `*TOKEN*` when enabled. Coder applies
+case-insensitive `exclude` and `include_only` patterns, then `set`.
+It supplies the Coder and Freehand session and home paths to Bash.
+Environment filtering reduces accidental disclosure. Commands still
+have the user's permissions and shell startup files can set variables.
+
+Hooks run via `/bin/sh` in the working directory and receive a JSON event
+on stdin with `event`, `session` and `cwd`. Only user settings can define
+hooks. A failing or timed-out `pre_bash` blocks execution and returns the
+reason. `post_bash` receives the command, exit code and duration.
+`on_session_start` and `post_turn` observe the session and turn outcome.
+Observer failures do not stop a task. Hooks default to 15 seconds each,
+with a supported range of 1–120 seconds.
 
 A task has 20 model turns by default. Change this with `--max-turns`. Bash
 calls default to 120 seconds and can specify `timeout_s` from 1 through 86400.

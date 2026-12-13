@@ -32,6 +32,7 @@ pub struct Control {
     pub budget: Option<f64>,
     pub idle: Duration,
     pub bash_timeout: u64,
+    pub shell_policy: Value,
     timeout: Option<Duration>,
     deadline: Cell<Option<Instant>>,
     input: Option<mpsc::Receiver<String>>,
@@ -101,6 +102,7 @@ impl Control {
             budget: None,
             idle: Duration::from_secs(300),
             bash_timeout: 120,
+            shell_policy: Value::Null,
             timeout: cli.timeout_s.map(Duration::from_secs),
             deadline: Cell::new(None),
             input,
@@ -137,6 +139,7 @@ impl Control {
                 .unwrap_or(300000)
                 .clamp(1, 3600000),
         );
+        self.shell_policy = settings["shell_environment_policy"].clone();
         self.bash_timeout = settings["bash_timeout_s"].as_u64().unwrap_or(120);
         Ok(())
     }
@@ -158,11 +161,15 @@ impl Control {
         Ok(())
     }
     pub fn line(&self) -> Option<String> {
+        self.line_with(|| {})
+    }
+    pub(crate) fn line_with(&self, mut poll: impl FnMut()) -> Option<String> {
         crate::terminal::active(false);
         if let Some(line) = self.pending.borrow_mut().pop_front() {
             return Some(line);
         }
         loop {
+            poll();
             if self.cancelled.swap(false, Ordering::Relaxed) && !crate::terminal::enabled() {
                 ui_eprint!("\ncoder> ");
             }

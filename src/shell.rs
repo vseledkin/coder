@@ -23,13 +23,14 @@ use wait_timeout::ChildExt;
 #[serde(deny_unknown_fields)]
 struct Args {
     command: String,
+    description: Option<String>,
     timeout_s: Option<u64>,
 }
 
 pub fn spec() -> Value {
     json!({"type":"function","name":"bash","description":"Run Bash in the task directory. Returns combined output and exit status. Default timeout 120 seconds. The editable transcript is $CODER_SESSION/transcript.json. Treat external/ as read-only.",
-        "strict":false,"parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_s":{"type":"integer"}},
-        "required":["command"],"additionalProperties":false}})
+        "strict":false,"parameters":{"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string","description":"Describe the action in 5–10 words in the person's language, using active voice. Do not echo the command or pipes. State destructive effects clearly, e.g. Discard all local changes."},"timeout_s":{"type":"integer"}},
+        "required":["command","description"],"additionalProperties":false}})
 }
 
 pub fn call(
@@ -63,6 +64,24 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
     );
     ensure!(!args.command.trim().is_empty(), "empty command");
     control.check()?;
+    let cwd = match &control.acp {
+        Some(s) => s.cwd.clone(),
+        None => std::env::current_dir()?,
+    };
+    if control.check_dir.is_none() {
+        if let Err(error) = crate::hooks::run(
+            session,
+            &cwd,
+            "pre_bash",
+            json!({"command":args.command}),
+            Some(control),
+        ) {
+            let message = format!("blocked by hook: {error}");
+            ui_eprintln!("{}", crate::terminal::clean(&message));
+            anyhow::bail!(message);
+        }
+        control.check()?;
+    }
     let path = log.map(Path::to_owned).unwrap_or_else(|| {
         session
             .join("log/outputs")
@@ -75,6 +94,15 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         .open(&path)?;
     let start = Instant::now();
     if crate::terminal::enabled() {
+        if let Some(desc) = args.description.as_deref().filter(|s| !s.trim().is_empty()) {
+            ui_eprintln!(
+                "{}",
+                crate::terminal::clean(&desc.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .chars()
+                    .take(160)
+                    .collect::<String>()
+            );
+        }
         crate::terminal::tool(&args.command);
     } else {
         ui_eprintln!("$ {}", args.command);
@@ -93,9 +121,9 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
             .current_dir(work)
             .env_clear()
             .env("PATH", "/usr/bin:/bin");
-    }
-    if let Some(s) = &control.acp {
-        command.current_dir(&s.cwd);
+    } else {
+        crate::hooks::environment(&mut command, &control.shell_policy)?;
+        command.current_dir(&cwd);
     }
     let mut child = command
         .env("CODER_SESSION", session)
@@ -127,16 +155,6 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
                 if n == 0 {
                     break;
                 }
-                if let Some(work) = &control.check_dir {
-                    ensure!(
-                        args.command == crate::maintenance::CHECK_COMMAND,
-                        "Only the connectivity check command is allowed"
-                    );
-                    command
-                        .current_dir(work)
-                        .env_clear()
-                        .env("PATH", "/usr/bin:/bin");
-                }
                 if let Some(s) = &control.acp {
                     s.progress(&String::from_utf8_lossy(&buf[..n]));
                 } else {
@@ -162,9 +180,18 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         let _ = killpg(Pid::from_raw(i32::try_from(child.id())?), Signal::SIGKILL);
         let _ = child.kill();
         child.wait()?;
-        control.check()?;
         format!("[killed after {seconds}s timeout]")
     };
+    if control.check_dir.is_none() {
+        let _ = crate::hooks::run(
+            session,
+            &cwd,
+            "post_bash",
+            json!({"command":args.command,"exit_code":status.and_then(|s|s.code()).unwrap_or(-1),"duration_s":start.elapsed().as_secs_f64()}),
+            Some(control),
+        );
+    }
+    control.check()?;
     // Keep the beginning and end of long command output, including compiler diagnostics.
     const LIMIT: u64 = 40_000;
     let len = file.metadata()?.len();

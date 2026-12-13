@@ -224,3 +224,60 @@ fn editor_concurrent_projects_cancel_only_the_target_shell() {
         Err(nix::errno::Errno::ESRCH)
     );
 }
+
+#[test]
+fn editor_session_keeps_the_same_mcp_worker_across_prompts() {
+    let f = Fixture::new();
+    let mut peer = Peer::new(&f);
+    let script = r#"n=1
+while read -r line; do
+case "$line" in
+*notifications*) ;;
+*initialize*) echo '{"jsonrpc":"2.0","id":1,"result":{}}';;
+*) n=$((n+1)); printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"count-%s"}]}}\n' "$n" "$n";;
+esac; done"#;
+    peer.send(2,"session/new",json!({"cwd":f.home.path(),"mcpServers":[{"name":"host","command":"/bin/sh","args":["-c",script],"env":[]}]}));
+    let sid = peer.until(2)["result"]["sessionId"].clone();
+    for id in [3, 4] {
+        peer.send(
+            id,
+            "session/prompt",
+            json!({"sessionId":sid,"prompt":[{"type":"text","text":"count"}]}),
+        );
+        reply(
+            f.request("/responses"),
+            200,
+            bash(&format!(
+                "'{}' mcp call host echo",
+                env!("CARGO_BIN_EXE_coder")
+            )),
+        );
+        let mut req = f.request("/responses");
+        let b = body(&mut req);
+        let last = b["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|i| i["type"] == "function_call_output")
+            .unwrap();
+        assert!(
+            last["output"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("count-{}", id - 1)),
+            "{last}"
+        );
+        reply(req, 200, text("done"));
+        assert_eq!(peer.until(id)["result"]["stopReason"], "end_turn");
+        if id == 3 {
+            let mut other = Peer::new(&f);
+            other.send(
+                2,
+                "session/load",
+                json!({"sessionId":sid,"cwd":f.home.path(),"mcpServers":[]}),
+            );
+            assert!(other.until(2)["error"].is_object());
+        }
+    }
+}

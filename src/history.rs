@@ -17,6 +17,9 @@ use uuid::Uuid;
 
 #[derive(Args)]
 pub struct Options {
+    /// Maximum number of rows returned by sessions or sessions list
+    #[arg(long, global = true, default_value_t = 30)]
+    limit: usize,
     #[arg(long)]
     all: bool,
     #[command(subcommand)]
@@ -30,6 +33,8 @@ enum Action {
     },
     Export {
         id: String,
+        #[arg(long)]
+        html: bool,
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
@@ -285,11 +290,14 @@ pub fn find(store: &Store, prefix: Option<&str>) -> Result<Option<Record>> {
 }
 
 pub fn list(store: &Store, all: bool) -> Result<()> {
+    list_limit(store, all, usize::MAX)
+}
+fn list_limit(store: &Store, all: bool, limit: usize) -> Result<()> {
     let entries = entries(store, all)?;
     if entries.is_empty() {
         ui_println!("No saved sessions.");
     }
-    for r in entries {
+    for r in entries.into_iter().take(limit) {
         let date = chrono::DateTime::from_timestamp_millis(r.updated)
             .unwrap_or_default()
             .with_timezone(&chrono::Local);
@@ -333,17 +341,17 @@ pub(crate) fn manage(store: &Store, id: &str, title: Option<&str>) -> Result<()>
 
 pub fn command(store: &Store, options: Options) -> Result<()> {
     let Some(action) = options.action else {
-        return list(store, options.all);
+        return list_limit(store, options.all, options.limit);
     };
     let id = match &action {
-        Action::List { all } => return list(store, *all || options.all),
+        Action::List { all } => return list_limit(store, *all || options.all, options.limit),
         Action::Export { id, .. } | Action::Rename { id, .. } | Action::Rm { id, .. } => id,
     };
     let mut record = find(store, Some(id))?.context("No session")?;
     let dir = Store(store.0.join("sessions").join(&record.id));
     let _lock = lock(&dir)?;
     match action {
-        Action::Export { output, .. } => export(&dir, output.as_deref())?,
+        Action::Export { output, html, .. } => export_format(&dir, output.as_deref(), html)?,
         Action::Rename { name, .. } => {
             record.title = name;
             record.save(&dir)?;
@@ -431,6 +439,9 @@ fn export_markdown(dir: &Store, output: &mut fs::File) -> Result<()> {
 }
 
 pub fn export(dir: &Store, path: Option<&Path>) -> Result<()> {
+    export_format(dir, path, false)
+}
+fn export_format(dir: &Store, path: Option<&Path>, html: bool) -> Result<()> {
     let transcript = fs::read_to_string(dir.0.join("transcript.json"))?;
     if let Some(path) = path {
         let mut output = fs::OpenOptions::new()
@@ -443,13 +454,18 @@ pub fn export(dir: &Store, path: Option<&Path>) -> Result<()> {
             .and_then(|e| e.to_str())
             .unwrap_or_default()
             .to_ascii_lowercase();
-        if matches!(ext.as_str(), "md" | "markdown") {
-            export_markdown(dir, &mut output)?;
-        } else if ext == "html" {
+        if html || matches!(ext.as_str(), "html" | "htm") {
             crate::html::export(&mut output, &serde_json::from_str(&transcript)?)?;
+        } else if matches!(ext.as_str(), "md" | "markdown") {
+            export_markdown(dir, &mut output)?;
         } else {
             output.write_all(transcript.as_bytes())?;
         }
+    } else if html {
+        crate::html::export(
+            &mut std::io::stdout().lock(),
+            &serde_json::from_str(&transcript)?,
+        )?;
     } else {
         ui_print!("{transcript}");
     }

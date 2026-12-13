@@ -154,6 +154,7 @@ async fn exchange(
             }
             "error" | "response.failed" | "response.incomplete" => {
                 let error = event.to_string().to_ascii_lowercase();
+                super::check_reasoning(&error)?;
                 if invalid_image(&error) {
                     return Err(InvalidImage.into());
                 }

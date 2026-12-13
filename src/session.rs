@@ -137,11 +137,41 @@ fn instructions(
     ))
 }
 
+const MODEL_FIELDS: [&str; 4] = [
+    "context_window",
+    "max_output_tokens",
+    "request_extra",
+    "service_tier",
+];
+
+fn apply_model(config: &mut Value, model: &str) {
+    // Resolve each switch against the original connection, never the preceding model.
+    for key in MODEL_FIELDS {
+        config[key] = config["model_options"][model]
+            .get(key)
+            .filter(|v| !v.is_null())
+            .unwrap_or(&config["model_defaults"][key])
+            .clone();
+    }
+}
+
 impl Session {
-    pub fn reprice(&mut self, store: &Store, settings: &Value, route: &Route) {
+    pub fn change_model(&mut self, store: &Store, route: &mut Route, explicit_effort: bool) {
+        let cfg = &mut self.record.config;
+        apply_model(cfg, &route.model);
+        if !explicit_effort {
+            if let Some(effort) = cfg["model_options"][&route.model]["reasoning_effort"]
+                .as_str()
+                .or_else(|| cfg["model_defaults"]["reasoning_effort"].as_str())
+            {
+                route.effort = effort.into();
+            }
+            crate::catalog::fit(store, route);
+        }
         let totals = self.meter.meta();
-        self.meter = Meter::new(store, &route.model, settings);
+        self.meter = Meter::new(store, &route.model, cfg);
         self.meter.resume(&totals);
+        cfg["context_window"] = self.meter.meta()["context_window"].clone();
     }
 
     pub fn partial(&mut self, route: &Route, text: &str) -> Result<()> {
@@ -172,10 +202,8 @@ impl Session {
         let interactive = record.info["interactive"] == true;
         for key in [
             "compaction",
-            "context_window",
-            "max_output_tokens",
-            "service_tier",
             "pricing_per_token",
+            "shell_environment_policy",
             "bash_timeout_s",
             "request_max_retries",
             "stream_max_retries",
@@ -188,6 +216,39 @@ impl Session {
         ] {
             if record.config.get(key).is_none() && !settings[key].is_null() {
                 record.config[key] = settings[key].clone();
+            }
+        }
+        if !record.config["model_defaults"].is_object() {
+            let cfg = &mut record.config;
+            let same = crate::auth::field(settings, "provider").unwrap_or(RESPONSES)
+                == route.provider
+                || settings["gateway"].is_object();
+            if same && !resume {
+                cfg["model_options"] = settings["model_options"].clone();
+            }
+            let mut defaults = json!({});
+            for key in MODEL_FIELDS {
+                defaults[key] = cfg.get(key).cloned().unwrap_or_else(|| {
+                    if same {
+                        settings[key].clone()
+                    } else {
+                        Value::Null
+                    }
+                });
+            }
+            if cfg["model_options"]
+                .as_object()
+                .is_some_and(|v| !v.is_empty())
+            {
+                defaults["reasoning_effort"] = json!(
+                    settings["reasoning_effort"]
+                        .as_str()
+                        .unwrap_or(crate::config::EFFORT)
+                );
+            }
+            cfg["model_defaults"] = defaults;
+            if !resume {
+                apply_model(cfg, &route.model);
             }
         }
         if record.config.get("progress_updates").is_none() {
@@ -217,7 +278,7 @@ impl Session {
         let status_line = record.config["status_line"] != false;
         let extra =
             json!({"t0":crate::auth::now(),"session_id":record.id,"tool_calls":0,"bash_calls":0});
-        if record.config.get("context_window").is_none() {
+        if record.config["context_window"].is_null() {
             record.config["context_window"] = meter.meta()["context_window"].clone();
         }
         let mut s = Self {
@@ -382,6 +443,13 @@ impl Session {
         if attachments {
             let mut seen = std::collections::HashSet::new();
             for (_, path) in crate::images::references(text) {
+                let resolved = path
+                    .to_str()
+                    .and_then(|raw| crate::images::resolve(raw, false));
+                let path = resolved
+                    .as_deref()
+                    .map(std::path::Path::new)
+                    .unwrap_or(path);
                 if seen.insert(path.canonicalize().unwrap_or_else(|_| path.to_owned())) {
                     let bytes = crate::images::read(path)
                         .with_context(|| format!("Cannot attach {}", path.display()))?;
@@ -798,6 +866,22 @@ impl Session {
             self.save("running")?;
         }
         Ok(())
+    }
+
+    pub(crate) fn discard_encrypted_reasoning(&mut self) -> Result<bool> {
+        let keep =
+            |item: &Value| item["type"] != "reasoning" || item["encrypted_content"].is_null();
+        let before = self.items.len();
+        self.items.retain(keep);
+        if before == self.items.len() {
+            return Ok(false);
+        }
+        if let Some(previous) = self.rollback.as_mut() {
+            previous.retain(keep);
+        }
+        self.log(json!({"type":"reasoning_recovery","count":before-self.items.len()}))?;
+        self.save("running")?;
+        Ok(true)
     }
 
     pub fn remove_images(&mut self, route: &Route) -> Result<bool> {

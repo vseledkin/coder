@@ -78,6 +78,8 @@ struct Job {
     thread: thread::JoinHandle<()>,
 }
 struct Chat {
+    broker: Option<crate::mcp::editor::Broker>,
+    lease: Option<std::fs::File>,
     settings: Value,
     cwd: PathBuf,
     servers: Value,
@@ -106,7 +108,7 @@ impl Server {
             return Err(INVALID);
         }
         let cwd = cwd.canonicalize().map_err(|_| INVALID)?;
-        let settings = crate::config::settings(&self.store).map_err(|_| FAILED)?;
+        let mut settings = crate::config::settings(&self.store).map_err(|_| FAILED)?;
         let servers =
             crate::mcp::editor::validate(&p["mcpServers"], &settings).map_err(|_| INVALID)?;
         let mut record = if load {
@@ -144,17 +146,36 @@ impl Server {
             serde_json::from_value(record.info["acp_mcp_names"].clone()).unwrap_or_default();
         names.extend(servers.as_object().ok_or(INVALID)?.keys().cloned());
         record.info["acp_mcp_names"] = json!(names);
-        let session =
+        let mut session =
             Session::open(&self.store, &settings, record, load, false).map_err(|_| BUSY)?;
+        let lease = if names.is_empty() {
+            None
+        } else if let Some(file) = self.chats.get(&sid).and_then(|c| c.lease.as_ref()) {
+            Some(file.try_clone().map_err(|_| BUSY)?)
+        } else {
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(session.dir.0.join(".state/acp-mcp.lock"))
+                .map_err(|_| FAILED)?;
+            file.try_lock().map_err(|_| BUSY)?;
+            Some(file)
+        };
+        session.set_bash(self.cli.allow_bash).map_err(|_| FAILED)?;
         session.record.save(&session.dir).map_err(|_| FAILED)?;
         if load {
             self.sink(&sid, cwd.clone())
                 .replay(&session.dir)
                 .map_err(|_| FAILED)?;
         }
+        let broker = crate::mcp::editor::Broker::start(&session, &servers, &mut settings)
+            .map_err(|_| FAILED)?;
+        crate::hooks::start(&session);
         self.chats.insert(
             sid.clone(),
             Chat {
+                broker,
+                lease,
                 settings,
                 cwd,
                 servers,
@@ -210,18 +231,24 @@ impl Server {
         control.begin();
         let client = self.client.clone();
         let store = Store(self.store.0.clone());
-        let settings = chat.settings.clone();
         let tx = self.tx.clone();
         let limit = self.cli.max_turns.get();
         let chat = self.chats.get_mut(&sid).ok_or(INVALID)?;
-        let servers = chat.servers.clone();
+        if chat.broker.is_none()
+            && session.record.agent
+            && chat.servers.as_object().is_some_and(|s| !s.is_empty())
+        {
+            chat.broker =
+                crate::mcp::editor::Broker::start(&session, &chat.servers, &mut chat.settings)
+                    .map_err(|_| FAILED)?;
+        }
+        let settings = chat.settings.clone();
         let refresh = std::mem::take(&mut chat.refresh);
         let thread = thread::spawn(move || {
             let result = Turn {
                 store,
                 client,
                 settings,
-                servers,
                 refresh,
                 limit,
             }
@@ -314,7 +341,6 @@ struct Turn {
     store: Store,
     client: Client,
     settings: Value,
-    servers: Value,
     refresh: bool,
     limit: u32,
 }
@@ -323,13 +349,12 @@ impl Turn {
         let Self {
             store,
             client,
-            mut settings,
-            servers,
+            settings,
             refresh,
             limit,
         } = self;
         let route = session.record.route.clone();
-        let _broker = crate::mcp::editor::Broker::start(session, &servers, &mut settings)?;
+        let started = Instant::now();
         if refresh && session.record.agent && !session.items.is_empty() {
             let note = crate::mcp::context(&settings)?;
             session.mcp_refresh = Some(if note.is_empty() {
@@ -359,6 +384,7 @@ impl Turn {
         if answer.is_err() && !control.partial().is_empty() {
             session.partial(&route, &control.partial())?
         }
+        crate::hooks::finish(session, status, started);
         session.result(status, answer.as_deref().unwrap_or(""), true)?;
         session.log(json!({"type":"result","status":status}))?;
         answer.map(|_| ())
@@ -444,8 +470,13 @@ pub fn serve(cli: Cli, store: Store, client: Client) -> Result<()> {
             }
             Ok(Event::Eof) => break,
             Ok(Event::Done(sid, reply)) => {
-                if let Some(job) = server.chats.get_mut(&sid).and_then(|c| c.job.take()) {
+                if let Some(chat) = server.chats.get_mut(&sid)
+                    && let Some(job) = chat.job.take()
+                {
                     let _ = job.thread.join();
+                    if job.cancel.load(Ordering::Relaxed) {
+                        chat.broker = None;
+                    }
                     server.wire.reply(job.id, reply)
                 }
             }

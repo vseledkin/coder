@@ -1304,6 +1304,11 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
     use std::{io::Read, sync::mpsc};
     use wait_timeout::ChildExt;
     let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
     let terminal = openpty(
         Some(&Winsize {
             ws_row: 24,
@@ -1983,4 +1988,331 @@ fn reasoning_levels_follow_the_target_service() {
         json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}),
     );
     success(child);
+}
+
+#[test]
+fn lifecycle_hooks_block_tools_and_filter_only_the_child_environment() {
+    let f = Fixture::new();
+    let home = f.home.path();
+    fs::write(home.join("config.json"),json!({
+        "hooks":{
+            "on_session_start":"cat >> events",
+            "pre_bash":"if grep -q forbidden; then echo rejected; exit 2; fi",
+            "post_bash":"cat >> events",
+            "post_turn":"cat >> events"
+        },
+        "shell_environment_policy":{"inherit":"all","ignore_default_excludes":false,"exclude":["sample_*"],"set":{"FIXED":"set"}}
+    }).to_string()).unwrap();
+    let child = f
+        .cmd(&["--api-base", &f.base, "--allow-bash", "-p", "probe"])
+        .env("SAMPLE_VAR", "forbidden-value")
+        .env("PARITY_TOKEN", "secret")
+        .env("UNRELATED", "kept")
+        .spawn()
+        .unwrap();
+    let mut req = f.request("/responses");
+    let data = body(&mut req);
+    assert_eq!(
+        data["tools"][0]["parameters"]["required"],
+        json!(["command", "description"])
+    );
+    reply(req, 200, bash("touch forbidden"));
+    let mut req = f.request("/responses");
+    assert!(
+        body(&mut req)
+            .to_string()
+            .contains("blocked by hook: rejected")
+    );
+    assert!(!home.join("forbidden").exists());
+    let mut tool = bash("unused");
+    tool["output"][0]["call_id"] = json!("other");
+    tool["output"][0]["arguments"]=json!(json!({"command":r#"echo "$SAMPLE_VAR:$PARITY_TOKEN:$FIXED:$UNRELATED""#,"description":"Check inherited environment"}).to_string());
+    reply(req, 200, tool);
+    let mut req = f.request("/responses");
+    let request = body(&mut req).to_string();
+    assert!(request.contains("::set:kept"), "{request}");
+    reply(req, 200, measured("done"));
+    success(child);
+    let log = fs::read_to_string(home.join("events")).unwrap();
+    let rows = log
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows.iter()
+            .map(|e| e["event"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["on_session_start", "post_bash", "post_turn"]
+    );
+    assert_eq!(rows[1]["exit_code"], 0);
+    assert_eq!(rows[2]["status"], "done");
+}
+
+#[test]
+fn plan_requests_omit_the_unsupported_output_cap() {
+    let f = Fixture::new();
+    f.seed(4102444800);
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"api_base":f.base, "max_output_tokens":321}).to_string(),
+    )
+    .unwrap();
+    let child = f
+        .cmd(&["--auth", "chatgpt", "-p", "hello"])
+        .spawn()
+        .unwrap();
+    let mut req = f.request("/responses");
+    assert_eq!(header(&req, "Authorization"), Some("Bearer old"));
+    assert!(body(&mut req).get("max_output_tokens").is_none());
+    reply(req, 200, measured("done"));
+    success(child);
+}
+
+#[test]
+fn model_switch_resets_overrides_and_recovers_encrypted_reasoning_once() {
+    let f = Fixture::new();
+    fs::write(f.home.path().join("config.json"),json!({"api_base":f.base,"model":"a","service_tier":"default","max_output_tokens":1234,
+        "model_options":{"a":{"service_tier":"priority","max_output_tokens":321,"reasoning_effort":"medium"}}}).to_string()).unwrap();
+    let first = f.cmd(&["-p", "first"]).spawn().unwrap();
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    assert_eq!(b["service_tier"], "priority");
+    assert_eq!(b["max_output_tokens"], 321);
+    assert_eq!(b["reasoning"]["effort"], "medium");
+    let mut data = measured("one");
+    data["output"]
+        .as_array_mut()
+        .unwrap()
+        .insert(0, json!({"type":"reasoning","encrypted_content":"old"}));
+    reply(req, 200, data);
+    success(first);
+    let next = f
+        .cmd(&["-c", "--model", "b", "--max-turns", "1", "-p", "second"])
+        .spawn()
+        .unwrap();
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    assert_eq!(b["service_tier"], "default");
+    assert_eq!(b["max_output_tokens"], 1234);
+    assert!(b["input"].to_string().contains("encrypted_content"));
+    reply(
+        req,
+        400,
+        json!({"error":{"code":"invalid_encrypted_content","param":"input"}}),
+    );
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert!(
+        input.contains("first")
+            && input.contains("second")
+            && input.contains("one")
+            && !input.contains("encrypted_content")
+    );
+    reply(req, 200, measured("two"));
+    success(next);
+    assert!(
+        !fs::read_to_string(session(&f).join("transcript.json"))
+            .unwrap()
+            .contains("encrypted_content")
+    );
+}
+
+#[test]
+fn chat_completion_extra_fields_and_session_cli_options() {
+    let f = Fixture::new();
+    fs::write(f.home.path().join("config.json"),json!({"api_base":f.base,"provider":"openai-chat","model":"sample","request_extra":{"temperature":0.35,"tools":[{}]}}).to_string()).unwrap();
+    for args in [
+        vec!["-p", "first"],
+        vec!["-c", "--fork-session", "-p", "second"],
+    ] {
+        let child = f.cmd(&args).spawn().unwrap();
+        let mut req = f.request("/chat/completions");
+        let b = body(&mut req);
+        assert_eq!(b["temperature"], 0.35);
+        assert!(b.get("tools").is_none());
+        reply(
+            req,
+            200,
+            json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"OK"}}]}),
+        );
+        success(child);
+    }
+    let list = success(f.cmd(&["sessions", "--limit", "1"]).spawn().unwrap());
+    assert_eq!(list.lines().count(), 1);
+    let id = list.split_whitespace().next().unwrap();
+    assert!(
+        success(
+            f.cmd(&["sessions", "export", id, "--html"])
+                .spawn()
+                .unwrap()
+        )
+        .starts_with("<!doctype html>")
+    );
+    assert_eq!(
+        success(
+            f.cmd(&["sessions", "list", "--limit", "2"])
+                .spawn()
+                .unwrap()
+        )
+        .lines()
+        .count(),
+        2
+    );
+}
+
+#[test]
+fn screenshot_meridiem_spacing_uses_literal_path_first_and_deduplicates() {
+    let f = Fixture::new();
+    let actual = "Screenshot 2026-11-03 at 11.27.50\u{202f}AM.png";
+    let typed = actual.replace('\u{202f}', " ");
+    fs::write(
+        f.home.path().join(actual),
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG).unwrap(),
+    )
+    .unwrap();
+    let mut p = f
+        .cmd(&["--api-base", &f.base])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = p.stdin.take().unwrap();
+    for line in [
+        format!("look {}", typed.replace(' ', "\\ ")),
+        format!("@\"{typed}\" '{actual}'"),
+    ] {
+        writeln!(input, "{line}").unwrap();
+        let mut req = f.request("/responses");
+        let b = body(&mut req);
+        let parts = &b["input"].as_array().unwrap().last().unwrap()["content"];
+        assert_eq!(parts.as_array().unwrap().len(), 2);
+        assert_eq!(parts[1]["type"], "input_image");
+        reply(req, 200, measured("seen"));
+    }
+    writeln!(input, "/quit").unwrap();
+    success(p);
+}
+
+#[test]
+fn fullscreen_title_suggestion_correction_and_scrollback() {
+    use nix::pty::{Winsize, openpty};
+    use std::{io::Read, sync::mpsc};
+    use wait_timeout::ChildExt;
+    let f = Fixture::new();
+    let config = f.home.path().join("config.json");
+    fs::write(
+        &config,
+        json!({"next_question":true,"api_base":f.base,"mid_turn_steering":false}).to_string(),
+    )
+    .unwrap();
+    let pty = openpty(
+        Some(&Winsize {
+            ws_row: 26,
+            ws_col: 120,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        }),
+        None,
+    )
+    .unwrap();
+    let slave = fs::File::from(pty.slave);
+    let mut keys = fs::File::from(pty.master);
+    let mut child = f
+        .cmd(&["--allow-bash"])
+        .env("TERM", "xterm-256color")
+        .stdin(slave.try_clone().unwrap())
+        .stdout(slave.try_clone().unwrap())
+        .stderr(slave)
+        .spawn()
+        .unwrap();
+    let mut reader = keys.try_clone().unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = [0; 4096];
+        while let Ok(n) = reader.read(&mut bytes) {
+            if n == 0 || tx.send(bytes[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let wait = |needle: &str| {
+        let start = Instant::now();
+        let mut raw = vec![];
+        while !String::from_utf8_lossy(&raw).contains(needle) {
+            raw.extend(
+                rx.recv_timeout(Duration::from_secs(6).saturating_sub(start.elapsed()))
+                    .unwrap_or_else(|_| {
+                        panic!("missing {needle}: {}", String::from_utf8_lossy(&raw))
+                    }),
+            );
+        }
+        raw
+    };
+    wait("Ask");
+    keys.write_all(b"/quitt now\r").unwrap();
+    wait("Unknown");
+    // A leading space turns the restored draft into a literal message.
+    keys.write_all(b"\x01 \r").unwrap();
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    assert!(
+        b["input"][0]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with(" /quitt now")
+    );
+    reply(req, 200, bash("printf private-output"));
+    reply(f.request("/responses"), 200, measured("First-answer"));
+    let mut kinds = vec![];
+    for _ in 0..2 {
+        let mut req = f.request("/responses");
+        let b = body(&mut req);
+        assert_eq!(b["tools"], json!([]));
+        assert!(!b.to_string().contains("private-output") && !b.to_string().contains("<context>"));
+        assert!(b.to_string().contains("First-answer"));
+        let title = b["instructions"].as_str().unwrap().starts_with("Name");
+        kinds.push(title);
+        reply(
+            req,
+            200,
+            text(if title {
+                "**Title: Session testing**"
+            } else {
+                "Suggest more tests?"
+            }),
+        );
+    }
+    assert!(kinds.contains(&true) && kinds.contains(&false));
+    wait("Suggest");
+    let path = session(&f).join("session.json");
+    let start = Instant::now();
+    while !fs::read_to_string(&path)
+        .unwrap()
+        .contains("Session testing")
+    {
+        assert!(start.elapsed() < Duration::from_secs(4));
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    fs::write(&config, b"{}").unwrap();
+    keys.write_all(b"\t please\r").unwrap();
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    assert_eq!(
+        b["input"].as_array().unwrap().last().unwrap()["content"][0]["text"],
+        "Suggest more tests? please"
+    );
+    assert!(!b.to_string().contains("Session testing"));
+    reply(req, 200, measured("Second-answer"));
+    wait("Second-answer");
+    keys.write_all(b"/quit\r").unwrap();
+    let raw = wait("Resume with coder");
+    let raw = String::from_utf8_lossy(&raw);
+    let restored = raw.split_once("\x1b[?1049l").unwrap().1;
+    assert!(restored.contains("First-answer") && restored.contains("Second-answer"));
+    assert!(
+        child
+            .wait_timeout(Duration::from_secs(3))
+            .unwrap()
+            .unwrap()
+            .success()
+    );
 }

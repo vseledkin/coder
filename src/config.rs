@@ -294,6 +294,7 @@ impl Route {
         let effort = cli
             .effort
             .as_deref()
+            .or_else(|| field(&cfg["model_options"][&model], "reasoning_effort"))
             .or_else(|| field(settings, "reasoning_effort"))
             .unwrap_or(EFFORT);
         Ok(Self {

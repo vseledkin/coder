@@ -203,6 +203,9 @@ impl Screen {
         if self.input.is_empty() && !self.search && !self.history_search {
             let tip = if self.busy.is_some() {
                 "Write to the model; it reads this before its next step"
+            } else if let Some(suggestion) = &self.suggestion {
+                row.push_span("Tab · ".fg(p.accent));
+                suggestion.as_str()
             } else {
                 "Ask anything · / commands · @ files"
             };
@@ -215,7 +218,7 @@ impl Screen {
                 if row.width() > 2 {
                     row.push_span(" ");
                 }
-                row.push_span(word.fg(p.dim));
+                row.push_span(word.to_owned().fg(p.dim));
             }
         }
         rows.push(row);

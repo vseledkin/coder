@@ -13,7 +13,9 @@ mod config;
 mod console;
 mod control;
 mod git;
+mod hints;
 mod history;
+mod hooks;
 mod html;
 mod images;
 mod maintenance;
@@ -80,7 +82,7 @@ struct Cli {
     #[arg(long,num_args=0..=1,default_missing_value="")]
     resume: Option<String>,
     /// Copy the selected conversation before continuing
-    #[arg(long)]
+    #[arg(long, visible_alias = "fork-session")]
     fork: bool,
     /// Print newline-delimited events for a headless task
     #[arg(long, requires = "prompt")]

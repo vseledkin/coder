@@ -29,6 +29,23 @@ impl std::fmt::Display for InvalidInput {
 impl std::error::Error for InvalidInput {}
 
 #[derive(Debug)]
+pub(crate) struct InvalidReasoning;
+impl std::fmt::Display for InvalidReasoning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Provider rejected encrypted reasoning")
+    }
+}
+impl std::error::Error for InvalidReasoning {}
+fn check_reasoning(error: &str) -> Result<()> {
+    if error.contains("invalid_encrypted_content")
+        || error.contains("encrypted content could not be verified")
+    {
+        return Err(InvalidReasoning.into());
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
 pub struct InvalidImage;
 impl std::fmt::Display for InvalidImage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -195,6 +212,7 @@ pub struct Transport<'a> {
     pub summary_cap: Option<u64>,
     pub output_cap: Option<u64>,
     pub service_tier: Option<String>,
+    pub request_extra: Value,
     pub steering: bool,
     pub trace: Option<crate::trace::Trace>,
     pub continued: std::cell::RefCell<Vec<(Value, String)>>,
@@ -226,6 +244,7 @@ impl<'a> Transport<'a> {
             summary_cap: None,
             output_cap: None,
             service_tier: None,
+            request_extra: Value::Null,
             steering: false,
             trace: None,
             continued: Default::default(),
@@ -237,6 +256,7 @@ impl<'a> Transport<'a> {
 
     pub fn configure_session(&mut self, s: &crate::session::Session) -> Result<()> {
         self.output_cap = s.record.config["max_output_tokens"].as_u64();
+        self.request_extra = s.record.config["request_extra"].clone();
         self.service_tier = s.record.config["service_tier"].as_str().map(str::to_owned);
         let home = s
             .dir
@@ -249,6 +269,15 @@ impl<'a> Transport<'a> {
             Err(e) => ui_eprintln!("Call trace unavailable: {e}"),
         }
         Ok(())
+    }
+
+    pub(crate) fn responses_output_cap(&self) -> Result<Option<u64>> {
+        let cap = self.summary_cap.or(self.output_cap);
+        // ChatGPT sign-in rejects max_output_tokens, including on background calls.
+        if cap.is_some() && matches!(select(self.store, self.route)?, Credential::Plan) {
+            return Ok(None);
+        }
+        Ok(cap)
     }
 
     pub fn configure_steering(&mut self, setting: &Value) {
@@ -324,6 +353,9 @@ impl<'a> Transport<'a> {
                 Some(body) => self.client.post(&url).json(body),
                 None => self.client.get(&url).timeout(Duration::from_secs(5)),
             };
+            if self.control.is_none() && body.is_some() {
+                req = req.timeout(Duration::from_secs(15));
+            }
             if let Some(id) = session {
                 req = req.header("session_id", id);
             }
@@ -439,6 +471,7 @@ impl<'a> Transport<'a> {
                 .and_then(Result::ok)
                 .unwrap_or_default();
             let error = error.to_string().to_ascii_lowercase();
+            check_reasoning(&error)?;
             if invalid_image(&error) {
                 return Err(InvalidImage.into());
             }
@@ -536,6 +569,7 @@ async fn decode(mut response: reqwest::Response, control: Option<&Control>) -> R
                             .or_else(|| packet.get("error"))
                             .unwrap_or(&packet);
                         let message = error.to_string().to_ascii_lowercase();
+                        check_reasoning(&message)?;
                         if invalid_image(&message) {
                             return Err(InvalidImage.into());
                         }
