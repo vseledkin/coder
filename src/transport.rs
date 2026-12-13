@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod live;
 use crate::control::Control;
 use crate::{
     auth::{Store, field},
@@ -26,6 +27,40 @@ impl std::fmt::Display for InvalidInput {
 }
 
 impl std::error::Error for InvalidInput {}
+
+#[derive(Debug)]
+pub struct InvalidImage;
+impl std::fmt::Display for InvalidImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The provider rejected image data")
+    }
+}
+impl std::error::Error for InvalidImage {}
+fn invalid_image(error: &str) -> bool {
+    [
+        "invalid_image",
+        "invalid image",
+        "image parsing",
+        "unsupported image",
+        "image too large",
+        "image exceeds",
+        "image could not be processed",
+        "could not process image",
+        "image format is not supported",
+        "image_url normalization",
+        "invalid base64",
+        "image data is invalid",
+        "image data could not be decoded",
+        "image data does not match",
+        "failed to decode image",
+        "image decode",
+        "not a valid image",
+        "unable to process image",
+    ]
+    .iter()
+    .any(|s| error.contains(s))
+        && error.contains("image")
+}
 
 enum Credential {
     Plan,
@@ -80,6 +115,14 @@ pub fn credential_label(store: &Store, route: &Route) -> String {
         _ => "Not signed in".into(),
     };
     format!("{label}{via}")
+}
+
+pub(crate) fn check_credentials(store: &Store, route: &Route) -> Result<()> {
+    if route.provider == "copilot" {
+        return preflight(store, route);
+    }
+    preflight(store, route)?;
+    select(store, route).map(|_| ())
 }
 
 fn select(store: &Store, route: &Route) -> Result<Credential> {
@@ -151,6 +194,10 @@ pub struct Transport<'a> {
     pub control: Option<&'a Control>,
     pub summary_cap: Option<u64>,
     pub output_cap: Option<u64>,
+    pub service_tier: Option<String>,
+    pub steering: bool,
+    pub trace: Option<crate::trace::Trace>,
+    pub continued: std::cell::RefCell<Vec<(Value, String)>>,
     client: Client,
     google: sdk::Google,
     runtime: tokio::runtime::Runtime,
@@ -178,10 +225,34 @@ impl<'a> Transport<'a> {
             control,
             summary_cap: None,
             output_cap: None,
+            service_tier: None,
+            steering: false,
+            trace: None,
+            continued: Default::default(),
             client,
             runtime,
             google: sdk::Google::default(),
         })
+    }
+
+    pub fn configure_session(&mut self, s: &crate::session::Session) -> Result<()> {
+        self.output_cap = s.record.config["max_output_tokens"].as_u64();
+        self.service_tier = s.record.config["service_tier"].as_str().map(str::to_owned);
+        let home = s
+            .dir
+            .0
+            .parent()
+            .and_then(std::path::Path::parent)
+            .context("Missing session root")?;
+        match crate::trace::Trace::open(&Store(home.to_owned()), &s.record.id) {
+            Ok(trace) => self.trace = Some(trace),
+            Err(e) => ui_eprintln!("Call trace unavailable: {e}"),
+        }
+        Ok(())
+    }
+
+    pub fn configure_steering(&mut self, setting: &Value) {
+        self.steering = live::enabled(self.route, setting);
     }
 
     pub fn request(
@@ -196,7 +267,12 @@ impl<'a> Transport<'a> {
         let (mut requests, mut streams, mut waited) = (0u64, 0u64, 0.0);
         loop {
             control.check()?;
-            let err = match self.attempt(path, body, session) {
+            let send = || self.attempt(path, body, session);
+            let result = match (&self.trace, body) {
+                (Some(trace), Some(body)) => trace.record(body, send),
+                _ => send(),
+            };
+            let err = match result {
                 Ok(value) => return Ok(value),
                 Err(e) => e,
             };
@@ -221,6 +297,12 @@ impl<'a> Transport<'a> {
             }
             *attempt += 1;
             control.reset_stream();
+            if let Some(s) = &control.acp {
+                s.text(
+                    "agent_message_chunk",
+                    "\n\n[Retrying the request. Partial output may repeat.]\n\n",
+                )
+            }
             ui_eprintln!("Retry {attempt}/{limit} in {delay:.1}s ({err})");
             if control.json {
                 ui_println!(
@@ -260,6 +342,28 @@ impl<'a> Transport<'a> {
                 req = req.bearer_auth(key);
             }
 
+            if self.steering
+                && self.summary_cap.is_none()
+                && path == "/responses"
+                && let (Some(control), Some(body), Some(id)) = (self.control, body, session)
+                && control.can_steer()
+            {
+                let result = self.runtime.block_on(live::request(
+                    control,
+                    &url,
+                    token.as_deref(),
+                    id,
+                    body,
+                    &self.continued,
+                ))?;
+                if let Some(data) = result {
+                    return Ok(data);
+                }
+                control.ws_off.set(true);
+                ui_eprintln!(
+                    "WebSocket unavailable. Continuing over HTTP with follow-ups between steps."
+                );
+            }
             // Keep blocking token refresh outside Tokio so rotation can finish atomically.
             let result = self.runtime.block_on(self.send(req))?;
             if let Some(value) = result {
@@ -335,6 +439,9 @@ impl<'a> Transport<'a> {
                 .and_then(Result::ok)
                 .unwrap_or_default();
             let error = error.to_string().to_ascii_lowercase();
+            if invalid_image(&error) {
+                return Err(InvalidImage.into());
+            }
             if status == StatusCode::PAYLOAD_TOO_LARGE || overflow(&error) {
                 return Err(Overflow.into());
             }
@@ -429,6 +536,9 @@ async fn decode(mut response: reqwest::Response, control: Option<&Control>) -> R
                             .or_else(|| packet.get("error"))
                             .unwrap_or(&packet);
                         let message = error.to_string().to_ascii_lowercase();
+                        if invalid_image(&message) {
+                            return Err(InvalidImage.into());
+                        }
                         if overflow(&message) {
                             return Err(Overflow.into());
                         }

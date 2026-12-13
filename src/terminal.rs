@@ -2,8 +2,10 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod draft;
 mod input;
 mod markdown;
+mod picker;
 mod ruler;
 #[cfg(test)]
 mod tests;
@@ -46,6 +48,8 @@ macro_rules! ui_eprint {($($a:tt)*)=>{{ $crate::terminal::output(format_args!($(
 
 #[derive(Default)]
 struct Status {
+    efforts: Option<Vec<&'static str>>,
+    source: Option<Box<(std::path::PathBuf, Route)>>,
     model: String,
     provider: String,
     auth: String,
@@ -58,8 +62,9 @@ enum Update {
     Status(Status),
     Session(Vec<Entry>, Vec<String>, Vec<String>),
     Editor(std::path::PathBuf),
-    Picker(Vec<(String, String)>),
+    Picker(picker::Sessions),
     Active(bool),
+    Question(String, mpsc::Sender<char>),
     Input(String),
     Delta(String),
     End,
@@ -108,14 +113,20 @@ pub fn output(args: std::fmt::Arguments<'_>, err: bool, newline: bool) {
         }
     }
 }
+pub fn confirm(question: &str) -> char {
+    let (tx, rx) = mpsc::channel();
+    send(Update::Question(question.to_owned(), tx));
+    rx.recv().unwrap_or('n')
+}
 pub fn active(busy: bool) {
     send(Update::Active(busy));
 }
 pub fn editor(path: std::path::PathBuf) {
     send(Update::Editor(path));
 }
-pub fn picker(entries: Vec<(String, String)>) {
-    send(Update::Picker(entries));
+pub fn picker(store: &crate::auth::Store, current: &str) -> anyhow::Result<()> {
+    send(Update::Picker(picker::Sessions::new(store, current)?));
+    Ok(())
 }
 pub fn input(text: String) {
     send(Update::Input(text));
@@ -208,6 +219,8 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
         ""
     };
     send(Update::Status(Status {
+        efforts: Some(crate::catalog::efforts(store, r)),
+        source: Some(Box::new((store.0.clone(), r.clone()))),
         model: clean(&format!("{} · {}", r.model, r.effort)),
         provider: if r.provider == crate::config::RESPONSES {
             String::new()
@@ -286,10 +299,23 @@ pub fn replay(s: &Session, commands: Vec<String>) {
             }
         }
     }
+    if let Some(home) = s.dir.0.parent().and_then(std::path::Path::parent) {
+        let store = crate::auth::Store(home.into());
+        let mut saved = crate::history::inputs(&store, &s.record);
+        saved.append(&mut history);
+        history = saved;
+    }
     send(Update::Session(log, history, commands));
 }
 
-pub struct Guard(Option<thread::JoinHandle<()>>);
+#[derive(Default, Clone)]
+pub(crate) struct Queue(Arc<std::sync::Mutex<std::collections::VecDeque<String>>>);
+impl Queue {
+    pub fn lines(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<String>> {
+        self.0.lock().expect("terminal queue poisoned")
+    }
+}
+pub struct Guard(Option<thread::JoinHandle<()>>, pub(crate) Queue);
 impl Guard {
     pub fn start(tx: mpsc::Sender<String>, cancel: Arc<AtomicBool>) -> io::Result<Self> {
         terminal::enable_raw_mode()?;
@@ -302,15 +328,20 @@ impl Guard {
         )?;
         let (updates, rx) = mpsc::channel();
         UPDATES.with_borrow_mut(|out| *out = Some(updates));
+        let queue = Queue::default();
+        let mut screen = Screen {
+            queued: queue.clone(),
+            ..Default::default()
+        };
         let worker = thread::spawn(move || {
             let _scope = scope;
-            if let Err(e) = Screen::default().run(rx, tx, cancel.clone()) {
+            if let Err(e) = screen.run(rx, tx, cancel.clone()) {
                 cancel.store(true, Ordering::Relaxed);
                 drop(_scope);
                 eprintln!("Terminal error: {e}. Try --plain.");
             }
         });
-        Ok(Self(Some(worker)))
+        Ok(Self(Some(worker), queue))
     }
 }
 impl Drop for Guard {
@@ -350,10 +381,17 @@ struct Screen {
     files: Option<Vec<String>>,
     commands: Vec<String>,
     sessions: Vec<(String, String)>,
+    session_picker: picker::Sessions,
+    killed: String,
+    deleting: bool,
     status: Status,
     theme: Theme,
     busy: Option<Instant>,
-    queued: Vec<String>,
+    queued: Queue,
+    question: Option<mpsc::Sender<char>>,
+    pastes: Vec<String>,
+    files_loaded: Option<Instant>,
+    models: picker::Models,
     expanded: bool,
     history_search: bool,
     search: bool,
@@ -376,7 +414,7 @@ struct Screen {
     height: usize,
 }
 
-fn clean(s: &str) -> String {
+pub(crate) fn clean(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
         .collect()
@@ -416,6 +454,9 @@ impl Screen {
                 self.log.close();
             }
             Update::Receipt(status) => {
+                if matches!(status.as_str(), "error" | "interrupted") {
+                    self.restore_queue();
+                }
                 self.log.close();
                 self.log.push(Entry::receipt(
                     &status,
@@ -461,17 +502,14 @@ impl Screen {
                     .collect();
                 self.scroll = 0;
                 self.files = None;
-                self.queued.clear();
+                self.files_loaded = None;
                 self.index = None;
                 self.edit = None;
             }
             Update::Status(s) => self.status = s,
             Update::Picker(entries) => {
-                self.sessions = entries
-                    .into_iter()
-                    .filter(|(id, _)| !id.chars().any(char::is_control))
-                    .map(|(id, title)| (id, clean(&title)))
-                    .collect();
+                self.session_picker = entries;
+                self.refresh_sessions();
                 self.menu_closed = false;
                 self.set_input("/resume ".into());
             }
@@ -481,22 +519,17 @@ impl Screen {
                 }
             }
             Update::Input(text) => self.set_input(clean(&text)),
+            Update::Question(text, answer) => {
+                self.question = Some(answer);
+                self.log.push(Entry::Note(text, false));
+                self.scroll = 0;
+            }
             Update::Active(busy) => {
                 self.busy = busy.then(Instant::now);
                 self.streamed = 0;
                 self.thought.clear();
-                if !busy {
-                    for text in self.queued.drain(..) {
-                        self.log.push(Entry::User(text));
-                    }
-                }
             }
-            Update::Delivered(text) => {
-                if let Some(i) = self.queued.iter().position(|s| s.trim() == text.trim()) {
-                    self.queued.remove(i);
-                    self.log.push(Entry::User(text));
-                }
-            }
+            Update::Delivered(text) => self.log.push(Entry::User(text)),
             Update::Quit => return false,
         }
         true
@@ -511,9 +544,16 @@ impl Screen {
         execute!(io::stdout(), terminal::Clear(terminal::ClearType::All))?;
         let mut dirty = true;
         let mut captured = false;
+        let mut pending = std::collections::VecDeque::new();
         let mut drawn = Instant::now();
         loop {
             for update in rx.try_iter() {
+                if matches!(update, Update::Active(false)) {
+                    for line in self.queued.lines().drain(..) {
+                        self.log.push(Entry::User(line.clone()));
+                        let _ = tx.send(line);
+                    }
+                }
                 if !self.update(update) {
                     return Ok(());
                 }
@@ -541,6 +581,9 @@ impl Screen {
                 self.edit = None;
                 dirty = true;
             }
+            if self.models.poll() {
+                dirty = true;
+            }
             if dirty
                 || (self.busy.is_some() || self.edit.is_some())
                     && drawn.elapsed() >= Duration::from_millis(50)
@@ -549,19 +592,20 @@ impl Screen {
                 dirty = false;
                 drawn = Instant::now();
             }
-            if !event::poll(Duration::from_millis(20))? {
+            if pending.is_empty() && !event::poll(Duration::from_millis(20))? {
                 continue;
             }
             dirty = true;
-            match event::read()? {
+            let Some(event) = self.read_event(&mut pending)? else {
+                continue;
+            };
+            match event {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
                     if !self.key(k, &tx, &cancel) {
                         return Ok(());
                     }
                 }
-                Event::Paste(s) => {
-                    self.insert(&clean(&s.replace("\r\n", "\n").replace('\r', "\n")))
-                }
+                Event::Paste(s) => self.paste(&s),
                 Event::Resize(..) => {
                     self.clear = true;
                     self.drag = None;

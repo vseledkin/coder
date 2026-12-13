@@ -163,9 +163,19 @@ fn render(e: &Entry, width: usize, expanded: bool, p: Theme, out: &mut Vec<Row>)
     match e {
         Entry::Reply(s) => reply(s, width, p, false, out),
         Entry::User(s) => {
+            let mut text = std::borrow::Cow::Borrowed(s.as_str());
+            if !expanded && s.contains('@') {
+                let spans = crate::images::references(s)
+                    .map(|(r, _)| r)
+                    .collect::<Vec<_>>();
+                for (i, range) in spans.into_iter().enumerate().rev() {
+                    text.to_mut()
+                        .replace_range(range, &format!("@[Image #{}]", i + 1));
+                }
+            }
             out.push(Row::default());
             let mut first = true;
-            let lines: Vec<_> = s.lines().collect();
+            let lines: Vec<_> = text.lines().collect();
             for (i, line) in lines.iter().enumerate() {
                 let mut body = (*line).to_owned();
                 if !expanded && lines.len() > 12 && i >= 6 && i < lines.len() - 3 {

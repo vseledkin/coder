@@ -42,6 +42,7 @@ help:
 		'  make test           Run the default test suite' \
 		'  make check          Check formatting, lint and test all features' \
 		'  make parity         Compare a local task with the Python reference' \
+		'  make parity-acp     Run upstream ACP process tests against both CLIs' \
 		'' \
 		'  make run PROMPT="Explain Rust ownership"'
 
@@ -89,3 +90,7 @@ check:
 	$(CARGO) fmt --check
 	$(CARGO) clippy --locked --all-targets --all-features -- -D warnings
 	$(CARGO) test --locked --all-features
+
+.PHONY: parity-acp
+parity-acp: build
+	sh tests/parity-acp.sh

@@ -76,6 +76,27 @@ impl Screen {
             }
             return rows;
         }
+        if let Some((_, delete)) = &self.session_picker.edit {
+            rows.push(
+                Row::from(if *delete {
+                    "Move session to trash? y confirm · Esc cancel"
+                } else {
+                    "Rename · Enter save · Esc cancel"
+                })
+                .fg(p.accent),
+            );
+            return rows;
+        }
+        if self.session_picker.active && self.input.starts_with("/resume ") {
+            rows.push(
+                Row::from(if self.session_picker.all {
+                    "All folders · Ctrl+A here · Ctrl+R rename · Ctrl+D trash"
+                } else {
+                    "Here · Ctrl+A all folders · Ctrl+R rename · Ctrl+D trash"
+                })
+                .fg(p.dim),
+            );
+        }
         let values = self.choices();
         if values.is_empty() {
             return rows;
@@ -153,9 +174,10 @@ impl Screen {
         let mut x = prefix.width();
         let mut cursor = None;
         let mut text = String::new();
-        for (i, ch) in self.input.grapheme_indices(true) {
+        let (shown, at) = self.display_draft();
+        for (i, ch) in shown.grapheme_indices(true) {
             if x + ch.width() > w || ch == "\n" {
-                if ch == "\n" && i == self.cursor {
+                if ch == "\n" && i == at {
                     cursor = Some((x.min(w - 1), rows.len()));
                 }
                 row.push_span(std::mem::take(&mut text).fg(p.text));
@@ -166,7 +188,7 @@ impl Screen {
                     continue;
                 }
             }
-            if i == self.cursor {
+            if i == at {
                 cursor = Some((x, rows.len()));
             }
             if shell && i == 0 {
@@ -334,7 +356,7 @@ impl Screen {
                 rows.push(Row::from(format!(" │    {}", fit(line, w.saturating_sub(6)))).fg(p.dim));
             }
         }
-        for text in &self.queued {
+        for text in self.queued.lines().iter() {
             rows.push(Row::from(vec![
                 " │  ↳ ".fg(p.accent),
                 fit(
@@ -342,7 +364,7 @@ impl Screen {
                     w.saturating_sub(26),
                 )
                 .fg(p.dim),
-                " · at the next step".fg(p.dim),
+                " · ↑ take back".fg(p.dim),
             ]));
         }
         rows

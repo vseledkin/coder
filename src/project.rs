@@ -18,7 +18,11 @@ pub struct Project {
 
 impl Project {
     pub fn current() -> Result<Self> {
-        let cwd = env::current_dir()?.canonicalize()?;
+        Self::at(&env::current_dir()?)
+    }
+
+    pub fn at(cwd: &Path) -> Result<Self> {
+        let cwd = cwd.canonicalize()?;
         // Worktrees use a .git file. Never execute a repository program for discovery.
         let root = cwd
             .ancestors()
@@ -94,8 +98,8 @@ fn append(text: &mut String, path: &Path, tag: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn task(store: &Store, settings: &Value, prompt: &str) -> Result<String> {
-    let project = Project::current()?;
+pub fn task(store: &Store, settings: &Value, cwd: &Path, prompt: &str) -> Result<String> {
+    let project = Project::at(cwd)?;
     let shell = env::var("SHELL").unwrap_or_else(|_| "sh".into());
     let mut text = format!(
         "<context>\n<environment>\ncwd: {}\nos: {} ({})\nshell: {} (commands run in bash -lc)\ndate: {}\n",
@@ -127,7 +131,7 @@ pub fn task(store: &Store, settings: &Value, prompt: &str) -> Result<String> {
     } else if !files.is_empty() {
         ui_eprintln!("Skipped project instructions in {key}. Run coder trust to include them.");
     }
-    text.push_str(&crate::skills::context(store, settings)?);
+    text.push_str(&crate::skills::context(store, settings, &project)?);
     text.push_str(&crate::mcp::context(settings)?);
     text.push_str("</context>\n\n");
     text.push_str(prompt);

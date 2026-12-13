@@ -18,6 +18,10 @@ use std::{
 };
 
 pub struct Control {
+    pub check_stream: Cell<usize>,
+    pub check_tool: Cell<bool>,
+    pub check_dir: Option<std::path::PathBuf>,
+    pub acp: Option<crate::acp::Sink>,
     pub interactive: bool,
     pub allow_bash: bool,
     pub json: bool,
@@ -34,6 +38,7 @@ pub struct Control {
     pending: RefCell<VecDeque<String>>,
     text: RefCell<String>,
     tty: bool,
+    pub ws_off: Cell<bool>,
     _screen: Option<crate::terminal::Guard>,
 }
 
@@ -65,7 +70,26 @@ impl Control {
         } else {
             None
         };
+        Self::build(cli, cancelled, screen, input, interactive)
+    }
+
+    pub fn detached(cli: &Cli, sink: crate::acp::Sink, cancelled: Arc<AtomicBool>) -> Result<Self> {
+        let mut c = Self::build(cli, cancelled, None, None, false)?;
+        c.acp = Some(sink);
+        Ok(c)
+    }
+    fn build(
+        cli: &Cli,
+        cancelled: Arc<AtomicBool>,
+        screen: Option<crate::terminal::Guard>,
+        input: Option<mpsc::Receiver<String>>,
+        interactive: bool,
+    ) -> Result<Self> {
         let mut control = Self {
+            check_stream: Cell::new(0),
+            check_tool: Cell::new(false),
+            check_dir: None,
+            acp: None,
             interactive,
             _screen: screen,
             allow_bash: cli.allow_bash,
@@ -83,6 +107,7 @@ impl Control {
             pending: RefCell::default(),
             text: RefCell::default(),
             tty: io::stdin().is_terminal(),
+            ws_off: Cell::new(false),
         };
         control.configure(cli, &Value::Null)?;
         Ok(control)
@@ -152,8 +177,64 @@ impl Control {
             }
         }
     }
+    pub fn queue(&self) -> Option<&crate::terminal::Queue> {
+        self._screen.as_ref().map(|guard| &guard.1)
+    }
+    pub fn can_steer(&self) -> bool {
+        self.tty && self.interactive && !self.ws_off.get() && self.cost_limit.is_none()
+    }
+    pub fn reserve(&self) -> Option<String> {
+        let eligible = |s: &String| {
+            !s.trim().is_empty()
+                && !s.trim_start().starts_with(['!', '/'])
+                && crate::images::references(s).next().is_none()
+                && crate::images::mentioned(s).next().is_none()
+        };
+        if let Some(q) = self.queue() {
+            let mut q = q.lines();
+            return if q.front().is_some_and(eligible) {
+                q.pop_front()
+            } else {
+                None
+            };
+        }
+        let mut q = self.pending.borrow_mut();
+        if q.is_empty() {
+            q.push_back(self.input.as_ref()?.try_recv().ok()?);
+        }
+        if q.front().is_some_and(eligible) {
+            q.pop_front()
+        } else {
+            None
+        }
+    }
+    pub fn unreserve(&self, text: String) {
+        if let Some(q) = self.queue() {
+            q.lines().push_front(text)
+        } else {
+            self.pending.borrow_mut().push_front(text)
+        }
+    }
     pub fn steering(&self) -> Vec<String> {
+        if let Some(queue) = self.queue() {
+            let mut q = queue.lines();
+            let n = q
+                .iter()
+                .take_while(|s| !s.trim_start().starts_with(['/', '!']))
+                .count();
+            return q.drain(..n).collect();
+        }
         let mut lines = Vec::new();
+        while self
+            .pending
+            .borrow()
+            .front()
+            .is_some_and(|s| !s.trim_start().starts_with(['!', '/']))
+        {
+            if let Some(s) = self.pending.borrow_mut().pop_front() {
+                lines.push(s)
+            }
+        }
         if self.tty
             && let Some(input) = &self.input
         {
@@ -169,6 +250,9 @@ impl Control {
     }
     pub fn delta(&self, text: &str) {
         self.text.borrow_mut().push_str(text);
+        if let Some(s) = &self.acp {
+            s.text("agent_message_chunk", text)
+        }
         if self.json {
             ui_println!("{}", json!({"type":"text","delta":text}));
         }

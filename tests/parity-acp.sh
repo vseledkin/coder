@@ -1,0 +1,22 @@
+#!/bin/sh
+# Run the upstream stdio tests against both binaries without importing from external/.
+set -eu
+work=$(mktemp -d "${TMPDIR:-/tmp}/coder-acp.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/home"
+cp -R external/FreeHand-main/src "$work/"
+cp -R external/FreeHand-main/tests "$work/"
+sed -e 's/sys.executable, "-m", "freehand", "acp"/os.environ["CODER_BIN"], "acp", "--allow-bash"/g' \
+    -e 's/sys.executable, "-m", "freehand", "mcp"/os.environ["CODER_BIN"], "mcp"/g' \
+    -e 's/session.own_command()/os.environ["CODER_BIN"]/g' \
+    "$work/tests/test_acp.py" > "$work/tests/test_coder.py"
+binary=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/coder
+cd "$work"
+export UV_CACHE_DIR="$work/cache"
+uv venv --python 3.13 venv
+uv pip install --python venv/bin/python pytest rich prompt_toolkit
+# Exclude tests of Python internals. Only the process entry points differ.
+env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
+    CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
+    venv/bin/python -m pytest --tb=short -v tests/test_acp.py tests/test_coder.py \
+    -k 'not a_prompt_another and not a_sender_waiting and not retry_notice'

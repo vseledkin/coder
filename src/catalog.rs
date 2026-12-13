@@ -1,0 +1,334 @@
+//! Synchronize model capabilities and resolve reasoning options by service.
+
+// Rust guideline compliant 2026-08-12
+
+use crate::{
+    auth::{Store, field},
+    config::Route,
+};
+use anyhow::{Context, Result, ensure};
+use reqwest::{Url, blocking::Client};
+use serde_json::{Value, json};
+use std::{collections::BTreeSet, io::Read, sync::LazyLock, time::Duration};
+
+const LEVELS: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
+const SERVICES: &[(&str, &str)] = &[
+    ("api.openai.com", "openai"),
+    ("chatgpt.com", "openai"),
+    ("api.anthropic.com", "anthropic"),
+    ("generativelanguage.googleapis.com", "google"),
+    ("api.x.ai", "xai"),
+    ("api.groq.com", "groq"),
+    ("api.mistral.ai", "mistral"),
+    ("amazonaws.com", "amazon-bedrock"),
+    ("openai.azure.com", "azure"),
+    ("services.ai.azure.com", "azure-cognitive-services"),
+    ("services.ai.azure.com", "azure"),
+    ("aiplatform.googleapis.com", "google-vertex"),
+    ("aiplatform.googleapis.com", "google-vertex-anthropic"),
+];
+
+pub(crate) fn efforts(store: &Store, route: &Route) -> Vec<&'static str> {
+    static BUNDLED: LazyLock<Value> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("efforts.json")).expect("valid bundled efforts")
+    });
+    let cache = store.read("models.json", Value::Null).unwrap_or_default();
+    let url = Url::parse(&route.base).ok();
+    let host = url.as_ref().and_then(Url::host_str).unwrap_or_default();
+    let plain = route.model.split('@').next().unwrap_or_default();
+    let bare = plain.rsplit('/').next().unwrap_or_default();
+    for table in [&cache["efforts"], &*BUNDLED] {
+        for service in SERVICES
+            .iter()
+            .filter_map(|(suffix, name)| {
+                (host == *suffix || host.ends_with(&format!(".{suffix}"))).then_some(*name)
+            })
+            .chain([host])
+        {
+            for model in [
+                route.model.as_str(),
+                plain,
+                bare,
+                &format!("{plain}@default"),
+            ] {
+                if let Some(s) = table[service][model].as_str()
+                    && s.split_whitespace().all(|m| LEVELS.contains(&m))
+                {
+                    return LEVELS
+                        .into_iter()
+                        .filter(|l| s.split_whitespace().any(|v| v == *l))
+                        .collect();
+                }
+            }
+        }
+    }
+    LEVELS[1..].to_vec()
+}
+
+pub(crate) fn fit(store: &Store, route: &mut Route) {
+    let options = efforts(store, route);
+    if options.contains(&route.effort.as_str()) {
+        return;
+    }
+    let rank = |v: &str| LEVELS.iter().position(|s| *s == v).unwrap_or(3);
+    if let Some(level) = options.into_iter().min_by_key(|v| {
+        (
+            *v == "none",
+            rank(v).abs_diff(rank(&route.effort)),
+            std::cmp::Reverse(rank(v)),
+        )
+    }) {
+        route.effort = level.into();
+    }
+}
+
+fn levels(options: &Value) -> Option<String> {
+    let options = options.as_array()?;
+    let mut found = BTreeSet::new();
+    let mut known = options.is_empty();
+    for opt in options {
+        match field(opt, "type") {
+            Some("effort") if opt["values"].is_array() => {
+                known = true;
+                found.extend(opt["values"].as_array()?.iter().filter_map(Value::as_str));
+            }
+            Some("toggle") => {
+                known = true;
+                found.insert("none");
+            }
+            _ => (),
+        }
+    }
+    if found.len() == 1 && found.contains("none") && options.iter().any(|o| o["type"] == "toggle") {
+        found.insert("high");
+    }
+    known.then(|| {
+        LEVELS
+            .into_iter()
+            .filter(|v| found.contains(v))
+            .collect::<Vec<_>>()
+            .join(" ")
+    })
+}
+
+fn merge(entry: &mut Value, info: &Value) {
+    for (src, dest) in [
+        ("context", "context_window"),
+        ("output", "max_output_tokens"),
+    ] {
+        if let Some(n) = info["limit"][src]
+            .as_u64()
+            .filter(|n| (1..=100_000_000).contains(n))
+        {
+            entry[dest] = json!(n.min(entry[dest].as_u64().unwrap_or(n)));
+        }
+    }
+    if let Some(r) = info["reasoning"].as_bool() {
+        entry["reasoning"] = json!(r && entry["reasoning"] != false);
+    }
+    if let Some(inputs) = info["modalities"]["input"].as_array() {
+        let set: BTreeSet<_> = inputs
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|s| {
+                !s.is_empty()
+                    && entry["input_modalities"]
+                        .as_array()
+                        .is_none_or(|a| a.iter().any(|v| v == s))
+            })
+            .collect();
+        entry["input_modalities"] = json!(set);
+    }
+    if let Some(name) = field(info, "name") {
+        entry["display_name"] = json!(name);
+    }
+    let cost = &info["cost"];
+    if let (Some(i), Some(o)) = (cost["input"].as_f64(), cost["output"].as_f64())
+        && i >= 0.
+        && o >= 0.
+    {
+        entry["pricing"] = json!({"input":i/1e6,"output":o/1e6,"cached_input":cost["cache_read"].as_f64().unwrap_or(0.)/1e6,"cache_write":cost["cache_write"].as_f64().unwrap_or(i)/1e6});
+    }
+}
+
+pub(crate) fn sync(
+    store: &Store,
+    settings: &Value,
+    client: &Client,
+    url: Option<String>,
+) -> Result<()> {
+    let target = url.as_deref().unwrap_or_else(|| {
+        settings["model_catalog_url"]
+            .as_str()
+            .unwrap_or("https://models.dev/api.json")
+    });
+    if target.is_empty()
+        || (url.is_none()
+            && settings
+                .get("model_catalog_url")
+                .is_some_and(|v| v.is_null()))
+    {
+        ui_println!("Catalog sync disabled.");
+        return Ok(());
+    }
+    let response = client
+        .get(target)
+        .timeout(Duration::from_secs(15))
+        .send()?
+        .error_for_status()?;
+    let mut data = Vec::new();
+    const MAX_BYTES: u64 = 64 * 1024 * 1024;
+    response.take(MAX_BYTES + 1).read_to_end(&mut data)?;
+    ensure!(data.len() as u64 <= MAX_BYTES, "Catalog too large");
+    let raw: Value = serde_json::from_slice(&data)?;
+    let providers = raw.as_object().context("Expected provider catalog")?;
+    let exact: BTreeSet<_> = providers
+        .values()
+        .filter_map(|p| p["models"].as_object())
+        .flat_map(|m| m.keys().map(String::as_str))
+        .collect();
+    let mut updates = serde_json::Map::new();
+    let mut efforts = json!({});
+    for (name, p) in providers {
+        let Some(models) = p["models"].as_object() else {
+            continue;
+        };
+        let api = field(p, "api").and_then(|s| Url::parse(s).ok());
+        let service = api.as_ref().and_then(Url::host_str).unwrap_or(name);
+        for (slug, info) in models {
+            if !info.is_object() || slug.is_empty() {
+                continue;
+            }
+            if let Some(mut offered) = levels(&info["reasoning_options"]) {
+                if let Some(prev) = efforts[service][slug].as_str() {
+                    offered = offered
+                        .split_whitespace()
+                        .filter(|e| prev.split_whitespace().any(|v| v == *e))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                }
+                efforts[service][slug] = json!(offered);
+            }
+            merge(updates.entry(slug.clone()).or_insert(json!({})), info);
+            if let Some((_, bare)) = slug.rsplit_once('/')
+                && !exact.contains(bare)
+                && !bare.is_empty()
+            {
+                merge(updates.entry(bare.to_owned()).or_insert(json!({})), info);
+            }
+        }
+    }
+    updates.retain(|_, v| v.as_object().is_some_and(|m| !m.is_empty()));
+    let count = updates.len();
+    ensure!(
+        count > 0 || efforts != json!({}),
+        "No model metadata in catalog"
+    );
+    let _lock = store.lock("config.lock")?;
+    let mut cache = store.read("models.json", json!({}))?;
+    ensure!(cache.is_object(), "Invalid model cache");
+    if !cache["models"].is_object() {
+        cache["models"] = json!({});
+    }
+    for (slug, entry) in updates {
+        let dest = &mut cache["models"][slug];
+        if let (Some(prev), Value::Object(m)) = (dest.as_object_mut(), &entry) {
+            prev.extend(m.clone());
+        } else {
+            *dest = entry;
+        }
+    }
+    if efforts != json!({}) {
+        cache["efforts"] = efforts;
+    }
+    let now = crate::auth::now();
+    cache["fetched"] = json!(now);
+    cache["catalog_synced"] = json!(now);
+    store.write("models.json", &serde_json::to_vec(&cache)?)?;
+    ui_println!("Synced {count} models.");
+    Ok(())
+}
+
+/// Apply the reasoning controls supported by a chat-completions service.
+pub(crate) fn chat_reasoning(route: &Route, body: &mut Value) {
+    let url = Url::parse(&route.base).ok();
+    let host = url.as_ref().and_then(Url::host_str).unwrap_or_default();
+    let model = route
+        .model
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| model.starts_with(p));
+    let at = |domains: &[&str]| {
+        domains
+            .iter()
+            .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+    };
+    let off = route.effort == "none";
+    let toggle = if off { "disabled" } else { "enabled" };
+    let use_effort = if at(&["openrouter.ai"]) {
+        body["reasoning"] = json!({"effort":route.effort});
+        false
+    } else if at(&["mistral.ai"]) && starts(&["deepseek-v4"]) {
+        true
+    } else if at(&["deepseek.com"])
+        || starts(&["deepseek-reasoner", "deepseek-v3.2", "deepseek-v4"])
+    {
+        body["thinking"] = json!({"type":toggle});
+        !off && starts(&["deepseek-v4", "deepseek-flash"])
+    } else if at(&["moonshot.ai", "moonshot.cn", "kimi.ai", "kimi.com"])
+        || starts(&["kimi-k2", "kimi-k3"])
+    {
+        if starts(&["kimi-k2.7"]) {
+            body["thinking"] = json!({"type":"enabled"});
+        }
+        if starts(&["kimi-k2.5", "kimi-k2.6"]) {
+            body["thinking"] = json!({"type":toggle});
+        }
+        !off && starts(&["kimi-k3"])
+    } else if at(&["bigmodel.cn", "z.ai"]) || starts(&["glm-4.5", "glm-4.6", "glm-4.7", "glm-5"]) {
+        let always = starts(&[
+            "glm-5.3", "glm-5.4", "glm-5.5", "glm-5.6", "glm-5.7", "glm-5.8", "glm-5.9", "glm-6",
+            "glm-7", "glm-8", "glm-9",
+        ]);
+        body["thinking"] = json!({"type":if always{"enabled"}else{toggle}});
+        !off && (always || starts(&["glm-5.2"]))
+    } else if at(&["minimax.io", "minimax.cn", "minimaxi.com"])
+        || starts(&["minimax-m2", "minimax-m3"])
+    {
+        if starts(&["minimax-m3"]) && !starts(&["minimax-m3.1"]) {
+            body["thinking"] = json!({"type":if off{"disabled"}else{"adaptive"}});
+        }
+        !off && starts(&["minimax-m3.1", "minimax-m4"])
+    } else if at(&["aliyuncs.com", "qwencloud.com"]) {
+        body["enable_thinking"] = json!(!off);
+        !off && starts(&["qwen3.8", "qwen4"])
+    } else if at(&["mistral.ai"])
+        || starts(&["mistral-large-4", "mistral-medium-26", "mistral-medium-3"])
+    {
+        starts(&["mistral-medium-26", "mistral-medium-3"]) || (!off && starts(&["mistral-large-4"]))
+    } else if at(&["groq.com"]) && starts(&["gpt-oss", "qwen3"]) {
+        !off || starts(&["qwen3"])
+    } else if at(&["generativelanguage.googleapis.com"]) {
+        !off
+    } else {
+        starts(&[
+            "gemini-2.5",
+            "gemini-3",
+            "gemini-4",
+            "o1",
+            "o3",
+            "o4",
+            "gpt-5",
+            "gpt-6",
+            "grok-3-mini",
+            "grok-4",
+            "qwen3",
+            "qwen4",
+        ])
+    };
+    if use_effort {
+        body["reasoning_effort"] = json!(route.effort);
+    }
+}

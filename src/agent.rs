@@ -17,6 +17,19 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 pub fn models(store: &Store, route: &Route, oauth: &OpenAi) -> Result<()> {
+    for (id, name) in discover_models(store, route, oauth)? {
+        match name {
+            Some(name) if name != id => ui_println!("{id}  ({name})"),
+            _ => ui_println!("{id}"),
+        }
+    }
+    Ok(())
+}
+pub(crate) fn discover_models(
+    store: &Store,
+    route: &Route,
+    oauth: &OpenAi,
+) -> Result<Vec<(String, Option<String>)>> {
     let http = Transport::new(store, route, oauth, None)?;
     let result = match route.provider.as_str() {
         "copilot" => sdk::invoke(store, json!({"operation":"models"}), false)?,
@@ -27,18 +40,23 @@ pub fn models(store: &Store, route: &Route, oauth: &OpenAi) -> Result<()> {
         .as_array()
         .or_else(|| result["data"].as_array())
         .context("Missing model list")?;
+    let mut names = vec![];
     for item in items {
         if field(item, "visibility").is_some_and(|s| s != "list") {
             continue;
         }
-        if let Some(id) = field(item, "slug").or_else(|| field(item, "id")) {
-            match field(item, "display_name").or_else(|| field(item, "name")) {
-                Some(name) if name != id => ui_println!("{id}  ({name})"),
-                _ => ui_println!("{id}"),
-            }
+        if let Some(id) = field(item, "slug").or_else(|| field(item, "id"))
+            && !id.chars().any(char::is_control)
+        {
+            names.push((
+                id.to_string(),
+                field(item, "display_name")
+                    .or_else(|| field(item, "name"))
+                    .map(str::to_owned),
+            ));
         }
     }
-    Ok(())
+    Ok(names)
 }
 
 struct Turn {
@@ -78,13 +96,21 @@ fn responses(
     let mut body = json!({"model":r.model,"instructions":instructions,"input":history,"tools":tools,
         "parallel_tool_calls":true,"reasoning":{"effort":r.effort},"store":false,
         "include":["reasoning.encrypted_content"],"stream":true,"prompt_cache_key":session});
-    if http.summary_cap.is_none() && crate::terminal::enabled() {
+    if let Some(tier) = &http.service_tier {
+        body["service_tier"] = json!(tier);
+    }
+    if http.summary_cap.is_none()
+        && (crate::terminal::enabled() || http.control.is_some_and(|c| c.acp.is_some()))
+    {
         body["reasoning"]["summary"] = json!("auto");
     }
     if let Some(cap) = http.summary_cap.or(http.output_cap) {
         body["max_output_tokens"] = json!(cap);
     }
-    let mut data = http.request("/responses", Some(&body), Some(session))?;
+    decode_response(http.request("/responses", Some(&body), Some(session))?)
+}
+
+fn decode_response(mut data: Value) -> Result<Turn> {
     ensure!(
         data["status"] == "completed",
         "Model response failed or was cut off"
@@ -133,12 +159,13 @@ fn chat(http: &Transport, history: &[Value], instructions: &str, tools: &[Value]
             r.own() && r.mode == "auto",
             "Copilot uses the official SDK endpoint and sign-in"
         );
-        let mut result = sdk::invoke(
-            http.store,
-            json!({"operation":"call","model":r.model,
-            "prompt":instructions,"items":history,"tools":tools,"effort":r.effort}),
-            false,
-        )?;
+        let body = json!({"operation":"call","model":r.model,
+            "prompt":instructions,"items":history,"tools":tools,"effort":r.effort});
+        let send = || sdk::invoke(http.store, body.clone(), false);
+        let mut result = match &http.trace {
+            Some(trace) => trace.record(&body, send),
+            None => send(),
+        }?;
         ensure!(result["status"] == "completed", "Incomplete Copilot reply");
         (result["output"].take(), result["usage"].take())
     } else {
@@ -151,6 +178,7 @@ fn chat(http: &Transport, history: &[Value], instructions: &str, tools: &[Value]
         if let Some(cap) = http.summary_cap.or(http.output_cap) {
             body["max_completion_tokens"] = json!(cap);
         }
+        crate::catalog::chat_reasoning(r, &mut body);
         let mut data = http.request("/chat/completions", Some(&body), None)?;
         let choice = data["choices"]
             .get_mut(0)
@@ -186,6 +214,31 @@ fn anthropic(
     let mut body = json!({"model":r.model,"system":instructions,"messages":history,"max_tokens":http.summary_cap.or(http.output_cap).unwrap_or(8192),"stream":r.mode!="google"});
     if let Some(tool) = tools.first() {
         body["tools"] = json!([{"name":"bash","description":tool["description"],"input_schema":tool["parameters"]}]);
+    }
+    let model = r
+        .model
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .replace('.', "-");
+    if ![
+        "claude-haiku-4-5",
+        "claude-sonnet-4-5",
+        "claude-opus-4-5",
+        "claude-opus-4-1",
+        "claude-opus-4-0",
+        "claude-sonnet-4-0",
+        "claude-3",
+    ]
+    .iter()
+    .any(|m| model.starts_with(m))
+    {
+        if r.effort == "none" {
+            body["thinking"] = json!({"type":"disabled"});
+        } else {
+            body["thinking"] = json!({"type":"adaptive"});
+            body["output_config"] = json!({"effort":r.effort});
+        }
     }
     let path = if r.mode == "google" {
         body.as_object_mut()
@@ -259,6 +312,31 @@ pub fn summary(
     Ok(turn.text.trim().to_string())
 }
 
+fn deliver_queue(
+    control: &Control,
+    session: &mut Session,
+    store: &Store,
+    settings: &Value,
+    route: &Route,
+) -> Result<bool> {
+    let lines = control.steering();
+    let mut sent = false;
+    for (i, line) in lines.iter().enumerate() {
+        if let Err(error) = control
+            .check()
+            .and_then(|()| session.user(store, settings, route, line, true))
+        {
+            for pending in lines[i..].iter().rev() {
+                control.unreserve(pending.clone());
+            }
+            return Err(error);
+        }
+        crate::terminal::delivered(line);
+        sent = true;
+    }
+    Ok(sent)
+}
+
 pub fn run(
     store: &Store,
     settings: &Value,
@@ -270,7 +348,8 @@ pub fn run(
 ) -> Result<String> {
     ensure!(!route.model.is_empty(), "Set --model");
     let mut http = Transport::new(store, route, oauth, Some(control))?;
-    http.output_cap = session.record.config["max_output_tokens"].as_u64();
+    http.configure_session(session)?;
+    http.configure_steering(&session.record.config["mid_turn_steering"]);
     let tools = if session.record.agent {
         vec![shell::spec()]
     } else {
@@ -284,10 +363,7 @@ pub fn run(
         session.prepare(route)?;
         check_cost(session, control)?;
         if step > 0 {
-            for line in control.steering() {
-                crate::terminal::delivered(&line);
-                session.user(store, settings, route, &line, true)?;
-            }
+            deliver_queue(control, session, store, settings, route)?;
         }
         if !compacted {
             crate::compaction::compact(&mut http, session, control, &tools, None)?;
@@ -307,7 +383,20 @@ pub fn run(
             ANTHROPIC => anthropic(&http, &session.items, &session.instructions, &tools),
             _ => bail!("Unsupported provider"),
         };
+        for (prior, text) in http.continued.take() {
+            let first = decode_response(prior)?;
+            session.log(json!({"type":"assistant","text":first.text}))?;
+            session.finish_turn(route, first.items, &first.usage, false)?;
+            session.submit_steered(store, settings, route, &text)?;
+            session.log(json!({"type":"model_call","steered":true}))?;
+        }
         let mut turn = match result {
+            Err(e)
+                if e.is::<crate::transport::InvalidImage>() && session.remove_images(route)? =>
+            {
+                control.reset_stream();
+                continue;
+            }
             Err(e) if e.is::<InvalidInput>() && session.restore(route)? => {
                 control.reset_stream();
                 continue;
@@ -357,15 +446,9 @@ pub fn run(
         session.finish_turn(route, turn.items, &turn.usage, done)?;
         crate::terminal::status(session, route, store);
         control.check()?;
-        if done {
-            let messages = control.steering();
-            if messages.is_empty() {
-                return Ok(turn.text);
-            }
-            for line in messages {
-                crate::terminal::delivered(&line);
-                session.user(store, settings, route, &line, true)?;
-            }
+        if done && (step + 1 == limit || !deliver_queue(control, session, store, settings, route)?)
+        {
+            return Ok(turn.text);
         }
     }
     bail!("Reached --max-turns {limit} without a final answer")
@@ -398,6 +481,9 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
         }
         let args: Value = serde_json::from_str(&c.args).unwrap_or_default();
         session.log(json!({"type":"tool_start","name":c.name,"call_id":c.id,"args":args}))?;
+        if let Some(s) = &control.acp {
+            s.start(&c.id, &c.name, &args);
+        }
         let start_time = std::time::Instant::now();
         let log = session
             .dir
@@ -413,6 +499,17 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
             .last()
             .and_then(|s| s.strip_prefix("[exit "))
             .and_then(|s| s.split(',').next()?.parse::<i32>().ok());
+        if let Some(s) = &control.acp {
+            s.tool(
+                &c.id,
+                &output,
+                if code == Some(0) {
+                    "completed"
+                } else {
+                    "failed"
+                },
+            );
+        }
         let slot = match route.provider.as_str() {
             RESPONSES => &mut turn.items[start + i]["output"],
             ANTHROPIC => &mut turn.items[start]["content"][i]["content"],

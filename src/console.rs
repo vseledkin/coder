@@ -41,7 +41,35 @@ pub fn run(
     oauth: &OpenAi,
 ) -> Result<ExitCode> {
     let project = env::current_dir()?.canonicalize()?;
-    let previous = if cli.cont || cli.resume.is_some() {
+    let mut first = (!cli.first.is_empty()).then(|| cli.first.join(" "));
+    let control = Control::new(&cli)?;
+    crate::terminal::preferences(settings);
+    let previous = if cli.resume.as_deref() == Some("") {
+        ensure!(cli.prompt.is_none(), "Use -c or --resume ID with -p");
+        if history::entries(store, true)?
+            .iter()
+            .all(|r| r.title.is_empty())
+        {
+            ui_eprintln!("No saved sessions. Starting a new chat.");
+            None
+        } else if crate::terminal::enabled() {
+            crate::terminal::picker(store, "")?;
+            match control
+                .line()
+                .and_then(|line| line.strip_prefix("/resume ").map(str::to_owned))
+            {
+                Some(id) if !id.is_empty() => history::find(store, Some(&id))?,
+                _ => None,
+            }
+        } else {
+            history::list(store, false)?;
+            ui_eprint!("Session ID or prefix (Enter for new): ");
+            match control.line().filter(|s| !s.trim().is_empty()) {
+                Some(id) => history::find(store, Some(id.trim()))?,
+                None => None,
+            }
+        }
+    } else if cli.cont || cli.resume.is_some() {
         history::find(store, cli.resume.as_deref())?
     } else {
         None
@@ -71,6 +99,23 @@ pub fn run(
         }
         None => Route::new(&cli, settings)?,
     };
+    if cli.effort.is_some() {
+        let offered = crate::catalog::efforts(store, &route);
+        if !offered.contains(&route.effort.as_str()) {
+            ui_eprintln!(
+                "{} · {}",
+                route.model,
+                if offered.is_empty() {
+                    "Reasoning effort cannot be set".into()
+                } else {
+                    format!("Available reasoning levels: {}", offered.join(", "))
+                }
+            );
+            return Ok(ExitCode::from(2));
+        }
+    } else if !resumed || cli.model.is_some() {
+        crate::catalog::fit(store, &mut route);
+    }
     let prompt = match cli.prompt.as_deref() {
         Some("-") => {
             let mut text = String::new();
@@ -94,10 +139,9 @@ pub fn run(
         settings,
         client,
         oauth,
-        control: Control::new(&cli)?,
+        control,
         limit: cli.max_turns.get(),
     };
-    crate::terminal::preferences(settings);
     if let Some(branch) = &cli.worktree {
         let path = git::add(store, branch, cli.base.as_deref())?;
         ui_eprintln!("Worktree: {}", path.display());
@@ -142,7 +186,7 @@ pub fn run(
             Err(e) => Err(e),
         };
     }
-    loop {
+    'chat: loop {
         driver.control.configure(&cli, &session.record.config)?;
         if crate::terminal::enabled() {
             crate::terminal::replay(&session, skills::names(store, settings)?);
@@ -168,15 +212,18 @@ pub fn run(
             if !crate::terminal::enabled() {
                 ui_eprint!("coder> ");
             }
-            let Some(line) = driver.control.line() else {
-                return Ok(ExitCode::SUCCESS);
+            if let Some(text) = first.as_deref() {
+                crate::terminal::delivered(text);
+            }
+            let Some(line) = first.take().or_else(|| driver.control.line()) else {
+                break 'chat;
             };
-            let line = line.trim();
+            let line = line.trim_end();
             if line.is_empty() {
                 continue;
             }
             if matches!(line, "/quit" | "/exit") {
-                return Ok(ExitCode::SUCCESS);
+                break 'chat;
             }
             if let Some(command) = line.strip_prefix('!') {
                 if !driver.control.allow_bash {
@@ -198,7 +245,7 @@ pub fn run(
                 }
                 continue;
             }
-            if line.starts_with('/') {
+            if is_command(line) {
                 match driver.slash(&mut session, &mut route, line) {
                     Ok(true) => break,
                     Ok(false) => continue,
@@ -213,6 +260,23 @@ pub fn run(
             }
         }
     }
+    drop(driver);
+    if !session.items.is_empty() {
+        eprintln!("Resume with coder --resume {}", session.record.id);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn is_command(line: &str) -> bool {
+    line.split(char::is_whitespace)
+        .next()
+        .and_then(|s| s.strip_prefix('/'))
+        .is_some_and(|cmd| {
+            !cmd.is_empty()
+                && cmd.bytes().all(|c| {
+                    c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_')
+                })
+        })
 }
 
 impl Console<'_> {
@@ -225,7 +289,15 @@ impl Console<'_> {
     ) -> Result<String> {
         transport::preflight(self.store, route)?;
         self.control.begin();
-        s.user(self.store, self.settings, route, prompt, attachments)?;
+        if let Err(e) = s.user(self.store, self.settings, route, prompt, attachments) {
+            crate::terminal::receipt("error");
+            return Err(e);
+        }
+        let position = s
+            .dir
+            .read::<Vec<Value>>("messages.json", vec![])?
+            .len()
+            .saturating_sub(1);
         let before = if s.record.agent {
             snapshots::begin(&s.dir).unwrap_or_else(|e| {
                 ui_eprintln!("Snapshots unavailable: {e}");
@@ -244,7 +316,7 @@ impl Console<'_> {
             &self.control,
         );
         if let Some(tree) = before
-            && let Err(e) = snapshots::end(&s.dir, tree)
+            && let Err(e) = snapshots::end(&s.dir, tree, position)
         {
             ui_eprintln!("Could not save file changes: {e}");
         }
@@ -272,7 +344,7 @@ impl Console<'_> {
     }
 
     fn slash(&self, s: &mut Session, route: &mut Route, line: &str) -> Result<bool> {
-        let (cmd, args) = line.split_once(' ').unwrap_or((line, ""));
+        let (cmd, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let args = args.trim();
         match cmd {
             "/login" | "/logout" if crate::terminal::enabled() => {
@@ -343,16 +415,7 @@ impl Console<'_> {
             ),
             "/sessions" => history::list(self.store, true)?,
             "/resume" if args.is_empty() && crate::terminal::enabled() => {
-                let sessions: Vec<_> = history::entries(self.store, false)?
-                    .into_iter()
-                    .filter(|r| r.id != s.record.id && !r.title.is_empty())
-                    .map(|r| (r.id, r.title))
-                    .collect();
-                if sessions.is_empty() {
-                    ui_println!("No earlier sessions here.");
-                } else {
-                    crate::terminal::picker(sessions);
-                }
+                crate::terminal::picker(self.store, &s.record.id)?;
             }
             "/resume" if args.is_empty() => history::list(self.store, false)?,
             "/resume" => {
@@ -387,14 +450,56 @@ impl Console<'_> {
                     ui_println!("{}  {}", i + 1, text);
                 }
                 ui_println!(
-                    "Use /rewind NUMBER to rewind conversation only. /undo restores the last file change."
+                    "Use /rewind NUMBER to choose what to restore. /rewind NUMBER chat keeps files."
                 );
             }
             "/rewind" => {
-                let index = args
+                let (number, mode) = args.split_once(' ').unwrap_or((args, ""));
+                ensure!(
+                    matches!(mode, "" | "chat" | "files" | "files --yes"),
+                    "Use /rewind NUMBER [chat|files]"
+                );
+                let index = number
                     .parse::<usize>()?
                     .checked_sub(1)
                     .context("Message numbers start at 1")?;
+                let (_, label) = s.rewind_target(index)?;
+                ui_println!(
+                    "Rewind to before {}",
+                    crate::terminal::clean(label.lines().next().unwrap_or_default())
+                );
+                if mode != "chat" && (crate::terminal::enabled() || mode.starts_with("files")) {
+                    let plan = match snapshots::rewind(&s.dir, index) {
+                        Ok(plan) => plan,
+                        Err(e) => {
+                            ui_println!("{e}. Use /rewind {number} chat to keep files.");
+                            return Ok(false);
+                        }
+                    };
+                    if let Some(plan) = plan {
+                        let choice = if mode == "files --yes" {
+                            'y'
+                        } else if crate::terminal::enabled() {
+                            crate::terminal::confirm(
+                                "Rewind chat and files?  y both · c chat only · Enter cancel",
+                            )
+                        } else {
+                            ui_println!("Confirm with /rewind {number} files --yes");
+                            return Ok(false);
+                        };
+                        match choice {
+                            'y' => plan.commit(&s.dir)?,
+                            'c' => (),
+                            _ => return Ok(false),
+                        }
+                    } else if crate::terminal::enabled()
+                        && crate::terminal::confirm(
+                            "No matching file changes. Rewind chat?  y yes · Enter cancel",
+                        ) != 'y'
+                    {
+                        return Ok(false);
+                    }
+                }
                 let text = s.rewind(index)?;
                 if crate::terminal::enabled() {
                     crate::terminal::replay(s, skills::names(self.store, self.settings)?);
@@ -425,11 +530,14 @@ impl Console<'_> {
                 if !args.is_empty() {
                     if cmd == "/model" {
                         route.model = args.into();
+                        crate::catalog::fit(self.store, route);
                         s.reprice(self.store, self.settings, route);
                     } else {
+                        let offered = crate::catalog::efforts(self.store, route);
                         ensure!(
-                            matches!(args, "none" | "low" | "medium" | "high" | "xhigh" | "max"),
-                            "Unknown reasoning effort"
+                            offered.contains(&args),
+                            "Unsupported reasoning effort. Available levels: {}",
+                            offered.join(", ")
                         );
                         route.effort = args.into();
                     }
@@ -452,6 +560,7 @@ impl Console<'_> {
                 s.prepare(route)?;
                 let mut http =
                     transport::Transport::new(self.store, route, self.oauth, Some(&self.control))?;
+                http.configure_session(s)?;
                 let tools = if s.record.agent {
                     vec![crate::shell::spec()]
                 } else {
@@ -481,7 +590,21 @@ impl Console<'_> {
             },
             "/worktree" => git::worktree(self.store, git::Worktree::List)?,
             "/diff" => snapshots::diff(&s.dir, args)?,
-            "/undo" => snapshots::undo(&s.dir)?,
+            "/undo" => {
+                ensure!(matches!(args, "" | "--yes"), "Use /undo [--yes]");
+                let plan = snapshots::undo(&s.dir)?;
+                if args == "--yes"
+                    || crate::terminal::enabled()
+                        && crate::terminal::confirm(
+                            "Undo these file changes?  y undo · Enter keep files",
+                        ) == 'y'
+                {
+                    plan.commit(&s.dir)?;
+                    ui_println!("Undid the last recorded file changes.");
+                } else if !crate::terminal::enabled() {
+                    ui_println!("Files unchanged. Confirm with /undo --yes");
+                }
+            }
             _ => {
                 if let Some(task) = skills::expand(self.store, self.settings, line)? {
                     self.turn(s, route, &task, false)?;

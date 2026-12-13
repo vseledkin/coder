@@ -1,0 +1,183 @@
+//! Responses WebSocket steering with ordered fallback to ordinary queued messages.
+
+// Rust guideline compliant 2026-08-12
+
+use super::{Control, InvalidImage, Overflow, Route, interrupted, invalid_image, overflow};
+use crate::{auth::field, config::RESPONSES, stream::Decoder};
+use anyhow::{Context, Result, bail, ensure};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::{cell::RefCell, time::Duration};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{Message, client::IntoClientRequest},
+};
+
+pub(super) fn enabled(route: &Route, setting: &Value) -> bool {
+    if route.provider != RESPONSES || setting == false || setting == "off" {
+        return false;
+    }
+    if setting == true || setting == "on" {
+        return true;
+    }
+    route.own()
+        && route
+            .model
+            .rsplit('/')
+            .next()
+            .and_then(|s| s.strip_prefix("gpt-"))
+            .and_then(|s| s.split(['.', '-']).next()?.parse::<u32>().ok())
+            .is_some_and(|n| n >= 6)
+}
+
+// The service has consumed a steer only after starting its continuation.
+// Keep original queue order on a failed steer, a tool boundary or a disconnect.
+struct Chain<'a> {
+    control: &'a Control,
+    waiting: Option<String>,
+    prior: Vec<(Value, String)>,
+}
+impl Drop for Chain<'_> {
+    fn drop(&mut self) {
+        if let Some(text) = self.waiting.take() {
+            self.control.unreserve(text)
+        }
+        for (_, text) in self.prior.drain(..).rev() {
+            self.control.unreserve(text)
+        }
+    }
+}
+
+pub(super) async fn request(
+    control: &Control,
+    url: &str,
+    token: Option<&str>,
+    session: &str,
+    body: &Value,
+    continued: &RefCell<Vec<(Value, String)>>,
+) -> Result<Option<Value>> {
+    let cancel = async {
+        loop {
+            control.check()?;
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    };
+    tokio::select! {
+        value=exchange(control,url,token,session,body,continued)=>value,
+        value=cancel=>value,
+    }
+}
+async fn exchange(
+    control: &Control,
+    url: &str,
+    token: Option<&str>,
+    session: &str,
+    body: &Value,
+    continued: &RefCell<Vec<(Value, String)>>,
+) -> Result<Option<Value>> {
+    let url = url.replacen("http", "ws", 1);
+    let mut req = url.into_client_request()?;
+    req.headers_mut().insert("session_id", session.parse()?);
+    if let Some(key) = token {
+        req.headers_mut()
+            .insert("authorization", format!("Bearer {key}").parse()?);
+    }
+    let Ok(Ok((mut socket, _))) = tokio::time::timeout(
+        control.idle.min(Duration::from_secs(10)),
+        connect_async(req),
+    )
+    .await
+    else {
+        // Only retry via HTTP when the handshake failed before sending the model request.
+        return Ok(None);
+    };
+    let mut create = body.clone();
+    let args = create.as_object_mut().context("Missing request body")?;
+    args.remove("stream");
+    args.remove("background");
+    create["type"] = json!("response.create");
+    socket
+        .send(Message::text(create.to_string()))
+        .await
+        .map_err(|_| interrupted())?;
+    let mut chain = Chain {
+        control,
+        waiting: None,
+        prior: vec![],
+    };
+    let mut decoder = Decoder::default();
+    let mut current = None::<String>;
+    let mut completed = None::<Value>;
+    let mut accepted = false;
+    let mut blocked = false;
+    let mut tick = tokio::time::interval(Duration::from_millis(30));
+    let mut last = tokio::time::Instant::now();
+    loop {
+        let msg = tokio::select! {
+            _=tick.tick()=>{
+                if last.elapsed()>=control.idle{return Err(interrupted())}
+                if !blocked&&chain.waiting.is_none()&&completed.is_none()&&let Some(id)=&current&&let Some(text)=control.reserve(){
+                    let steer=json!({"type":"response.steer","previous_response_id":id,"input":text});
+                    chain.waiting=Some(text);
+                    socket.send(Message::text(steer.to_string())).await.map_err(|_|interrupted())?;
+                }
+                continue;
+            }
+            m=socket.next()=>m.and_then(Result::ok).ok_or_else(interrupted)?,
+        };
+        if msg.is_close() {
+            return Err(interrupted());
+        }
+        if !msg.is_text() {
+            continue;
+        }
+        last = tokio::time::Instant::now();
+        let event: Value = serde_json::from_str(msg.to_text()?)?;
+        let kind = field(&event, "type").unwrap_or_default();
+        match kind {
+            "response.steer.accepted" => accepted = chain.waiting.is_some(),
+            "response.steer.failed" => {
+                blocked = true;
+                accepted = false;
+            }
+            "response.created" => {
+                if let Some(previous) = completed.take() {
+                    ensure!(accepted, "Unexpected model continuation");
+                    let text = chain.waiting.take().context("Missing queued message")?;
+                    control.reset_stream();
+                    crate::terminal::delivered(&text);
+                    chain.prior.push((previous, text));
+                    accepted = false;
+                }
+                current = field(&event["response"], "id").map(str::to_owned);
+                decoder = Decoder::default();
+            }
+            "error" | "response.failed" | "response.incomplete" => {
+                let error = event.to_string().to_ascii_lowercase();
+                if invalid_image(&error) {
+                    return Err(InvalidImage.into());
+                }
+                if overflow(&error) {
+                    return Err(Overflow.into());
+                }
+                bail!("WebSocket model response failed")
+            }
+            _ => {
+                if let Some(data) = decoder.push(kind, &event, Some(control))? {
+                    completed = Some(data)
+                }
+            }
+        }
+        if let Some(data) = &completed {
+            let tool = data["output"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|v| v["type"] == "function_call");
+            if blocked || tool || chain.waiting.is_none() {
+                *continued.borrow_mut() = std::mem::take(&mut chain.prior);
+                return Ok(completed);
+            }
+        }
+    }
+}

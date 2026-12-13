@@ -109,7 +109,15 @@ pub(super) fn connect(name: &str, spec: &Value, timeout: Duration) -> Result<Pro
     }
 }
 
-fn handle(mut stream: UnixStream, rpc: &mut Rpc<'_>) -> Result<()> {
+pub(super) fn editor(address: &str, name: &str, timeout: Duration) -> Result<Proxy> {
+    let mut socket = UnixStream::connect(address).context("Please reconnect the ACP client")?;
+    socket.set_read_timeout(Some(timeout))?;
+    socket.set_write_timeout(Some(timeout))?;
+    writeln!(socket, "{name}")?;
+    Ok(Proxy(BufReader::new(socket)))
+}
+
+pub(super) fn handle(mut stream: UnixStream, rpc: &mut Rpc<'_>) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -124,6 +132,7 @@ fn handle(mut stream: UnixStream, rpc: &mut Rpc<'_>) -> Result<()> {
         let method = method.to_owned();
         let result = match rpc.request(&method, req["params"].take()) {
             Ok(value) => json!({"result":value}),
+            Err(_) if rpc.spec["_literal"] == true => json!({"error":"Editor MCP request failed"}),
             Err(error) => json!({"error":error.to_string()}),
         };
         writeln!(stream, "{result}")?;

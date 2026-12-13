@@ -1,0 +1,472 @@
+//! ACP v1 over newline-delimited JSON-RPC with an independent task per editor session.
+
+// Rust guideline compliant 2026-08-12
+
+mod content;
+use crate::{
+    Cli, agent,
+    auth::{Store, field},
+    config::Route,
+    control::Control,
+    history::{self, Record},
+    oauth::OpenAi,
+    session::Session,
+    transport,
+};
+use anyhow::Result;
+pub(crate) use content::Sink;
+use reqwest::blocking::Client;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    io::{self, BufRead, Read, Write},
+    os::fd::AsFd,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+const MAX_FRAME: u64 = 16 * 1024 * 1024;
+const STALL: Duration = Duration::from_secs(5);
+
+#[derive(Clone)]
+struct Wire {
+    out: mpsc::SyncSender<Value>,
+    stopped: Arc<AtomicBool>,
+}
+impl Wire {
+    fn send(&self, mut message: Value) {
+        let start = Instant::now();
+        while !self.stopped.load(Ordering::Relaxed) {
+            match self.out.try_send(message) {
+                Ok(()) => return,
+                Err(mpsc::TrySendError::Full(v)) if start.elapsed() < STALL => {
+                    message = v;
+                    thread::sleep(Duration::from_millis(10));
+                }
+                _ => {
+                    self.stopped.store(true, Ordering::Relaxed);
+                    return;
+                }
+            }
+        }
+    }
+    fn reply(&self, id: Value, result: Reply) {
+        self.send(match result {
+            Ok(value) => json!({"jsonrpc":"2.0","id":id,"result":value}),
+            Err((code, message)) => {
+                json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
+            }
+        });
+    }
+}
+type Reply = std::result::Result<Value, (i32, &'static str)>;
+const INVALID: (i32, &str) = (-32602, "Invalid parameters or session.");
+const BUSY: (i32, &str) = (
+    -32000,
+    "Session unavailable or busy. The prompt was not sent.",
+);
+const FAILED: (i32, &str) = (-32603, "Coder could not complete this turn.");
+struct Job {
+    id: Value,
+    cancel: Arc<AtomicBool>,
+    thread: thread::JoinHandle<()>,
+}
+struct Chat {
+    settings: Value,
+    cwd: PathBuf,
+    servers: Value,
+    refresh: bool,
+    job: Option<Job>,
+}
+enum Event {
+    Line(Vec<u8>),
+    Done(String, Reply),
+    Eof,
+    TooLarge,
+}
+struct Server {
+    cli: Cli,
+    store: Store,
+    client: Client,
+    wire: Wire,
+    tx: mpsc::SyncSender<Event>,
+    ready: bool,
+    chats: HashMap<String, Chat>,
+}
+impl Server {
+    fn open(&mut self, p: &Value, load: bool) -> Reply {
+        let cwd = PathBuf::from(field(p, "cwd").ok_or(INVALID)?);
+        if !cwd.is_absolute() || !cwd.is_dir() {
+            return Err(INVALID);
+        }
+        let cwd = cwd.canonicalize().map_err(|_| INVALID)?;
+        let settings = crate::config::settings(&self.store).map_err(|_| FAILED)?;
+        let servers =
+            crate::mcp::editor::validate(&p["mcpServers"], &settings).map_err(|_| INVALID)?;
+        let mut record = if load {
+            let sid = field(p, "sessionId").ok_or(INVALID)?;
+            if self.chats.get(sid).is_some_and(|s| s.job.is_some()) {
+                return Err(BUSY);
+            }
+            let record = history::find(&self.store, Some(sid))
+                .map_err(|_| INVALID)?
+                .ok_or(INVALID)?;
+            if record.id != sid || record.cwd != cwd {
+                return Err(INVALID);
+            }
+            record
+        } else {
+            let mut route = Route::new(&self.cli, &settings).map_err(|_| INVALID)?;
+            if self.cli.effort.is_some() {
+                if !crate::catalog::efforts(&self.store, &route).contains(&route.effort.as_str()) {
+                    return Err(INVALID);
+                }
+            } else {
+                crate::catalog::fit(&self.store, &mut route);
+            }
+            let mut record =
+                Record::new(&route, self.cli.allow_bash, cwd.clone(), "").map_err(|_| FAILED)?;
+            record.cwd = cwd.clone();
+            record.info["interactive"] = json!(true);
+            record
+        };
+        let sid = record.id.clone();
+        if self.chats.len() >= 64 && !self.chats.contains_key(&sid) {
+            return Err((-32001, "Too many open sessions."));
+        }
+        let mut names: std::collections::BTreeSet<String> =
+            serde_json::from_value(record.info["acp_mcp_names"].clone()).unwrap_or_default();
+        names.extend(servers.as_object().ok_or(INVALID)?.keys().cloned());
+        record.info["acp_mcp_names"] = json!(names);
+        let session =
+            Session::open(&self.store, &settings, record, load, false).map_err(|_| BUSY)?;
+        session.record.save(&session.dir).map_err(|_| FAILED)?;
+        if load {
+            self.sink(&sid, cwd.clone())
+                .replay(&session.dir)
+                .map_err(|_| FAILED)?;
+        }
+        self.chats.insert(
+            sid.clone(),
+            Chat {
+                settings,
+                cwd,
+                servers,
+                refresh: load,
+                job: None,
+            },
+        );
+        Ok(if load {
+            json!({})
+        } else {
+            json!({"sessionId":sid})
+        })
+    }
+    fn sink(&self, sid: &str, cwd: PathBuf) -> Sink {
+        Sink {
+            wire: self.wire.clone(),
+            sid: sid.into(),
+            cwd,
+            current: Default::default(),
+        }
+    }
+    fn prompt(&mut self, p: &Value, id: Value) -> Reply {
+        let sid = field(p, "sessionId").ok_or(INVALID)?.to_owned();
+        let chat = self.chats.get(&sid).ok_or(INVALID)?;
+        if chat.job.is_some() {
+            return Err(BUSY);
+        }
+        let prompt = content::parse(&p["prompt"]).map_err(|_| INVALID)?;
+        let record =
+            Record::load(&Store(self.store.0.join("sessions").join(&sid))).map_err(|_| INVALID)?;
+        if record.id != sid
+            || record.cwd != chat.cwd
+            || self.store.0.join("sessions").join(&sid).is_symlink()
+        {
+            return Err(INVALID);
+        }
+        transport::preflight(&self.store, &record.route).map_err(|_| {
+            (
+                -32000,
+                "Authentication required. Run coder login in a terminal.",
+            )
+        })?;
+        let mut session =
+            Session::open(&self.store, &chat.settings, record, true, false).map_err(|_| BUSY)?;
+        session.set_bash(self.cli.allow_bash).map_err(|_| FAILED)?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut control =
+            Control::detached(&self.cli, self.sink(&sid, chat.cwd.clone()), cancel.clone())
+                .map_err(|_| FAILED)?;
+        control
+            .configure(&self.cli, &session.record.config)
+            .map_err(|_| FAILED)?;
+        control.begin();
+        let client = self.client.clone();
+        let store = Store(self.store.0.clone());
+        let settings = chat.settings.clone();
+        let tx = self.tx.clone();
+        let limit = self.cli.max_turns.get();
+        let chat = self.chats.get_mut(&sid).ok_or(INVALID)?;
+        let servers = chat.servers.clone();
+        let refresh = std::mem::take(&mut chat.refresh);
+        let thread = thread::spawn(move || {
+            let result = Turn {
+                store,
+                client,
+                settings,
+                servers,
+                refresh,
+                limit,
+            }
+            .run(&control, &mut session, prompt);
+            let reason = if control.cancelled.load(Ordering::Relaxed) {
+                Ok("cancelled")
+            } else {
+                match result {
+                    Ok(()) => Ok("end_turn"),
+                    Err(e) if e.is::<transport::Overflow>() => Ok("max_tokens"),
+                    Err(e) if e.to_string().starts_with("Reached --max-turns") => {
+                        Ok("max_turn_requests")
+                    }
+                    Err(e) if e.to_string() == "Model declined the task" => Ok("refusal"),
+                    Err(_) => Err(FAILED),
+                }
+            };
+            drop(session);
+            let _ = tx.send(Event::Done(sid, reason.map(|r| json!({"stopReason":r}))));
+        });
+        chat.job = Some(Job { id, cancel, thread });
+        Ok(Value::Null)
+    }
+    fn dispatch(&mut self, method: &str, p: &Value, id: Value) -> Reply {
+        if !p.is_object() {
+            return Err(INVALID);
+        }
+        match method {
+            "initialize" if !self.ready => {
+                if p["protocolVersion"].as_u64().unwrap_or(0) == 0
+                    || p.get("clientCapabilities").is_some_and(|v| !v.is_object())
+                {
+                    return Err(INVALID);
+                }
+                self.ready = true;
+                Ok(
+                    json!({"protocolVersion":1,"agentInfo":{"name":"coder","version":env!("CARGO_PKG_VERSION")},"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":false}},"authMethods":[]}),
+                )
+            }
+            _ if !self.ready || method == "initialize" => {
+                Err((-32600, "Initialize the connection exactly once."))
+            }
+            "session/new" | "session/load" => self.open(p, method == "session/load"),
+            "session/prompt" => self.prompt(p, id),
+            "session/cancel" => {
+                let chat = self
+                    .chats
+                    .get(field(p, "sessionId").ok_or(INVALID)?)
+                    .ok_or(INVALID)?;
+                if let Some(job) = &chat.job {
+                    job.cancel.store(true, Ordering::Relaxed)
+                }
+                Ok(json!({}))
+            }
+            _ => Err((-32601, "Method not found")),
+        }
+    }
+    fn receive(&mut self, raw: &[u8]) {
+        let Ok(msg) = serde_json::from_slice::<Value>(raw) else {
+            return self.wire.reply(Value::Null, Err((-32700, "Parse error")));
+        };
+        let id = msg["id"].clone();
+        let notification = msg.get("id").is_none();
+        let method = field(&msg, "method").unwrap_or_default();
+        if msg["jsonrpc"] != "2.0"
+            || method.is_empty()
+            || !(id.is_string() || id.is_i64() || id.is_u64() || id.is_null())
+            || (!notification
+                && self
+                    .chats
+                    .values()
+                    .any(|c| c.job.as_ref().is_some_and(|j| j.id == id)))
+        {
+            return self.wire.reply(
+                Value::Null,
+                Err((-32600, "Invalid request or duplicate ID")),
+            );
+        }
+        if notification && method != "session/cancel" {
+            return;
+        }
+        let reply = self.dispatch(method, msg.get("params").unwrap_or(&json!({})), id.clone());
+        if !notification && (method != "session/prompt" || reply.is_err()) {
+            self.wire.reply(id, reply)
+        }
+    }
+}
+
+struct Turn {
+    store: Store,
+    client: Client,
+    settings: Value,
+    servers: Value,
+    refresh: bool,
+    limit: u32,
+}
+impl Turn {
+    fn run(self, control: &Control, session: &mut Session, prompt: content::Prompt) -> Result<()> {
+        let Self {
+            store,
+            client,
+            mut settings,
+            servers,
+            refresh,
+            limit,
+        } = self;
+        let route = session.record.route.clone();
+        let _broker = crate::mcp::editor::Broker::start(session, &servers, &mut settings)?;
+        if refresh && session.record.agent && !session.items.is_empty() {
+            let note = crate::mcp::context(&settings)?;
+            session.mcp_refresh = Some(if note.is_empty() {
+                "No MCP servers.".into()
+            } else {
+                note
+            });
+        }
+        control.check()?;
+        session.submit(&store, &settings, &route, &prompt.text, &prompt.images)?;
+        let answer = agent::run(
+            &store,
+            &settings,
+            &route,
+            &OpenAi::new(&client),
+            session,
+            limit,
+            control,
+        );
+        let status = if control.cancelled.load(Ordering::Relaxed) {
+            "interrupted"
+        } else if answer.is_ok() {
+            "done"
+        } else {
+            "error"
+        };
+        if answer.is_err() && !control.partial().is_empty() {
+            session.partial(&route, &control.partial())?
+        }
+        session.result(status, answer.as_deref().unwrap_or(""), true)?;
+        session.log(json!({"type":"result","status":status}))?;
+        answer.map(|_| ())
+    }
+}
+
+fn reader(tx: mpsc::SyncSender<Event>) {
+    let mut input = io::stdin().lock();
+    loop {
+        let mut buf = vec![];
+        match input
+            .by_ref()
+            .take(MAX_FRAME + 1)
+            .read_until(b'\n', &mut buf)
+        {
+            Ok(0) | Err(_) => break,
+            Ok(_) if buf.strip_suffix(b"\n").unwrap_or(&buf).len() > MAX_FRAME as usize => {
+                let _ = tx.send(Event::TooLarge);
+                return;
+            }
+            Ok(_) => {
+                if tx.send(Event::Line(buf)).is_err() {
+                    return;
+                }
+            }
+        }
+    }
+    let _ = tx.send(Event::Eof);
+}
+
+pub fn serve(cli: Cli, store: Store, client: Client) -> Result<()> {
+    let (tx, rx) = mpsc::sync_channel(16);
+    let (out, writer) = mpsc::sync_channel::<Value>(32);
+    let stopped = Arc::new(AtomicBool::new(false));
+    for sig in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
+        signal_hook::flag::register(sig, stopped.clone())?;
+    }
+    let mut stdout = std::fs::File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    let (done, flushed) = mpsc::channel();
+    let failed = stopped.clone();
+    let writing = Arc::new(std::sync::Mutex::new(None));
+    let stamp = writing.clone();
+    thread::spawn(move || {
+        for value in writer {
+            *stamp.lock().expect("writer clock poisoned") = Some(Instant::now());
+            if writeln!(stdout, "{value}").is_err() {
+                failed.store(true, Ordering::Relaxed);
+                break;
+            }
+            *stamp.lock().expect("writer clock poisoned") = None;
+        }
+        let _ = done.send(());
+    });
+    let mut server = Server {
+        cli,
+        store,
+        client,
+        tx: tx.clone(),
+        wire: Wire {
+            out,
+            stopped: stopped.clone(),
+        },
+        chats: HashMap::new(),
+        ready: false,
+    };
+    thread::spawn(move || reader(tx));
+    while !stopped.load(Ordering::Relaxed) {
+        if writing
+            .lock()
+            .expect("writer clock poisoned")
+            .is_some_and(|t| t.elapsed() > STALL)
+        {
+            stopped.store(true, Ordering::Relaxed);
+            break;
+        }
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(Event::Line(line)) => server.receive(&line),
+            Ok(Event::TooLarge) => {
+                server
+                    .wire
+                    .reply(Value::Null, Err((-32600, "Frame exceeds 16 MiB")));
+                break;
+            }
+            Ok(Event::Eof) => break,
+            Ok(Event::Done(sid, reply)) => {
+                if let Some(job) = server.chats.get_mut(&sid).and_then(|c| c.job.take()) {
+                    let _ = job.thread.join();
+                    server.wire.reply(job.id, reply)
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => (),
+            Err(_) => break,
+        }
+    }
+    drop(rx);
+    for chat in server.chats.values() {
+        if let Some(job) = &chat.job {
+            job.cancel.store(true, Ordering::Relaxed)
+        }
+    }
+    for chat in server.chats.values_mut() {
+        if let Some(job) = chat.job.take() {
+            let _ = job.thread.join();
+        }
+    }
+    drop(server);
+    if !stopped.load(Ordering::Relaxed) {
+        let _ = flushed.recv_timeout(STALL);
+    }
+    Ok(())
+}

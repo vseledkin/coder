@@ -39,6 +39,9 @@ enum Action {
     },
     Rm {
         id: String,
+        /// Skip the confirmation prompt
+        #[arg(short, long)]
+        yes: bool,
     },
 }
 
@@ -81,7 +84,7 @@ impl Record {
         })
     }
 
-    fn load(dir: &Store) -> Result<Self> {
+    pub(crate) fn load(dir: &Store) -> Result<Self> {
         let mut info: Value = dir.read("session.json", Value::Null)?;
         let id = info["id"]
             .as_str()
@@ -237,6 +240,31 @@ pub fn entries(store: &Store, all: bool) -> Result<Vec<Record>> {
     Ok(found)
 }
 
+/// Load prior inputs, with this directory most recent in the recall order.
+pub(crate) fn inputs(store: &Store, current: &Record) -> Vec<String> {
+    let mut old = entries(store, true).unwrap_or_default();
+    old.retain(|r| r.id != current.id);
+    old.sort_by_key(|r| (r.cwd != current.cwd, std::cmp::Reverse(r.updated)));
+    let mut lines = vec![];
+    for record in old {
+        let dir = Store(store.0.join("sessions").join(record.id));
+        let messages: Vec<Value> = dir.read("messages.json", vec![]).unwrap_or_default();
+        for m in messages.iter().rev() {
+            if let Some(text) = m["text"].as_str().filter(|s| !s.is_empty()) {
+                lines.push(crate::terminal::clean(text));
+                if lines.len() >= 1000 {
+                    break;
+                }
+            }
+        }
+        if lines.len() >= 1000 {
+            break;
+        }
+    }
+    lines.reverse();
+    lines
+}
+
 pub fn find(store: &Store, prefix: Option<&str>) -> Result<Option<Record>> {
     let records = entries(store, prefix.is_some())?;
     let Some(id) = prefix else {
@@ -277,13 +305,39 @@ pub fn list(store: &Store, all: bool) -> Result<()> {
     Ok(())
 }
 
+fn trash(store: &Store, record: &Record, dir: &Store) -> Result<()> {
+    let trash = store.0.join("trash");
+    fs::create_dir_all(&trash)?;
+    ensure!(!trash.is_symlink(), "Invalid trash folder");
+    let target = trash.join(&record.id);
+    ensure!(!target.try_exists()?, "Session already in trash");
+    dir.write(".trashed-at", b"")?;
+    fs::rename(&dir.0, target)?;
+    Ok(())
+}
+
+/// Change a picker entry under its session lock after explicit confirmation.
+pub(crate) fn manage(store: &Store, id: &str, title: Option<&str>) -> Result<()> {
+    let mut record = find(store, Some(id))?.context("Missing session")?;
+    ensure!(record.id == id, "Session changed");
+    let dir = Store(store.0.join("sessions").join(id));
+    let _lock = lock(&dir)?;
+    if let Some(title) = title {
+        ensure!(!title.trim().is_empty(), "Enter a title");
+        record.title = title.trim().to_owned();
+        record.save(&dir)
+    } else {
+        trash(store, &record, &dir)
+    }
+}
+
 pub fn command(store: &Store, options: Options) -> Result<()> {
     let Some(action) = options.action else {
         return list(store, options.all);
     };
     let id = match &action {
         Action::List { all } => return list(store, *all || options.all),
-        Action::Export { id, .. } | Action::Rename { id, .. } | Action::Rm { id } => id,
+        Action::Export { id, .. } | Action::Rename { id, .. } | Action::Rm { id, .. } => id,
     };
     let mut record = find(store, Some(id))?.context("No session")?;
     let dir = Store(store.0.join("sessions").join(&record.id));
@@ -294,10 +348,19 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
             record.title = name;
             record.save(&dir)?;
         }
-        Action::Rm { .. } => {
-            let trash = store.0.join("trash");
-            fs::create_dir_all(&trash)?;
-            fs::rename(&dir.0, trash.join(&record.id))?;
+        Action::Rm { yes, .. } => {
+            if !yes {
+                eprint!(
+                    "Move {} ({}) to trash? [y/N] ",
+                    record.id,
+                    crate::terminal::clean(&record.title)
+                );
+                std::io::stderr().flush()?;
+                let mut line = String::new();
+                std::io::stdin().read_line(&mut line)?;
+                ensure!(line.trim().eq_ignore_ascii_case("y"), "Cancelled");
+            }
+            trash(store, &record, &dir)?;
             ui_println!("Moved {} to trash.", record.id);
         }
         Action::List { .. } => unreachable!("handled above"),
@@ -383,14 +446,7 @@ pub fn export(dir: &Store, path: Option<&Path>) -> Result<()> {
         if matches!(ext.as_str(), "md" | "markdown") {
             export_markdown(dir, &mut output)?;
         } else if ext == "html" {
-            let escaped = transcript
-                .replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;");
-            write!(
-                output,
-                "<!doctype html><meta charset=utf-8><title>Coder</title><style>pre{{white-space:pre-wrap;overflow-wrap:anywhere;max-width:90ch;margin:auto}}</style><pre>{escaped}</pre>"
-            )?;
+            crate::html::export(&mut output, &serde_json::from_str(&transcript)?)?;
         } else {
             output.write_all(transcript.as_bytes())?;
         }
@@ -400,13 +456,17 @@ pub fn export(dir: &Store, path: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-pub fn stats(store: &Store, days: u32) -> Result<()> {
+pub fn stats(store: &Store, days: u32, by_model: bool) -> Result<()> {
     let since = Utc::now().timestamp() - i64::from(days) * 86400;
-    let mut calls = 0;
-    let mut input = 0u64;
-    let mut output = 0u64;
-    let mut cost = 0.0;
-    let mut unknown = 0;
+    #[derive(Default)]
+    struct Total {
+        calls: u64,
+        input: u64,
+        output: u64,
+        cost: f64,
+        unknown: u64,
+    }
+    let mut totals = std::collections::BTreeMap::<String, Total>::new();
     for record in entries(store, true)? {
         let Ok(file) = fs::File::open(
             store
@@ -417,13 +477,13 @@ pub fn stats(store: &Store, days: u32) -> Result<()> {
         ) else {
             continue;
         };
-        let previous = (calls, input, output, cost, unknown);
+        let mut local = std::collections::BTreeMap::<String, Total>::new();
         for line in BufReader::new(file).lines() {
             let Ok(v) = serde_json::from_str::<Value>(&line?) else {
                 continue;
             };
             if v["type"] == "fork_origin" {
-                (calls, input, output, cost, unknown) = previous;
+                local.clear();
                 continue;
             }
             if (v["type"] != "usage" && v["kind"] != "model_call")
@@ -435,24 +495,102 @@ pub fn stats(store: &Store, days: u32) -> Result<()> {
             {
                 continue;
             }
-            calls += 1;
-            input += v["input"]
+            let model = if by_model {
+                v["request_model"]
+                    .as_str()
+                    .or_else(|| v["model"].as_str())
+                    .unwrap_or(&record.route.model)
+            } else {
+                ""
+            };
+            let total = local.entry(model.to_owned()).or_default();
+            total.calls += 1;
+            total.input += v["input"]
                 .as_u64()
                 .or_else(|| v["input_tokens"].as_u64())
                 .unwrap_or_default();
-            output += v["output"]
+            total.output += v["output"]
                 .as_u64()
                 .or_else(|| v["output_tokens"].as_u64())
                 .unwrap_or_default();
             if let Some(n) = v["cost_usd"].as_f64() {
-                cost += n;
+                total.cost += n;
             } else {
-                unknown += 1;
+                total.unknown += 1;
             }
         }
+        for (model, row) in local {
+            let sum = totals.entry(model).or_default();
+            sum.calls += row.calls;
+            sum.input += row.input;
+            sum.output += row.output;
+            sum.cost += row.cost;
+            sum.unknown += row.unknown;
+        }
     }
-    ui_println!(
-        "Coder · {days} days · {calls} calls · {input} input · {output} output · ${cost:.6} known cost · {unknown} unpriced"
-    );
+    if totals.is_empty() {
+        totals.insert(String::new(), Total::default());
+    }
+    for (
+        model,
+        Total {
+            calls,
+            input,
+            output,
+            cost,
+            unknown,
+        },
+    ) in totals
+    {
+        let name = if model.is_empty() {
+            "Coder".into()
+        } else {
+            format!("Coder · {}", crate::terminal::clean(&model))
+        };
+        ui_println!(
+            "{name} · {days} days · {calls} calls · {input} input · {output} output · ${cost:.6} known cost · {unknown} unpriced"
+        );
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_prefers_the_active_folder_and_keeps_complete_pastes() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store(temp.path().to_owned());
+        let route = Route {
+            provider: crate::config::RESPONSES.into(),
+            base: String::new(),
+            model: "fixture".into(),
+            mode: "none".into(),
+            key: None,
+            effort: "low".into(),
+        };
+        let current = Record::new(&route, false, store.0.clone(), "").unwrap();
+        let long = "λ".repeat(5000);
+        for (name, time, local, text) in [
+            ("local", 1, true, long.as_str()),
+            ("away", 2, false, "elsewhere"),
+            (&current.id, 3, true, "current draft"),
+        ] {
+            let mut record = current.clone();
+            record.id = name.into();
+            if !local {
+                record.cwd = store.0.clone();
+            }
+            let dir = Store(store.0.join("sessions").join(name));
+            fs::create_dir_all(&dir.0).unwrap();
+            record.save(&dir).unwrap();
+            dir.write(
+                "messages.json",
+                json!([{"text":text,"time":time}]).to_string().as_bytes(),
+            )
+            .unwrap();
+        }
+        assert_eq!(inputs(&store, &current), vec!["elsewhere", long.as_str()]);
+    }
 }

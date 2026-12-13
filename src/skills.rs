@@ -22,11 +22,10 @@ fn split(text: &str) -> (&str, &str) {
     ("", text)
 }
 
-fn roots(store: &Store, settings: &Value, kind: &str) -> Result<Vec<PathBuf>> {
+fn roots(store: &Store, settings: &Value, kind: &str, p: &Project) -> Result<Vec<PathBuf>> {
     let mut roots = vec![store.0.canonicalize()?.join(kind)];
-    let p = Project::current()?;
     if p.trusted(settings) {
-        let mut bases = vec![p.root, p.cwd];
+        let mut bases = vec![&p.root, &p.cwd];
         bases.dedup();
         for base in bases {
             if kind == "skills" {
@@ -39,9 +38,9 @@ fn roots(store: &Store, settings: &Value, kind: &str) -> Result<Vec<PathBuf>> {
     Ok(roots)
 }
 
-fn discover(store: &Store, settings: &Value) -> Result<BTreeMap<String, Skill>> {
+fn discover(store: &Store, settings: &Value, project: &Project) -> Result<BTreeMap<String, Skill>> {
     let mut found = BTreeMap::new();
-    for root in roots(store, settings, "skills")? {
+    for root in roots(store, settings, "skills", project)? {
         if !root.is_dir() {
             continue;
         }
@@ -89,7 +88,7 @@ fn discover(store: &Store, settings: &Value) -> Result<BTreeMap<String, Skill>> 
 }
 
 pub fn list(store: &Store, settings: &Value) -> Result<()> {
-    let found = discover(store, settings)?;
+    let found = discover(store, settings, &Project::current()?)?;
     if found.is_empty() {
         ui_println!("No skills found.");
     }
@@ -104,9 +103,9 @@ pub fn list(store: &Store, settings: &Value) -> Result<()> {
     Ok(())
 }
 
-pub fn context(store: &Store, settings: &Value) -> Result<String> {
+pub fn context(store: &Store, settings: &Value, project: &Project) -> Result<String> {
     let mut text = String::new();
-    for (name, s) in discover(store, settings)? {
+    for (name, s) in discover(store, settings, project)? {
         if !s.hidden {
             text.push_str(&format!(
                 "- {name}: {} ({})\n",
@@ -144,13 +143,13 @@ pub fn expand(store: &Store, settings: &Value, line: &str) -> Result<Option<Stri
         ),
         _ => None,
     };
-    if let Some(skill) = discover(store, settings)?.get(name) {
+    if let Some(skill) = discover(store, settings, &Project::current()?)?.get(name) {
         body = Some(format!(
             "Use the {name} skill. Read {} first and follow it.",
             skill.path.display()
         ));
     }
-    for root in roots(store, settings, "commands")? {
+    for root in roots(store, settings, "commands", &Project::current()?)? {
         let path = root.join(format!("{name}.md"));
         if path.is_file() {
             let text = fs::read_to_string(path)?.replace("\r\n", "\n");
@@ -166,8 +165,10 @@ pub fn expand(store: &Store, settings: &Value, line: &str) -> Result<Option<Stri
     }))
 }
 pub fn names(store: &Store, settings: &Value) -> Result<Vec<String>> {
-    let mut names: Vec<_> = discover(store, settings)?.into_keys().collect();
-    for root in roots(store, settings, "commands")? {
+    let mut names: Vec<_> = discover(store, settings, &Project::current()?)?
+        .into_keys()
+        .collect();
+    for root in roots(store, settings, "commands", &Project::current()?)? {
         for entry in fs::read_dir(root).into_iter().flatten().flatten() {
             if let Some(s) = entry
                 .file_name()

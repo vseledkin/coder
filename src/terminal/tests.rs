@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Screen, Status, Update};
+use super::{Screen, Status, Update, picker};
 use crate::compaction::Budget;
 use crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
 use ratatui::{Terminal, backend::TestBackend, buffer::Buffer, style::Modifier};
@@ -120,6 +120,136 @@ fn editing_respects_graphemes_and_preserves_history_draft() {
 }
 
 #[test]
+fn pasted_image_paths_are_editable_and_keep_their_surrounding_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Screenshot (1) 11.27.37\u{202f}AM.PNG");
+    std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+    let name = path.to_str().unwrap();
+    for spelling in [
+        name.to_owned(),
+        format!("'{name}'"),
+        format!("\"{name}\""),
+        format!(
+            "{} ",
+            name.replace(' ', "\\ ")
+                .replace('(', "\\(")
+                .replace(')', "\\)")
+        ),
+    ] {
+        let mut s = Screen::default();
+        s.insert("explain 🌱 here");
+        s.cursor = "explain 🌱".len();
+        s.paste(&spelling);
+        assert_eq!(s.input, format!("explain 🌱 @\"{name}\" here"));
+        s.set_input("look @".into());
+        s.paste(&spelling);
+        assert_eq!(s.input, format!("look @\"{name}\" "));
+        s.insert("please");
+        assert_eq!(
+            press(&mut s, K::Enter, M::NONE),
+            Some(format!("look @\"{name}\" please"))
+        );
+    }
+}
+
+#[test]
+fn paste_keeps_nonattachments_commands_and_search_literal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shot.png");
+    let name = path.to_str().unwrap();
+    std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+    std::fs::write(dir.path().join("notes.txt"), "draft").unwrap();
+    for literal in [
+        format!("explain {name}"),
+        format!("{name}\n{name}"),
+        format!("@\"{name}\""),
+        format!("{name}.missing.jpg"),
+        dir.path().join("notes.txt").display().to_string(),
+    ] {
+        let mut s = Screen::default();
+        s.paste(&literal);
+        assert_eq!(s.input, literal);
+    }
+    for prefix in ["!cat ", "!!cat ", "/diff ", " /rename "] {
+        let mut s = Screen::default();
+        s.insert(prefix);
+        s.paste(name);
+        assert_eq!(s.input, format!("{prefix}{name}"));
+    }
+    for key in ['f', 'r'] {
+        let mut s = Screen::default();
+        press(&mut s, K::Char(key), M::CONTROL);
+        s.paste(name);
+        assert_eq!(s.input, name);
+    }
+}
+
+#[test]
+fn collapsed_content_round_trips_and_deletes_as_a_unit() {
+    let mut s = Screen::default();
+    let body = "hello\n".repeat(24);
+    s.insert("context ");
+    s.paste(&body);
+    s.paste("@\"file name.png\"");
+    assert_eq!(
+        s.display_draft().0,
+        "context [Pasted text #1 +24 lines]@[Image #1]"
+    );
+    press(&mut s, K::Backspace, M::NONE);
+    assert_eq!(s.input, format!("context {body}"));
+    press(&mut s, K::Backspace, M::NONE);
+    assert_eq!(s.input, "context ");
+    s.paste(&body);
+    assert_eq!(
+        press(&mut s, K::Enter, M::NONE),
+        Some(format!("context {body}"))
+    );
+}
+#[test]
+fn confirmation_defaults_to_keeping_files() {
+    for (key, want) in [
+        (K::Enter, 'n'),
+        (K::Esc, 'n'),
+        (K::Char('y'), 'y'),
+        (K::Char('c'), 'c'),
+    ] {
+        let mut s = Screen::default();
+        let (tx, rx) = mpsc::channel();
+        s.update(Update::Question("Confirm?".into(), tx));
+        press(&mut s, key, M::NONE);
+        assert_eq!(rx.recv().unwrap(), want);
+    }
+}
+#[test]
+fn queue_withdrawal_preserves_duplicates_and_restores_draft() {
+    let mut s = Screen::default();
+    s.update(Update::Active(true));
+    for _ in 0..2 {
+        s.insert("same");
+        assert!(press(&mut s, K::Enter, M::NONE).is_none());
+    }
+    press(&mut s, K::Up, M::NONE);
+    assert_eq!(s.input, "same");
+    assert_eq!(s.queued.lines().len(), 1);
+    s.insert(" draft");
+    s.update(Update::Receipt("interrupted".into()));
+    assert_eq!(s.input, "same\nsame draft");
+    assert!(s.queued.lines().is_empty());
+}
+#[test]
+fn folder_prefix_beats_fuzzy_and_matches_ignore_case() {
+    let paths = vec![
+        "src/".into(),
+        "src/ProjectReader.rs".into(),
+        "my/Source.rs".into(),
+    ];
+    assert_eq!(super::picker::matches(&paths, "SR")[0], "@src/");
+    assert_eq!(
+        super::picker::matches(&paths, "pjrd"),
+        ["@src/ProjectReader.rs"]
+    );
+}
+#[test]
 fn menu_selects_arguments_and_filters_session_titles() {
     let mut s = Screen::default();
     s.insert("/");
@@ -132,10 +262,13 @@ fn menu_selects_arguments_and_filters_session_titles() {
         press(&mut s, K::Enter, M::NONE).as_deref(),
         Some("/effort low")
     );
-    s.update(Update::Picker(vec![
-        ("abc".into(), "Draft".into()),
-        ("xyz".into(), "Port\x1b[1m".into()),
-    ]));
+    s.update(Update::Picker(picker::Sessions {
+        entries: vec![
+            ("abc".into(), "Draft".into(), None),
+            ("xyz".into(), "Port\x1b[1m".into(), None),
+        ],
+        ..Default::default()
+    }));
     s.insert("port");
     assert_eq!(s.choices(), ["/resume xyz"]);
     assert!(!s.sessions[1].1.contains('\x1b'));
@@ -352,4 +485,55 @@ fn coder_wordmark_uses_a_gradient_at_both_sizes() {
             }
         }
     }
+}
+
+#[test]
+fn kill_yank_and_forward_delete_keep_folded_pastes_whole() {
+    let body = "重要内容\n".repeat(30);
+    let mut s = Screen::default();
+    s.paste(&body);
+    press(&mut s, K::Char('w'), M::CONTROL);
+    assert!(s.input.is_empty());
+    press(&mut s, K::Char('y'), M::CONTROL);
+    assert_eq!(s.input, body);
+    press(&mut s, K::Char('a'), M::CONTROL);
+    press(&mut s, K::Char('d'), M::CONTROL);
+    assert!(s.input.is_empty());
+    press(&mut s, K::Char('y'), M::CONTROL);
+    assert_eq!(press(&mut s, K::Enter, M::NONE), Some(body));
+}
+
+#[test]
+fn session_picker_manages_other_folders_with_confirmation() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = crate::auth::Store(temp.path().to_owned());
+    let dir = crate::auth::Store(temp.path().join("sessions/example"));
+    std::fs::create_dir_all(&dir.0).unwrap();
+    dir.write(
+        "session.json",
+        serde_json::json!({"id":"example","title":"Past","cwd":temp.path()})
+            .to_string()
+            .as_bytes(),
+    )
+    .unwrap();
+    dir.write("config.json", br#"{"model":"demo"}"#).unwrap();
+    let mut s = Screen::default();
+    s.update(Update::Picker(
+        picker::Sessions::new(&store, "active").unwrap(),
+    ));
+    assert!(s.choices().is_empty());
+    press(&mut s, K::Char('a'), M::CONTROL);
+    assert_eq!(s.choices(), ["/resume example"]);
+    press(&mut s, K::Char('r'), M::CONTROL);
+    press(&mut s, K::Char('u'), M::CONTROL);
+    s.paste("Revised");
+    press(&mut s, K::Enter, M::NONE);
+    assert_eq!(crate::history::Record::load(&dir).unwrap().title, "Revised");
+    press(&mut s, K::Char('d'), M::CONTROL);
+    press(&mut s, K::Enter, M::NONE);
+    assert!(dir.0.is_dir());
+    press(&mut s, K::Char('d'), M::CONTROL);
+    press(&mut s, K::Char('y'), M::NONE);
+    assert!(temp.path().join("trash/example/.trashed-at").is_file());
+    assert!(s.choices().is_empty());
 }

@@ -33,6 +33,9 @@ impl Decoder {
         p: &Value,
         control: Option<&Control>,
     ) -> Result<Option<Value>> {
+        if let Some(c) = control.filter(|c| c.check_dir.is_some()) {
+            c.check_stream.set(c.check_stream.get() + 1);
+        }
         let mut text = None;
         match kind {
             "response.output_item.done" => {
@@ -53,7 +56,11 @@ impl Decoder {
                 println!("{}", json!({"type":"reasoning","delta":p["delta"]}));
             }
             "response.reasoning_summary_text.delta" if control.is_some() => {
-                crate::terminal::thought(field(p, "delta").unwrap_or_default())
+                let delta = field(p, "delta").unwrap_or_default();
+                if let Some(s) = control.and_then(|c| c.acp.as_ref()) {
+                    s.text("agent_thought_chunk", delta)
+                }
+                crate::terminal::thought(delta)
             }
             "message_start" => self.message = p["message"].clone(),
             "content_block_start" => {

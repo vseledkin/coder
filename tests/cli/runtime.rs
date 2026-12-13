@@ -13,6 +13,175 @@ use std::{
 };
 use tiny_http::Response;
 
+const PNG: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+#[test]
+fn rewind_previews_then_reverts_only_agent_changes_and_undo_restores_them() {
+    let f = Fixture::new();
+    let root = repo(&f);
+    for (n, cmd) in ["echo first > file", "echo second > file; echo new > added"]
+        .iter()
+        .enumerate()
+    {
+        let mut c = f.cmd(&["--api-base", &f.base, "--allow-bash", "-p", "first"]);
+        if n == 1 {
+            fs::write(root.join("mine"), "keep").unwrap();
+            c = f.cmd(&["-c", "--allow-bash", "-p", "second"]);
+        }
+        let child = c.current_dir(&root).spawn().unwrap();
+        reply(f.request("/responses"), 200, bash(cmd));
+        reply(f.request("/responses"), 200, text("ok"));
+        success(child);
+    }
+    let run = |line: &str| {
+        let mut child = f
+            .cmd(&["-c"])
+            .current_dir(&root)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{line}\n/quit").unwrap();
+        success(child)
+    };
+    let preview = run("/undo\n/rewind 1 files");
+    assert!(
+        preview.contains("added") && preview.contains("--yes"),
+        "{preview}"
+    );
+    assert_eq!(fs::read_to_string(root.join("file")).unwrap(), "second\n");
+    let before = git(&root, &["write-tree"]);
+    run("/rewind 1 files --yes");
+    assert_eq!(fs::read_to_string(root.join("file")).unwrap(), "original\n");
+    assert!(!root.join("added").exists());
+    assert_eq!(fs::read_to_string(root.join("mine")).unwrap(), "keep");
+    assert_eq!(git(&root, &["write-tree"]), before);
+    let items: Value =
+        serde_json::from_slice(&fs::read(session(&f).join("transcript.json")).unwrap()).unwrap();
+    assert_eq!(items["items"], json!([]));
+    run("/undo --yes");
+    assert_eq!(fs::read_to_string(root.join("file")).unwrap(), "second\n");
+    assert!(root.join("added").exists());
+}
+
+#[test]
+fn deduplicated_image_export_and_rejected_stream_recovery() {
+    use base64::Engine;
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("a.png"),
+        base64::engine::general_purpose::STANDARD
+            .decode(PNG)
+            .unwrap(),
+    )
+    .unwrap();
+    let mut child = f
+        .cmd(&["--api-base", &f.base, "--plain"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "@a.png @\"./a.png\" <script>bad</script>").unwrap();
+    let mut req = f.request("/responses");
+    assert_eq!(
+        body(&mut req)["input"][0]["content"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    reply(req, 200, text("first"));
+    writeln!(stdin, "/export view.html\nnext\n/quit").unwrap();
+    events(
+        f.request("/responses"),
+        json!({"type":"response.failed","response":{"error":{"code":"invalid_image","message":"invalid image data"}}}),
+    );
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert!(
+        !input.contains("input_image") && input.contains("Image removed") && input.contains("next"),
+        "{input}"
+    );
+    reply(req, 200, text("recovered"));
+    success(child);
+    let html = fs::read_to_string(f.home.path().join("view.html")).unwrap();
+    assert!(
+        html.contains("<img ")
+            && html.contains(PNG)
+            && html.contains("&lt;script&gt;")
+            && !html.contains("<script>")
+    );
+}
+
+#[test]
+fn websocket_continuation_consumes_a_steer_once_and_records_both_requests() {
+    use tokio_tungstenite::tungstenite::{Message, accept};
+    use wait_timeout::ChildExt;
+    let f = Fixture::new();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"mid_turn_steering":true}"#,
+    )
+    .unwrap();
+    let pty = nix::pty::openpty(None, None).unwrap();
+    let mut keys = fs::File::from(pty.master);
+    let mut child = f
+        .cmd(&[
+            "--api-base",
+            &format!("http://{}", server.local_addr().unwrap()),
+        ])
+        .stdin(Stdio::from(pty.slave))
+        .spawn()
+        .unwrap();
+    writeln!(keys, "first").unwrap();
+    let (tcp, _) = server.accept().unwrap();
+    tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut ws = accept(tcp).unwrap();
+    let create: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!(create["type"], "response.create");
+    assert!(create.get("stream").is_none());
+    let msg = |v: Value| Message::text(v.to_string());
+    ws.send(msg(
+        json!({"type":"response.created","response":{"id":"r1"}}),
+    ))
+    .unwrap();
+    ws.send(msg(
+        json!({"type":"response.output_text.delta","delta":"partial"}),
+    ))
+    .unwrap();
+    writeln!(keys, "steer this").unwrap();
+    let steer: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!(
+        steer,
+        json!({"type":"response.steer","previous_response_id":"r1","input":"steer this"})
+    );
+    for packet in [
+        json!({"type":"response.steer.accepted"}),
+        json!({"type":"response.completed","response":measured("partial")}),
+        json!({"type":"response.created","response":{"id":"r2"}}),
+        json!({"type":"response.completed","response":measured("steered")}),
+    ] {
+        ws.send(msg(packet)).unwrap();
+    }
+    writeln!(keys, "/quit").unwrap();
+    assert!(
+        child
+            .wait_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+    let data: Value =
+        serde_json::from_slice(&fs::read(session(&f).join("transcript.json")).unwrap()).unwrap();
+    assert_eq!(data["items"][2]["content"][0]["text"], "steer this");
+    assert_eq!(data["items"][3]["content"][0]["text"], "steered");
+    assert_eq!(data["items"].as_array().unwrap().len(), 4);
+    let meta: Value =
+        serde_json::from_slice(&fs::read(session(&f).join(".state/meta.json")).unwrap()).unwrap();
+    assert_eq!(meta["model_calls"], 2);
+}
+
 fn session(f: &Fixture) -> PathBuf {
     fs::read_dir(f.home.path().join("sessions"))
         .unwrap()
@@ -104,7 +273,14 @@ fn resume_is_locked_forks_are_independent_and_journal_tracks_usage() {
     assert!(notes.contains("## Model\n\nfirst"));
     assert!(notes.contains("## You\n\nsecond"));
     assert!(!notes.contains("forked"));
-    success(f.cmd(&["sessions", "rm", &id]).spawn().unwrap());
+    assert!(
+        !f.cmd(&["sessions", "rm", &id])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    success(f.cmd(&["sessions", "rm", &id, "--yes"]).spawn().unwrap());
     assert!(f.home.path().join("trash").join(id).is_dir());
 }
 
@@ -372,7 +548,7 @@ fn snapshots_keep_the_index_and_refuse_conflicting_later_edits() {
             .stdin(Stdio::piped())
             .spawn()
             .unwrap();
-        writeln!(child.stdin.take().unwrap(), "/diff\n/undo\n/quit").unwrap();
+        writeln!(child.stdin.take().unwrap(), "/diff\n/undo --yes\n/quit").unwrap();
         child.wait_with_output().unwrap()
     };
     fs::write(root.join("file"), "later edit\n").unwrap();
@@ -1189,6 +1365,96 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
     assert_eq!(body(&mut req)["input"][2]["content"][0]["text"], "hi\n世界");
     keys.write_all(b"\x03").unwrap();
     wait("Interrupted");
+    let path = f.home.path().join("Screenshot 2026-12-13 at 13.25.12.png");
+    fs::write(
+        &path,
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG).unwrap(),
+    )
+    .unwrap();
+    let escaped = path.to_str().unwrap().replace(' ', "\\ ");
+    write!(keys, "explain \x1b[200~{escaped} \x1b[201~").unwrap();
+    wait("@[Image #1]");
+    keys.write_all(b"this part of ui\r").unwrap();
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    let parts = &b["input"].as_array().unwrap().last().unwrap()["content"];
+    assert_eq!(
+        parts[0]["text"],
+        format!("explain @\"{}\" this part of ui", path.display())
+    );
+    assert_eq!(parts[1]["type"], "input_image");
+    assert_eq!(
+        parts[1]["image_url"],
+        format!("data:image/png;base64,{PNG}")
+    );
+    reply(req, 200, measured("got the screenshot"));
+    wait("got the screenshot");
+    // Some terminals omit bracketed paste markers for a Finder drop.
+    keys.write_all(format!("{escaped} \r").as_bytes()).unwrap();
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    let parts = &b["input"].as_array().unwrap().last().unwrap()["content"];
+    assert_eq!(
+        parts[0]["text"].as_str().unwrap().trim_end(),
+        format!("@\"{}\"", path.display())
+    );
+    assert_eq!(
+        parts[1]["image_url"],
+        format!("data:image/png;base64,{PNG}")
+    );
+    reply(req, 200, measured("received again"));
+    wait("received again");
+    write!(
+        keys,
+        "\x1b[200~explain {escaped} this part of ui for context\x1b[201~\r"
+    )
+    .unwrap();
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    let parts = &b["input"].as_array().unwrap().last().unwrap()["content"];
+    assert_eq!(
+        parts[1]["image_url"],
+        format!("data:image/png;base64,{PNG}")
+    );
+    reply(req, 200, measured("sentence attached"));
+    wait("sentence attached");
+    keys.write_all(b" /quit\r").unwrap();
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    assert_eq!(
+        b["input"].as_array().unwrap().last().unwrap()["content"][0]["text"],
+        " /quit"
+    );
+    reply(req, 200, measured("literal sent"));
+    wait("literal sent");
+    // A model available only from the current provider replaces the bundled suggestions.
+    keys.write_all(b"\x1bp").unwrap();
+    let req = f.request("/models");
+    reply(req, 200, json!({"data":[{"id":"local-picker-test"}]}));
+    wait("local-picker-test");
+    keys.write_all(b"\r").unwrap();
+    keys.write_all(b"test busy\r").unwrap();
+    let mut held = f.request("/responses");
+    assert_eq!(body(&mut held)["model"], "local-picker-test");
+    wait("esc to interrupt");
+    keys.write_all(b"withdraw this\r").unwrap();
+    wait("take back");
+    keys.write_all(b"\x1b[A").unwrap();
+    wait("withdraw this");
+    keys.write_all(b"\x03").unwrap();
+    // An old "Interrupted" receipt can be redrawn as queued rows disappear.
+    // Wait for the idle footer before submitting the edited draft.
+    wait("shortcuts");
+    keys.write_all(b" and resend\r").unwrap();
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].clone();
+    assert_eq!(
+        input.as_array().unwrap().last().unwrap()["content"][0]["text"],
+        "withdraw this and resend"
+    );
+    assert_eq!(input.to_string().matches("withdraw this").count(), 1);
+    reply(req, 200, measured("queue verified"));
+    wait("queue verified");
     keys.write_all(b"/quit\r").unwrap();
     assert!(
         child
@@ -1247,7 +1513,7 @@ snap.finish(before,snap.diff(before,max_chars=0)["to"])
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
-    writeln!(child.stdin.take().unwrap(), "/diff\n/undo\n/quit").unwrap();
+    writeln!(child.stdin.take().unwrap(), "/diff\n/undo --yes\n/quit").unwrap();
     let out = success(child);
     assert!(out.contains("+edited from python"), "{out}");
     assert_eq!(fs::read_to_string(root.join("file")).unwrap(), "edited\n");
@@ -1296,11 +1562,10 @@ fn summary_rejects_tools_and_preserves_a_concurrent_edit() {
 fn terminal_image_attachment_and_rewind_preserve_usage() {
     use base64::Engine;
     let f = Fixture::new();
-    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
     fs::write(
         f.home.path().join("example image.png"),
         base64::engine::general_purpose::STANDARD
-            .decode(png)
+            .decode(PNG)
             .unwrap(),
     )
     .unwrap();
@@ -1315,7 +1580,7 @@ fn terminal_image_attachment_and_rewind_preserve_usage() {
     let data = body(&mut req);
     assert_eq!(
         data["input"][0]["content"][1]["image_url"],
-        format!("data:image/png;base64,{png}")
+        format!("data:image/png;base64,{PNG}")
     );
     reply(req, 200, measured("first"));
     writeln!(input, "another").unwrap();
@@ -1393,4 +1658,329 @@ fn double_bang_keeps_the_command_and_result_out_of_the_model_request() {
     let transcript = fs::read_to_string(session(&f).join("transcript.json")).unwrap();
     assert!(transcript.contains("shared-marker"));
     assert!(!transcript.contains("private-marker"));
+}
+
+#[test]
+fn refusing_websocket_falls_back_once_for_the_connection() {
+    use wait_timeout::ChildExt;
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"mid_turn_steering":true}"#,
+    )
+    .unwrap();
+    let pty = nix::pty::openpty(None, None).unwrap();
+    let mut keys = fs::File::from(pty.master);
+    let mut child = f
+        .cmd(&["--api-base", &f.base])
+        .stdin(Stdio::from(pty.slave))
+        .spawn()
+        .unwrap();
+    writeln!(keys, "first").unwrap();
+    let handshake = f.request("/responses");
+    assert_eq!(handshake.method().as_str(), "GET");
+    handshake.respond(Response::empty(404)).unwrap();
+    let first = f.request("/responses");
+    assert_eq!(first.method().as_str(), "POST");
+    reply(first, 200, text("first"));
+    writeln!(keys, "second").unwrap();
+    let second = f.request("/responses");
+    assert_eq!(second.method().as_str(), "POST");
+    reply(second, 200, text("ok"));
+    writeln!(keys, "/quit").unwrap();
+    assert!(
+        child
+            .wait_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+fn literal_commands_and_image_paths_reach_the_model_in_interactive_mode() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"api_base":f.base,"service_tier":"priority"}).to_string(),
+    )
+    .unwrap();
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG).unwrap();
+    for name in ["shot.png", "Screen shot.png"] {
+        fs::write(f.home.path().join(name), &bytes).unwrap();
+    }
+    let mut child = f
+        .cmd(&["--allow-bash", "hello", "there"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for (i, line) in [
+        "hello there",
+        " !touch should-not-exist",
+        " /quit",
+        "/usr/local/bin is missing",
+        "explain shot.png",
+        "explain Screen\\ shot.png here",
+        "compare 'Screen shot.png' and @shot.png",
+    ]
+    .iter()
+    .enumerate()
+    {
+        if i > 0 {
+            writeln!(stdin, "{line}").unwrap();
+        }
+        let mut req = f.request("/responses");
+        let b = body(&mut req);
+        assert_eq!(b["service_tier"], "priority");
+        let parts = b["input"].as_array().unwrap().last().unwrap()["content"]
+            .as_array()
+            .unwrap();
+        assert!(parts[0]["text"].as_str().unwrap().ends_with(line));
+        assert_eq!(
+            parts.len(),
+            match i {
+                6 => 3,
+                4 | 5 => 2,
+                _ => 1,
+            }
+        );
+        reply(req, 200, measured("fine"));
+    }
+    writeln!(stdin, "/quit").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("coder --resume "));
+    assert!(!f.home.path().join("should-not-exist").exists());
+}
+
+#[test]
+fn call_trace_verifies_resumed_requests_and_detects_changes() {
+    let f = Fixture::new();
+    let first = f.task(&[]);
+    let mut req = f.request("/responses");
+    let original = body(&mut req);
+    reply(req, 200, measured("one"));
+    success(first);
+    let id = original["prompt_cache_key"].as_str().unwrap();
+    let mut second = f
+        .cmd(&["--plain", "--resume"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(second.stdin.take().unwrap(), "{id}\nnext\n/quit").unwrap();
+    reply(f.request("/responses"), 200, measured("two"));
+    success(second);
+    let trace = success(f.cmd(&["trace", "--verify"]).spawn().unwrap());
+    assert!(trace.contains("2 of 2"));
+    let got = success(f.cmd(&["trace", id, "--request", "1"]).spawn().unwrap());
+    assert_eq!(serde_json::from_str::<Value>(&got).unwrap(), original);
+    let dir = f.home.path().join("trace").join(id);
+    let log = fs::read_to_string(dir.join("calls.jsonl")).unwrap();
+    let record: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+    fs::write(dir.join(record["frame"].as_str().unwrap()), b"{}").unwrap();
+    assert!(!f.cmd(&["trace", "--verify"]).status().unwrap().success());
+}
+
+#[test]
+fn catalog_sync_controls_efforts_and_stats_group_by_requested_model() {
+    let f = Fixture::new();
+    let child = f
+        .cmd(&[
+            "models",
+            "--sync",
+            "--catalog-url",
+            &format!("{}/catalog", f.base),
+        ])
+        .spawn()
+        .unwrap();
+    let req = f.request("/catalog");
+    assert!(header(&req, "authorization").is_none());
+    reply(
+        req,
+        200,
+        json!({"service":{"api":f.base,"models":{"org/demo":{"limit":{"context":8192,"output":1024},"cost":{"input":2,"output":5},"reasoning_options":[{"type":"effort","values":["medium","max"]}]}}}}),
+    );
+    success(child);
+    let cache = f.read("models.json");
+    assert_eq!(cache["models"]["demo"]["context_window"], 8192);
+    assert_eq!(cache["models"]["demo"]["pricing"]["input"], 0.000002);
+    let mut child = f
+        .cmd(&["--api-base", &f.base, "--model", "start"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "first\n/model org/demo\n/effort low\nsecond\n/quit"
+    )
+    .unwrap();
+    reply(f.request("/responses"), 200, measured("one"));
+    let mut req = f.request("/responses");
+    let data = body(&mut req);
+    assert_eq!(data["reasoning"]["effort"], "medium");
+    reply(req, 200, measured("two"));
+    success(child);
+    let result = success(f.cmd(&["stats", "--by-model"]).spawn().unwrap());
+    for model in ["org/demo", "start"] {
+        assert!(
+            result.contains(&format!("{model} · 7 days · 1 calls")),
+            "{result}"
+        );
+    }
+}
+
+#[test]
+fn doctor_is_offline_and_gc_preserves_live_and_trashed_traces() {
+    let f = Fixture::new();
+    let home = f.home.path();
+    fs::write(
+        home.join("config.json"),
+        json!({"api_base":f.base,"auth":"none"}).to_string(),
+    )
+    .unwrap();
+    let output = success(
+        f.cmd(&["doctor"])
+            .env("HTTPS_PROXY", "http://secret@proxy.example")
+            .spawn()
+            .unwrap(),
+    );
+    assert!(!output.contains("secret"));
+    assert!(f.server.try_recv().unwrap().is_none());
+    for name in [
+        "trash/kept",
+        "trace/kept",
+        "trace/live",
+        "trace/orphan",
+        "sessions/live/log/outputs",
+        "safe",
+    ] {
+        fs::create_dir_all(home.join(name)).unwrap();
+        fs::write(home.join(name).join("file"), b"data").unwrap();
+    }
+    std::os::unix::fs::symlink(home.join("safe"), home.join("trace/link")).unwrap();
+    let out = success(f.cmd(&["gc", "--dry-run"]).spawn().unwrap());
+    assert!(out.contains("orphan") && home.join("trace/orphan").exists());
+    success(f.cmd(&["gc"]).spawn().unwrap());
+    for name in ["trace/live", "trace/kept", "safe"] {
+        assert!(home.join(name).join("file").is_file());
+    }
+    assert!(!home.join("trace/orphan").exists());
+    success(f.cmd(&["gc", "--days", "0"]).spawn().unwrap());
+    assert!(!home.join("sessions/live/log/outputs").exists());
+    assert!(!home.join("trash/kept").exists());
+    assert!(home.join("trace/live").exists());
+}
+
+#[test]
+fn check_runs_only_the_known_probe_in_a_temporary_directory() {
+    let f = Fixture::new();
+    let start = || f.cmd(&["check", "--api-base", &f.base]).spawn().unwrap();
+    for (command, ok) in [
+        ("echo freehand-check && cat check_token.txt", true),
+        ("touch must-not-exist", false),
+    ] {
+        let child = start();
+        reply(f.request("/models"), 200, json!({"data":[{"id":"demo"}]}));
+        events(
+            f.request("/responses"),
+            json!({"type":"response.completed","response":bash(command)}),
+        );
+        let mut req = f.request("/responses");
+        assert_eq!(
+            body(&mut req).to_string().contains("freehand-check\\nok"),
+            ok
+        );
+        reply(req, 200, measured("done"));
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(
+            out.status.success(),
+            ok,
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    for name in ["must-not-exist", "trace", "sessions", "check_token.txt"] {
+        assert!(!f.home.path().join(name).exists());
+    }
+}
+
+#[test]
+fn update_rebuilds_the_recorded_checkout_with_cargo() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let root = f.home.path().canonicalize().unwrap();
+    let bin = root.join("bin");
+    let source = root.join("source with spaces");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&bin).unwrap();
+    fs::write(source.join("Cargo.toml"), "").unwrap();
+    let coder = bin.join("coder");
+    fs::copy(env!("CARGO_BIN_EXE_coder"), &coder).unwrap();
+    let key = format!(
+        "coder 0.1.0 (path+{})",
+        reqwest::Url::from_file_path(&source).unwrap()
+    );
+    fs::write(
+        root.join(".crates2.json"),
+        json!({"installs":{(key):{}}}).to_string(),
+    )
+    .unwrap();
+    let cargo = bin.join("cargo");
+    fs::write(&cargo, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o700)).unwrap();
+    let result = success(
+        Command::new(coder)
+            .arg("update")
+            .env_clear()
+            .env("PATH", bin)
+            .env("CODER_HOME", &root)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    assert!(result.contains(&format!(
+        "install\n--locked\n--path\n{}\n--root\n{}",
+        source.display(),
+        root.display()
+    )));
+}
+
+#[test]
+fn reasoning_levels_follow_the_target_service() {
+    let f = Fixture::new();
+    let bad = f
+        .cmd(&[
+            "--provider",
+            "openai-chat",
+            "--api-base",
+            "https://api.mistral.ai/v1",
+            "--model",
+            "mistral-medium-3.5",
+            "--effort",
+            "medium",
+            "--plain",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("none, high"));
+    let child = f.task(&[
+        "--provider",
+        "openai-chat",
+        "--model",
+        "deepseek-v4",
+        "--effort",
+        "max",
+    ]);
+    let mut req = f.request("/chat/completions");
+    let b = body(&mut req);
+    assert_eq!(b["thinking"]["type"], "enabled");
+    assert_eq!(b["reasoning_effort"], "max");
+    reply(
+        req,
+        200,
+        json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}),
+    );
+    success(child);
 }

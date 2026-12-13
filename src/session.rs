@@ -62,6 +62,7 @@ pub struct Session {
     edits: u64,
     status_line: bool,
     needs_context: bool,
+    pub(crate) mcp_refresh: Option<String>,
     rollback: Option<Vec<Value>>,
     json: bool,
 }
@@ -173,11 +174,13 @@ impl Session {
             "compaction",
             "context_window",
             "max_output_tokens",
+            "service_tier",
             "pricing_per_token",
             "bash_timeout_s",
             "request_max_retries",
             "stream_max_retries",
             "stream_idle_timeout_ms",
+            "mid_turn_steering",
             "retry_budget_s",
             "status_line",
             "progress_updates",
@@ -192,7 +195,7 @@ impl Session {
         }
         if record.config.get("project_instructions").is_none() {
             record.config["project_instructions"] =
-                json!(project::Project::current()?.trusted(settings));
+                json!(project::Project::at(&record.cwd)?.trusted(settings));
         }
         let template = if resume && record.agent && dir.0.join("prompt.md").is_file() {
             fs::read_to_string(dir.0.join("prompt.md"))?
@@ -231,6 +234,7 @@ impl Session {
             extra,
             template,
             needs_context: false,
+            mcp_refresh: None,
             rollback: None,
             json,
         };
@@ -374,9 +378,66 @@ impl Session {
         text: &str,
         attachments: bool,
     ) -> Result<()> {
+        let mut images = Vec::new();
+        if attachments {
+            let mut seen = std::collections::HashSet::new();
+            for (_, path) in crate::images::references(text) {
+                if seen.insert(path.canonicalize().unwrap_or_else(|_| path.to_owned())) {
+                    let bytes = crate::images::read(path)
+                        .with_context(|| format!("Cannot attach {}", path.display()))?;
+                    ensure!(
+                        crate::images::format(&bytes).is_some(),
+                        "Expected a PNG, JPEG, GIF or WebP image"
+                    );
+                    images.push(bytes);
+                }
+            }
+            for path in crate::images::mentioned(text) {
+                if !seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone())) {
+                    continue;
+                }
+                match crate::images::read(&path) {
+                    Ok(bytes) if crate::images::format(&bytes).is_some() => images.push(bytes),
+                    _ => ui_eprintln!("Could not attach {} (invalid or too large)", path.display()),
+                }
+            }
+        }
+        self.submit(store, settings, route, text, &images)
+    }
+
+    pub(crate) fn submit(
+        &mut self,
+        store: &Store,
+        settings: &Value,
+        route: &Route,
+        text: &str,
+        images: &[Vec<u8>],
+    ) -> Result<()> {
+        self.record_input(store, settings, route, text, images, false)
+    }
+    pub fn submit_steered(
+        &mut self,
+        store: &Store,
+        settings: &Value,
+        route: &Route,
+        text: &str,
+    ) -> Result<()> {
+        self.record_input(store, settings, route, text, &[], true)
+    }
+    fn record_input(
+        &mut self,
+        store: &Store,
+        settings: &Value,
+        route: &Route,
+        text: &str,
+        images: &[Vec<u8>],
+        steered: bool,
+    ) -> Result<()> {
         self.prepare(route)?;
         let task = if (self.items.is_empty() || self.needs_context) && self.record.agent {
-            project::task(store, settings, text)?
+            project::task(store, settings, &self.record.cwd, text)?
+        } else if let Some(note) = self.mcp_refresh.take() {
+            format!("{note}\n\n{text}")
         } else {
             text.into()
         };
@@ -393,26 +454,13 @@ impl Session {
             }
         }
         let mut item = message(&route.provider, "user", &task);
-        let mut count = 0;
-        if attachments {
-            static IMAGE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-                regex::Regex::new(r#"(?i)(?:^|\s)@(?:"([^"]+\.(?:png|jpe?g|gif|webp))"|([^\s"]+\.(?:png|jpe?g|gif|webp)))(?:$|\b)"#).expect("valid image pattern")
-            });
-            for m in IMAGE.captures_iter(text) {
-                let Some(path) = m.get(1).or_else(|| m.get(2)) else {
-                    continue;
-                };
-                crate::images::attach(
-                    &self.dir,
-                    Path::new(path.as_str()),
-                    &route.provider,
-                    &mut item,
-                )?;
-                count += 1;
-            }
-            if count > 0 {
-                self.extra["images"] = json!(self.extra["images"].as_u64().unwrap_or(0) + count);
-            }
+        let pictures = images
+            .iter()
+            .map(|bytes| crate::images::attach(&self.dir, bytes, &route.provider, &mut item))
+            .collect::<Result<Vec<_>>>()?;
+        let count = pictures.len() as u64;
+        if count > 0 {
+            self.extra["images"] = json!(self.extra["images"].as_u64().unwrap_or_default() + count);
         }
         if let Some(previous) = &mut self.rollback {
             previous.push(item.clone());
@@ -421,7 +469,9 @@ impl Session {
             self.write_prompt()?;
         }
         let mut messages: Vec<Value> = self.dir.read("messages.json", vec![])?;
-        messages.push(json!({"items":self.items.len(),"commit":null,"text":text.chars().take(4000).collect::<String>(),"time":crate::auth::now()}));
+        messages.push(
+            json!({"items":self.items.len(),"commit":null,"text":text,"time":crate::auth::now()}),
+        );
         self.dir
             .write("messages.json", &serde_json::to_vec_pretty(&messages)?)?;
         self.record.route = route.clone();
@@ -429,12 +479,14 @@ impl Session {
         self.items.push(item);
         self.record.updated = chrono::Utc::now().timestamp_millis();
         self.record.save(&self.dir)?;
-        self.log(json!({"type":"user","text":text,"images":count}))?;
+        self.log(
+            json!({"type":"user","text":text,"images":count,"pictures":pictures,"steered":steered}),
+        )?;
         self.save("running")
     }
 
-    pub fn rewind(&mut self, index: usize) -> Result<String> {
-        let mut records: Vec<Value> = self.dir.read("messages.json", vec![])?;
+    pub fn rewind_target(&self, index: usize) -> Result<(usize, String)> {
+        let records: Vec<Value> = self.dir.read("messages.json", vec![])?;
         let record = records.get(index).context("No such message")?;
         let at = record["items"].as_u64().context("No message position")? as usize;
         let text = record["text"]
@@ -450,6 +502,11 @@ impl Session {
                     .is_some_and(|t| t.contains(&snippet))),
             "That message is no longer in the transcript"
         );
+        Ok((at, text))
+    }
+    pub fn rewind(&mut self, index: usize) -> Result<String> {
+        let (at, text) = self.rewind_target(index)?;
+        let mut records: Vec<Value> = self.dir.read("messages.json", vec![])?;
         self.dir.write(
             &format!("log/outputs/rewind-{}.json", uuid::Uuid::new_v4()),
             &serde_json::to_vec(&Snapshot { items: &self.items })?,
@@ -741,6 +798,31 @@ impl Session {
             self.save("running")?;
         }
         Ok(())
+    }
+
+    pub fn remove_images(&mut self, route: &Route) -> Result<bool> {
+        let mut removed = 0;
+        for item in &mut self.items {
+            if item["role"] != "user" {
+                continue;
+            }
+            for part in item["content"].as_array_mut().into_iter().flatten() {
+                if matches!(
+                    part["type"].as_str(),
+                    Some("image" | "input_image" | "image_url")
+                ) {
+                    *part = json!({"type":if route.provider==RESPONSES{"input_text"}else{"text"},"text":"[Image removed because the API rejected it as invalid image data. Ask for a replacement if needed.]"});
+                    removed += 1;
+                }
+            }
+        }
+        if removed == 0 {
+            return Ok(false);
+        }
+        self.log(json!({"type":"image_recovery","count":removed}))?;
+        self.save("running")?;
+        ui_eprintln!("The provider rejected image data. Retrying without {removed} image(s).");
+        Ok(true)
     }
 
     pub fn restore(&mut self, route: &Route) -> Result<bool> {

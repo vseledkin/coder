@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+#[path = "cli/acp.rs"]
+mod acp;
 #[path = "cli/runtime.rs"]
 mod runtime;
 
@@ -111,6 +113,7 @@ impl Fixture {
         writeln!(child.stdin.take().unwrap(), "{secret}").unwrap();
         assert!(!success(child).contains(secret));
     }
+    #[track_caller]
     fn request(&self, path: &str) -> Request {
         let req = self
             .server

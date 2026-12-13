@@ -6,15 +6,15 @@ use super::{Entry, Screen, clean};
 use crossterm::{
     cursor::{Hide, Show},
     event::{
-        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, KeyCode as K, KeyEvent,
-        KeyModifiers as M,
+        self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, Event,
+        KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
     },
     execute,
     style::ResetColor,
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
-use serde_json::Value;
 use std::{
+    collections::VecDeque,
     env, fs,
     io::{self, Write},
     process::{Command, Stdio},
@@ -31,10 +31,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
         "diff",
         "file changes since your last message (/diff all: since the first; /diff PATH: one file)",
     ),
-    (
-        "undo",
-        "put the files back as they were before your last message",
-    ),
+    ("undo", "preview and undo the last recorded file changes"),
     (
         "copy",
         "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)",
@@ -89,39 +86,6 @@ const EXTRA: &[(&str, &str)] = &[
     ("git", "inspect status or diff"),
     ("worktree", "list linked worktrees"),
 ];
-
-fn files() -> Vec<String> {
-    let list = Command::new("git")
-        .args([
-            "-c",
-            "core.fsmonitor=false",
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "--",
-            ".",
-        ])
-        .output();
-    if let Ok(out) = list
-        && out.status.success()
-    {
-        return String::from_utf8_lossy(&out.stdout)
-            .split_terminator('\0')
-            .filter(|s| !s.chars().any(char::is_control))
-            .take(50000)
-            .map(String::from)
-            .collect();
-    }
-    fs::read_dir(".")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|s| !s.chars().any(char::is_control))
-        .collect()
-}
 
 impl Screen {
     fn local(&mut self, text: &str) -> bool {
@@ -200,11 +164,95 @@ impl Screen {
         self.cursor += s.len();
         self.selected = 0;
     }
+    fn paste_image(&mut self, text: &str) -> bool {
+        if !self.search
+            && !self.history_search
+            && !self.input.trim_start().starts_with(['!', '/'])
+            && let Some(path) = crate::images::pasted_path(text)
+        {
+            let left = &self.input[..self.cursor];
+            let boundary = |s: &str| s.is_empty() || s.ends_with(char::is_whitespace);
+            let prefix = if left.strip_suffix('@').is_some_and(boundary) {
+                ""
+            } else if boundary(left) {
+                "@"
+            } else {
+                " @"
+            };
+            let suffix = if self.input[self.cursor..].starts_with(char::is_whitespace) {
+                ""
+            } else {
+                " "
+            };
+            self.insert(&format!("{prefix}\"{path}\"{suffix}"));
+            return true;
+        }
+        false
+    }
+    pub(super) fn paste(&mut self, text: &str) {
+        if !self.paste_image(text) {
+            let text = clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
+            if (text.chars().count() > 1500 || text.lines().count() > 20)
+                && !self.pastes.contains(&text)
+            {
+                self.pastes.push(text.clone());
+            }
+            self.insert(&text);
+        }
+    }
+
+    /// Some terminals send a dropped absolute path as one burst of ordinary keys.
+    pub(super) fn read_event(
+        &mut self,
+        pending: &mut VecDeque<Event>,
+    ) -> io::Result<Option<Event>> {
+        if let Some(event) = pending.pop_front() {
+            return Ok(Some(event));
+        }
+        let plain_char = |event: &Event| match event {
+            Event::Key(k)
+                if k.kind != KeyEventKind::Release
+                    && !k.modifiers.intersects(M::CONTROL | M::ALT) =>
+            {
+                k.code.as_char()
+            }
+            _ => None,
+        };
+        // Bound read-ahead to one path, allowing a shell escape before every byte.
+        // Stop at the first non-character key and replay unmatched events unchanged.
+        const MAX_KEYS: usize = 2 * nix::libc::PATH_MAX as usize;
+        loop {
+            let next = event::read()?;
+            let printable = plain_char(&next).is_some();
+            pending.push_back(next);
+            if pending.len() >= MAX_KEYS {
+                return Ok(pending.pop_front());
+            }
+            if !printable || !event::poll(Duration::ZERO)? {
+                break;
+            }
+        }
+        if !self.normal
+            && !self.help
+            && pending.len() > 1
+            && matches!(pending.front().and_then(plain_char), Some('/' | '"' | '\''))
+        {
+            let text: String = pending.iter().map_while(plain_char).collect();
+            if text.trim_start_matches(['"', '\'']).starts_with('/') && self.paste_image(&text) {
+                pending.drain(..text.chars().count());
+                return Ok(None);
+            }
+        }
+        Ok(pending.pop_front())
+    }
     pub(super) fn choices(&mut self) -> Vec<String> {
         if self.menu_closed {
             return vec![];
         }
         let q = &self.input[..self.cursor];
+        if self.session_picker.edit.is_some() {
+            return vec![];
+        }
         if self.history_search {
             return self
                 .history
@@ -244,18 +292,20 @@ impl Screen {
             }
         }
         if let Some(prefix) = q.strip_prefix("/model ") {
-            let models: Value =
-                serde_json::from_str(include_str!("../models.json")).unwrap_or_default();
-            return models
-                .as_object()
-                .into_iter()
-                .flat_map(|m| m.keys())
+            return self
+                .models
+                .list(self.status.source.as_deref())
+                .iter()
                 .filter(|m| m.contains(prefix))
                 .map(|m| format!("/model {m}"))
                 .collect();
         }
         if let Some(prefix) = q.strip_prefix("/effort ") {
-            return ["none", "low", "medium", "high", "xhigh", "max"]
+            return self
+                .status
+                .efforts
+                .as_deref()
+                .unwrap_or(&["low", "medium", "high", "xhigh", "max"])
                 .iter()
                 .filter(|s| s.starts_with(prefix))
                 .map(|m| format!("/effort {m}"))
@@ -276,14 +326,14 @@ impl Screen {
         if let Some(word) = q.split_whitespace().last().filter(|w| q.ends_with(w))
             && let Some(part) = word.strip_prefix('@')
         {
-            return self
-                .files
-                .get_or_insert_with(files)
-                .iter()
-                .filter(|s| s.contains(part))
-                .take(50)
-                .map(|s| format!("@{s}"))
-                .collect();
+            if self
+                .files_loaded
+                .is_none_or(|at| at.elapsed() > Duration::from_secs(15))
+            {
+                self.files = Some(super::picker::files());
+                self.files_loaded = Some(Instant::now());
+            }
+            return super::picker::matches(self.files.as_deref().unwrap_or_default(), part);
         }
         vec![]
     }
@@ -291,7 +341,7 @@ impl Screen {
         if value.starts_with('@') && !self.history_search {
             let at = self.input[..self.cursor].rfind('@').unwrap_or(self.cursor);
             let quoted;
-            let value = if value.contains(' ') {
+            let value = if value.contains(char::is_whitespace) {
                 quoted = format!("@\"{}\"", &value[1..]);
                 &quoted
             } else {
@@ -299,7 +349,9 @@ impl Screen {
             };
             self.input.replace_range(at..self.cursor, value);
             self.cursor = at + value.len();
-            self.insert(" ");
+            if !value.ends_with('/') {
+                self.insert(" ");
+            }
         } else {
             self.set_input(value.to_owned());
         }
@@ -318,6 +370,12 @@ impl Screen {
         };
         self.index = (next < n).then_some(next);
         self.set_input(self.history.get(next).unwrap_or(&self.draft).clone());
+    }
+    fn forward_word(&self) -> usize {
+        let tail = &self.input[self.cursor..];
+        let word = tail.trim_start();
+        let end = word.find(char::is_whitespace).unwrap_or(word.len());
+        self.edge(self.input.len() - word.len() + end, true)
     }
     fn editor(&mut self) -> io::Result<()> {
         let mut file = tempfile::Builder::new().suffix(".md").tempfile()?;
@@ -367,8 +425,19 @@ impl Screen {
         tx: &mpsc::Sender<String>,
         cancel: &AtomicBool,
     ) -> bool {
+        if let Some(answer) = self.question.take() {
+            let choice = match k.code {
+                K::Char(ch @ ('y' | 'c')) if k.modifiers.is_empty() => ch,
+                _ => 'n',
+            };
+            let _ = answer.send(choice);
+            return true;
+        }
         let ctrl = k.modifiers.contains(M::CONTROL);
         let alt = k.modifiers.contains(M::ALT);
+        if self.session_key(k, tx) {
+            return true;
+        }
         let prev = self.input[..self.cursor]
             .grapheme_indices(true)
             .next_back()
@@ -378,6 +447,8 @@ impl Screen {
                 .graphemes(true)
                 .next()
                 .map_or(0, str::len);
+        let prev = self.edge(prev, false);
+        let next = self.edge(next, true);
         if self.help {
             match k.code {
                 K::Esc | K::Char('?') => {
@@ -422,6 +493,21 @@ impl Screen {
                 self.menu_closed = true;
                 return true;
             }
+            if std::mem::take(&mut self.deleting)
+                && self.normal
+                && matches!(k.code, K::Char('w' | 'd' | '$'))
+            {
+                let end = if k.code == K::Char('w') {
+                    self.forward_word()
+                } else {
+                    self.input.len()
+                };
+                if k.code == K::Char('d') {
+                    self.cursor = 0;
+                }
+                self.killed = self.input.drain(self.cursor..end).collect();
+                return true;
+            }
             if self.normal && matches!(k.code, K::Char(_)) {
                 match k.code {
                     K::Char('i') => self.normal = false,
@@ -448,9 +534,19 @@ impl Screen {
                             .map_or(0, |(i, _)| i)
                     }
                     K::Char('x') => {
-                        self.input.drain(self.cursor..next);
+                        self.killed = self.input.drain(self.cursor..next).collect();
                     }
-                    K::Char('D') => self.input.truncate(self.cursor),
+                    K::Char('D') => self.killed = self.input.split_off(self.cursor),
+                    K::Char('d') => {
+                        self.deleting = true;
+                        return true;
+                    }
+                    K::Char('p' | 'P') => {
+                        if k.code == K::Char('p') {
+                            self.cursor = next;
+                        }
+                        self.insert(&self.killed.clone());
+                    }
                     K::Char('k' | 'j') => self.history(k.code == K::Char('k')),
                     K::Char('w') => {
                         let tail = &self.input[self.cursor..];
@@ -467,6 +563,7 @@ impl Screen {
                     }
                     _ => {}
                 }
+                self.cursor = self.edge(self.cursor, matches!(k.code, K::Char('w' | 'l' | 'a')));
                 return true;
             }
         }
@@ -485,6 +582,7 @@ impl Screen {
             K::Char('c') if ctrl => {
                 if self.busy.is_some() {
                     cancel.store(true, Ordering::Relaxed);
+                    return true;
                 }
                 self.set_input(String::new());
                 self.history_search = false;
@@ -510,7 +608,7 @@ impl Screen {
             }
             K::Char('v') if ctrl => match crate::images::clipboard() {
                 Ok(file) => {
-                    self.insert(&format!("@\"{}\" ", file.path().display()));
+                    self.paste(&file.path().to_string_lossy());
                     self.images.push(file);
                 }
                 Err(e) => self.log.push(Entry::Note(e.to_string(), true)),
@@ -538,12 +636,15 @@ impl Screen {
                 self.clear = true;
                 self.scroll = 0;
             }
-            K::Char('o') if ctrl => self.expanded = !self.expanded,
+            K::Char('o') if ctrl => {
+                self.expanded = !self.expanded;
+                self.cursor = self.edge(self.cursor, true);
+            }
             K::Char('p') if alt => self.set_input("/model ".into()),
             K::Char('a') if ctrl => self.cursor = 0,
             K::Char('e') if ctrl => self.cursor = self.input.len(),
             K::Char('u') if ctrl => {
-                self.input.drain(..self.cursor);
+                self.killed = self.input.drain(..self.cursor).collect();
                 self.cursor = 0;
             }
             K::Char('w') if ctrl => {
@@ -552,8 +653,20 @@ impl Screen {
                     .split_word_bound_indices()
                     .next_back()
                     .map_or(0, |(i, _)| i);
-                self.input.drain(start..self.cursor);
+                let start = self.edge(start, false);
+                self.killed = self.input.drain(start..self.cursor).collect();
                 self.cursor = start;
+            }
+            K::Char('y') if ctrl => self.insert(&self.killed.clone()),
+            K::Char('d') if ctrl => {
+                self.killed = self.input.drain(self.cursor..next).collect();
+            }
+            K::Char('k') if ctrl => {
+                self.killed = self.input.split_off(self.cursor);
+            }
+            K::Char('d') if alt => {
+                let end = self.forward_word();
+                self.killed = self.input.drain(self.cursor..end).collect();
             }
             K::Char('j') if ctrl => self.insert("\n"),
             K::Enter if alt || k.modifiers.intersects(M::SHIFT | M::CONTROL) => self.insert("\n"),
@@ -563,7 +676,7 @@ impl Screen {
                     let fill_only =
                         k.code == K::Tab || self.history_search || value.starts_with('@');
                     self.accept(value);
-                    self.menu_closed = true;
+                    self.menu_closed = !value.ends_with('/');
                     if fill_only {
                         return true;
                     }
@@ -592,14 +705,16 @@ impl Screen {
                     self.selected = 0;
                     self.cursor = 0;
                     self.scroll = 0;
+                    self.session_picker.active = false;
                     self.history.push(text.clone());
                     self.menu_closed = false;
                     if self.local(&text) {
                         return true;
                     }
                     if self.busy.is_some() {
-                        self.queued.push(text.clone());
-                    } else if text.starts_with(['/', '!']) {
+                        self.queued.lines().push_back(text);
+                        return true;
+                    } else if text.starts_with('!') || crate::console::is_command(&text) {
                         self.log.push(Entry::Note(format!(" › {text}"), false));
                     } else {
                         self.log.push(Entry::User(text.clone()));
@@ -620,6 +735,20 @@ impl Screen {
             K::Delete => {
                 self.input.drain(self.cursor..next);
                 self.selected = 0;
+            }
+            K::Up
+                if self.busy.is_some()
+                    && self.input.is_empty()
+                    && !self.search
+                    && !self.history_search
+                    && !alt =>
+            {
+                let withdrawn = self.queued.lines().pop_back();
+                if let Some(text) = withdrawn {
+                    self.set_input(text)
+                } else {
+                    self.history(true)
+                }
             }
             K::Up | K::Down => {
                 let n = self.choices().len();

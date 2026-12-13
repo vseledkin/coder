@@ -60,30 +60,64 @@ earlier threshold you configured. After compaction or rewind, Coder
 estimates usage until the next request. On small screens the ruler
 collapses to a percentage.
 
-Type a follow-up while the model or a command is running to include it at
-the next turn boundary. Slash commands wait until the current task finishes.
-Piped lines run sequentially. Ctrl+C interrupts an HTTP model request, retry
-wait or running Bash process group. Use `/quit` or EOF to leave the session.
+While the model works, send a follow-up to steer it. Press Up on an empty
+draft to take back the newest message still in the queue. On interruption
+or failure, Coder restores unsent messages before your draft. Slash commands
+wait until the task finishes. Piped lines run sequentially. Ctrl+C interrupts
+the model request, retry wait or Bash process group. Use `/quit` or EOF to exit.
+
+Interactive OpenAI Responses sessions with GPT-6 or newer try live steering
+over WebSocket. Set `"mid_turn_steering": true` for a compatible gateway
+or `false` to use HTTP. If the handshake fails, Coder uses HTTP for the
+rest of the connection. Images, messages after a queued image, and sessions
+with a cost limit wait for the next step. A message handed to the live
+transport can no longer be withdrawn with Up.
 
 | Keys | Action |
 |---|---|
-| `/` or `@` | Suggest commands or files. Select with arrows, Tab to fill, Enter to accept |
+| `/` or `@` | Suggest commands or fuzzy-match files and folders. Select with arrows, Tab to fill, Enter to accept |
 | Enter, Alt+Enter or Ctrl+J | Send, or insert a newline with the latter two shortcuts |
 | Up / Down, Ctrl+R | Recall or search prior messages |
 | Ctrl+G, Alt+P | Edit the draft in `$VISUAL` or `$EDITOR`, or choose a model |
-| Ctrl+O, Ctrl+F, PgUp / PgDn | Expand output, find text, or scroll |
+| Ctrl+O, Ctrl+F, PgUp / PgDn | Expand drafts and output, find text, or scroll |
 | Esc, Esc twice on an empty draft | Interrupt work, or list rewind points while idle |
 | Ctrl+V | Paste a PNG image reference into the draft |
-| Ctrl+D on an empty draft | Exit |
+| Ctrl+W, Ctrl+U, Ctrl+K | Cut a word, text before the cursor, or text after it |
+| Ctrl+Y | Restore the last cut, including folded pastes |
+| Ctrl+D | Delete the next character or folded block, or exit on an empty draft |
 
 Type `?` on an empty draft for shortcut help. In Bash mode, prefix a
 command with `!` to run it yourself and add its output to the next model
 request. Use `!!` to keep the command and output out of model context.
 Output may still be saved locally in the session's `log/outputs` folder.
-In either mode, sending `@picture.png` or `@"my picture.jpg"`
-in an interactive message **sends the image to the provider** and stores
-it in the session. PNG, JPEG, WebP and GIF files up to 4 MB are supported.
-Clipboard PNG input uses osascript on macOS or wl-paste / xclip on Linux.
+A leading space sends a command as literal text. For example, ` !pwd`
+goes to the model, while `!pwd` runs locally when Bash is enabled.
+
+**Interactive chat sends existing local image files mentioned in your
+message to the provider.** This includes typed or pasted prose like
+`explain shot.png`, quoted filenames, shell-escaped spaces, and explicit
+references like `@"my picture.jpg"`. PNG, JPEG, WebP and GIF images up to
+4 MB are supported. The files are also stored in the session. Headless
+`-p` and ACP text do not scan local paths. Editors can send ACP image blocks.
+
+In full-screen chat, drop one image into the draft or paste its path by
+itself. The draft shows `explain @[Image #1] here`. Ctrl+O reveals the
+underlying `@"…"` reference. Coder handles quoted paths and shell-escaped
+spaces. A pasted sentence can keep its original spelling even when an
+image is attached. Coder reads the file at send time. Multiple references
+to the same resolved file attach it once per message. If the provider rejects image data, Coder replaces the image
+parts in the current conversation with explanatory text and retries.
+The original files stay in the session.
+
+Ctrl+V reads a clipboard PNG. On macOS, Coder also converts TIFF using
+`sips`. Linux uses wl-paste or xclip. Text pastes over 1,500 characters or
+20 lines collapse into a numbered label. Ctrl+O expands them, and Ctrl+G
+opens the full draft. The model receives the full text.
+
+Up and Ctrl+R recall the current conversation, then earlier inputs from
+this folder, then other folders. The history includes up to 1,000 messages
+from other sessions. Alt+P opens the model picker, which shows cached or
+bundled names while it requests the active provider's list in the background.
 
 | Goal | Commands at the prompt |
 |---|---|
@@ -94,8 +128,14 @@ Clipboard PNG input uses osascript on macOS or wl-paste / xclip on Linux.
 | Configure the screen | `/theme auto`, `/theme light`, `/theme dark`, `/thinking titles`, `/thinking full`, `/thinking off`, `/mouse off`, `/vim on` |
 | Copy a reply, the previous reply or the first code block | `/copy`, `/copy 2`, `/copy code` |
 
-In full-screen mode, `/resume` opens a session picker and `/context` opens
-the editable transcript in your editor. Plain mode lists sessions or
+Use `coder "Explain this project"` to start a chat with an initial message.
+The exit hint gives the command to resume a saved conversation.
+In the `coder --resume` or `/resume` picker, press Ctrl+A to toggle all
+folders, Ctrl+R to rename a session and Ctrl+D to move it to trash. Press
+`y` to confirm removal. Esc cancels the action. In plain mode, `--resume`
+asks for an ID or prefix.
+
+In full-screen mode, `/context` opens the editable transcript in your editor. Plain mode lists sessions or
 prints the transcript path. Use `/login` or `/logout` to choose ChatGPT,
 OpenAI or Anthropic in the terminal. Enter API keys only at the hidden
 key prompt. The current conversation retains its provider settings.
@@ -131,13 +171,83 @@ totals. Rust stats exclude the duplicated portion of a fork's journal.
 Use `/rewind` to list stored messages. `/rewind NUMBER` archives the
 transcript, removes conversation turns starting at that message and puts
 the original text back into the full-screen editor. Usage stays recorded.
-Use `/undo` separately for file changes.
+In the full-screen UI, review the file summary first. Press `y` to restore
+the conversation and its recorded file changes, `c` to rewind only the
+conversation or Enter to cancel. `/rewind NUMBER chat` keeps files, including
+when a conflict prevents file restoration. In plain mode, `/rewind NUMBER`
+changes only the conversation. Preview with `/rewind NUMBER files` and
+confirm with `/rewind NUMBER files --yes`. A file rewind can itself be
+reversed with `/undo`. File checkpoints cover a whole agent task, including
+follow-ups delivered while it runs.
+
 In the full-screen UI, `/export` saves `coder-SESSION_ID.html` in the
-current folder. Use `/export notes.md` for a Markdown journal with up to
+current folder. The HTML includes inline images, messages and tool activity
+without loading remote assets. Use `/export notes.md` for a Markdown journal with up to
 60 lines per tool result or `/export session.json` for the current transcript.
 Exports preserve existing files and fail if the destination exists.
-Removal moves a session to
-`$CODER_HOME/trash`. Stats count usage events from active sessions.
+`coder sessions rm ID` asks before moving a session to `$CODER_HOME/trash`.
+Use `--yes` to skip the prompt. The trace remains on disk until cleanup.
+Stats count usage events from active sessions.
+
+### Diagnostics and maintenance
+
+| Command | Behavior |
+|---|---|
+| `coder doctor` | Check local tools, authentication, permissions, proxy settings and storage offline. |
+| `coder check [SERVICE]` | Contact the provider and test model listing, streaming and a tool round trip. This can incur provider charges. Only the fixed Bash probe can run, in a temporary directory. |
+| `coder models --sync` | Refresh pricing, context limits and reasoning options from models.dev. Override the URL with `--catalog-url URL` or `model_catalog_url`. |
+| `coder stats --by-model --days 30` | Group recorded usage by the requested model. |
+| `coder trace [ID]` | List model requests, outcomes and usage. Defaults to the latest session here. |
+| `coder trace [ID] --verify` | Reconstruct requests and check their SHA-256 hashes. |
+| `coder trace [ID] --request 2 -o request.json` | Write the second request to a new private file. Omit `-o` to print it. |
+| `coder gc --dry-run --days 30` | Preview removal of expired trash, old tool outputs, orphan traces, stale snapshots and rotated logs. Omit `--dry-run` to apply it. Orphan traces and rotated logs have no grace period. |
+| `coder update` | Reinstall from the recorded local Cargo checkout, or print source build instructions. Pull source changes separately. |
+
+Traces contain **private prompts, images, tool results and model replies**.
+Coder records model request JSON before transport framing, excluding HTTP
+headers, under `$CODER_HOME/trace/ID`. Each distinct input item is stored
+once. These files use Coder's own format. The trace command reads calls
+recorded by Coder. A rewind leaves earlier trace data intact.
+
+The `/effort` picker uses the selected provider and model. The synced
+catalog takes priority over bundled Freehand effort metadata. Changing
+models selects the nearest supported level. Responses requests honor
+`service_tier` from session settings.
+
+## Connect an editor with ACP
+
+Coder implements [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview)
+over newline-delimited JSON-RPC on standard input and output. Sign in from
+a terminal first. In your editor's custom ACP agent settings, use the absolute
+path from `command -v coder` as the executable and `["acp"]` as its arguments.
+For example, an editor that accepts a command and arguments can use
+
+```json
+{
+  "command": "/Users/me/.cargo/bin/coder",
+  "args": ["acp", "--allow-bash"]
+}
+```
+
+Replace the example path. **Only use `--allow-bash` with a trusted editor,
+project and MCP servers.** It permits unsandboxed commands without a
+per-command prompt. Coder keeps this flag opt-in, including for ACP.
+Omit it for conversation without tools. Run `coder acp --help` for provider,
+endpoint, model and effort overrides.
+
+The client initializes the connection and opens a session with an absolute
+working directory and an `mcpServers` array (empty is fine). Coder supports
+new and loaded sessions, history replay, text, inline images, embedded text
+resources, links, streamed replies and tool updates, and cancellation.
+Resource links stay as links. Each session runs one prompt at a time.
+Separate projects can run concurrently. Frames are limited to 16 MiB and
+prompts to eight images.
+
+Editor-supplied stdio and Streamable HTTP MCP servers are scoped to their
+session. Connections last for one agent turn. The client resupplies the
+configuration on load. Coder passes connection details privately to a local
+broker and saves only server names and a temporary socket address. Tool
+results can contain sensitive data and enter the transcript like Bash output.
 
 ## Run an agent
 
@@ -342,9 +452,10 @@ directory, including untracked, non-ignored files. Snapshots exclude
 `external/`, the Coder home beneath the working directory and Git metadata.
 They are disabled when running directly in your home or Coder home.
 `/diff` shows the latest recorded change. `/diff all` compares the first and
-last snapshots. `/undo` applies the latest change in reverse when Git can
-apply it cleanly. Review the diff first, since concurrent edits made during
-a turn may be included. Undo leaves the project index and commits alone.
+last snapshots. `/undo` previews the latest change. Press `y` in full-screen
+mode to reverse it, or run `/undo --yes` for explicit confirmation in scripts.
+Git checks for conflicts before applying changes. Review the diff first,
+since concurrent edits made during a turn may be included. Undo leaves the project index and commits alone.
 
 ## Cost estimates
 
@@ -456,5 +567,11 @@ The comparison suite also checks alternating Rust and Python turns in one
 session, lock contention, compaction prompts and retained messages, journal
 replay, and sharing Git snapshots across the two implementations.
 
-Ported behavior and service presets come from Microsoft Freehand.
+`make parity-acp` uses `uv` and Python 3.13 to run Freehand's ACP process
+tests on both programs in a temporary directory. The Coder copy changes
+only the executable invocations and enables Bash for the agent tests.
+Python-only internal unit tests are excluded.
+
+Ported behavior, service presets and the bundled reasoning options in
+`src/efforts.json` come from Microsoft Freehand.
 See [the upstream MIT license](LICENSE-Freehand) and [the pi-mono license](LICENSE-pi-mono) for compaction.

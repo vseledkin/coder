@@ -7,12 +7,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{
-    env,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{env, io::Write, path::Path, process::Command};
 
 #[derive(Serialize, Deserialize)]
 struct Change {
@@ -137,7 +132,7 @@ pub fn begin(dir: &Store) -> Result<Option<String>> {
     ))
 }
 
-pub fn end(dir: &Store, before: String) -> Result<()> {
+pub fn end(dir: &Store, before: String, position: usize) -> Result<()> {
     let after = begin(dir)?.context("Snapshot directory changed")?;
     if run(shadow(dir)?.args([
         "diff",
@@ -154,7 +149,7 @@ pub fn end(dir: &Store, before: String) -> Result<()> {
     let mut changes: Vec<Change> = dir.read(INDEX, Vec::new())?;
     let mut records: Vec<Value> = dir.read("messages.json", vec![])?;
     let mut fields = serde_json::Map::new();
-    if let Some(last) = records.last_mut() {
+    if let Some(last) = records.get_mut(position) {
         fields.insert(
             "label".into(),
             json!(
@@ -223,29 +218,130 @@ pub fn diff(dir: &Store, filter: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn undo(dir: &Store) -> Result<()> {
-    let mut changes: Vec<Change> = dir.read(INDEX, Vec::new())?;
-    let data = patch(dir, &changes, "")?;
-    // Git apply checks every hunk before changing files. Never use --reject or --force.
-    let mut child = shadow(dir)?
-        .args(["apply", "--reverse", "--binary", "--whitespace=nowarn", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    child
-        .stdin
-        .take()
-        .context("No patch input")?
-        .write_all(&data)?;
-    let output = child.wait_with_output()?;
+/// A reverse patch checked against the working directory before confirmation.
+pub(crate) struct Plan {
+    changes: Vec<Change>,
+    patch: tempfile::NamedTempFile,
+}
+fn patch_file(bytes: &[u8]) -> Result<tempfile::NamedTempFile> {
+    let mut file = tempfile::NamedTempFile::new()?;
+    file.write_all(bytes)?;
+    Ok(file)
+}
+fn apply(dir: &Store, file: &Path, mode: &[&str], index: Option<&Path>) -> Result<()> {
+    let mut git = shadow(dir)?;
+    if let Some(path) = index {
+        git.env("GIT_INDEX_FILE", path);
+    }
+    let out = git
+        .args(["apply", "--binary", "--whitespace=nowarn"])
+        .args(mode)
+        .arg(file)
+        .output()?;
     ensure!(
-        output.status.success(),
+        out.status.success(),
         "Undo refused. Files changed since the snapshot. {}",
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&out.stderr)
     );
-    changes.pop();
-    dir.write(INDEX, &serde_json::to_vec(&changes)?)?;
-    ui_println!("Undid the last recorded file changes.");
     Ok(())
+}
+impl Plan {
+    fn check(dir: &Store, changes: Vec<Change>, data: Vec<u8>) -> Result<Self> {
+        let patch = patch_file(&data)?;
+        let stat = run(shadow(dir)?.args(["apply", "--stat"]).arg(patch.path()))?;
+        ui_println!(
+            "{}",
+            crate::terminal::clean(&String::from_utf8_lossy(&stat))
+        );
+        apply(dir, patch.path(), &["--check"], None)?;
+        Ok(Self { changes, patch })
+    }
+    pub fn commit(self, dir: &Store) -> Result<()> {
+        // Git rechecks every hunk. Do not use --reject or overwrite later edits.
+        apply(dir, self.patch.path(), &[], None)?;
+        if let Err(e) = dir.write(INDEX, &serde_json::to_vec(&self.changes)?) {
+            apply(dir, self.patch.path(), &["--reverse"], None)?;
+            return Err(e);
+        }
+        Ok(())
+    }
+}
+
+fn reverse(dir: &Store, change: &Change) -> Result<Vec<u8>> {
+    let mut cmd = shadow(dir)?;
+    for id in [&change.before, &change.after] {
+        ensure!(
+            matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit()),
+            "Invalid snapshot"
+        );
+    }
+    run(cmd.args([
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--binary",
+        &change.after,
+        &change.before,
+        "--",
+        ".",
+        ":(exclude)external",
+    ]))
+}
+pub fn undo(dir: &Store) -> Result<Plan> {
+    let mut changes: Vec<Change> = dir.read(INDEX, vec![])?;
+    let last = changes.pop().context("No recorded file changes")?;
+    Plan::check(dir, changes, reverse(dir, &last)?)
+}
+
+pub fn rewind(dir: &Store, index: usize) -> Result<Option<Plan>> {
+    let mut changes: Vec<Change> = dir.read(INDEX, vec![])?;
+    let records: Vec<Value> = dir.read("messages.json", vec![])?;
+    let commits: std::collections::HashSet<_> = records
+        .iter()
+        .skip(index)
+        .filter_map(|m| m["commit"].as_str())
+        .collect();
+    let Some(start) = changes
+        .iter()
+        .position(|c| commits.contains(c.before.as_str()))
+    else {
+        return Ok(None);
+    };
+    let after = changes.last().context("No snapshot")?.after.clone();
+    ensure!(
+        matches!(after.len(), 40 | 64) && after.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid snapshot"
+    );
+    // Combine only this session's patches in a temporary index. A direct tree-to-tree
+    // diff would also roll back other people's work between separate turns.
+    let tmp = tempfile::tempdir()?;
+    let idx = tmp.path().join("index");
+    run(shadow(dir)?
+        .env("GIT_INDEX_FILE", &idx)
+        .args(["read-tree", &after]))?;
+    for change in changes[start..]
+        .iter()
+        .rev()
+        .filter(|c| commits.contains(c.before.as_str()))
+    {
+        let patch = patch_file(&reverse(dir, change)?)?;
+        apply(dir, patch.path(), &["--cached"], Some(&idx))?;
+    }
+    let tree = String::from_utf8(run(shadow(dir)?
+        .env("GIT_INDEX_FILE", &idx)
+        .arg("write-tree"))?)?
+    .trim()
+    .to_owned();
+    let change = Change {
+        before: after,
+        after: tree,
+        fields: serde_json::Map::new(),
+    };
+    let data = patch(dir, std::slice::from_ref(&change), "")?;
+    if data.is_empty() {
+        return Ok(None);
+    }
+    changes.retain(|c| !commits.contains(c.before.as_str()));
+    changes.push(change);
+    Plan::check(dir, changes, data).map(Some)
 }

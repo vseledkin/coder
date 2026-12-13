@@ -4,15 +4,19 @@
 
 #[macro_use]
 mod terminal;
+mod acp;
 mod agent;
 mod auth;
+mod catalog;
 mod compaction;
 mod config;
 mod console;
 mod control;
 mod git;
 mod history;
+mod html;
 mod images;
+mod maintenance;
 mod mcp;
 mod oauth;
 mod project;
@@ -22,6 +26,7 @@ mod shell;
 mod skills;
 mod snapshots;
 mod stream;
+mod trace;
 mod transport;
 mod usage;
 
@@ -54,12 +59,14 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[command(
     version,
     about = "Start a Coder conversation, run a task or manage sign-in",
-    args_conflicts_with_subcommands = true,
     subcommand_negates_reqs = true
 )]
 struct Cli {
     #[command(subcommand)]
     command: Option<Action>,
+    /// First message in an interactive conversation
+    #[arg(conflicts_with = "prompt")]
+    first: Vec<String>,
     /// Use the plain line prompt even on a terminal
     #[arg(long)]
     plain: bool,
@@ -69,8 +76,8 @@ struct Cli {
     /// Continue the most recent session here
     #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
     cont: bool,
-    /// Continue a session by ID or unique prefix
-    #[arg(long)]
+    /// Select a session, optionally by ID or unique prefix
+    #[arg(long,num_args=0..=1,default_missing_value="")]
     resume: Option<String>,
     /// Copy the selected conversation before continuing
     #[arg(long)]
@@ -141,13 +148,46 @@ struct Login {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Serve the Agent Client Protocol over standard input and output
+    Acp {
+        /// Enable unsandboxed shell commands for this editor connection
+        #[arg(long)]
+        allow_bash: bool,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        api_base: Option<String>,
+        #[arg(long)]
+        api_key_env: Option<String>,
+        #[arg(long)]
+        effort: Option<String>,
+    },
     /// List, export, rename or trash saved conversations
     Sessions(history::Options),
     /// Summarize recorded token usage and costs
     Stats {
         #[arg(long, default_value_t = 7)]
         days: u32,
+        #[arg(long)]
+        by_model: bool,
     },
+    /// Inspect the recorded model calls of a session
+    Trace(trace::Options),
+    /// Check local configuration and tools offline
+    Doctor,
+    /// Clean old trash, outputs, orphan traces and stale snapshots
+    Gc {
+        #[arg(long, default_value_t = 30.)]
+        days: f64,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Test a provider with a temporary two-turn tool task
+    Check(maintenance::Check),
+    /// Reinstall a local Cargo build from its source checkout
+    Update,
     /// List available skills
     Skills,
     /// Manage MCP servers and call their tools
@@ -179,6 +219,11 @@ enum Action {
     },
     /// List available models
     Models {
+        /// Refresh pricing, model limits and reasoning options
+        #[arg(long)]
+        sync: bool,
+        #[arg(long, requires = "sync")]
+        catalog_url: Option<String>,
         #[arg(long)]
         provider: Option<String>,
     },
@@ -201,8 +246,35 @@ fn main() -> Result<ExitCode> {
         .build()?;
     let oauth = oauth::OpenAi::new(&client);
     match cli.command.take() {
+        Some(Action::Acp {
+            allow_bash,
+            model,
+            provider,
+            api_base,
+            api_key_env,
+            effort,
+        }) => {
+            cli.allow_bash |= allow_bash;
+            cli.model = model.or(cli.model);
+            cli.provider = provider.or(cli.provider);
+            cli.api_base = api_base.or(cli.api_base);
+            cli.api_key_env = api_key_env.or(cli.api_key_env);
+            cli.effort = effort.or(cli.effort);
+            acp::serve(cli, store, client)?;
+        }
         Some(Action::Sessions(args)) => history::command(&store, args)?,
-        Some(Action::Stats { days }) => history::stats(&store, days)?,
+        Some(Action::Stats { days, by_model }) => history::stats(&store, days, by_model)?,
+        Some(Action::Trace(args)) => trace::show(&store, args)?,
+        Some(Action::Doctor) => maintenance::doctor(&store, &settings, &cli)?,
+        Some(Action::Gc { days, dry_run }) => maintenance::gc(&store, days, dry_run)?,
+        Some(Action::Check(args)) => maintenance::check(cli, &store, &settings, &oauth, args)?,
+        Some(Action::Update) => maintenance::update()?,
+        Some(Action::Models {
+            sync: true,
+            catalog_url,
+            ..
+        }) => catalog::sync(&store, &settings, &client, catalog_url)?,
+
         Some(Action::Skills) => skills::list(&store, &settings)?,
         Some(Action::Mcp(args)) => mcp::command(&store, &client, args)?,
         Some(Action::Worktree { action }) => git::worktree(&store, action)?,
@@ -218,8 +290,8 @@ fn main() -> Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
-        Some(Action::Models { provider }) => {
-            cli.provider = provider;
+        Some(Action::Models { provider, .. }) => {
+            cli.provider = provider.or(cli.provider);
             let route = Route::new(&cli, &settings)?;
             agent::models(&store, &route, &oauth)?;
         }

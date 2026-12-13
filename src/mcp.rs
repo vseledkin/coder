@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
+pub(crate) mod editor;
 mod persistent;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -30,6 +31,8 @@ pub struct Options {
 }
 #[derive(Subcommand)]
 enum Action {
+    #[command(name = "_editor", hide = true)]
+    Editor,
     List,
     Add {
         server: String,
@@ -119,9 +122,13 @@ pub fn context(settings: &Value) -> Result<String> {
     let exe = env::current_exe()?
         .to_string_lossy()
         .replace('\'', "'\"'\"'");
-    let names = servers.keys().copied().collect::<Vec<_>>().join(", ");
+    let names = servers
+        .keys()
+        .map(|name| format!("- {name}"))
+        .collect::<Vec<_>>()
+        .join("\n");
     Ok(format!(
-        "<mcp_servers>\nAvailable servers: {names}\nUse '{exe}' mcp tools SERVER [TOOL] to inspect tools, and '{exe}' mcp call SERVER TOOL 'JSON' from Bash to run one.\n</mcp_servers>\n"
+        "<mcp_servers>\nAvailable servers:\n{names}\nUse '{exe}' mcp tools SERVER [TOOL] to inspect tools, and '{exe}' mcp call SERVER TOOL 'JSON' from Bash to run one.\n</mcp_servers>\n"
     ))
 }
 
@@ -171,8 +178,16 @@ fn update(store: &Store, name: String, spec: Option<Value>) -> Result<()> {
 }
 
 pub fn command(store: &Store, client: &Client, options: Options) -> Result<()> {
-    let cfg = config::settings(store)?;
-    match options.action.unwrap_or(Action::List) {
+    let mut cfg = config::settings(store)?;
+    let action = options.action.unwrap_or(Action::List);
+    if matches!(
+        action,
+        Action::List | Action::Tools { .. } | Action::Call { .. }
+    ) {
+        editor::bind(&mut cfg)?;
+    }
+    match action {
+        Action::Editor => return editor::serve(client),
         Action::List => list(&cfg),
         Action::Daemon { server, key } => {
             return persistent::serve(store, client, &cfg, &server, &key);
@@ -343,6 +358,10 @@ impl<'a> Rpc<'a> {
             timeout,
             proxy: None,
         };
+        if let Some(address) = field(spec, "_editor") {
+            rpc.proxy = Some(persistent::editor(address, name, timeout)?);
+            return Ok(rpc);
+        }
         if spec["persistent"] == true && spec["command"].is_string() {
             rpc.proxy = Some(persistent::connect(name, spec, timeout)?);
             return Ok(rpc);
@@ -353,7 +372,15 @@ impl<'a> Rpc<'a> {
                 command.arg(arg.as_str().context("Invalid MCP argument")?);
             }
             for (k, v) in spec["env"].as_object().into_iter().flatten() {
-                command.env(k, expand(v.as_str().context("Invalid MCP variable")?));
+                let value = v.as_str().context("Invalid MCP variable")?;
+                command.env(
+                    k,
+                    if spec["_literal"] == true {
+                        value.to_owned()
+                    } else {
+                        expand(value)
+                    },
+                );
             }
             let mut child = command
                 .stdin(Stdio::piped())
@@ -402,7 +429,15 @@ impl<'a> Rpc<'a> {
             .header("Accept", "application/json, text/event-stream")
             .json(packet);
         for (k, v) in self.spec["headers"].as_object().into_iter().flatten() {
-            request = request.header(k, expand(v.as_str().context("Invalid header")?));
+            let value = v.as_str().context("Invalid header")?;
+            request = request.header(
+                k,
+                if self.spec["_literal"] == true {
+                    value.to_owned()
+                } else {
+                    expand(value)
+                },
+            );
         }
         if let Some(id) = &self.session {
             request = request.header("Mcp-Session-Id", id);

@@ -83,12 +83,33 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         .parent()
         .and_then(Path::parent)
         .ok_or_else(|| anyhow::anyhow!("Invalid session path"))?;
-    let mut child = Command::new("bash")
+    let mut command = Command::new("bash");
+    if let Some(work) = &control.check_dir {
+        ensure!(
+            args.command == crate::maintenance::CHECK_COMMAND,
+            "Only the connectivity check command is allowed"
+        );
+        command
+            .current_dir(work)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin");
+    }
+    if let Some(s) = &control.acp {
+        command.current_dir(&s.cwd);
+    }
+    let mut child = command
         .env("CODER_SESSION", session)
         .env("CODER_HOME", home)
         .env("FREEHAND_SESSION", session)
         .env("FREEHAND_HOME", home)
-        .args(["-lc", &args.command])
+        .args([
+            if control.check_dir.is_some() {
+                "-c"
+            } else {
+                "-lc"
+            },
+            &args.command,
+        ])
         .stdin(Stdio::null())
         .stdout(file.try_clone()?)
         .stderr(file.try_clone()?)
@@ -97,7 +118,7 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
     let mut offset = 0;
     let status = loop {
         let status = child.wait_timeout(Duration::from_millis(40))?;
-        if control.interactive && offset < 40_000 {
+        if (control.interactive || control.acp.is_some()) && offset < 40_000 {
             let mut buf = [0; 8192];
             while offset < 40_000 {
                 let Ok(n) = file.read_at(&mut buf, offset) else {
@@ -106,7 +127,21 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
                 if n == 0 {
                     break;
                 }
-                ui_eprint!("{}", String::from_utf8_lossy(&buf[..n]));
+                if let Some(work) = &control.check_dir {
+                    ensure!(
+                        args.command == crate::maintenance::CHECK_COMMAND,
+                        "Only the connectivity check command is allowed"
+                    );
+                    command
+                        .current_dir(work)
+                        .env_clear()
+                        .env("PATH", "/usr/bin:/bin");
+                }
+                if let Some(s) = &control.acp {
+                    s.progress(&String::from_utf8_lossy(&buf[..n]));
+                } else {
+                    ui_eprint!("{}", String::from_utf8_lossy(&buf[..n]));
+                }
                 offset += n as u64;
             }
         }
@@ -144,6 +179,12 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
     let text = String::from_utf8_lossy(&bytes);
     if control.interactive && !crate::terminal::enabled() {
         ui_eprintln!("{tail}");
+    }
+    if control.check_dir.is_some()
+        && text.trim_end() == "freehand-check\nok"
+        && tail.starts_with("[exit 0,")
+    {
+        control.check_tool.set(true);
     }
     Ok(if text.trim().is_empty() {
         tail

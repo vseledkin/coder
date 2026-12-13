@@ -1,0 +1,420 @@
+//! Offline diagnostics, local maintenance, and an isolated provider connectivity check.
+
+// Rust guideline compliant 2026-08-12
+
+use crate::{
+    Cli, agent,
+    auth::{Store, field},
+    config::{self, Route},
+    control::Control,
+    history::{self, Record},
+    oauth::OpenAi,
+    session::Session,
+    transport,
+};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::HashSet,
+    env, fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn children(path: &Path) -> Result<Vec<PathBuf>> {
+    if path.is_symlink() || !path.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut paths = fs::read_dir(path)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    paths.sort();
+    Ok(paths)
+}
+fn size(path: &Path) -> Result<u64> {
+    if path.is_symlink() {
+        return Ok(0);
+    }
+    if path.is_file() {
+        return Ok(path.metadata()?.len());
+    }
+    let mut total = 0;
+    for child in children(path)? {
+        total += size(&child)?;
+    }
+    Ok(total)
+}
+
+pub(crate) fn doctor(store: &Store, settings: &Value, cli: &Cli) -> Result<()> {
+    ui_println!(
+        "Coder {} doctor · {}",
+        env!("CARGO_PKG_VERSION"),
+        env::consts::OS
+    );
+    let path = env::var_os("PATH").unwrap_or_default();
+    let available = |name: &str| {
+        env::split_paths(&path).any(|p| {
+            p.join(name)
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+    };
+    for name in ["git", "bash", "node", "osascript", "wl-paste", "xclip"] {
+        ui_println!(
+            "{name} · {}",
+            if available(name) { "found" } else { "missing" }
+        );
+    }
+    ui_println!(
+        "Editor · {}",
+        if env::var_os("VISUAL")
+            .or_else(|| env::var_os("EDITOR"))
+            .is_some()
+        {
+            "configured"
+        } else {
+            "unset"
+        }
+    );
+    let proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
+        .into_iter()
+        .filter_map(|k| {
+            let value = env::var(k).ok()?;
+            let value = if let Some((before, host)) = value.rsplit_once('@') {
+                let scheme = before.split_once("://").map(|(s, _)| s).filter(|s| {
+                    s.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.'))
+                });
+                format!(
+                    "{}***@{host}",
+                    scheme.map_or_else(String::new, |s| format!("{s}://"))
+                )
+            } else {
+                value
+            };
+            Some(format!("{k}={}", crate::terminal::clean(&value)))
+        })
+        .collect::<Vec<_>>();
+    ui_println!(
+        "Proxy · {}",
+        if proxies.is_empty() {
+            "none".into()
+        } else {
+            proxies.join(", ")
+        }
+    );
+    let route = Route::new(cli, settings)?;
+    let credentials = transport::check_credentials(store, &route);
+    ui_println!(
+        "Credentials · {}",
+        if credentials.is_ok() {
+            "configured"
+        } else {
+            "missing or invalid"
+        }
+    );
+    let mut ok = available("bash") && credentials.is_ok();
+    for name in ["auth.json", "web.json"] {
+        let path = store.0.join(name);
+        if path.try_exists()? {
+            let mode = path.metadata()?.permissions().mode() & 0o777;
+            let private = mode & 0o077 == 0 && !path.is_symlink();
+            ok &= private;
+            ui_println!(
+                "{name} · {mode:o} · {}",
+                if private {
+                    "private"
+                } else {
+                    "check permissions"
+                }
+            );
+        }
+    }
+    ui_println!("Local disk usage");
+    for name in ["sessions", "trash", "snapshots", "trace"] {
+        ui_println!("{name} · {} bytes", size(&store.0.join(name))?);
+    }
+    ensure!(ok, "Review the checks above");
+    Ok(())
+}
+
+fn old(path: &Path, days: f64) -> bool {
+    !path.is_symlink()
+        && path
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|d| d.as_secs_f64() > days * 86400.)
+}
+pub(crate) fn gc(store: &Store, days: f64, dry: bool) -> Result<()> {
+    ensure!(
+        days.is_finite() && days >= 0.,
+        "Set a nonnegative day count"
+    );
+    let home = &store.0;
+    let sessions = home.join("sessions");
+    ensure!(
+        !sessions.is_symlink() && !home.join("trash").is_symlink(),
+        "Refusing linked session or trash roots"
+    );
+    let mut keep = HashSet::new();
+    let mut freed = 0;
+    let mut remove = |path: &Path| -> Result<()> {
+        let bytes = size(path)?;
+        if !dry {
+            if path.is_dir() && !path.is_symlink() {
+                fs::remove_dir_all(path)?;
+            } else {
+                fs::remove_file(path)?;
+            }
+        }
+        ui_println!(
+            "{} {} ({bytes} bytes)",
+            if dry { "would remove" } else { "removed" },
+            path.strip_prefix(home)?.display()
+        );
+        freed += bytes;
+        Ok(())
+    };
+    for entry in children(&home.join("trash"))? {
+        let marker = entry.join(".trashed-at");
+        if !entry.is_symlink() && old(if marker.exists() { &marker } else { &entry }, days) {
+            remove(&entry)?;
+        } else if let Some(name) = entry.file_name().and_then(|v| v.to_str()) {
+            keep.insert(name.to_owned());
+            if let Some((id, ts)) = name.rsplit_once('-')
+                && ts.len() == 10
+                && ts.bytes().all(|c| c.is_ascii_digit())
+            {
+                keep.insert(id.into());
+            }
+        }
+    }
+    for entry in children(&sessions)? {
+        if let Some(id) = entry.file_name().and_then(|v| v.to_str()) {
+            keep.insert(id.to_string());
+        }
+        if entry.is_symlink() || entry.join("log").is_symlink() || entry.join(".state").is_symlink()
+        {
+            continue;
+        }
+        let meta = entry.join(".state/meta.json");
+        let out = entry.join("log/outputs");
+        if old(if meta.exists() { &meta } else { &entry }, days) && !children(&out)?.is_empty() {
+            let _guard = if dry {
+                None
+            } else {
+                let Ok(guard) = history::lock(&Store(entry.clone())) else {
+                    continue;
+                };
+                Some(guard)
+            };
+            remove(&out)?;
+        }
+    }
+    for entry in children(&home.join("trace"))? {
+        if !entry.is_symlink()
+            && entry.is_dir()
+            && entry
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|id| !keep.contains(id) && !sessions.join(id).exists())
+        {
+            remove(&entry)?;
+        }
+    }
+    for repo in children(&home.join("snapshots"))? {
+        if repo.is_symlink() || !repo.is_dir() {
+            continue;
+        }
+        let file = repo.join("workdir");
+        if !file.is_symlink()
+            && let Ok(work) = fs::read_to_string(file)
+            && Path::new(work.trim()).is_absolute()
+            && !Path::new(work.trim()).try_exists()?
+            && old(&repo, days)
+        {
+            remove(&repo)?;
+        } else if !dry && repo.join("HEAD").is_file() {
+            let _ = Command::new("git")
+                .arg("--git-dir")
+                .arg(&repo)
+                .args(["gc", "--auto", "--quiet"])
+                .output();
+        }
+    }
+    for item in children(home)? {
+        if item.is_file()
+            && !item.is_symlink()
+            && item
+                .file_name()
+                .is_some_and(|v| v.to_string_lossy().starts_with("web.log."))
+        {
+            remove(&item)?;
+        }
+    }
+    ui_println!(
+        "{} {freed} bytes.",
+        if dry { "Would free" } else { "Freed" }
+    );
+    Ok(())
+}
+
+pub(crate) fn update() -> Result<()> {
+    let exe = env::current_exe()?;
+    let root = exe
+        .parent()
+        .and_then(Path::parent)
+        .context("Missing executable directory")?;
+    let manifest = root.join(".crates2.json");
+    if manifest.is_file() {
+        let db: Value = serde_json::from_slice(&fs::read(manifest)?)?;
+        if let Some(source) = db["installs"]
+            .as_object()
+            .and_then(|m| {
+                m.keys()
+                    .find(|name| name.starts_with("coder ") && name.contains("(path+file:"))
+            })
+            .and_then(|name| name.split_once("(path+"))
+            .and_then(|(_, s)| s.strip_suffix(')'))
+            .and_then(|s| reqwest::Url::parse(s).ok())
+            .and_then(|url| url.to_file_path().ok())
+        {
+            ensure!(
+                source.join("Cargo.toml").is_file(),
+                "Source checkout missing at {}",
+                source.display()
+            );
+            ui_println!("Rebuilding Coder from {}", source.display());
+            let status = Command::new("cargo")
+                .args(["install", "--locked", "--path"])
+                .arg(&source)
+                .arg("--root")
+                .arg(root)
+                .status()?;
+            ensure!(status.success(), "Cargo installation failed");
+            return Ok(());
+        }
+    }
+    ui_println!(
+        "Coder {} runs from a source build. Refresh the checkout and run make install.",
+        env!("CARGO_PKG_VERSION")
+    );
+    Ok(())
+}
+
+#[derive(clap::Args)]
+pub(crate) struct Check {
+    service: Option<String>,
+    #[arg(long)]
+    provider: Option<String>,
+    #[arg(long)]
+    api_base: Option<String>,
+    #[arg(long)]
+    api_key_env: Option<String>,
+    #[arg(long)]
+    model: Option<String>,
+    #[arg(long,default_value="low",value_parser=["low","medium","high"])]
+    effort: String,
+}
+
+pub(crate) const CHECK_COMMAND: &str = "echo freehand-check && cat check_token.txt";
+
+pub(crate) fn check(
+    mut cli: Cli,
+    store: &Store,
+    settings: &Value,
+    oauth: &OpenAi,
+    args: Check,
+) -> Result<()> {
+    let mut cfg = settings.clone();
+    if let Some(service) = args.service {
+        let preset = &config::SERVICES[&service];
+        ensure!(preset.is_object(), "Unknown service");
+        cfg = preset.clone();
+        if args.api_base.is_none() && field(preset, "api_base").is_some_and(|s| s.contains('{')) {
+            anyhow::bail!("Pass the service address with --api-base");
+        }
+    }
+    if (args.api_base.is_some() || cli.api_base.is_some())
+        && (args.api_key_env.is_none() && cli.api_key_env.is_none())
+    {
+        // A check of a custom endpoint must opt into using a stored key.
+        cfg.as_object_mut()
+            .context("Expected provider settings")?
+            .remove("api_key_env");
+        cfg.as_object_mut()
+            .context("Expected provider settings")?
+            .remove("gateway");
+    }
+    cli.model = args.model.or(cli.model);
+    cli.provider = args.provider.or(cli.provider);
+    cli.api_base = args.api_base.or(cli.api_base);
+    cli.api_key_env = args.api_key_env.or(cli.api_key_env);
+    cli.effort = Some(args.effort);
+    cli.prompt = Some(format!(
+        "Call the bash tool with exactly this command and reply with its output: {CHECK_COMMAND}"
+    ));
+    cli.allow_bash = true;
+    cli.timeout_s = Some(90);
+    let mut route = Route::new(&cli, &cfg)?;
+    transport::check_credentials(store, &route)?;
+    if let Ok(url) = reqwest::Url::parse(&route.base) {
+        ui_println!(
+            "Checking {} at {}",
+            route.provider,
+            url.origin().ascii_serialization()
+        );
+    }
+    match agent::discover_models(store, &route, oauth) {
+        Ok(models) => {
+            ensure!(!models.is_empty(), "No visible models");
+            ui_println!("{} models listed", models.len());
+            if route.model.is_empty() {
+                route.model = models[0].0.clone();
+            }
+        }
+        Err(_) => ui_println!("Model listing unavailable. Trying the configured model."),
+    }
+    let temp = tempfile::tempdir()?;
+    let scratch = Store(temp.path().canonicalize()?);
+    let work = scratch.0.join("work");
+    fs::create_dir(&work)?;
+    fs::write(work.join("check_token.txt"), "ok\n")?;
+    let mut record = Record::new(&route, true, work.clone(), "Check")?;
+    record.cwd = work.clone();
+    let local = json!({"mid_turn_steering":false,"request_max_retries":0,"stream_max_retries":0});
+    let mut session = Session::open(&scratch, &local, record, false, false)?;
+    let mut control = Control::new(&cli)?;
+    control.check_dir = Some(work);
+    control.begin();
+    session.user(
+        &scratch,
+        &local,
+        &route,
+        cli.prompt.as_deref().context("Missing check task")?,
+        false,
+    )?;
+    let answer = agent::run(store, &local, &route, oauth, &mut session, 6, &control)?;
+    ui_println!("Streaming · {} events", control.check_stream.get());
+    if route.provider != "copilot" && route.mode != "google" {
+        ensure!(
+            control.check_stream.get() > 0,
+            "Provider did not stream any events"
+        );
+    }
+    ensure!(
+        session.meter.meta()["model_calls"].as_u64().unwrap_or(0) >= 2
+            && control.check_tool.get()
+            && !answer.is_empty(),
+        "Provider did not complete the tool round trip"
+    );
+    ui_println!(
+        "{} · Bash tool round trip passed · {}",
+        route.model,
+        session.meter.line()
+    );
+    Ok(())
+}
