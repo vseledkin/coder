@@ -1,0 +1,248 @@
+//! Private Coder credentials, account selection, and serialized token rotation.
+
+// Rust guideline compliant 2026-08-12
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::oauth::{self, OpenAi};
+
+pub const RESOURCE: &str = "https://api.openai.com/v1";
+
+pub struct Store(pub PathBuf);
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Data {
+    pub active: Option<String>,
+    pub accounts: BTreeMap<String, Value>,
+    pub api_keys: BTreeMap<String, String>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, Value>,
+}
+
+impl Data {
+    pub fn account(&self) -> Option<&Value> {
+        self.accounts.get(self.active.as_ref()?)
+    }
+
+    pub fn signed_in(&self) -> bool {
+        self.account()
+            .is_some_and(|a| field(a, "refresh_token").is_some() && a["plan_usage"] == true)
+    }
+
+    pub fn key(&self, name: &str) -> Option<String> {
+        env::var(name)
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| self.api_keys.get(name).filter(|v| !v.is_empty()).cloned())
+    }
+}
+
+pub fn field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v[key].as_str().filter(|s| !s.is_empty())
+}
+
+pub fn now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+}
+
+fn clear(account: &mut Value) {
+    if let Some(obj) = account.as_object_mut() {
+        for key in ["access_token", "refresh_token", "id_token", "expires_at"] {
+            obj.remove(key);
+        }
+    }
+}
+
+impl Store {
+    pub fn new() -> Result<Self> {
+        let root = match crate::app_env("HOME") {
+            Some(path) => PathBuf::from(path),
+            None => {
+                let home = env::home_dir().context("Set CODER_HOME")?;
+                let coder = home.join(".coder");
+                let legacy = home.join(".freehand");
+                if !coder.try_exists()? && legacy.is_dir() {
+                    legacy
+                } else {
+                    coder
+                }
+            }
+        };
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(&root)?;
+        let meta = fs::metadata(&root)?;
+        if meta.permissions().mode() & 0o077 != 0 {
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(Self(root.canonicalize()?))
+    }
+
+    pub fn read<T: serde::de::DeserializeOwned>(&self, name: &str, missing: T) -> Result<T> {
+        match fs::read(self.0.join(name)) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|_| anyhow::anyhow!("Invalid {name}. Fix it before continuing.")),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(missing),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn load(&self) -> Result<Data> {
+        self.read("auth.json", Data::default())
+    }
+
+    pub fn lock(&self, name: &str) -> Result<File> {
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(self.0.join(name))?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    pub fn write(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        let mut tmp = tempfile::NamedTempFile::new_in(&self.0)?;
+        tmp.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o600))?;
+        tmp.write_all(bytes)?;
+        tmp.write_all(b"\n")?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(self.0.join(name))?;
+        Ok(())
+    }
+
+    fn save(&self, data: &Data) -> Result<()> {
+        self.write("auth.json", &serde_json::to_vec_pretty(data)?)
+    }
+
+    pub fn set_key(&self, name: &str, key: Option<String>) -> Result<bool> {
+        let _guard = self.lock("auth.lock")?;
+        let mut data = self.load()?;
+        if let Some(key) = key {
+            ensure!(!key.is_empty(), "No key given. Nothing was saved.");
+            data.api_keys.insert(name.into(), key);
+        } else if data.api_keys.remove(name).is_none() {
+            return Ok(false);
+        }
+        self.save(&data)?;
+        Ok(true)
+    }
+
+    fn host_id(&self) -> Result<String> {
+        let _guard = self.lock("auth.lock")?;
+        match fs::read_to_string(self.0.join("host_id")) {
+            Ok(s) if s.trim().starts_with("urn:uuid:") => return Ok(s.trim().to_owned()),
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        let id = Uuid::new_v4().urn().to_string();
+        self.write("host_id", id.as_bytes())?;
+        Ok(id)
+    }
+
+    pub fn login(
+        &self,
+        api: &OpenAi,
+        new_account: bool,
+        port: u16,
+        open: impl FnOnce(&str),
+    ) -> Result<(Value, bool)> {
+        let host = self.host_id()?;
+        let data = self.load()?;
+        let existing = if new_account { None } else { data.account() };
+        let (claims, client, tokens) = api.authorize(existing, &host, port, open)?;
+        let sub = field(&claims, "sub").context("ID token has no subject")?;
+        ensure!(
+            existing
+                .and_then(|a| field(a, "subject"))
+                .is_none_or(|old| old == sub),
+            "Signed in as a different account. Use coder login --new-account."
+        );
+        let _guard = self.lock("auth.lock")?;
+        let mut data = self.load()?;
+        let account = data.accounts.entry(sub.into()).or_insert_with(|| json!({}));
+        let first = field(account, "client_id").is_none();
+        account["subject"] = json!(sub);
+        account["issuer"] = claims["iss"].clone();
+        account["email"] = claims["email"].clone();
+        account["client_id"] = json!(client);
+        account["ext_agent_host_id"] = json!(host);
+        oauth::apply(account, tokens)?;
+        let result = account.clone();
+        data.active = Some(sub.into());
+        self.save(&data)?;
+        Ok((result, first))
+    }
+
+    /// Recheck expiry under the process lock before using a rotating refresh token.
+    pub fn token(&self, api: &OpenAi, rejected: Option<&str>) -> Result<String> {
+        let _guard = self.lock("auth.lock")?;
+        let mut data = self.load()?;
+        let account = data
+            .active
+            .as_ref()
+            .and_then(|id| data.accounts.get_mut(id))
+            .context("Not signed in. Run coder login.")?;
+        let refresh = field(account, "refresh_token").context("Run coder login.")?;
+        let client =
+            field(account, "client_id").context("Missing registration. Run coder login.")?;
+        // Leave the same five-minute margin for a pending model call as Freehand.
+        if let Some(token) = field(account, "access_token")
+            && rejected != Some(token)
+            && account["expires_at"].as_f64().unwrap_or_default() > now() + 300.0
+        {
+            return Ok(token.into());
+        }
+        ensure!(
+            field(account, "issuer").is_none_or(|issuer| issuer == api.base),
+            "Sign-in issuer changed. Run coder login."
+        );
+        let Some(tokens) = api.refresh(client, refresh)? else {
+            clear(account);
+            self.save(&data)?;
+            bail!("ChatGPT sign-in is no longer valid. Run coder login.");
+        };
+        oauth::apply(account, tokens)?;
+        let token = field(account, "access_token")
+            .context("Missing access token")?
+            .to_owned();
+        self.save(&data)?;
+        Ok(token)
+    }
+
+    pub fn logout(&self, api: &OpenAi) -> Result<Option<bool>> {
+        let _guard = self.lock("auth.lock")?;
+        let mut data = self.load()?;
+        let Some(account) = data
+            .active
+            .as_ref()
+            .and_then(|id| data.accounts.get_mut(id))
+        else {
+            return Ok(None);
+        };
+        let Some(refresh) = field(account, "refresh_token") else {
+            return Ok(None);
+        };
+        let revoked = field(account, "issuer").is_none_or(|issuer| issuer == api.base)
+            && field(account, "client_id").is_some_and(|id| api.revoke(id, refresh));
+        clear(account);
+        self.save(&data)?;
+        Ok(Some(revoked))
+    }
+}

@@ -1,6 +1,40 @@
 [package]
-name = "freme"
+name = "coder"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.29"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29", "layout-cache"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
+unicode-segmentation = "1"
+unicode-width = "0.2"
+getrandom = "0.4"
+google-cloud-auth = { version = "1.19", optional = true }
+mimalloc = "0.1"
+nix = { version = "0.31", features = ["signal"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+rpassword = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.11"
+signal-hook = "0.3"
+tempfile = "3"
+tiny_http = "0.12"
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+uuid = { version = "1", features = ["v4"] }
+wait-timeout = "0.2"
+webbrowser = "1"
+
+[dev-dependencies]
+nix = { version = "0.31", features = ["term"] }
+
+[features]
+vertex = ["dep:google-cloud-auth"]

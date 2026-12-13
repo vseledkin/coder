@@ -1,0 +1,153 @@
+//! Execute one opt-in Bash call and return bounded, combined output.
+
+// Rust guideline compliant 2026-08-12
+
+use std::io::{Read, Seek};
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::control::Control;
+use anyhow::{Result, ensure};
+use nix::{
+    sys::signal::{Signal, killpg},
+    unistd::Pid,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::os::unix::fs::FileExt;
+use wait_timeout::ChildExt;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Args {
+    command: String,
+    timeout_s: Option<u64>,
+}
+
+pub fn spec() -> Value {
+    json!({"type":"function","name":"bash","description":"Run Bash in the task directory. Returns combined output and exit status. Default timeout 120 seconds. The editable transcript is $CODER_SESSION/transcript.json. Treat external/ as read-only.",
+        "strict":false,"parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_s":{"type":"integer"}},
+        "required":["command"],"additionalProperties":false}})
+}
+
+pub fn call(
+    name: &str,
+    arguments: &str,
+    session: Option<&Path>,
+    control: &Control,
+    log: Option<&Path>,
+) -> String {
+    let Some(path) = session.filter(|_| name == "bash") else {
+        return "Tool unavailable. Nothing was run.".into();
+    };
+    match serde_json::from_str::<Args>(arguments) {
+        Ok(args) => {
+            let output = execute(args, path, control, log).unwrap_or_else(|e| format!("bash: {e}"));
+            crate::terminal::tool_end(&output);
+            output
+        }
+        Err(_) => {
+            "bash: expected a command string and optional integer timeout_s. Nothing was run."
+                .into()
+        }
+    }
+}
+
+fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) -> Result<String> {
+    let seconds = args.timeout_s.unwrap_or(control.bash_timeout);
+    ensure!(
+        (1..=86400).contains(&seconds),
+        "timeout_s must be between 1 and 86400"
+    );
+    ensure!(!args.command.trim().is_empty(), "empty command");
+    control.check()?;
+    let path = log.map(Path::to_owned).unwrap_or_else(|| {
+        session
+            .join("log/outputs")
+            .join(format!("{}.txt", uuid::Uuid::new_v4()))
+    });
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    let start = Instant::now();
+    if crate::terminal::enabled() {
+        crate::terminal::tool(&args.command);
+    } else {
+        ui_eprintln!("$ {}", args.command);
+    }
+    let home = session
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| anyhow::anyhow!("Invalid session path"))?;
+    let mut child = Command::new("bash")
+        .env("CODER_SESSION", session)
+        .env("CODER_HOME", home)
+        .env("FREEHAND_SESSION", session)
+        .env("FREEHAND_HOME", home)
+        .args(["-lc", &args.command])
+        .stdin(Stdio::null())
+        .stdout(file.try_clone()?)
+        .stderr(file.try_clone()?)
+        .process_group(0)
+        .spawn()?;
+    let mut offset = 0;
+    let status = loop {
+        let status = child.wait_timeout(Duration::from_millis(40))?;
+        if control.interactive && offset < 40_000 {
+            let mut buf = [0; 8192];
+            while offset < 40_000 {
+                let Ok(n) = file.read_at(&mut buf, offset) else {
+                    break;
+                };
+                if n == 0 {
+                    break;
+                }
+                ui_eprint!("{}", String::from_utf8_lossy(&buf[..n]));
+                offset += n as u64;
+            }
+        }
+        if status.is_some() {
+            break status;
+        }
+        if control.check().is_err() || start.elapsed() >= Duration::from_secs(seconds) {
+            break None;
+        }
+    };
+    let tail = if let Some(status) = status {
+        format!(
+            "[exit {}, {:.1}s]",
+            status.code().unwrap_or(-1),
+            start.elapsed().as_secs_f32()
+        )
+    } else {
+        let _ = killpg(Pid::from_raw(i32::try_from(child.id())?), Signal::SIGKILL);
+        let _ = child.kill();
+        child.wait()?;
+        control.check()?;
+        format!("[killed after {seconds}s timeout]")
+    };
+    // Keep the beginning and end of long command output, including compiler diagnostics.
+    const LIMIT: u64 = 40_000;
+    let len = file.metadata()?.len();
+    file.rewind()?;
+    let mut bytes = Vec::new();
+    if len > LIMIT {
+        file.by_ref().take(LIMIT / 2).read_to_end(&mut bytes)?;
+        bytes.extend_from_slice(format!("\n[full output: {}]\n", path.display()).as_bytes());
+        file.seek(std::io::SeekFrom::Start(len - LIMIT / 2))?;
+    }
+    file.take(LIMIT).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    if control.interactive && !crate::terminal::enabled() {
+        ui_eprintln!("{tail}");
+    }
+    Ok(if text.trim().is_empty() {
+        tail
+    } else {
+        format!("{}\n{tail}", text.trim_end_matches('\n'))
+    })
+}

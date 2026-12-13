@@ -1,0 +1,497 @@
+//! Compose the log, activity line, editable draft and footer in Ratatui.
+
+// Rust guideline compliant 2026-08-12
+
+use super::{
+    Screen,
+    input::COMMANDS,
+    theme::{blend, fit},
+    transcript::{self, duration},
+};
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout, Position, Rect},
+    style::Stylize,
+    text::Line,
+    widgets::Paragraph,
+};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+type Row = Line<'static>;
+
+const SHORTCUTS: [(&str, &str); 18] = [
+    ("/", "commands"),
+    ("@", "mention a file"),
+    ("!", "shell command"),
+    ("enter", "send"),
+    ("alt+enter", "new line"),
+    ("↑ ↓", "history"),
+    ("ctrl+r", "search history"),
+    ("ctrl+g", "edit in $EDITOR"),
+    ("alt+p", "switch model"),
+    ("esc", "stop the model"),
+    ("esc esc", "rewind, or clear"),
+    ("ctrl+o", "command output"),
+    ("ctrl+v", "paste an image"),
+    ("pgup pgdn", "scroll"),
+    ("ctrl+f", "search"),
+    ("alt+↑ ↓", "your messages"),
+    ("ctrl+l", "redraw"),
+    ("ctrl+d", "quit"),
+];
+
+impl Screen {
+    fn menu(&mut self, w: usize, h: usize) -> Vec<Row> {
+        let p = self.theme;
+        let mut rows = vec![];
+        if self.help {
+            let cols = (w.saturating_sub(1) / 29).clamp(1, 3);
+            let count = SHORTCUTS.len().div_ceil(cols);
+            let lines = if count > h {
+                h.saturating_sub(1).max(1)
+            } else {
+                count
+            };
+            self.help_page = self.help_page.min(count.div_ceil(lines) - 1);
+            for r in (self.help_page * lines..count).take(lines) {
+                let mut line = Row::default();
+                for i in 0..cols {
+                    if let Some((k, v)) = SHORTCUTS.get(r + i * count) {
+                        line.push_span(format!("  {k:<10}").fg(p.accent));
+                        line.push_span(format!("{v:<17}").fg(p.dim));
+                    }
+                }
+                rows.push(line);
+            }
+            if lines < count {
+                rows.push(
+                    Row::from(format!(
+                        " {}/{} · ↑↓ more · esc close",
+                        self.help_page + 1,
+                        count.div_ceil(lines)
+                    ))
+                    .fg(p.dim),
+                );
+            }
+            return rows;
+        }
+        let values = self.choices();
+        if values.is_empty() {
+            return rows;
+        }
+        let n = values.len();
+        self.selected = self.selected.min(n - 1);
+        let limit = 8.min(h.saturating_sub(1).max(1));
+        let start = self
+            .selected
+            .saturating_sub(limit / 2)
+            .min(n.saturating_sub(limit));
+        let col = (values.iter().map(|s| s.width()).max().unwrap_or(0) + 3)
+            .min(40)
+            .min(w.saturating_sub(4).max(1));
+        for (i, label) in values.iter().enumerate().skip(start).take(limit) {
+            let picked = i == self.selected;
+            let desc = COMMANDS
+                .iter()
+                .find(|(k, _)| label.strip_prefix('/') == Some(*k))
+                .map(|(_, s)| *s)
+                .unwrap_or_default();
+            let desc = self
+                .sessions
+                .iter()
+                .find_map(|(id, title)| {
+                    (label.strip_prefix("/resume ") == Some(id)).then_some(title.as_str())
+                })
+                .unwrap_or(desc);
+            let description = !desc.is_empty() && w >= col + 16;
+            let s = fit(
+                label.lines().next().unwrap_or_default(),
+                if description { col - 1 } else { w - 3 },
+            );
+            let pad = col.saturating_sub(s.width());
+            let mut row = Row::from(vec![
+                if picked {
+                    " ❯ ".fg(p.accent)
+                } else {
+                    "   ".into()
+                },
+                if picked {
+                    s.bold().fg(p.accent)
+                } else {
+                    s.fg(p.text)
+                },
+            ]);
+            if description {
+                row.push_span(" ".repeat(pad));
+                row.push_span(fit(desc, w - col - 4).fg(if picked { p.text } else { p.dim }));
+            }
+            rows.push(row);
+        }
+        if n > limit {
+            rows.push(
+                Row::from(format!("   {} of {n} · ↑↓ for more", self.selected + 1)).fg(p.dim),
+            );
+        }
+        rows
+    }
+
+    fn composer(&self, w: usize) -> (Vec<Row>, usize, usize) {
+        let p = self.theme;
+        let shell = self.input.starts_with('!');
+        let prefix = if self.search {
+            "⌕ search: "
+        } else if self.history_search {
+            "⌕ history: "
+        } else if shell {
+            ""
+        } else {
+            "› "
+        };
+        let mut row = Row::from(prefix.fg(p.accent).bold());
+        let mut rows = vec![];
+        let mut x = prefix.width();
+        let mut cursor = None;
+        let mut text = String::new();
+        for (i, ch) in self.input.grapheme_indices(true) {
+            if x + ch.width() > w || ch == "\n" {
+                if ch == "\n" && i == self.cursor {
+                    cursor = Some((x.min(w - 1), rows.len()));
+                }
+                row.push_span(std::mem::take(&mut text).fg(p.text));
+                rows.push(row);
+                row = Row::from("  ");
+                x = 2;
+                if ch == "\n" {
+                    continue;
+                }
+            }
+            if i == self.cursor {
+                cursor = Some((x, rows.len()));
+            }
+            if shell && i == 0 {
+                row.push_span("! ".fg(p.shell).bold());
+                x += 2;
+            } else {
+                text.push_str(ch);
+                x += ch.width();
+            }
+        }
+        row.push_span(text.fg(p.text));
+        if self.input.is_empty() && !self.search && !self.history_search {
+            let tip = if self.busy.is_some() {
+                "Write to the model; it reads this before its next step"
+            } else {
+                "Ask anything · / commands · @ files"
+            };
+            cursor = Some((2, 0));
+            for word in tip.split_whitespace() {
+                if row.width() + word.width() + usize::from(row.width() > 2) > w {
+                    rows.push(row);
+                    row = Row::from("  ");
+                }
+                if row.width() > 2 {
+                    row.push_span(" ");
+                }
+                row.push_span(word.fg(p.dim));
+            }
+        }
+        rows.push(row);
+        if cursor.is_none() && x >= w {
+            rows.push(Row::default());
+            x = 2;
+        }
+        let (cx, cy) = cursor.unwrap_or((x, rows.len() - 1));
+        (rows, cx.min(w - 1), cy)
+    }
+
+    fn footer(&self, w: usize, found: usize, compact: bool) -> Row {
+        let p = self.theme;
+        let hint = if self.search {
+            let result = if self.input.is_empty() {
+                "type to search".into()
+            } else if found == 0 {
+                "no match".into()
+            } else {
+                format!("{} of {found}", 1 + self.match_at % found)
+            };
+            format!("{result} · enter older · ↑↓ navigate · esc close")
+        } else if self.normal {
+            "NORMAL · i to insert".into()
+        } else if self.input.starts_with('!') {
+            "! shell · the model sees the output · !! keeps it private".into()
+        } else if self.busy.is_some() {
+            "enter queues a message".into()
+        } else {
+            "? for shortcuts".into()
+        };
+        let mut right = Row::default();
+        if compact && let Some(b) = self.status.budget {
+            let (pct, color) = super::ruler::usage(b, p);
+            right.push_span(pct.fg(color).bold());
+        }
+        if let Some(cost) = &self.status.cost
+            && right.width() + cost.width() + 10 <= w
+        {
+            if !right.spans.is_empty() {
+                right.push_span("   ");
+            }
+            right.push_span(cost.clone().fg(p.dim));
+        }
+        let room = w.saturating_sub(right.width() + 4);
+        let model = &self.status.model;
+        let left = if model.width() + hint.width() + 5 <= room {
+            format!("{model}   {hint}")
+        } else if self.search || self.normal {
+            fit(&hint, room.saturating_sub(1))
+        } else {
+            fit(model, room.saturating_sub(1))
+        };
+        let mut row = Row::from(format!("  {left}").fg(p.dim));
+        row.push_span(" ".repeat(room.saturating_sub(left.width())));
+        row.spans.extend(right.spans);
+        row
+    }
+
+    fn activity(&self, w: usize) -> Vec<Row> {
+        let p = self.theme;
+        let mut rows = vec![];
+        if let Some((start, before, after)) = self.edit {
+            let t = (start.elapsed().as_secs_f64() / 1.6).min(1.);
+            let share = 1. - (t * t * (3. - 2. * t)) * (1. - after as f64 / (before.max(1) as f64));
+            let n = w.saturating_sub(12).min(48);
+            let filled = ((n as f64 * share).round() as usize).min(n);
+            rows.push(
+                Row::from(format!(" ◆ Context compacted · {before} → {after} tokens")).fg(p.text),
+            );
+            rows.push(Row::from(vec![
+                "   ".into(),
+                "━".repeat(filled).fg(p.accent),
+                "━".repeat(n - filled).fg(p.rule),
+            ]));
+            return rows;
+        }
+        let Some(start) = self.busy else {
+            return rows;
+        };
+        let elapsed = start.elapsed();
+        let phase = if self.log.running.is_some() {
+            "Running"
+        } else if !self.log.partial.is_empty() {
+            "Writing"
+        } else if self.thinking != "off" && !self.thought.is_empty() {
+            self.thought
+                .lines()
+                .next()
+                .unwrap_or("Thinking")
+                .trim_matches('*')
+        } else {
+            "Thinking"
+        };
+        let t = elapsed.as_secs_f64();
+        let dot = blend(
+            p.dim,
+            p.accent,
+            0.675 + 0.325 * (t * std::f64::consts::TAU / 2.6).sin(),
+        );
+        let mut line = Row::from(" ● ".fg(dot));
+        let label = fit(phase, w.saturating_sub(12));
+        let center = (t / 3.).fract() * (label.width() + 8) as f64 - 4.;
+        for (i, c) in format!("{label}…").chars().enumerate() {
+            let lit = (1. - (center - i as f64).abs() / 5.).max(0.).powf(1.2);
+            line.push_span(c.to_string().fg(blend(p.dim, p.text, lit)));
+        }
+        line.push_span(format!("  {}", duration(elapsed.as_secs())).fg(p.dim));
+        let tokens = self.streamed / 4;
+        if tokens > 0 && line.width() + 33 <= w {
+            line.push_span(format!(" · ↓ {tokens} tokens").fg(p.dim));
+        }
+        if line.width() + 20 <= w {
+            line.push_span(" · esc to interrupt".fg(p.dim));
+        }
+        rows.push(Row::from(" ┆".fg(p.rule)));
+        rows.push(line);
+        if let Some((cmd, output, at)) = &self.log.running {
+            let clock = duration(at.elapsed().as_secs());
+            rows.push(Row::from(vec![
+                " │  ".fg(p.rule),
+                "$ ".fg(p.shell),
+                fit(
+                    cmd.lines().next().unwrap_or_default(),
+                    w.saturating_sub(11 + clock.len()),
+                )
+                .fg(p.text),
+                format!(" · {clock}").fg(p.dim),
+            ]));
+            for line in output
+                .lines()
+                .rev()
+                .take(if self.expanded { 12 } else { 4 })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+            {
+                rows.push(Row::from(format!(" │    {}", fit(line, w.saturating_sub(6)))).fg(p.dim));
+            }
+        }
+        for text in &self.queued {
+            rows.push(Row::from(vec![
+                " │  ↳ ".fg(p.accent),
+                fit(
+                    text.lines().next().unwrap_or_default(),
+                    w.saturating_sub(26),
+                )
+                .fg(p.dim),
+                " · at the next step".fg(p.dim),
+            ]));
+        }
+        rows
+    }
+
+    fn conversation(&mut self, f: &mut Frame<'_>, area: Rect) -> usize {
+        let p = self.theme;
+        let w = usize::from(area.width);
+        let h = usize::from(area.height);
+        self.height = h;
+        let s = &self.status;
+        let banner = p.banner(w, &s.model, &s.provider, &s.auth, &s.cwd);
+        let mut partial = vec![];
+        if !self.log.partial.is_empty() {
+            transcript::reply(&self.log.partial, w, p, true, &mut partial);
+        }
+        let cached = self.log.rows(w, self.expanded, p);
+        let total = banner.len() + cached.len() + partial.len();
+        let row = |i: usize| {
+            if i < banner.len() {
+                &banner[i]
+            } else if i < banner.len() + cached.len() {
+                &cached[i - banner.len()]
+            } else {
+                &partial[i - banner.len() - cached.len()]
+            }
+        };
+        let mut found = vec![];
+        if self.search && !self.input.is_empty() {
+            let needle = self.input.to_lowercase();
+            found = (0..total)
+                .rev()
+                .filter(|&i| row(i).to_string().to_lowercase().contains(&needle))
+                .collect();
+            if let Some(i) = found.get(self.match_at % found.len().max(1)) {
+                self.scroll = total.saturating_sub(i + h / 2);
+            }
+        }
+        self.scroll = self.scroll.min(total.saturating_sub(h));
+        let end = total - self.scroll;
+        let visible: Vec<_> = (end.saturating_sub(h)..end)
+            .map(|i| {
+                let l = row(i).clone();
+                if found.contains(&i) {
+                    l.bg(p.band).underlined()
+                } else {
+                    l
+                }
+            })
+            .collect();
+        f.render_widget(Paragraph::new(visible), area);
+        found.len()
+    }
+
+    pub(super) fn render(&mut self, f: &mut Frame<'_>) {
+        let area = f.area();
+        let (w, h) = (area.width as usize, area.height as usize);
+        if w < 12 || h < 6 {
+            f.render_widget(self.theme.wordmark(), area);
+            return;
+        }
+        let mut menu = self.menu(w, h.saturating_sub(6));
+        menu.truncate(h.saturating_sub(6));
+        let (draft, cx, cy) = self.composer(w);
+        // Keep the draft and activity visible on short terminals.
+        let ruler = if menu.is_empty() && h >= 12 && draft.len().min(12) + 10 <= h {
+            self.status
+                .budget
+                .map(|b| self.ruler(w, b))
+                .unwrap_or_default()
+        } else {
+            vec![]
+        };
+        let panel_height = menu.len().max(1 + ruler.len());
+        let size = draft.len().min((h - menu.len() - 4).clamp(1, 12));
+        let offset = (cy + 1).saturating_sub(size);
+        let mut activity = self.activity(w);
+        activity.truncate(h.saturating_sub(panel_height + size + 4));
+        let [history, working, _, top, input, bottom, panel] = Layout::vertical([
+            Constraint::Min(0),
+            Constraint::Length(activity.len() as u16),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(size as u16),
+            Constraint::Length(1),
+            Constraint::Length(panel_height as u16),
+        ])
+        .areas(area);
+        let found = self.conversation(f, history);
+        f.render_widget(Paragraph::new(activity), working);
+        let rule = Line::from("─".repeat(w)).fg(if self.input.starts_with('!') {
+            self.theme.shell
+        } else {
+            self.theme.rule
+        });
+        f.render_widget(&rule, top);
+        f.render_widget(rule, bottom);
+        f.render_widget(
+            Paragraph::new(
+                draft
+                    .into_iter()
+                    .skip(offset)
+                    .take(size)
+                    .collect::<Vec<_>>(),
+            ),
+            input,
+        );
+        if menu.is_empty() {
+            let footer = self.footer(w, found, ruler.is_empty());
+            let mut rows = ruler;
+            rows.push(footer);
+            f.render_widget(Paragraph::new(rows), panel);
+        } else {
+            f.render_widget(Paragraph::new(menu), panel);
+        }
+        if let Some((a, b)) = self.drag {
+            self.selection.clear();
+            if a != b {
+                let ((y1, x1), (y2, x2)) = (a.min(b), a.max(b));
+                let buf = f.buffer_mut();
+                for y in y1..=y2.min(area.height - 1) {
+                    let start = if y == y1 { x1 } else { 0 };
+                    let end = if y == y2 {
+                        x2.min(area.width - 1)
+                    } else {
+                        area.width - 1
+                    };
+                    let mut line = String::new();
+                    let mut skip = 0;
+                    for x in start..=end {
+                        let cell = &mut buf[(x, y)];
+                        cell.set_style(ratatui::style::Style::new().reversed());
+                        if skip > 0 {
+                            skip -= 1;
+                        } else {
+                            line.push_str(cell.symbol());
+                            skip = cell.symbol().width().saturating_sub(1);
+                        }
+                    }
+                    if y > y1 {
+                        self.selection.push('\n');
+                    }
+                    self.selection.push_str(line.trim_end());
+                }
+            }
+        }
+        f.set_cursor_position(Position::new(
+            input.x + cx as u16,
+            input.y + (cy - offset) as u16,
+        ));
+    }
+}
