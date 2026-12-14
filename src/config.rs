@@ -112,8 +112,11 @@ pub fn preset(args: &Login) -> Result<Value> {
         };
         if !re.is_match(value.trim()) {
             anyhow::bail!(match place {
+                "resource" if !value.trim().is_empty() => {
+                    "Invalid Azure resource. Enter a resource name like my-resource."
+                }
                 "resource" => "Pass a resource name like my-resource with --resource.",
-                "region" => "Pass a region name like us-east-1 with --region.",
+                "region" => "The supplied value is not a region name. Try --region us-east-1.",
                 _ => "Pass a valid Google Cloud project ID with --project.",
             });
         }

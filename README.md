@@ -1415,6 +1415,8 @@ lookups and 7,853 service and model effort lookups.
 
 `make parity-cli` uses `uv` and Python 3.13 to run selected upstream CLI tests
 against both programs. Each run uses isolated homes and local services.
+Nine regional login cases check saved Azure deployments, Foundry defaults,
+Bedrock region selection and rejection of invalid address components.
 Print continuation checks cover stdin, saved connections, missing IDs and
 empty prompts with both `-c` and `--resume`. Three-turn comparisons check
 the request settings before, during and after temporary overrides.

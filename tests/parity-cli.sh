@@ -41,7 +41,7 @@ def main(args):
         raise SystemExit(result.returncode)
     return result.returncode
 PY
-for suite in setup trust mcp failures calltrace hardening ux_matrix interactive model_efforts mcp_persistent_crash providers interrupted_markdown_export; do
+for suite in azure bedrock setup trust mcp failures calltrace hardening ux_matrix interactive model_efforts mcp_persistent_crash providers interrupted_markdown_export; do
     # Keep all assertions. Adapt just the Python entry point and executable name.
     sed -e 's/cli\.main(/__import__("cli_bridge").main(/g' -e 's/freehand login/coder login/g' \
         -e 's/"Freehand" in doc_out/"Coder" in doc_out/g' \
@@ -51,13 +51,16 @@ done
 for prefix in '' coder_; do
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
-        venv/bin/python -m pytest --tb=short -q "tests/test_${prefix}setup.py" "tests/test_${prefix}trust.py" \
+        venv/bin/python -m pytest --tb=short -q "tests/test_${prefix}azure.py" "tests/test_${prefix}bedrock.py" \
+        "tests/test_${prefix}setup.py" "tests/test_${prefix}trust.py" \
         "tests/test_${prefix}mcp.py" "tests/test_${prefix}failures.py" "tests/test_${prefix}calltrace.py" \
         "tests/test_${prefix}hardening.py" "tests/test_${prefix}ux_matrix.py" \
         "tests/test_${prefix}interactive.py" "tests/test_${prefix}model_efforts.py" \
         "tests/test_${prefix}mcp_persistent_crash.py" \
         "tests/test_${prefix}providers.py" "tests/test_${prefix}interrupted_markdown_export.py" \
-        -k "markdown_export_closes_a_command or models_catalog_sync_updates or service_presets_configure_chat_sessions or \
+        -k "login_azure_names or claude_in_foundry_offers or login_bedrock_saves or the_region_comes_from or \
+            no_key_is_saved_without_a_resource_name or markdown_export_closes_a_command or \
+            models_catalog_sync_updates or service_presets_configure_chat_sessions or \
             skills_are_named_with_their_description or the_sandbox_flags_are_gone or \
             (gc_retention_starts and not web) or mcp_sanitizes_mime_extension or \
             persistent_server_timeout_and_closed_stdout or persistent_server_restarts_after_crashing or \
