@@ -18,7 +18,8 @@ use std::{
 };
 use wait_timeout::ChildExt;
 
-pub(crate) type Drops = std::collections::HashMap<String, Vec<u8>>;
+mod captures;
+pub(crate) use captures::Drops;
 pub(crate) const LIMIT: u64 = 4_000_000;
 
 /// Quote a literal path for a terminal mention. Backslashes in a filename
@@ -173,8 +174,15 @@ pub(crate) fn markers(text: &str) -> impl Iterator<Item = regex::Match<'_>> {
     static MARKER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\[Image #[0-9]+\]").expect("valid clipboard marker")
     });
+    outside_paths(text, &MARKER)
+}
+
+fn outside_paths<'a>(
+    text: &'a str,
+    marker: &'static regex::Regex,
+) -> impl Iterator<Item = regex::Match<'a>> {
     let mut paths = references(text).peekable();
-    MARKER.find_iter(text).filter(move |m| {
+    marker.find_iter(text).filter(move |m| {
         while paths.peek().is_some_and(|(span, _)| span.end <= m.start()) {
             paths.next();
         }
@@ -207,7 +215,10 @@ pub(crate) fn retain_referenced(drops: &mut Drops, text: &str) {
     let tags = markers(text)
         .map(|m| m.as_str())
         .collect::<std::collections::HashSet<_>>();
-    drops.retain(|key, _| paths.contains(Path::new(key)) || tags.contains(key.as_str()));
+    drops
+        .images
+        .retain(|key, _| paths.contains(Path::new(key)) || tags.contains(key.as_str()));
+    drops.retain_outputs(text);
 }
 
 pub(crate) fn format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {

@@ -87,49 +87,34 @@ if lake env lean -s65536 "$dir/ChangedSource.lean" > "$dir/source-mutation.log" 
 fi
 echo 'Lean rejected the changed Rust policy as expected.'
 
-# Negative control. A dead composer following both handshakes must fail.
-sed 's/\[\[22,1,22,1\],\[1,0\]\]/[[22,1,22,1],[0,0]]/' "$dir/Replay.lean" > "$dir/Mutation.lean"
-if lake env lean -s65536 "$dir/Mutation.lean" > "$dir/mutation.log" 2>&1 ||
-    ! grep -Fq 'Coder.tls = [[22, 1, 22, 1], [0, 0]]' "$dir/mutation.log" ||
-    ! grep -q 'is false' "$dir/mutation.log"; then
-    cat "$dir/mutation.log"
-    echo 'Expected Lean to reject the changed TLS outcome' >&2
-    exit 1
-fi
-echo 'Lean rejected the changed terminal outcome as expected.'
+# Isolate each changed equation. Rechecking the whole source rendering and
+# every unrelated receipt can hide the cause of a failure and slows each run.
+reject_changed_observation() {
+    name=$1
+    label=$2
+    change=$3
+    {
+        echo 'import Coder'
+        sed -n "/^theorem ${name}Agrees /${change}p" "$dir/Replay.lean"
+    } > "$dir/${name}Mutation.lean"
+    log="$dir/$name-mutation.log"
+    if lake env lean -s65536 "$dir/${name}Mutation.lean" > "$log" 2>&1 ||
+        ! grep -Fq "Coder.$name =" "$log" ||
+        ! grep -q 'is false' "$log"; then
+        cat "$log"
+        echo "Expected Lean to reject $label" >&2
+        exit 1
+    fi
+    echo "Lean rejected $label as expected."
+}
 
-# Reproduce the old -c bug by picking the newer script over a local chat.
-sed '/^theorem launchAgrees /s/\[0,1,1,1\]/[0,1,1,2]/' "$dir/Replay.lean" > "$dir/LaunchMutation.lean"
-if lake env lean -s65536 "$dir/LaunchMutation.lean" > "$dir/launch-mutation.log" 2>&1 ||
-    ! grep -Fq 'Coder.launch =' "$dir/launch-mutation.log" ||
-    ! grep -q 'is false' "$dir/launch-mutation.log"; then
-    cat "$dir/launch-mutation.log"
-    echo 'Expected Lean to reject continuation of the scripted task' >&2
-    exit 1
-fi
-echo 'Lean rejected the changed session selection as expected.'
-
-# A busy draft survives recovery, but clipboard captures cannot enter recall.
-sed '/^theorem draftsAgrees /s/0,1,1,1,0,1,1,1,0,0/0,1,1,1,0,1,1,1,0,1/' "$dir/Replay.lean" > "$dir/DraftMutation.lean"
-if lake env lean -s65536 "$dir/DraftMutation.lean" > "$dir/draft-mutation.log" 2>&1 ||
-    ! grep -Fq 'Coder.drafts =' "$dir/draft-mutation.log" ||
-    ! grep -q 'is false' "$dir/draft-mutation.log"; then
-    cat "$dir/draft-mutation.log"
-    echo 'Expected Lean to reject a clipboard marker in recall' >&2
-    exit 1
-fi
-echo 'Lean rejected the changed clipboard recall as expected.'
-
-# Reintroduce the first provisional reply after a disconnected continuation.
-{
-    echo 'import Coder'
-    sed -n '/^theorem steeringAgrees /s/\[5,2,1,0,0,0,0,/[5,2,1,1,0,0,0,/p' "$dir/Replay.lean"
-} > "$dir/RollbackMutation.lean"
-if lake env lean -s65536 "$dir/RollbackMutation.lean" > "$dir/rollback-mutation.log" 2>&1 ||
-    ! grep -Fq 'Coder.steering =' "$dir/rollback-mutation.log" ||
-    ! grep -q 'is false' "$dir/rollback-mutation.log"; then
-    cat "$dir/rollback-mutation.log"
-    echo 'Expected Lean to reject the stale reply after disconnect' >&2
-    exit 1
-fi
-echo 'Lean rejected the stale reply after disconnect as expected.'
+reject_changed_observation tls 'the changed terminal outcome' \
+    's/\[\[22,1,22,1\],\[1,0\]\]/[[22,1,22,1],[0,0]]/'
+reject_changed_observation launch 'the changed session selection' \
+    's/\[0,1,1,1\]/[0,1,1,2]/'
+reject_changed_observation drafts 'the changed clipboard recall' \
+    's/0,1,1,1,0,1,1,1,0,0/0,1,1,1,0,1,1,1,0,1/'
+reject_changed_observation steering 'the stale reply after disconnect' \
+    's/\[5,2,1,0,0,0,0,/[5,2,1,1,0,0,0,/'
+reject_changed_observation manual 'an image selected by recovered shell output' \
+    's/\[1,0,0,3,1,1,1,0,0,0\]/[1,0,0,3,1,1,1,1,0,0]/'

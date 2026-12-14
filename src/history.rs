@@ -328,8 +328,11 @@ fn records(store: &Store, all: bool, include_empty: bool) -> Result<Vec<Record>>
     Ok(found)
 }
 
-/// Strip only clipboard markers that actually carried an image in this message.
+/// Recall typed text without previous clipboard captures or shell output.
 pub(crate) fn recall(event: &Value, text: &str) -> String {
+    if let Some(typed) = event["recall_text"].as_str() {
+        return typed.to_owned();
+    }
     if let Some(tags) = event["clipboard_images"].as_array() {
         crate::images::recall(text, |marker| tags.iter().any(|tag| tag == marker))
     } else {

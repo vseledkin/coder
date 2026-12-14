@@ -143,6 +143,7 @@ def Coder.budgets : List (List Nat) :=
 
 open Coder.Draft in
 def Coder.drafts : List (List Nat) :=
+  [false, true].flatMap fun shell =>
   [false, true].flatMap fun file =>
   [false, true].flatMap fun clip =>
   [false, true].flatMap fun busy =>
@@ -150,13 +151,16 @@ def Coder.drafts : List (List Nat) :=
     let xs := [Part.text 0] ++ (if file then [.file 1] else []) ++
               (if clip then [.clipboard 2] else []) ++ [.text 3]
     let first := enter busy xs
-    let sent := if busy then enter false (restore first) else first
+    let prepared := (if shell then [Part.output 4] else []) ++ restore first
+    let sent := enter false prepared
     let final := if recover then enter false (restore sent) else sent
     let history := historyText final.outbound
+    let wire := final.outbound.map (expand id)
     [file.toNat, clip.toNat, busy.toNat, recover.toNat, (!first.queued.isEmpty).toNat,
      (!first.draft.isEmpty).toNat, (final.outbound.filter image).length,
      (final.outbound.contains (.clipboard 2)).toNat, (history.contains (.file 1)).toNat,
-     (history.contains (.clipboard 2)).toNat]
+     (history.contains (.clipboard 2)).toNat, shell.toNat,
+     (wire.count (.text 4)), (history.contains (.output 4)).toNat]
 
 open Coder.Draft in
 def Coder.navigation : List (List Nat) :=
@@ -174,20 +178,22 @@ def Coder.navigation : List (List Nat) :=
 
 open Coder.Manual in
 def Coder.manual : List (List Nat) :=
-  -- The first reply is an answer (0), a tool call (1), or already committed (2).
+  -- Answer (0), tool (1), already committed (2), resubmit (3) or delete (4).
   [(false, false, false, 0), (false, true, false, 0),
    (true, true, false, 1), (true, false, false, 1),
    (true, false, true, 1), (true, false, false, 2),
-   (true, false, false, 0)].map fun (grant, hidden, stop, boundary) =>
+   (true, false, false, 0), (true, false, false, 3),
+   (true, false, false, 4)].map fun (grant, hidden, stop, boundary) =>
     let env : Field → Bool := fun
       | .granted => grant
       | .available => true
       | .privateMode => hidden
       | .killed | .cancelled => stop
     let result := deliver ⟨env, !stop, boundary != 2⟩
-    let followUp := boundary != 1 && result != some Destination.queue
+    let sent := result.isSome && boundary != 4
+    let followUp := boundary != 1 && (!sent || result != some Destination.queue)
     [grant.toNat, hidden.toNat, stop.toNat, boundary, (allows env runGuard).toNat,
-     result.isSome.toNat, result.isSome.toNat, 0, followUp.toNat, (boundary == 1).toNat]
+     sent.toNat, sent.toNat, 0, followUp.toNat, (boundary == 1).toNat]
 
 open Coder.Steering in
 def Coder.steering : List (List Nat) :=

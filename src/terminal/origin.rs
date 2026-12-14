@@ -13,6 +13,10 @@ impl Input {
         matches!(self.origin, Origin::Queued)
     }
 
+    pub(crate) fn shell_output(&self) -> bool {
+        matches!(self.origin, Origin::Shell)
+    }
+
     pub(crate) fn attachments(&self) -> Option<&crate::images::Drops> {
         matches!(self.origin, Origin::Draft).then_some(&self.drops)
     }

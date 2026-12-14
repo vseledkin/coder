@@ -14,13 +14,13 @@ impl Screen {
         let marker = loop {
             self.next_clipboard += 1;
             let candidate = format!("[Image #{}]", self.next_clipboard);
-            if !self.input.contains(&candidate) && !self.drops.contains_key(&candidate) {
+            if !self.input.contains(&candidate) && !self.drops.images.contains_key(&candidate) {
                 break candidate;
             }
         };
         self.insert(&marker);
         self.insert(" ");
-        self.drops.insert(marker, bytes);
+        self.drops.images.insert(marker, bytes);
     }
 
     pub(super) fn folds(&self) -> Vec<(Range<usize>, String)> {
@@ -44,8 +44,11 @@ impl Screen {
             }
         }
         if !self.drops.is_empty() {
+            for m in self.drops.output_markers(&self.input) {
+                spans.push((m.range(), m.as_str().to_owned()));
+            }
             for m in crate::images::markers(&self.input) {
-                if self.drops.contains_key(m.as_str()) {
+                if self.drops.images.contains_key(m.as_str()) {
                     spans.push((m.range(), m.as_str().to_owned()));
                 }
             }
@@ -54,7 +57,7 @@ impl Screen {
             let mut n = 0;
             for (range, _) in crate::images::references(&self.input) {
                 n += 1;
-                while self.drops.contains_key(&format!("[Image #{n}]")) {
+                while self.drops.images.contains_key(&format!("[Image #{n}]")) {
                     n += 1;
                 }
                 spans.push((range, format!("@[Image #{n}]")))
@@ -95,17 +98,40 @@ impl Screen {
     }
 
     pub(super) fn restore_queue(&mut self) -> usize {
-        let mut restored = Vec::new();
-        for input in self.queued.lines().drain(..) {
-            self.drops.extend(input.drops);
-            restored.push(input.text);
-        }
+        let restored = std::mem::take(&mut *self.queued.lines());
         let count = restored.len();
         if count == 0 {
             return 0;
         }
         self.close_prompt();
-        let mut text = restored.join("\n\n");
+        // Skip every literal already in the restored queue or unfinished draft.
+        let reserved: std::collections::HashSet<_> = restored
+            .iter()
+            .map(|item| item.text.as_str())
+            .chain([self.input.as_str()])
+            .flat_map(crate::images::Drops::output_labels)
+            .map(str::to_owned)
+            .collect();
+        let mut next = 0;
+        let mut parts = Vec::with_capacity(count);
+        for input in restored {
+            let shell = input.shell_output();
+            self.drops.extend(input.drops);
+            if shell {
+                let marker = loop {
+                    next += 1;
+                    let label = format!("[Command output #{next}]");
+                    if !reserved.contains(&label) && !self.drops.outputs.contains_key(&label) {
+                        break label;
+                    }
+                };
+                self.drops.outputs.insert(marker.clone(), input.text);
+                parts.push(marker);
+            } else {
+                parts.push(input.text);
+            }
+        }
+        let mut text = parts.join("\n\n");
         let cursor = text.len();
         if !self.input.trim().is_empty() {
             text.push_str("\n\n");

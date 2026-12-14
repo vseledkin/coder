@@ -656,16 +656,10 @@ fn deliver_queue(
     let mut lines = control.steering().into_iter();
     let mut sent = false;
     while let Some(line) = lines.next() {
-        if let Err(error) = control.check().and_then(|()| {
-            session.user(
-                store,
-                settings,
-                route,
-                line.prompt(),
-                line.attachments(),
-                crate::session::Delivery::Queued,
-            )
-        }) {
+        if let Err(error) = control
+            .check()
+            .and_then(|()| session.submit_queued(store, settings, route, &line, false))
+        {
             control.unreserve(std::iter::once(line).chain(lines));
             return Err(error);
         }
@@ -752,8 +746,8 @@ pub fn run(
             session.log(json!({"type":"assistant","text":first.text}))?;
             first.record_cutoff(route)?;
             session.finish_turn(route, first.items, &first.usage, false)?;
-            for text in messages {
-                session.submit_steered(store, settings, route, &text)?;
+            for input in messages {
+                session.submit_queued(store, settings, route, &input, true)?;
             }
             if let Some(reminder) = &mut progress {
                 *reminder = Reminder::new(Instant::now());

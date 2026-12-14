@@ -1209,6 +1209,8 @@ fn foreground_shell_during_inference() {
         Answer,
         Tool,
         Idle,
+        Rejected,
+        Removed,
     }
     use Boundary::*;
     for (allow, private, stop, boundary) in [
@@ -1219,6 +1221,8 @@ fn foreground_shell_during_inference() {
         (true, false, true, Tool),
         (true, false, false, Idle),
         (true, false, false, Answer),
+        (true, false, false, Rejected),
+        (true, false, false, Removed),
     ] {
         let late = boundary == Idle;
         let f = Fixture::new();
@@ -1261,6 +1265,15 @@ fn foreground_shell_during_inference() {
         let before = fs::read(f.home.path().join("count")).unwrap_or_default();
         if boundary == Tool {
             reply(first, 200, bash("printf agent-output"));
+        } else if matches!(boundary, Rejected | Removed) {
+            reply(first, 400, json!({"error":{"message":"test rejection"}}));
+            t.wait_for("back in the input", "enter queues a message");
+            assert!(t.visible().contains("[Command output #1]"));
+            if boundary == Removed {
+                t.send("\x7ffollow up\r");
+            } else {
+                t.send("\r");
+            }
         } else {
             reply(first, 200, text("initial finished"));
         }
@@ -1296,11 +1309,12 @@ fn foreground_shell_during_inference() {
         } else {
             assert!(!input.contains("printf x >> count"), "{input}");
         }
-        if late || !allow {
+        if late || !allow || boundary == Removed {
             assert!(input.contains("follow up"), "{input}");
+            assert!(!input.contains("[Command output"), "{input}");
         } else if boundary == Tool {
             assert!(input.contains("agent-output"), "{input}");
-        } else {
+        } else if boundary != Rejected {
             assert!(input.contains("initial finished"), "{input}");
         }
         reply(req, 200, text("completed next request"));
@@ -1311,6 +1325,20 @@ fn foreground_shell_during_inference() {
         assert!(before.len() <= 1);
         let dir = super::runtime::session(&f);
         let transcript = fs::read_to_string(dir.join("transcript.json")).unwrap();
+        if copies > 0 && !late {
+            let journal = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
+            let event = journal
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .find(|e| {
+                    e["kind"] == "user"
+                        && e["text"]
+                            .as_str()
+                            .is_some_and(|s| s.contains("foreground-ready"))
+                })
+                .unwrap();
+            assert_eq!(event["recall_text"], "", "{event}");
+        }
         for path in fs::read_dir(dir.join("log/outputs")).unwrap() {
             assert!(
                 !fs::read_to_string(path.unwrap().path())

@@ -156,6 +156,7 @@ inductive Origin | draft | queued | shell | context
 
 def queueable (o : Origin) := o == .queued || o == .shell
 def withdrawable (o : Origin) := o == .queued
+def shellOutput (o : Origin) := o == .shell
 def files (o : Origin) := o == .draft
 
 theorem frozen (o : Origin) (h : queueable o = true) : files o = false := by
@@ -163,6 +164,10 @@ theorem frozen (o : Origin) (h : queueable o = true) : files o = false := by
 
 theorem can_withdraw (o : Origin) : withdrawable o = true ↔ queueable o = true ∧ o ≠ .shell := by
   cases o <;> simp [withdrawable, queueable]
+
+theorem protected_output (o : Origin) :
+    shellOutput o = true ↔ queueable o = true ∧ withdrawable o = false ∧ files o = false := by
+  cases o <;> decide
 
 def pattern : Origin → String
   | .draft => "Origin::Draft"
@@ -179,6 +184,7 @@ def source : String :=
   "// Rust guideline compliant 2026-08-12\n\nuse super::{Input, Origin};\n\nimpl Input {\n" ++
   "    pub(crate) fn queued_text(&self) -> bool {\n        " ++ predicate queueable ++ "\n    }\n\n" ++
   "    pub(super) fn withdrawable(&self) -> bool {\n        " ++ predicate withdrawable ++ "\n    }\n\n" ++
+  "    pub(crate) fn shell_output(&self) -> bool {\n        " ++ predicate shellOutput ++ "\n    }\n\n" ++
   "    pub(crate) fn attachments(&self) -> Option<&crate::images::Drops> {\n        " ++
   predicate files ++ ".then_some(&self.drops)\n    }\n}\n"
 

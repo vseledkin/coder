@@ -11,6 +11,7 @@ use std::{borrow::Cow, collections::HashSet, path::Path};
 pub(super) struct Images<'a> {
     pub(super) bytes: Cow<'a, [Vec<u8>]>,
     clipboard: Vec<&'a str>,
+    pub(super) recall: Option<String>,
 }
 
 impl<'a> From<&'a [Vec<u8>]> for Images<'a> {
@@ -24,6 +25,9 @@ impl<'a> From<&'a [Vec<u8>]> for Images<'a> {
 
 impl Images<'_> {
     pub(super) fn annotate(&self, event: &mut Value) {
+        if let Some(text) = &self.recall {
+            event["recall_text"] = json!(text);
+        }
         if !self.clipboard.is_empty() {
             event["clipboard_images"] = json!(self.clipboard);
         }
@@ -38,7 +42,7 @@ pub(super) fn collect<'a>(text: &'a str, drops: Option<&Drops>, limit: u64) -> R
     let mut selected = Vec::new();
     for (span, path) in images::references(text) {
         let raw = path.to_str().context("Expected a UTF-8 image path")?;
-        if let Some(bytes) = drops.get(raw) {
+        if let Some(bytes) = drops.images.get(raw) {
             if seen.insert(path.canonicalize().unwrap_or(path)) {
                 selected.push((span.start, bytes.clone()));
             }
@@ -61,7 +65,7 @@ pub(super) fn collect<'a>(text: &'a str, drops: Option<&Drops>, limit: u64) -> R
     let mut clipboard = Vec::new();
     for marker in images::markers(text) {
         let tag = marker.as_str();
-        if let Some(bytes) = drops.get(tag)
+        if let Some(bytes) = drops.images.get(tag)
             && !clipboard.contains(&tag)
         {
             clipboard.push(tag);
@@ -82,5 +86,6 @@ pub(super) fn collect<'a>(text: &'a str, drops: Option<&Drops>, limit: u64) -> R
     Ok(Images {
         bytes: Cow::Owned(bytes),
         clipboard,
+        recall: None,
     })
 }

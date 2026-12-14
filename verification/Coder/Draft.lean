@@ -2,21 +2,41 @@
    captured objects and text chunks, including literal marker-like text. -/
 namespace Coder.Draft
 
-inductive Part | text (id : Nat) | file (id : Nat) | clipboard (id : Nat)
+inductive Part | text (id : Nat) | file (id : Nat) | clipboard (id : Nat) | output (id : Nat)
   deriving DecidableEq
 
 def image : Part → Bool
-  | .text _ => false
+  | .text _ | .output _ => false
   | _ => true
 
 def reusable : Part → Bool
-  | .clipboard _ => false
+  | .clipboard _ | .output _ => false
   | _ => true
 
 def historyText (xs : List Part) := xs.filter reusable
 
 theorem no_clipboard (xs : List Part) (n : Nat) : Part.clipboard n ∉ historyText xs := by
   simp [historyText, reusable]
+
+theorem no_output (xs : List Part) (n : Nat) : Part.output n ∉ historyText xs := by
+  simp [historyText, reusable]
+
+-- A recovered command is opaque to attachment selection. Expansion can
+-- supply any text, including strings that would otherwise name an image.
+def expand (payload : Nat → Nat) : Part → Part
+  | .output n => .text (payload n)
+  | p => p
+
+theorem output_inert (xs : List Part) (payload : Nat → Nat) :
+    (xs.map (expand payload)).filter image = xs.filter image := by
+  induction xs with
+  | nil => rfl
+  | cons p xs ih => cases p <;> simp [expand, List.filter_cons, image, ih]
+
+theorem restored_selection (xs ys : List Part) (n : Nat) :
+    (xs ++ .output n :: ys).filter image = (xs ++ ys).filter image ∧
+    historyText (xs ++ .output n :: ys) = historyText (xs ++ ys) := by
+  simp [historyText, List.filter_append, image, reusable]
 
 theorem recall_stable (xs : List Part) : historyText (historyText xs) = historyText xs := by
   simp [historyText, List.filter_filter]

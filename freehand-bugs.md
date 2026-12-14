@@ -112,3 +112,32 @@ Coder tracks each send by position. The [WebSocket regression](tests/cli/steerin
 accepts the first and last sends and rejects the middle command. After
 the continuation refuses, the editor shows only `/inspect second`. Pressing
 Enter expands it again using the current template.
+
+## FH-005 · Returned shell output can attach local images
+
+**Impact** · Retrying an interrupted request can send an image file
+named by a command, even when the user never selected that image.
+
+In an isolated session with `work` as the working directory, run these
+calls against a temporary copy of Freehand.
+
+```python
+(work / "fixture.png").write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+ui.busy = True
+ui.shell('!printf "shell output fixture.png"')
+ui.return_pending()
+print([(label, len(data)) for label, data in ui.compose(ui.prefill)[1]])
+```
+
+The reference returned `[('fixture.png', 15)]`. The restored editor text
+contains the shell command and its output. On submission, `Interactive.compose`
+runs image discovery over that entire text. The same experiment with
+`@fixture.png` selected no image in this Freehand checkout. Coder also
+accepted that spelling before the fix.
+
+Coder binds a removable marker to the command output and expands it once
+after image selection. The [terminal regression](tests/cli/terminal.rs)
+rejects an active HTTP request and inspects the next one after keeping or
+deleting the marker. The [attachment matrix](src/terminal/tests/attachments.rs)
+combines bare and explicit paths in the output with real user selections
+and checks the saved image bytes and history.

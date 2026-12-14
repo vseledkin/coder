@@ -73,7 +73,7 @@ impl Chain<'_> {
             let mut messages = Vec::with_capacity(batch.len());
             for index in batch {
                 let input = self.sent[index].take().expect("unique acknowledgement");
-                messages.push(input.expanded.unwrap_or(input.text));
+                messages.push(input);
             }
             output.push((response, messages));
         }

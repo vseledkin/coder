@@ -127,6 +127,14 @@ impl Screen {
     /// the conversation needs an explicit submission after the turn finishes.
     fn prepare_submission(&self) -> anyhow::Result<Option<String>> {
         use anyhow::{Context, bail};
+        if !self.drops.outputs.is_empty()
+            && self.drops.output_markers(&self.input).next().is_some()
+            && (self.busy.is_some()
+                || self.input.starts_with('!')
+                || crate::console::is_command(&self.input))
+        {
+            bail!("Send command output in a regular message once the turn finishes");
+        }
         if self.busy.is_none() || self.input.starts_with('!') {
             return Ok(None);
         }
@@ -154,7 +162,7 @@ impl Screen {
         }
         let prompt = expanded.as_deref().unwrap_or(&self.input);
         if crate::images::references(prompt).next().is_some()
-            || crate::images::markers(prompt).any(|m| self.drops.contains_key(m.as_str()))
+            || crate::images::markers(prompt).any(|m| self.drops.images.contains_key(m.as_str()))
             || crate::images::mentioned(prompt).next().is_some()
         {
             bail!("Send images once the turn finishes · Esc stops it");
@@ -210,7 +218,7 @@ impl Screen {
                         continue;
                     }
                 };
-                self.drops.insert(path.clone(), bytes);
+                self.drops.images.insert(path.clone(), bytes);
                 let left = &self.input[..self.cursor];
                 let boundary = |s: &str| s.is_empty() || s.ends_with(char::is_whitespace);
                 let prefix = if left.strip_suffix('@').is_some_and(boundary) {
@@ -403,7 +411,7 @@ impl Screen {
             if !self.input.trim().is_empty() && (self.input != value || !self.drops.is_empty()) {
                 self.clear_draft();
             }
-            self.drops.clear();
+            self.drops = Default::default();
             self.draft = Default::default();
             self.set_input(value.into());
             self.index = None;
@@ -453,7 +461,7 @@ impl Screen {
             *drops = std::mem::take(&mut self.drops);
             crate::images::retain_referenced(drops, &self.history[index]);
         } else {
-            self.drops.clear();
+            self.drops = Default::default();
         }
         self.index = (next < n).then_some(next);
         if next == n {
@@ -893,7 +901,7 @@ impl Screen {
                     self.menu_closed = false;
                     let mut drops = std::mem::take(&mut self.drops);
                     crate::images::retain_referenced(&mut drops, &text);
-                    let recall = crate::images::recall(&text, |tag| drops.contains_key(tag));
+                    let recall = drops.recall(&text);
                     if !recall.trim().is_empty() {
                         self.history.push(recall);
                     }

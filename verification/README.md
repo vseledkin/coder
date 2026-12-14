@@ -47,9 +47,9 @@ equals the number of executions of the corresponding journal slot.
 | [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check thirteen histories covering all eight acknowledgement patterns for three messages, a tool call, failed HTTP fallback, two continuations, Escape and refusal. They compare visible replies with the journal and check resubmission of restored drafts. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
 | [Transcript](Coder/Transcript.lean) proves the ordered deletion algorithm keeps exactly the durable rows, preserves command positions after reindexing and shifts pending indices correctly when the oldest entry expires. | The [retry test](../src/terminal/tests.rs) records 32 outcomes at the 10,000-entry limit. Each case updates both running commands after committing or discarding a mix of provisional and durable rows. |
 | [Framing](Coder/Framing.lean) proves that splitting one line into timely chunks preserves its contents and identifies waits that expire. | [Persistent worker tests](../tests/cli/runtime.rs) send a real ping at once, after 120 ms, partly before a delay and with just the newline delayed. They verify that the same worker handles two tool calls across these probes. |
-| [Manual](Coder/Manual.lean) requires a grant and an available session. Only an exited, shared command that escaped cancellation and timeout contributes context. Any history of private commands contributes none. | [Shell policy](../src/shell/policy.rs) is checked against the Lean rendering. [Terminal tests](../tests/cli/terminal.rs) hold a real request open across seven combinations of permission, private mode, interruption and late completion. They record execution, copies of output in requests and transcripts, and attached image counts. |
+| [Manual](Coder/Manual.lean) requires a grant and an available session. Only an exited, shared command that escaped cancellation and timeout contributes context. Any history of private commands contributes none. | [Shell policy](../src/shell/policy.rs) is checked against the Lean rendering. [Terminal tests](../tests/cli/terminal.rs) hold a request open across nine combinations including permission, private mode, interruption, late completion and retry with or without the returned command. They record execution, copies of output in requests and transcripts, and attached image counts. |
 | [Switch](Coder/Switch.lean) handles empty and populated forks, a fresh chat and the next prompt's turn budget. It composes the preference history and agent bounds. | [Branch tests](../tests/cli/options.rs) drive eight combinations of command, history and launch flags. They observe session creation, prior input, active settings and saved settings. [Budget tests](../tests/cli/limits.rs) count calls and stops across nine switches with a cutoff followed by a possible answer. |
-| [Draft](Coder/Draft.lean) keeps images out of the busy queue, preserves drafts across retries and history navigation, and removes clipboard captures from submitted input recall while retaining file order. | [Terminal tests](../src/terminal/tests/attachments.rs) drive 16 combinations of drops, clipboard images, busy turns and recovery through the editor, session writer and replay. Another 32 cases submit after four Up or Down keys, starting with or without a capture. |
+| [Draft](Coder/Draft.lean) preserves drafts across retries and navigation. Recovered command output cannot change image selection. Recall excludes clipboard captures and command output while retaining file order. | [Terminal tests](../src/terminal/tests/attachments.rs) drive 32 combinations of file drops, clipboard images, busy turns, command output and recovery through the editor, session writer and replay. Another 32 cases submit after four Up or Down keys, starting with or without a capture. |
 | [Preferences](Coder/Preferences.lean) projects any sequence of resumed runs, messages, explicit selections and external updates onto the saved settings. An unflagged resume sees exactly those settings. | [Options](../tests/cli/options.rs) compares provider requests, saved JSON and the next unflagged request for eight combinations of mode, model and effort. Two command cases check independent changes. A terminal case adds a concurrent writer and checks the refreshed transcript and route. |
 | [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
@@ -88,10 +88,11 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Six negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Seven negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
-leaking into recall and a discarded reply remaining visible after disconnect.
+leaking into recall, a discarded reply remaining visible after disconnect
+and an image selected by a recovered command.
 
 For the two pure shell predicates, [Manual.lean](Coder/Manual.lean) defines
 the semantics of conjunctions over immutable Boolean parameters and renders
@@ -102,7 +103,7 @@ Argument construction, parsing, queue scheduling, shell execution and the
 compiler remain outside that source check. The PTY cases exercise those
 boundaries with a loopback provider.
 
-[Steering.lean](Coder/Steering.lean) also renders the three predicates in
+[Steering.lean](Coder/Steering.lean) also renders the four predicates in
 [origin.rs](../src/terminal/origin.rs) from the allowed input kinds. The
 kernel checks the whole file, including the choice to return captured
 attachments only for a fresh draft. This assumes the Rust enum and
@@ -123,7 +124,9 @@ newline and a per-read timeout. The kernel does not model socket flags,
 OS scheduling or JSON parsing. The worker tests exercise those boundaries
 with a local Unix socket.
 
-The draft model starts with resolved text, file and clipboard parts. It
+The draft model starts with resolved text, file, clipboard and command
+output parts. It assumes capture identity has already been resolved and
+expansion produces an opaque text part. It
 models one submission at a time and navigation through submitted rows.
 The editor tests inject PNG fixture bytes at the clipboard boundary and
 simulate recovery with a restore event. They check persisted image bytes

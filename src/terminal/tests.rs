@@ -238,6 +238,29 @@ fn queue_withdrawal_preserves_duplicates_and_restores_draft() {
     assert_eq!(s.cursor, 4);
     assert!(s.queued.lines().is_empty());
 
+    // Preexisting labels must remain literal. Inserted output is never
+    // scanned recursively, and duplicating a capture sends it only once.
+    let mut s = Screen::default();
+    s.insert("literal [Command output #1]");
+    for output in ["one [Command output #2]", "two @unselected.png"] {
+        s.queued.lines().push_back(Input {
+            origin: Origin::Shell,
+            ..output.to_owned().into()
+        });
+    }
+    s.update(Update::Receipt("interrupted".into()));
+    assert_eq!(
+        s.input,
+        "[Command output #3]\n\n[Command output #4]\n\nliteral [Command output #1]"
+    );
+    s.insert("[Command output #4]");
+    assert_eq!(
+        s.drops.compose(&s.input).unwrap(),
+        "one [Command output #2]\n\ntwo @unselected.png\n\nliteral [Command output #1]"
+    );
+    assert_eq!(s.drops.recall(&s.input), "literal [Command output #1]");
+    assert!(s.drops.compose("@\"[Command output #3].png\"").is_none());
+
     // Submit four entries in every interleaving of shell results and typed
     // messages. The numeric text identifies the position, not its source.
     let mut rows = Vec::new();
@@ -265,7 +288,8 @@ fn queue_withdrawal_preserves_duplicates_and_restores_draft() {
         let mut row = vec![mask, withdrawn];
         s.update(Update::Receipt("interrupted".into()));
         assert!(s.queued.lines().is_empty());
-        row.extend(s.input.split("\n\n").map(|id| id.parse::<u64>().unwrap()));
+        let prompt = s.drops.compose(&s.input).unwrap_or(s.input);
+        row.extend(prompt.split("\n\n").map(|id| id.parse::<u64>().unwrap()));
         rows.push(row);
     }
     if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
@@ -654,9 +678,9 @@ fn busy_image_drafts_require_resubmission_and_keep_original_bytes_through_recall
         &AtomicBool::new(false),
     );
     let sent = rx.try_recv().unwrap();
-    assert_eq!(sent.drops[first.to_str().unwrap()], png);
+    assert_eq!(sent.drops.images[first.to_str().unwrap()], png);
     assert_eq!(
-        sent.drops[second.to_str().unwrap()],
+        sent.drops.images[second.to_str().unwrap()],
         b"\x89PNG\r\n\x1a\nsecond"
     );
     assert!(s.drops.is_empty());
@@ -747,14 +771,14 @@ fn retry_discards_the_interrupted_reply_only() {
 fn missing_credentials_restore_the_original_draft_and_dropped_bytes() {
     let mut screen = Screen::default();
     let mut input = super::Input::from("inspect @pic.png".to_owned());
-    input.drops.insert("pic.png".into(), vec![1, 2, 3]);
+    input.drops.images.insert("pic.png".into(), vec![1, 2, 3]);
     screen.update(Update::Delivered(input.text.clone()));
     screen.insert("later");
     screen.update(Update::Restore(input));
     assert!(screen.log.entries.is_empty());
     assert_eq!(screen.input, "inspect @pic.png\n\nlater");
     assert_eq!(screen.cursor, "inspect @pic.png".len());
-    assert_eq!(screen.drops["pic.png"], [1, 2, 3]);
+    assert_eq!(screen.drops.images["pic.png"], [1, 2, 3]);
 }
 
 #[test]
@@ -795,14 +819,16 @@ fn ctrl_d_while_busy_warns_in_the_footer_then_quits() {
 fn double_escape_recovers_a_draft_with_captured_images_without_rewinding() {
     let mut s = Screen::default();
     s.insert("unfinished @/tmp/captured.png");
-    s.drops.insert("/tmp/captured.png".into(), vec![4, 2]);
+    s.drops
+        .images
+        .insert("/tmp/captured.png".into(), vec![4, 2]);
     assert!(press(&mut s, K::Esc, M::NONE).is_none());
     assert!(s.input.starts_with("unfinished"));
     assert!(press(&mut s, K::Esc, M::NONE).is_none());
     assert!(s.input.is_empty() && s.drops.is_empty());
     press(&mut s, K::Up, M::NONE);
     assert_eq!(s.input, "unfinished @/tmp/captured.png");
-    assert_eq!(s.drops["/tmp/captured.png"], [4, 2]);
+    assert_eq!(s.drops.images["/tmp/captured.png"], [4, 2]);
     press(&mut s, K::Char('c'), M::CONTROL);
     press(&mut s, K::Esc, M::NONE);
     assert_eq!(press(&mut s, K::Esc, M::NONE).as_deref(), Some("/rewind"));
@@ -1111,7 +1137,10 @@ fn undo_reinstates_folded_images_with_the_bytes_captured_before_file_removal() {
         &tx,
         &AtomicBool::new(false),
     );
-    assert_eq!(rx.recv().unwrap().drops[path.to_str().unwrap()], bytes);
+    assert_eq!(
+        rx.recv().unwrap().drops.images[path.to_str().unwrap()],
+        bytes
+    );
 }
 
 #[test]

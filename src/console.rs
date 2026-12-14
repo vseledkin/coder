@@ -432,7 +432,7 @@ pub fn run(
             let line = input.expanded.as_deref().unwrap_or(line);
             let first_exchange = session.items.is_empty() && session.record.title.is_empty();
             match driver
-                .turn(&mut session, &route, line, input.attachments())
+                .turn(&mut session, &route, line, Some(&input))
                 .and_then(|turn| turn.answer)
             {
                 Err(error) => ui_eprintln!("{error:#}"),
@@ -474,7 +474,7 @@ impl Console<'_> {
         s: &mut Session,
         route: &Route,
         prompt: &str,
-        attachments: Option<&crate::images::Drops>,
+        input: Option<&crate::terminal::Input>,
     ) -> Result<LoggedTurn> {
         let started = std::time::Instant::now();
         if !crate::terminal::enabled() && !self.control.json {
@@ -494,8 +494,12 @@ impl Console<'_> {
             &self.settings,
             route,
             prompt,
-            attachments,
-            crate::session::Delivery::Turn,
+            input.and_then(crate::terminal::Input::attachments),
+            if input.is_some_and(crate::terminal::Input::shell_output) {
+                crate::session::Delivery::ShellTurn
+            } else {
+                crate::session::Delivery::Turn
+            },
         )?;
         let position = s
             .dir

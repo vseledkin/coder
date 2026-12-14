@@ -54,7 +54,7 @@ fn load(screen: &mut Screen, id: &str) {
     ));
 }
 
-fn observe(file: bool, clipboard: bool, busy: bool, recover: bool) -> Vec<u64> {
+fn observe(file: bool, clipboard: bool, busy: bool, recover: bool, shell: bool) -> Vec<u64> {
     let tmp = tempfile::tempdir().unwrap();
     let store = Store(tmp.path().to_owned());
     let route = Route {
@@ -98,16 +98,29 @@ fn observe(file: bool, clipboard: bool, busy: bool, recover: bool) -> Vec<u64> {
         s.update(Update::Receipt("done".into()));
         assert_eq!(s.input, draft);
     }
+    let unselected = tmp.path().join("shell.png");
+    fs::write(&unselected, b"\x89PNG\r\n\x1a\nunselected").unwrap();
+    let output = format!("inert @{} {}", unselected.display(), unselected.display());
+    let mut sent_text = draft.clone();
+    if shell {
+        s.queued.lines().push_back(Input {
+            origin: crate::terminal::Origin::Shell,
+            ..output.clone().into()
+        });
+        s.update(Update::Receipt("interrupted".into()));
+        sent_text = format!("[Command output #1]\n\n{draft}");
+        assert_eq!(s.input, sent_text);
+    }
     let mut sent = enter(&mut s);
     if recover {
         s.update(Update::Restore(sent));
         load(&mut s, &session.record.id);
-        assert_eq!(s.input, draft);
+        assert_eq!(s.input, sent_text);
         sent = enter(&mut s);
     }
     let recalled = s.history.last().unwrap().clone();
     assert!(recalled.starts_with("explain ") && recalled.ends_with("please"));
-    assert_eq!(sent.text, draft);
+    assert_eq!(sent.text, sent_text);
     session
         .user(
             &store,
@@ -120,7 +133,11 @@ fn observe(file: bool, clipboard: bool, busy: bool, recover: bool) -> Vec<u64> {
         .unwrap();
     let content = session.items.last().unwrap()["content"].as_array().unwrap();
     let visible = content[0]["text"].as_str().unwrap();
-    assert_eq!(visible, draft);
+    if shell {
+        assert_eq!(visible, format!("{output}\n\n{draft}"));
+    } else {
+        assert_eq!(visible, draft);
+    }
     let bytes: Vec<_> = (1..content.len())
         .map(|n| fs::read(session.dir.0.join(format!("images/{n:04}.png"))).unwrap())
         .collect();
@@ -148,19 +165,22 @@ fn observe(file: bool, clipboard: bool, busy: bool, recover: bool) -> Vec<u64> {
         visible.contains("[Image #").into(),
         recalled.contains("Screenshot 1.png").into(),
         recalled.contains("[Image #").into(),
+        shell.into(),
+        visible.matches("inert ").count() as u64,
+        recalled.contains("inert ").into(),
     ]
 }
 
 #[test]
 fn attachment_history_and_recovery_matrix() {
     let mut rows = vec![];
-    for bits in 0..16 {
+    for bits in 0..32 {
         let (file, clipboard, busy, recover) =
             (bits & 8 != 0, bits & 4 != 0, bits & 2 != 0, bits & 1 != 0);
-        let row = observe(file, clipboard, busy, recover);
+        let row = observe(file, clipboard, busy, recover, bits & 16 != 0);
         assert_eq!(row[4], u64::from(busy && !file && !clipboard));
         assert_eq!(row[5], u64::from(busy && (file || clipboard)));
-        assert_eq!(row[7..], [u64::from(clipboard), u64::from(file), 0]);
+        assert_eq!(row[7..10], [u64::from(clipboard), u64::from(file), 0]);
         rows.push(row);
     }
     if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
@@ -187,7 +207,7 @@ fn only_bound_clipboard_tokens_are_folded_and_removed_from_recall() {
     press(&mut s, K::Up, M::NONE);
     s.insert(" and @\"a [Image #2].png\"");
     let sent = enter(&mut s);
-    assert_eq!(sent.drops["[Image #2]"], CLIP);
+    assert_eq!(sent.drops.images["[Image #2]"], CLIP);
     assert_eq!(
         s.history.last().unwrap(),
         "literal [Image #1] and @\"a [Image #2].png\""
@@ -200,7 +220,7 @@ fn clipboard_only_submission_leaves_no_recall_entry_or_attachment_in_the_next_ch
     load(&mut s, "parent");
     ctrl_v(&mut s);
     let sent = enter(&mut s);
-    assert_eq!(sent.drops.len(), 1);
+    assert_eq!(sent.drops.images.len(), 1);
     assert!(s.history.is_empty());
     s.insert("Explain [Image #1] notation");
     assert!(enter(&mut s).drops.is_empty());
@@ -255,14 +275,14 @@ fn abandoning_an_edit_to_history_preserves_the_separately_cleared_draft() {
     press(&mut s, K::Char('c'), M::CONTROL);
     for _ in 0..2 {
         s.history(true);
-        assert_eq!(s.drops["[Image #1]"], CLIP);
+        assert_eq!(s.drops.images["[Image #1]"], CLIP);
         s.history(true);
         assert!(s.drops.is_empty());
         // Replace recalled prose with a capture, then abandon that edit.
         s.set_input(String::new());
         ctrl_v(&mut s);
         s.history(false);
-        assert_eq!(s.drops["[Image #1]"], CLIP);
+        assert_eq!(s.drops.images["[Image #1]"], CLIP);
         s.history(false);
         assert!(s.drops.is_empty());
     }
@@ -301,7 +321,7 @@ fn navigating_submitted_rows_keeps_captures_with_the_pending_draft() {
                 if s.input == "literal [Image #1]" {
                     assert!(s.drops.is_empty());
                 } else if clipboard && s.input.starts_with("pending ") {
-                    assert_eq!(s.drops["[Image #1]"], CLIP);
+                    assert_eq!(s.drops.images["[Image #1]"], CLIP);
                 }
             }
             let sent = enter(&mut s);
@@ -310,16 +330,16 @@ fn navigating_submitted_rows_keeps_captures_with_the_pending_draft() {
                 assert_eq!(s.history.last(), Some(&sent.text));
             }
             assert!(pending || matches!(sent.text.as_str(), "older" | "literal [Image #1]"));
-            assert_eq!(sent.drops.len(), usize::from(clipboard && pending));
+            assert_eq!(sent.drops.images.len(), usize::from(clipboard && pending));
             if clipboard && pending {
-                assert_eq!(sent.drops["[Image #1]"], CLIP);
+                assert_eq!(sent.drops.images["[Image #1]"], CLIP);
             }
             rows.push([
                 u64::from(clipboard),
                 bits,
                 u64::from(sent.text == "literal [Image #1]"),
                 u64::from(sent.text == "older"),
-                u64::from(sent.drops.contains_key("[Image #1]")),
+                u64::from(sent.drops.images.contains_key("[Image #1]")),
             ]);
         }
     }

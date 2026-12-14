@@ -88,6 +88,13 @@ by blank lines, with the cursor at the end of the returned messages.
 For a custom command, Coder captures the expanded prompt at submission.
 Taking it back restores the command and arguments so you can edit them.
 
+If a turn stops while shared shell output is waiting, the editor shows
+a removable `[Command output #1]` marker. Enter sends the captured output
+as text in a regular message. Backspace removes the whole marker. File
+paths and image markers printed by the command cannot attach images.
+You can still add an image yourself alongside the marker. History recall
+keeps your typed text and leaves captured command output behind.
+
 In full-screen chat, `/help`, `/status`, `/usage`, `/skills`, `/diff`, `/copy`,
 `/theme`, `/thinking`, `/vim` and `/mouse` work during a turn. Usage reflects
 the latest reported totals. Commands such as `/new` and messages with images

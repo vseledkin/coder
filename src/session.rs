@@ -79,8 +79,12 @@ pub(crate) struct RunOptions {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Delivery {
     Turn,
-    Queued,
-    Steered,
+    /// A queued command result that arrived after the last model step.
+    ShellTurn,
+    Queued {
+        steered: bool,
+        shell: bool,
+    },
 }
 
 pub struct Session {
@@ -779,9 +783,27 @@ impl Session {
         attachments: Option<&crate::images::Drops>,
         delivery: Delivery,
     ) -> Result<()> {
-        let images =
+        let mut images =
             attachments::collect(text, attachments, crate::images::limit(&self.record.config))?;
-        self.record_input(store, settings, route, text, images, delivery)
+        if matches!(
+            delivery,
+            Delivery::ShellTurn | Delivery::Queued { shell: true, .. }
+        ) {
+            images.recall = Some(String::new());
+        }
+        let composed = attachments.and_then(|draft| {
+            let prompt = draft.compose(text)?;
+            images.recall = Some(draft.recall(text));
+            Some(prompt)
+        });
+        self.record_input(
+            store,
+            settings,
+            route,
+            composed.as_deref().unwrap_or(text),
+            images,
+            delivery,
+        )
     }
 
     pub(crate) fn submit(
@@ -794,20 +816,24 @@ impl Session {
     ) -> Result<()> {
         self.record_input(store, settings, route, text, images.into(), Delivery::Turn)
     }
-    pub fn submit_steered(
+    pub(crate) fn submit_queued(
         &mut self,
         store: &Store,
         settings: &Value,
         route: &Route,
-        text: &str,
+        input: &crate::terminal::Input,
+        steered: bool,
     ) -> Result<()> {
-        self.record_input(
+        self.user(
             store,
             settings,
             route,
-            text,
-            Default::default(),
-            Delivery::Steered,
+            input.prompt(),
+            if steered { None } else { input.attachments() },
+            Delivery::Queued {
+                steered,
+                shell: input.shell_output(),
+            },
         )
     }
     fn record_input(
@@ -868,8 +894,8 @@ impl Session {
                 self.write_prompt()?;
             }
         }
-        let queued = delivery != Delivery::Turn;
-        let steered = delivery == Delivery::Steered;
+        let queued = matches!(delivery, Delivery::Queued { .. });
+        let steered = matches!(delivery, Delivery::Queued { steered: true, .. });
         if !queued {
             let mut messages: Vec<Value> = self.dir.read("messages.json", vec![])?;
             let mut entry = json!({
