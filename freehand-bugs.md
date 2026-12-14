@@ -1097,3 +1097,53 @@ Write three Claude Code assistant records with the same request and
 message IDs, 20 input tokens and successively 1, 7 and 7 output tokens.
 Freehand counted one output token. Coder [retains the last complete
 record](tests/cli/stats_parity.rs) and reports one call with seven output tokens.
+
+## FH-072 · A missing attachment shifts later images to earlier messages
+
+**Impact** · An editor can show a screenshot beside the wrong question.
+
+Create three legacy journal messages with one image each. Keep only
+`0001.png` and `0003.png`. Freehand's ACP session load displayed image 3
+after message 2. Coder [reserves the original positions](tests/cli/image_parity.rs),
+including those of rewound messages. A missing or ambiguous legacy number
+displays no image.
+
+## FH-073 · A substituted images directory can redirect an upload
+
+**Impact** · A session can write an attachment outside its folder.
+
+In a temporary home, replace a test session's `images` directory with a
+symbolic link to an empty sibling folder. A Freehand ACP image prompt
+created `0001.png` in that sibling and proceeded to the local model.
+Coder [rejects the directory](tests/cli/image_parity.rs) before recording
+the prompt or sending it. Forking also rejects the substituted folder.
+
+## FH-074 · Command summaries can confuse arguments with file writes
+
+**Impact** · The collapsed summary can describe a command that modifies
+files as a read, or a search for literal text as a modification.
+
+Freehand's `command_kind` classified `grep 'a>b' data` and `cat tee` as
+general commands, but classified `cat data 1>out`, `cat out &>copy` and
+`cat a 2>errors` as reads. Coder [distinguishes these forms](tests/cli/terminal.rs).
+The classification only affects display.
+
+## FH-075 · A suggestion request can be sent twice
+
+**Impact** · A background suggestion can make a second request despite
+both retry limits being set to zero.
+
+Have a Chat Completions fixture reject `stream_options` with HTTP 400.
+Freehand's `Suggestions.request` attempted two POSTs, first with
+`include_usage` and then without it. Coder [omits this optional field
+on previews](tests/cli/summaries.rs). Normal model calls retain it.
+
+## FH-076 · Empty Vim deletions can duplicate text
+
+**Impact** · A no-op or failed character search can silently change the draft.
+
+With the Freehand Vim editor in navigation mode and the draft `abc abc abc`,
+enter `0d0`. Repeat from the original draft with `0df!`. In both cases
+the buffer became `abc abc abc abc abc`. Coder [leaves the draft
+unchanged](src/terminal/tests.rs) when the range is empty or the target
+is absent.

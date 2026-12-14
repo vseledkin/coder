@@ -65,6 +65,8 @@ four lines of output. Failed commands keep their status and output tail
 in view. Press Ctrl+O to expand commands, including multiline scripts and
 their output, then PgUp or PgDn to scroll. Large live previews retain
 the first and last 64 KiB. The saved command log holds the full output.
+Collapsed failures show the exit status and any explicit timeout alongside
+a shortened command. A long manual command preview shows both ends of its output.
 
 After a turn of at least 30 seconds, Coder rings the terminal bell.
 Set `"notify": "off"` in `~/.coder/config.json` to silence it. Use
@@ -127,7 +129,9 @@ draft, edit it, then press Enter to send it. Esc dismisses the suggestion.
 
 These optional requests can incur charges. They use bounded conversation
 text without Bash logs, instructions, image data or tool definitions. They
-stay out of the transcript and session usage totals. Coder skips them
+use the typed words of queued follow-ups, excluding shell output and
+expanded command templates. They stay out of the transcript and session
+usage totals. Coder skips them
 when a cost cap is active and in plain, print and ACP modes.
 
 ### Steering and keyboard shortcuts
@@ -185,6 +189,13 @@ between lines, `dd`, `cc` and `yy` to delete, change or copy a line, and
 For example, `"adw` cuts a folded paste into register `a` and `"ap`
 inserts it after the cursor. Use `u` to undo and `i` to resume typing.
 
+Counts multiply across a Vim operator. For example, `2d3w` deletes six
+words. Coder caps the combined count at 999 and limits repeated puts to
+4 MiB per operation. Use `ciw` to change a word, `daw` to delete one
+with surrounding space, or `diW` to delete a whitespace-delimited word.
+The `f`, `F`, `t` and `T` motions search the current line. Use `gg` or
+`G` to jump to the first or last line and `J` to join lines.
+
 Type `?` on an empty draft for shortcut help. In Bash mode, prefix a
 command with `!` to run it yourself and add its output to the next model
 request. Use `!!` to keep the command and output out of model context.
@@ -204,7 +215,10 @@ message to the provider.** This includes typed or pasted prose like
 references like `@"my picture.jpg"`. PNG, JPEG, WebP and GIF images up to
 4 MB are supported by default. Set `image_max_bytes` in `config.json`
 to change the attachment limit for new sessions. The limit also applies to
-image drops and ACP prompts. Files are stored in the session. Headless
+image drops and ACP prompts. Coder keeps each attachment number reserved
+after a deletion or rewind. A missing image leaves a gap in replay.
+If two files share a number and a legacy message supplies no filename,
+Coder omits the ambiguous attachment. Headless
 `-p` and ACP text do not scan local paths. Editors can send ACP image blocks.
 An unquoted name can end with sentence punctuation. For example,
 `explain shot.png.` attaches `shot.png`. A longer name like `shot.png.bak`
@@ -1454,7 +1468,8 @@ No GitHub account or paid inference is required.
 full-screen and theme tests against both executables in pseudo-terminals.
 They cover setup, help paging, initial prompts, terminal restoration and
 appearance notifications. Paired editing tests also split appearance replies
-across several reads while typing the first prompt. Other cases check clipboard contents,
+across several reads while typing the first prompt. Seven Vim comparisons
+check the message sent after editing. Other cases check clipboard contents,
 merging local edits, overwrite confirmation, recovery and the next model
 request. Two cases hold a response open to check immediate `!` and `!!`
 execution and inspect the next model request. Five [queue comparisons](tests/terminal_queue.py)

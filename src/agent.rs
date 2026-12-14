@@ -392,7 +392,10 @@ fn chat_body(http: &Transport, history: &[Value], instructions: &str, tools: &[V
     let r = http.route;
     let messages = crate::chat::messages(r, history, instructions, &http.send_reasoning);
     let mut body = json!({"model":http.deployment,"messages":messages,"stream":http.stream});
-    if http.stream {
+    // Background previews never account usage. Avoid a second request
+    // when a gateway rejects the optional streaming usage field.
+    let preview = http.control.is_none() && http.summary_cap.is_some();
+    if http.stream && !preview {
         body["stream_options"] = json!({"include_usage":true});
     }
     body["tools"] = Value::Array(tools.iter().map(|tool|json!({

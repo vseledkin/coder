@@ -207,17 +207,15 @@ pub fn end() {
 pub(crate) fn continuation<'a>(messages: impl Iterator<Item = &'a str>) {
     send(Update::Continuation(messages.map(clean).collect()));
 }
-pub fn tool(cmd: &str, description: &str, manual: bool) {
+pub fn tool(cmd: &str, description: &str, manual: bool, timeout: Option<u64>) {
     if enabled() {
         let label = clean(description)
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
-        send(Update::Tool(Step::new(
-            clean(cmd),
-            label.chars().take(120).collect(),
-            manual,
-        )));
+        send(Update::Tool(
+            Step::new(clean(cmd), label.chars().take(120).collect(), manual).with_timeout(timeout),
+        ));
     }
 }
 
@@ -413,7 +411,12 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
                             .unwrap_or_else(|_| v["args"].clone());
                     pending = args["command"].as_str().map(|cmd| {
                         let index = log.len();
-                        log.push(Entry::Commands(vec![Step::recorded(clean(cmd))]));
+                        // Zero is outside the valid range, so an absent timeout
+                        // does not acquire the current session's default on replay.
+                        let timeout = crate::shell::timeout(&args["timeout_s"], 0).ok();
+                        log.push(Entry::Commands(vec![
+                            Step::recorded(clean(cmd)).with_timeout(timeout),
+                        ]));
                         index
                     });
                 }

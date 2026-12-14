@@ -50,7 +50,7 @@ impl Outcome {
     }
 }
 
-fn timeout(raw: &Value, default: u64) -> Result<u64> {
+pub(crate) fn timeout(raw: &Value, default: u64) -> Result<u64> {
     let seconds = match raw {
         Value::Null => default,
         Value::Number(number) => number.as_f64().unwrap_or_default() as u64,
@@ -196,6 +196,7 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
             &args.command,
             args.description.as_str().unwrap_or_default(),
             log.is_none(),
+            (!args.timeout_s.is_null()).then_some(seconds),
         );
     } else {
         ui_eprintln!(" ├─ $ {}", crate::terminal::clean(&args.command));

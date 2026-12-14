@@ -46,6 +46,7 @@ fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
+cp ../src/terminal/vi/count.rs "$dir/count.rs"
 cp ../src/stats/duplicates.rs "$dir/duplicates.rs"
 cp ../src/git/registration.rs "$dir/registration.rs"
 cp ../src/transport/retry/plan.rs "$dir/plan.rs"
@@ -73,6 +74,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedTraceDeltaSource : (include_str "delta.rs") = Coder.TraceDelta.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTraceDeltaSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedVimSource : (include_str "count.rs") = Coder.Vim.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedVimSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -218,6 +224,7 @@ reject_changed_source() {
     echo "Lean rejected $label as expected."
 }
 reject_changed_source TraceDelta delta 's/keep <= len/keep >= len/' 'a prefix longer than the previous request'
+reject_changed_source Vim count 's/1) [*] motion/1) + motion/' 'adding Vim counts instead of multiplying'
 reject_changed_source Imports duplicates 's/!previous_complete/previous_complete/' 'partial usage replacing a complete record'
 reject_changed_source Worktree registration 's/"prunable"/"unused"/' 'a stale checkout accepted as live'
 reject_changed_source Retry plan 's/if !advised/if advised/' 'a server retry without backoff advice after request exhaustion'
@@ -260,6 +267,10 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation imageOwners 'a missing image taking the next attachment' \
+    's/\[2\],\[3,3\]/[2,3],[3]/'
+reject_changed_observation vimCounts 'a counted deletion removing the entire draft' \
+    's/\[3,9\]/[0,9]/'
 reject_changed_observation traceEdits 'a duplicate edit lost during replay' \
     's/\[\[1\],\[2\],\[1,2,2\]\]/[[],[],[1,2,2]]/'
 reject_changed_observation uniqueUsage 'a repeated snapshot billed as another call' \

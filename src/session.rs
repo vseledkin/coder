@@ -684,6 +684,7 @@ impl Session {
             record.info["worktree"] = tree.clone();
         }
         record.config["progress_updates"] = json!(self.record.config["progress_updates"] == true);
+        let source_images = crate::images::storage::directory(&self.dir)?;
         let mut copy = Self::open(store, settings, record, OpenMode::New, json)?;
         copy.needs_context = self.needs_context;
         let provider_id = copy.extra["session_id"].take();
@@ -692,10 +693,10 @@ impl Session {
         copy.extra["finish_summary"] = Value::Null;
         copy.edits = self.edits;
         copy.meter.resume(&self.meter.meta(), &self.items);
-        if self.dir.0.join("images").is_dir() {
+        if let Some(source) = source_images {
             let folder = copy.dir.0.join("images");
-            fs::create_dir_all(&folder)?;
-            for item in fs::read_dir(self.dir.0.join("images"))? {
+            fs::DirBuilder::new().mode(0o700).create(&folder)?;
+            for item in fs::read_dir(source)? {
                 let item = item?;
                 if item.file_type()?.is_file() {
                     fs::copy(item.path(), folder.join(item.file_name()))?;
@@ -888,19 +889,16 @@ impl Session {
         } else {
             text.into()
         };
+        let mut item = message(&route.provider, "user", &task);
+        let limit = crate::images::limit(&self.record.config);
+        let pictures =
+            crate::images::attach(&self.dir, &images.bytes, &route.provider, &mut item, limit)?;
         if self.items.is_empty() {
             self.dir.write("task.md", task.as_bytes())?;
             if self.record.title.is_empty() {
                 self.record.title = history::clip_title(text);
             }
         }
-        let mut item = message(&route.provider, "user", &task);
-        let limit = crate::images::limit(&self.record.config);
-        let pictures = images
-            .bytes
-            .iter()
-            .map(|bytes| crate::images::attach(&self.dir, bytes, &route.provider, &mut item, limit))
-            .collect::<Result<Vec<_>>>()?;
         let count = pictures.len() as u64;
         if count > 0 {
             self.extra["images"] = json!(self.extra["images"].as_u64().unwrap_or_default() + count);

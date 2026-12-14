@@ -1403,3 +1403,98 @@ fn reasoning_picker_shows_on_only_for_a_toggle() {
 }
 
 mod attachments;
+
+#[test]
+fn vim_counts_compose_and_edits_undo_as_one_action() {
+    let sample = "one two three four five six seven eight nine";
+    let mut rows = Vec::new();
+    for (keys, deleted) in [
+        ("dw", 1),
+        ("2dw", 2),
+        ("d3w", 3),
+        ("2d3w", 6),
+        ("3d2w", 6),
+        ("99d999w", 9),
+        ("d0", 0),
+        ("2d0", 0),
+    ] {
+        let mut s = Screen {
+            vim: true,
+            normal: true,
+            ..Default::default()
+        };
+        s.input = sample.to_owned();
+        type_keys(&mut s, keys);
+        let left = s.input.split_whitespace().count();
+        assert_eq!(
+            s.input,
+            sample
+                .split_whitespace()
+                .skip(deleted)
+                .collect::<Vec<_>>()
+                .join(" "),
+            "{keys}"
+        );
+        type_keys(&mut s, "u");
+        assert_eq!(s.input, sample);
+        rows.push([left, s.input.split_whitespace().count()]);
+    }
+    crate::receipts::observe("vimCounts.json", &rows);
+}
+
+#[test]
+fn vim_text_objects_and_character_search_keep_whole_units() {
+    for (source, keys, expected) in [
+        ("one two three", "wdiw", "one  three"),
+        ("one two three", "wdaw", "one three"),
+        ("one-二 three", "diW", " three"),
+        ("one-two three", "dW", "three"),
+        ("one two three", "2de", " three"),
+        ("one two three", "d2f ", "three"),
+        ("one two three", "dt ", " two three"),
+        ("one two", "df!", "one two"),
+        ("one two", "$dF ", "oneo"),
+        ("one two", "wciwnew", "one new"),
+        ("  one two", "^rX", "  Xne two"),
+        ("  one two", "I+", "  +one two"),
+        ("a👩‍💻bé", "lr界", "a界bé"),
+        ("a👩‍💻bé", "2snew", "newbé"),
+        ("abc", "$2X", "c"),
+        ("abc", "yl3p", "aaaabc"),
+        ("abc", "2~", "ABc"),
+        ("first\nsecond\nthird", "dj", "third"),
+        ("first\nsecond\nthird", "Gdd", "first\nsecond"),
+        ("first\nsecond\nthird", "2Gdgg", "third"),
+        ("first\nsecond\nthird", "J", "first second\nthird"),
+    ] {
+        let mut s = Screen {
+            vim: true,
+            normal: true,
+            ..Default::default()
+        };
+        s.input = source.into();
+        type_keys(&mut s, keys);
+        assert_eq!(s.input, expected, "{keys}");
+        assert!(s.input.is_char_boundary(s.cursor));
+    }
+}
+
+#[test]
+fn vim_objects_respect_folded_boundaries_and_leave_absent_targets_alone() {
+    let mut s = Screen {
+        vim: true,
+        ..Default::default()
+    };
+    let folded = " inside !\n".repeat(28);
+    s.paste(&folded);
+    s.insert(" word");
+    press(&mut s, K::Esc, M::NONE);
+    type_keys(&mut s, "0df!");
+    assert_eq!(s.input, format!("{folded} word"));
+    type_keys(&mut s, "diw");
+    assert_eq!(s.input, " word");
+    type_keys(&mut s, "u");
+    assert_eq!(s.input, format!("{folded} word"));
+    type_keys(&mut s, "d$");
+    assert_eq!(s.input, "");
+}

@@ -20,6 +20,8 @@ mod git_parity;
 mod history;
 #[path = "cli/hook_parity.rs"]
 mod hook_parity;
+#[path = "cli/image_parity.rs"]
+mod image_parity;
 #[path = "cli/limits.rs"]
 mod limits;
 #[path = "cli/listing.rs"]

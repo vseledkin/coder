@@ -79,6 +79,20 @@ def test_vim_line_change(run):
     run([("first\x0asecond\x1b", None), ("0ccchanged", None)], "first\nchanged")
 
 
+@pytest.mark.parametrize("draft,keys,expected", [
+    ("one two three four five six seven eight nine", "02d3wi", "seven eight nine"),
+    ("one two three", "0wciwNEW", "one NEW three"),
+    ("one two three", "0d2f i", "three"),
+    ("one two three", "0dawi", "two three"),
+    ("one two three", "0rZi", "Zne two three"),
+    ("one two three", "0yW3pi", "oone one one ne two three"),
+    ("first\x0asecond\x0athird", "ggJi", "first second\nthird"),
+])
+def test_vim_command_submission(run, draft, keys, expected):
+    session.save_setting("editor_mode", "vim")
+    run([(draft + "\x1b", None), (keys, None)], expected)
+
+
 def test_copy_earlier_reply_and_pick_a_fenced_block(tmp_path, isolated_home):
     import base64
     import re

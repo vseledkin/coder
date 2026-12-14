@@ -1,6 +1,8 @@
 import Coder.TraceDelta
 import Coder.Selection
 import Coder.Trust
+import Coder.Attachments
+import Coder.Vim
 import Coder.Imports
 import Coder.Worktree
 import Coder.Retry
@@ -37,6 +39,8 @@ namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
+def imageOwners := Attachments.runs
+def vimCounts := Vim.runs
 def uniqueUsage := Imports.runs
 def ignoredPaths := Worktree.runs
 def retryLayers := Retry.runs

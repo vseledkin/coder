@@ -440,7 +440,7 @@ pub fn run(
             {
                 Err(error) => ui_eprintln!("{error:#}"),
                 Ok(answer) if crate::terminal::enabled() && driver.control.cost_limit.is_none() => {
-                    hints.complete(store, client, &session, first_exchange, line, &answer);
+                    hints.complete(store, client, &session, first_exchange, &input, &answer);
                 }
                 Ok(_) => (),
             }

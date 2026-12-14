@@ -2,9 +2,11 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Entry, Log, Row, Rows, Theme, wrap};
+use super::{Entry, Log, Row, Rows, Theme, duration, wrap};
+use crate::terminal::theme::fit;
 use ratatui::style::{Color, Stylize};
-use std::time::Instant;
+use std::{sync::LazyLock, time::Instant};
+use unicode_width::UnicodeWidthStr;
 
 pub(in crate::terminal) struct Step {
     pub command: String,
@@ -12,6 +14,7 @@ pub(in crate::terminal) struct Step {
     pub output: String,
     pub started: Option<Instant>,
     manual: bool,
+    timeout: Option<u64>,
 }
 
 impl Step {
@@ -20,9 +23,15 @@ impl Step {
             command,
             description,
             manual,
+            timeout: None,
             started: Some(Instant::now()),
             output: String::new(),
         }
+    }
+
+    pub fn with_timeout(mut self, timeout: Option<u64>) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     pub fn recorded(command: String) -> Self {
@@ -146,17 +155,29 @@ const LABELS: [(&str, &str, &str, &str); 4] = [
 ];
 
 fn kind(command: &str) -> usize {
-    // This classification is only for the conversation summary.
-    static MODIFIES: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"\btee\b|\bsed\s+(?:-\w+\s+)*-i|\s-(?:delete|exec)\b").unwrap()
+    // Only a display heuristic. Quoted arguments and escaped punctuation
+    // must not look like operators, or a search for 'a>b' looks like a write.
+    static QUOTED: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?s)'[^']*'|"(?:[^"\\]|\\.)*"|\\."#)
+            .expect("valid shell argument pattern")
     });
-    if MODIFIES.is_match(command)
-        || command.match_indices('>').any(|(i, _)| {
-            let rest = command[i + 1..].trim_start_matches('>').trim_start();
-            !command[..i].ends_with(|c: char| c.is_ascii_digit() || matches!(c, '&' | '>'))
-                && !rest.is_empty()
-                && !rest.starts_with('&')
-                && !rest.starts_with("/dev/null")
+    static MODIFIES: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?:^|[;&|\n])\s*(?:sudo\s+)?(?:\S*/)?tee\b|\bsed\s+(?:-\w+\s+)*-i|\s-(?:delete|exec)\b")
+            .expect("valid shell write pattern")
+    });
+    let command = QUOTED.replace_all(command, "_");
+    if MODIFIES.is_match(&command)
+        || command.split('>').skip(1).any(|rest| {
+            // 1>out and &>out write files. 2>&1 only duplicates a descriptor.
+            let target = rest
+                .trim_start()
+                .split([' ', '\t', '\n', '|', ';'])
+                .next()
+                .unwrap_or_default();
+            !matches!(target, "" | "/dev/null" | "&-")
+                && !target
+                    .strip_prefix('&')
+                    .is_some_and(|n| n.bytes().all(|c| c.is_ascii_digit()))
         })
     {
         return 3;
@@ -214,6 +235,15 @@ fn body_line(line: &str, width: usize, color: Color, p: Theme, out: &mut Rows) {
     }
 }
 
+fn preview_line(line: &str, width: usize, p: Theme, out: &mut Rows) {
+    let line = fit(&line.replace('\t', "    "), width.saturating_sub(6));
+    out.part(
+        Row::from(vec![" │    ".fg(p.rule), line.fg(p.dim)]),
+        6,
+        "\n",
+    );
+}
+
 fn detail(step: &Step, width: usize, limit: usize, tail: bool, p: Theme, out: &mut Rows) {
     let (body, status) = step.parts();
     let color = if step.failed() {
@@ -223,20 +253,53 @@ fn detail(step: &Step, width: usize, limit: usize, tail: bool, p: Theme, out: &m
     } else {
         p.dim
     };
-    let prefix = if step.manual { " ! " } else { " ├─ $ " };
-    for (i, line) in step.command.lines().enumerate() {
-        if i > 0 {
-            body_line(line, width, p.text, p, out);
-            continue;
+    let status = format!("  {}", status.replace(", ", " · "));
+    let timeout = step
+        .timeout
+        .map(|s| format!(" · timeout {}", duration(s)))
+        .unwrap_or_default();
+    let prefix = if step.manual {
+        " ! "
+    } else if tail {
+        " │    $ "
+    } else {
+        " ├─ $ "
+    };
+    let room = width.saturating_sub(prefix.width());
+    if tail {
+        // Keep the outcome on the same row as the command, even when the
+        // first line is wide or the script contains a long heredoc.
+        let mut lines = step.command.trim().lines();
+        let first = lines.next().unwrap_or_default().replace('\t', "    ");
+        let mut note = match lines.count() {
+            0 => String::new(),
+            1 => " +1 line".to_owned(),
+            n => format!(" +{n} lines"),
+        };
+        let available = room.saturating_sub(status.width());
+        if note.width() >= available {
+            note.clear();
         }
-        let row = Row::from(vec![
-            line.replace('\t', "    ").fg(p.text),
-            format!("  {}", status.replace(", ", " · ")).fg(color),
-        ]);
-        for (j, (mut row, before)) in wrap(row, width.saturating_sub(prefix.chars().count()).max(1))
-            .into_iter()
-            .enumerate()
-        {
+        // Preserve enough of the command to identify it before adding a timeout.
+        const MIN_COMMAND_CELLS: usize = 8;
+        if note.width() + timeout.width() + MIN_COMMAND_CELLS <= available {
+            note.push_str(&timeout);
+        }
+        out.part(
+            Row::from(vec![
+                prefix.fg(p.shell),
+                fit(&first, available.saturating_sub(note.width())).fg(p.text),
+                note.fg(p.dim),
+                fit(&status, room).fg(color),
+            ]),
+            prefix.width() as u16,
+            "\n",
+        );
+    } else {
+        let mut lines = step.command.lines();
+        let first = lines.next().unwrap_or_default().replace('\t', "    ");
+        let row = Row::from(vec![first.fg(p.text), timeout.fg(p.dim), status.fg(color)]);
+        for (j, (mut row, before)) in wrap(row, room.max(1)).into_iter().enumerate() {
             let lead = if j == 0 {
                 prefix
             } else if step.manual {
@@ -245,7 +308,10 @@ fn detail(step: &Step, width: usize, limit: usize, tail: bool, p: Theme, out: &m
                 " │    "
             };
             row.spans.insert(0, lead.fg(p.shell));
-            out.part(row, lead.chars().count() as u16, before);
+            out.part(row, lead.width() as u16, before);
+        }
+        for line in lines {
+            body_line(line, width, p.text, p, out);
         }
     }
     let body = body.trim_end_matches('\n');
@@ -255,29 +321,28 @@ fn detail(step: &Step, width: usize, limit: usize, tail: bool, p: Theme, out: &m
         }
         return;
     }
+    if limit == usize::MAX {
+        for line in body.lines() {
+            body_line(line, width, p.dim, p, out);
+        }
+        return;
+    }
+    // A failed tool needs its diagnostic tail. A manual command keeps both
+    // ends so its first rows and final result are visible without expanding.
     let lines = body.lines().count();
-    let omitted = if lines > limit { lines - limit + 1 } else { 0 };
-    if tail && omitted > 0 {
-        body_line(
-            &format!("… +{omitted} earlier lines · ctrl+o"),
-            width,
-            p.dim,
-            p,
-            out,
-        );
+    let mut body = body.lines();
+    if lines > limit {
+        let head = if tail { 0 } else { limit / 2 };
+        for line in body.by_ref().take(head) {
+            preview_line(line, width, p, out);
+        }
+        let omitted = lines - limit + 1;
+        let label = if tail { "earlier lines" } else { "lines" };
+        preview_line(&format!("… +{omitted} {label} · ctrl+o"), width, p, out);
+        body.nth(omitted - 1);
     }
-    let start = if tail { omitted } else { 0 };
-    for line in body.lines().skip(start).take(lines - omitted) {
-        body_line(line, width, p.dim, p, out);
-    }
-    if !tail && omitted > 0 {
-        body_line(
-            &format!("… +{omitted} lines · ctrl+o"),
-            width,
-            p.dim,
-            p,
-            out,
-        );
+    for line in body {
+        preview_line(line, width, p, out);
     }
 }
 

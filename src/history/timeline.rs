@@ -7,7 +7,7 @@ use crate::{auth::Store, images};
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs,
     io::{BufRead, BufReader},
 };
@@ -41,22 +41,25 @@ fn paired(call: &Value, result: &Value) -> bool {
 pub(crate) fn timeline(dir: &Store) -> Result<Vec<Value>> {
     let mut entries = vec![];
     let folder = dir.0.join("images");
-    let mut pictures = Vec::new();
+    let mut pictures = BTreeMap::new();
     if !folder.is_symlink() && folder.is_dir() {
         for entry in fs::read_dir(&folder)? {
             let entry = entry?;
             let path = entry.path();
-            if let Some(n) = path
-                .file_stem()
-                .and_then(|v| v.to_str())
-                .and_then(|v| v.parse::<u64>().ok())
+            if let Some(n) = images::storage::number(&path)
+                && entry.file_type()?.is_file()
+                && let Some(name) = entry.file_name().to_str()
             {
-                pictures.push((n, entry.file_name()));
+                // If two files claim the same number, a legacy count alone
+                // cannot tell us which one to display.
+                pictures
+                    .entry(n)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert_with(|| Some(name.to_owned()));
             }
         }
-        pictures.sort_unstable();
     }
-    let mut pictures = pictures.into_iter();
+    let mut last_picture = 0;
     let mut offsets = vec![];
     let file = match fs::File::open(dir.0.join("log/journal.jsonl")) {
         Ok(file) => file,
@@ -97,21 +100,18 @@ pub(crate) fn timeline(dir: &Store) -> Result<Vec<Value>> {
                 if e["queued"] != true {
                     offsets.push(entries.len());
                 }
-                // Freehand records counts instead of filenames. Consume the original
-                // sequence before rewinding so discarded images cannot move forward.
-                let count = e["images"].as_u64().unwrap_or(0);
-                let mut names = Vec::new();
-                for (_, name) in pictures
-                    .by_ref()
-                    .take(usize::try_from(count).unwrap_or(usize::MAX))
-                {
-                    if let Some(name) = name.to_str() {
-                        names.push(name.to_owned());
-                    }
-                }
+                // Reserve the original numbers before any rewind. Missing
+                // files must not shift a later picture to an earlier user.
+                let end = images::storage::after(last_picture, &e);
                 if !e["pictures"].is_array() {
+                    use std::ops::Bound::{Excluded, Included};
+                    let names: Vec<_> = pictures
+                        .range((Excluded(last_picture), Included(end)))
+                        .filter_map(|(_, name)| name.as_deref())
+                        .collect();
                     e["pictures"] = json!(names);
                 }
+                last_picture = end;
                 entries.push(e);
             }
             Some(

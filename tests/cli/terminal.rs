@@ -1794,3 +1794,135 @@ fn folded_prefix_survives_queue_and_restart_without_sharing_private_shell() {
     resumed.send("\r");
     super::design::observe("pasteDelivery.json", &[queued, verify(resumed, true)]);
 }
+
+fn shell_fixture() -> Fixture {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base,"session_titles":"off","mid_turn_steering":false,
+            "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    f
+}
+
+#[test]
+fn folded_command_failure_keeps_status_and_tail_on_a_narrow_screen() {
+    let f = shell_fixture();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 30, 56);
+    t.wait("Ask anything");
+    t.send("show the build failure\r");
+    let script = format!(
+        ": build-{}\n# hidden instruction\nfor n in {{1..20}}; do echo line-$n-end; done\nprintf '%0350d\\n' 123456\necho build-failed\nexit 7",
+        "界".repeat(72)
+    );
+    let mut call = bash(&script);
+    call["output"][0]["arguments"] = json!({"command":script, "timeout_s":25}).to_string().into();
+    reply(f.request("/responses"), 200, call);
+    let next = f.request("/responses");
+    t.wait("build-failed");
+    reply(next, 200, text("done"));
+    t.wait("Worked for");
+    let screen = t.visible();
+    let header = screen
+        .lines()
+        .find(|line| line.contains("$ : build"))
+        .unwrap_or_else(|| panic!("{screen}"));
+    assert!(
+        header.contains("…")
+            && header.contains("+5 lines")
+            && header.contains("timeout 25s")
+            && header.contains("exit 7"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("… +15 earlier lines") && screen.contains("ctrl+o"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("line-16-end") && !screen.contains("line-15-end"),
+        "{screen}"
+    );
+    assert!(
+        !screen.contains("hidden instruction") && !screen.contains("123456"),
+        "{screen}"
+    );
+    t.send("\x0f");
+    t.wait("123456");
+    t.send("\x1b[5~");
+    t.wait("hidden instruction");
+    t.finish();
+
+    let mut replay = Terminal::sized(&f, &["--allow-bash", "-c"], 30, 56);
+    replay.wait("timeout 25s");
+    replay.wait("build-failed");
+    assert!(!replay.visible().contains("hidden instruction"));
+    replay.finish();
+}
+
+#[test]
+fn manual_shell_preview_shows_both_the_start_and_end_of_long_output() {
+    let f = shell_fixture();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 36, 100);
+    t.wait("Ask anything");
+    t.send("!for i in {1..55}; do echo preview-$i-end; done\r");
+    t.wait("with your next message");
+    let visible = t.visible();
+    assert!(
+        visible.contains("preview-1-end") && visible.contains("preview-55-end"),
+        "{visible}"
+    );
+    assert!(
+        visible.contains("ctrl+o") && !visible.contains("preview-29-end"),
+        "{visible}"
+    );
+    t.send("\x0f");
+    t.wait("preview-29-end");
+    t.finish();
+}
+
+#[test]
+fn shell_summary_distinguishes_quoted_arguments_from_file_redirections() {
+    let f = shell_fixture();
+    fs::write(f.home.path().join("tee"), "a>b\n").unwrap();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 28, 110);
+    t.wait("Ask anything");
+    t.send("check the files\r");
+    let commands = [
+        "grep 'a>b' tee",
+        "cat tee",
+        "cat 'tee' 2>/dev/null",
+        "cat ./tee 1>out",
+        "cat out &>copy",
+    ];
+    let calls = commands
+        .into_iter()
+        .enumerate()
+        .map(|(id, command)| {
+            json!({
+                "type":"function_call","name":"bash","call_id":format!("call_{id}"),
+                "arguments":json!({"command":command}).to_string()
+            })
+        })
+        .collect::<Vec<_>>();
+    reply(
+        f.request("/responses"),
+        200,
+        json!({"status":"completed","output":calls}),
+    );
+    reply(f.request("/responses"), 200, text("done"));
+    t.wait("Worked for");
+    assert_eq!(
+        fs::read_to_string(f.home.path().join("copy")).unwrap(),
+        "a>b\n"
+    );
+    let screen = t.visible();
+    assert!(
+        screen.contains("Searched for 1 pattern, read 2 files, ran 2 shell commands"),
+        "{screen}"
+    );
+    t.finish();
+}

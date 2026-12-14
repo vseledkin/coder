@@ -43,15 +43,19 @@ fn clean_title(raw: &str) -> String {
     for _ in 0..2 {
         line = line
             .trim()
-            .trim_matches(['#', '*', '_', '`', '"', '\'', '“', '”', '「', '」'])
+            .trim_start_matches('#')
+            .trim_start()
+            .trim_matches([
+                '*', '_', '`', '"', '\'', '“', '”', '‘', '’', '「', '」', '『', '』',
+            ])
             .trim();
         if let Some((label, text)) = line.split_once([':', '：'])
-            && (label.trim().eq_ignore_ascii_case("title") || label == "标题")
+            && (label.trim().eq_ignore_ascii_case("title") || label.trim() == "标题")
         {
             line = text;
         }
     }
-    terminal::clean(line.trim().trim_end_matches(['.', '!', '。', '！']))
+    terminal::clean(line.trim().trim_end_matches(['.', '!', '。', '！']).trim())
         .chars()
         .take(80)
         .collect()
@@ -70,6 +74,23 @@ fn suggestion(text: &str) -> Option<String> {
     Some(text.to_owned())
 }
 
+// A follow-up can contain both typed drafts and output from a shell that
+// finished during the previous turn. Its model prompt also expands commands.
+// Use the original drafts, never the combined prompt, for optional requests.
+fn public_message(input: &terminal::Input) -> String {
+    use terminal::Origin;
+    match &input.origin {
+        Origin::Followup(lines) => lines
+            .iter()
+            .filter(|line| !line.shell_output())
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        Origin::Draft | Origin::Queued => input.drops.recall(input.text.trim_end()),
+        Origin::Shell | Origin::Context(_) => String::new(),
+    }
+}
+
 impl Hints {
     pub(crate) fn complete(
         &mut self,
@@ -77,13 +98,22 @@ impl Hints {
         client: &Client,
         s: &Session,
         first: bool,
-        user: &str,
+        input: &terminal::Input,
         answer: &str,
     ) {
         let Ok(settings) = crate::config::settings(store) else {
             return;
         };
-        if first && settings["session_titles"] != "off" && settings["session_titles"] != false {
+        let title =
+            first && settings["session_titles"] != "off" && settings["session_titles"] != false;
+        if !title && settings["next_question"] != true {
+            return;
+        }
+        let user = public_message(input);
+        if user.trim().is_empty() {
+            return;
+        }
+        if title {
             let text = json!({"user":user.chars().take(2000).collect::<String>(),"assistant":answer.chars().take(1000).collect::<String>()});
             self.title = Some((
                 s.record.title.clone(),
@@ -91,7 +121,7 @@ impl Hints {
             ));
         }
         if settings["next_question"] == true {
-            for (role, text) in [("user", user), ("assistant", answer)] {
+            for (role, text) in [("user", user.as_str()), ("assistant", answer)] {
                 let start = text.char_indices().rev().nth(2999).map_or(0, |(i, _)| i);
                 self.recent
                     .push_back(json!({"role":role,"text":&text[start..]}));

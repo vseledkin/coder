@@ -11,7 +11,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
@@ -22,6 +22,7 @@ mod boundary;
 pub(crate) use boundary::starts_drop;
 mod captures;
 pub(crate) use captures::Drops;
+pub(crate) mod storage;
 pub(crate) const LIMIT: u64 = 4_000_000;
 
 /// Quote a literal path for a terminal mention. Backslashes in a filename
@@ -36,7 +37,18 @@ pub(crate) fn quoted_path(path: &str) -> String {
 
 /// Resolve a single image path pasted by the terminal without invoking a shell.
 pub(crate) fn pasted_path(text: &str) -> Option<String> {
-    let raw = text.trim_matches(' ');
+    // Prefer a literal filename. Clipboard providers can append a line
+    // ending or pad a dropped path with spaces.
+    let trimmed = text.trim();
+    if trimmed.len() != text.len()
+        && let Some(literal) = drop_path(text)
+    {
+        return Some(literal);
+    }
+    drop_path(trimmed)
+}
+
+fn drop_path(raw: &str) -> Option<String> {
     let quoted = ['"', '\'']
         .into_iter()
         .find_map(|quote| raw.strip_prefix(quote)?.strip_suffix(quote));
@@ -261,8 +273,10 @@ pub(crate) fn format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     }
 }
 pub(crate) fn limit(config: &Value) -> u64 {
-    config["image_max_bytes"]
+    let value = &config["image_max_bytes"];
+    value
         .as_u64()
+        .or_else(|| value.as_str()?.trim().parse().ok())
         .filter(|&n| n > 0)
         .unwrap_or(LIMIT)
 }
@@ -279,40 +293,39 @@ pub fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
 
 pub fn attach(
     dir: &Store,
-    bytes: &[u8],
+    images: &[Vec<u8>],
     provider: &str,
     item: &mut Value,
     limit: u64,
-) -> Result<String> {
-    ensure!(bytes.len() as u64 <= limit, "Image exceeds {limit} bytes");
-    let (mime, ext) = format(bytes).context("Expected a PNG, JPEG, GIF or WebP image")?;
-    let folder = dir.0.join("images");
-    fs::create_dir_all(&folder)?;
-    let number = fs::read_dir(&folder)?
-        .flatten()
-        .filter_map(|e| e.path().file_stem()?.to_str()?.parse::<u64>().ok())
-        .max()
-        .unwrap_or_default()
-        .checked_add(1)
-        .context("Image index exhausted")?;
-    let name = format!("{number:04}.{ext}");
-    fs::File::create_new(folder.join(&name))?.write_all(bytes)?;
-    let data = STANDARD.encode(bytes);
-    let image = match provider {
-        RESPONSES => json!({"type":"input_image","image_url":format!("data:{mime};base64,{data}")}),
-        ANTHROPIC => {
-            json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}})
-        }
-        _ => json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{data}")}}),
-    };
+) -> Result<Vec<String>> {
+    if images.is_empty() {
+        return Ok(Vec::new());
+    }
     if let Some(t) = item["content"].as_str() {
         item["content"] = json!([{"type":"text","text":t}]);
     }
-    item["content"]
+    let parts = item["content"]
         .as_array_mut()
-        .context("Expected message content")?
-        .push(image);
-    Ok(name)
+        .context("Expected message content")?;
+    let mut files = Vec::with_capacity(images.len());
+    for bytes in images {
+        ensure!(bytes.len() as u64 <= limit, "Image exceeds {limit} bytes");
+        let (mime, ext) = format(bytes).context("Expected a PNG, JPEG, GIF or WebP image")?;
+        let data = STANDARD.encode(bytes);
+        parts.push(match provider {
+            RESPONSES => {
+                json!({"type":"input_image","image_url":format!("data:{mime};base64,{data}")})
+            }
+            ANTHROPIC => {
+                json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}})
+            }
+            _ => {
+                json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{data}")}})
+            }
+        });
+        files.push((ext, bytes.as_slice()));
+    }
+    storage::save(dir, &files)
 }
 
 fn run(mut command: Command, seconds: u64) -> Result<()> {
@@ -465,6 +478,7 @@ pub(crate) fn pasted_paths(text: &str) -> Option<Vec<String>> {
     if let Some(path) = pasted_path(text) {
         return Some(vec![path]);
     }
+    let text = text.trim();
     if text.contains(['\n', '\r']) || text.len() > 65536 || !text.contains(' ') {
         return None;
     }
