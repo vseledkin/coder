@@ -15,7 +15,7 @@ use wait_timeout::ChildExt;
 pub(super) struct Peer {
     child: Child,
     rx: mpsc::Receiver<Value>,
-    events: Vec<Value>,
+    pub(super) events: Vec<Value>,
 }
 impl Drop for Peer {
     fn drop(&mut self) {

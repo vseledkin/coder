@@ -12,6 +12,9 @@ def audit (names : List Name) : CoreM Unit := do
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``Playback.compatible, ``Playback.closes, ``Playback.rejected, ``Playback.latest,
+  ``Playback.fold_equiv, ``Playback.fold_common, ``Playback.conflict_sticks,
+  ``Playback.consumed, ``Playback.bounded, ``Playback.sound, ``Playback.conflict, ``Playback.missing,
   ``Framing.assemble, ``Framing.split, ``Framing.expiry,
   ``Pairs.slot_count, ``Pairs.conservation, ``Pairs.separated, ``Pairs.matched,
   ``Pairs.repeated, ``Pairs.idempotent, ``Pairs.no_launch, ``Pairs.reject_duplicate,

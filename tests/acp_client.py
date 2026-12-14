@@ -370,3 +370,44 @@ def test_sdk_reconnect_recovers_names_and_never_calls_a_global_replacement(agent
         asyncio.run(asyncio.wait_for(run(), 25))
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize("agent", ["freehand", "coder"])
+def test_sdk_interruption_and_rewind_keep_result_with_last_command(agent, tmp_path, monkeypatch):
+    srv = setup_provider(monkeypatch, [])
+
+    async def run():
+        cwd = str(tmp_path.resolve())
+        async with connect(agent) as (client, _):
+            sid = (await client.new_session(cwd=cwd, mcp_servers=[])).session_id
+        folder = session.sessions_dir() / sid
+        outputs = folder / "log" / "outputs"
+        outputs.mkdir(exist_ok=True, parents=True)
+        output = outputs / "t003_c1.txt"
+        output.write_text("$ echo retained\nretained\n")
+        def call(command):
+            return dict(kind="tool_call", tool="bash", args=json.dumps({"command": command}))
+        rows = [
+            dict(kind="user", text="first"), call("echo stopped"), dict(kind="interrupt"),
+            dict(kind="user", text="second"), call("echo discarded"), dict(kind="rewind", users=1),
+            dict(kind="user", text="replacement"), call("echo retained"),
+            dict(kind="tool_result", tool="bash", exit_code=0, output=str(output)),
+        ]
+        (folder / "log/journal.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n")
+        async with connect(agent) as (client, editor):
+            await client.load_session(cwd=cwd, session_id=sid, mcp_servers=[])
+            assert editor.messages(sid, "user_message_chunk") == "firstreplacement"
+            calls = editor.updates(sid, "tool_call")
+            assert [c["rawInput"]["command"] for c in calls] == ["echo stopped", "echo retained"]
+            ids = [c["toolCallId"] for c in calls]
+            assert len(set(ids)) == 2
+            ends = editor.updates(sid, "tool_call_update")
+            assert [e["toolCallId"] for e in ends] == ids
+            assert [e["status"] for e in ends] == ["failed", "completed"]
+            assert [e["content"][0]["content"]["text"] for e in ends] == ["", "retained"]
+        assert not srv.requests
+
+    try:
+        asyncio.run(asyncio.wait_for(run(), 25))
+    finally:
+        srv.close()

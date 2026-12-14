@@ -175,7 +175,12 @@ impl Sink {
                         .and_then(|a| serde_json::from_str(a).ok())
                         .unwrap_or_else(|| e["args"].clone());
                     command = field(&args, "command").map(str::to_owned);
-                    self.start(field(&e, "tool").unwrap_or("bash"), &args);
+                    self.start(
+                        field(&e, "tool")
+                            .or_else(|| field(&e, "name"))
+                            .unwrap_or("bash"),
+                        &args,
+                    );
                 }
                 Some("tool_result" | "tool_end") => self.finish_tool(
                     &crate::history::tool_result(dir, &e, command.take().as_deref()),

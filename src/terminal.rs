@@ -358,7 +358,7 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
     let mut log = vec![];
     let mut history = vec![];
     let mut began = 0.;
-    let mut pending = std::collections::VecDeque::new();
+    let mut pending = None;
     if let Ok(entries) = crate::history::timeline(&s.dir) {
         for v in entries {
             let text = clean(v["text"].as_str().unwrap_or_default());
@@ -390,16 +390,15 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
                     let args =
                         serde_json::from_str::<Value>(v["args"].as_str().unwrap_or_default())
                             .unwrap_or_else(|_| v["args"].clone());
-                    if let Some(cmd) = args["command"].as_str() {
-                        pending.push_back((v["call_id"].clone(), log.len()));
+                    pending = args["command"].as_str().map(|cmd| {
+                        let index = log.len();
                         log.push(Entry::Commands(vec![Step::recorded(clean(cmd))]));
-                    }
+                        index
+                    });
                 }
                 Some("tool_result" | "tool_end") => {
-                    if let Some(pos) = pending
-                        .iter()
-                        .position(|(id, _)| *id == v["call_id"] || v["call_id"].is_null())
-                        && let Some((_, index)) = pending.remove(pos)
+                    // Only the paired result survives history::timeline.
+                    if let Some(index) = pending.take()
                         && let Some(Entry::Commands(steps)) = log.get_mut(index)
                     {
                         let step = &mut steps[0];
@@ -414,7 +413,7 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
                     }
                 }
                 Some("finish" | "turn_end") => {
-                    pending.clear();
+                    pending = None;
                     let state = v["status"].as_str().unwrap_or("done");
                     log.push(Entry::receipt(state, (ts - began).max(0.) as u64));
                 }

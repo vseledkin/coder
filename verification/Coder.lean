@@ -1,3 +1,4 @@
+import Coder.Playback
 import Coder.Pairs
 import Coder.Compaction
 import Coder.Framing
@@ -53,6 +54,57 @@ def recovery : List (List Nat) :=
     attempts.zipIdx.map fun (s, i) =>
       [api, i, slot.permission.toNat, (slot.slot == .interrupted).toNat, slot.executions,
        s.totals.tools, s.totals.bash, s.replies + 1]
+
+open Playback in
+def playback : List (List Nat) :=
+  let matrix := [none, some 0].flatMap fun start =>
+    [none, some 0, some 1].flatMap fun stop =>
+      [none, some 0, some 1].map fun name =>
+        [Event.start ⟨0, start, 0⟩, .output ⟨stop, name, 1⟩, .output ⟨start, some 0, 2⟩]
+  let cuts := boundaries.map fun k =>
+    [Event.start ⟨0, some 0, 0⟩, .mark k, .output ⟨some 0, some 0, 1⟩]
+  (matrix ++ cuts).zipIdx.map fun (es, i) =>
+    let results := (es.foldl step {}).paired.map Prod.snd
+    [i, results.length] ++ (List.replicate 3 [results.count 1, results.count 2]).flatten
+
+open Playback in
+def terminalPlayback : List (List Nat) :=
+  [some 0, none].zipIdx.map fun (id, i) =>
+    let events := [Event.start ⟨1, id, 0⟩, .mark "interrupt", .mark "user",
+      .start ⟨2, id, 0⟩, .output ⟨id, some 0, 2⟩]
+    let pairs := (events.foldl step {}).paired
+    [i, (!(pairs.map Prod.fst).contains 1).toNat, (pairs.contains (2, 2)).toNat, pairs.length]
+
+open Playback in
+def legacyPlayback : List (List Nat) :=
+  let cases := [(1, []), (1, [1]), (2, [1,2]), (2, [2,1]), (2, [1]), (2, [1,1]), (1, [1,2,1])]
+  cases.zipIdx.map fun ((copies, candidates), i) =>
+    let chosen := restore copies candidates
+    let hits := fun n => if chosen == some n then copies else 0
+    i :: (List.replicate 3 [copies, copies, hits 1, hits 1, hits 2, hits 2]).flatten
+
+open Journal in
+def handoff : List (List Nat) :=
+  let prior : Ledger := ⟨1, record {} false, 1⟩
+  let saved := recover prior (checkpoint prior [true])
+  let completed := [Event.reserve, .launch, .record, .resume true].foldl step {permission := true}
+  let stopped := [Event.reserve, .launch, .resume true].foldl step {permission := true}
+  let editor := [0, (completed.slot == .saved).toNat, (stopped.slot == .saved).toNat]
+  let after := fun n =>
+    [(stopped.slot == .interrupted).toNat, saved.replies + n, saved.totals.tools, saved.totals.bash]
+  (List.range 3).flatMap fun api =>
+    [false, true].map fun first =>
+      [api, first.toNat] ++ (if first then editor else []) ++ after 1 ++
+      (if first then [] else editor) ++ after 2 ++ [completed.executions, stopped.executions]
+
+open Playback in
+def journalFiles : List (List Nat) :=
+  let events := [Event.start ⟨1, none, 0⟩, .output ⟨none, none, 1⟩,
+    .start ⟨2, none, 0⟩, .output ⟨none, none, 2⟩, .start ⟨3, none, 0⟩, .mark "interrupt"]
+  let results := (events.foldl step {}).paired.map Prod.snd
+  -- The first path resolves to a regular session file and the second is a link.
+  let visible := results.filter (· == 1)
+  [[visible.length, results.length - visible.length, visible.count 2, results.count 3]]
 
 def tls : List (List Nat) :=
   let s := Design.step 1 true (Design.start true) ⟨true, none⟩

@@ -397,6 +397,14 @@ turns through context compaction, omit rewound messages and keep visible
 fragments of interrupted replies. For sessions without a journal, HTML falls
 back to the provider transcript. JSON always returns the current transcript.
 
+The editor, terminal and readable exports match each recorded tool result
+to one command. A later command can reuse the same identifier after an
+interruption without changing the earlier command's status. Coder skips
+unmatched output during replay and preserves the original journal. Older
+Freehand journals shortened long replies and command arguments. Coder
+restores their endings from the transcript only when enough matching
+records remain and they agree. A partial command is for display only.
+
 In the full-screen UI, `/export` saves `coder-SESSION_ID.html` in the
 current folder. The HTML includes inline images, messages and tool activity
 without loading remote assets. Use `/export notes.md` for a Markdown journal with up to

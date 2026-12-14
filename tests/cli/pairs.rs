@@ -604,3 +604,93 @@ fn crash_during_bash_recovers_call_without_executing_it_twice() {
     }
     observe("recovery.json", &rows);
 }
+
+// The same saved prefix can be consumed first by an editor or by a
+// standalone task. The second interface must observe the commit too.
+#[test]
+fn interrupted_batch_moves_between_editor_and_standalone() {
+    let mut rows = Vec::new();
+    for api in [Responses, Chat, Messages] {
+        for first_editor in [false, true] {
+            let f = interrupt_second_command(api);
+            let dir = super::runtime::session(&f);
+            let sid = dir.file_name().unwrap().to_str().unwrap();
+            let config = dir.join("config.json");
+            let mut settings: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+            settings["workdir"] = json!(f.home.path());
+            fs::write(config, settings.to_string()).unwrap();
+            let mut row = vec![api as u64, first_editor.into()];
+            for editor in [first_editor, !first_editor] {
+                let data = if editor {
+                    let mut p = super::acp::Peer::start(f.cmd(&[
+                        "acp",
+                        "--allow-bash",
+                        "--api-base",
+                        &f.base,
+                    ]));
+                    p.send(
+                        2,
+                        "session/load",
+                        json!({"cwd":f.home.path(),"mcpServers":[],"sessionId":sid}),
+                    );
+                    let loaded = p.until(2);
+                    assert_eq!(loaded["result"], json!({}), "{api:?} {loaded}");
+                    let updates: Vec<_> = p
+                        .events
+                        .iter()
+                        .filter(|e| e["sessionUpdate"] == "tool_call_update")
+                        .collect();
+                    let status: Vec<_> = updates
+                        .iter()
+                        .map(|e| e["status"].as_str().unwrap())
+                        .collect();
+                    assert_eq!(status, ["failed", "completed", "failed"]);
+                    assert!(updates[1].to_string().contains("saved-first"));
+                    row.extend(status.into_iter().map(|s| u64::from(s == "completed")));
+                    p.send(
+                        3,
+                        "session/prompt",
+                        json!({"sessionId":sid,"prompt":[{"type":"text","text":"editor"}]}),
+                    );
+                    let mut req = f.request(api.path());
+                    let data = body(&mut req);
+                    reply(req, 200, api.answer("answer"));
+                    assert_eq!(p.until(3)["result"]["stopReason"], "end_turn");
+                    data
+                } else {
+                    let child = f
+                        .cmd(&[
+                            "--allow-bash",
+                            "run-session",
+                            dir.to_str().unwrap(),
+                            "--json",
+                        ])
+                        .spawn()
+                        .unwrap();
+                    let mut req = f.request(api.path());
+                    let data = body(&mut req);
+                    reply(req, 200, api.answer("answer"));
+                    success(child);
+                    data
+                };
+                assert!(!dir.join(".state/pending.json").exists());
+                let meta: Value =
+                    serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap())
+                        .unwrap();
+                row.extend([
+                    recovered_results(api, &data),
+                    meta["model_calls"].as_u64().unwrap(),
+                    meta["tool_calls"].as_u64().unwrap(),
+                    meta["bash_calls"].as_u64().unwrap(),
+                ]);
+            }
+            for file in ["done", "once"] {
+                let bytes = fs::read(f.home.path().join(file)).unwrap();
+                assert_eq!(bytes, b"x");
+                row.push(bytes.len() as u64);
+            }
+            rows.push(row);
+        }
+    }
+    observe("handoff.json", &rows);
+}

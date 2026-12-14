@@ -19,6 +19,7 @@ User prompt and connection settings
 ├── Binding            resolve an MCP name against the editor's saved history
 ├── Framing            read one request across delayed writes on a persistent MCP socket
 ├── Steering           accept, withdraw, deliver or recover queued follow-ups
+├── Playback           associate journal output with a command and restore legacy text
 ├── Pairs              recover interrupted calls and keep tool groups together
 ├── Compaction         account for summaries before deciding whether to replace history
 ├── Spending           check the session total before a prompt can enter history
@@ -48,6 +49,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Playback](Coder/Playback.lean) consumes each matched result once and rejects ambiguous legacy endings. | [Replay](../tests/cli/playback.rs) checks 18 ID and tool combinations, 11 boundaries, two terminal histories and seven sets of clipped prefixes. [Imported output](../tests/cli/runtime.rs) covers a moved file, an unreadable link and an interrupted command. |
 | [Pairs](Coder/Pairs.lean) accounts for every result exactly once, proves that a second resume preserves recovered slots and selects the latest eligible cut with no open call. | [Tool histories](../tests/cli/pairs.rs) compare 48 two-resume histories, 15 compaction cases, three mid-turn edits and three duplicate replies. The [legacy checkpoint test](../tests/cli/runtime.rs) checks preservation of prior usage and absence of execution. |
 | [Compaction](Coder/Compaction.lean) proves that summary batches leave the main turn count and context unchanged. A failed batch retains charges and cannot replace history. | [Three provider APIs](../tests/cli/compaction.rs) exercise 36 compaction paths and nine unusable replies followed by a capped resume. [Runtime tests](../tests/cli/runtime.rs) capture the message order after overflow, a concurrent edit, an unexpected tool, a cutoff or an oversized summary. |
 | [Spending](Coder/Spending.lean) characterizes admission and proves that a blocked session stays unchanged under a fixed cap. A charge can cross the limit once. Missing usage stops further submissions. | [Process tests](../tests/cli/spending.rs) compare 21 ACP, task and print cases plus ten cases with invalid settings, damaged totals or missing counters. They check requests, results, model call counts, the transcript, the journal, saved messages and image files. |
@@ -96,7 +98,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Seventeen negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Twenty negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -105,7 +107,22 @@ completed turn, an inclusive spending comparison, a rejected ACP prompt
 in the transcript, a tool override, an uncharged refusal followed by a main
 request, a stale summary that replaces a concurrent edit, a cut before
 all results have arrived, a previous result masking an interrupted call,
-an inverted checkpoint generation check and lost counters after recovery.
+an inverted checkpoint generation check, lost counters after recovery,
+an inverted call ID comparison, a late result after an interrupt and a
+conflicting command suffix.
+
+[Playback.lean](Coder/Playback.lean) models the serial execution journal.
+Its rules render [playback.rs](../src/history/playback.rs). The model
+assumes validated identifiers and one active tool. It proves a bound on
+matched outputs for every event sequence. The legacy scan retains a count
+and a possible common value. Its fold equals the full-list specification
+and remains ambiguous after a conflict. These proofs assume correct event
+parsing, argument escaping and extraction of candidate prefixes. File
+access, UI rendering and the mapping from JSON to the model are tested by
+running Coder. [Six handoffs](../tests/cli/pairs.rs) repeat real process
+loss across three APIs, switching between ACP and standalone tasks in both
+orders. The observations include editor status, the next provider request,
+file effects and session counts.
 
 [Journal.lean](Coder/Journal.lean) models the saved prefix as a list of
 completed results. A Boolean records whether each result has a shell exit

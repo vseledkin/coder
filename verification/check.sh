@@ -47,6 +47,7 @@ echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/shell/policy.rs "$dir/policy.rs"
 cp ../src/agent/options.rs "$dir/options.rs"
+cp ../src/history/playback.rs "$dir/playback.rs"
 cp ../src/session/recovery.rs "$dir/recovery.rs"
 cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
@@ -82,6 +83,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedJournalSource : (include_str "recovery.rs") = Coder.Journal.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedJournalSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedPlaybackSource : (include_str "playback.rs") = Coder.Playback.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPlaybackSource]
 EOF
 while IFS= read -r name; do
     file="$dir/$name.json"
@@ -123,6 +129,7 @@ reject_changed_source() {
 }
 reject_changed_source Manual policy 's/!private \&\&/private \&\&/' 'the inverted shell privacy check'
 reject_changed_source Compaction options 's/"tools",/"unused",/' 'a tool override in Chat Completions'
+reject_changed_source Playback playback 's/call_id == result_id/call_id != result_id/' 'a result assigned to the wrong tool call'
 reject_changed_source Journal recovery 's/current == pending/current != pending/' 'a stale checkpoint replacing newer counters'
 reject_changed_source Pairs boundary 's/!pending/pending/' 'a cut with pending tool calls'
 reject_changed_source Spending admission 's/total < limit/total <= limit/' 'the inclusive cost comparison'
@@ -170,3 +177,7 @@ reject_changed_observation pairs 'a previous result masking an interrupted call'
     's/\[0,1,1,2,2,2,1,1,2,2,2,1,1,3,0\]/[0,1,1,2,0,2,1,1,2,0,2,1,1,2,0]/'
 reject_changed_observation recovery 'lost counters after a completed shell command' \
     's/\[0,2,0,1,1,2,1,3\]/[0,2,0,1,1,1,0,3]/'
+reject_changed_observation playback 'a late output after an interrupt' \
+    's/\[20,0,0,0,0,0,0,0\]/[20,1,1,0,1,0,1,0]/'
+reject_changed_observation legacyPlayback 'an ambiguous command restored from the last candidate' \
+    's/\[2,2,2,0,0,0,0,/[2,2,2,0,0,2,2,/'

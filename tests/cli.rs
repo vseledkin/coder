@@ -24,6 +24,8 @@ mod mcp;
 mod options;
 #[path = "cli/pairs.rs"]
 mod pairs;
+#[path = "cli/playback.rs"]
+mod playback;
 #[path = "cli/progress.rs"]
 mod progress;
 #[path = "cli/runtime.rs"]

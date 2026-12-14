@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod playback;
 mod timeline;
 pub(crate) use timeline::{kind, pictures, timeline};
 

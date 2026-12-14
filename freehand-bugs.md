@@ -317,3 +317,44 @@ appends a byte. A fork and the original session both retain the first result
 and report the second as interrupted. Neither command runs again. A process
 can still die between an external effect and its checkpoint, so users must
 check the effects of interrupted commands before retrying.
+
+## FH-014 · Journal replay can give a command the wrong output
+
+**Impact** · In an imported journal an editor can report that a command
+succeeded using an unrelated result. Provider IDs can be reused across
+turns, and older journal records omit them.
+
+In a temporary copy, call `control.history` on a journal with a Bash
+`tool_call` for `echo first` with ID `a`, followed by a Bash `tool_result`
+with ID `b`, exit code zero and an output file containing
+`$ echo second` followed by `late result`. Freehand reported `echo first`
+as finished with `late result`. Repeating the probe with matching IDs
+separated by a `session` or `turn_end` event also paired the rows.
+An explicit `interrupt` correctly left the call unfinished.
+
+[Coder's journal reader](src/history/timeline.rs) tracks one running
+command during serial execution. Results must have the same ID, including
+when both omit it, and a compatible tool name. Session and turn boundaries
+close the slot. A mismatched row cannot consume the real result. The raw
+journal remains intact. [Replay tests](tests/cli/playback.rs) cover the
+terminal, ACP, HTML and Markdown.
+
+## FH-015 · Clipped history can acquire another reply or command's ending
+
+**Impact** · A replay can show an invented command or a reply that was
+never given in that turn.
+
+Create two assistant messages with 4,000 identical characters and distinct
+suffixes `FIRST` and `SECOND`. Create two function calls with commands
+beginning with 3,020 identical ASCII characters and the same two suffixes.
+In an old-format journal, save the first 4,000 characters of each reply and
+the first 3,000 characters of each JSON argument string. In the full
+transcript keep the original messages and calls. Freehand's
+`export.timeline` restored `SECOND` for both messages and both commands.
+The last entry in a dictionary keyed by the clipped text wins.
+
+Coder restores a suffix only when the remaining transcript supplies enough
+matching entries and all candidates agree. Otherwise it retains the recorded
+prefix. An incomplete JSON string can end inside a Unicode escape. The
+[legacy tests](tests/cli/playback.rs) check safe display and both insertion
+orders without changing the provider transcript.

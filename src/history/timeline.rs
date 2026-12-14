@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+use super::playback;
 use crate::{auth::Store, images};
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -13,6 +14,27 @@ use std::{
 
 pub(crate) fn kind(event: &Value) -> Option<&str> {
     event["kind"].as_str().or_else(|| event["type"].as_str())
+}
+
+// Both writers run a batch serially. Older Freehand rows omit IDs and
+// some results omit the tool name. A malformed ID is never anonymous.
+fn paired(call: &Value, result: &Value) -> bool {
+    fn name(v: &Value) -> Option<&Value> {
+        v.get("tool").or_else(|| v.get("name"))
+    }
+    if [call, result].iter().any(|v| {
+        let id = &v["call_id"];
+        (!id.is_null() && id.as_str().is_none_or(str::is_empty))
+            || name(v).is_some_and(|s| !s.is_null() && s.as_str().is_none_or(str::is_empty))
+    }) {
+        return false;
+    }
+    playback::accepts(
+        call["call_id"].as_str(),
+        result["call_id"].as_str(),
+        name(call).and_then(Value::as_str).unwrap_or("bash"),
+        name(result).and_then(Value::as_str),
+    )
 }
 
 /// Consume numbered attachments before applying rewinds to preserve their ownership.
@@ -41,11 +63,28 @@ pub(crate) fn timeline(dir: &Store) -> Result<Vec<Value>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(entries),
         Err(e) => return Err(e.into()),
     };
+    // Match before filtering and truncating. A hidden session boundary or
+    // rewind still closes the slot, even when the old call stays visible.
+    let mut pending: Option<usize> = None;
     for line in BufReader::new(file).lines() {
         let Ok(mut e) = serde_json::from_str::<Value>(&line?) else {
             continue;
         };
-        match kind(&e) {
+        let event = kind(&e);
+        if event.is_some_and(playback::boundary) {
+            pending = None;
+        }
+        match event {
+            Some("tool_call" | "tool_start") => {
+                pending = Some(entries.len());
+                entries.push(e);
+            }
+            Some("tool_result" | "tool_end") => {
+                if pending.is_some_and(|i| paired(&entries[i], &e)) {
+                    pending = None;
+                    entries.push(e);
+                }
+            }
             Some("rewind") => {
                 if let Some(n) = e["users"].as_u64().map(|n| n as usize)
                     && let Some(&at) = offsets.get(n)
@@ -76,9 +115,9 @@ pub(crate) fn timeline(dir: &Store) -> Result<Vec<Value>> {
                 entries.push(e);
             }
             Some(
-                "assistant" | "user" | "tool_call" | "tool_result" | "tool_start" | "tool_end"
-                | "thought" | "reasoning" | "interrupt" | "finish" | "transcript_edit"
-                | "compaction" | "compaction_failed" | "turn_end" | "refusal" | "changes",
+                "assistant" | "user" | "thought" | "reasoning" | "interrupt" | "finish"
+                | "transcript_edit" | "compaction" | "compaction_failed" | "turn_end" | "refusal"
+                | "changes",
             ) => entries.push(e),
             _ => (),
         }
@@ -126,19 +165,57 @@ fn clipped(event: &Value) -> Option<&'static str> {
         "assistant" if event["text"].as_str()?.chars().take(TEXT_CUT + 1).count() == TEXT_CUT => {
             Some("text")
         }
-        "tool_call" if event["args"].as_str()?.len() == ARGS_CUT => Some("args"),
+        "tool_call"
+            if event["args"].as_str()?.len() == ARGS_CUT
+                && serde_json::from_str::<Value>(event["args"].as_str()?).is_err() =>
+        {
+            Some("args")
+        }
         _ => None,
     }
 }
 
+// A journal prefix can stand for multiple different original records.
+// Only restore complete values when all occurrences are accounted for and
+// all candidates agree. A later match must never erase an earlier conflict.
+#[derive(Default)]
+struct Candidates {
+    needed: usize,
+    found: usize,
+    common: Option<Value>,
+}
+
+impl Candidates {
+    fn add(&mut self, value: Value) {
+        if self.found == 0 {
+            self.common = Some(value);
+        } else if self.common.as_ref() != Some(&value) {
+            self.common = None;
+        }
+        self.found += 1;
+    }
+
+    fn resolved(&self) -> Option<&Value> {
+        self.common.as_ref().filter(|_| self.found >= self.needed)
+    }
+}
+
 fn restore_legacy(dir: &Store, entries: &mut [Value]) {
-    if !entries.iter().any(|e| clipped(e).is_some()) {
+    let mut known = HashMap::<_, Candidates>::new();
+    for e in &*entries {
+        if let Some(key) = clipped(e) {
+            known
+                .entry((key, e[key].as_str().unwrap_or_default().to_owned()))
+                .or_default()
+                .needed += 1;
+        }
+    }
+    if known.is_empty() {
         return;
     }
-    let Ok(data) = dir.read::<Value>("transcript.json", Value::Null) else {
-        return;
-    };
-    let mut known = HashMap::new();
+    let data = dir
+        .read::<Value>("transcript.json", Value::Null)
+        .unwrap_or_default();
     for item in data
         .get("items")
         .unwrap_or(&data)
@@ -153,25 +230,65 @@ fn restore_legacy(dir: &Store, entries: &mut [Value]) {
                 .flatten()
                 .filter_map(|part| part["text"].as_str())
                 .collect();
-            if let Some((at, _)) = text.char_indices().nth(TEXT_CUT) {
-                known.insert(("text", text[..at].to_owned()), Value::String(text));
+            let mut chars = text.char_indices();
+            if let Some((at, c)) = chars.nth(TEXT_CUT - 1)
+                && let Some(found) = known.get_mut(&("text", text[..at + c.len_utf8()].to_owned()))
+            {
+                found.add(Value::String(text));
             }
         }
         if let Some(raw) = item["arguments"].as_str()
             && let Ok(args @ Value::Object(_)) = serde_json::from_str(raw)
             && let Ok(bytes) = crate::trace::wire::bytes(&args)
             && bytes.len() > ARGS_CUT
+            && let Some(found) = known.get_mut(&(
+                "args",
+                String::from_utf8_lossy(&bytes[..ARGS_CUT]).into_owned(),
+            ))
         {
-            let prefix = String::from_utf8_lossy(&bytes[..ARGS_CUT]).into_owned();
-            known.insert(("args", prefix), args);
+            found.add(args);
         }
     }
     for event in entries {
-        if let Some(key) = clipped(event)
-            && let Some(value) =
-                known.get(&(key, event[key].as_str().unwrap_or_default().to_owned()))
+        let Some(key) = clipped(event) else { continue };
+        let raw = event[key].as_str().unwrap_or_default();
+        if let Some(value) = known
+            .get(&(key, raw.to_owned()))
+            .and_then(Candidates::resolved)
         {
             event[key] = value.clone();
+        } else if key == "args" {
+            event[key] = partial_args(raw);
         }
     }
+}
+
+// Freehand's ASCII JSON can stop within an escape or a surrogate pair.
+// Preserve a complete first string, or back up by at most one escaped scalar.
+// These display-only arguments never enter a provider request or the shell.
+fn partial_args(raw: &str) -> Value {
+    let Some((key, quoted)) = raw.strip_prefix("{\"").and_then(|s| s.split_once("\": ")) else {
+        return json!({"_truncated":raw});
+    };
+    if !matches!(
+        key,
+        "command" | "path" | "patch" | "summary" | "description"
+    ) || !quoted.starts_with('"')
+    {
+        return json!({"_truncated":raw});
+    }
+    if let Some(Ok(text)) = serde_json::Deserializer::from_str(quoted)
+        .into_iter::<String>()
+        .next()
+    {
+        return json!({(key):text,"_partial":true});
+    }
+    for cut in 0..12 {
+        if let Some(head) = quoted.get(..quoted.len().saturating_sub(cut))
+            && let Ok(text) = serde_json::from_str::<String>(&format!("{head}\""))
+        {
+            return json!({(key):format!("{text}… [truncated]"),"_partial":true});
+        }
+    }
+    json!({"_truncated":raw})
 }

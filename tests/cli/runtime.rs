@@ -3048,6 +3048,7 @@ fn imported_journal_has_tool_output_and_a_title_without_trusting_external_paths(
     let events = [
         json!({"kind":"tool_call","tool":"bash","args":{"command":"printf abc"}}),
         json!({"kind":"tool_result","output":"/old/location/log/outputs/t001_c1.txt","exit_code":0,"duration_s":0.1}),
+        json!({"kind":"tool_call","tool":"bash","args":{"command":"read link"}}),
         json!({"kind":"tool_result","output":log.join("bad.txt")}),
         json!({"kind":"tool_call","tool":"bash","args":{"command":"sleep 10"}}),
         json!({"kind":"interrupt"}),
@@ -3065,12 +3066,22 @@ fn imported_journal_has_tool_output_and_a_title_without_trusting_external_paths(
     let out = success(f.cmd(&["sessions", "export", id]).spawn().unwrap());
     assert!(out.starts_with("# Hello world\n"));
     assert!(out.contains("$ printf abc\nabc\n[exit 0, 0.1s]"));
+    assert!(out.contains("$ read link\n[Tool output unavailable]"));
     assert!(
         !out.contains("private file") && !out.contains("hidden-context-test"),
         "{out}"
     );
     assert!(out.contains("sleep 10\n````\n\n> Interrupted\n\n## Model\n\nStopped."));
     assert!(out.contains("1 model calls"));
+    observe(
+        "journalFiles.json",
+        &[vec![
+            out.matches("abc\n[exit 0").count() as u64,
+            out.matches("[Tool output unavailable]").count() as u64,
+            out.matches("private file").count() as u64,
+            out.matches("$ sleep 10\n[exit").count() as u64,
+        ]],
+    );
 }
 
 #[test]
