@@ -323,7 +323,7 @@ impl Session {
         crate::catalog::fit(store, route);
         let totals = self.meter.meta();
         self.meter = Meter::new(store, &route.model, cfg);
-        self.meter.resume(&totals);
+        self.meter.resume(&totals, &self.items);
         cfg["context_window"] = self.meter.meta()["context_window"].clone();
         self.record.route = route.clone();
         // Converted transcripts must reopen with the matching protocol.
@@ -693,7 +693,7 @@ impl Session {
         copy.extra["session_id"] = provider_id;
         copy.extra["finish_summary"] = Value::Null;
         copy.edits = self.edits;
-        copy.meter.resume(&self.meter.meta());
+        copy.meter.resume(&self.meter.meta(), &self.items);
         if self.dir.0.join("images").is_dir() {
             let folder = copy.dir.0.join("images");
             fs::create_dir_all(&folder)?;
@@ -1042,7 +1042,7 @@ impl Session {
             if hash.is_none() || hash == Some(state.previous_hash) || hash == Some(state.hash) {
                 self.items = state.items;
                 self.rollback = state.rollback;
-                self.meter.resume(&state.meta);
+                self.meter.resume(&state.meta, &self.items);
                 self.edits = state.meta["transcript_edits"].as_u64().unwrap_or_default();
                 self.generation = state.generation;
                 self.hash = state.hash;
@@ -1092,17 +1092,7 @@ impl Session {
         {
             self.rollback = good().ok();
         }
-        // A missing turn counter must not discard an existing cost total.
-        // A transcript can also outlive its metadata on import or recovery.
-        if meta.get("cost_usd").is_none()
-            && self.items.iter().any(|item| {
-                item["role"] == "assistant"
-                    || matches!(item["type"].as_str(), Some("function_call" | "reasoning"))
-            })
-        {
-            meta["cost_known"] = json!(false);
-        }
-        self.meter.resume(&meta);
+        self.meter.resume(&meta, &self.items);
         self.edits = meta["transcript_edits"].as_u64().unwrap_or_default();
         self.generation = meta["generation"].as_u64().unwrap_or_default();
         self.extra
@@ -1429,7 +1419,7 @@ impl Session {
 
     pub fn account(&mut self, route: &Route, usage: &Value, summary: bool) -> Result<()> {
         let before = self.meter.meta();
-        let cost = self.meter.record(usage, summary);
+        let call = self.meter.record(usage, summary);
         let latency = self.meter.account_latency();
         let after = self.meter.meta();
         let delta = |k: &str| {
@@ -1439,7 +1429,14 @@ impl Session {
                 .saturating_sub(before[k].as_u64().unwrap_or_default())
         };
 
-        let mut event = json!({"type":"usage","request_model":route.model,"model":route.model,"input_tokens":delta("input_tokens"),"cached_tokens":delta("cached_tokens"),"cache_write_tokens":delta("cache_write_tokens"),"output_tokens":delta("output_tokens"),"input":delta("input_tokens"),"output":delta("output_tokens"),"cost_known":cost.is_some(),"cost_usd":cost,"turn":after["turn"]});
+        let mut event = json!({
+            "type":"usage", "request_model":route.model, "model":route.model,
+            "input_tokens":delta("input_tokens"), "output_tokens":delta("output_tokens"),
+            "cached_tokens":delta("cached_tokens"), "cache_write_tokens":delta("cache_write_tokens"),
+            "input":delta("input_tokens"), "output":delta("output_tokens"),
+            "usage_complete":call.complete, "cost_known":call.cost.is_some(),
+            "cost_usd":call.cost, "turn":after["turn"]
+        });
         if let Some(reported) = Meter::reported_cost(usage) {
             event["provider_cost_usd"] = json!(reported);
         }

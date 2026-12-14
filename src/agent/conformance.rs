@@ -150,7 +150,7 @@ fn reference_parity_pricing_and_rounding() {
         let mut meter = crate::usage::Meter::new(&store, model, &case);
         for step in case["steps"].as_array().unwrap() {
             n += 1;
-            let cost = meter.record(&step["usage"], false);
+            let cost = meter.record(&step["usage"], false).cost;
             let meta = meter.meta();
             let same = |a: Option<f64>, b: Option<f64>| match (a, b) {
                 (Some(x), Some(y)) => (x - y).abs() < 1e-12,

@@ -436,13 +436,20 @@ session as `.archived-trace`. The next eligible `coder gc` removes both.
 
 `/usage` reports calls, input, cache hits, output and estimated cost for the
 current session. For ChatGPT plans it also gives the usage dashboard link.
+If any call lacks input or output counts, `/status`, `/usage` and session
+exports show `total tokens unknown`. A provider quote can still supply the
+cost. A reported zero remains visible.
+
 `coder stats` compares active Coder sessions with local Codex and Claude Code
 logs in `~/.codex/sessions` and `~/.claude/projects`. It reads these files
 locally and prints aggregate usage. `--days` accepts fractions, so `--days 0.5`
 selects the last 12 hours. Coder uses journal timestamps. External logs are
 selected by file modification time and counted for the whole session.
 Codex totals use the last cumulative token report. Claude Code entries are
-deduplicated by message and request ID. Unpriced calls are counted separately.
+deduplicated by message and request ID. Coder labels partial counts and
+omits their cache percentage. It sums recorded charges and counts unpriced
+records separately. It leaves missing historical charges unpriced even
+when a rate for the current model is available.
 
 ### Diagnostics and maintenance
 

@@ -6,7 +6,7 @@ mod playback;
 mod timeline;
 pub(crate) use timeline::{kind, pictures, timeline};
 
-use crate::{auth::Store, config::Route};
+use crate::{auth::Store, config::Route, usage::evidence};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
@@ -701,20 +701,25 @@ pub(crate) fn usage_summary(dir: &Store) -> Result<Option<String>> {
     let meta = dir.read(".state/meta.json", Value::Null)?;
     if meta.is_object() {
         let n = |k: &str| meta[k].as_u64().unwrap_or_default();
-        let input = n("input_tokens");
-        let cached = 100.0 * n("cached_tokens") as f64 / input.max(1) as f64;
-        let price = match meta["cost_usd"].as_f64() {
-            Some(cost) if meta["cost_known"] != false => {
-                crate::usage::display_cost(cost, meta["auth"] == "chatgpt")
-            }
-            _ => "cost unknown".into(),
+        let tokens = if evidence::complete(&meta, false) {
+            let input = n("input_tokens");
+            let cached = 100.0 * n("cached_tokens") as f64 / input.max(1) as f64;
+            format!(
+                "input {} tokens ({cached:.0}% cached) · output {}",
+                grouped(input),
+                grouped(n("output_tokens"))
+            )
+        } else {
+            "total tokens unknown".into()
         };
+        let price = evidence::amount(&meta["cost_usd"])
+            .filter(|_| evidence::priced(&meta, false))
+            .map(|usd| crate::usage::display_cost(usd, meta["auth"] == "chatgpt"))
+            .unwrap_or_else(|| "cost unknown".into());
         Ok(Some(format!(
-            "{} model calls · {} tool calls · input {} tokens ({cached:.0}% cached) · output {} · {price}",
+            "{} model calls · {} tool calls · {tokens} · {price}",
             n("model_calls"),
-            n("tool_calls"),
-            grouped(input),
-            grouped(n("output_tokens"))
+            n("tool_calls")
         )))
     } else {
         Ok(None)

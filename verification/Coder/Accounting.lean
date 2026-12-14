@@ -112,4 +112,111 @@ def trials : List (List Nat) :=
   [[full,full],[full,{}],[full,quoted],[zero,zero],[unpriced,unpriced]].zipIdx.map fun (calls,i) =>
     harborRow (calls.foldl record {}) i
 
+-- Each field is absent, valid, or present but rejected. For a flag,
+-- only literal true is valid. A missing flag supports older sessions.
+inductive Field | counted | input | output | known | cost | extra
+  deriving DecidableEq
+
+def tokenFields : List Field := [.counted, .input, .output]
+def priceFields : List Field := [.known, .cost, .extra]
+
+abbrev Evidence := Field → Option Bool
+
+def optional : Field → Bool
+  | .input | .output | .cost => false
+  | _ => true
+
+def confirmed (fields : List Field) (m : Evidence) (empty : Bool) :=
+  fields.all fun f => (m f).getD (optional f || empty)
+
+theorem confirmed_iff (fs : List Field) (m : Evidence) (empty : Bool) :
+    confirmed fs m empty = true ↔
+      ∀ f ∈ fs, m f = some true ∨ (m f = none ∧ (optional f = true ∨ empty = true)) := by
+  rw [confirmed, List.all_eq_true]
+  apply forall_congr'
+  intro f
+  cases h : m f <;> simp
+
+theorem rejected_field (fs : List Field) (m : Evidence) (empty : Bool)
+    (f : Field) (mem : f ∈ fs) (bad : m f = some false) :
+    confirmed fs m empty = false := by
+  apply Bool.eq_false_iff.mpr
+  intro ok
+  have := (confirmed_iff fs m empty).mp ok f mem
+  simp [bad] at this
+
+theorem required_field (fs : List Field) (m : Evidence) (f : Field)
+    (mem : f ∈ fs) (required : optional f = false) (absent : m f = none) :
+    confirmed fs m false = false := by
+  apply Bool.eq_false_iff.mpr
+  intro ok
+  have := (confirmed_iff fs m false).mp ok f mem
+  simp [absent, required] at this
+
+def saved (s : Ledger) : Evidence
+  | .counted => some s.complete
+  | .known => some s.priced
+  | _ => some true
+
+theorem roundtrip (s : Ledger) (empty : Bool) :
+    confirmed tokenFields (saved s) empty = s.complete ∧
+    confirmed priceFields (saved s) empty = s.priced := by
+  simp [confirmed, saved, tokenFields, priceFields]
+
+theorem history_counts (s : Ledger) (calls : List Call) :
+    let final := calls.foldl record s
+    confirmed tokenFields (saved final) (final.calls == 0) = true ↔
+      s.complete = true ∧ ∀ c ∈ calls, c.counted = true := by
+  dsimp only
+  rw [(roundtrip _ _).1, complete_iff]
+
+theorem history_price (s : Ledger) (calls : List Call) :
+    let final := calls.foldl record s
+    confirmed priceFields (saved final) (final.calls == 0) = true ↔
+      s.priced = true ∧ ∀ c ∈ calls, c.charge.isSome = true := by
+  dsimp only
+  rw [(roundtrip _ _).2, priced_iff]
+
+-- The same field lists and absence defaults determine the Rust predicates.
+def Field.key : Field → String
+  | .counted => "usage_complete"
+  | .input => "input_tokens"
+  | .output => "output_tokens"
+  | .known => "cost_known"
+  | .cost => "cost_usd"
+  | .extra => "cost_limit_extra_usd"
+
+def Field.test : Field → String
+  | .counted | .known => "|v| v == true"
+  | .input | .output => "Value::is_u64"
+  | .cost | .extra => "|v| amount(v).is_some()"
+
+def Field.rust (f : Field) : String :=
+  let sep := if f = .extra then "\n            ." else "."
+  let check := if optional f then "is_none_or(" else "map_or(empty, "
+  "meta" ++ sep ++ "get(\"" ++ f.key ++ "\")" ++ sep ++ check ++ f.test ++ ")"
+
+def render (name : String) (fields : List Field) :=
+  "pub(crate) fn " ++ name ++ "(meta: &Value, empty: bool) -> bool {\n    " ++
+  String.intercalate "\n        && " (fields.map Field.rust) ++ "\n}\n"
+
+def source : String :=
+  "//! Saved usage policy checked against Coder.Accounting in Lean.\n\n" ++
+  "// Rust guideline compliant 2026-08-12\n\nuse serde_json::Value;\n\n" ++
+  "pub(crate) fn amount(value: &Value) -> Option<f64> {\n" ++
+  "    value.as_f64().filter(|n| n.is_finite() && *n >= 0.0)\n}\n\n" ++
+  render "complete" tokenFields ++ "\n" ++ render "priced" priceFields
+
+-- The same two questions are answered by each of six reporting paths.
+def views (m : Evidence) : List Nat :=
+  (List.replicate 6 [(confirmed tokenFields m false).toNat,
+    (confirmed priceFields m false).toNat]).flatten
+
+def legacy : Evidence
+  | .counted | .known | .extra => none
+  | _ => some true
+
+def reject (f : Field) (m : Evidence) : Evidence :=
+  fun k => if k = f then some false else m k
+
 end Coder.Accounting

@@ -29,7 +29,8 @@ open Accounting in
 def partialUsage : List (List Nat) :=
   let exchange : List Call := [{}, pricedCall 50 0 4]
   let first := exchange.foldl record {}
-  [row first, row (exchange.foldl record first)]
+  let flags := exchange.map fun c => c.counted.toNat
+  [row first ++ flags, row (exchange.foldl record first) ++ flags ++ flags]
 
 open Accounting in
 def usageQuotes : List (List Nat) :=
@@ -39,6 +40,22 @@ def usageQuotes : List (List Nat) :=
 open Accounting in
 def roundedUsage : List (List Nat) :=
   [row (record {} {input := 3, counted := true, charge := some (3 * 100)})]
+
+open Accounting in
+def usageReports : List (List Nat) :=
+  let cases : List Call := [{counted := true, charge := some 0},
+    {charge := some 420000000}, {input := 8, output := 2, counted := true},
+    {input := 8}, {}]
+  cases.zipIdx.map fun (c,i) =>
+    [i, c.counted.toNat, c.charge.isSome.toNat] ++ views (saved (record {} c))
+
+open Accounting in
+def savedUsage : List (List Nat) :=
+  let cases := [legacy, reject .known legacy, reject .cost legacy, reject .extra legacy,
+    reject .counted legacy, reject .input legacy, reject .output legacy,
+    fun f => if f = .input then none else legacy f,
+    fun f => if f = .cost then none else legacy f]
+  cases.zipIdx.map fun (m,i) => i :: views m
 
 -- A list of possible path endings per prompt, after resolving file identity.
 -- Quoted names end at their closing quote. The last pair in the initial

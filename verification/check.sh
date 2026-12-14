@@ -45,6 +45,7 @@ if lake env lean --run "$PWD/Suite.lean" "$dir/missing" "$mode" > "$dir/missing.
 fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
+cp ../src/usage/evidence.rs "$dir/evidence.rs"
 cp ../src/shell/policy.rs "$dir/policy.rs"
 cp ../src/agent/options.rs "$dir/options.rs"
 cp ../src/terminal/vt/reports/policy.rs "$dir/terminal.rs"
@@ -55,6 +56,11 @@ cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
 cat >> "$dir/Replay.lean" <<'EOF'
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedAccountingSource : (include_str "evidence.rs") = Coder.Accounting.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedAccountingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 800000 in
@@ -139,6 +145,7 @@ reject_changed_source() {
     fi
     echo "Lean rejected $label as expected."
 }
+reject_changed_source Accounting evidence 's/map_or(empty,/map_or(true,/' 'absent usage treated as zero for a paid call'
 reject_changed_source Manual policy 's/!private \&\&/private \&\&/' 'the inverted shell privacy check'
 reject_changed_source Compaction options 's/"tools",/"unused",/' 'a tool override in Chat Completions'
 reject_changed_source Terminal terminal 's/recognized.min/recognized.max/' 'a report consuming the start of the draft'
@@ -209,8 +216,12 @@ reject_changed_observation imageMentions 'a backup name selecting an image' \
     's/\[10,0\]/[10,1]/'
 reject_changed_observation attachmentLabels 'a file reusing the clipboard number' \
     's/\[40,2,0,52,48,/[40,2,1,52,48,/'
+reject_changed_observation usageReports 'a quote presented as evidence of token counts' \
+    's/\[1,0,1,0,1,/[1,0,1,1,1,/'
+reject_changed_observation savedUsage 'a negative price published by an export' \
+    's/\[2,1,0,1,0,/[2,1,1,1,0,/'
 reject_changed_observation partialUsage 'a known subtotal promoted to a total on resume' \
-    's/\[4,100,0,8,1400000,0,0,0\]/[4,100,0,8,1400000,0,1,1]/'
+    's/\[4,100,0,8,1400000,0,0,0,/[4,100,0,8,1400000,0,1,1,/'
 reject_changed_observation usageQuotes 'a provider quote dropped from the spending limit' \
     's/15000000,25000000/15000000,0/'
 reject_changed_observation roundedUsage 'a positive sub-microdollar charge rounded away' \

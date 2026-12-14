@@ -414,3 +414,26 @@ spending decision in FH-006.
 Coder reports an unknown total as `None` and keeps the subtotal in the
 trial metadata. [Harbor checks](tests/harbor_results.py) exercise the
 case where only the first of two calls supplies usage.
+
+## FH-019 · Missing usage looks like a free call
+
+**Impact** · A session export can understate tokens and cost. A model with
+a published rate can appear to have processed a request for free.
+
+In a copy of Freehand, use `runtime.agent.Agent.account` with model
+`gpt-6-astra` and fresh zeroed counters. Pass a reply with 1,000 input
+tokens and 100 output tokens, then a reply with an empty `usage` object.
+Save the metadata and run `session.export_markdown` after each reply.
+
+The first journal entry charged $0.015. The second recorded zero input,
+zero output and a $0 charge. The agent kept `cost_known=True`. The export
+changed from one to two model calls and still presented 1,000 input and
+100 output tokens as totals. Even after setting `cost_known=False`,
+`stats.freehand` estimated $0.015 from those counters and reported no
+unpriced input.
+
+Coder keeps each call's completeness in the journal, labels partial
+counts in statistics and reports unknown totals in session summaries.
+A provider can still quote a price without giving counts. The
+[reporting tests](tests/cli/options.rs) exercise both directions and
+distinguish missing usage from a measured zero.

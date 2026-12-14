@@ -104,7 +104,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Thirty-two negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Thirty-five negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -120,13 +120,23 @@ of a busy session, an inverted terminal prefix bound, an unexpected editor
 launch, a split report leaking into a prompt, a weakened filename check,
 a URL selecting a local file, a backup name attaching a different image,
 a file reusing a clipboard number, a subtotal reported as complete, a
-discarded provider quote and a positive charge lost to rounding.
+discarded provider quote, a positive charge lost to rounding, an absent
+counter treated as zero, a quote treated as a token count and a negative
+price in an export.
 
 [Accounting](Coder/Accounting.lean) measures prices in billionths of a
 dollar and rounds the displayed total to millionths. The `partialUsage`,
 `usageQuotes` and `roundedUsage` observations read saved Rust metadata.
-The model reasons about integer amounts. Conversion from floating point
-and the Rust formatter remain outside the proof.
+The history theorems prove that saving and reading the modeled flags
+preserves the completeness of each total for arbitrary call lists.
+Lean interprets the required fields and renders the same checks for
+[evidence.rs](../src/usage/evidence.rs). The runner checks the entire file.
+The `usageReports` and `savedUsage` observations compare the availability of
+counts and prices in Markdown, HTML, statistics, status, usage and the exit
+summary for five provider replies and nine saved records. The model uses
+integer amounts and classifies fields as absent, valid or invalid. JSON
+decoding, floating point conversion, formatting and the Rust compiler
+remain outside the proof.
 
 With [Harbor and Docker](../README.md#run-a-harbor-benchmark) installed,
 `make prove-harbor` runs five trials. [The exporter](../tests/harbor_results.py)

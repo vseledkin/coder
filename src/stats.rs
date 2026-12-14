@@ -5,7 +5,7 @@
 use crate::{
     auth::{Store, field},
     history,
-    usage::{Meter, estimate},
+    usage::{Meter, estimate, evidence},
 };
 use anyhow::{Result, ensure};
 use serde_json::Value;
@@ -26,6 +26,7 @@ struct Totals {
     output: u64,
     cost: f64,
     unknown: u64,
+    partial: bool,
 }
 
 #[derive(Default)]
@@ -37,6 +38,7 @@ struct Usage {
     calls: u64,
     cost: Option<f64>,
     unpriced: bool,
+    partial: bool,
 }
 
 fn n(value: &Value, key: &str) -> u64 {
@@ -45,16 +47,20 @@ fn n(value: &Value, key: &str) -> u64 {
 
 impl Usage {
     fn read(v: &Value) -> Self {
+        let calls = v["model_calls"].as_u64().unwrap_or(1);
+        // Coder sessions may span several models. Today's rates for the
+        // last model cannot reconstruct a lost historical charge.
+        let priced = evidence::priced(v, calls == 0);
         Self {
-            input: v["input"].as_u64().unwrap_or_else(|| n(v, "input_tokens")),
+            input: n(v, "input_tokens"),
             cached: n(v, "cached_tokens"),
             written: n(v, "cache_write_tokens"),
-            output: v["output"]
-                .as_u64()
-                .unwrap_or_else(|| n(v, "output_tokens")),
-            calls: v["model_calls"].as_u64().unwrap_or(1),
-            cost: v["cost_usd"].as_f64(),
-            unpriced: v["cost_known"] == false,
+            output: n(v, "output_tokens"),
+            calls,
+            cost: evidence::amount(&v["cost_usd"])
+                .or_else(|| (priced && calls == 0).then_some(0.0)),
+            unpriced: !priced,
+            partial: !evidence::complete(v, calls == 0),
         }
     }
 }
@@ -88,6 +94,7 @@ impl Report<'_> {
         row.input = row.input.saturating_add(usage.input);
         row.cached = row.cached.saturating_add(usage.cached);
         row.output = row.output.saturating_add(usage.output);
+        row.partial |= usage.partial;
         if usage.unpriced {
             row.cost += usage.cost.unwrap_or_default();
             row.unknown += 1;
@@ -117,7 +124,10 @@ impl Report<'_> {
             let mut seen = HashSet::new();
             let mut calls = Vec::new();
             let mut journal_usage = false;
-            for event in lines(&dir.join("log/journal.jsonl")) {
+            let meta = Store(dir.clone())
+                .read::<Value>(".state/meta.json", Value::Null)
+                .unwrap_or_default();
+            for mut event in lines(&dir.join("log/journal.jsonl")) {
                 // A fork copies the parent's journal for replay. Charge the shared prefix once.
                 if event["type"] == "fork_origin" {
                     journal_usage = true;
@@ -136,6 +146,16 @@ impl Report<'_> {
                 {
                     continue;
                 }
+                // Earlier Coder journals used short names and lacked a per-call
+                // flag. A partial session cannot certify those token counts.
+                for (key, short) in [("input_tokens", "input"), ("output_tokens", "output")] {
+                    if event.get(key).is_none() {
+                        event[key] = event[short].clone();
+                    }
+                }
+                if event.get("usage_complete").is_none() && meta.get("usage_complete").is_some() {
+                    event["usage_complete"] = meta["usage_complete"].clone();
+                }
                 let model = field(&event, "request_model")
                     .or_else(|| field(&event, "model"))
                     .unwrap_or(&record.route.model);
@@ -146,7 +166,6 @@ impl Report<'_> {
             }
             if !journal_usage
                 && record.updated as f64 / 1000.0 >= self.since
-                && let Ok(meta) = Store(dir).read::<Value>(".state/meta.json", Value::Null)
                 && meta["model_calls"].is_number()
             {
                 self.add("Coder", &record.route.model, Usage::read(&meta), &mut seen);
@@ -210,6 +229,7 @@ impl Report<'_> {
                     calls: 1,
                     cost: None,
                     unpriced: false,
+                    partial: false,
                 },
                 &mut seen,
             );
@@ -277,21 +297,33 @@ pub(crate) fn report(store: &Store, days: f64, by_model: bool) -> Result<()> {
             output,
             cost,
             unknown,
+            partial,
             cached,
             sessions,
         },
     ) in rows
     {
-        let percent = if input > 0 {
-            format!("{:.0}%", 100.0 * cached as f64 / input as f64)
+        let (tokens, cache) = if partial {
+            (
+                format!("partial token counts ({input} input · {output} output)"),
+                String::new(),
+            )
         } else {
-            "-".into()
+            let percent = if input > 0 {
+                format!("{:.0}%", 100.0 * cached as f64 / input as f64)
+            } else {
+                "-".into()
+            };
+            (
+                format!("{input} input · {output} output"),
+                format!(" · {percent} cached"),
+            )
         };
         let day = if days == 1.0 { "day" } else { "days" };
         let call = if calls == 1 { "call" } else { "calls" };
         let session = if sessions == 1 { "session" } else { "sessions" };
         ui_println!(
-            "{name} · {days} {day} · {calls} {call} · {input} input · {output} output · ${cost:.6} known cost · {unknown} unpriced · {sessions} {session} · {percent} cached"
+            "{name} · {days} {day} · {calls} {call} · {tokens} · ${cost:.6} known cost · {unknown} unpriced · {sessions} {session}{cache}"
         );
     }
     Ok(())

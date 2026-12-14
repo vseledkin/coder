@@ -2,9 +2,16 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub(crate) mod evidence;
+
 use crate::{auth::Store, history::grouped};
 use serde_json::{Value, json};
 use std::{sync::LazyLock, time::Instant};
+
+pub(crate) struct CallUsage {
+    pub cost: Option<f64>,
+    pub complete: bool,
+}
 
 pub struct Meter {
     timing: crate::transport::Timing,
@@ -208,7 +215,7 @@ impl Meter {
         Self::new(store, model, &Value::Null).pricing
     }
 
-    pub fn resume(&mut self, meta: &Value) {
+    pub fn resume(&mut self, meta: &Value, items: &[Value]) {
         let count = |key: &str| meta[key].as_u64().unwrap_or_default();
         self.turn = u32::try_from(count("turn")).unwrap_or_default();
         self.calls = meta["model_calls"].as_u64().unwrap_or(self.turn.into());
@@ -229,17 +236,17 @@ impl Meter {
         self.cached = count("cached_tokens");
         self.written = count("cache_write_tokens");
         self.reasoning = count("reasoning_tokens");
-        // Old sessions can lack the protection amount. A malformed amount
-        // cannot safely be treated as a discount on future calls.
-        let amount = |key: &str| meta[key].as_f64().filter(|n| n.is_finite() && *n >= 0.0);
-        let cost = amount("cost_usd");
-        let extra = amount("cost_limit_extra_usd");
-        self.cost = cost.unwrap_or_default();
-        self.limit_extra = extra.unwrap_or_default();
-        self.cost_known = meta.get("cost_known").is_none_or(|v| v == true)
-            && (cost.is_some() || (self.calls == 0 && meta.get("cost_usd").is_none()))
-            && (extra.is_some() || meta.get("cost_limit_extra_usd").is_none());
-        self.complete = meta["usage_complete"] != false;
+        self.cost = evidence::amount(&meta["cost_usd"]).unwrap_or_default();
+        self.limit_extra = evidence::amount(&meta["cost_limit_extra_usd"]).unwrap_or_default();
+        // An imported transcript or recovery checkpoint can outlive its
+        // counters. Missing values imply zero only before the first reply.
+        let empty = self.calls == 0
+            && !items.iter().any(|item| {
+                item["role"] == "assistant"
+                    || matches!(item["type"].as_str(), Some("function_call" | "reasoning"))
+            });
+        self.cost_known = evidence::priced(meta, empty);
+        self.complete = evidence::complete(meta, empty);
         self.elapsed = meta["elapsed_s"].as_f64().unwrap_or_default();
     }
 
@@ -266,7 +273,7 @@ impl Meter {
             .find(|cost| *cost >= 0.0 && cost.is_finite())
     }
 
-    pub fn record(&mut self, u: &Value, summary: bool) -> Option<f64> {
+    pub(crate) fn record(&mut self, u: &Value, summary: bool) -> CallUsage {
         self.calls += 1;
         if !summary {
             self.turn += 1;
@@ -297,7 +304,8 @@ impl Meter {
         if !summary {
             self.context = input;
         }
-        self.complete &= input.is_some() && output.is_some();
+        let complete = input.is_some() && output.is_some();
+        self.complete &= complete;
         self.input = self.input.saturating_add(input.unwrap_or_default());
         self.output = self.output.saturating_add(output.unwrap_or_default());
         self.cached = self.cached.saturating_add(cached);
@@ -326,14 +334,20 @@ impl Meter {
         // Unknown usage makes a cap unenforceable, but retain any known subtotal.
         let Some(cost) = cost else {
             self.cost_known = false;
-            return None;
+            return CallUsage {
+                cost: None,
+                complete,
+            };
         };
         // Preserve larger provider quotes for the spending limit only. Keeping
         // the difference lets other clients update the shared session total.
         let protected = self.cost + self.limit_extra + cost.max(reported.unwrap_or_default());
         self.cost = rounded_usd(self.cost + cost);
         self.limit_extra = (protected - self.cost).max(0.0);
-        Some(rounded_usd(cost))
+        CallUsage {
+            cost: Some(rounded_usd(cost)),
+            complete,
+        }
     }
 
     pub(crate) fn limit_cost(&self) -> Option<f64> {
@@ -386,7 +400,7 @@ impl Meter {
                 n.to_string()
             }
         };
-        let cached = if self.input == 0 {
+        let cached = if !self.complete || self.input == 0 {
             String::new()
         } else {
             format!(
@@ -394,11 +408,15 @@ impl Meter {
                 100.0 * self.cached as f64 / self.input as f64
             )
         };
-        let mut line = format!(
-            "in {}{cached} · out {}",
-            number(self.input),
-            number(self.output)
-        );
+        let mut line = if self.complete {
+            format!(
+                "in {}{cached} · out {}",
+                number(self.input),
+                number(self.output)
+            )
+        } else {
+            "total tokens unknown".to_owned()
+        };
         if self.calls > 0 {
             let cost = self.known_cost().map_or_else(
                 || "cost unknown".to_owned(),

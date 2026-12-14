@@ -86,7 +86,17 @@ fn deployment_and_tool_output_limits_survive_resume_without_cutting_unicode() {
         );
         assert_eq!(meta["cost_known"], false);
         assert_eq!(meta["usage_complete"], false);
-        rows.push(meter(&meta));
+        let mut row = meter(&meta);
+        // The second call has counts even though the session is incomplete.
+        let journal = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
+        row.extend(
+            journal
+                .lines()
+                .map(|l| serde_json::from_str::<Value>(l).unwrap())
+                .filter(|v| v["type"] == "usage")
+                .map(|v| u64::from(v["usage_complete"].as_bool().unwrap())),
+        );
+        rows.push(row);
         for log in fs::read_dir(dir.join("log/outputs")).unwrap() {
             assert_eq!(
                 fs::read_to_string(log.unwrap().path()).unwrap(),
@@ -96,7 +106,9 @@ fn deployment_and_tool_output_limits_survive_resume_without_cutting_unicode() {
     }
     let report = success(f.cmd(&["stats"]).spawn().unwrap());
     assert!(
-        report.contains("$0.001400 known cost · 2 unpriced"),
+        report.contains("$0.001400 known cost · 2 unpriced")
+            && report.contains("partial token counts (100 input · 8 output)")
+            && !report.contains("% cached"),
         "{report}"
     );
     let blocked = f
@@ -643,4 +655,135 @@ fn fork_copies_saved_preferences_and_new_applies_the_launch_flags() {
         }
     }
     super::design::observe("branch.json", &rows);
+}
+
+#[test]
+fn usage_reports_distinguish_missing_values_from_zero() {
+    let mut rows = Vec::new();
+    for (index, usage) in [
+        json!({"input_tokens":0,"output_tokens":0,"cost_usd":0}),
+        json!({"cost_usd":0.42}),
+        json!({"input_tokens":8,"output_tokens":2}),
+        json!({"input_tokens":8}),
+        json!({}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let f = Fixture::new();
+        let child = f.task(&["--model", "unpriced-local"]);
+        let mut response = text("ok");
+        response["usage"] = usage;
+        reply(f.request("/responses"), 200, response);
+        success(child);
+        let dir = session(&f);
+        let id = dir.file_name().unwrap().to_str().unwrap();
+        let journal = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
+        let call = journal
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .find(|v| v["type"] == "usage")
+            .unwrap();
+        let mut row = vec![
+            index as u64,
+            call["usage_complete"].as_bool().unwrap().into(),
+            call["cost_known"].as_bool().unwrap().into(),
+        ];
+        row.extend(usage_views(&f, id));
+        rows.push(row);
+    }
+    super::design::observe("usageReports.json", &rows);
+}
+
+// Read exports and statistics before resuming, so a save on exit cannot repair
+// the data that those two independent readers were meant to check.
+fn usage_views(f: &Fixture, id: &str) -> Vec<u64> {
+    let mut row = Vec::new();
+    let classify = |line: &str, known: &str, unknown: &str| {
+        assert_ne!(line.contains(known), line.contains(unknown), "{line}");
+        u64::from(line.contains(known))
+    };
+    for format in [vec![], vec!["--html"]] {
+        let export = success(
+            f.cmd(&["sessions", "export", id])
+                .args(format)
+                .spawn()
+                .unwrap(),
+        );
+        let line = export
+            .lines()
+            .find(|l| l.contains("tool calls ·"))
+            .unwrap_or_else(|| panic!("{export}"));
+        row.push(classify(line, " · output ", "total tokens unknown"));
+        row.push(classify(line, "$", "cost unknown"));
+    }
+    let stats = success(f.cmd(&["stats"]).spawn().unwrap());
+    row.push(classify(&stats, " cached", "partial token counts"));
+    row.push(classify(&stats, "0 unpriced", "1 unpriced"));
+    let mut child = f
+        .cmd(&["-c", "--plain"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "/status\n/usage\n/quit").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let display = format!(
+        "{}\n{}",
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap()
+    );
+    for prefix in ["Tokens  ", "This session:", "Session saved"] {
+        let line = display
+            .lines()
+            .find(|l| l.contains(prefix))
+            .unwrap_or_else(|| panic!("{display}"));
+        row.push(classify(line, " · out ", "total tokens unknown"));
+        row.push(classify(line, "$", "cost unknown"));
+    }
+    row
+}
+
+#[test]
+fn saved_usage_validates_legacy_and_damaged_totals() {
+    let f = Fixture::new();
+    let child = f.task(&["--model", "gpt-6-astra"]);
+    reply(f.request("/responses"), 200, text("ok"));
+    success(child);
+    let dir = session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    fs::write(dir.join("log/journal.jsonl"), "").unwrap();
+    let path = dir.join(".state/meta.json");
+    let mut base: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for key in ["cost_known", "usage_complete", "cost_limit_extra_usd"] {
+        base.as_object_mut().unwrap().remove(key);
+    }
+    base["cost_usd"] = json!(0.42);
+    let mut rows = Vec::new();
+    for (index, (key, value)) in [
+        ("cost_usd", Some(json!(0.42))),
+        ("cost_known", Some(json!("true"))),
+        ("cost_usd", Some(json!(-1))),
+        ("cost_limit_extra_usd", Some(json!(-1))),
+        ("usage_complete", Some(json!("true"))),
+        ("input_tokens", Some(Value::Null)),
+        ("output_tokens", Some(json!(-1))),
+        ("input_tokens", None),
+        ("cost_usd", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut meta = base.clone();
+        if let Some(value) = value {
+            meta[key] = value;
+        } else {
+            meta.as_object_mut().unwrap().remove(key);
+        }
+        fs::write(&path, meta.to_string()).unwrap();
+        let mut row = vec![index as u64];
+        row.extend(usage_views(&f, id));
+        rows.push(row);
+    }
+    super::design::observe("savedUsage.json", &rows);
 }
