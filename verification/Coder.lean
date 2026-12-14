@@ -254,3 +254,28 @@ def Coder.framing : List (List Nat) :=
   cases.map fun (cut, delay) =>
     let line := Framing.read 5000 [(0, ping.take cut), (delay, ping.drop cut)]
     [cut, delay, (line == some ping).toNat]
+
+-- ACP, run-session and print. A zero charge here denotes absent usage.
+-- The override case sets a lower config cap and raises it via the CLI.
+def Coder.spending : List (List Nat) :=
+  [0, 1, 2].flatMap fun client =>
+    let cases : List (Nat × Nat) := [(1, 2), (1, 3), (1, 0), (1, 1), (0, 0), (2, 2), (3, 1)]
+    cases.map fun (setting, charge) =>
+      let cap := if setting = 0 then none else some 2
+      let spent := if charge = 0 then none else some charge
+      let s := Spending.submit cap ⟨spent, []⟩ ⟨1, none⟩
+      let saved := s.prompts.length
+      let sent := (Spending.policy cap spent == .allow).toNat
+      [client, setting, charge, sent, sent, 1 + sent, saved, saved,
+        if client = 1 then 0 else saved, if client = 0 then saved else 0]
+
+-- Five malformed limits, then invalid cost, invalid protection amount,
+-- invalid known flag, intact cost without a turn counter and lost metadata.
+def Coder.spendingData : List (List Nat) :=
+  let invalid := (List.range 5).map fun i => [i, 0, 0, 1]
+  let totals : List (Option Nat) := [none, none, none, some 2, none]
+  invalid ++ totals.zipIdx.map fun (spent, i) =>
+    let decision := Spending.policy (some 2) spent
+    let sent := (decision == .allow).toNat
+    let s := Spending.submit (some 2) ⟨spent, []⟩ ⟨1, none⟩
+    [i + 5, sent, sent, (decision == .unknown).toNat, s.prompts.length]

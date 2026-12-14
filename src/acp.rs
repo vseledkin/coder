@@ -255,6 +255,15 @@ impl Server {
         control
             .configure(&self.cli, &session.record.config)
             .map_err(|_| FAILED)?;
+        // The session lock covers both this check and the worker's first write.
+        agent::check_cost(&session, &control).map_err(|error| {
+            let reason = if error.is::<agent::Limit>() {
+                "Session cost limit reached."
+            } else {
+                "Cannot enforce a cost limit without pricing and usage."
+            };
+            (-32603, reason)
+        })?;
         control.begin();
         let client = self.client.clone();
         let store = Store(self.store.0.clone());

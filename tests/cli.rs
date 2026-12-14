@@ -28,6 +28,8 @@ mod runtime;
 mod setup;
 #[path = "cli/snapshots.rs"]
 mod snapshots;
+#[path = "cli/spending.rs"]
+mod spending;
 #[path = "cli/steering.rs"]
 mod steering;
 #[path = "cli/summaries.rs"]

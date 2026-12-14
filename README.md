@@ -742,9 +742,18 @@ Use `--timeout-s 300` to bound a task's inference, backoff and Bash time.
 `--max-cost-usd 1.50` checks cumulative session cost before each request.
 A single response can cross the limit. Missing usage or pricing blocks the
 next request when a limit is set. A new turn or resume keeps this spending
-limit check. Coder checks the session total before recording the new prompt
-and returns blocked full-screen messages to the editor. The deadline also covers the Vertex AI
-token exchange and Copilot requests. ChatGPT token rotation can finish
+limit check. In config files, `max_cost_usd` accepts a positive number or a
+numeric string. A missing or null value means unlimited. The command-line
+flag takes precedence. Invalid settings stop the run. A malformed saved
+cost or an assistant reply with missing cost metadata makes the total unknown.
+
+Coder checks the total before saving a new prompt, including ACP image
+attachments and `run-session --message`. A rejected prompt leaves no
+user message or rewind point. The full-screen editor restores the draft.
+ACP returns a JSON-RPC error. Tasks report `stopped_max_cost` at the limit
+and `error` when pricing is unknown.
+
+The deadline also covers the Vertex AI token exchange and Copilot requests. ChatGPT token rotation can finish
 before cancellation takes effect.
 
 Transient HTTP and network errors retry with backoff. Explicit quota

@@ -161,7 +161,8 @@ checking whether the total is known.
 Coder checks the priced total before sending more work. The
 [budget tests](tests/cli/limits.rs) check a missing total after the first
 answer. The [resume tests](tests/cli/options.rs) also cover an unpriced
-call in a previous process.
+call in a previous process. [Spending tests](tests/cli/spending.rs) also
+exercise ACP, standalone tasks and recovery with missing or invalid totals.
 
 ## FH-007 · A blocked prompt enters the transcript
 
@@ -175,7 +176,9 @@ and the server received just one request, but `transcript.json` contained
 `pending`. In the reference, `Agent.submit` records and saves the prompt
 before `Agent.run_turn` checks the limit.
 
-Coder checks admission before saving an interactive or print prompt. The
+Coder checks the total before saving input across all four clients. The
 [terminal cases](tests/cli/limits.rs) verify recovery and resubmission.
 The [resume cases](tests/cli/options.rs) check unchanged messages and
 transcript bytes, and only a session-open event appended to the journal.
+The [spending cases](tests/cli/spending.rs) check the journal, transcript,
+message history, ACP image files and provider requests in separate processes.

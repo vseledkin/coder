@@ -1067,9 +1067,17 @@ impl Session {
         {
             self.rollback = good().ok();
         }
-        if !meta["turn"].is_null() {
-            self.meter.resume(&meta);
+        // A missing turn counter must not discard an existing cost total.
+        // A transcript can also outlive its metadata on import or recovery.
+        if meta.get("cost_usd").is_none()
+            && self.items.iter().any(|item| {
+                item["role"] == "assistant"
+                    || matches!(item["type"].as_str(), Some("function_call" | "reasoning"))
+            })
+        {
+            meta["cost_known"] = json!(false);
         }
+        self.meter.resume(&meta);
         self.edits = meta["transcript_edits"].as_u64().unwrap_or_default();
         self.generation = meta["generation"].as_u64().unwrap_or_default();
         self.extra

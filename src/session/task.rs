@@ -119,30 +119,39 @@ pub(crate) fn run(
         session.meter.meta()["turn"]
     ))?;
     control.task = Some(runtime);
-    if let Some(text) = prompt {
-        ensure!(!text.trim().is_empty(), "Provide a nonempty message");
-        let item = message(&route.provider, "user", text);
-        if let Some(previous) = &mut session.rollback {
-            previous.push(item.clone());
-        }
-        session.items.push(item);
-        session.log(json!({"type":"user","text":text,"images":0}))?;
-        session.save("running")?;
-    } else if !session.resumed {
-        let task = fs::read_to_string(dir.0.join("task.md")).context("Cannot read task.md")?;
-        session.items.push(message(&route.provider, "user", &task));
-        session.save("running")?;
-    }
-    control.begin();
-    let answer = agent::run(
-        home,
-        &Value::Null,
-        &route,
-        oauth,
-        &mut session,
-        limit,
-        &control,
+    ensure!(
+        prompt.is_none_or(|text| !text.trim().is_empty()),
+        "Provide a nonempty message"
     );
+    let answer = match agent::check_cost(&session, &control) {
+        Err(error) => Err(error),
+        Ok(()) => {
+            if let Some(text) = prompt {
+                let item = message(&route.provider, "user", text);
+                if let Some(previous) = &mut session.rollback {
+                    previous.push(item.clone());
+                }
+                session.items.push(item);
+                session.log(json!({"type":"user","text":text,"images":0}))?;
+                session.save("running")?;
+            } else if !session.resumed {
+                let task =
+                    fs::read_to_string(dir.0.join("task.md")).context("Cannot read task.md")?;
+                session.items.push(message(&route.provider, "user", &task));
+                session.save("running")?;
+            }
+            control.begin();
+            agent::run(
+                home,
+                &Value::Null,
+                &route,
+                oauth,
+                &mut session,
+                limit,
+                &control,
+            )
+        }
+    };
     let (status, summary) = match answer {
         Ok(answer) if prompt.is_some() => ("replied", answer),
         Ok(answer) => ("done", answer),

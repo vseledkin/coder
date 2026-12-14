@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 use wait_timeout::ChildExt;
-struct Peer {
+pub(super) struct Peer {
     child: Child,
     rx: mpsc::Receiver<Value>,
     events: Vec<Value>,
@@ -36,7 +36,7 @@ impl Peer {
     fn new(f: &Fixture) -> Self {
         Self::start(f.cmd(&["acp", "--allow-bash", "--api-base", &f.base]))
     }
-    fn start(mut command: std::process::Command) -> Self {
+    pub(super) fn start(mut command: std::process::Command) -> Self {
         let mut child = command.stdin(Stdio::piped()).spawn().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();
@@ -54,14 +54,14 @@ impl Peer {
         assert_eq!(peer.until(1)["result"]["protocolVersion"], 1);
         peer
     }
-    fn send(&mut self, id: u64, method: &str, params: Value) {
+    pub(super) fn send(&mut self, id: u64, method: &str, params: Value) {
         let mut msg = json!({"jsonrpc":"2.0","method":method,"params":params});
         if id > 0 {
             msg["id"] = json!(id);
         }
         writeln!(self.child.stdin.as_mut().unwrap(), "{msg}").unwrap();
     }
-    fn until(&mut self, id: u64) -> Value {
+    pub(super) fn until(&mut self, id: u64) -> Value {
         loop {
             let msg = self.rx.recv_timeout(Duration::from_secs(5)).unwrap();
             if msg["id"] == id {

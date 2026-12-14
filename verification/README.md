@@ -19,6 +19,7 @@ User prompt and connection settings
 ├── Binding            resolve an MCP name against the editor's saved history
 ├── Framing            read one request across delayed writes on a persistent MCP socket
 ├── Steering           accept, withdraw, deliver or recover queued follow-ups
+├── Spending           check the session total before a prompt can enter history
 ├── Followup           keep the current step budget or start a new prompt after an answer
 ├── Transcript         keep a completed exchange or remove provisional entries on retry
 ├── Effort.fit         choose an offered reasoning level
@@ -45,6 +46,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Spending](Coder/Spending.lean) characterizes admission and proves that a blocked session stays unchanged under a fixed cap. A charge can cross the limit once. Missing usage stops further submissions. | [Process tests](../tests/cli/spending.rs) compare 21 ACP, task and print cases plus ten cases with invalid settings, damaged totals or missing counters. They check requests, results, model call counts, the transcript, the journal, saved messages and image files. |
 | [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check thirteen histories covering all eight acknowledgement patterns for three messages, a tool call, failed HTTP fallback, two continuations, Escape and refusal. They compare visible replies with the journal and check resubmission of restored drafts. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
 | [Transcript](Coder/Transcript.lean) proves the ordered deletion algorithm keeps exactly the durable rows, preserves command positions after reindexing and shifts pending indices correctly when the oldest entry expires. | The [retry test](../src/terminal/tests.rs) records 32 outcomes at the 10,000-entry limit. Each case updates both running commands after committing or discarding a mix of provisional and durable rows. |
 | [Framing](Coder/Framing.lean) proves that splitting one line into timely chunks preserves its contents and identifies waits that expire. | [Persistent worker tests](../tests/cli/runtime.rs) send a real ping at once, after 120 ms, partly before a delay and with just the newline delayed. They verify that the same worker handles two tool calls across these probes. |
@@ -90,12 +92,22 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Eight negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Ten negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
-an image selected by a recovered command and a follow-up charged to the
-completed turn.
+an image selected by a recovered command, a follow-up charged to the
+completed turn, an inclusive spending comparison and a rejected ACP prompt
+in the transcript.
+
+[Spending.lean](Coder/Spending.lean) interprets an ordered list of decision
+rules and renders it as [admission.rs](../src/agent/admission.rs). The kernel
+checks the full file. The history model assumes one successful call per
+accepted prompt, nonnegative charges in a common unit and a fixed cap.
+The comparison assumes the same ordering for Rust's floating-point amounts.
+Decimal parsing, rounding, pricing, session I/O, the renderer and the Rust
+compiler remain outside this proof. The process cases exercise those
+boundaries with a local provider.
 
 For the two pure shell predicates, [Manual.lean](Coder/Manual.lean) defines
 the semantics of conjunctions over immutable Boolean parameters and renders

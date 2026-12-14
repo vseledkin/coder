@@ -46,6 +46,7 @@ fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/shell/policy.rs "$dir/policy.rs"
+cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
 cat >> "$dir/Replay.lean" <<'EOF'
 
@@ -58,6 +59,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedInputSource : (include_str "origin.rs") = Coder.Steering.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedInputSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedSpendingSource : (include_str "admission.rs") = Coder.Spending.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSpendingSource]
 EOF
 while IFS= read -r name; do
     file="$dir/$name.json"
@@ -74,18 +80,31 @@ lake env lean -s65536 -DwarningAsError=true "$dir/Replay.lean" > "$dir/replay.lo
     { cat "$dir/replay.log"; exit 1; }
 cat "$dir/replay.log"
 
-# Changing the Rust predicate must fail even with unchanged observation files.
-sed 's/!private \&\&/private \&\&/' "$dir/policy.rs" > "$dir/changed.rs"
-sed -e 's/include_str "policy.rs"/include_str "changed.rs"/' -e '/^run_cmd .*checkedManualSource/q' \
-    "$dir/Replay.lean" > "$dir/ChangedSource.lean"
-if lake env lean -s65536 "$dir/ChangedSource.lean" > "$dir/source-mutation.log" 2>&1 ||
-    ! grep -Fq 'Coder.Manual.source' "$dir/source-mutation.log" ||
-    ! grep -q 'is false' "$dir/source-mutation.log"; then
-    cat "$dir/source-mutation.log"
-    echo 'Expected Lean to reject the changed manual shell policy' >&2
-    exit 1
-fi
-echo 'Lean rejected the changed Rust policy as expected.'
+# A policy mutation must fail even with unchanged observation files.
+reject_changed_source() {
+    name=$1
+    file=$2
+    change=$3
+    label=$4
+    sed "$change" "$dir/$file.rs" > "$dir/$file-mutated.rs"
+    {
+        echo 'import Coder'
+        echo 'set_option maxRecDepth 8192 in'
+        echo 'set_option maxHeartbeats 1200000 in'
+        sed -n "/^theorem checked${name}Source /s/\"$file.rs\"/\"$file-mutated.rs\"/p" "$dir/Replay.lean"
+    } > "$dir/${name}SourceMutation.lean"
+    log="$dir/$file-mutation.log"
+    if lake env lean -s65536 "$dir/${name}SourceMutation.lean" > "$log" 2>&1 ||
+        ! grep -Fq "Coder.$name.source" "$log" ||
+        ! grep -q 'is false' "$log"; then
+        cat "$log"
+        echo "Expected Lean to reject $label" >&2
+        exit 1
+    fi
+    echo "Lean rejected $label as expected."
+}
+reject_changed_source Manual policy 's/!private \&\&/private \&\&/' 'the inverted shell privacy check'
+reject_changed_source Spending admission 's/total < limit/total <= limit/' 'the inclusive cost comparison'
 
 # Isolate each changed equation. Rechecking the whole source rendering and
 # every unrelated receipt can hide the cause of a failure and slows each run.
@@ -120,3 +139,5 @@ reject_changed_observation manual 'an image selected by recovered shell output' 
     's/\[1,0,0,3,1,1,1,0,0,0\]/[1,0,0,3,1,1,1,1,0,0]/'
 reject_changed_observation followups 'a follow-up charged to the completed turn' \
     's/\[2,0,3,2,0,1,1,1\]/[2,0,2,1,0,0,2]/'
+reject_changed_observation spending 'a blocked ACP prompt saved in the transcript' \
+    's/\[0,1,2,0,0,1,0,0,0,0\]/[0,1,2,0,0,1,1,0,0,0]/'

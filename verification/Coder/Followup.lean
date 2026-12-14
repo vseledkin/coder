@@ -1,3 +1,4 @@
+import Coder.Spending
 import Coder.Agent
 
 /- In the full-screen editor a completed answer closes its checkpoint.
@@ -14,10 +15,7 @@ structure Dispatch where
 -- The recorded cost belongs to the session and survives a turn reset.
 -- Amounts use one common unit. A missing total cannot authorize a call.
 def admit (prior : Turn) (cap spent : Option Nat) : Turn :=
-  match cap with
-  | none => prior
-  | some n =>
-    if spent.any (· < n) then prior else { prior with status := .error }
+  if Spending.policy cap spent = .allow then prior else { prior with status := .error }
 
 def dispatch (s : Status) (pending : List Nat) : Dispatch :=
   match s with
@@ -53,7 +51,7 @@ theorem cost_stop (prior : Turn) (xs : List Nat) (n : Nat) (spent : Option Nat)
   | none => rfl
   | some k =>
     have ge := h k rfl
-    simp [admit, Nat.not_lt_of_ge ge, dispatch]
+    simp [admit, Spending.priced, Nat.not_lt_of_ge ge, dispatch]
 
 def resume (limit : Nat) (allow : Bool) (prior : Turn) (pending : List Nat)
     (replies : List Reply) : Turn :=

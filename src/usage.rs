@@ -229,13 +229,16 @@ impl Meter {
         self.cached = count("cached_tokens");
         self.written = count("cache_write_tokens");
         self.reasoning = count("reasoning_tokens");
-        self.cost = meta["cost_usd"].as_f64().unwrap_or_default();
-        self.limit_extra = meta["cost_limit_extra_usd"]
-            .as_f64()
-            .unwrap_or_default()
-            .max(0.0);
-        self.cost_known =
-            meta["cost_known"] != false && (self.calls == 0 || meta["cost_usd"].is_number());
+        // Old sessions can lack the protection amount. A malformed amount
+        // cannot safely be treated as a discount on future calls.
+        let amount = |key: &str| meta[key].as_f64().filter(|n| n.is_finite() && *n >= 0.0);
+        let cost = amount("cost_usd");
+        let extra = amount("cost_limit_extra_usd");
+        self.cost = cost.unwrap_or_default();
+        self.limit_extra = extra.unwrap_or_default();
+        self.cost_known = meta.get("cost_known").is_none_or(|v| v == true)
+            && (cost.is_some() || (self.calls == 0 && meta.get("cost_usd").is_none()))
+            && (extra.is_some() || meta.get("cost_limit_extra_usd").is_none());
         self.complete = meta["usage_complete"] != false;
         self.elapsed = meta["elapsed_s"].as_f64().unwrap_or_default();
     }

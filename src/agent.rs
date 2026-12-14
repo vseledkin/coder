@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod admission;
 #[cfg(test)]
 mod conformance;
 
@@ -542,14 +543,12 @@ fn decode_anthropic(mut result: Value) -> Result<Turn> {
 }
 
 pub fn check_cost(session: &Session, control: &Control) -> Result<()> {
-    if let Some(cap) = control.cost_limit {
-        let cost = session
-            .meter
-            .limit_cost()
-            .context("Cannot enforce a cost limit without pricing and usage")?;
-        ensure!(cost < cap, Limit::Cost(cap));
+    use admission::Decision;
+    match admission::decide(control.cost_limit, session.meter.limit_cost()) {
+        Decision::Allow => Ok(()),
+        Decision::Unknown => bail!("Cannot enforce a cost limit without pricing and usage"),
+        Decision::Reached(cap) => Err(Limit::Cost(cap).into()),
     }
-    Ok(())
 }
 
 /// Run an isolated, tool-free request without mutating the conversation.

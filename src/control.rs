@@ -3,7 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 use crate::{Cli, terminal::Input};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
@@ -169,9 +169,16 @@ impl Control {
     }
 
     pub fn configure(&mut self, cli: &Cli, settings: &Value) -> Result<()> {
-        let cost_limit = cli
-            .max_cost_usd
-            .or_else(|| settings["max_cost_usd"].as_f64());
+        let cost_limit = match (cli.max_cost_usd, &settings["max_cost_usd"]) {
+            (Some(cap), _) => Some(cap),
+            (_, Value::Null) => None,
+            (_, value) => Some(
+                value
+                    .as_f64()
+                    .or_else(|| value.as_str()?.trim().parse().ok())
+                    .context("Set a positive cost limit")?,
+            ),
+        };
         ensure!(
             cost_limit.is_none_or(|n| n.is_finite() && n > 0.0),
             "Set a positive cost limit"
