@@ -17,8 +17,9 @@ unicode-width = "0.2"
 getrandom = "0.4"
 glob = "0.3"
 google-cloud-auth = { version = "1.19", optional = true }
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 mimalloc = "0.1"
-nix = { version = "0.31", features = ["signal", "poll", "user", "term"] }
+nix = { version = "0.31", features = ["fs", "signal", "poll", "user", "term"] }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 rpassword = "7"

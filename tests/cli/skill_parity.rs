@@ -193,6 +193,8 @@ fn markdown_commands_strip_padded_fences_and_preserve_arguments() {
         "{message:?}"
     );
     assert!(!message.contains("menu only"));
+    let multiline = submitted(&f, "/plan-it\nissue 42\nnext line");
+    assert!(multiline.ends_with("Study issue 42\nnext line.\nCheck issue 42\nnext line.\n"));
 }
 
 #[test]
@@ -237,5 +239,164 @@ fn skipped_project_skills_explain_the_omission_without_sending_metadata() {
             "{err}"
         );
         assert!(!err.contains("private fixture"));
+    }
+}
+
+#[test]
+fn slash_commands_keep_captured_images_and_ignore_template_paths() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let f = Fixture::new();
+    let home = f.home.path();
+    fs::write(
+        home.join("config.json"),
+        r#"{"session_titles":"off","mid_turn_steering":false}"#,
+    )
+    .unwrap();
+    fs::create_dir(home.join("commands")).unwrap();
+    fs::write(
+        home.join("commands/inspect.md"),
+        "Check $ARGUMENTS against reference.png",
+    )
+    .unwrap();
+    fs::write(home.join("reference.png"), b"\x89PNG\r\n\x1a\nprivate").unwrap();
+    let original = b"\x89PNG\r\n\x1a\nfirst";
+    let replacement = b"\x89PNG\r\n\x1a\nsecond";
+    let file = home.join("shot.png");
+    fs::write(&file, original).unwrap();
+    let mut terminal = super::terminal::Terminal::open(&f, &["--api-base", &f.base]);
+    terminal.wait("Ask anything");
+    terminal.send("/inspect \x1b[200~shot.png\x1b[201~");
+    terminal.wait("/inspect @[Image #1]");
+    fs::write(&file, replacement).unwrap();
+    for (line, prefix, expected, answer) in [
+        ("\r", "Check ", original.as_slice(), "first captured"),
+        (
+            "/review shot.png\r",
+            "Review my",
+            replacement.as_slice(),
+            "second captured",
+        ),
+    ] {
+        terminal.send(line);
+        let mut req = f.request("/responses");
+        let data = body(&mut req);
+        let content = &data["input"].as_array().unwrap().last().unwrap()["content"];
+        assert!(content[0]["text"].as_str().unwrap().starts_with(prefix));
+        assert_eq!(content.as_array().unwrap().len(), 2);
+        assert_eq!(
+            content[1]["image_url"],
+            format!("data:image/png;base64,{}", STANDARD.encode(expected))
+        );
+        reply(req, 200, text(answer));
+        terminal.wait(answer);
+        terminal.wait("shortcuts");
+    }
+    terminal.send("next\r");
+    let held = f.request("/responses");
+    terminal.wait("esc to interrupt");
+    terminal.send("/inspect later\r");
+    terminal.wait("take back");
+    reply(held, 200, text("ready"));
+    let mut req = f.request("/responses");
+    let data = body(&mut req);
+    let parts = &data["input"].as_array().unwrap().last().unwrap()["content"];
+    assert_eq!(parts.as_array().unwrap().len(), 1);
+    assert_eq!(parts[0]["text"], "Check later against reference.png");
+    reply(req, 200, text("queued text only"));
+    terminal.wait("queued text only");
+    terminal.finish();
+}
+
+#[test]
+fn explicit_no_project_stays_personal_when_reopened_and_branched() {
+    use serde_json::{Value, json};
+    use std::{io::Write, process::Stdio};
+    for marker in [None, Some(false), Some(true)] {
+        let f = Fixture::new();
+        let home = f.home.path();
+        let cwd = home.join("workspaces/scratch");
+        let session = home.join("sessions/scratch");
+        for path in [
+            home.join("commands"),
+            cwd.join(".coder/commands"),
+            cwd.join(".agents/skills/local"),
+            session.join(".state"),
+        ] {
+            fs::create_dir_all(path).unwrap();
+        }
+        let cwd = cwd.canonicalize().unwrap();
+        fs::write(home.join("commands/check.md"), "personal $ARGUMENTS").unwrap();
+        fs::write(cwd.join(".coder/commands/check.md"), "project $ARGUMENTS").unwrap();
+        fs::write(
+            cwd.join(".agents/skills/local/SKILL.md"),
+            "---\ndescription: local description\n---",
+        )
+        .unwrap();
+        fs::write(cwd.join("AGENTS.md"), "local instructions").unwrap();
+        success(f.cmd(&["trust"]).current_dir(&cwd).spawn().unwrap());
+
+        let mut info = json!({"id":"scratch","cwd":cwd,"interactive":true});
+        let mut config = json!({"model":"fixture","api_base":f.base,"workdir":cwd});
+        if let Some(stale) = marker {
+            info["project"] = Value::Null;
+            if stale {
+                config["project_instructions"] = json!(true);
+            }
+        }
+        fs::write(session.join("session.json"), info.to_string()).unwrap();
+        fs::write(session.join("config.json"), config.to_string()).unwrap();
+        let mut child = f
+            .cmd(&["--resume", "scratch", "--plain", "--allow-bash"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(
+            child.stdin.take().unwrap(),
+            "/skills\n/check here\n/fork\n/new\n/quit"
+        )
+        .unwrap();
+        let mut req = f.request("/responses");
+        let data = body(&mut req);
+        let sent = data["input"][0]["content"][0]["text"].as_str().unwrap();
+        let project = marker.is_none();
+        assert_eq!(sent.contains("local instructions"), project);
+        assert_eq!(sent.contains("local description"), project);
+        assert!(sent.ends_with(if project {
+            "project here"
+        } else {
+            "personal here"
+        }));
+        reply(req, 200, text("ready"));
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let listing = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(listing.contains("local description"), project);
+        assert!(!listing.contains("not trusted"));
+        assert!(
+            !String::from_utf8(output.stderr)
+                .unwrap()
+                .contains("project instructions")
+        );
+        let mut copies = 0;
+        for item in fs::read_dir(home.join("sessions")).unwrap() {
+            let dir = item.unwrap().path();
+            if dir == session {
+                continue;
+            }
+            copies += 1;
+            let read = |name: &str| {
+                serde_json::from_slice::<Value>(&fs::read(dir.join(name)).unwrap()).unwrap()
+            };
+            let info = read("session.json");
+            let cfg = read("config.json");
+            assert_eq!(info["cwd"], json!(cwd));
+            assert_eq!(
+                info.get("project"),
+                Some(if project { &info["cwd"] } else { &Value::Null })
+            );
+            assert_eq!(cfg["workdir"], json!(cwd));
+            assert_eq!(cfg["project_instructions"], project);
+        }
+        assert_eq!(copies, 2);
     }
 }

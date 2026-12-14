@@ -605,3 +605,212 @@ fn queued_followup_turn_boundaries() {
     }
     super::design::observe("followups.json", &rows);
 }
+
+#[test]
+fn chat_choices_isolate_tools_and_text_across_reordered_packets() {
+    let mut rows = vec![];
+    let path = "/chat/completions";
+    for streaming in [false, true] {
+        let f = Fixture::new();
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({"api_base":f.base,"provider":"openai-chat","model":"local","stream":streaming,"request_extra":{"n":2}}).to_string(),
+        )
+        .unwrap();
+        let child = f
+            .cmd(&["-p", "test", "--allow-bash", "--max-turns", "2"])
+            .spawn()
+            .unwrap();
+        let mut first = f.request(path);
+        assert_eq!(body(&mut first)["n"], 2);
+        let call = |index, id: &str| {
+            json!({"index":index,"finish_reason":"tool_calls",
+            (if streaming {"delta"} else {"message"}):{"tool_calls":[{"index":0,"id":id,
+                "type":"function","function":{"name":"bash","arguments":json!({"command":format!("touch {id}")}).to_string()}}]}})
+        };
+        let calls = json!({"choices":[call(1,"alternate"),call(0,"primary")]});
+        let usage = json!({"prompt_tokens":35,"completion_tokens":7});
+        if streaming {
+            stream(first, &[calls, json!({"choices":[],"usage":usage})]);
+        } else {
+            let mut data = calls;
+            data["usage"] = usage;
+            reply(first, 200, data);
+        }
+        let mut second = f.request(path);
+        let next = body(&mut second);
+        let action = next["messages"][2]["tool_calls"][0]["id"].clone();
+        let result = next["messages"][3]["tool_call_id"].clone();
+        if streaming {
+            stream(
+                second,
+                &[
+                    json!({"choices":[{"index":1,"delta":{"content":"alternate"}}]}),
+                    json!({"choices":[{"index":0,"delta":{"content":"on"}},{"index":1,"delta":{"content":"other"}}]}),
+                    json!({"choices":[{"index":1,"delta":{"refusal":"ignore"},"finish_reason":"content_filter"},
+                    {"index":0,"delta":{"content":"ly"},"finish_reason":"stop"}]}),
+                ],
+            );
+        } else {
+            reply(
+                second,
+                200,
+                json!({"choices":[
+                    {"index":1,"message":{"content":"alternate"},"finish_reason":"stop"},
+                    {"index":0,"message":{"content":"only"},"finish_reason":"stop"}
+                ]}),
+            );
+        }
+        let output = success(child);
+        let history = fs::read_to_string(session(&f).join("transcript.json")).unwrap();
+        let measured = meta(&f);
+        assert_eq!(action, "primary");
+        assert_eq!(result, action);
+        assert_eq!(output, "only\n");
+        assert!(!history.contains("alternate"));
+        assert!(f.home.path().join("primary").exists());
+        assert!(!f.home.path().join("alternate").exists());
+        assert_eq!(measured["input_tokens"], 35);
+        let mut row = vec![
+            u64::from(streaming),
+            u64::from(action == "primary"),
+            u64::from(f.home.path().join("alternate").exists()),
+            measured["bash_calls"].as_u64().unwrap(),
+            measured["input_tokens"].as_u64().unwrap(),
+            u64::from(history.contains("alternate")),
+        ];
+        row.extend(output.chars().map(u64::from));
+        rows.push(row);
+    }
+    super::design::observe("primaryChoice.json", &rows);
+}
+
+#[test]
+fn missing_or_ambiguous_chat_choices_cannot_release_tools() {
+    for streaming in [true, false] {
+        for indices in [json!([1]), json!([0, 0]), json!([-1]), json!([null, 0])] {
+            let f = Fixture::new();
+            fs::write(
+                f.home.path().join("config.json"),
+                json!({
+                    "stream":streaming, "stream_max_retries":0,"request_max_retries":0
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let child = f.task(&[
+                "--allow-bash",
+                "--provider",
+                "openai-chat",
+                "--model",
+                "local",
+                "--max-turns",
+                "1",
+            ]);
+            let calls=indices.as_array().unwrap().iter().enumerate().map(|(n,i)| {
+                json!({"index":i, "finish_reason":"tool_calls",(if streaming {"delta"} else {"message"}):{
+                    "tool_calls":[{"id":format!("t{n}"),"type":"function","function":{"name":"bash","arguments":r#"{"command":"touch unexpected"}"#}}]
+                }})
+            }).collect::<Vec<_>>();
+            let packet = json!({"choices":calls});
+            let req = f.request("/chat/completions");
+            if streaming {
+                stream(req, &[packet]);
+            } else {
+                reply(req, 200, packet);
+            }
+            let out = child.wait_with_output().unwrap();
+            assert!(!out.status.success());
+            assert!(
+                !f.home.path().join("unexpected").exists(),
+                "stream={streaming}, indices={indices}"
+            );
+            assert_eq!(meta(&f)["bash_calls"], 0);
+        }
+    }
+}
+
+#[test]
+fn sparse_reasoning_fragments_follow_declared_index_and_type() {
+    let f = Fixture::new();
+    let child = f.task(&[
+        "--allow-bash",
+        "--provider",
+        "openai-chat",
+        "--model",
+        "local",
+        "--max-turns",
+        "2",
+    ]);
+    let path = "/chat/completions";
+    let details = |index: u64, kind: &str, key: &str, fragment: &str| {
+        json!({"choices":[{"delta":{"reasoning_details":[
+            {"type":kind,"index":index,(key):fragment}
+        ]}}]})
+    };
+    stream(
+        f.request(path),
+        &[
+            details(7, "reasoning.encrypted", "data", "ab"),
+            details(0, "reasoning.encrypted", "data", "12"),
+            details(7, "reasoning.encrypted", "data", "cd"),
+            details(0, "reasoning.encrypted", "data", "34"),
+            details(7, "reasoning.text", "text", "other"),
+            details(7, "reasoning.text", "text", " part"),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"bash","arguments":r#"{"command":"printf hi"}"#}}]},"finish_reason":"tool_calls"}]}),
+        ],
+    );
+    let mut req = f.request(path);
+    let actual = body(&mut req)["messages"][2]["reasoning_details"].take();
+    reply(
+        req,
+        200,
+        json!({"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}),
+    );
+    assert_eq!(success(child), "ok\n");
+    assert_eq!(
+        actual,
+        json!([
+            {"type":"reasoning.encrypted","index":7,"data":"abcd"},
+            {"type":"reasoning.encrypted","index":0,"data":"1234"},
+            {"type":"reasoning.text","index":7,"text":"other part"}
+        ])
+    );
+}
+
+#[test]
+fn responses_refusals_survive_partial_stream_envelopes() {
+    let refusal = json!({"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"private decline"}]});
+    for event in [
+        json!({"type":"response.refusal.delta","delta":"private decline"}),
+        json!({"type":"response.refusal.done","refusal":"private decline"}),
+        json!({"type":"response.content_part.done","part":{"type":"refusal","refusal":"private decline"}}),
+        json!({"type":"response.output_item.done","output_index":0,"item":refusal}),
+        Value::Null,
+    ] {
+        let f = Fixture::new();
+        let child = f.task(&["--allow-bash", "--max-turns", "1"]);
+        let mut packets = Vec::new();
+        let mut final_items = Vec::new();
+        if event.is_null() {
+            final_items.push(refusal.clone());
+        } else {
+            packets.push(event);
+        }
+        packets.push(json!({"type":"response.output_item.done","output_index":0,
+            "item":super::bash("touch unexpected")["output"][0]}));
+        packets.push(
+            json!({"type":"response.completed","response":{"status":"completed",
+            "usage":{"input_tokens":51,"output_tokens":3},"output":final_items}}),
+        );
+        stream(f.request("/responses"), &packets);
+        let out = child.wait_with_output().unwrap();
+        assert!(!f.home.path().join("unexpected").exists());
+        assert!(out.status.success());
+        let saved = meta(&f);
+        assert_eq!(saved["status"], "stopped_refusal");
+        assert_eq!(saved["input_tokens"], 51);
+        let history = fs::read_to_string(session(&f).join("transcript.json")).unwrap();
+        assert!(!history.contains("private decline") && !history.contains("touch unexpected"));
+    }
+}

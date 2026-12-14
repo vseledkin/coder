@@ -36,7 +36,7 @@ fn reference_parity_provider_requests() {
     let client = reqwest::blocking::Client::new();
     let oauth = OpenAi::new(&client);
     let mut mismatches = BTreeMap::new();
-    let mut count = 0;
+    let mut scenarios = BTreeMap::new();
     let mut failed = 0;
     for case in fixtures("requests") {
         let cfg = &case["cfg"];
@@ -44,7 +44,11 @@ fn reference_parity_provider_requests() {
             provider: cfg["provider"].as_str().unwrap().into(),
             model: cfg["model"].as_str().unwrap().into(),
             base: cfg["api_base"].as_str().unwrap().into(),
-            effort: cfg["reasoning_effort"].as_str().unwrap().into(),
+            // A Chat body can omit effort entirely, independently of "off".
+            effort: match &cfg["reasoning_effort"] {
+                Value::Null => String::new(),
+                value => value.as_str().unwrap().into(),
+            },
             mode: "none".into(),
             key: None,
             gateway: Value::Null,
@@ -61,7 +65,13 @@ fn reference_parity_provider_requests() {
             RESPONSES => responses_body(&http, history, prompt, tools, case["plan"] == true),
             _ => unreachable!(),
         };
-        count += 1;
+        let variants = scenarios
+            .entry(route.provider.clone())
+            .or_insert_with(HashSet::new);
+        assert!(
+            variants.insert((cfg.to_string(), !tools.is_empty(), case["plan"] == true)),
+            "duplicate request fixture for {cfg}"
+        );
         let expected = &case["expected"];
         if actual != *expected {
             failed += 1;
@@ -84,12 +94,90 @@ fn reference_parity_provider_requests() {
             }
         }
     }
-    assert!(count >= 1316, "only {count} requests compared");
+    // Keep the three provider matrices independent. One enlarged family
+    // must not mask a missing fixture or duplicate in another.
+    for (provider, expected) in [(CHAT, 1264), (RESPONSES, 224), (ANTHROPIC, 168)] {
+        assert_eq!(scenarios[provider].len(), expected, "{provider} fixtures");
+    }
+    let count: usize = scenarios.values().map(HashSet::len).sum();
     assert_eq!(
         failed, 0,
         "{failed}/{count} request mismatches. First per field: {mismatches:#?}"
     );
     println!("{count} request bodies matched");
+}
+
+#[test]
+fn chat_effort_and_replay_follow_the_service_and_tagged_model() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store(temp.path().to_owned());
+    store
+        .write(
+            "models.json",
+            br#"{"efforts":{"api.minimax.io":{"MiniMax-M4":"low high"}}}"#,
+        )
+        .unwrap();
+    let client = reqwest::blocking::Client::new();
+    let oauth = OpenAi::new(&client);
+    let history = [json!({"role":"assistant","content":"answer","reasoning_content":"prior"})];
+    for (host, model, replay, fields) in [
+        (
+            "api.minimax.io",
+            "vendor/MiniMax-M4@pool",
+            true,
+            json!({"reasoning_effort":"high"}),
+        ),
+        (
+            "api.minimax.io.",
+            "vendor/MiniMax-M4@pool",
+            true,
+            json!({"reasoning_effort":"high"}),
+        ),
+        ("proxy.invalid", "vendor/MiniMax-M4@pool", true, json!({})),
+        (
+            "api.deepseek.com.",
+            "hosted-reasoner",
+            true,
+            json!({"thinking":{"type":"enabled"}}),
+        ),
+        ("notdeepseek.com", "hosted-reasoner", false, json!({})),
+        (
+            "openrouter.ai.",
+            "hosted-reasoner",
+            true,
+            json!({"reasoning":{"effort":"high"}}),
+        ),
+        ("openrouter.ai.example", "hosted-reasoner", false, json!({})),
+    ] {
+        let route = Route {
+            provider: CHAT.into(),
+            model: model.into(),
+            base: format!("https://{host}/v1"),
+            effort: "high".into(),
+            mode: "none".into(),
+            key: None,
+            gateway: Value::Null,
+        };
+        if host.starts_with("api.minimax.io") {
+            assert_eq!(crate::catalog::efforts(&store, &route), ["low", "high"]);
+        }
+        let http = Transport::new(&store, &route, &oauth, None).unwrap();
+        let body = chat_body(&http, &history, "test", &[]);
+        assert_eq!(body["model"], model, "{host}");
+        assert_eq!(
+            body["messages"][1]["reasoning_content"].as_str(),
+            replay.then_some("prior"),
+            "{host}"
+        );
+        for key in [
+            "reasoning_effort",
+            "thinking",
+            "reasoning",
+            "enable_thinking",
+        ] {
+            assert_eq!(body.get(key), fields.get(key), "{host} {key}");
+        }
+    }
 }
 
 #[test]

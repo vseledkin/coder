@@ -2,6 +2,9 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod choice;
+pub(crate) use choice::primary;
+
 use crate::{auth::field, config::Route, session::hex};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -41,7 +44,7 @@ pub(crate) fn fill_call_ids(history: &[Value], message: &mut Value) {
     }
 }
 
-fn slug(route: &Route) -> String {
+pub(crate) fn slug(route: &Route) -> String {
     route
         .model
         .rsplit('/')
@@ -180,7 +183,7 @@ pub(crate) fn messages(
     let url = reqwest::Url::parse(&route.base).ok();
     let host = url
         .as_ref()
-        .and_then(reqwest::Url::host_str)
+        .and_then(crate::catalog::service_host)
         .unwrap_or_default();
     let at = |domains: &[&str]| {
         domains
@@ -311,6 +314,39 @@ pub(crate) fn messages(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_small_choice_packets() {
+        let cases = [
+            json!({"index":0}),
+            json!({"index":7}),
+            json!({}),
+            json!({"index":-1}),
+        ];
+        let mut rows = Vec::new();
+        for len in 0..=3 {
+            let mut results = Vec::new();
+            for packet in 0..cases.len().pow(len) {
+                let choices = (0..len)
+                    .map(|i| &cases[(packet / cases.len().pow(i)) % cases.len()])
+                    .collect::<Vec<_>>();
+                let selected = match primary(&json!({"choices":choices})) {
+                    Err(_) => 0,
+                    Ok(None) => 1,
+                    Ok(Some(slot)) => {
+                        assert!(
+                            choices[slot]["index"] == 0
+                                || (choices.len() == 1 && choices[0].get("index").is_none())
+                        );
+                        slot + 2
+                    }
+                };
+                results.push(selected);
+            }
+            rows.push(results);
+        }
+        crate::receipts::observe("choicePackets.json", &rows);
+    }
 
     fn route(model: &str) -> Route {
         Route {

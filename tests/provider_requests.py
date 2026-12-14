@@ -20,6 +20,8 @@ def cases(providers):
         for host, model in [
             ("openrouter.ai", "anthropic/claude-opus-5-5"),
             ("api.deepseek.com", "deepseek-v4-pro"),
+            ("api.deepseek.com", "deepseek-v4-1-flash-1017"),
+            ("openrouter.ai", "deepseek-v4-1-flash-1017"),
             ("api.moonshot.ai", "kimi-k3.1-pro"),
             ("api.moonshot.cn", "kimi-k2.5"),
             ("api.kimi.com", "kimi-k2.7"),
@@ -43,22 +45,37 @@ def cases(providers):
             ("proxy.invalid", "kimi-k4"),
             ("proxy.invalid", "deepseek-v5-pro"),
         ] + [(host, model) for host in ("api.minimax.io", "api.minimax.cn", "api.minimaxi.com")
-             for model in ("MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3")]
+             for model in ("MiniMax-M4", "vendor/MiniMax-M4@pool", "MiniMax-M3.1-Flash", "MiniMax-M3")]
     ]
     variants += [(providers.RESPONSES, "api.openai.com", model)
                  for model in ("gpt-5.6-sol", "gpt-6-astra", "gw-gpt-6-astra", "gpt-7-astra")]
     variants += [(providers.ANTHROPIC, "api.anthropic.com", model)
                  for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2",
                                "gw-claude-opus-5-5", "claude-haiku-4-5", "claude-opus-6")]
+    # In addition to the ordinary and advanced bodies, compare the explicit
+    # effort overrides in Freehand's provider conformance cases.
+    overrides = {
+        ("api.minimax.io", "MiniMax-M4"): "low",
+        ("api.mistral.ai", "deepseek-v4-1-flash-1017"): "high",
+        ("dashscope.aliyuncs.com", "qwen3.8-max"): "low",
+    }
     for provider, host, model in variants:
-        for effort in ("none", "off", "low", "medium", "high", "xhigh", "max"):
-            for advanced in (False, True):
+        efforts = ["none", "off", "low", "medium", "high", "xhigh", "max"]
+        if provider == providers.CHAT:
+            efforts.append(None)
+        profiles = [(False, None), (True, None)]
+        if (host, model) in overrides:
+            profiles.append((False, overrides[host, model]))
+        for effort in efforts:
+            for advanced, override in profiles:
                 cfg = dict(model=model, api_base="https://" + host + "/v1", provider=provider,
                            stream=not advanced, reasoning_effort=effort, send_reasoning="auto",
                            parallel_tool_calls=not advanced, prompt_cache_key=not advanced)
                 if advanced:
                     cfg.update(max_output_tokens=321, service_tier="priority", accounts={"gw-": "team-a"},
                                reasoning_summary="auto", request_extra={"custom_field": "fixture"})
+                if override:
+                    cfg["request_extra"] = {"reasoning_effort": override}
                 history = [{"role": "user", "content": "start"}]
                 if provider == providers.CHAT:
                     history.extend([

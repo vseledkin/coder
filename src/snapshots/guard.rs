@@ -4,15 +4,102 @@
 
 use super::{Store, run, shadow};
 use anyhow::{Result, ensure};
+use icu_normalizer::ComposingNormalizer;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     fs,
     io::{ErrorKind, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+    },
     path::{Component, Path, PathBuf},
     process::Command,
 };
+
+/// Git init probes the volume storing the private repository. A different
+/// worktree volume can make a case-only rename look like an added file, and
+/// undo would then delete its only copy. Probe existing names without writes.
+fn ignores_case(cwd: &Path) -> Option<bool> {
+    let entries = fs::read_dir(cwd)
+        .ok()?
+        .take(200)
+        .flatten()
+        .map(|e| e.path());
+    for path in entries.chain([cwd.to_owned()]) {
+        // Changing a Unicode character may expand it or change the way
+        // the filesystem compares it. Toggle exactly one ASCII letter.
+        let mut other = path.file_name()?.as_bytes().to_vec();
+        let Some(letter) = other.iter_mut().find(|b| b.is_ascii_alphabetic()) else {
+            continue;
+        };
+        if letter.is_ascii_lowercase() {
+            letter.make_ascii_uppercase();
+        } else {
+            letter.make_ascii_lowercase();
+        }
+        let Ok(own) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        match fs::symlink_metadata(path.with_file_name(OsStr::from_bytes(&other))) {
+            Ok(m) => return Some((own.dev(), own.ino()) == (m.dev(), m.ino())),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Some(false),
+            Err(_) => (),
+        }
+    }
+    None
+}
+
+/// An index can already contain both Foo and foo or two spellings of é.
+/// If a planned deletion still has an alias in the result, the patch
+/// would remove the one physical file that both entries refer to.
+pub(super) fn case_aliases(dir: &Store, index: &Path, paths: &[PathBuf]) -> Result<()> {
+    let ignore_case = ignores_case(&std::env::current_dir()?).unwrap_or(true);
+    // Even a case-sensitive macOS volume can ignore canonical differences.
+    if paths.is_empty() || (!ignore_case && !cfg!(target_os = "macos")) {
+        return Ok(());
+    }
+    let nfc = ComposingNormalizer::new_nfc();
+    let key = |name: &OsStr| -> OsString {
+        if !name.as_bytes().is_ascii()
+            && let Some(text) = name.to_str()
+        {
+            let folded;
+            let spelling = if ignore_case {
+                folded = text.to_lowercase().to_uppercase();
+                &folded
+            } else {
+                text
+            };
+            return nfc.normalize(spelling).as_ref().into();
+        }
+        if ignore_case {
+            name.to_ascii_uppercase()
+        } else {
+            name.to_owned()
+        }
+    };
+    const ERROR: &str =
+        "Cannot restore snapshot aliases that differ only in case or Unicode spelling";
+    let mut wanted = HashMap::new();
+    for path in paths {
+        ensure!(wanted.insert(key(path.as_os_str()), path).is_none(), ERROR);
+    }
+    // Git's icase pathspec can miss Unicode aliases such as É.txt and é.txt.
+    // Compare the planned paths against all names in the prospective index.
+    let names = run(shadow(dir)?
+        .env("GIT_INDEX_FILE", index)
+        .args(["ls-files", "-z"]))?;
+    for name in names.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+        let name = OsStr::from_bytes(name);
+        ensure!(
+            wanted.get(&key(name)).is_none_or(|p| p.as_os_str() == name),
+            ERROR
+        );
+    }
+    Ok(())
+}
 
 fn exclude(path: &OsStr) -> OsString {
     let mut bytes = b":(exclude,literal)".to_vec();
@@ -27,7 +114,17 @@ pub(super) fn stage(dir: &Store, repo: &Store, home: Option<&Path>) -> Result<()
     if let Some(home) = home {
         exclusions.push(exclude(home.as_os_str()));
     }
-    let others = run(shadow(dir)?
+    // Only these operations enumerate the worktree for new index entries.
+    // Probe once per checkpoint, including when the working folder changes.
+    let ignore_case = ignores_case(&std::env::current_dir()?);
+    let scan = || -> Result<Command> {
+        let mut git = shadow(dir)?;
+        if let Some(value) = ignore_case {
+            git.arg("-c").arg(format!("core.ignorecase={value}"));
+        }
+        Ok(git)
+    };
+    let others = run(scan()?
         .args([
             "ls-files",
             "--others",
@@ -84,7 +181,7 @@ pub(super) fn stage(dir: &Store, repo: &Store, home: Option<&Path>) -> Result<()
             .open(file)?
             .write_all(&patterns)?;
     }
-    run(shadow(dir)?.args(["add", "-A", "--", "."]).args(exclusions))?;
+    run(scan()?.args(["add", "-A", "--", "."]).args(exclusions))?;
     Ok(())
 }
 

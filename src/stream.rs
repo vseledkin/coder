@@ -14,6 +14,7 @@ pub struct Decoder {
     summary: String,
     summaries: Vec<String>,
     details: Vec<Value>,
+    detail_slots: BTreeMap<(u64, String), usize>,
     refused: bool,
     calls: BTreeMap<u64, Value>,
     usage: Value,
@@ -22,6 +23,14 @@ pub struct Decoder {
     items: BTreeMap<u64, Value>,
     partial: String,
     invalid_input: bool,
+}
+
+pub(crate) fn refused(item: &Value) -> bool {
+    item["type"] == "message"
+        && item["role"] != "user"
+        && item["content"]
+            .as_array()
+            .is_some_and(|parts| parts.iter().any(|part| part["type"] == "refusal"))
 }
 
 fn append(v: &mut Value, s: &str) {
@@ -77,14 +86,22 @@ impl Decoder {
             .flatten()
             .filter(|v| v.is_object())
         {
-            let Some(current) = part["index"]
-                .as_u64()
-                .and_then(|i| self.details.get_mut(i as usize))
-                .filter(|v| v["type"] == part["type"])
-            else {
+            // An index is a provider identifier, not a position in the
+            // arrival list. Keep encounter order and never size by wire ID.
+            let Some(index) = part["index"].as_u64() else {
                 self.details.push(part.clone());
                 continue;
             };
+            let kind = field(part, "type").unwrap_or_default().to_owned();
+            let slot = *self
+                .detail_slots
+                .entry((index, kind))
+                .or_insert(self.details.len());
+            if slot == self.details.len() {
+                self.details.push(part.clone());
+                continue;
+            }
+            let current = &mut self.details[slot];
             for (key, value) in part.as_object().into_iter().flatten() {
                 if matches!(key.as_str(), "text" | "summary" | "data" | "signature")
                     && let Some(s) = value.as_str()
@@ -114,7 +131,12 @@ impl Decoder {
                     crate::terminal::finish_thought(true);
                 }
             }
+            "response.refusal.delta" | "response.refusal.done" => self.refused = true,
+            "response.content_part.added" | "response.content_part.done" => {
+                self.refused |= p["part"]["type"] == "refusal";
+            }
             "response.output_item.done" if p["item"].is_object() => {
+                self.refused |= refused(&p["item"]);
                 self.end_summary();
                 if control.is_some() {
                     crate::terminal::finish_thought(true);
@@ -130,6 +152,16 @@ impl Decoder {
                 ensure!(result.is_object(), "Missing response body");
                 if kind == "response.incomplete" {
                     result["status"] = json!("incomplete");
+                }
+                // Preserve any refusal before assembled items replace a
+                // sparse final envelope, including repeated output slots.
+                if result["refusal"].is_null()
+                    && (self.refused
+                        || result["output"]
+                            .as_array()
+                            .is_some_and(|items| items.iter().any(refused)))
+                {
+                    result["refusal"] = json!({"type":"refusal"});
                 }
                 // Completed item events include data a gateway can omit from its final envelope.
                 if !self.items.is_empty()
@@ -224,7 +256,10 @@ impl Decoder {
                 if p["usage"].is_object() {
                     self.usage = p["usage"].clone();
                 }
-                let choice = &p["choices"][0];
+                let Some(slot) = crate::chat::primary(p)? else {
+                    return Ok(None);
+                };
+                let choice = &p["choices"][slot];
                 if let Some(reason) = field(choice, "finish_reason") {
                     self.finish = Some(reason.into());
                 }

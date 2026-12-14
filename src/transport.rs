@@ -529,10 +529,11 @@ impl<'a> Transport<'a> {
             if let Some(id) = session {
                 req = req.header("session_id", id);
             } else if path == "/chat/completions"
-                && reqwest::Url::parse(&url)
-                    .ok()
-                    .and_then(|url| url.host_str().map(str::to_owned))
-                    .is_some_and(|host| host == "openrouter.ai" || host.ends_with(".openrouter.ai"))
+                && reqwest::Url::parse(&url).ok().is_some_and(|url| {
+                    crate::catalog::service_host(&url).is_some_and(|host| {
+                        host == "openrouter.ai" || host.ends_with(".openrouter.ai")
+                    })
+                })
             {
                 req = req.header("x-session-id", self.session_id.to_string());
             }
@@ -609,8 +610,8 @@ impl<'a> Transport<'a> {
                     self.exchange(req, token.as_deref(), refresh),
                 ))?
             };
-            if let Some(value) = result {
-                validate_reply(path, &value)?;
+            if let Some(mut value) = result {
+                validate_reply(path, &mut value)?;
                 return Ok(value);
             }
             rejected = token;
@@ -736,7 +737,7 @@ async fn discovery(req: reqwest::RequestBuilder, refresh: bool) -> Result<Option
 }
 
 // Some gateways return HTTP 200 for interrupted JSON bodies and upstream errors.
-fn validate_reply(path: &str, value: &Value) -> Result<()> {
+fn validate_reply(path: &str, value: &mut Value) -> Result<()> {
     let messages = path == "/v1/messages"
         || path.ends_with(":rawPredict")
         || path.ends_with(":streamRawPredict");
@@ -773,8 +774,15 @@ fn validate_reply(path: &str, value: &Value) -> Result<()> {
         matches!(field(value, "status"), Some("completed" | "incomplete"))
             && value["output"].is_array()
     } else {
-        let choice = &value["choices"][0];
-        choice["message"].is_object() && field(choice, "finish_reason").is_some()
+        // Match the streaming decoder. Keep usage for the full request, but
+        // never forward an alternative's text, refusal or tool calls.
+        let Some(slot) = crate::chat::primary(value)? else {
+            return Err(interrupted());
+        };
+        let choices = value["choices"].as_array_mut().ok_or_else(interrupted)?;
+        choices.swap(0, slot);
+        choices.truncate(1);
+        choices[0]["message"].is_object() && field(&choices[0], "finish_reason").is_some()
     };
     if !complete {
         return Err(interrupted());

@@ -18,6 +18,7 @@ User prompt and connection settings
 ├── Draft              keep attachments with the current prompt during recall and retries
 ├── Manual             authorize a shell command and decide whether its output can be shared
 ├── Attachments        preserve image numbers across deletions and rewinds
+├── Choice             select the primary alternative before handling tools
 ├── Progress           reminder timing, budget and reset on visible text
 ├── Vim                multiply counts on both sides of an operator
 ├── Imports            count repeated usage snapshots and message revisions once
@@ -92,6 +93,7 @@ equals the number of executions of the corresponding journal slot.
 | [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
 | [Attachments](Coder/Attachments.lean) proves that legacy image ranges are disjoint and earlier numbers stay reserved after a rewind. | [ACP session replay](../tests/cli/image_parity.rs) records `imageOwners` across a missing file, a rewind, a named attachment and a legacy handoff. The model assumes decoded numbers and excludes ambiguous files. Filesystem operations remain outside the proof. |
+| [Choice](Coder/Choice.lean) proves that a valid indexed packet selects a position exactly when it contains a unique primary, and that a missing index is allowed only in a singleton. | Lean renders the [Rust selector](../src/chat/choice.rs). `choicePackets` compares 85 arrays of zero to three choices. `primaryChoice` captures [real commands and replies](../tests/cli/limits.rs) from JSON and streamed alternatives, including billing and saved history. JSON decoding and the HTTP stack remain outside the proof. |
 | [Progress](Coder/Progress.lean) proves when a note is due, the budget bound, rearming, visible reset and saturation. | Lean renders the [Rust scheduler](../src/progress/reminder.rs). `timedNotes` captures clock boundaries. `progressNotes` measures notes on twelve requests and their journal indexes in a [CLI run](../tests/cli/progress.rs). The model takes visibility as an input. Rust tests exercise ANSI stripping and Unicode widths. |
 | [Vim](Coder/Vim.lean) proves bounds, multiplication before saturation and invariance under swapping counts. | [Composer tests](../src/terminal/tests.rs) capture remaining and restored word counts in `vimCounts`. Lean renders the [count functions](../src/terminal/vi/count.rs). The deletion examples start at the first word. Grapheme segmentation, folded content and input decoding are tested separately. |
 | [Imports](Coder/Imports.lean) proves snapshot idempotence, conservation for nondecreasing totals and selection of the last complete usage across a revision history. | [Local usage logs](../tests/cli/stats_parity.rs) check per-model calls and totals with `uniqueUsage`. Lean renders the [duplicate decisions](../src/stats/duplicates.rs). Decoding, grouping by identity and reading files remain outside these proofs. |
@@ -136,8 +138,9 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Seventy-four negative controls require
-Lean to reject a fourth reminder, an early reminder, suppression by invisible text,
+`propext`, `Classical.choice` and `Quot.sound`. Seventy-seven negative controls require
+Lean to reject selecting an alternate choice, accepting two primary choices,
+executing an alternate tool, a fourth reminder, an early reminder, suppression by invisible text,
 reassignment of a missing image, addition of Vim counts,
 deletion of too many words, an incomplete record replacing complete counts, a duplicated
 charge, an edit losing repeated items, a stale worktree registration, a merge overwriting an

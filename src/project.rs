@@ -121,11 +121,13 @@ fn append(text: &mut String, path: &Path, tag: &str) -> Result<()> {
     Ok(())
 }
 
+/// A personal workspace has no project decision. A real project can have
+/// an explicit opt-out even if the folder itself has since been trusted.
 pub fn task(
     store: &Store,
     settings: &Value,
     cwd: &Path,
-    enabled: bool,
+    enabled: Option<bool>,
     prompt: &str,
 ) -> Result<String> {
     let project = Project::at(cwd)?;
@@ -138,7 +140,7 @@ pub fn task(
         shell.rsplit('/').next().unwrap_or("sh"),
         chrono::Local::now().format("%Y-%m-%d")
     );
-    if project.root.join(".git").exists() {
+    if enabled.is_some() && project.root.join(".git").exists() {
         text.push_str(&format!("git repository: {}\n", project.root.display()));
     }
     text.push_str("</environment>\n");
@@ -146,31 +148,32 @@ pub fn task(
     if own.is_file() {
         append(&mut text, &own, "user_instructions")?;
     }
-    let files = project.instructions();
-    let key = project
-        .root
-        .to_str()
-        .context("Project path must be UTF-8")?;
-    let trusted = project.trusted(&config::settings(store)?);
-    if enabled && trusted {
-        for file in files {
-            if file != own {
-                append(&mut text, &file, "project_instructions")?;
+    let mut sources = None;
+    if let Some(enabled) = enabled {
+        let files = project.instructions();
+        let key = project
+            .root
+            .to_str()
+            .context("Project path must be UTF-8")?;
+        let trusted = project.trusted(&config::settings(store)?);
+        if enabled && trusted {
+            sources = Some(&project);
+            for file in files {
+                if file != own {
+                    append(&mut text, &file, "project_instructions")?;
+                }
+            }
+        } else if !files.is_empty() || crate::skills::has_project_skills(store, &project)? {
+            if trusted {
+                ui_eprintln!("This session excludes project instructions and skills in {key:?}.");
+            } else {
+                ui_eprintln!(
+                    "Skipped project instructions in {key:?}. Until you trust this folder, its AGENTS.md and project skills are left out. Run coder trust to include them."
+                );
             }
         }
-    } else if !files.is_empty() || crate::skills::has_project_skills(store, &project)? {
-        if trusted {
-            ui_eprintln!("This session excludes project instructions and skills in {key:?}.");
-        } else {
-            ui_eprintln!(
-                "Skipped project instructions in {key:?}. Until you trust this folder, its AGENTS.md and project skills are left out. Run coder trust to include them."
-            );
-        }
     }
-    text.push_str(&crate::skills::context(
-        store,
-        (enabled && trusted).then_some(&project),
-    )?);
+    text.push_str(&crate::skills::context(store, sources)?);
     text.push_str(&crate::mcp::context(settings)?);
     text.push_str("</context>\n\n");
     text.push_str(prompt);

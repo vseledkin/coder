@@ -34,13 +34,19 @@ const SERVICES: &[(&str, &str)] = &[
     ("aiplatform.googleapis.com", "google-vertex-anthropic"),
 ];
 
+/// Ignore a DNS root dot when matching provider capabilities.
+pub(crate) fn service_host(url: &Url) -> Option<&str> {
+    let host = url.host_str()?;
+    Some(host.strip_suffix('.').unwrap_or(host))
+}
+
 pub(crate) fn efforts(store: &Store, route: &Route) -> Vec<&'static str> {
     static BUNDLED: LazyLock<Value> = LazyLock::new(|| {
         serde_json::from_str(include_str!("efforts.json")).expect("valid bundled efforts")
     });
     let cache = store.read("models.json", Value::Null).unwrap_or_default();
     let url = Url::parse(&route.base).ok();
-    let host = url.as_ref().and_then(Url::host_str).unwrap_or_default();
+    let host = url.as_ref().and_then(service_host).unwrap_or_default();
     let plain = route.model.split('@').next().unwrap_or_default();
     let bare = plain.rsplit('/').next().unwrap_or_default();
     for table in [&cache["efforts"], &*BUNDLED] {
@@ -189,7 +195,7 @@ pub(crate) fn sync(
             continue;
         };
         let api = field(p, "api").and_then(|s| Url::parse(s).ok());
-        let service = api.as_ref().and_then(Url::host_str).unwrap_or(name);
+        let service = api.as_ref().and_then(service_host).unwrap_or(name);
         for (slug, info) in models {
             if !info.is_object() || slug.is_empty() {
                 continue;
@@ -316,13 +322,8 @@ fn save_models(
 /// Apply the reasoning controls supported by a chat-completions service.
 pub(crate) fn chat_reasoning(route: &Route, body: &mut Value) {
     let url = Url::parse(&route.base).ok();
-    let host = url.as_ref().and_then(Url::host_str).unwrap_or_default();
-    let model = route
-        .model
-        .rsplit('/')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let host = url.as_ref().and_then(service_host).unwrap_or_default();
+    let model = crate::chat::slug(route);
     let starts = |prefixes: &[&str]| prefixes.iter().any(|p| model.starts_with(p));
     let at = |domains: &[&str]| {
         domains

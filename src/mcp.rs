@@ -11,6 +11,7 @@ use clap::{Args, Subcommand};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 pub(crate) mod editor;
+mod input;
 mod outcome;
 mod pagination;
 mod persistent;
@@ -614,22 +615,33 @@ impl<'a> Rpc<'a> {
             }),
         )?;
         rpc.version = Some(field(&hello, "protocolVersion").unwrap_or(PROTOCOL).into());
-        rpc.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
+        rpc.send(
+            &json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+            Instant::now() + timeout,
+        )?;
         Ok(rpc)
     }
 
-    fn send(&mut self, packet: &Value) -> Result<Option<reqwest::blocking::Response>> {
+    fn send(
+        &mut self,
+        packet: &Value,
+        deadline: Instant,
+    ) -> Result<Option<reqwest::blocking::Response>> {
         if let Some(process) = &mut self.process {
             let stdin = process
                 .child
                 .stdin
                 .as_mut()
                 .context("Server closed input")?;
-            if writeln!(stdin, "{packet}")
-                .and_then(|()| stdin.flush())
-                .is_err()
-            {
+            if let Err(error) = input::send(stdin, packet, deadline) {
+                // A partial frame would corrupt the next request on a reused worker.
                 self.process.take();
+                if error.kind() == std::io::ErrorKind::TimedOut {
+                    bail!(
+                        "no answer from the server in {} seconds",
+                        self.timeout.as_secs_f64()
+                    );
+                }
                 bail!("the server stopped before replying");
             }
             return Ok(None);
@@ -637,7 +649,7 @@ impl<'a> Rpc<'a> {
         let mut request = self
             .client
             .post(field(self.spec, "url").context("Missing MCP URL")?)
-            .timeout(self.timeout)
+            .timeout(deadline.saturating_duration_since(Instant::now()))
             .header("Accept", "application/json, text/event-stream")
             .json(packet);
         for (k, v) in self.spec["headers"].as_object().into_iter().flatten() {
@@ -718,10 +730,10 @@ impl<'a> Rpc<'a> {
         crate::transport::safe_message(&reason, None)
     }
 
-    fn take(&mut self, message: Value) -> Result<Option<Value>> {
+    fn take(&mut self, message: Value, deadline: Instant) -> Result<Option<Value>> {
         if message.is_array() {
             for m in message.as_array().context("Invalid batch")? {
-                if let Some(v) = self.take(m.clone())? {
+                if let Some(v) = self.take(m.clone(), deadline)? {
                     return Ok(Some(v));
                 }
             }
@@ -733,7 +745,7 @@ impl<'a> Rpc<'a> {
                 } else {
                     answer["error"] = json!({"code":-32601,"message":"Unsupported method"});
                 }
-                self.send(&answer)?;
+                self.send(&answer, deadline)?;
             }
         } else if message["id"] == self.id
             && (message.get("result").is_some() || !message["error"].is_null())
@@ -749,7 +761,11 @@ impl<'a> Rpc<'a> {
         Ok(None)
     }
 
-    fn stream(&mut self, response: reqwest::blocking::Response) -> Result<Option<Value>> {
+    fn stream(
+        &mut self,
+        response: reqwest::blocking::Response,
+        deadline: Instant,
+    ) -> Result<Option<Value>> {
         use std::io::Read;
         let mut line = Vec::new();
         let mut data = Vec::new();
@@ -781,7 +797,7 @@ impl<'a> Rpc<'a> {
                 data.push(b'\n');
             } else if field.is_empty() && !data.is_empty() {
                 if let Ok(message) = serde_json::from_slice(&data)
-                    && let Some(value) = self.take(message)?
+                    && let Some(value) = self.take(message, deadline)?
                 {
                     return Ok(Some(value));
                 }
@@ -801,7 +817,8 @@ impl<'a> Rpc<'a> {
         if !params.is_null() {
             req["params"] = params;
         }
-        if let Some(response) = self.send(&req)? {
+        let deadline = Instant::now() + self.timeout;
+        if let Some(response) = self.send(&req, deadline)? {
             let stream = response
                 .headers()
                 .get("content-type")
@@ -812,13 +829,12 @@ impl<'a> Rpc<'a> {
                         .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("text/event-stream"))
                 });
             return if stream {
-                self.stream(response)?
+                self.stream(response, deadline)?
             } else {
-                self.take(response.json().map_err(|e| e.without_url())?)?
+                self.take(response.json().map_err(|e| e.without_url())?, deadline)?
             }
             .context("No matching MCP response");
         }
-        let deadline = Instant::now() + self.timeout;
         loop {
             let process = self.process.as_ref().context("No MCP process")?;
             ensure!(
@@ -851,7 +867,7 @@ impl<'a> Rpc<'a> {
                     bail!("the server stopped before replying: {reason}");
                 }
             };
-            if let Some(value) = self.take(line)? {
+            if let Some(value) = self.take(line, deadline)? {
                 return Ok(value);
             }
         }

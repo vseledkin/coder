@@ -202,6 +202,14 @@ pub(crate) fn count(store: &Store, project: Option<&Project>) -> Result<usize> {
 }
 
 pub fn list(store: &Store, project: Option<&Project>) -> Result<()> {
+    show(store, project)?;
+    if project.is_none() {
+        ui_println!("This folder is not trusted, so its own skills are left out.");
+    }
+    Ok(())
+}
+
+pub(crate) fn show(store: &Store, project: Option<&Project>) -> Result<()> {
     let found = discover(store, project)?;
     if found.is_empty() {
         ui_println!("No skills found. Add NAME/SKILL.md under one of these directories.");
@@ -217,9 +225,6 @@ pub fn list(store: &Store, project: Option<&Project>) -> Result<()> {
             crate::history::single_line(&s.path.to_string_lossy()),
             if s.hidden { " (manual only)" } else { "" }
         );
-    }
-    if project.is_none() {
-        ui_println!("This folder is not trusted, so its own skills are left out.");
     }
     Ok(())
 }
@@ -359,7 +364,7 @@ pub fn expand(store: &Store, project: Option<&Project>, line: &str) -> Result<Op
     let Some(raw) = line.trim().strip_prefix('/') else {
         return Ok(None);
     };
-    let (key, args) = raw.split_once(' ').unwrap_or((raw, ""));
+    let (key, args) = raw.split_once(char::is_whitespace).unwrap_or((raw, ""));
     let args = args.trim();
     let Some(key) = name(key) else {
         return Ok(None);

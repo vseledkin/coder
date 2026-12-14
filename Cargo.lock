@@ -375,6 +375,7 @@ dependencies = [
  "getrandom 0.4.4",
  "glob",
  "google-cloud-auth",
+ "icu_normalizer",
  "imagesize",
  "ipnet",
  "mimalloc",

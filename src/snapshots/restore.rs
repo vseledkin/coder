@@ -322,6 +322,7 @@ fn prepare(dir: &Store, selected: &[&Change]) -> Result<Restore> {
         Some(inverse)
     };
     let change = edits.change(edits.add(dir, &clean)?);
+    guard::case_aliases(dir, &edits.index, &paths)?;
     Ok(Restore {
         change,
         conflicts: overwritten.into_keys().collect(),

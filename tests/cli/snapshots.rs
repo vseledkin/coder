@@ -120,6 +120,136 @@ fn stale_shadow_lock_recovery_leaves_user_index_and_other_locks_intact() {
 }
 
 #[test]
+fn an_invalid_snapshot_lock_never_authorizes_index_cleanup_or_a_restore() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    task(&f, &root, "echo edit > file");
+    let repo = fs::read_dir(f.home.path().join("snapshots"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let lock = repo.join("freehand.lock");
+    let stale = repo.join("index.lock");
+    let unrelated = f.home.path().join("unrelated");
+    fs::write(&stale, b"busy").unwrap();
+    fs::remove_file(&lock).unwrap();
+    std::os::unix::fs::symlink(&unrelated, &lock).unwrap();
+    let out = chat(&f, &root, "/undo --yes");
+    assert!(out.contains("Invalid snapshot lock"), "{out}");
+    assert_eq!(fs::read(&stale).unwrap(), b"busy");
+    assert!(!unrelated.exists());
+    assert_eq!(fs::read(root.join("file")).unwrap(), b"edit\n");
+    fs::remove_file(&lock).unwrap();
+    let out = chat(&f, &root, "/undo --yes");
+    assert!(!root.join("file").exists() && !stale.exists(), "{out}");
+}
+
+#[test]
+fn undo_respects_worktree_case_rules_even_when_the_snapshot_repository_disagrees() {
+    for prefix in ["", "ı"] {
+        let f = Fixture::new();
+        let root = f.home.path().join("work");
+        fs::create_dir(&root).unwrap();
+        let original = root.join(format!("{prefix}Foo.txt"));
+        let renamed = root.join(format!("{prefix}foo.txt"));
+        fs::write(&original, b"keep me\n").unwrap();
+        let opposite = !renamed.exists();
+        task(
+            &f,
+            &root,
+            &format!(
+                r#"git --git-dir "$HOME"/snapshots/* config core.ignorecase {opposite} && mv {prefix}Foo.txt tmp && mv tmp {prefix}foo.txt && echo changed > {prefix}other"#
+            ),
+        );
+        assert!(renamed.is_file() && root.join(format!("{prefix}other")).is_file());
+        let out = chat(&f, &root, "/undo --yes");
+        assert_eq!(
+            fs::read(&original).ok().as_deref(),
+            Some(&b"keep me\n"[..]),
+            "{out}"
+        );
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1, "{out}");
+    }
+}
+
+#[test]
+fn restoring_old_checkpoints_cannot_remove_the_only_copy_of_a_case_alias() {
+    for (before, after, legacy) in [("Foo.txt", "foo.txt", true), ("É.txt", "é.txt", false)] {
+        let f = Fixture::new();
+        let root = f.home.path().join("work");
+        fs::create_dir(&root).unwrap();
+        let original = root.join(before);
+        fs::write(&original, "keep me\n").unwrap();
+        let insensitive = root.join(after).exists();
+        // Force the old index format for ASCII. Git can still create both
+        // entries for non-ASCII names with core.ignorecase enabled.
+        let mut command = format!("mv {before} tmp && mv tmp {after} && echo changed > other");
+        if legacy {
+            command.push_str(r#" && git --git-dir "$HOME"/snapshots/* --work-tree . -c core.ignorecase=false add -A"#);
+        }
+        task(&f, &root, &command);
+        assert!(root.join("other").is_file());
+        let out = chat(&f, &root, "/undo --yes");
+        assert!(original.is_file(), "{out}");
+        assert_eq!(fs::read(original).unwrap(), b"keep me\n");
+        if root.join("other").exists() {
+            assert!(insensitive && out.contains("differ only in case"), "{out}");
+        }
+    }
+}
+
+#[test]
+fn undo_keeps_the_only_copy_when_canonical_unicode_spellings_alias() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    let original = root.join("é.txt");
+    let decomposed = "e\u{301}.txt";
+    fs::write(&original, "keep me\n").unwrap();
+    let aliases = root.join(decomposed).exists();
+    task(
+        &f,
+        &root,
+        &format!(
+            r#"git --git-dir "$HOME"/snapshots/* config core.precomposeunicode false && mv é.txt tmp && mv tmp {decomposed} && echo changed > other"#
+        ),
+    );
+    assert!(root.join("other").is_file() && root.join(decomposed).is_file());
+    let out = chat(&f, &root, "/undo --yes");
+    assert!(original.is_file(), "{out}");
+    assert_eq!(fs::read(original).unwrap(), b"keep me\n");
+    if root.join("other").exists() {
+        assert!(aliases && out.contains("alias"), "{out}");
+    }
+}
+
+#[test]
+fn file_rewind_without_a_plan_never_truncates_the_conversation() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("file");
+    fs::write(&file, "old\n").unwrap();
+    task(&f, &root, "echo edit > file");
+    fs::write(&file, "old\n").unwrap();
+    let saved = session(&f);
+    let files = ["transcript.json", "messages.json", "snapshots.json"];
+    let before = files.map(|name| fs::read(saved.join(name)).unwrap());
+    for line in ["/rewind 1 files", "/rewind 1 files --yes"] {
+        let out = chat(&f, &root, line);
+        assert!(out.contains("No matching file changes"), "{out}");
+        assert_eq!(fs::read(&file).unwrap(), b"old\n");
+        assert_eq!(
+            before,
+            files.map(|name| fs::read(saved.join(name)).unwrap())
+        );
+    }
+}
+
+#[test]
 fn nested_repositories_block_the_whole_restore_and_keep_the_chat_usable() {
     for during in [true, false] {
         let f = Fixture::new();

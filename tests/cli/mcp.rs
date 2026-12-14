@@ -395,3 +395,81 @@ fn editor_http_reuses_a_valid_session_after_a_tool_error_and_reopens_after_expir
     );
     assert_eq!(success(child), "ok\n");
 }
+
+#[test]
+fn blocked_stdio_write_times_out_and_retires_the_partial_worker() {
+    for persistent in [false, true] {
+        let f = Fixture {
+            home: tempfile::tempdir_in("/tmp").unwrap(),
+            ..Fixture::new()
+        };
+        let root = f.home.path();
+        // The first server keeps stdin open without reading another byte.
+        // No next call can safely append to the partial JSON frame.
+        let script = r#"echo $$ >> starts
+read -r init
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r ready
+if [ ! -e first ]; then
+    : > first
+    exec sleep 5
+fi
+head -n 1 >> calls || exit 1
+echo '{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"restored"}]}}'
+read -r again"#;
+        let settings = json!({"mcp_servers":{"stall":{"command":"/bin/sh","args":["-c",script],"persistent":persistent}}});
+        fs::write(root.join("config.json"), settings.to_string()).unwrap();
+        let input = root.join("arguments");
+        let payload = json!({"data":"x".repeat(2_000_000)});
+        fs::write(&input, payload.to_string()).unwrap();
+        let mut child = f
+            .cmd(&["mcp", "call", "stall", "echo", "-", "--timeout", "0.5"])
+            .stdin(fs::File::open(&input).unwrap())
+            .spawn()
+            .unwrap();
+        if child
+            .wait_timeout(Duration::from_secs(3))
+            .unwrap()
+            .is_none()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("MCP input blocked beyond the request deadline");
+        }
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains("no answer from the server in 0.5 seconds"),
+            "{out:?}"
+        );
+        // A fresh, responsive worker must receive the entire large frame.
+        fs::write(
+            &input,
+            json!({"data":payload["data"], "retry":true}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            success(
+                f.cmd(&["mcp", "call", "stall", "echo", "-", "--timeout", "3"])
+                    .stdin(fs::File::open(input).unwrap())
+                    .spawn()
+                    .unwrap()
+            ),
+            "restored\n"
+        );
+        success(f.cmd(&["mcp", "remove", "stall"]).spawn().unwrap());
+        assert_eq!(
+            fs::read_to_string(root.join("starts"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+        let calls = fs::read_to_string(root.join("calls")).unwrap();
+        let req: Value = serde_json::from_str(&calls).unwrap();
+        assert_eq!(req["params"]["arguments"]["retry"], true);
+        assert!(req["params"]["arguments"]["data"] == payload["data"]);
+    }
+}

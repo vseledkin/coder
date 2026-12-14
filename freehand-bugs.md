@@ -1216,3 +1216,105 @@ in the context. A malformed report with 4 input tokens, 9 cached tokens
 and boolean `true` for output then published 4, 9 and 1. Coder
 [clears old samples and validates all three counts together](tests/harbor_adapter.py).
 A valid charge remains independently reportable.
+
+## FH-084 · Chat alternatives share one stream accumulator
+
+**Impact** · Text, reasoning and tool calls from different alternatives can be combined.
+
+Feed `providers.Chat.read_stream` a chunk with choice 1 containing
+`alternate ` followed by choice 0 containing `primary`. Freehand returned
+`alternate primary`. Coder [selects choice zero](src/chat/choice.rs)
+before accepting deltas or dispatching tools. [Process tests](tests/cli/limits.rs)
+cover alternative commands, refusal flags, text, history and request usage.
+
+## FH-085 · Sparse reasoning details corrupt earlier signatures
+
+**Impact** · A gateway can receive corrupted reasoning data on the next tool turn.
+
+Send encrypted fragments with index/data pairs 7/ab, 0/12, 7/cd and 0/34.
+Freehand's `_merge_stream_list` returned 0/ab1234 and 7/cd. Coder
+[groups by the declared index and type](src/stream.rs), preserving the
+first encounter order, and sends 7/abcd and 0/1234.
+
+## FH-086 · A completed tool item can erase a refusal
+
+**Impact** · An explicitly declined response can still present a runnable tool call.
+
+Send a Responses `response.refusal.done` event, a completed function call,
+then a final envelope with a refusal in an assistant message. Freehand's
+`providers.read_stream` returned the function call alone with status
+`completed`. Coder [retains the refusal](tests/cli/limits.rs), accounts
+for usage and discards tool calls without writing the refused text into history.
+
+## FH-087 · A lookalike host gets provider-specific reasoning history
+
+**Impact** · Reasoning content can be sent to an unrelated service, or omitted
+when a provider needs it.
+
+Use `Chat.body` with model `hosted-reasoner`, high effort and a prior
+assistant message containing reasoning. Freehand applied DeepSeek reasoning
+and replay to `notdeepseek.com`, and OpenRouter behavior to
+`openrouter.ai.example`. It missed DeepSeek at `api.deepseek.com.`.
+Coder [matches domain boundaries and handles a final DNS dot](src/agent/conformance.rs).
+
+## FH-088 · MCP timeout omits a blocked request write
+
+**Impact** · A server that stops reading can block a call and subsequent
+requests to the same worker.
+
+Start a stdio fixture that answers initialization, reads the initialized
+notification and then sleeps for 1.5 seconds. With a 0.2 second timeout and
+a 2 MB argument, Freehand's `Client.call` returned only after the worker
+exited, 1.507 seconds later. Coder [bounds writes](src/mcp/input.rs)
+and [checks fresh workers in direct and persistent modes](tests/cli/mcp.rs).
+
+## FH-089 · A redirected snapshot lock permits cleanup
+
+**Impact** · Undo can clear the index lock without owning the intended file lock.
+
+After checkpointing a new file, replace the private `freehand.lock` with
+a symlink to a missing test path and place a marker in `index.lock`.
+Freehand's `Snapshots.undo(require_end=True)` created the link target,
+removed the marker and deleted the file. Coder [checks the opened lock
+before cleanup](tests/cli/snapshots.rs) and refuses links and special files.
+
+## FH-090 · Undo can delete the sole copy of an aliased filename
+
+**Impact** · A case-only rename can lose the file on a case-insensitive volume.
+
+On macOS, checkpoint `É.txt`, rename through a temporary name to `é.txt`,
+add another file and finish the checkpoint. Freehand's private index
+contained both spellings. Undo left an empty directory. The same loss
+occurred with composed and decomposed spellings of `é.txt` after setting
+`core.precomposeunicode=false` on the private repository. The case probe
+also returned false for `ıFoo.txt` on this volume. Coder [probes an ASCII
+letter and rejects ambiguous restores](src/snapshots/guard.rs) before
+changing any files.
+
+## FH-091 · Slash commands fail on multiline arguments
+
+**Impact** · The editor recognizes a command that the runtime cannot expand.
+
+Create an `inspect.md` command and pass `/inspect` followed by a tab or
+newline and `now` to Freehand's `usercommands.expand`. Both returned
+`None`, while a space worked. Coder [splits on whitespace](src/skills.rs).
+
+## FH-092 · A template can select local images the user never entered
+
+**Impact** · A slash command can attach an unrelated private image.
+
+Create a local `reference.png` and a command template containing
+`Check $ARGUMENTS against reference.png`. Freehand selected the local
+file when composing `/inspect now`. Coder [selects images from the
+original arguments](tests/cli/skill_parity.rs), preserving the bytes
+captured when a screenshot was dropped.
+
+## FH-093 · Forking a personal session carries stale project consent
+
+**Impact** · A session with no project can retain a contradictory permission.
+
+Create an interactive Freehand session with `project=None`, set
+`project_instructions` to true in its config and fork it. The fork kept
+both the null project and the stale true flag. Coder [keeps the personal
+scope on resume, fork and new chat](tests/cli/skill_parity.rs). Older
+sessions without the project field continue to use their working folder.

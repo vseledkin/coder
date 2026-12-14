@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::{Read, Seek},
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt, process::CommandExt},
     path::Path,
     process::{Command, Output, Stdio},
     time::Duration,
@@ -120,8 +120,17 @@ impl Locked {
             !repo.0.is_symlink() && repo.0.parent().is_some_and(|d| !d.is_symlink()),
             "Invalid snapshot directory"
         );
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+            .open(repo.0.join("freehand.lock"))
+            .context("Invalid snapshot lock")?;
+        ensure!(lock.metadata()?.is_file(), "Invalid snapshot lock");
+        lock.lock()?;
         let guard = Self {
-            _lock: repo.lock("freehand.lock")?,
+            _lock: lock,
             index_lock: repo.0.join("index.lock"),
         };
         guard.clean();

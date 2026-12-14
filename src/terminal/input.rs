@@ -166,6 +166,16 @@ impl Screen {
     }
 
     pub(super) fn command_draft(&self) -> bool {
+        // Custom commands, skills, /init and /review send a message.
+        // Their arguments can carry screenshots just like ordinary prose.
+        if let Some((name, _)) = self
+            .input
+            .strip_prefix('/')
+            .and_then(|s| s.split_once(char::is_whitespace))
+            && (matches!(name, "init" | "review") || self.commands.contains_key(name))
+        {
+            return false;
+        }
         self.input.trim_start().starts_with(['!', '/']) && !self.pasted_message()
     }
 
@@ -207,7 +217,9 @@ impl Screen {
                 bail!("{}", self.command_hint(&self.input));
             }
         }
-        let prompt = expanded.as_deref().unwrap_or(&self.input);
+        // The same draft selects attachments at idle submission. A path
+        // that only occurs in a command template is just prompt text.
+        let prompt = self.input.as_str();
         if crate::images::references(prompt).next().is_some()
             || crate::images::markers(prompt).any(|m| self.drops.images.contains_key(m.as_str()))
             || crate::images::mentioned(prompt).next().is_some()

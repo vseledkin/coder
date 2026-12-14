@@ -87,6 +87,7 @@ pub(crate) struct RunOptions {
 #[derive(Clone, Copy)]
 pub(crate) enum Delivery<'a> {
     Turn,
+    Command(&'a str),
     Followup(&'a [crate::terminal::Input]),
     Queued { steered: bool, shell: bool },
 }
@@ -518,7 +519,11 @@ impl Session {
         if !resume && record.config.get("context_window").is_none() {
             apply_model(&mut record.config, &route.model);
         }
-        if record.config.get("project_instructions").is_none() {
+        // An explicit null marks a personal workspace. Legacy sessions
+        // without a project field still belong to their working folder.
+        if record.info.get("project") == Some(&Value::Null) {
+            record.config["project_instructions"] = json!(false);
+        } else if record.config.get("project_instructions").is_none() {
             record.config["project_instructions"] =
                 json!(project::Project::at(&record.cwd)?.trusted(settings));
         }
@@ -676,6 +681,9 @@ impl Session {
         )?;
         record.cwd = self.record.cwd.clone();
         record.config = saved.config;
+        if self.no_project() {
+            record.info["project"] = Value::Null;
+        }
         if self.record.config["project_instructions"] == false {
             record.config["project_instructions"] = json!(false);
         }
@@ -791,6 +799,10 @@ impl Session {
         Ok(())
     }
 
+    pub(crate) fn no_project(&self) -> bool {
+        self.record.info.get("project") == Some(&Value::Null)
+    }
+
     pub(crate) fn project_sources(&self, store: &Store) -> Result<Option<project::Project>> {
         project::Project::permitted(store, self.record.config["project_instructions"] == true)
     }
@@ -804,9 +816,21 @@ impl Session {
         attachments: Option<&crate::images::Drops>,
         delivery: Delivery<'_>,
     ) -> Result<()> {
-        let mut images =
-            attachments::collect(text, attachments, crate::images::limit(&self.record.config))?;
+        // Only the person's own command arguments can select local images.
+        // A filename in a prompt template is not a request to upload it.
+        let draft = match delivery {
+            Delivery::Command(original) => original,
+            _ => text,
+        };
+        let mut images = attachments::collect(
+            draft,
+            attachments,
+            crate::images::limit(&self.record.config),
+        )?;
         match delivery {
+            Delivery::Command(original) => {
+                images.recall = attachments.map(|drops| drops.recall(original));
+            }
             Delivery::Queued { shell: true, .. } => images.recall = Some(String::new()),
             Delivery::Followup(lines) => {
                 images.recall = Some(
@@ -883,7 +907,7 @@ impl Session {
                 store,
                 settings,
                 &self.record.cwd,
-                self.record.config["project_instructions"] == true,
+                (!self.no_project()).then_some(self.record.config["project_instructions"] == true),
                 text,
             )?;
             if !self.resumed && self.record.info["interactive"] == false && !prompt.ends_with('\n')

@@ -23,6 +23,7 @@ pub(crate) fn supported(cmd: &str) -> bool {
 
 pub(crate) struct Live {
     dir: Store,
+    no_project: bool,
     pub(crate) project_instructions: bool,
     calls: u64,
     tools: u64,
@@ -36,6 +37,7 @@ impl Live {
     pub(crate) fn new(session: &Session) -> Self {
         Self {
             dir: Store(session.dir.0.clone()),
+            no_project: session.no_project(),
             project_instructions: session.record.config["project_instructions"] == true,
             calls: session.meter.calls(),
             tools: session.extra["tool_calls"].as_u64().unwrap_or(0),
@@ -136,6 +138,7 @@ impl Live {
                     ui_println!("Your ChatGPT plan's usage: https://chatgpt.com/settings/usage");
                 }
             }
+            "/skills" if self.no_project => skills::show(store, None)?,
             "/skills" => skills::list(
                 store,
                 crate::project::Project::permitted(store, self.project_instructions)?.as_ref(),

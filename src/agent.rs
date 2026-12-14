@@ -341,10 +341,7 @@ pub(crate) fn decode_response(mut data: Value) -> Result<Turn> {
                     content.is_array() || content.is_string(),
                     "Missing message content"
                 );
-                if content
-                    .as_array()
-                    .is_some_and(|parts| parts.iter().any(|part| part["type"] == "refusal"))
-                {
+                if crate::stream::refused(&item) {
                     return Err(Refusal(turn.usage).into());
                 }
                 turn.text.push_str(&reply_text(content));

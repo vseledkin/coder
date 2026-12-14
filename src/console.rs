@@ -422,7 +422,7 @@ pub fn run(
                     continue;
                 }
                 if is_command(line) {
-                    match driver.slash(&mut session, &mut route, line, &mut setup_message) {
+                    match driver.slash(&mut session, &mut route, &input, &mut setup_message) {
                         Ok(true) => break,
                         Ok(false) => continue,
                         Err(e) => {
@@ -525,9 +525,13 @@ impl Console<'_> {
             route,
             prompt,
             input.and_then(crate::terminal::Input::attachments),
-            match input.map(|i| &i.origin) {
-                Some(crate::terminal::Origin::Followup(lines)) => {
-                    crate::session::Delivery::Followup(lines)
+            match input {
+                Some(crate::terminal::Input {
+                    origin: crate::terminal::Origin::Followup(lines),
+                    ..
+                }) => crate::session::Delivery::Followup(lines),
+                Some(draft) if draft.local_text().is_some_and(is_command) => {
+                    crate::session::Delivery::Command(&draft.text)
                 }
                 _ => crate::session::Delivery::Turn,
             },
@@ -639,6 +643,9 @@ impl Console<'_> {
         let mut record = Record::new(next, s.record.agent, s.record.project.clone(), "")?;
         record.info["interactive"] = json!(true);
         record.info["worktree"] = s.record.info["worktree"].clone();
+        if s.no_project() {
+            record.info["project"] = Value::Null;
+        }
         record.config["max_turns"] = json!(limit);
         record.config["project_instructions"] = s.record.config["project_instructions"].clone();
         Session::open(self.store, settings, record, OpenMode::New, false)
@@ -648,9 +655,10 @@ impl Console<'_> {
         &mut self,
         s: &mut Session,
         route: &mut Route,
-        line: &str,
+        input: &crate::terminal::Input,
         notice: &mut Option<String>,
     ) -> Result<bool> {
+        let line = input.text.trim_end();
         let (cmd, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let args = args.trim();
         if live_command(cmd) && (cmd != "/help" || crate::terminal::enabled()) {
@@ -867,10 +875,10 @@ impl Console<'_> {
                         if !crate::terminal::enabled() {
                             return Err(error);
                         }
-                        crate::terminal::input(line.to_owned());
+                        crate::terminal::restore(input.clone());
                         return self.login(s, route, "", notice, true);
                     }
-                    self.turn(s, route, &task, None)?.answer?;
+                    self.turn(s, route, &task, Some(input))?.answer?;
                 } else if crate::terminal::enabled() {
                     crate::terminal::correct(line);
                 } else {

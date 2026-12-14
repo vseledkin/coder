@@ -46,6 +46,7 @@ fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
+cp ../src/chat/choice.rs "$dir/choice.rs"
 cp ../src/progress/reminder.rs "$dir/reminder.rs"
 cp ../src/terminal/vi/count.rs "$dir/count.rs"
 cp ../src/stats/duplicates.rs "$dir/duplicates.rs"
@@ -85,6 +86,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedProgressSource : (include_str "reminder.rs") = Coder.Progress.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedProgressSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedChoiceSource : (include_str "choice.rs") = Coder.Choice.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedChoiceSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -230,6 +236,7 @@ reject_changed_source() {
     echo "Lean rejected $label as expected."
 }
 reject_changed_source TraceDelta delta 's/keep <= len/keep >= len/' 'a prefix longer than the previous request'
+reject_changed_source Choice choice 's/if index == 0/if index == 1/' 'routing a tool call from choice one'
 reject_changed_source Progress reminder 's/self.sent >= MAX_REMINDERS/self.sent > MAX_REMINDERS/' 'a fourth reminder during uninterrupted silence'
 reject_changed_source Vim count 's/1) [*] motion/1) + motion/' 'adding Vim counts instead of multiplying'
 reject_changed_source Imports duplicates 's/!previous_complete/previous_complete/' 'partial usage replacing a complete record'
@@ -276,6 +283,8 @@ reject_changed_observation() {
 
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'
+reject_changed_observation choicePackets 'accepting two primary choices' 's/\[0,3,0,0,2,1/[2,3,0,0,2,1/'
+reject_changed_observation primaryChoice 'a command executed from another alternative' 's/1,1,0,1,35/1,1,1,2,35/'
 reject_changed_observation progressNotes 'an invisible update resetting the reminder budget' 's/1,1,1,1,1,1,2/0,1,1,1,1,1,2/'
 reject_changed_observation timedNotes 'an early reminder after 59 seconds' 's/0,1,0,0,2/0,1,0,2,0/'
 reject_changed_observation vimCounts 'a counted deletion removing the entire draft' \

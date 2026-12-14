@@ -242,6 +242,11 @@ impl Console<'_> {
                     return Ok(());
                 }
                 files = true;
+            } else {
+                ui_println!(
+                    "No matching file changes. Use /rewind {number} chat to rewind only the conversation."
+                );
+                return Ok(());
             }
         }
         let at = if chat { Some(target?) } else { None };
