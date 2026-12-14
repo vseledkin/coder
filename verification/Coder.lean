@@ -1,3 +1,4 @@
+import Coder.Switch
 import Coder.Preferences
 import Coder.Launch
 import Coder.Binding
@@ -114,3 +115,23 @@ def Coder.refresh : List (List Nat) :=
   let events := [Event.resume ⟨some 1, some 1⟩, .refresh initial.saved, .submit]
   let final := events.foldl step initial
   [[(active final).model, (active final).effort], [final.saved.model, final.saved.effort]]
+
+open Coder.Preferences Coder.Switch in
+def Coder.branch : List (List Nat) :=
+  [false, true].flatMap fun fresh =>
+  [false, true].flatMap fun populated =>
+  [false, true].map fun overridden =>
+    let flags : Flags := if overridden then ⟨some 1, some 1⟩ else {}
+    let initial : State := {saved := ⟨0, 0⟩, flags, messages := populated.toNat}
+    let dest := move initial ⟨0, 0⟩ flags (if fresh then .fresh else .fork)
+    let current := dest.current
+    [fresh.toNat, populated.toNat, overridden.toNat, dest.created.toNat, current.messages,
+     (active current).model, (active current).effort, current.saved.model, current.saved.effort]
+
+open Coder.Switch Coder.Agent in
+def Coder.budgets : List (List Nat) :=
+  [(2, some 1), (1, some 2), (1, none)].flatMap fun (prior, target) =>
+  [none, some 1, some 2].map fun cli =>
+    let budget := select ⟨cli, some prior⟩ target
+    let turn := run (limit budget) false [.cutoff, .answer]
+    [prior, target.getD 0, cli.getD 0, turn.calls, (turn.status == .exhausted).toNat]

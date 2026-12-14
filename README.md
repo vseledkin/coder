@@ -314,9 +314,17 @@ the same conversation with its saved preferences. Use `/model` or `/effort`
 to save a choice. A gateway change that converts the transcript to a
 different API also saves the new model so the next run can read it.
 
+In chat, `/fork` and `/branch` start a branch from the current conversation
+with its saved model and effort. An empty chat stays open. After a fork,
+Coder shows the new ID and the command to return to the original.
+`/new` and `/clear` start with empty history and use the current defaults
+plus any launch overrides.
+
 `--fork-session` is an alias for `--fork`. A fork gets a new ID and inherits
 the conversation, attachments, file snapshots and usage totals. Recovery
 runs in the branch, leaving the original journal and transcript intact.
+A branch keeps the full single-line title, including names longer than
+80 characters. Forking it again keeps a single `(branch)` suffix.
 When forking an edited transcript, Coder keeps the objects in a bare list
 or in `items`. An unreadable JSON structure produces an empty branch
 transcript. Rust stats exclude the duplicated portion of a fork's journal.
@@ -675,8 +683,10 @@ with a supported range of 1–120 seconds.
 
 A fresh `-p` task defaults to 1,000 model turns. Interactive and ACP tasks
 have no default cap. Use `--max-turns` to limit a task. A resumed task gets
-a fresh turn budget and honors the saved limit unless overridden. Bash
-calls default to 120 seconds and can specify `timeout_s` from 1 through 86400.
+a fresh turn budget and honors the saved limit unless overridden. In chat,
+`/resume` uses the selected session's limit and `/new` resets it. An explicit
+`--max-turns` applies across both commands. Bash calls default to 120 seconds
+and can specify `timeout_s` from 1 through 86400.
 The loop pairs results by call ID and only executes completed tool requests.
 If the provider reports an output limit, Coder saves the partial answer and
 usage, adds a note explaining the cutoff, and asks for the next turn within
@@ -1201,7 +1211,9 @@ full-screen and theme tests against both executables in pseudo-terminals.
 They cover setup, help paging, initial prompts, terminal restoration and
 appearance notifications. Paired editing tests also check clipboard contents,
 merging local edits, overwrite confirmation, recovery and the next model
-request. The same fragmented summary stream runs in each of the three
+request. Session switches check empty forks, parent preservation and
+the model and effort sent after `/branch` and `/new`. The same fragmented
+summary stream runs in each of the three
 `/thinking` modes. All homes are temporary.
 
 `make parity-acp` uses `uv` and Python 3.13 to run Freehand's ACP process

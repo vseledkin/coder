@@ -9,6 +9,7 @@ without Lean. No provider account or Freehand checkout is needed.
 User prompt and connection settings
 ├── Launch             pick a previous session or start a new one
 ├── Preferences        separate launch options from saved choices
+├── Switch             branch, start fresh or change the turn budget
 ├── Startup            lock the task before loading saved state
 ├── Discovery          choose the model list endpoint and credential header
 ├── Binding            resolve an MCP name against the editor's saved history
@@ -36,6 +37,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Switch](Coder/Switch.lean) handles empty and populated forks, a fresh chat and the next prompt's turn budget. It composes the preference history and agent bounds. | [Branch tests](../tests/cli/options.rs) drive eight combinations of command, history and launch flags. They observe session creation, prior input, active settings and saved settings. [Budget tests](../tests/cli/limits.rs) count calls and stops across nine switches with a cutoff followed by a possible answer. |
 | [Preferences](Coder/Preferences.lean) projects any sequence of resumed runs, messages, explicit selections and external updates onto the saved settings. An unflagged resume sees exactly those settings. | [Options](../tests/cli/options.rs) compares provider requests, saved JSON and the next unflagged request for eight combinations of mode, model and effort. Two command cases check independent changes. A terminal case adds a concurrent writer and checks the refreshed transcript and route. |
 | [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
@@ -63,7 +65,13 @@ to a newer scripted task instead of the local chat.
 The launch model starts with decoded records in recency order. It assumes
 valid IDs, stable storage and a fixed project during selection. It covers
 implicit continuation and accepting the first picker entry. Explicit IDs,
-picker edits, forks and the plain line prompt have separate Rust coverage.
+picker edits and the plain line prompt have separate Rust coverage.
+
+The switch model uses transcript occupancy to decide whether a fork can
+proceed. It abstracts away file contents and locks. The terminal comparisons
+also check that the parent transcript and configuration stay unchanged.
+For an uncapped interactive run, the Rust agent uses the largest unsigned
+32-bit integer. The budget proof uses that same upper bound.
 
 The preferences model assumes a stable API protocol and supported choices
 that require no change to the other setting. Model-specific defaults,

@@ -641,14 +641,20 @@ impl Session {
     }
 
     pub fn fork(&self, store: &Store, settings: &Value, json: bool) -> Result<Self> {
+        // Fork the saved settings under the parent lock. The active route and
+        // its model-specific limits can be overrides for this process only.
+        let saved = Record::load(&self.dir)?;
         let mut record = Record::new(
-            &self.record.route,
+            &saved.route,
             self.record.agent,
             self.record.project.clone(),
             &self.record.title,
         )?;
         record.cwd = self.record.cwd.clone();
-        record.config = self.record.config.clone();
+        record.config = saved.config;
+        if self.record.config["project_instructions"] == false {
+            record.config["project_instructions"] = json!(false);
+        }
         if record.title.is_empty() {
             record.title = "Untitled".into();
         }

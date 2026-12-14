@@ -234,3 +234,81 @@ def test_provider_summary_steps(tmp_path, isolated_home, monkeypatch, mode):
     finally:
         term.close()
         srv.close()
+
+
+@pytest.mark.parametrize("command", ["/fork", "/branch"])
+def test_empty_fork_keeps_the_current_session(tmp_path, isolated_home, command):
+    work = tmp_path / "work"
+    work.mkdir()
+    session.set_trust(work, True)
+    session.save_setting("api_base", "http://127.0.0.1:1")
+    term = Pty([], work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test"))
+    try:
+        term.wait_for("Ask anything", 8)
+        original, = session.sessions_dir().iterdir()
+        term.send(command + "\r")
+        term.wait_for("Nothing to fork yet", 5)
+        term.send("/quit\r")
+        assert term.wait_exit(6) == 0
+        assert list(session.sessions_dir().iterdir()) == [original]
+    finally:
+        term.close()
+
+
+@pytest.mark.parametrize("command", ["/branch", "/new"])
+def test_switch_from_a_temporary_model(tmp_path, isolated_home, command):
+    import json
+
+    work = tmp_path / "work"
+    work.mkdir()
+    session.set_trust(work, True)
+    srv = FakeResponses([[say("source reply")], [say("destination reply")]])
+    session.save_setting("api_base", srv.url)
+    session.save_setting("model", "gpt-6.3-astra")
+    session.save_setting("reasoning_effort", "high")
+    session.save_setting("session_titles", "off")
+    env = environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test")
+    try:
+        first = Pty([], work, env)
+        try:
+            first.wait_for("Ask anything", 8)
+            first.send("remember the orange tree\r")
+            first.wait_for("Worked for", 8)
+            first.send("/quit\r")
+            assert first.wait_exit(6) == 0
+        finally:
+            first.close()
+        source, = session.sessions_dir().iterdir()
+        title = "茶" * 80 + " final paragraph"
+        session.set_title(source, title)
+        transcript = (source / "transcript.json").read_bytes()
+        config = (source / "config.json").read_bytes()
+        branch = command == "/branch"
+        term = Pty(["--resume", source.name, "--model", "gpt-6-astra", "--effort", "low"], work, env)
+        try:
+            term.wait_for("source reply", 8)
+            term.send(command + "\r")
+            term.wait_for("Forked into" if branch else "New session", 6)
+            term.send("follow up here\r")
+            term.wait_for("destination reply", 8)
+            term.send("/quit\r")
+            assert term.wait_exit(6) == 0
+        finally:
+            term.close()
+        assert len(srv.requests) == 2
+        target, = [d for d in session.sessions_dir().iterdir() if d != source]
+        assert (source / "transcript.json").read_bytes() == transcript
+        assert (source / "config.json").read_bytes() == config
+        assert session.info(source)["title"] == title
+        if branch:
+            assert session.info(target)["title"] == title + " (branch)"
+        else:
+            assert title not in session.info(target)["title"]
+        body = srv.requests[-1]
+        assert ("remember the orange tree" in json.dumps(body["input"])) == branch
+        expected = ("gpt-6.3-astra", "high") if branch else ("gpt-6-astra", "low")
+        assert (body["model"], body["reasoning"]["effort"]) == expected
+        saved = json.loads((target / "config.json").read_text())
+        assert (saved["model"], saved["reasoning_effort"]) == expected
+    finally:
+        srv.close()

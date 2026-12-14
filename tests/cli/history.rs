@@ -498,3 +498,56 @@ fn print_resume_pins_the_endpoint_and_reads_trimmed_stdin_marker() {
     );
     assert!(!err.contains("key-one") && !err.contains("key-two"));
 }
+
+#[test]
+fn long_named_branches_keep_their_title_across_resume_and_nested_forks() {
+    let f = Fixture::new();
+    let source = saved(
+        &f,
+        "original",
+        json!([{"time":1,"text":"source"}]),
+        json!({}),
+        json!({"items":[{"role":"user","content":"source"}]}),
+    );
+    let title = format!("{} final paragraph", "茶".repeat(80));
+    success(
+        f.cmd(&["sessions", "rename", "original", &title])
+            .spawn()
+            .unwrap(),
+    );
+    let mut parent = source;
+    for step in 0..2 {
+        let all = || {
+            fs::read_dir(f.home.path().join("sessions"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect::<Vec<_>>()
+        };
+        let before = all();
+        let id = parent.file_name().unwrap().to_str().unwrap();
+        let child = f
+            .cmd(&["--resume", id, "--fork", "-p", "branch turn"])
+            .spawn()
+            .unwrap();
+        reply(f.request("/responses"), 200, text("done"));
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let branch = all().into_iter().find(|p| !before.contains(p)).unwrap();
+        let new_id = branch.file_name().unwrap().to_str().unwrap();
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&format!("Forked {id} into {new_id}"))
+        );
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), "done\n");
+        let child = f
+            .cmd(&["--resume", new_id, "-p", "continue branch"])
+            .spawn()
+            .unwrap();
+        reply(f.request("/responses"), 200, text("continued"));
+        success(child);
+        let saved: Value =
+            serde_json::from_slice(&fs::read(branch.join("session.json")).unwrap()).unwrap();
+        assert_eq!(saved["title"], format!("{title} (branch)"), "step {step}");
+        parent = branch;
+    }
+    assert_eq!(f.read("sessions/original/session.json")["title"], title);
+}

@@ -36,7 +36,6 @@ struct Console<'a> {
     client: &'a Client,
     oauth: &'a OpenAi<'a>,
     control: Control,
-    limit: u32,
     receipt: Option<&'static str>,
 }
 
@@ -158,7 +157,6 @@ pub fn run(
     {
         return Ok(crate::startup_error(&cli, error));
     }
-    let saved_limit = previous.as_ref().and_then(Record::turn_limit);
     if let Some(branch) = &cli.worktree {
         let path = git::add(store, branch, cli.base.as_deref())?;
         ui_eprintln!("Worktree: {}", path.display());
@@ -214,7 +212,16 @@ pub fn run(
     } else {
         OpenMode::New
     };
+    let parent = cli.fork.then(|| crate::terminal::clean(&record.id));
     let mut session = Session::open(store, settings, record, mode, cli.json)?;
+    if let Some(id) = parent {
+        let message = format!("Forked {id} into {}", session.record.id);
+        if prompt.is_some() {
+            ui_eprintln!("{message}");
+        } else {
+            setup_message = Some(message);
+        }
+    }
     let mut driver = Console {
         store,
         settings: settings.clone(),
@@ -222,10 +229,6 @@ pub fn run(
         oauth,
         control,
         receipt: None,
-        limit: cli.max_turns.map_or_else(
-            || saved_limit.unwrap_or(if prompt.is_some() { 1000 } else { u32::MAX }),
-            |n| n.get(),
-        ),
         cli,
     };
     driver
@@ -287,9 +290,6 @@ pub fn run(
                 skills::menu(store, session.project_sources(store)?.as_ref())?,
                 crate::config::settings(store)?["show_thinking"] == "full",
             );
-            if let Some(message) = setup_message.take() {
-                ui_println!("{message}");
-            }
         } else {
             ui_eprintln!(
                 "Coder · {} · {} · {} · /help",
@@ -306,6 +306,9 @@ pub fn run(
                 session.record.id,
                 session.record.cwd.display()
             );
+        }
+        if let Some(message) = setup_message.take() {
+            ui_println!("{message}");
         }
         loop {
             crate::terminal::status(&session, &route, store);
@@ -333,7 +336,12 @@ pub fn run(
                         Ok(true) => break input,
                         Ok(false) => (),
                         Err(_) if crate::terminal::enabled() && !session.dir.0.try_exists()? => {
-                            session = driver.new_session(&session, &route, &driver.settings)?;
+                            session = driver.new_session(
+                                &session,
+                                &route,
+                                &driver.settings,
+                                session.record.turn_limit(),
+                            )?;
                             crate::terminal::restore(input);
                             setup_message = Some(
                                 "The previous session was removed. Your draft is in a new session."
@@ -350,10 +358,6 @@ pub fn run(
                 };
                 if session.refresh(store, &driver.settings, before)? {
                     hints = Default::default();
-                    driver.limit = driver.cli.max_turns.map_or_else(
-                        || session.record.turn_limit().unwrap_or(u32::MAX),
-                        |n| n.get(),
-                    );
                     route = session.record.route.clone();
                     driver
                         .control
@@ -500,13 +504,24 @@ impl Console<'_> {
         {
             ui_eprintln!("Snapshots unavailable: {e:#}");
         }
+        // A slash command can switch sessions without restarting the process.
+        let limit = self
+            .cli
+            .max_turns
+            .map(|n| n.get())
+            .or_else(|| s.record.turn_limit())
+            .unwrap_or(if self.control.interactive {
+                u32::MAX
+            } else {
+                1000
+            });
         let result = agent::run(
             self.store,
             &self.settings,
             route,
             self.oauth,
             s,
-            self.limit,
+            limit,
             &self.control,
         );
         if let Err(e) = s.checkpoints.end(&s.dir, position) {
@@ -554,7 +569,7 @@ impl Console<'_> {
                 .push_str(" Your message is back in the input. Enter sends it.");
         }
         if let Some((next, settings)) = login.next {
-            let fresh = self.new_session(s, &next, &settings)?;
+            let fresh = self.new_session(s, &next, &settings, s.record.turn_limit())?;
             // Only retire the untouched placeholder created by this process.
             // Resumed sessions and conversations with user data stay available.
             if !s.resumed
@@ -576,11 +591,17 @@ impl Console<'_> {
         Ok(false)
     }
 
-    fn new_session(&self, s: &Session, next: &Route, settings: &Value) -> Result<Session> {
+    fn new_session(
+        &self,
+        s: &Session,
+        next: &Route,
+        settings: &Value,
+        limit: Option<u32>,
+    ) -> Result<Session> {
         let mut record = Record::new(next, s.record.agent, s.record.project.clone(), "")?;
         record.info["interactive"] = json!(true);
         record.info["worktree"] = s.record.info["worktree"].clone();
-        record.config["max_turns"] = s.record.config["max_turns"].clone();
+        record.config["max_turns"] = json!(limit);
         record.config["project_instructions"] = s.record.config["project_instructions"].clone();
         Session::open(self.store, settings, record, OpenMode::New, false)
     }
@@ -625,14 +646,25 @@ impl Console<'_> {
                 return Ok(true);
             }
             "/fork" | "/branch" => {
-                *s = s.fork(self.store, &self.settings, false)?;
+                if s.items.is_empty() {
+                    ui_println!("Nothing to fork yet. Send a message first.");
+                    return Ok(false);
+                }
+                let parent = crate::terminal::clean(&s.record.id);
+                let next = s.fork(self.store, &self.settings, false)?;
+                *notice = Some(format!(
+                    "Forked into {}. Return with coder --resume {parent}.",
+                    next.record.id
+                ));
+                *route = next.record.route.clone();
+                *s = next;
                 return Ok(true);
             }
             "/new" | "/clear" => {
                 let settings = crate::config::settings(self.store)?;
                 let mut next = Route::new(&self.cli, &settings)?;
                 crate::catalog::fit(self.store, &mut next);
-                *s = self.new_session(s, &next, &settings)?;
+                *s = self.new_session(s, &next, &settings, self.cli.max_turns.map(|n| n.get()))?;
                 self.settings = settings;
                 *route = next;
                 *notice = Some(format!("New session {}", s.record.id));

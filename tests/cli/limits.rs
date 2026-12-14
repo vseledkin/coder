@@ -401,3 +401,86 @@ fn chat_cutoff_keeps_the_finished_call_and_skips_the_truncated_one() {
     assert_eq!(meta(&f)["bash_calls"], 1);
     assert!(!f.home.path().join("unexpected").exists());
 }
+
+#[test]
+fn switching_chats_uses_the_selected_turn_budget() {
+    use std::{
+        io::Write,
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    let mut rows = vec![];
+    for (prior, target) in [(2, 1), (1, 2), (1, 0)] {
+        for override_cap in [0, 1, 2] {
+            let f = Fixture::new();
+            let home = f.home.path();
+            fs::write(
+                home.join("config.json"),
+                json!({"api_base":f.base,"session_titles":"off"}).to_string(),
+            )
+            .unwrap();
+            let seed = |limit: u64| {
+                success(
+                    f.cmd(&["--plain", "--max-turns", &limit.to_string()])
+                        .spawn()
+                        .unwrap(),
+                );
+            };
+            seed(prior);
+            let source = session(&f);
+            let command = if target == 0 {
+                "/new".to_owned()
+            } else {
+                seed(target);
+                let other = fs::read_dir(home.join("sessions"))
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .find(|d| d != &source)
+                    .unwrap();
+                format!("/resume {}", other.file_name().unwrap().to_str().unwrap())
+            };
+            let mut cmd = f.cmd(&[
+                "--plain",
+                "--resume",
+                source.file_name().unwrap().to_str().unwrap(),
+            ]);
+            if override_cap != 0 {
+                cmd.args(["--max-turns", &override_cap.to_string()]);
+            }
+            let mut child = cmd.stdin(Stdio::piped()).spawn().unwrap();
+            writeln!(child.stdin.take().unwrap(), "{command}\nquestion\n/quit").unwrap();
+            let mut first = f.request("/responses");
+            assert!(body(&mut first)["input"].to_string().contains("question"));
+            reply(
+                first,
+                200,
+                json!({"status":"incomplete","output":text("partial")["output"],
+                "incomplete_details":{"reason":"max_output_tokens"}}),
+            );
+            let mut calls = 1;
+            let deadline = Instant::now() + Duration::from_secs(6);
+            while child.try_wait().unwrap().is_none() {
+                assert!(
+                    Instant::now() < deadline,
+                    "waiting for a reply after {command}"
+                );
+                if let Some(req) = f.server.recv_timeout(Duration::from_millis(20)).unwrap() {
+                    assert_eq!(req.url(), "/responses");
+                    calls += 1;
+                    reply(req, 200, text("completed"));
+                }
+            }
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success());
+            let stopped = String::from_utf8_lossy(&output.stderr).contains("Reached --max-turns 1");
+            rows.push(vec![prior, target, override_cap, calls, stopped.into()]);
+            let limited = override_cap == 1 || (override_cap == 0 && target == 1);
+            assert_eq!(
+                (calls, stopped),
+                (if limited { 1 } else { 2 }, limited),
+                "{rows:?}"
+            );
+        }
+    }
+    super::design::observe("budgets.json", &rows);
+}

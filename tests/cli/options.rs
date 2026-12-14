@@ -502,3 +502,98 @@ fn rejected_temporary_model_leaves_the_session_resumable() {
     reply(req, 200, text("ok"));
     success(next);
 }
+
+#[test]
+fn fork_copies_saved_preferences_and_new_applies_the_launch_flags() {
+    let mut rows = vec![];
+    for fresh in [false, true] {
+        for populated in [false, true] {
+            for flags in [false, true] {
+                let f = Fixture::new();
+                fs::write(f.home.path().join("config.json"), json!({"api_base":f.base,
+                    "model":"gpt-6.3-astra","reasoning_effort":"high","session_titles":"off",
+                    "max_output_tokens":121,"model_options":{"gpt-6-astra":{"max_output_tokens":42}}}).to_string()).unwrap();
+                let mut seed = f.cmd(&["--plain"]).stdin(Stdio::piped()).spawn().unwrap();
+                let mut input = seed.stdin.take().unwrap();
+                if populated {
+                    writeln!(input, "remember the orange tree").unwrap();
+                    reply(f.request("/responses"), 200, text("source reply"));
+                }
+                writeln!(input, "/quit").unwrap();
+                drop(input);
+                success(seed);
+                let source = session(&f);
+                let id = source.file_name().unwrap().to_str().unwrap();
+                let before = fs::read(source.join("config.json")).unwrap();
+                let transcript = fs::read(source.join("transcript.json")).unwrap();
+                let mut cmd = f.cmd(&["--plain", "--resume", id]);
+                if flags {
+                    cmd.args(["--model", "gpt-6-astra", "--effort", "low"]);
+                }
+                let mut child = cmd.stdin(Stdio::piped()).spawn().unwrap();
+                let command = match (fresh, flags) {
+                    (false, false) => "/fork",
+                    (false, true) => "/branch",
+                    (true, false) => "/new",
+                    (true, true) => "/clear",
+                };
+                writeln!(
+                    child.stdin.take().unwrap(),
+                    "{command}\nfollow up here\n/quit"
+                )
+                .unwrap();
+                let mut req = f.request("/responses");
+                let sent = body(&mut req);
+                reply(req, 200, text("destination reply"));
+                let output = success(child);
+                let others = fs::read_dir(source.parent().unwrap())
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .filter(|p| p != &source)
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    others.len(),
+                    usize::from(fresh || populated),
+                    "{command} {populated}"
+                );
+                let target = others.first().unwrap_or(&source);
+                if target == &source {
+                    assert!(output.contains("Nothing to fork yet"), "{output}");
+                } else {
+                    assert_eq!(
+                        fs::read(source.join("transcript.json")).unwrap(),
+                        transcript
+                    );
+                }
+                assert_eq!(fs::read(source.join("config.json")).unwrap(), before);
+                let saved: Value =
+                    serde_json::from_slice(&fs::read(target.join("config.json")).unwrap()).unwrap();
+                let history = sent["input"]
+                    .to_string()
+                    .contains("remember the orange tree");
+                let active = observed_options(&sent);
+                let disk = observed_options(&saved);
+                let temporary = flags && (fresh || !populated);
+                assert_eq!(active, [u64::from(temporary); 2]);
+                assert_eq!(disk, [u64::from(fresh && flags); 2]);
+                assert_eq!(sent["max_output_tokens"], if temporary { 42 } else { 121 });
+                assert_eq!(
+                    saved["max_output_tokens"],
+                    if fresh && flags { 42 } else { 121 }
+                );
+                assert_eq!(history, populated && !fresh);
+                let mut row = vec![
+                    fresh.into(),
+                    populated.into(),
+                    flags.into(),
+                    (target != &source).into(),
+                    history.into(),
+                ];
+                row.extend(active);
+                row.extend(disk);
+                rows.push(row);
+            }
+        }
+    }
+    super::design::observe("branch.json", &rows);
+}

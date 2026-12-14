@@ -133,13 +133,7 @@ impl Record {
             ),
             cwd: env::current_dir()?.canonicalize()?,
             project,
-            title: title
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .take(80)
-                .collect(),
+            title: title.lines().next().unwrap_or_default().to_owned(),
             info: json!({"created":now.format("%Y-%m-%dT%H:%M:%S%z").to_string()}),
             config: json!({}),
             updated: now.timestamp_millis(),
@@ -215,14 +209,9 @@ impl Record {
         let title = info["title"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
-            .map(|s| {
-                s.lines()
-                    .next()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(80)
-                    .collect()
-            })
+            // Only generated first-message titles are clipped. Keep a saved
+            // name intact, including a branch suffix beyond column 80.
+            .map(|s| s.lines().next().unwrap_or_default().to_owned())
             .or_else(|| first_title(dir))
             .unwrap_or_default();
         let agent = info["agent"].as_bool().unwrap_or(true);
