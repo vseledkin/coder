@@ -223,6 +223,7 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         if !control.shell_policy.is_null() {
             command.arg("--noprofile");
         }
+        crate::git::isolate_linked(&mut command, &cwd);
         command.current_dir(&cwd);
     }
     let mut child = command

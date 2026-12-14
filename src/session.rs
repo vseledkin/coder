@@ -395,6 +395,7 @@ impl Session {
         json: bool,
         held: Option<history::SessionLock>,
     ) -> Result<Self> {
+        crate::git::verify_session(&record)?;
         let refreshing = held.is_some() && !matches!(mode, OpenMode::Task(_));
         let new = mode == OpenMode::New;
         let fork = mode == OpenMode::Fork;

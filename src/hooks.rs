@@ -155,7 +155,9 @@ fn invoke(spec: &Value, cwd: &Path, event: &Value, control: Option<&Control>) ->
     input.rewind()?;
     let out = tempfile::tempfile()?;
     let err = tempfile::tempfile()?;
-    let mut child = Command::new("/bin/sh")
+    let mut shell = Command::new("/bin/sh");
+    crate::git::isolate_linked(&mut shell, cwd);
+    let mut child = shell
         .args(["-c", cmd])
         .current_dir(cwd)
         .stdin(Stdio::from(input))

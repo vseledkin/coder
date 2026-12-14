@@ -17,6 +17,7 @@ User prompt and connection settings
 ├── ImageBoundary      distinguish a file name from a prefix or a URL suffix
 ├── Draft              keep attachments with the current prompt during recall and retries
 ├── Manual             authorize a shell command and decide whether its output can be shared
+├── Worktree           check live registrations and protect ignored files
 ├── Retry              select a retry layer and enforce a shared wait limit
 ├── Trust              remember a folder choice without changing adjacent keys
 ├── Startup            lock the task before loading saved state
@@ -86,6 +87,7 @@ equals the number of executions of the corresponding journal slot.
 | [Preferences](Coder/Preferences.lean) projects any sequence of resumed runs, messages, explicit selections and external updates onto the saved settings. An unflagged resume sees exactly those settings. | [Options](../tests/cli/options.rs) compares provider requests, saved JSON and the next unflagged request for eight combinations of mode, model and effort. Two command cases check independent changes. A terminal case adds a concurrent writer and checks the refreshed transcript and route. |
 | [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
+| [Worktree](Coder/Worktree.lean) proves that incomplete listings and isolated stale records fail, successful merges exclude both directions of a path collision, and ignored files prevent removal. | [Git tests](../tests/cli/git_parity.rs) compare eight merge decisions, branch movements, file contents and removal outcomes in `ignoredPaths`. Lean renders the [registration predicate](../src/git/registration.rs). Git output, parsing, case folding, the Rust path index and filesystem operations are outside the proofs. |
 | [Retry](Coder/Retry.lean) proves when a provider failure permits a request batch, network recovery or fallback and bounds accumulated waits. | [Loopback trials](../tests/cli/gateway.rs) compare ordered retry layers, attempt numbers, calls and outcomes for 11 failure schedules. The kernel checks the [retry decision module](../src/transport/retry/plan.rs). Parsing headers, converting seconds to durations and operating system timers remain outside the model. |
 | [Trust](Coder/Trust.lean) accepts only explicit grants, remembers refusals and preserves every other folder's decision over a sequence of writes. The model assumes canonical path keys and JSON decoding. | [CLI and terminal](../tests/cli/setup.rs) check malformed settings, refusal on restart and 16 choices across adjacent repositories with similar names. Lean also checks the [complete decision and update module](../src/project/trust.rs). |
 | [Startup](Coder/Startup.lean) preserves saved contents across any sequence of busy and failed loads. A busy session retains its previous diagnostic. | [Standalone CLI](../tests/cli/history.rs) checks eight combinations of lock ownership, valid or malformed metadata, and text or JSON reporting. It checks exit codes, diagnostic creation and byte-for-byte preservation on failure. [Startup retries](../tests/cli/task_start.rs) compare crash counts and initial prompt delivery across lock contention, failed setup and recovery in both output modes. |
@@ -126,8 +128,9 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Sixty-three negative controls require
-Lean to reject an extra request after a zero wait budget, a new batch
+`propext`, `Classical.choice` and `Quot.sound`. Sixty-five negative controls require
+Lean to reject a stale worktree registration, a merge overwriting an
+ignored file, an extra request after a zero wait budget, a new batch
 without server advice, an unknown setting granting trust, a refusal changing another
 folder’s trust, a missing test, a busy runner writing a diagnostic, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker

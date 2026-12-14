@@ -517,6 +517,237 @@ fn editor_rewind_keeps_queued_messages_and_associates_legacy_images_before_trimm
 }
 
 #[test]
+fn editor_handoff_requires_exact_identity_and_replays_long_history() {
+    let f = Fixture::new();
+    let cwd = f.home.path();
+    let mut writer = Peer::new(&f);
+    writer.send(2, "session/new", json!({"cwd":cwd,"mcpServers":[]}));
+    let sid = writer.until(2)["result"]["sessionId"].clone();
+    drop(writer);
+
+    let id = sid.as_str().unwrap();
+    let dir = cwd.join("sessions").join(id);
+    let journal = dir.join("log/journal.jsonl");
+    let mut log = fs::File::create(&journal).unwrap();
+    for n in 0..150 {
+        for kind in ["user", "assistant"] {
+            writeln!(log, "{}", json!({"kind":kind,"text":format!("{kind} {n}")})).unwrap();
+        }
+    }
+    drop(log);
+    let before = fs::read(&journal).unwrap();
+    let saved = dir.join("config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
+    let other = cwd.join("other");
+    fs::create_dir(&other).unwrap();
+    config["workdir"] = json!(other);
+    fs::write(&saved, config.to_string()).unwrap();
+    let mut reader = Peer::new(&f);
+    let load = json!({"cwd":cwd,"sessionId":sid,"mcpServers":[]});
+    reader.send(2, "session/load", load.clone());
+    assert_eq!(reader.until(2)["error"]["code"], -32602);
+    assert!(reader.events.is_empty());
+    assert_eq!(fs::read_to_string(&saved).unwrap(), config.to_string());
+    assert_eq!(fs::read(&journal).unwrap(), before);
+
+    config["workdir"] = json!(cwd);
+    fs::write(&saved, config.to_string()).unwrap();
+    reader.send(
+        3,
+        "session/load",
+        json!({"cwd":cwd,"sessionId":&id[..id.len()-1],"mcpServers":[]}),
+    );
+    assert_eq!(reader.until(3)["error"]["code"], -32602);
+    fs::create_dir(cwd.join("sessions").join(format!("{id}-backup"))).unwrap();
+    reader.send(4, "session/load", load.clone());
+    assert_eq!(reader.until(4)["result"], json!({}));
+    assert_eq!(reader.events.len(), 300);
+    for (n, e) in reader.events.iter().enumerate() {
+        let (kind, message) = if n % 2 == 0 {
+            ("user_message_chunk", "user")
+        } else {
+            ("agent_message_chunk", "assistant")
+        };
+        assert_eq!(e["sessionUpdate"], kind);
+        assert_eq!(e["content"]["text"], format!("{message} {}", n / 2));
+    }
+    assert_eq!(fs::read_to_string(&saved).unwrap(), config.to_string());
+    config["workdir"] = json!(other);
+    fs::write(&saved, config.to_string()).unwrap();
+    reader.send(
+        5,
+        "session/prompt",
+        json!({"sessionId":sid,"prompt":[{"type":"text","text":"misdirected"}]}),
+    );
+    assert_eq!(reader.until(5)["error"]["code"], -32602);
+    let draft = json!({"sessionId":sid,"prompt":[{"type":"text","text":"held draft"}]});
+    config["workdir"] = json!(cwd);
+    config["api_base"] = json!(format!("{}/changed", f.base));
+    fs::write(&saved, config.to_string()).unwrap();
+    reader.send(6, "session/prompt", draft.clone());
+    let rejected = reader.until(6);
+    assert_eq!(rejected["error"]["code"], -32000);
+    assert!(
+        rejected["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("not sent")
+    );
+    assert!(!fs::read_to_string(journal).unwrap().contains("held draft"));
+    assert!(f.server.try_recv().unwrap().is_none());
+
+    // Only an explicit reload adopts the newly configured destination.
+    reader.send(7, "session/load", load);
+    assert_eq!(reader.until(7)["result"], json!({}));
+    reader.send(8, "session/prompt", draft);
+    let mut request = f.request("/changed/responses");
+    assert_eq!(
+        body(&mut request)["input"]
+            .to_string()
+            .matches("held draft")
+            .count(),
+        1
+    );
+    reply(request, 200, text("received"));
+    assert_eq!(reader.until(8)["result"]["stopReason"], "end_turn");
+}
+
+#[test]
+fn editor_command_updates_are_independent_of_model_clipping() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"tool_output_max_chars":4}"#,
+    )
+    .unwrap();
+    // --json belongs to print mode. The editor must see only RPC messages.
+    let mut writer = Peer::start(f.cmd(&["--json", "acp", "--allow-bash", "--api-base", &f.base]));
+    let cwd = f.home.path();
+    writer.send(2, "session/new", json!({"cwd":cwd,"mcpServers":[]}));
+    let sid = writer.until(2)["result"]["sessionId"].clone();
+    writer.send(
+        3,
+        "session/prompt",
+        json!({"sessionId":sid,"prompt":[{"type":"text","text":"run"}]}),
+    );
+    reply(
+        f.request("/responses"),
+        200,
+        bash(":\nprintf 'head'; printf '%021000d' 0; printf 'tail'"),
+    );
+    let mut req = f.request("/responses");
+    let data = body(&mut req);
+    assert!(data["input"].to_string().contains("chars truncated"));
+    reply(req, 200, text("finished"));
+    assert_eq!(writer.until(3)["result"]["stopReason"], "end_turn");
+    let expected = format!(
+        "head{}\n… 1,008 characters …\n{}tail",
+        "0".repeat(9996),
+        "0".repeat(9996)
+    );
+    let check = |updates: &[Value]| {
+        let start = updates
+            .iter()
+            .find(|u| u["sessionUpdate"] == "tool_call")
+            .unwrap();
+        let end = updates.iter().find(|u| u["status"] == "completed").unwrap();
+        assert_eq!(start["toolCallId"], end["toolCallId"]);
+        assert_eq!(end["content"][0]["content"]["text"], expected);
+        assert!(updates.iter().any(|u| u["content"]["text"] == "finished"));
+    };
+    check(&writer.events);
+    drop(writer);
+
+    let mut reader = Peer::new(&f);
+    reader.send(
+        2,
+        "session/load",
+        json!({"cwd":cwd,"sessionId":sid,"mcpServers":[]}),
+    );
+    assert_eq!(reader.until(2)["result"], json!({}));
+    check(&reader.events);
+
+    // A saved log larger than the read budget must keep its true tail.
+    let logs = cwd
+        .join("sessions")
+        .join(sid.as_str().unwrap())
+        .join("log/outputs");
+    let log = fs::read_dir(logs).unwrap().next().unwrap().unwrap().path();
+    let mut output = fs::OpenOptions::new().append(true).open(&log).unwrap();
+    output.write_all(&vec![b'x'; 4_000_000]).unwrap();
+    output.write_all(b"true-tail").unwrap();
+    drop(output);
+    reader.events.clear();
+    reader.send(
+        3,
+        "session/load",
+        json!({"cwd":cwd,"sessionId":sid,"mcpServers":[]}),
+    );
+    assert_eq!(reader.until(3)["result"], json!({}));
+    let end = reader
+        .events
+        .iter()
+        .find(|u| u["status"] == "completed")
+        .unwrap();
+    let shown = end["content"][0]["content"]["text"].as_str().unwrap();
+    assert!(shown.starts_with("head") && shown.ends_with("true-tail"));
+    assert!(shown.contains("… output omitted …") && shown.len() < 20_100);
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn unsupported_editor_content_and_missing_keys_never_enter_history() {
+    let f = Fixture::new();
+    let cwd = f.home.path();
+    let mut peer = Peer::start(f.cmd(&[
+        "acp",
+        "--provider",
+        "anthropic",
+        "--api-base",
+        &f.base,
+        "--api-key-env",
+        "PRIVATE_TEST_KEY",
+    ]));
+    peer.send(2, "session/new", json!({"cwd":cwd,"mcpServers":[]}));
+    let sid = peer.until(2)["result"]["sessionId"].clone();
+    let dir = cwd.join("sessions").join(sid.as_str().unwrap());
+    let journal = dir.join("log/journal.jsonl");
+    let before = fs::read(&journal).unwrap();
+    let block = |resource: Value| json!({"type":"resource","resource":resource});
+    for content in [
+        block(json!({"uri":"file:///a","blob":"AAAA","mimeType":"audio/wav"})),
+        block(json!({"uri":"file:///a","blob":"UklGRg==","mimeType":"Audio/WAV"})),
+        block(json!({"uri":"file:///a","blob":"AAAA"})),
+        block(json!({"uri":"file:///a","text":"abc","blob":"YWJj"})),
+        block(json!({"uri":"file:///a","blob":"YWJj","mimeType":42})),
+        block(json!({"uri":"file:///a","blob":"//8="})),
+        json!({"type":"audio","data":"AAAA","mimeType":"audio/wav"}),
+        json!({"type":"image","data":"iVBORw0KGgo=","mimeType":"image/jpeg"}),
+    ] {
+        peer.send(
+            3,
+            "session/prompt",
+            json!({"sessionId":sid,"prompt":[{"type":"text","text":"private"},content]}),
+        );
+        assert_eq!(peer.until(3)["error"]["code"], -32602);
+    }
+    let valid = block(json!({"uri":"file:///a","blob":"YWJj","mimeType":"text/plain"}));
+    peer.send(
+        4,
+        "session/prompt",
+        json!({"sessionId":sid,"prompt":[valid]}),
+    );
+    let err = peer.until(4);
+    assert_eq!(err["error"]["code"], -32000);
+    let message = err["error"]["message"].as_str().unwrap();
+    assert!(message.contains("coder login anthropic"));
+    assert!(!message.contains("PRIVATE_TEST_KEY"));
+    assert!(peer.events.is_empty());
+    assert_eq!(fs::read(journal).unwrap(), before);
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
 fn editor_rejects_nul_resource_labels_before_recording_or_sending() {
     let f = Fixture::new();
     let mut p = Peer::new(&f);

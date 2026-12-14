@@ -5,18 +5,18 @@
 // Rust guideline compliant 2026-08-12
 
 mod boundary;
+mod fingerprint;
 
 use crate::{
     agent,
     auth::field,
     config::{ANTHROPIC, RESPONSES, Route},
     control::Control,
-    session::{Session, hex, message},
+    session::{Session, message},
     transport::Transport,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
 const PREFIX: &str = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
@@ -149,53 +149,38 @@ fn tokens(items: &[Value]) -> u64 {
     items.iter().map(chars).sum::<u64>().div_ceil(4)
 }
 
-// Match the separator spacing of Python's json.dumps(sort_keys=True, ensure_ascii=False).
-fn fingerprint(items: &[Value]) -> String {
-    let raw = serde_json::to_vec(items).expect("JSON values serialize");
-    let mut hash = Sha256::new();
-    let (mut quote, mut escape, mut start) = (false, false, 0);
-    for (i, &b) in raw.iter().enumerate() {
-        if escape {
-            escape = false;
-            continue;
-        }
-        match b {
-            b'\\' if quote => escape = true,
-            b'"' => quote = !quote,
-            b',' | b':' if !quote => {
-                hash.update(&raw[start..=i]);
-                hash.update(b" ");
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    hash.update(&raw[start..]);
-    hex(&hash.finalize())
-}
-fn request(s: &Session, r: &Route, tools: &[Value]) -> String {
-    fingerprint(&[
+fn request(s: &Session, r: &Route, tools: &[Value]) -> [Value; 4] {
+    [
         json!(r.model),
         json!(r.provider),
         json!(s.instructions),
         json!(tools),
-    ])
+    ]
 }
+
 pub fn checkpoint(s: &Session, r: &Route, tools: &[Value]) -> Value {
-    json!({"request":request(s,r,tools),"count":s.items.len(),"prefix":fingerprint(&s.items)})
+    json!({"request":fingerprint::digest(&request(s,r,tools), true),
+        "count":s.items.len(),"prefix":fingerprint::digest(&s.items, true)})
 }
+
 fn context(s: &Session, r: &Route, tools: &[Value]) -> u64 {
     let base = &s.extra["compaction_usage"];
-    let count = base["count"].as_u64().unwrap_or_default() as usize;
     if let Some(n) = base["tokens"].as_u64().filter(|&v| v > 0)
-        && count <= s.items.len()
-        && base["request"] == request(s, r, tools)
-        && base["prefix"] == fingerprint(&s.items[..count])
+        && let Some(count) = base["count"].as_u64().and_then(|n| usize::try_from(n).ok())
+        && let Some((prefix, tail)) = s.items.split_at_checked(count)
     {
-        n + tokens(&s.items[count..])
-    } else {
-        (s.instructions.chars().count() as u64).div_ceil(4) + tokens(tools) + tokens(&s.items)
+        // Earlier Coder checkpoints used object insertion order. Require
+        // both hashes to agree in the same format before trusting the count.
+        let signature = request(s, r, tools);
+        for sorted in [true, false] {
+            if base["request"] == fingerprint::digest(&signature, sorted)
+                && base["prefix"] == fingerprint::digest(prefix, sorted)
+            {
+                return n.saturating_add(tokens(tail));
+            }
+        }
     }
+    (s.instructions.chars().count() as u64).div_ceil(4) + tokens(tools) + tokens(&s.items)
 }
 
 fn text(content: &Value) -> String {

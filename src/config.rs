@@ -415,6 +415,18 @@ impl Route {
         self.model = model.into();
     }
 
+    /// Another client may switch models and protocols on the same gateway.
+    /// A changed service or credential requires reopening the session.
+    pub(crate) fn permits_refresh(&self, next: &Self) -> bool {
+        let mut expected = self.clone();
+        expected.select_model(&next.model);
+        expected.provider == next.provider
+            && expected.base == next.base
+            && expected.key == next.key
+            && expected.mode == next.mode
+            && expected.gateway == next.gateway
+    }
+
     /// Discovery uses the gateway's shared bearer endpoint even when the
     /// selected model sends inference requests to a separate Messages API.
     pub(crate) fn discovery(&self) -> std::borrow::Cow<'_, Self> {

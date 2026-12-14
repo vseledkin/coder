@@ -689,7 +689,7 @@ impl<'a> Transport<'a> {
                 bail!("{reason}");
             }
             check_reasoning(&error)?;
-            if status == StatusCode::PAYLOAD_TOO_LARGE || overflow(&error) {
+            if (status == StatusCode::PAYLOAD_TOO_LARGE && !throttled(&error)) || overflow(&error) {
                 return Err(Overflow.into());
             }
             if invalid_image(&error) {
@@ -777,18 +777,26 @@ fn validate_reply(path: &str, value: &Value) -> Result<()> {
     Ok(())
 }
 
+fn throttled(message: &str) -> bool {
+    ["rate limit", "rate_limit", "too many requests", "throttl"]
+        .iter()
+        .any(|s| message.contains(s))
+}
+
 fn overflow(message: &str) -> bool {
-    [
-        "context_length_exceeded",
-        "context window",
-        "context length",
-        "maximum context",
-        "prompt is too long",
-        "too many input tokens",
-        "exceeded the model's context size",
-    ]
-    .iter()
-    .any(|s| message.contains(s))
+    // A quota error can also quote the prompt size. Replacing history
+    // would spend another request without making any capacity available.
+    static OVERFLOW: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"context[_ ](?:length|window).*(?:exceed|limit)|exceeds.*context (?:window|length)|",
+            r"maximum context|prompt (?:is )?too long|input token count.*exceeds|",
+            r"maximum prompt length|exceeded model token limit|too many input tokens|",
+            r"reduce the length of the messages|exceeds the available context size|",
+            r"exceeded the model's context size"
+        ))
+        .expect("context overflow pattern")
+    });
+    !throttled(message) && OVERFLOW.is_match(message)
 }
 
 async fn decode(

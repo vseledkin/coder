@@ -941,3 +941,73 @@ responses with `Retry-After` values of 0.1 and 0.2 seconds. The next reply
 is successful. Freehand made two requests and stopped. Coder [compares
 durations](tests/cli/gateway.rs), completes the third request at the exact
 cap and stops after two requests with a 0.299 second cap.
+
+## FH-056 · Merging a linked branch can overwrite ignored files
+
+**Impact** · A local file can disappear even when both checkouts look clean.
+
+Ignore `local-only`, force-add it with contents `committed` on a linked
+branch and write `personal` at the same path in the main checkout.
+Freehand's `gitflow.merge_back` replaced the local bytes. Coder [checks the
+prospective tree](tests/cli/git_parity.rs) before moving the main branch,
+including collisions between files and directories.
+
+## FH-057 · Removing a worktree can delete ignored files
+
+**Impact** · Local settings and generated files can be lost with the checkout.
+
+Create an ignored `local-only` file in a clean linked checkout. The
+`git worktree remove -- PATH` call used by Freehand's workbench deleted
+the file without a force flag. This was reproduced through the Git helper.
+Coder [refuses removal](tests/cli/git_parity.rs) until ignored files are moved.
+
+## FH-058 · ACP accepts audio bytes as prompt text
+
+**Impact** · Unsupported binary data can reach a model as text.
+
+Send an embedded ACP resource with URI `file:///audio`, MIME type
+`audio/wav` and blob `AAAA`. Freehand sent three NUL bytes to the local
+provider. Coder [rejects unsupported content](tests/cli/acp.rs) before
+writing or forwarding the prompt.
+
+## FH-059 · Live ACP tool output exposes local paths and differs from replay
+
+**Impact** · An editor sees a local session path and loses command output.
+
+Set `tool_output_max_chars` to 4 and run `printf helloFromTest`. Freehand
+sent the clipped model preview with an absolute log path in the live tool
+update. Reload returned the full string. Coder [uses the same editor
+limit](tests/cli/acp.rs) for live updates and replay.
+
+## FH-060 · Switching to Chat Completions loses tool images
+
+**Impact** · The next model can receive a chart label without its image.
+
+Convert two Responses calls to Chat Completions. Return text and an
+`input_image` data URI for the first and text for the second. Freehand's
+`runtime/providers.py` retained only the two text results. Its Chat
+request builder also dropped embedded tool images on a non-Mistral route.
+Coder [preserves the images](tests/cli/options.rs) after the tool results.
+
+## FH-061 · Conversion splits a parallel tool exchange
+
+**Impact** · A provider can see an intervening message before all calls
+have results.
+
+Convert a Messages assistant turn containing tool use A, text and tool
+use B, followed by both results, to Chat Completions. Freehand emitted
+two assistant messages before the results. An image in result A also put
+a user message before result B. Coder [groups calls and keeps the results
+together](tests/cli/options.rs) across conversion and resume.
+
+## FH-062 · Throttling can trigger context compaction
+
+**Impact** · A rate limit can cause an extra summary request and replace
+conversation history.
+
+Set the compaction threshold to 500,000 tokens. Return HTTP 400 with
+`rate_limit_exceeded: maximum context window exceeded` on a short turn.
+Freehand requested a summary and retried the turn after it succeeded.
+With `rate limit: maximum context window exceeded` the overflow helper
+returned false but the agent reported a full context. Coder [preserves
+the provider error and history](tests/cli/compaction.rs) in both cases.

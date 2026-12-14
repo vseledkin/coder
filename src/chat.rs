@@ -226,7 +226,9 @@ pub(crate) fn messages(
             .any(|p| model.starts_with(p));
     let mut ids = MistralIds::default();
     let mut messages = vec![json!({"role":"system","content":instructions})];
-    for mut m in history.iter().filter(|m| m.is_object()).cloned() {
+    let mut images = Vec::new();
+    let mut history = history.iter().filter(|m| m.is_object()).peekable();
+    while let Some(mut m) = history.next().cloned() {
         if let Some(blocks) = m["content"].as_array_mut() {
             blocks.iter_mut().for_each(normalize);
         }
@@ -268,7 +270,15 @@ pub(crate) fn messages(
             Some("tool") => {
                 if mistral {
                     ids.replace(&mut m["tool_call_id"]);
-                } else if let Some(blocks) = m["content"].as_array() {
+                } else if let Some(blocks) = m["content"].as_array_mut() {
+                    // Gateways that require a string for tool output can still
+                    // receive the images in a user turn after the whole batch.
+                    images.extend(
+                        blocks
+                            .iter_mut()
+                            .filter(|p| p["type"] == "image_url")
+                            .map(Value::take),
+                    );
                     let text: String = blocks
                         .iter()
                         .filter(|p| p["type"] == "text")
@@ -283,6 +293,9 @@ pub(crate) fn messages(
             _ => {}
         }
         messages.push(m);
+        if !images.is_empty() && history.peek().is_none_or(|next| next["role"] != "tool") {
+            messages.push(json!({"role":"user","content":std::mem::take(&mut images)}));
+        }
     }
     if at(&["openrouter.ai"])
         && (model.starts_with("claude-") || route.model.contains("anthropic/"))

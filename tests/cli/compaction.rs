@@ -348,3 +348,207 @@ fn unusable_main_reply_is_charged_before_resume() {
     }
     observe("unusable.json", &rows);
 }
+
+// Reopen the standalone task for each pass. Inspect every real HTTP body so
+// a retry, a separate summary, and a provider switch stay distinguishable.
+fn requests(f: &Fixture, provider: &str, failures: &[&str]) -> Vec<bool> {
+    let path = match provider {
+        "openai-responses" => "/responses",
+        "openai-chat" => "/chat/completions",
+        "anthropic" => "/v1/messages",
+        _ => unreachable!(),
+    };
+    let mut child = f
+        .cmd(&[
+            "--allow-bash",
+            "--timeout-s",
+            "5",
+            "run-session",
+            "task",
+            "--json",
+        ])
+        .spawn()
+        .unwrap();
+    let mut failures = failures.iter();
+    let mut summaries = Vec::new();
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(8));
+        let Some(mut req) = f.server.recv_timeout(Duration::from_millis(10)).unwrap() else {
+            continue;
+        };
+        assert_eq!(req.url(), path);
+        let data = body(&mut req);
+        let main = data["tools"]
+            .as_array()
+            .is_some_and(|tools| !tools.is_empty());
+        summaries.push(!main);
+        assert!(summaries.len() <= 3, "unexpected retry {summaries:?}");
+        if main {
+            assert!(data.to_string().contains("latest request"));
+            if let Some(message) = failures.next() {
+                reply(req, 400, json!({"error":{"message":message}}));
+                continue;
+            }
+        } else {
+            assert!(data.to_string().contains("old request"));
+            assert!(!data.to_string().contains("latest request"));
+        }
+        let mut response = answer(provider, Outcome::Resume, main);
+        response["usage"]["input_tokens"] = json!(9000);
+        reply(req, 200, response);
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(failures.next().is_none(), "{out:?}");
+    let status = f.read("task/.state/meta.json")["status"].clone();
+    assert_eq!(out.status.success(), status != "error", "{out:?}");
+    summaries
+}
+
+fn checkpoint_task(f: &Fixture) -> (Value, Value) {
+    let original = seed(f, "openai-responses", Outcome::Resume);
+    let mut cfg = f.read("task/config.json");
+    cfg["max_cost_usd"] = json!(10);
+    cfg["status_line"] = json!(false);
+    cfg["compaction"]["threshold_tokens"] = json!(5000);
+    fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+    assert_eq!(requests(f, "openai-responses", &[]), [false]);
+    let meta = f.read("task/.state/meta.json");
+    assert_eq!(meta["compaction_usage"]["tokens"], 9000);
+    // hashlib.sha256(json.dumps(items, ensure_ascii=False, sort_keys=True).encode())
+    assert_eq!(
+        meta["compaction_usage"]["prefix"],
+        "5a394bb6258944f73890c9a9b7bc3b0991c81137dff65619894cfcce3cc028e3"
+    );
+    (original, cfg)
+}
+
+#[test]
+fn usage_checkpoint_survives_key_reordering_but_not_content_or_model_changes() {
+    for change in ["reorder", "edit", "model", "provider", "instructions"] {
+        let f = Fixture::new();
+        let (mut transcript, mut cfg) = checkpoint_task(&f);
+        transcript.sort_all_objects();
+        match change {
+            "edit" => transcript["items"][0]["content"] = json!("edited request"),
+            "model" => cfg["model"] = json!("other-model"),
+            "provider" => cfg["provider"] = json!("openai-chat"),
+            "instructions" => {
+                fs::write(f.home.path().join("task/prompt.md"), "changed instructions").unwrap()
+            }
+            _ => {}
+        }
+        fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+        fs::write(
+            f.home.path().join("task/transcript.json"),
+            transcript.to_string(),
+        )
+        .unwrap();
+        let seen = requests(&f, cfg["provider"].as_str().unwrap(), &[]);
+        if change == "reorder" {
+            assert_eq!(seen, [true, false]);
+        } else {
+            assert_eq!(seen, [false], "{change}");
+        }
+    }
+}
+
+#[test]
+fn disabled_threshold_waits_for_the_reserved_window_edge() {
+    for (window, reserve, enabled, expected) in [
+        (None, 1000, false, false),
+        (Some(10000), 1000, false, false),
+        (Some(10000), 1001, false, true),
+        (Some(10000), 1000, true, false),
+        (Some(10000), 1001, true, true),
+    ] {
+        let f = Fixture::new();
+        let (original, mut cfg) = checkpoint_task(&f);
+        cfg["context_window"] = json!(window);
+        cfg["compaction"] = json!({"enabled":enabled,"threshold_tokens":1,"keep_recent_tokens":1,
+        "model_overrides":{"openai-responses/unpriced-local":{
+            "threshold_tokens": if enabled {9000} else {1}, "reserve_tokens":reserve
+        }}});
+        fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+        fs::write(
+            f.home.path().join("task/transcript.json"),
+            original.to_string(),
+        )
+        .unwrap();
+        let seen = requests(&f, "openai-responses", &[]);
+        assert_eq!(seen.first(), Some(&expected), "{cfg}");
+        let journal = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
+        let compacted = journal
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .find(|e| e["type"] == "compaction");
+        if expected {
+            let event = compacted.unwrap();
+            assert_eq!(
+                event["reason"],
+                if enabled { "threshold" } else { "fallback" }
+            );
+            assert_eq!(event["tokens_before"], 9000);
+        } else {
+            assert!(compacted.is_none());
+        }
+    }
+}
+
+#[test]
+fn overflow_recovery_recognizes_gateway_errors_and_stops_after_one_retry() {
+    for (provider, message, repeat, throttle) in [
+        (
+            "openai-responses",
+            "input token count exceeds the maximum",
+            false,
+            false,
+        ),
+        (
+            "openai-chat",
+            "exceeds the available context size",
+            false,
+            false,
+        ),
+        ("anthropic", "prompt too long", true, false),
+        (
+            "openai-responses",
+            "rate limit: maximum context window exceeded",
+            false,
+            true,
+        ),
+        (
+            "openai-responses",
+            "rate_limit_exceeded: maximum context window exceeded",
+            false,
+            true,
+        ),
+        (
+            "openai-chat",
+            "request throttled: prompt is too long",
+            false,
+            true,
+        ),
+    ] {
+        let f = Fixture::new();
+        let original = seed(&f, provider, Outcome::Resume);
+        let mut cfg = f.read("task/config.json");
+        cfg["compaction"]["enabled"] = json!(false);
+        cfg["max_cost_usd"] = json!(10);
+        fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+        let failures = vec![message; if repeat { 2 } else { 1 }];
+        let seen = requests(&f, provider, &failures);
+        let status = f.read("task/.state/meta.json")["status"].clone();
+        if throttle {
+            assert_eq!(seen, [false]);
+            assert_eq!(status, "error");
+            assert_eq!(f.read("task/transcript.json"), original);
+        } else {
+            assert_eq!(seen, [false, true, false], "{provider}: {status}");
+            assert_eq!(status, if repeat { "context_full" } else { "done" });
+            let saved = f.read("task/transcript.json");
+            assert!(saved["items"][0].to_string().contains("checkpoint"));
+            assert_eq!(saved["items"][1], original["items"][2]);
+        }
+    }
+}

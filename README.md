@@ -551,7 +551,9 @@ map takes priority.
 Gateway sessions retain their routing settings on resume. When `/model`
 or `-c --model` changes APIs, Coder converts visible messages, inline
 images and tool calls with their results, omitting provider-specific
-reasoning. Sessions created before gateway settings were recorded keep
+reasoning. Parallel tool results stay together. If a gateway requires
+text-only tool output, Coder sends tool images after the last result.
+Sessions created before gateway settings were recorded keep
 their original endpoint.
 
 The `/effort` picker uses the selected provider and model. The synced
@@ -675,7 +677,13 @@ On reload, Coder restores the messages, images, streamed summaries and
 tool results that survived any rewinds. Every tool gets its own editor ID,
 including calls imported from older journals. The editor receives command
 output separately from the completion status. Long output keeps the first
-and last 10,000 characters. Full logs stay in the session.
+and last 10,000 characters, independently of the model's output limit.
+Full logs stay in the session. Unsupported binary resources are rejected
+before Coder records the prompt.
+
+An exact session ID wins over longer IDs with the same prefix. The saved
+working directories must agree with the editor. If another client changes
+the API endpoint, reload the session before sending the next prompt.
 
 The editor holds the session's `.state/acp.lock` until disconnect, even
 when it supplies no MCP servers. An editor can reopen a session after the
@@ -881,7 +889,10 @@ have no tools and their text stays out of the displayed answer. The meter
 counts summary calls separately from conversation turns. A completed
 provider reply counts even when the model refuses or the returned content
 cannot be used. A failed connection without a reply adds no model call.
-Silent summaries use the configured stream idle timeout.
+Silent summaries use the configured stream idle timeout. A rate-limit
+error mentioning context size does not trigger a summary. Reordering
+JSON object keys preserves saved usage estimates across clients. A
+changed model or changed conversation invalidates the estimate.
 
 By default Coder attempts a summary near the model's context limit or
 after an overflow. To opt into earlier compaction, add a block like this
@@ -1068,8 +1079,12 @@ Coder sets the upstream to the branch of the same name. From a clean linked
 checkout, `coder worktree merge` checks for conflicts and merges into
 the branch currently checked out in the clean main checkout. From outside
 the linked checkout, `coder worktree remove PATH` removes it and retains
-the branch. Removal requires a clean checkout, including untracked files,
-and no saved session pointing into it. Move those sessions to trash first.
+the branch. Coder checks that Git still links the checkout to the original
+project before resume, merge or removal. A merge stops if an incoming path
+would overwrite an ignored file or replace one of its parent directories.
+Removal requires a clean checkout, including untracked and ignored files,
+and no saved session pointing into it. Move local files out and move those
+sessions to trash first.
 
 Agent tasks share a private Git store per working directory under
 `$CODER_HOME/snapshots`. This also works in ordinary folders without a

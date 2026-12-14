@@ -2,6 +2,9 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod overlap;
+mod registration;
+
 use crate::auth::Store;
 use anyhow::{Context, Result, bail, ensure};
 use clap::Subcommand;
@@ -44,8 +47,39 @@ pub enum Worktree {
     },
 }
 
+// A Git hook can pass the caller's index and repository to its children.
+// Keep transport, author and credential settings intact.
+fn isolate(command: &mut Command) {
+    for name in [
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_WORK_TREE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_PREFIX",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_SHALLOW_FILE",
+        "GIT_GRAFT_FILE",
+    ] {
+        command.env_remove(name);
+    }
+}
+
+pub(crate) fn isolate_linked(command: &mut Command, cwd: &Path) {
+    if cwd
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .is_some_and(|root| root.join(".git").is_file())
+    {
+        isolate(command);
+    }
+}
+
 pub fn git(cwd: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
+    let mut command = Command::new("git");
+    isolate(&mut command);
+    let out = command
         .current_dir(cwd)
         .args(args)
         .output()
@@ -177,6 +211,48 @@ pub fn add(store: &Store, branch: &str, base: Option<&str>) -> Result<PathBuf> {
     Ok(path)
 }
 
+// Use the actual repository and checkout, not just a saved pathname or
+// an old registration left by a directory that was moved out of band.
+fn verify_link(project: &Path, checkout: &Path) -> Result<()> {
+    let stale = "The linked worktree is no longer registered for this project";
+    let link = checkout.join(".git");
+    ensure!(
+        checkout.canonicalize()? == checkout && link.symlink_metadata()?.is_file(),
+        "{stale}"
+    );
+    let listing = git(project, &["worktree", "list", "--porcelain", "-z"])?;
+    ensure!(
+        registration::listed(
+            &listing,
+            checkout.to_str().context("Invalid worktree path")?
+        ),
+        "{stale}"
+    );
+    let common = |cwd: &Path| -> Result<PathBuf> {
+        let value = git(cwd, &["rev-parse", "--git-common-dir"])?;
+        Ok(cwd.join(value).canonicalize()?)
+    };
+    let top = git(checkout, &["rev-parse", "--show-toplevel"])?;
+    // A copied .git file can point at another checkout of the same repository.
+    let admin = PathBuf::from(git(checkout, &["rev-parse", "--absolute-git-dir"])?);
+    let backlink = fs::read_to_string(admin.join("gitdir"))?;
+    let target = admin.join(backlink.strip_suffix('\n').unwrap_or(&backlink));
+    ensure!(
+        Path::new(&top) == checkout
+            && common(checkout)? == common(project)?
+            && target.canonicalize()? == link,
+        "{stale}"
+    );
+    Ok(())
+}
+
+pub(crate) fn verify_session(record: &crate::history::Record) -> Result<()> {
+    if record.info["worktree"].is_object() {
+        verify_link(&record.project, &record.cwd).context("Cannot reopen linked worktree")?;
+    }
+    Ok(())
+}
+
 fn clean(path: &Path) -> Result<()> {
     ensure!(
         git(path, &["rev-parse", "--verify", "MERGE_HEAD"]).is_err(),
@@ -192,6 +268,47 @@ fn clean(path: &Path) -> Result<()> {
         !git(path, &["branch", "--show-current"])?.is_empty(),
         "Detached HEAD in {}",
         path.display()
+    );
+    Ok(())
+}
+
+// A non-fast-forward merge can replace an ignored file even with
+// --no-overwrite-ignore. Check the merged tree, including rename destinations.
+fn check_incoming(main: &Path, tree: &str) -> Result<()> {
+    let additions = git(
+        main,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "--diff-filter=A",
+            "HEAD",
+            tree,
+            "--",
+        ],
+    )?;
+    if additions.is_empty() {
+        return Ok(());
+    }
+    let ignored = git(
+        main,
+        &[
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "-z",
+        ],
+    )?;
+    let fold = git(
+        main,
+        &["config", "--bool", "--default", "false", "core.ignorecase"],
+    )? == "true";
+    ensure!(
+        !overlap::collide(&additions, &ignored, fold),
+        "The merge would overwrite ignored files in the main checkout. Move them first."
     );
     Ok(())
 }
@@ -239,7 +356,23 @@ pub fn worktree(store: &Store, action: Worktree) -> Result<()> {
         Worktree::Remove { path } => {
             let path = path.canonicalize()?;
             ensure!(path != root, "Remove a linked worktree from outside it");
+            verify_link(&root, &path)?;
             clean(&path)?;
+            // Git removes ignored files even without --force.
+            ensure!(
+                git(
+                    &path,
+                    &[
+                        "status",
+                        "--porcelain",
+                        "--ignored=matching",
+                        "--untracked-files=normal",
+                        "--ignore-submodules=none"
+                    ]
+                )?
+                .is_empty(),
+                "Move ignored files out of the worktree before removing it"
+            );
             check_sessions(store, &path)?;
             git(
                 &root,
@@ -261,14 +394,29 @@ pub fn worktree(store: &Store, action: Worktree) -> Result<()> {
             )
             .canonicalize()?;
             ensure!(main != root, "Run this in the linked worktree");
+            verify_link(&main, &root)?;
             clean(&main)?;
             clean(&root)?;
             let branch = git(&root, &["branch", "--show-current"])?;
+            ensure!(
+                branch != git(&main, &["branch", "--show-current"])?,
+                "Both checkouts have the same branch"
+            );
             let commit = git(&root, &["rev-parse", "HEAD"])?;
             // Resolve conflicts without moving HEAD or leaving an unfinished merge.
-            git(&main, &["merge-tree", "--write-tree", "HEAD", &commit])
+            let tree = git(&main, &["merge-tree", "--write-tree", "HEAD", &commit])
                 .context("Branches cannot be merged cleanly")?;
-            if let Err(e) = git(&main, &["merge", "--no-ff", "--no-edit", &commit]) {
+            check_incoming(&main, &tree)?;
+            if let Err(e) = git(
+                &main,
+                &[
+                    "merge",
+                    "--no-ff",
+                    "--no-edit",
+                    "--no-overwrite-ignore",
+                    &commit,
+                ],
+            ) {
                 if git(&main, &["rev-parse", "--verify", "MERGE_HEAD"]).is_ok() {
                     git(&main, &["merge", "--abort"])?;
                 }

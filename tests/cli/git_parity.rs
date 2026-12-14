@@ -139,3 +139,210 @@ fn first_push_tracks_only_an_unambiguous_remote() {
     );
     assert!(git(&first, &["branch", "--list", "main"]).is_empty());
 }
+
+#[test]
+fn merging_and_removing_preserve_ignored_files() {
+    let mut rows = Vec::new();
+    for (index, (local, incoming, allowed)) in [
+        ("notes", "notes", false),
+        ("notes", "notes/page", false),
+        ("notes/page", "notes", false),
+        ("notes", "notes-old", true),
+        ("notes/page", "notes/new", true),
+        ("notes", "NOTES", false),
+        ("one\ntwo", "one\ntwo", false),
+        ("other", "notes", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let f = Fixture::new();
+        let root = repo(&f, "repo");
+        git(&root, &["config", "core.ignorecase", "true"]);
+        fs::write(root.join(".git/info/exclude"), "*\n").unwrap();
+        let added = ok(&f, &root, &["worktree", "add", "task/merge"]);
+        let checkout = Path::new(added.strip_suffix('\n').unwrap());
+        let dest = checkout.join(incoming);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::write(&dest, b"incoming").unwrap();
+        git(checkout, &["add", "-f", "--", incoming]);
+        git(checkout, &["commit", "-m", "feature"]);
+        let untracked = root.join(local);
+        fs::create_dir_all(untracked.parent().unwrap()).unwrap();
+        fs::write(&untracked, b"personal").unwrap();
+        let before = git(&root, &["rev-parse", "HEAD"]);
+        let out = run(&f, checkout, &["worktree", "merge"]);
+        let merged = out.status.success();
+        assert_eq!(merged, allowed, "case {index}: {out:?}");
+        let moved = before != git(&root, &["rev-parse", "HEAD"]);
+        assert_eq!(moved, allowed);
+        if allowed {
+            assert_eq!(fs::read(root.join(incoming)).unwrap(), b"incoming");
+        } else {
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("ignored"),
+                "{out:?}"
+            );
+            assert!(!root.join(".git/MERGE_HEAD").exists());
+        }
+        let intact = fs::read(untracked).unwrap() == b"personal";
+        assert!(intact);
+        let ignored = checkout.join("private-settings");
+        fs::write(&ignored, b"retain").unwrap();
+        let out = run(
+            &f,
+            &root,
+            &["worktree", "remove", checkout.to_str().unwrap()],
+        );
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("ignored"),
+            "{out:?}"
+        );
+        assert_eq!(fs::read(&ignored).unwrap(), b"retain");
+        rows.push(vec![
+            index as u64,
+            merged.into(),
+            moved.into(),
+            intact.into(),
+            out.status.success().into(),
+        ]);
+    }
+    super::design::observe("ignoredPaths.json", &rows);
+}
+
+#[test]
+fn resuming_checks_the_link_before_writing_or_sending() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    let root = repo(&f, "repo");
+    let other = repo(&f, "foreign");
+    let child = f
+        .cmd(&[
+            "--api-base",
+            &f.base,
+            "--worktree",
+            "task/start",
+            "--allow-bash",
+            "-p",
+            "first",
+        ])
+        .current_dir(&root)
+        .spawn()
+        .unwrap();
+    super::reply(f.request("/responses"), 200, super::text("ok"));
+    super::success(child);
+    let saved = super::runtime::session(&f);
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(saved.join("session.json")).unwrap()).unwrap();
+    let original = Path::new(record["cwd"].as_str().unwrap());
+    let prior = || {
+        [
+            "session.json",
+            "config.json",
+            "transcript.json",
+            ".state/meta.json",
+            "log/journal.jsonl",
+        ]
+        .map(|name| fs::read(saved.join(name)).unwrap())
+    };
+    let expected = prior();
+    let moved = f.home.path().join("moved");
+    fs::rename(original, &moved).unwrap();
+    let refuse = || {
+        let mut child = f
+            .cmd(&["-c", "-p", "do not send", "--allow-bash", "--json"])
+            .current_dir(&root)
+            .spawn()
+            .unwrap();
+        use wait_timeout::ChildExt;
+        let status = child
+            .wait_timeout(std::time::Duration::from_secs(4))
+            .unwrap();
+        if status.is_none() {
+            let _ = child.kill();
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(status.unwrap().code(), Some(2), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("worktree"));
+        assert!(f.server.try_recv().unwrap().is_none());
+        assert_eq!(prior(), expected);
+    };
+    // A symlink cannot stand in for the original checkout, even to its own files.
+    symlink(&moved, original).unwrap();
+    refuse();
+    fs::remove_file(original).unwrap();
+    git(
+        &other,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "foreign",
+            original.to_str().unwrap(),
+        ],
+    );
+    refuse();
+    git(&other, &["worktree", "remove", original.to_str().unwrap()]);
+    fs::rename(&moved, original).unwrap();
+    let link = original.join(".git");
+    let original_link = fs::read(&link).unwrap();
+    let sibling = ok(&f, &root, &["worktree", "add", "task/other"]);
+    let sibling = Path::new(sibling.strip_suffix('\n').unwrap());
+    fs::copy(sibling.join(".git"), &link).unwrap();
+    refuse();
+    fs::write(link, original_link).unwrap();
+    let child = f
+        .cmd(&["-c", "-p", "resume"])
+        .current_dir(&root)
+        .spawn()
+        .unwrap();
+    super::reply(f.request("/responses"), 200, super::text("restored"));
+    assert_eq!(super::success(child), "restored\n");
+}
+
+#[test]
+fn linked_commands_ignore_the_callers_repository_and_index() {
+    let f = Fixture::new();
+    let root = repo(&f, "project");
+    let foreign = repo(&f, "foreign");
+    fs::write(foreign.join("foreign-only"), "outside").unwrap();
+    let launch = |args: &[&str]| {
+        let mut cmd = f.cmd(args);
+        cmd.current_dir(&root)
+            .env("GIT_DIR", foreign.join(".git"))
+            .env("GIT_INDEX_FILE", foreign.join(".git/index"))
+            .env("GIT_WORK_TREE", &foreign);
+        cmd
+    };
+    assert!(!super::success(launch(&["git", "status"]).spawn().unwrap()).contains("foreign-only"));
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"hooks":{"pre_bash":"git branch --show-current > hook-result"}}).to_string(),
+    )
+    .unwrap();
+    let child = launch(&[
+        "--worktree",
+        "task/isolated",
+        "--allow-bash",
+        "--api-base",
+        &f.base,
+        "-p",
+        "test",
+    ])
+    .spawn()
+    .unwrap();
+    super::reply(
+        f.request("/responses"),
+        200,
+        super::bash("git branch --show-current; cat hook-result"),
+    );
+    let mut next = f.request("/responses");
+    let input = super::body(&mut next)["input"].to_string();
+    super::reply(next, 200, super::text("ok"));
+    super::success(child);
+    assert!(
+        input.contains("task/isolated\\ntask/isolated\\n"),
+        "{input}"
+    );
+    assert!(git(&foreign, &["branch", "--list", "task/isolated"]).is_empty());
+}

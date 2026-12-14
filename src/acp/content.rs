@@ -10,7 +10,10 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
-use std::{cell::RefCell, path::PathBuf};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+};
 
 pub(super) struct Prompt {
     pub text: String,
@@ -35,21 +38,40 @@ pub(super) fn parse(blocks: &Value, image_limit: u64) -> Result<Prompt> {
                 label(block, "uri")?
             )),
             "image" | "resource" => {
-                let (data, label, key) = if kind == "image" {
-                    (block, "image", "data")
+                let data = if kind == "image" {
+                    block
                 } else {
-                    let resource = &block["resource"];
-                    let uri = label(resource, "uri")?;
-                    if let Some(text) = resource["text"].as_str() {
+                    &block["resource"]
+                };
+                let mime = match data.get("mimeType") {
+                    Some(_) => label(data, "mimeType")?.to_ascii_lowercase(),
+                    None => String::new(),
+                };
+                let (name, key) = if kind == "image" {
+                    ("image", "data")
+                } else {
+                    let uri = label(data, "uri")?;
+                    ensure!(
+                        data.get("text").is_some() != data.get("blob").is_some(),
+                        "Expected exactly one resource body"
+                    );
+                    // A binary payload can also be valid UTF-8, e.g. silence.
+                    ensure!(
+                        !mime.starts_with("audio/") && !mime.starts_with("video/"),
+                        "Unsupported media resource"
+                    );
+                    if let Some(text) = data.get("text") {
+                        let text = text.as_str().context("Invalid resource text")?;
+                        ensure!(!text.contains('\0'), "Binary resource");
                         texts.push(format!("{uri}:\n{text}"));
                         continue;
                     }
-                    (resource, uri, "blob")
+                    (uri, "blob")
                 };
                 let bytes = STANDARD.decode(field(data, key).context("Missing bytes")?)?;
-                let mime = field(data, "mimeType").unwrap_or_default();
                 if kind == "resource" && !mime.starts_with("image/") {
-                    texts.push(format!("{label}:\n{}", String::from_utf8(bytes)?));
+                    ensure!(!bytes.contains(&0), "Binary resource");
+                    texts.push(format!("{name}:\n{}", String::from_utf8(bytes)?));
                 } else {
                     ensure!(
                         images.len() < 8
@@ -74,27 +96,33 @@ pub(super) fn parse(blocks: &Value, image_limit: u64) -> Result<Prompt> {
 // Freehand's editor protocol caps command output independently of model context.
 const OUTPUT_MAX: usize = 20_000;
 
-fn tool_output(text: &str) -> std::borrow::Cow<'_, str> {
-    use std::borrow::Cow;
+fn without_status(text: &str) -> &str {
     let (body, status) = text.rsplit_once('\n').unwrap_or(("", text));
-    let output = if status.ends_with(']')
-        && (status.starts_with("[exit ") || status.starts_with("[killed "))
-    {
+    if status.ends_with(']') && (status.starts_with("[exit ") || status.starts_with("[killed ")) {
         body
     } else {
         text
-    };
+    }
+}
+
+fn tool_output(output: &str, clipped: bool) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
     let len = output.chars().count();
     if len <= OUTPUT_MAX {
         return Cow::Borrowed(output);
     }
-    let removed = crate::history::grouped((len - OUTPUT_MAX) as u64);
+    let removed = if clipped {
+        "output omitted".to_owned()
+    } else {
+        let count = crate::history::grouped((len - OUTPUT_MAX) as u64);
+        format!("{count} characters")
+    };
     let head: String = output.chars().take(OUTPUT_MAX / 2).collect();
     let tail = output
         .chars()
         .skip(len - OUTPUT_MAX / 2)
         .collect::<String>();
-    Cow::Owned(format!("{head}\n… {removed} characters …\n{tail}"))
+    Cow::Owned(format!("{head}\n… {removed} …\n{tail}"))
 }
 
 pub(crate) struct Sink {
@@ -134,11 +162,37 @@ impl Sink {
             }
         }
     }
-    pub fn finish_tool(&self, text: &str, success: bool) {
+    pub fn finish_tool(
+        &self,
+        dir: &Store,
+        command: Option<&str>,
+        result: Option<&str>,
+        log: Option<&Path>,
+        success: bool,
+    ) {
         if let Some((id, _)) = self.current.take() {
+            // The model's clipped preview contains the private log path.
+            // Use the same bounded, session-local log reader for live tool
+            // completions and journal replay, even after moving a session.
+            let from_log;
+            let (text, clipped) = match (result, log) {
+                (Some(text), _) if !text.contains("; full output: ") => {
+                    (without_status(text), false)
+                }
+                (_, Some(path)) => {
+                    from_log = crate::history::tool_log(dir, path, command);
+                    from_log
+                        .as_ref()
+                        .map_or(("[Tool output unavailable]", false), |v| {
+                            (v.text.as_str(), v.clipped)
+                        })
+                }
+                (None, None) => ("", false),
+                _ => ("[Tool output unavailable]", false),
+            };
             self.tool(
                 &id,
-                &tool_output(text),
+                &tool_output(text, clipped),
                 if success { "completed" } else { "failed" },
             );
         }
@@ -183,7 +237,10 @@ impl Sink {
                     );
                 }
                 Some("tool_result" | "tool_end") => self.finish_tool(
-                    &crate::history::tool_result(dir, &e, command.take().as_deref()),
+                    dir,
+                    command.take().as_deref(),
+                    e["result"].as_str(),
+                    e["output"].as_str().map(Path::new),
                     e["exit_code"] == 0 && e["killed"] != true,
                 ),
                 _ => (),

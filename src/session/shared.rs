@@ -63,6 +63,7 @@ impl Session {
         settings: &Value,
         before: Revision,
     ) -> Result<bool> {
+        crate::git::verify_session(&self.record)?;
         if revision(&self.dir)? == before {
             let info: Value = self.dir.read("session.json", Value::Null)?;
             if let Some(title) = info["title"].as_str() {
@@ -75,16 +76,8 @@ impl Session {
             record.id == self.record.id && record.cwd == self.record.cwd,
             "Session identity changed"
         );
-        // A model change can select another protocol on the same gateway.
-        // Never silently redirect this process's credentials to a new service.
-        let mut expected = self.record.route.clone();
-        expected.select_model(&record.route.model);
         ensure!(
-            expected.provider == record.route.provider
-                && expected.base == record.route.base
-                && expected.key == record.route.key
-                && expected.mode == record.route.mode
-                && expected.gateway == record.route.gateway,
+            self.record.route.permits_refresh(&record.route),
             "The session connection changed. Reopen the session to use its new settings."
         );
         if self.record.config["project_instructions"] == false {

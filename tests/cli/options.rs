@@ -787,3 +787,87 @@ fn saved_usage_validates_legacy_and_damaged_totals() {
     }
     super::design::observe("savedUsage.json", &rows);
 }
+
+#[test]
+fn parallel_tool_images_follow_all_results_across_gateway_switches() {
+    let f = Fixture::new();
+    let cfg = json!({
+        "gateway":{"api_base":f.base,"api_key_env":"TEAM_KEY","anthropic_api_base":f.base},
+        "model":"gw-gpt-6-astra","session_titles":"off"
+    });
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let start = |args: &[&str]| f.cmd(args).env("TEAM_KEY", "fake").spawn().unwrap();
+    let child = start(&["-p", "first"]);
+    reply(f.request("/responses"), 200, text("done"));
+    success(child);
+    let dir = session(&f);
+    let path = dir.join("transcript.json");
+    let mut transcript: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let url = "data:image/png;base64,iVBORw0KGgo=";
+    transcript["items"].as_array_mut().unwrap().extend([
+        json!({"type":"function_call","call_id":"a","name":"bash","arguments":"{}"}),
+        json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"checking"}]}),
+        json!({"type":"function_call","call_id":"b","name":"bash","arguments":"{}"}),
+        json!({"type":"function_call_output","call_id":"a","output":[
+            {"type":"input_text","text":"chart"},{"type":"input_image","image_url":url}
+        ]}),
+        json!({"type":"function_call_output","call_id":"b","output":"table"}),
+    ]);
+    fs::write(&path, transcript.to_string()).unwrap();
+    let child = start(&["-c", "--model", "gw-gemini-3-pro", "-p", "second"]);
+    let mut req = f.request("/chat/completions");
+    let chat = body(&mut req);
+    reply(
+        req,
+        200,
+        json!({"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}),
+    );
+    success(child);
+    let sent = chat["messages"].as_array().unwrap();
+    let first = sent.iter().position(|m| m["role"] == "tool").unwrap();
+    let batch = &sent[first - 1];
+    assert_eq!(batch["tool_calls"][0]["id"], "a");
+    assert_eq!(batch["tool_calls"][1]["id"], "b");
+    assert!(batch["content"].as_str().unwrap().contains("checking"));
+    assert_eq!(sent[first]["tool_call_id"], "a");
+    assert_eq!(sent[first]["content"], "chart");
+    assert_eq!(sent[first + 1]["tool_call_id"], "b");
+    assert_eq!(sent[first + 1]["content"], "table");
+    assert_eq!(sent[first + 2]["role"], "user");
+    assert_eq!(sent[first + 2]["content"][0]["image_url"]["url"], url);
+
+    // A transcript editor can put the image directly in a Chat tool result.
+    // Send it after both results but retain the original editable blocks.
+    let mut edited: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let items = edited["items"].as_array_mut().unwrap();
+    let slot = items.iter().position(|m| m["role"] == "tool").unwrap();
+    let image = items[slot + 2]["content"][0].take();
+    items[slot + 2]["content"] = json!("edited");
+    let result = json!([{"type":"text","text":"chart"},image]);
+    items[slot]["content"] = result.clone();
+    fs::write(&path, edited.to_string()).unwrap();
+    let child = start(&["-c", "-p", "third"]);
+    let mut req = f.request("/chat/completions");
+    let replay = body(&mut req);
+    reply(
+        req,
+        200,
+        json!({"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}),
+    );
+    success(child);
+    let replay = replay["messages"].as_array().unwrap();
+    assert_eq!(replay.iter().filter(|m| m["role"] == "tool").count(), 2);
+    assert_eq!(&replay[first..first + 3], &sent[first..first + 3]);
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["items"][slot]["content"], result);
+    let positions: Value =
+        serde_json::from_slice(&fs::read(dir.join("messages.json")).unwrap()).unwrap();
+    for msg in positions.as_array().unwrap() {
+        let item = &saved["items"][msg["items"].as_u64().unwrap() as usize];
+        assert!(
+            item["content"]
+                .to_string()
+                .contains(msg["text"].as_str().unwrap())
+        );
+    }
+}

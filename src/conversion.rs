@@ -103,6 +103,23 @@ fn parts(content: &Value, dst: &str, assistant: bool) -> Vec<Value> {
         .collect()
 }
 
+fn is_result(item: &Value) -> bool {
+    item["type"] == "function_call_output"
+        || item["role"] == "tool"
+        || (item["role"] == "user"
+            && item["content"]
+                .as_array()
+                .is_some_and(|blocks| blocks.iter().any(|block| block["type"] == "tool_result")))
+}
+
+fn result_images(content: &Value, dst: &str) -> impl Iterator<Item = Value> {
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(move |b| image(b, dst))
+}
+
 // Responses items are the intermediate form. Expand only one source item at a time
 // so a change in turn count can be reflected in the rewind index.
 fn expand(item: &Value, out: &mut Vec<Value>) {
@@ -149,6 +166,10 @@ fn expand(item: &Value, out: &mut Vec<Value>) {
                 "call_id":item["tool_call_id"],
                 "output":plain(content)
             }));
+            let images: Vec<_> = result_images(content, RESPONSES).collect();
+            if !images.is_empty() {
+                out.push(message("user", images));
+            }
         }
         Some("user") => {
             let mut images = Vec::new();
@@ -157,13 +178,7 @@ fn expand(item: &Value, out: &mut Vec<Value>) {
                     "type":"function_call_output", "call_id":b["tool_use_id"],
                     "output":plain(&b["content"])
                 }));
-                images.extend(
-                    b["content"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|b| image(b, RESPONSES)),
-                );
+                images.extend(result_images(&b["content"], RESPONSES));
             }
             if !images.is_empty() {
                 out.push(message("user", images));
@@ -245,12 +260,7 @@ fn chat(item: &Value, out: &mut Vec<Value>) {
         }
         Some("function_call_output") => {
             out.push(json!({"role":"tool","tool_call_id":item["call_id"],"content":plain(&item["output"])}));
-            let images: Vec<_> = item["output"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|b| image(b, CHAT))
-                .collect();
+            let images: Vec<_> = result_images(&item["output"], CHAT).collect();
             if !images.is_empty() {
                 out.push(json!({"role":"user","content":images}));
             }
@@ -258,7 +268,26 @@ fn chat(item: &Value, out: &mut Vec<Value>) {
         _ => {
             let content = &item["content"];
             match field(item, "role") {
-                Some("assistant") => out.push(json!({"role":"assistant","content":plain(content)})),
+                Some("assistant") => {
+                    // Responses and Messages can interleave text with calls.
+                    // Chat expects a single assistant turn before their results.
+                    let words = plain(content);
+                    if words.is_empty() {
+                        return;
+                    }
+                    if let Some(previous) = out
+                        .last_mut()
+                        .filter(|m| m["role"] == "assistant" && m["tool_calls"].is_array())
+                        && let Value::String(text) = &mut previous["content"]
+                    {
+                        if !text.is_empty() {
+                            text.push('\n');
+                        }
+                        text.push_str(&words);
+                    } else {
+                        out.push(json!({"role":"assistant","content":words}));
+                    }
+                }
                 Some("user" | "developer" | "system") => {
                     let blocks = parts(content, CHAT, false);
                     let body = if blocks.iter().any(|b| b["type"] == "image_url") {
@@ -278,20 +307,29 @@ pub(crate) fn convert(items: &[Value], src: &str, dst: &str, messages: &mut [Val
     let mut out = Vec::with_capacity(items.len());
     let mut offsets = Vec::with_capacity(items.len());
     let mut expanded = Vec::new();
-    for item in items {
-        offsets.push(out.len());
-        if dst == RESPONSES {
-            expand(item, &mut out);
-        } else {
-            let emit = if dst == ANTHROPIC { anthropic } else { chat };
-            if src == RESPONSES {
-                emit(item, &mut out);
+    for batch in items.chunk_by(|a, b| is_result(a) && is_result(b)) {
+        let start = out.len();
+        for item in batch {
+            offsets.push(out.len());
+            if dst == RESPONSES {
+                expand(item, &mut out);
             } else {
-                expand(item, &mut expanded);
-                for v in expanded.drain(..) {
-                    emit(&v, &mut out);
+                let emit = if dst == ANTHROPIC { anthropic } else { chat };
+                if src == RESPONSES {
+                    emit(item, &mut out);
+                } else {
+                    expand(item, &mut expanded);
+                    for v in expanded.drain(..) {
+                        emit(&v, &mut out);
+                    }
                 }
             }
+        }
+        // Images extracted from results become user messages. Keep every result
+        // next to its call before emitting media, or resume sees a new user turn
+        // and marks later parallel calls as interrupted.
+        if batch.len() > 1 && out.len() - start > batch.len() {
+            out[start..].sort_by_key(|item| !is_result(item));
         }
     }
     for msg in messages {
@@ -344,17 +382,30 @@ mod tests {
             json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"abc","content":[
                 {"type":"text","text":"chart"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"QUJD"}}
             ]}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"xyz","content":"notes"}]}),
             json!({"role":"system","content":"note"}),
             json!({"role":"user","content":"next"}),
         ];
-        let mut messages = [json!({"items":2,"text":"next"})];
+        let mut messages = [json!({"items":3,"text":"next"})];
         let out = convert(&items, ANTHROPIC, RESPONSES, &mut messages);
         assert_eq!(out[0]["output"], "chart");
+        assert_eq!(out[1]["output"], "notes");
         assert_eq!(
-            out[1]["content"][0]["image_url"],
+            out[2]["content"][0]["image_url"],
             "data:image/png;base64,QUJD"
         );
-        assert_eq!(out[2]["role"], "developer");
-        assert_eq!(messages[0]["items"], 3);
+        assert_eq!(out[3]["role"], "developer");
+        assert_eq!(messages[0]["items"], 4);
+        let chat = convert(&items, ANTHROPIC, CHAT, &mut []);
+        assert_eq!(chat[0]["tool_call_id"], "abc");
+        assert_eq!(chat[1]["tool_call_id"], "xyz");
+        assert_eq!(
+            chat[2]["content"][0]["image_url"]["url"],
+            "data:image/png;base64,QUJD"
+        );
+        let mut edited = chat;
+        let image = edited.remove(2)["content"][0].take();
+        edited[0]["content"] = json!([{"type":"text","text":"chart"},image]);
+        assert_eq!(convert(&edited, CHAT, RESPONSES, &mut [])[..3], out[..3]);
     }
 }

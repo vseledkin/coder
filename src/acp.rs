@@ -21,7 +21,7 @@ use std::{
     collections::HashMap,
     io::{self, BufRead, Read, Write},
     os::{fd::AsFd, unix::fs::DirBuilderExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -82,6 +82,8 @@ struct Chat {
     broker: Option<crate::mcp::editor::Broker>,
     lease: std::fs::File,
     settings: Value,
+    route: Route,
+    project_instructions: bool,
     cwd: PathBuf,
     servers: Value,
     refresh: bool,
@@ -102,6 +104,39 @@ struct Server {
     ready: bool,
     chats: HashMap<String, Chat>,
 }
+
+// Editors retain an opaque, complete ID. Unlike the terminal picker this
+// lookup must never choose a prefix or reject an exact match as ambiguous.
+fn saved_session(store: &Store, sid: &str, cwd: &Path) -> Result<Record, (i32, &'static str)> {
+    if !sid
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        || !sid
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+    {
+        return Err(INVALID);
+    }
+    let dir = Store(store.sessions().map_err(|_| INVALID)?.join(sid));
+    let record = Record::load(&dir).map_err(|_| INVALID)?;
+    // Both launchers must agree on the worktree before we touch the
+    // editor lease, replay any history, or accept another prompt.
+    let matches = |path: &Path| {
+        path.is_absolute() && path.canonicalize().is_ok_and(|resolved| resolved == cwd)
+    };
+    if record.id != sid
+        || !matches(&record.cwd)
+        || record
+            .config
+            .get("workdir")
+            .is_some_and(|dir| !dir.as_str().is_some_and(|path| matches(Path::new(path))))
+    {
+        return Err(INVALID);
+    }
+    Ok(record)
+}
+
 impl Server {
     fn open(&mut self, p: &Value, load: bool) -> Reply {
         let cwd = PathBuf::from(field(p, "cwd").ok_or(INVALID)?);
@@ -117,13 +152,7 @@ impl Server {
             if self.chats.get(sid).is_some_and(|s| s.job.is_some()) {
                 return Err(BUSY);
             }
-            let record = history::find(&self.store, Some(sid))
-                .map_err(|_| INVALID)?
-                .ok_or(INVALID)?;
-            if record.id != sid || record.cwd != cwd {
-                return Err(INVALID);
-            }
-            record
+            saved_session(&self.store, sid, &cwd)?
         } else {
             let mut route = Route::new(&self.cli, &settings).map_err(|_| INVALID)?;
             if self.cli.effort.is_some() {
@@ -177,7 +206,7 @@ impl Server {
         )
         .map_err(|_| BUSY)?;
         session.set_bash(self.cli.allow_bash).map_err(|_| FAILED)?;
-        session.record.save(&session.dir).map_err(|_| FAILED)?;
+        session.record.save_info(&session.dir).map_err(|_| FAILED)?;
         if load {
             self.sink(&sid, cwd.clone())
                 .replay(&session.dir, crate::images::limit(&session.record.config))
@@ -193,6 +222,8 @@ impl Server {
                 broker,
                 lease,
                 settings,
+                route: session.record.route,
+                project_instructions: session.record.config["project_instructions"] == true,
                 cwd,
                 servers,
                 refresh: load,
@@ -219,20 +250,28 @@ impl Server {
         if chat.job.is_some() {
             return Err(BUSY);
         }
-        let directory = Store(self.store.sessions().map_err(|_| INVALID)?.join(&sid));
-        let record = Record::load(&directory).map_err(|_| INVALID)?;
-        if record.id != sid || record.cwd != chat.cwd {
-            return Err(INVALID);
+        let mut record = saved_session(&self.store, &sid, &chat.cwd)?;
+        if !chat.route.permits_refresh(&record.route) {
+            return Err((
+                -32000,
+                "The session connection changed. Reopen the session. The prompt was not sent.",
+            ));
+        }
+        if !chat.project_instructions {
+            record.config["project_instructions"] = Value::Bool(false);
         }
         let prompt = content::parse(&p["prompt"], crate::images::limit(&record.config))
             .map_err(|_| INVALID)?;
-        transport::preflight(&self.store, &record.route).map_err(|_| {
+        transport::check_credentials(&self.store, &record.route).map_err(|_| {
             let hint = match (record.route.mode.as_str(), record.route.provider.as_str()) {
                 ("google", _) if cfg!(feature = "vertex") => {
                     "Authentication required. Run gcloud auth application-default login."
                 }
                 ("google", _) => "Enable Vertex AI with cargo build --features vertex.",
                 (_, "copilot") => "Authentication required. Run coder login copilot in a terminal.",
+                (_, crate::config::ANTHROPIC) => {
+                    "Authentication required. Run coder login anthropic in a terminal."
+                }
                 _ => "Authentication required. Run coder login in a terminal.",
             };
             (-32000, hint)
@@ -467,7 +506,9 @@ fn reader(tx: mpsc::SyncSender<Event>) {
     let _ = tx.send(Event::Eof);
 }
 
-pub fn serve(cli: Cli, store: Store, client: Client) -> Result<()> {
+pub fn serve(mut cli: Cli, store: Store, client: Client) -> Result<()> {
+    // stdout belongs exclusively to JSON-RPC, even with a leading --json.
+    cli.json = false;
     let (tx, rx) = mpsc::sync_channel(16);
     let (out, writer) = mpsc::sync_channel::<Value>(32);
     let stopped = Arc::new(AtomicBool::new(false));

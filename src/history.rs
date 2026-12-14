@@ -617,46 +617,63 @@ pub(crate) fn user_text(event: &Value) -> &str {
     }
 }
 
-/// Resolve journal output from Coder or a Freehand session's own outputs directory.
-pub(crate) fn tool_result<'a>(
-    dir: &Store,
-    event: &'a Value,
-    command: Option<&str>,
-) -> std::borrow::Cow<'a, str> {
-    use std::{borrow::Cow, io::Read};
-    if let Some(result) = event["result"].as_str() {
-        return Cow::Borrowed(result);
-    }
-    let Some(raw) = event["output"].as_str() else {
-        return Cow::Borrowed("");
-    };
+/// A bounded read of a saved command. Once we skipped bytes, it is no
+/// longer possible to give an exact count of omitted Unicode characters.
+pub(crate) struct ToolLog {
+    pub text: String,
+    pub clipped: bool,
+}
+
+pub(crate) fn tool_log(dir: &Store, raw: &Path, command: Option<&str>) -> Option<ToolLog> {
+    use std::io::{Read, Seek, SeekFrom};
+    const MAX_BYTES: u64 = 4_000_000;
     // Imported sessions can have stale absolute paths. Never follow them outside the session.
-    let read = || -> Option<String> {
-        let file = Path::new(raw).file_name()?;
-        let root = dir.0.canonicalize().ok()?.join("log/outputs");
-        let path = root.join(file);
-        if path.extension()? != "txt" || path.canonicalize().ok()? != path || !path.is_file() {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        fs::File::open(path)
-            .ok()?
-            .take(4_000_000)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        let text = String::from_utf8_lossy(&bytes);
-        let body = if let Some(content) =
-            command.and_then(|cmd| text.strip_prefix(&format!("$ {cmd}\n")))
-        {
+    let root = dir.0.canonicalize().ok()?.join("log/outputs");
+    let path = root.join(raw.file_name()?);
+    if path.extension()? != "txt" || path.canonicalize().ok()? != path || !path.is_file() {
+        return None;
+    }
+    let mut file = fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    let clipped = size > MAX_BYTES;
+    let mut bytes = Vec::new();
+    let chunk = if clipped { MAX_BYTES / 2 } else { size };
+    (&mut file).take(chunk).read_to_end(&mut bytes).ok()?;
+    if clipped {
+        bytes.extend_from_slice(format!("\n…[{} bytes omitted]…\n", size - MAX_BYTES).as_bytes());
+        file.seek(SeekFrom::Start(size - chunk)).ok()?;
+        file.take(chunk).read_to_end(&mut bytes).ok()?;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let body =
+        if let Some(content) = command.and_then(|cmd| text.strip_prefix(&format!("$ {cmd}\n"))) {
             content
         } else if text.starts_with("$ ") {
             text.split_once('\n').map_or("", |(_, s)| s)
         } else {
             &text
         };
-        Some(body.trim_end_matches('\n').to_owned())
+    Some(ToolLog {
+        text: body.trim_end_matches('\n').to_owned(),
+        clipped,
+    })
+}
+
+/// Resolve journal output from Coder or a Freehand session's own outputs directory.
+pub(crate) fn tool_result<'a>(
+    dir: &Store,
+    event: &'a Value,
+    command: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
+    use std::borrow::Cow;
+    if let Some(result) = event["result"].as_str() {
+        return Cow::Borrowed(result);
+    }
+    let Some(raw) = event["output"].as_str() else {
+        return Cow::Borrowed("");
     };
-    let mut text = read().unwrap_or_else(|| "[Tool output unavailable]".into());
+    let mut text = tool_log(dir, Path::new(raw), command)
+        .map_or_else(|| "[Tool output unavailable]".into(), |log| log.text);
     if let Some(code) = event["exit_code"].as_i64() {
         if !text.is_empty() {
             text.push('\n');

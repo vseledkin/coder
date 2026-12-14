@@ -14,6 +14,8 @@ open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``TraceDelta.same_prefix, ``TraceDelta.bounded, ``TraceDelta.retry, ``TraceDelta.exact_replay,
   ``TraceDelta.no_duplicates_on_retry, ``TraceDelta.valid_iff, ``TraceDelta.accepted, ``TraceDelta.verified_size,
+  ``Worktree.truncated, ``Worktree.stale, ``Worktree.symmetric,
+  ``Worktree.protects, ``Worktree.protects_subtree, ``Worktree.retain,
   ``Retry.local_bound, ``Retry.no_unadvised_batch, ``Retry.only_lost_network,
   ``Retry.fallback_exhausted, ``Retry.accumulated_bound,
   ``Trust.explicit_only, ``Trust.unknown, ``Trust.remembered, ``Trust.preserve_other, ``Trust.unaffected,

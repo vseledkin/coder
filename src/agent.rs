@@ -968,7 +968,13 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
                 json!(session.extra["bash_calls"].as_u64().unwrap_or_default() + 1);
         }
         if let Some(s) = &control.acp {
-            s.finish_tool(&output, code == Some(0) && !outcome.killed);
+            s.finish_tool(
+                &session.dir,
+                args["command"].as_str(),
+                Some(&output),
+                code.map(|_| log.as_path()),
+                code == Some(0) && !outcome.killed,
+            );
         }
         let slot = match route.provider.as_str() {
             RESPONSES => &mut turn.items[start + i]["output"],
