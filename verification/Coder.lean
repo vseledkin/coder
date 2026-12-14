@@ -1,3 +1,4 @@
+import Coder.Pricing
 import Coder.Terminal
 import Coder.Accounting
 import Coder.ImageBoundary
@@ -24,6 +25,37 @@ import Coder.Effort
 namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
+
+open Pricing in
+def cachePrices : List (List Nat) :=
+  let usage := fun read written extended => some (Counts.mk 10 read written extended)
+  let flat : List Int := [10000,1000,1000,2000,10000]
+  let credit : List Int := [10000,-9000,1000,2000,10000]
+  let five := usage 5 0 0
+  let plain := usage 0 0 0
+  let overlap := usage 9 2 0
+  let full := usage 8 2 1
+  let cases := [
+    observed five flat, observed five credit,
+    observed (usage 0 3 0) [10000,1000,-20000,-40000,10000],
+    observed overlap flat, observed (usage 11 0 0) flat,
+    observed (usage 5 2 3) flat, observed full flat,
+    observed overlap flat (some 30000), observed full flat (some 50000),
+    observed plain [-100,1000,1000,2000,10000],
+    observed plain [10000,1000,1000,2000,-50000],
+    observed five [], observed five credit,
+    observed (usage 5 2 1) [10000,1000,1000,-10000,10000],
+    observed plain [0,1000,1000,2000,0],
+    -- Chat fallback, separate Anthropic counts, then three invalid counters.
+    observed five flat, observed (usage 5 2 0) flat,
+    observed none flat, observed none flat, observed none flat]
+  cases.zipIdx.map fun (row, i) => i :: row
+
+open Pricing in
+def catalogRates : List (List Nat) :=
+  let cases : List (Option (List Int)) :=
+    [some [1,-1,1,2], some [1,0,-1,2], none, some [1,0,1,2]]
+  cases.zipIdx.map fun (rates, i) => [i, (rates.any approved).toNat]
 
 open Accounting in
 def partialUsage : List (List Nat) :=

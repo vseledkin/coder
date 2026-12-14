@@ -24,6 +24,7 @@ User prompt and connection settings
 ├── Playback           associate journal output with a command and restore legacy text
 ├── Pairs              recover interrupted calls and keep tool groups together
 ├── Compaction         account for summaries before deciding whether to replace history
+├── Pricing            partition cache counters and reject invalid rates
 ├── Accounting         accumulate subtotals and report token and price completeness separately
 ├── Spending           check the session total before a prompt can enter history
 ├── Followup           keep the current step budget or start a new prompt after an answer
@@ -52,6 +53,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Pricing](Coder/Pricing.lean) proves that cache categories conserve input, flat prices are independent of the split, and invalid estimates without a quote block capped requests. | [Spending](../tests/cli/spending.rs) records the price, flags, second request and transcript in 20 sessions across three APIs. [Catalog sync](../tests/cli/catalog.rs) checks four proposed price tables. |
 | [Accounting](Coder/Accounting.lean) proves that unknown prices persist and a higher provider quote remains part of the spending limit. It distinguishes a known zero from a missing value. | [CLI usage](../tests/cli/options.rs) covers a partial total across resume, two provider quotes and a positive charge below the displayed precision. [Harbor](check-harbor.sh) separately checks five complete Docker trials. |
 | [ImageBoundary](Coder/ImageBoundary.lean) checks the rest of an unquoted name, excludes embedded path starts and preserves a candidate across a two-way split. | [Interactive requests](../tests/cli/runtime.rs) cover 26 messages, seven terminal cases and eight file completions or drops. [Busy drafts](../src/terminal/tests.rs) exercise bracketed paste, single keystrokes and six batch widths. |
 | [Terminal](Coder/Terminal.lean) bounds discarded input at the recognized prefix and any earlier pause. It separates replies from paste and key events and tracks ownership of appearance notifications. | [Reader](../src/terminal/vt.rs) checks 64 splits, 93 paste chunk sizes and mixed keyboard and mouse events. [Process tests](../tests/cli/terminal.rs) check 11 first prompts and six notification modes. |
@@ -104,7 +106,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Thirty-five negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Thirty-eight negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -121,8 +123,18 @@ launch, a split report leaking into a prompt, a weakened filename check,
 a URL selecting a local file, a backup name attaching a different image,
 a file reusing a clipboard number, a subtotal reported as complete, a
 discarded provider quote, a positive charge lost to rounding, an absent
-counter treated as zero, a quote treated as a token count and a negative
-price in an export.
+counter treated as zero, a quote treated as a token count, a negative
+price in an export, overlapping reads accepted as free input, a negative
+rate authorizing a request and a negative rate imported from a catalog.
+
+[Pricing](Coder/Pricing.lean) interprets the subtraction expressions and
+renders them into [partition.rs](../src/usage/partition.rs). The source
+comparison also checks the rate validation and weighted sum against the
+Rust template. The model uses signed integer microdollars per token.
+`cachePrices` and `catalogRates` compare observations with the expected
+behavior after normalization. Decoding provider fields, selecting a price
+tier and evaluating the floating-point sum are tested at the process
+boundary. Their general correctness remains outside the proof.
 
 [Accounting](Coder/Accounting.lean) measures prices in billionths of a
 dollar and rounds the displayed total to millionths. The `partialUsage`,

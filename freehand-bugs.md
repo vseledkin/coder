@@ -437,3 +437,45 @@ counts in statistics and reports unknown totals in session summaries.
 A provider can still quote a price without giving counts. The
 [reporting tests](tests/cli/options.rs) exercise both directions and
 distinguish missing usage from a measured zero.
+
+## FH-020 · A negative cache price can bypass a spending limit
+
+**Impact** · An invalid rate can offset other charges and allow another
+model request under a cap.
+
+Use `tests.fakes.make_session` with a loopback Responses server, no auth,
+a $0.04 cap and these per-token prices in dollars.
+
+| Input | Cached input | Cache write | Output |
+|---:|---:|---:|---:|
+| 0.01 | -0.009 | 0.001 | 0.01 |
+
+Call `Agent.load_config()`, check the agent's `api_base` against the local
+server and submit two prompts. Return ten input tokens, five cached tokens
+and one output token for each response. The first cost was $0.015 with
+`cost_known=True` and both requests reached the server. Changing the cached
+price to $0.001 gave $0.065 and stopped the second request. With three
+writes, no reads and a write price of -$0.02, the first charge was $0.02
+and both requests were sent again.
+
+Coder rejects negative rates even if the final sum would be positive.
+A valid provider quote can still price the call. Without one, Coder blocks
+the next capped prompt. [Price tests](tests/cli/spending.rs) measure the
+second request and the saved transcript after resume.
+
+## FH-021 · Cache reads and writes can exceed total input
+
+**Impact** · Invalid cache counters can produce an apparently complete
+usage report and an unreliable price.
+
+Repeat the FH-020 loopback test with positive prices of $0.01 for ordinary
+input and output and $0.001 for reads and writes. In the Responses usage
+object return ten input tokens, nine reads, two writes and one output token.
+Freehand clamps plain input to zero, bills eleven cached or written tokens
+and reports a known $0.021 charge. Both requests reached the server.
+
+Coder checks that the categories partition the reported input. It marks
+inconsistent usage incomplete and skips the estimate. An independent quote
+remains usable. Anthropic's separate cache counts are added to uncached
+input before the check. [Pricing.lean](verification/Coder/Pricing.lean)
+proves conservation for accepted partitions.

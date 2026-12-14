@@ -5,7 +5,7 @@
 use crate::{
     auth::{Store, field},
     history,
-    usage::{Meter, estimate, evidence},
+    usage::{Input, Meter, evidence},
 };
 use anyhow::{Result, ensure};
 use serde_json::Value;
@@ -103,14 +103,7 @@ impl Report<'_> {
                 .prices
                 .entry(model.into())
                 .or_insert_with(|| Meter::model_pricing(self.store, model));
-            estimate(
-                price,
-                usage.input,
-                usage.cached,
-                usage.written,
-                0,
-                usage.output,
-            )
+            Input::new(usage.input, usage.cached, usage.written, 0)?.estimate(price, usage.output)
         }) {
             row.cost += cost;
         } else {

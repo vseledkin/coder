@@ -45,6 +45,7 @@ if lake env lean --run "$PWD/Suite.lean" "$dir/missing" "$mode" > "$dir/missing.
 fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
+cp ../src/usage/partition.rs "$dir/partition.rs"
 cp ../src/usage/evidence.rs "$dir/evidence.rs"
 cp ../src/shell/policy.rs "$dir/policy.rs"
 cp ../src/agent/options.rs "$dir/options.rs"
@@ -56,6 +57,11 @@ cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
 cat >> "$dir/Replay.lean" <<'EOF'
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedPricingSource : (include_str "partition.rs") = Coder.Pricing.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPricingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -145,6 +151,7 @@ reject_changed_source() {
     fi
     echo "Lean rejected $label as expected."
 }
+reject_changed_source Pricing partition 's/checked_sub(cached)?/saturating_sub(cached)/' 'overlapping cache reads treated as free input'
 reject_changed_source Accounting evidence 's/map_or(empty,/map_or(true,/' 'absent usage treated as zero for a paid call'
 reject_changed_source Manual policy 's/!private \&\&/private \&\&/' 'the inverted shell privacy check'
 reject_changed_source Compaction options 's/"tools",/"unused",/' 'a tool override in Chat Completions'
@@ -216,6 +223,10 @@ reject_changed_observation imageMentions 'a backup name selecting an image' \
     's/\[10,0\]/[10,1]/'
 reject_changed_observation attachmentLabels 'a file reusing the clipboard number' \
     's/\[40,2,0,52,48,/[40,2,1,52,48,/'
+reject_changed_observation cachePrices 'a negative cache rate authorizing another request' \
+    's/\[1,1,0,0,0,1,0,0,0\]/[1,1,1,15000,0,0,1,1,1]/'
+reject_changed_observation catalogRates 'a negative cache rate imported from a catalog' \
+    's/\[0,0\]/[0,1]/'
 reject_changed_observation usageReports 'a quote presented as evidence of token counts' \
     's/\[1,0,1,0,1,/[1,0,1,1,1,/'
 reject_changed_observation savedUsage 'a negative price published by an export' \

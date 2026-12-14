@@ -166,7 +166,7 @@ def pricing(agent, root):
     }}
     (agent._auth.home() / "models.json").write_text(json.dumps(cache))
 
-    def compare_steps(name, inputs, rates=None, quote=None):
+    def compare_steps(name, inputs, rates=None, quote=None, chat=False):
         instance = agent.Agent(root / "session")
         instance.cfg.update(model=name, pricing_per_token=rates)
         entries = []
@@ -177,7 +177,10 @@ def pricing(agent, root):
                      "input_tokens_details": {"cached_tokens": 61, "cache_write_tokens": 11}}
             if quote is not None:
                 usage["cost_usd"] = quote
-            instance.account({"usage": usage})
+            if chat:
+                usage = {"prompt_tokens": 10, "completion_tokens": 1, "prompt_cache_hit_tokens": 5,
+                         "prompt_tokens_details": {"cached_tokens": count}}
+            instance.account({"usage": providers.Chat.usage(usage) if chat else usage})
             steps.append(dict(usage=usage, charge=entries[-1]["cost_usd"], total=instance.meta["cost_usd"],
                               known=instance.meta["cost_known"]))
         print(json.dumps(dict(model=name, pricing_per_token=rates, steps=steps, cache=cache)))
@@ -191,6 +194,7 @@ def pricing(agent, root):
     compare_steps("global.anthropic.claude-custom:0", [234], quote=0.67)
     compare_steps("unknown", [123], quote=0.01234567)
     compare_steps("unknown", [123])
+    compare_steps("gateway", [0, 3], rates={"input": 0.01, "cached_input": 0.001, "output": 0.01}, chat=True)
 
 
 with tempfile.TemporaryDirectory() as temp:

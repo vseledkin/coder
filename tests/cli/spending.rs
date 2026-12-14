@@ -296,3 +296,141 @@ fn invalid_spending_data_fails_closed() {
     }
     observe("spendingData.json", &rows);
 }
+
+#[test]
+fn cache_prices_and_counts_control_admission_after_resume() {
+    let flat = json!({"input":0.01,"cached_input":0.001,"cache_write":0.001,"output":0.01});
+    let counts = |read: u64, written: u64, extended: u64| {
+        json!({"input_tokens":10,"output_tokens":1,"input_tokens_details":{
+            "cached_tokens":read,"cache_write_tokens":written,
+            "cache_write_tokens_details":{"ttl_12h_tokens":extended}}})
+    };
+    let chat = json!({"prompt_tokens":10,"completion_tokens":1,"prompt_cache_hit_tokens":5,
+        "prompt_tokens_details":{"cached_tokens":0}});
+    let claude = json!({"input_tokens":3,"cache_read_input_tokens":5,
+        "cache_creation_input_tokens":2,"output_tokens":1});
+    let mut quoted = counts(9, 2, 0);
+    quoted["cost_usd"] = json!(0.03);
+    let mut higher = counts(8, 2, 1);
+    higher["cost_usd"] = json!(0.05);
+    let mut rows = Vec::new();
+    let cases = [
+        (json!({}), counts(5, 0, 0)),
+        (json!({"cached_input":-0.009}), counts(5, 0, 0)),
+        (json!({"cache_write":-0.02}), counts(0, 3, 0)),
+        (json!({}), counts(9, 2, 0)),
+        (json!({}), counts(11, 0, 0)),
+        (json!({}), counts(5, 2, 3)),
+        (json!({}), counts(8, 2, 1)),
+        (json!({}), quoted),
+        (json!({}), higher),
+        (json!({"input":-0.0001}), counts(0, 0, 0)),
+        (json!({"output":-0.05}), counts(0, 0, 0)),
+        (json!({"cached_input":"oops"}), counts(5, 0, 0)),
+        (
+            json!({"long_above":9,"long":[10000,-9000,1000,10000]}),
+            counts(5, 0, 0),
+        ),
+        (json!({"cache_write_12h":-0.01}), counts(5, 2, 1)),
+        (json!({"input":0,"output":0}), counts(0, 0, 0)),
+        (json!({}), chat),
+        (json!({}), claude),
+        (
+            json!({}),
+            json!({"input_tokens":10,"output_tokens":1,"cache_creation_input_tokens":-1}),
+        ),
+        (
+            json!({}),
+            json!({"input_tokens":10,"output_tokens":1,"input_tokens_details":{"cached_tokens":"5"}}),
+        ),
+        (
+            json!({}),
+            json!({"input_tokens":u64::MAX,"cache_read_input_tokens":1,"output_tokens":1}),
+        ),
+    ];
+    for (index, (patch, usage)) in cases.into_iter().enumerate() {
+        let f = Fixture::new();
+        let mut prices = flat.clone();
+        prices
+            .as_object_mut()
+            .unwrap()
+            .extend(patch.as_object().unwrap().clone());
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({"pricing_per_token":prices}).to_string(),
+        )
+        .unwrap();
+        let (provider, path, mut response) = if usage.get("prompt_tokens").is_some() {
+            (
+                "openai-chat",
+                "/chat/completions",
+                json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}),
+            )
+        } else if usage.get("cache_creation_input_tokens").is_some()
+            || usage.get("cache_read_input_tokens").is_some()
+        {
+            (
+                "anthropic",
+                "/v1/messages",
+                json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]}),
+            )
+        } else {
+            ("openai-responses", "/responses", text("ok"))
+        };
+        response["usage"] = usage;
+        let first = f.task(&[
+            "--provider",
+            provider,
+            "--model",
+            "metered",
+            "--max-cost-usd",
+            "0.04",
+        ]);
+        reply(f.request(path), 200, response.clone());
+        success(first);
+        let dir = session(&f);
+        let meta: Value =
+            serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap();
+        let transcript = dir.join("transcript.json");
+        let before = fs::read(&transcript).unwrap();
+        let mut child = f
+            .cmd(&["-c", "--max-cost-usd", "0.04", "-p", "next prompt"])
+            .spawn()
+            .unwrap();
+        let mut sent = 0;
+        let start = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed().as_secs() < 10, "case {index}");
+            if let Some(req) = f
+                .server
+                .recv_timeout(std::time::Duration::from_millis(15))
+                .unwrap()
+            {
+                assert_eq!(req.url(), path);
+                sent += 1;
+                reply(req, 200, response.clone());
+            }
+        }
+        let out = child.wait_with_output().unwrap();
+        let reason = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() || reason.contains("cost limit"),
+            "{reason}"
+        );
+        assert_eq!(out.status.success(), sent == 1, "{index} {reason}");
+        assert!(f.server.try_recv().unwrap().is_none());
+        let micros = |field: &str| (meta[field].as_f64().unwrap() * 1e6).round() as u64;
+        rows.push(vec![
+            index as u64,
+            meta["usage_complete"].as_bool().unwrap().into(),
+            meta["cost_known"].as_bool().unwrap().into(),
+            micros("cost_usd"),
+            micros("cost_limit_extra_usd"),
+            reason.contains("pricing").into(),
+            out.status.success().into(),
+            sent,
+            (fs::read(&transcript).unwrap() != before).into(),
+        ]);
+    }
+    observe("cachePrices.json", &rows);
+}

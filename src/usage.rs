@@ -3,6 +3,9 @@
 // Rust guideline compliant 2026-08-12
 
 pub(crate) mod evidence;
+mod partition;
+mod pricing;
+pub(crate) use pricing::{Input, context_input};
 
 use crate::{auth::Store, history::grouped};
 use serde_json::{Value, json};
@@ -42,63 +45,6 @@ pub(crate) fn display_cost(usd: f64, plan: bool) -> String {
     } else {
         format!("${usd:.2}")
     }
-}
-
-fn per_token(rates: &Value) -> Option<[f64; 4]> {
-    if let Some(array) = rates["per_million"].as_array() {
-        let numbers: [f64; 4] = serde_json::from_value(Value::Array(array.clone())).ok()?;
-        return Some(numbers.map(|n| n / 1_000_000.0));
-    }
-    let input = rates["input"].as_f64()?;
-    Some([
-        input,
-        rates["cached_input"].as_f64().unwrap_or_default(),
-        rates["cache_write"].as_f64().unwrap_or(input),
-        rates["output"].as_f64()?,
-    ])
-}
-
-pub(crate) fn estimate(
-    pricing: &Value,
-    input: u64,
-    cached: u64,
-    written: u64,
-    extended: u64,
-    output: u64,
-) -> Option<f64> {
-    let long = input > pricing["long_above"].as_u64().unwrap_or(272_000);
-    let rates = if long && pricing["long"].is_array() {
-        json!({"per_million":pricing["long"]})
-    } else if long && pricing["long"].is_object() {
-        pricing["long"].clone()
-    } else {
-        pricing.clone()
-    };
-    let [plain, read, write, out] = per_token(&rates)?;
-    // OpenAI reports 12-hour writes as a subset of writes, at twice the 30-minute rate.
-    let extended_rate = rates["cache_write_12h"].as_f64().unwrap_or(2.0 * write);
-    Some(
-        input.saturating_sub(cached).saturating_sub(written) as f64 * plain
-            + cached as f64 * read
-            + written.checked_sub(extended)? as f64 * write
-            + extended as f64 * extended_rate
-            + output as f64 * out,
-    )
-}
-
-/// Anthropic reports cache hits and writes separately from uncached input.
-pub(crate) fn context_input(u: &Value) -> Option<u64> {
-    u["input_tokens"]
-        .as_u64()
-        .or_else(|| u["prompt_tokens"].as_u64())
-        .map(|n| {
-            n.saturating_add(u["cache_read_input_tokens"].as_u64().unwrap_or_default())
-                .saturating_add(
-                    u["cache_creation_input_tokens"]
-                        .as_u64()
-                        .unwrap_or_default(),
-                )
-        })
 }
 
 // Match Python round(value, 6) at decimal halfway points. Scaling the
@@ -278,54 +224,32 @@ impl Meter {
         if !summary {
             self.turn += 1;
         }
-        let details = &u["input_tokens_details"];
-        let chat = &u["prompt_tokens_details"];
-        let cached = [
-            &details["cached_tokens"],
-            &chat["cached_tokens"],
-            &u["prompt_cache_hit_tokens"],
-            &u["cache_read_input_tokens"],
-        ]
-        .into_iter()
-        .find_map(Value::as_u64)
-        .unwrap_or_default();
-        let written = [
-            &details["cache_write_tokens"],
-            &chat["cache_write_tokens"],
-            &u["cache_creation_input_tokens"],
-        ]
-        .into_iter()
-        .find_map(Value::as_u64)
-        .unwrap_or_default();
         let input = context_input(u);
+        let split = input.and_then(|total| Input::read(u, total));
         let output = u["output_tokens"]
             .as_u64()
             .or_else(|| u["completion_tokens"].as_u64());
         if !summary {
             self.context = input;
         }
-        let complete = input.is_some() && output.is_some();
+        let complete = split.is_some() && output.is_some();
         self.complete &= complete;
         self.input = self.input.saturating_add(input.unwrap_or_default());
         self.output = self.output.saturating_add(output.unwrap_or_default());
-        self.cached = self.cached.saturating_add(cached);
-        self.written = self.written.saturating_add(written);
+        if let Some(parts) = &split {
+            self.cached = self.cached.saturating_add(parts.cached());
+            self.written = self.written.saturating_add(parts.written());
+        }
         self.reasoning = self.reasoning.saturating_add(
             u["output_tokens_details"]["reasoning_tokens"]
                 .as_u64()
                 .or_else(|| u["completion_tokens_details"]["reasoning_tokens"].as_u64())
                 .unwrap_or_default(),
         );
-        let extended = details["cache_write_tokens_details"]["ttl_12h_tokens"]
-            .as_u64()
-            .unwrap_or_default();
         let reported = Self::reported_cost(u);
-        let estimate = input
+        let estimate = split
             .zip(output)
-            .and_then(|(input, output)| {
-                estimate(&self.pricing, input, cached, written, extended, output)
-            })
-            .filter(|cost| *cost >= 0.0 && cost.is_finite());
+            .and_then(|(parts, n)| parts.estimate(&self.pricing, n));
         let cost = if self.fallback_pricing {
             reported.or(estimate)
         } else {

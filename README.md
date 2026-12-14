@@ -1050,6 +1050,16 @@ for price lookup. The journal records per-call amounts and session totals
 round to six decimal places after each call. A provider quote is retained
 separately as `provider_cost_usd` in the usage event.
 
+Rates must be finite and nonnegative. Catalog sync skips an invalid price
+table and can still import the model's capabilities. Cache reads and writes
+must fit within the total input. A 12-hour write is part of the write count.
+Coder adds separate Anthropic cache counters to uncached input first.
+When a Chat Completions gateway reports zero cached tokens but supplies
+`prompt_cache_hit_tokens`, Coder uses the latter count.
+
+Inconsistent counters make the token totals incomplete. If either the
+counters or rates are invalid, Coder can still use a valid provider quote.
+
 For `--max-cost-usd`, Coder counts a higher provider quote against the limit
 and carries amounts smaller than the displayed precision across requests.
 The additional amount used by the limit is saved as `cost_limit_extra_usd`

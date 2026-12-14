@@ -10,6 +10,7 @@ pub(crate) use capabilities::window;
 use crate::{
     auth::{Store, field},
     config::Route,
+    usage::evidence::amount,
 };
 use anyhow::{Context, Result, ensure};
 use reqwest::{Url, blocking::Client};
@@ -135,11 +136,14 @@ fn add_details(entry: &mut Value, info: &Value) {
         entry["display_name"] = json!(name);
     }
     let cost = &info["cost"];
-    if let (Some(i), Some(o)) = (cost["input"].as_f64(), cost["output"].as_f64())
-        && i >= 0.
-        && o >= 0.
+    if let (Some(input), Some(output)) = (amount(&cost["input"]), amount(&cost["output"]))
+        && let Some(read) = cost.get("cache_read").map_or(Some(0.0), amount)
+        && let Some(write) = cost.get("cache_write").map_or(Some(input), amount)
     {
-        entry["pricing"] = json!({"input":i/1e6,"output":o/1e6,"cached_input":cost["cache_read"].as_f64().unwrap_or(0.)/1e6,"cache_write":cost["cache_write"].as_f64().unwrap_or(i)/1e6});
+        entry["pricing"] = json!({
+            "input":input/1e6, "output":output/1e6,
+            "cached_input":read/1e6, "cache_write":write/1e6
+        });
     }
 }
 

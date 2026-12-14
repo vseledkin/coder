@@ -72,6 +72,10 @@ fn sync_uses_valid_exact_ids_and_intersects_conflicting_host_capabilities() {
                 "exact":{"limit":{"context":1234}},
                 "team/exact":{"limit":{"context":4321}},
                 "invalid":{"limit":{"context":false},"modalities":{"input":["text",1]}},
+                "negative-read":{"cost":{"input":1,"output":2,"cache_read":-1}},
+                "negative-write":{"cost":{"input":1,"output":2,"cache_write":-1}},
+                "bad-rate":{"cost":{"input":1,"output":2,"cache_read":"invalid"}},
+                "free-read":{"cost":{"input":1,"output":2,"cache_read":0}},
                 "toggle":{"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["future"]}]}
             }},
             "second":{"models":{"team/demo":{"limit":{"context":4000,"output":900},"reasoning":false,"modalities":{"input":["audio"]}}}},
@@ -89,5 +93,17 @@ fn sync_uses_valid_exact_ids_and_intersects_conflicting_host_capabilities() {
     assert_eq!(models["exact"]["context_window"], 1234);
     assert_eq!(models["team/exact"]["context_window"], 4321);
     assert!(models.get("invalid").is_none());
+    let mut rows = Vec::new();
+    for (index, model) in ["negative-read", "negative-write", "bad-rate", "free-read"]
+        .iter()
+        .enumerate()
+    {
+        let price = &models[*model]["pricing"];
+        if price.is_object() {
+            assert_eq!(price["cache_write"], price["input"]);
+        }
+        rows.push(vec![index as u64, price.is_object().into()]);
+    }
+    super::design::observe("catalogRates.json", &rows);
     assert_eq!(cache["efforts"]["first"]["toggle"], "none high");
 }

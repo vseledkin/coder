@@ -136,7 +136,7 @@ fn reference_parity_pricing_and_rounding() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store(temp.path().to_owned());
     let cases = fixtures("pricing");
-    assert!(cases.len() >= 109, "incomplete pricing fixtures");
+    assert!(cases.len() >= 110, "incomplete pricing fixtures");
     store
         .write(
             "models.json",
@@ -163,7 +163,7 @@ fn reference_parity_pricing_and_rounding() {
             {
                 failures.push(format!(
                     "{model} input {} · expected {} total {} · got {cost:?} total {}",
-                    step["usage"]["input_tokens"], step["charge"], step["total"], meta["cost_usd"]
+                    step["usage"], step["charge"], step["total"], meta["cost_usd"]
                 ));
             }
         }
