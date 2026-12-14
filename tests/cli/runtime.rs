@@ -1513,6 +1513,26 @@ fn file_completion_and_drops_keep_literal_paths_and_image_bytes() {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(PNG)
         .unwrap();
+    let mut rows = Vec::new();
+    let mut record = |parts: &Value, from: &str, to: &str| {
+        let content = parts[0]["text"].as_str().unwrap();
+        let completed = content
+            .strip_prefix(from)
+            .unwrap()
+            .strip_suffix(to)
+            .unwrap();
+        let mut row = vec![
+            (parts.as_array().unwrap().len() - 1) as u64,
+            (parts[1]["image_url"] == format!("data:image/png;base64,{PNG}")).into(),
+        ];
+        row.extend(
+            completed
+                .replace(&format!("{}/", root.display()), "")
+                .chars()
+                .map(|c| c as u64),
+        );
+        rows.push(row);
+    };
     let cases = [
         ("tabbed", "tabbed\tname.png"),
         ("linebreak", "linebreak\nname.png"),
@@ -1547,6 +1567,7 @@ fn file_completion_and_drops_keep_literal_paths_and_image_bytes() {
         } else {
             format!("@{name}")
         };
+        record(parts, "look ", " please");
         assert_eq!(parts[0]["text"], format!("look {expected} please"));
         assert_eq!(parts.as_array().unwrap().len(), 2);
         assert_eq!(
@@ -1575,9 +1596,106 @@ fn file_completion_and_drops_keep_literal_paths_and_image_bytes() {
         parts[1]["image_url"],
         format!("data:image/png;base64,{PNG}")
     );
+    record(parts, "capture ", " now");
+    observe("fileCompletion.json", &rows);
     reply(req, 200, text("drop accepted"));
     t.wait("drop accepted");
     t.finish();
+}
+
+#[test]
+fn finder_drops_survive_split_reads_without_selecting_path_suffixes() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG).unwrap();
+    let path = f.home.path().join("Screenshot 界 at 1.23.45.png");
+    let escaped = path.to_str().unwrap().replace(' ', "\\ ");
+    let quoted = format!("\"{}\"", path.display());
+    let short = f.home.path().join("shot.png");
+    fs::write(&short, &bytes).unwrap();
+    let mut t = super::terminal::Terminal::sized(&f, &["--api-base", &f.base], 26, 180);
+    t.wait("Ask anything");
+    let mut rows = Vec::new();
+    for (i, (left, right, expected)) in [
+        (
+            String::new(),
+            format!("link https://example.invalid{0}", short.display()),
+            None,
+        ),
+        (format!("backup {}", short.display()), ".bak".into(), None),
+        (
+            "see /".into(),
+            format!("{} now", &escaped[1..]),
+            Some("see"),
+        ),
+        (
+            format!(
+                "look {}\\",
+                path.parent().unwrap().join("Screenshot").display()
+            ),
+            " 界\\ at\\ 1.23.45.png now".into(),
+            Some("look"),
+        ),
+        (
+            format!("read {}", quoted.trim_end_matches(".png\"")),
+            ".png\" now".into(),
+            Some("read"),
+        ),
+        (format!("check {escaped}"), " now".into(), Some("check")),
+        (
+            String::new(),
+            format!("review {escaped} now"),
+            Some("review"),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fs::write(&path, &bytes).unwrap();
+        if !left.is_empty() {
+            t.send(&left);
+            // Observing the first fragment on screen ensures two separate reads.
+            t.wait(&left);
+        }
+        t.send(&right);
+        let want = match expected {
+            Some(prefix) => {
+                t.wait(&format!("{prefix} @[Image #1] now"));
+                fs::write(&path, b"replacement").unwrap();
+                format!("{prefix} @\"{}\" now", path.display())
+            }
+            None => format!("{left}{right}"),
+        };
+        t.send("\r");
+        let mut req = f.request("/responses");
+        let data = body(&mut req);
+        let parts = data["input"].as_array().unwrap().last().unwrap()["content"]
+            .as_array()
+            .unwrap();
+        let prompt = parts[0]["text"].as_str().unwrap();
+        let retained = parts
+            .get(1)
+            .is_some_and(|p| p["image_url"] == format!("data:image/png;base64,{PNG}"));
+        rows.push(vec![
+            i as u64,
+            prompt.matches('@').count() as u64,
+            (parts.len() - 1) as u64,
+            retained.into(),
+        ]);
+        assert_eq!(prompt, want, "case {i}");
+        assert_eq!(parts.len(), 1 + usize::from(expected.is_some()));
+        assert_eq!(retained, expected.is_some());
+        let answer = format!("checked case {i}");
+        reply(req, 200, text(&answer));
+        t.wait(&answer);
+        t.wait("shortcuts");
+    }
+    t.finish();
+    observe("finder.json", &rows);
 }
 
 #[test]
@@ -1999,6 +2117,7 @@ fn literal_commands_and_image_paths_reach_the_model_in_interactive_mode() {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
+    let mut rows = Vec::new();
     for (i, line) in [
         "hello there",
         " !touch should-not-exist",
@@ -2010,6 +2129,22 @@ fn literal_commands_and_image_paths_reach_the_model_in_interactive_mode() {
         "explain @'Screen shot.png'",
         r"explain @Screen\ shot.png",
         r#"compare @Screen\ shot.png and @"Screen shot.png""#,
+        "ignore shot.png.bak",
+        "ignore @shot.png.bak",
+        "ignore shot.png?width=200",
+        "ignore @shot.png/child",
+        "ignore Screen\\ shot.png.example",
+        "explain shot.png.",
+        "explain @shot.png?!",
+        "explain shot.png, please",
+        "ignore shot.png:8080",
+        "ignore @shot.png#fragment",
+        "ignore shot.png-other",
+        "explain shot.png)",
+        "ignore shot.png\u{202f}backup",
+        "ignore @shot.png\u{a0}backup",
+        "ignore @shot.png?width=200",
+        "explain @shot.png",
     ]
     .iter()
     .enumerate()
@@ -2024,11 +2159,12 @@ fn literal_commands_and_image_paths_reach_the_model_in_interactive_mode() {
             .as_array()
             .unwrap();
         assert!(parts[0]["text"].as_str().unwrap().ends_with(line));
+        rows.push(vec![i as u64, (parts.len() - 1) as u64]);
         assert_eq!(
             parts.len(),
             match i {
                 6 => 3,
-                4 | 5 | 7..=9 => 2,
+                4 | 5 | 7..=9 | 15..=17 | 21 | 25 => 2,
                 _ => 1,
             }
         );
@@ -2039,6 +2175,7 @@ fn literal_commands_and_image_paths_reach_the_model_in_interactive_mode() {
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("coder --resume "));
     assert!(!f.home.path().join("should-not-exist").exists());
+    observe("imageMentions.json", &rows);
 }
 
 #[test]

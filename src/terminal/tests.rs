@@ -678,38 +678,83 @@ fn busy_image_drafts_require_resubmission_and_keep_original_bytes_through_recall
     let first = root.path().join("one.png");
     let second = root.path().join("two files.png");
     let png = b"\x89PNG\r\n\x1a\nfirst";
-    std::fs::write(&first, png).unwrap();
-    std::fs::write(&second, b"\x89PNG\r\n\x1a\nsecond").unwrap();
-    let mut s = Screen::default();
-    s.update(Update::Active(true));
-    s.insert("compare ");
-    s.paste(&format!(
-        "{} {} ",
-        first.display(),
-        second.display().to_string().replace(' ', "\\ ")
-    ));
-    assert_eq!(s.display_draft().0, "compare @[Image #1] @[Image #2] ");
-    std::fs::write(&first, b"replacement").unwrap();
-    std::fs::remove_file(&second).unwrap();
-    assert!(press(&mut s, K::Enter, M::NONE).is_none());
-    assert_eq!(s.display_draft().0, "compare @[Image #1] @[Image #2] ");
-    assert!(s.queued.lines().is_empty());
-    s.update(Update::Receipt("done".into()));
-    press(&mut s, K::Char('c'), M::CONTROL);
-    press(&mut s, K::Up, M::NONE);
-    let (tx, rx) = mpsc::channel();
-    s.key(
-        KeyEvent::new(K::Enter, M::NONE),
-        &tx,
-        &AtomicBool::new(false),
-    );
-    let sent = rx.try_recv().unwrap();
-    assert_eq!(sent.drops.images[first.to_str().unwrap()], png);
-    assert_eq!(
-        sent.drops.images[second.to_str().unwrap()],
-        b"\x89PNG\r\n\x1a\nsecond"
-    );
-    assert!(s.drops.is_empty());
+    let mut rows = Vec::new();
+    for width in [0, 1, 2, 3, 4, 5, 7, 11] {
+        std::fs::write(&first, png).unwrap();
+        std::fs::write(&second, b"\x89PNG\r\n\x1a\nsecond").unwrap();
+        let mut s = Screen::default();
+        s.update(Update::Active(true));
+        s.insert("compare ");
+        let wire = format!(
+            "{} {} ",
+            first.display(),
+            second.display().to_string().replace(' ', "\\ ")
+        );
+        if width == 0 {
+            s.paste(&wire);
+        } else {
+            // Some terminals deliver several ordinary key batches per file.
+            for (i, c) in wire.chars().enumerate() {
+                let key = KeyEvent::new(K::Char(c), M::NONE);
+                if !s.capture_drop(key, i % width == 0) {
+                    assert!(press(&mut s, key.code, key.modifiers).is_none());
+                }
+            }
+        }
+        if width == 1 {
+            // Individually typed paths remain editable until submission.
+            assert_eq!(s.input, format!("compare {wire}"));
+            assert!(s.drops.is_empty());
+            assert!(press(&mut s, K::Enter, M::NONE).is_none());
+            assert!(s.queued.lines().is_empty());
+            rows.push(vec![
+                width as u64,
+                s.queued.lines().len() as u64,
+                s.input.matches('@').count() as u64,
+                s.drops.images.len() as u64,
+            ]);
+            continue;
+        }
+        assert_eq!(s.display_draft().0, "compare @[Image #1] @[Image #2] ");
+        std::fs::write(&first, b"replacement").unwrap();
+        std::fs::remove_file(&second).unwrap();
+        assert!(press(&mut s, K::Enter, M::NONE).is_none());
+        assert_eq!(s.display_draft().0, "compare @[Image #1] @[Image #2] ");
+        let queued = s.queued.lines().len();
+        assert_eq!(queued, 0);
+        s.update(Update::Receipt("done".into()));
+        press(&mut s, K::Char('c'), M::CONTROL);
+        press(&mut s, K::Up, M::NONE);
+        let (tx, rx) = mpsc::channel();
+        s.key(
+            KeyEvent::new(K::Enter, M::NONE),
+            &tx,
+            &AtomicBool::new(false),
+        );
+        let sent = rx.try_recv().unwrap();
+        assert_eq!(sent.drops.images[first.to_str().unwrap()], png);
+        assert_eq!(
+            sent.drops.images[second.to_str().unwrap()],
+            b"\x89PNG\r\n\x1a\nsecond"
+        );
+        assert!(s.drops.is_empty());
+        rows.push(vec![
+            width as u64,
+            queued as u64,
+            sent.text.matches('@').count() as u64,
+            sent.drops.images.len() as u64,
+            sent.drops.images[first.to_str().unwrap()][8].into(),
+            sent.drops.images[second.to_str().unwrap()][8].into(),
+            s.drops.images.len() as u64,
+        ]);
+    }
+    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+        std::fs::write(
+            std::path::PathBuf::from(dir).join("busyDrops.json"),
+            serde_json::to_vec(&rows).unwrap(),
+        )
+        .unwrap();
+    }
 }
 
 #[test]

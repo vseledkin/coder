@@ -13,6 +13,7 @@ User prompt and connection settings
 ├── Preferences        separate launch options from saved choices
 ├── Switch             branch, start fresh or change the turn budget
 ├── Terminal           separate appearance replies, keystrokes and pasted text
+├── ImageBoundary      distinguish a file name from a prefix or a URL suffix
 ├── Draft              keep attachments with the current prompt during recall and retries
 ├── Manual             authorize a shell command and decide whether its output can be shared
 ├── Startup            lock the task before loading saved state
@@ -50,6 +51,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [ImageBoundary](Coder/ImageBoundary.lean) checks the rest of an unquoted name, excludes embedded path starts and preserves a candidate across a two-way split. | [Interactive requests](../tests/cli/runtime.rs) cover 26 messages, seven terminal cases and eight file completions or drops. [Busy drafts](../src/terminal/tests.rs) exercise bracketed paste, single keystrokes and six batch widths. |
 | [Terminal](Coder/Terminal.lean) bounds discarded input at the recognized prefix and any earlier pause. It separates replies from paste and key events and tracks ownership of appearance notifications. | [Reader](../src/terminal/vt.rs) checks 64 splits, 93 paste chunk sizes and mixed keyboard and mouse events. [Process tests](../tests/cli/terminal.rs) check 11 first prompts and six notification modes. |
 | [Playback](Coder/Playback.lean) consumes each matched result once and rejects ambiguous legacy endings. | [Replay](../tests/cli/playback.rs) checks 18 ID and tool combinations, 11 boundaries, two terminal histories and seven sets of clipped prefixes. [Imported output](../tests/cli/runtime.rs) covers a moved file, an unreadable link and an interrupted command. |
 | [Pairs](Coder/Pairs.lean) accounts for every result exactly once, proves that a second resume preserves recovered slots and selects the latest eligible cut with no open call. | [Tool histories](../tests/cli/pairs.rs) compare 48 two-resume histories, 15 compaction cases, three mid-turn edits and three duplicate replies. The [legacy checkpoint test](../tests/cli/runtime.rs) checks preservation of prior usage and absence of execution. |
@@ -100,7 +102,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Twenty-five negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Twenty-eight negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -113,7 +115,19 @@ an inverted checkpoint generation check, lost counters after recovery,
 an inverted call ID comparison, a late result after an interrupt, a
 conflicting command suffix, a lock surviving its last owner, deletion
 of a busy session, an inverted terminal prefix bound, an unexpected editor
-launch and a split report leaking into a prompt.
+launch, a split report leaking into a prompt, a weakened filename check,
+a URL selecting a local file and a backup name attaching a different image.
+
+[ImageBoundary.lean](Coder/ImageBoundary.lean) renders the [filename rules](../src/images/boundary.rs).
+It treats whitespace classification and path resolution as inputs. In the
+model, two reads of a path with at least three characters always contain
+one burst of two or more characters. A run of individual keystrokes stays
+ordinary text. The proof assumes a contiguous edit and a complete path.
+The regex, event dispatch, filesystem, renderer and compiler remain trusted.
+`finder` checks actual request text, attachment counts and original PNG
+retention through a file replacement. `imageMentions` checks image counts,
+`fileCompletion` checks quoted characters and image delivery, and
+`busyDrops` checks queueing and capture identity through recall.
 
 [Terminal.lean](Coder/Terminal.lean) renders the [recovery rule](../src/terminal/vt/reports/policy.rs).
 The proof takes the recognized length, pause and boundary flags as inputs.

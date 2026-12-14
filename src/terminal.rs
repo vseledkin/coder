@@ -1026,7 +1026,8 @@ impl Screen {
                 dirty = false;
                 drawn = Instant::now();
             }
-            if pending.is_empty() {
+            let first_in_batch = pending.is_empty();
+            if first_in_batch {
                 reader.poll(&mut pending)?;
                 for report in reader.reports.drain(..) {
                     if let Some(theme) = self.appearance.report(report)
@@ -1050,7 +1051,7 @@ impl Screen {
                 }
             }
             dirty = true;
-            let Some(event) = self.read_event(&mut pending) else {
+            let Some(event) = pending.pop_front() else {
                 continue;
             };
             // The agent can begin a request while poll is waiting for a key.
@@ -1092,6 +1093,9 @@ impl Screen {
             }
             match event {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
+                    if self.capture_drop(k, first_in_batch) {
+                        continue;
+                    }
                     if !self.key(k, &tx, &cancel) {
                         return Ok(());
                     }

@@ -378,3 +378,21 @@ terminator still completes the reply. If the user starts typing or pastes
 instead, Coder resumes input at the saved boundary. [Terminal tests](tests/cli/terminal.rs)
 check the visible draft before Enter, the editor invocation count and
 the message delivered to a loopback provider.
+
+## FH-017 · A longer name can send a different image
+
+**Impact** · A prompt about a backup file or query can send an unrelated
+local image to the provider.
+
+Put a valid `shot.png` in a temporary directory. Call
+`freehand.inputs.find_images(text, cwd, 4_000_000)` with that directory
+as `cwd`. The reference returns a provider image part for `shot.png` in
+each of `shot.png.bak`, `shot.png.example` and `shot.png?width=200`.
+The single-file drop function `image_path` returns no match for all three.
+The message matcher accepts a punctuation character after the extension
+without checking the rest of the word.
+
+Coder checks the rest of the word for both ordinary and explicit `@`
+mentions. The [interactive tests](tests/cli/runtime.rs) inspect the request
+sent to a loopback provider. They also check that a period, comma or
+question mark at the end of a sentence still allows the intended image.

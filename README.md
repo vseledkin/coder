@@ -200,6 +200,9 @@ references like `@"my picture.jpg"`. PNG, JPEG, WebP and GIF images up to
 to change the attachment limit for new sessions. The limit also applies to
 image drops and ACP prompts. Files are stored in the session. Headless
 `-p` and ACP text do not scan local paths. Editors can send ACP image blocks.
+An unquoted name can end with sentence punctuation. For example,
+`explain shot.png.` attaches `shot.png`. A longer name like `shot.png.bak`
+or `@shot.png?width=200` leaves that image out.
 
 In full-screen chat, drop an image or a space-separated group of image paths
 into the draft. The draft shows `explain @[Image #1] here`. Ctrl+O reveals the
@@ -210,6 +213,12 @@ the original spelling of filenames containing quotes, backslashes, Unicode,
 tabs or line breaks. It displays tabs and line breaks as `\t` and `\n`
 in the menu. Tab completes folders containing spaces, then lets you choose
 a file inside.
+
+Some terminals deliver a drop as several bursts of ordinary keys.
+For an absolute path, a space or Enter finishes the drop. You can keep
+typing in the same burst. Coder waits for that boundary because a name
+ending in `.png` may continue in the next read. A URL containing a local
+path stays text.
 
 For paths typed into a message or mentioned in pasted prose, Coder reads
 the file at send time. You can use `@"Screen Shot.png"`, `@'Screen Shot.png'`

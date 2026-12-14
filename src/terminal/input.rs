@@ -6,15 +6,14 @@ use super::{Entry, Prompt, Screen, clean};
 use crossterm::{
     cursor::{Hide, Show},
     event::{
-        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, Event, KeyCode as K,
-        KeyEvent, KeyEventKind, KeyModifiers as M,
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, KeyCode as K, KeyEvent,
+        KeyModifiers as M,
     },
     execute,
     style::ResetColor,
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use std::{
-    collections::VecDeque,
     io,
     process::Command,
     sync::{
@@ -24,6 +23,14 @@ use std::{
     time::{Duration, Instant},
 };
 use unicode_segmentation::UnicodeSegmentation;
+
+/// Byte range of a possible unbracketed drop in this edit. A burst means
+/// that at least two consecutive characters arrived in one terminal read.
+pub(super) struct DropPath {
+    start: usize,
+    end: usize,
+    burst: bool,
+}
 
 pub(super) const COMMANDS: &[(&str, &str)] = &[
     (
@@ -203,43 +210,48 @@ impl Screen {
             && !self.input.trim_start().starts_with(['!', '/'])
             && let Some(paths) = crate::images::pasted_paths(text)
         {
-            self.checkpoint(false);
-            for path in paths {
-                let bytes = match crate::images::read(
-                    std::path::Path::new(&path),
-                    self.status.image_limit.unwrap_or(crate::images::LIMIT),
-                ) {
-                    Ok(bytes) if crate::images::format(&bytes).is_some() => bytes,
-                    _ => {
-                        self.log.push(Entry::Note(
-                            format!("Could not attach {path} (invalid or too large)"),
-                            true,
-                        ));
-                        continue;
-                    }
-                };
-                self.drops.images.insert(path.clone(), bytes);
-                let left = &self.input[..self.cursor];
-                let boundary = |s: &str| s.is_empty() || s.ends_with(char::is_whitespace);
-                let prefix = if left.strip_suffix('@').is_some_and(boundary) {
-                    ""
-                } else if boundary(left) {
-                    "@"
-                } else {
-                    " @"
-                };
-                let suffix = if self.input[self.cursor..].starts_with(char::is_whitespace) {
-                    ""
-                } else {
-                    " "
-                };
-                let quoted = crate::images::quoted_path(&path);
-                self.insert(&format!("{prefix}{quoted}{suffix}"));
-            }
+            self.insert_images(paths);
             return true;
         }
         false
     }
+
+    fn insert_images(&mut self, paths: Vec<String>) {
+        self.checkpoint(false);
+        for path in paths {
+            let bytes = match crate::images::read(
+                std::path::Path::new(&path),
+                self.status.image_limit.unwrap_or(crate::images::LIMIT),
+            ) {
+                Ok(bytes) if crate::images::format(&bytes).is_some() => bytes,
+                _ => {
+                    self.log.push(Entry::Note(
+                        format!("Could not attach {path} (invalid or too large)"),
+                        true,
+                    ));
+                    continue;
+                }
+            };
+            self.drops.images.insert(path.clone(), bytes);
+            let left = &self.input[..self.cursor];
+            let boundary = |s: &str| s.is_empty() || s.ends_with(char::is_whitespace);
+            let prefix = if left.strip_suffix('@').is_some_and(boundary) {
+                ""
+            } else if boundary(left) {
+                "@"
+            } else {
+                " @"
+            };
+            let suffix = if self.input[self.cursor..].starts_with(char::is_whitespace) {
+                ""
+            } else {
+                " "
+            };
+            let quoted = crate::images::quoted_path(&path);
+            self.insert(&format!("{prefix}{quoted}{suffix}"));
+        }
+    }
+
     pub(super) fn paste(&mut self, text: &str) {
         if self.prompt().is_some() {
             self.checkpoint(false);
@@ -261,37 +273,57 @@ impl Screen {
         }
     }
 
-    /// Some terminals send a dropped absolute path as one burst of ordinary keys.
-    pub(super) fn read_event(&mut self, pending: &mut VecDeque<Event>) -> Option<Event> {
-        let plain_char = |event: &Event| match event {
-            Event::Key(k)
-                if k.kind != KeyEventKind::Release
-                    && !k.modifiers.intersects(M::CONTROL | M::ALT) =>
-            {
-                k.code.as_char()
-            }
-            _ => None,
-        };
-        // Limit lookahead to one path, allowing a shell escape before every byte.
-        const MAX_KEYS: usize = 2 * nix::libc::PATH_MAX as usize;
-        if self.dialog.is_none()
-            && !self.normal
-            && !self.help
-            && pending.len() > 1
-            && matches!(pending.front().and_then(plain_char), Some('/' | '"' | '\''))
+    // A terminal without bracketed paste can split a Finder drop at any
+    // byte. Keep the text editable until a space or Enter ends the name.
+    // In particular, a read ending in ".png" may continue with ".bak".
+    pub(super) fn capture_drop(&mut self, key: KeyEvent, first_in_batch: bool) -> bool {
+        let pending = self.edits.drop_path.take();
+        if self.normal
+            || self.help
+            || self.prompt().is_some()
+            || self.session_picker.active
+            || key.modifiers.intersects(M::CONTROL | M::ALT)
         {
-            let text: String = pending
-                .iter()
-                .take(MAX_KEYS)
-                .map_while(plain_char)
-                .collect();
-            if text.trim_start_matches(['"', '\'']).starts_with('/') && self.paste_image(&text) {
-                pending.drain(..text.chars().count());
-                return None;
-            }
+            return false;
         }
-        pending.pop_front()
+        let left = &self.input[..self.cursor];
+        let mut run = pending.filter(|p| {
+            self.edits.typing && p.end == self.cursor && left.is_char_boundary(p.start)
+        });
+        if matches!(key.code, K::Char('/' | '\'' | '"'))
+            && crate::images::starts_drop(left)
+            && !left.trim_start().starts_with(['!', '/'])
+        {
+            run = Some(DropPath {
+                start: self.cursor,
+                end: self.cursor,
+                burst: false,
+            });
+        }
+        let Some(mut path) = run else { return false };
+        if path.end - path.start > 2 * nix::libc::PATH_MAX as usize {
+            return false;
+        }
+        let raw = &left[path.start..];
+        if matches!(key.code, K::Char(' ') | K::Enter)
+            && path.burst
+            && raw.trim_start_matches(['"', '\'']).starts_with('/')
+            && let Some(file) = crate::images::pasted_path(raw)
+        {
+            self.input.drain(path.start..self.cursor);
+            self.cursor = path.start;
+            self.insert_images(vec![file]);
+            // The inserted reference includes its separator. Dispatch Enter.
+            return key.code == K::Char(' ');
+        }
+        if let K::Char(c) = key.code {
+            path.burst |= !first_in_batch && path.end > path.start;
+            path.end += c.len_utf8();
+            self.edits.drop_path = Some(path);
+        }
+        false
     }
+
     pub(super) fn choices(&mut self) -> Vec<String> {
         if self.menu_closed {
             return vec![];

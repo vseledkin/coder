@@ -1,4 +1,5 @@
 import Coder.Terminal
+import Coder.ImageBoundary
 import Coder.Playback
 import Coder.Pairs
 import Coder.Compaction
@@ -22,6 +23,54 @@ import Coder.Effort
 namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
+
+-- A list of possible path endings per prompt, after resolving file identity.
+-- Quoted names end at their closing quote. The last pair in the initial
+-- group resolves two spellings of the same file to a single image.
+open ImageBoundary in
+def imageMentions : List (List Nat) :=
+  let first : List (List String) :=
+    [[], [], [], [], [""], [" here"], ["", ""], [""], [""], [""]]
+  let tails := [".bak", ".bak", "?width=200", "/child", ".example", ".", "?!",
+    ", please", ":8080", "#fragment", "-other", ")", "\u202fbackup", "\u00a0backup",
+    "?width=200", ""]
+  (first ++ tails.map (fun t => [t])).zipIdx.map fun (xs, i) =>
+    [i, (xs.filter (fun t => endsName Char.isWhitespace t.toList)).length]
+
+open ImageBoundary in
+def finder : List (List Nat) :=
+  let cases := [("link https://example.invalid", "", "/shot.png"),
+    ("backup ", "/shot.png", ".bak"), ("see ", "/", "Screenshot.png"),
+    ("look ", "/Screenshot\\", " 界.png"), ("read ", "\"/Screenshot", ".png\""),
+    ("check ", "/Screenshot.png", ""), ("review ", "", "/Screenshot.png")]
+  cases.zipIdx.map fun ((left,a,b), i) =>
+    let resolved := fun s => s == "/shot.png".toList || s == "/Screenshot.png".toList ||
+      s == "/Screenshot\\ 界.png".toList || s == "\"/Screenshot.png\"".toList
+    let selected := (candidate Char.isWhitespace left.toList [a.toList,b.toList] resolved).toNat
+    [i, selected, selected, selected]
+
+def fileCompletion : List (List Nat) :=
+  let names := ["tabbed\tname.png","linebreak\nname.png","unicode中文.png",
+    "backslash\\name.png","quoted\"name.png","mixed'\"name.png","folder name/a@b.png",
+    "mixed'\"name.png"]
+  names.map fun name =>
+    let chars := name.toList
+    let path := if chars.contains '"' && !chars.contains '\'' then ['\''] ++ chars ++ ['\'']
+      else if chars.any (fun c => " \n\t\\\"".toList.contains c) then
+        ['"'] ++ (chars.flatMap fun c => if c == '"' then ['\\', c] else [c]) ++ ['"']
+      else chars
+    [1,1] ++ ('@' :: path).map Char.toNat
+
+open Draft in
+def busyDrops : List (List Nat) :=
+  let files := [Part.file 'f'.toNat, Part.file 's'.toNat]
+  let busy := enter true files
+  let sent := enter false (restore busy)
+  [0,1,2,3,4,5,7,11].map fun width =>
+    if width == 1 then [width, busy.queued.length, 0, 0] else
+    let images := sent.outbound.filterMap path
+    [width, busy.queued.length, (historyText busy.draft).length, images.length] ++
+      images ++ [sent.draft.length]
 
 open Terminal in
 def splitReports : List (List Nat) :=

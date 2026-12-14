@@ -12,6 +12,9 @@ def audit (names : List Name) : CoreM Unit := do
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``ImageBoundary.continuation, ``ImageBoundary.whitespace, ``ImageBoundary.no_break,
+  ``ImageBoundary.punctuation_inert, ``ImageBoundary.embedded, ``ImageBoundary.escaped_space,
+  ``ImageBoundary.split, ``ImageBoundary.typed,
   ``Terminal.wait_valid, ``Terminal.bounded, ``Terminal.no_loss, ``Terminal.control_boundary,
   ``Terminal.report_isolation, ``Terminal.paste_isolation, ``Terminal.split, ``Terminal.original,
   ``Terminal.restore_only_owned,

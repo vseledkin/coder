@@ -48,6 +48,7 @@ cp Audit.lean "$dir/Replay.lean"
 cp ../src/shell/policy.rs "$dir/policy.rs"
 cp ../src/agent/options.rs "$dir/options.rs"
 cp ../src/terminal/vt/reports/policy.rs "$dir/terminal.rs"
+cp ../src/images/boundary.rs "$dir/image.rs"
 cp ../src/history/playback.rs "$dir/playback.rs"
 cp ../src/session/recovery.rs "$dir/recovery.rs"
 cp ../src/compaction/boundary.rs "$dir/boundary.rs"
@@ -94,6 +95,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedTerminalSource : (include_str "terminal.rs") = Coder.Terminal.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTerminalSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedImageBoundarySource : (include_str "image.rs") = Coder.ImageBoundary.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedImageBoundarySource]
 EOF
 while IFS= read -r name; do
     file="$dir/$name.json"
@@ -136,6 +142,7 @@ reject_changed_source() {
 reject_changed_source Manual policy 's/!private \&\&/private \&\&/' 'the inverted shell privacy check'
 reject_changed_source Compaction options 's/"tools",/"unused",/' 'a tool override in Chat Completions'
 reject_changed_source Terminal terminal 's/recognized.min/recognized.max/' 'a report consuming the start of the draft'
+reject_changed_source ImageBoundary image 's/\.all(/.any(/' 'an image suffix accepted on one punctuation character'
 reject_changed_source Playback playback 's/call_id == result_id/call_id != result_id/' 'a result assigned to the wrong tool call'
 reject_changed_source Journal recovery 's/current == pending/current != pending/' 'a stale checkpoint replacing newer counters'
 reject_changed_source Pairs boundary 's/!pending/pending/' 'a cut with pending tool calls'
@@ -196,3 +203,7 @@ reject_changed_observation firstMessage 'a color reply opening the editor on fir
     's/\[1,1,0,104,101,121\]/[1,1,1,104,101,121]/'
 reject_changed_observation splitReports 'a split report leaking into the prompt' \
     's/\[2,3,0,1,104,105,30028,13\]/[2,3,0,1,104,105,49,30028,13]/'
+reject_changed_observation finder 'a URL selecting a local image' \
+    's/\[0,0,0,0\]/[0,1,1,1]/'
+reject_changed_observation imageMentions 'a backup name selecting an image' \
+    's/\[10,0\]/[10,1]/'

@@ -18,6 +18,8 @@ use std::{
 };
 use wait_timeout::ChildExt;
 
+mod boundary;
+pub(crate) use boundary::starts_drop;
 mod captures;
 pub(crate) use captures::Drops;
 pub(crate) const LIMIT: u64 = 4_000_000;
@@ -159,6 +161,11 @@ pub(crate) fn references(text: &str) -> impl Iterator<Item = (std::ops::Range<us
         regex::Regex::new(r#"(?i)(?:^|\s)(@(?:"((?:\\"|[^"\r])+\.(?:png|jpe?g|gif|webp))"|'([^'\r]+\.(?:png|jpe?g|gif|webp))'|((?:[^\s"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp))\b))"#).expect("valid image pattern")
     });
     IMAGE.captures_iter(text).filter_map(|m| {
+        if let Some(raw) = m.get(4)
+            && !boundary::ends_name(&text[raw.end()..])
+        {
+            return None;
+        }
         let path = if let Some(quoted) = m.get(2) {
             PathBuf::from(quoted.as_str().replace("\\\"", "\""))
         } else {
@@ -467,9 +474,7 @@ pub(crate) fn mentioned(text: &str) -> impl Iterator<Item = std::path::PathBuf> 
         }
         if explicit.peek().is_some_and(|span| span.start < whole.end())
             || whole.as_str().starts_with('@')
-            || (m.get(3).is_some()
-                && text[whole.end()..]
-                    .starts_with(|c: char| !c.is_whitespace() && !",.;:)!?".contains(c)))
+            || (m.get(3).is_some() && !boundary::ends_name(&text[whole.end()..]))
         {
             return None;
         }

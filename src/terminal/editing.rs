@@ -27,6 +27,7 @@ pub(super) struct Edits {
     undo: VecDeque<(String, usize)>,
     redo: Vec<(String, usize)>,
     pub(super) typing: bool,
+    pub(super) drop_path: Option<super::input::DropPath>,
 }
 
 impl Screen {
