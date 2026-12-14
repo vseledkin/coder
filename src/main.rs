@@ -268,6 +268,13 @@ fn report_startup_error(json_task: bool, message: impl std::fmt::Display) -> Exi
 }
 
 fn main() -> Result<ExitCode> {
+    // Vertex enables aws-lc alongside reqwest's ring. Rustls cannot infer a
+    // default in that build, and the first wss:// handshake would panic.
+    #[allow(
+        deprecated,
+        reason = "Match the ring backend used for HTTP and HTTPS proxies"
+    )]
+    let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
     let cli = Cli::parse();
     let json_task = cli.json && cli.prompt.is_some()
         || matches!(cli.command, Some(Action::RunSession { json: true, .. }));

@@ -1054,3 +1054,70 @@ fn consecutive_edits_chain_estimates_and_rejection_keeps_manual_shell_results() 
     t.wait("shortcuts");
     t.finish();
 }
+
+#[test]
+fn secure_websocket_first_turn_negotiates_tls_and_survives_a_failed_handshake() {
+    use std::net::TcpListener;
+
+    // Vertex and the WebSocket client enable different rustls providers.
+    // An ordinary ws:// fixture never exercises provider selection.
+    let f = Fixture::new();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let base = format!("https://{}/v1", listener.local_addr().unwrap());
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":base, "auth":"none", "mid_turn_steering":true,
+            "request_max_retries":0, "stream_max_retries":0,
+            "unbounded_connection_retries":false, "session_titles":"off",
+            "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 27, 112);
+    t.wait("Ask anything");
+    t.send("hey\r");
+
+    for transport in ["WebSocket", "HTTPS fallback"] {
+        let start = Instant::now();
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((tcp, _)) => break tcp,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(
+                        start.elapsed() < Duration::from_secs(5),
+                        "No {transport} connection"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("{transport} accept failed: {e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        let mut header = [0; 5];
+        stream
+            .read_exact(&mut header)
+            .unwrap_or_else(|e| panic!("No {transport} TLS handshake: {e}"));
+        assert_eq!(header[0], 22, "Expected TLS handshake on {transport}");
+        let mut payload = vec![0; u16::from_be_bytes([header[3], header[4]]) as usize];
+        stream.read_exact(&mut payload).unwrap();
+        assert_eq!(
+            payload.first(),
+            Some(&1),
+            "Expected a ClientHello on {transport}"
+        );
+        // Refuse the handshake. No test CA or credentials are needed.
+        stream.write_all(&[21, 3, 3, 0, 2, 2, 40]).unwrap();
+    }
+    t.wait("Stopped");
+    t.wait("shortcuts");
+    t.send("/status\r");
+    t.wait("model calls 0");
+    let output = t.finish();
+    assert!(!output.contains("panicked"));
+}
