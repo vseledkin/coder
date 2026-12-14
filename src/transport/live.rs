@@ -135,6 +135,7 @@ async fn exchange(
     .await;
     let mut socket = match handshake {
         Ok(Ok((socket, _))) => socket,
+        Ok(Err(e)) if e.is::<super::Retry>() => return Err(e),
         // Authentication and throttling apply across transports. Let the
         // caller handle them before it considers an ordinary HTTP POST.
         Ok(Err(e))

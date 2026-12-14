@@ -295,6 +295,132 @@ fn queue_withdrawal_preserves_duplicates_and_restores_draft() {
     crate::receipts::observe("withdrawal.json", &rows);
 }
 #[test]
+fn file_index_preserves_git_names_and_plain_dotfiles() {
+    use std::{fs, process::Command};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join(".editorconfig"), "").unwrap();
+    fs::write(root.join("old.pyc"), "").unwrap();
+    for name in [".hidden", "node_modules", "__pycache__"] {
+        fs::create_dir(root.join(name)).unwrap();
+        fs::write(root.join(name).join("skip.txt"), "").unwrap();
+    }
+    assert_eq!(picker::files(root), [".editorconfig"]);
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root)
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    git(&["init", "-q"]);
+    fs::write(root.join(".gitignore"), "*.skip\n").unwrap();
+    fs::write(root.join("ignored.skip"), "").unwrap();
+    // Linux filesystems can store names that cannot be sent as UTF-8.
+    #[cfg(target_os = "linux")]
+    {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        fs::write(root.join(OsStr::from_bytes(b"bad\xffname")), "").unwrap();
+    }
+    let names = [
+        "quoted\"name.py",
+        "back\\slash.py",
+        "tab\tname.py",
+        "line\nname.py",
+        "中文.py",
+        "abc.py",
+    ];
+    for name in names {
+        fs::write(root.join(name), "").unwrap();
+    }
+    for tracked in [false, true] {
+        if tracked {
+            git(&["add", "."]);
+        }
+        git(&["config", "core.fsmonitor", "touch monitor-ran; false"]);
+        let paths = picker::files(root);
+        assert!(!root.join("monitor-ran").exists());
+        for name in names {
+            assert!(paths.iter().any(|p| p == name), "{name:?} {paths:?}");
+        }
+        assert!(!paths.iter().any(|p| p.contains('\u{fffd}')
+            || p.ends_with(".skip")
+            || p.ends_with(".pyc")
+            || p.starts_with("node_modules/")
+            || p.starts_with("__pycache__/")));
+        assert_eq!(picker::matches(&paths, ".py")[0], "@中文.py");
+        git(&["config", "--unset", "core.fsmonitor"]);
+    }
+}
+
+#[test]
+fn completion_keeps_quoted_directories_and_command_arguments() {
+    for folder in ["photos @home", "Joe's \"files\"", "A \"quote\"", "a b"] {
+        let selected = format!("{folder}/photo image.png");
+        let mut s = Screen {
+            files: Some(vec!["a/".into(), format!("{folder}/"), selected.clone()]),
+            files_loaded: Some(std::time::Instant::now()),
+            ..Screen::default()
+        };
+        s.insert("read @");
+        press(&mut s, K::Down, M::NONE);
+        assert_eq!(press(&mut s, K::Tab, M::NONE), None);
+        assert_eq!(s.selected, 0);
+        assert_eq!(s.choices(), [format!("@{selected}")]);
+        assert_eq!(press(&mut s, K::Enter, M::NONE), None);
+        assert_eq!(
+            s.input,
+            format!("read @{} ", crate::images::quoted_path(&selected))
+        );
+        assert_eq!(
+            crate::images::references(&s.input).next().unwrap().1,
+            std::path::Path::new(&selected)
+        );
+        press(&mut s, K::Char('@'), M::NONE);
+        press(&mut s, K::Char('a'), M::NONE);
+        assert_eq!(s.choices()[0], "@a/");
+    }
+    let mut s = Screen {
+        files: Some(vec!["folder name/file".into()]),
+        files_loaded: Some(std::time::Instant::now()),
+        ..Screen::default()
+    };
+    s.insert("see @folder\\ nam here");
+    s.cursor -= " here".len();
+    press(&mut s, K::Tab, M::NONE);
+    assert_eq!(s.input, "see @\"folder name/file\" here");
+    let mut s = Screen::default();
+    s.insert("/nam");
+    assert_eq!(s.choices(), ["/rename"]);
+    assert_eq!(press(&mut s, K::Enter, M::NONE), None);
+    assert_eq!(s.input, "/rename");
+    s.set_input("/ren project notes".into());
+    s.menu_closed = false;
+    s.cursor = "/re".len();
+    assert_eq!(s.choices()[0], "/resume");
+    press(&mut s, K::Down, M::NONE);
+    press(&mut s, K::Tab, M::NONE);
+    assert_eq!(s.input, "/rename project notes");
+
+    for alias in ["/exit", "/clear", "/branch"] {
+        let mut s = Screen::default();
+        s.commands
+            .insert(format!("{}-extra", &alias[1..]), "similar".into());
+        s.insert(alias);
+        assert!(s.choices().is_empty());
+        assert_eq!(press(&mut s, K::Enter, M::NONE).as_deref(), Some(alias));
+    }
+    let mut s = Screen::default();
+    s.insert("/it");
+    assert_eq!(press(&mut s, K::Enter, M::NONE), None);
+    assert_eq!(s.input, "/quit");
+}
+
+#[test]
 fn folder_prefix_beats_fuzzy_and_matches_ignore_case() {
     let paths = vec![
         "src/".into(),

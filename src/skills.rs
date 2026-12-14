@@ -94,6 +94,19 @@ fn roots(store: &Store, kind: &str, project: Option<&Project>) -> Result<Vec<Pat
     Ok(roots)
 }
 
+/// Check for skipped project skills without reading their contents.
+pub(crate) fn has_project_skills(store: &Store, project: &Project) -> Result<bool> {
+    let roots = roots(store, "skills", Some(project))?;
+    // The first path is always the personal skill directory.
+    Ok(roots.iter().skip(1).any(|dir| {
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| entry.path().join("SKILL.md").is_file())
+    }))
+}
+
 fn discover(store: &Store, project: Option<&Project>) -> Result<BTreeMap<String, Skill>> {
     let mut found = BTreeMap::new();
     for root in roots(store, "skills", project)? {
@@ -147,15 +160,22 @@ pub(crate) fn count(store: &Store, project: Option<&Project>) -> Result<usize> {
 pub fn list(store: &Store, project: Option<&Project>) -> Result<()> {
     let found = discover(store, project)?;
     if found.is_empty() {
-        ui_println!("No skills found.");
+        ui_println!("No skills found. Add NAME/SKILL.md under one of these directories.");
+        for dir in roots(store, "skills", project)? {
+            ui_println!("  {}", crate::history::single_line(&dir.to_string_lossy()));
+        }
     }
     for (name, s) in found {
         ui_println!(
-            "/{name}  {}  {}{}",
-            s.description,
-            s.path.display(),
+            "/{}  {}  {}{}",
+            crate::history::single_line(&name),
+            crate::history::single_line(&s.description),
+            crate::history::single_line(&s.path.to_string_lossy()),
             if s.hidden { " (manual only)" } else { "" }
         );
+    }
+    if project.is_none() {
+        ui_println!("This folder is not trusted, so its own skills are left out.");
     }
     Ok(())
 }

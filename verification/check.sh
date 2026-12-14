@@ -46,6 +46,7 @@ fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
+cp ../src/project/trust.rs "$dir/trust.rs"
 cp ../src/history/selection.rs "$dir/selection.rs"
 cp ../src/maintenance/retention.rs "$dir/retention.rs"
 cp ../src/mcp/outcome.rs "$dir/outcome.rs"
@@ -69,6 +70,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedTraceDeltaSource : (include_str "delta.rs") = Coder.TraceDelta.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTraceDeltaSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedTrustSource : (include_str "trust.rs") = Coder.Trust.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTrustSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -194,6 +200,7 @@ reject_changed_source() {
     echo "Lean rejected $label as expected."
 }
 reject_changed_source TraceDelta delta 's/keep <= len/keep >= len/' 'a prefix longer than the previous request'
+reject_changed_source Trust trust 's/_ => None,/_ => Some(true),/' 'an unknown trust setting granting project access'
 reject_changed_source Selection selection 's/!prefix.trim().is_empty()/true/' 'a blank session ID bypassing validation'
 reject_changed_source Retention retention 's/marker.strip_suffix.*unwrap_or(marker)/marker.trim()/' 'trimming whitespace from a live snapshot path'
 reject_changed_source ToolResult outcome 's/_ => bail!(.*),/_ => Ok(false),/' 'a malformed tool result accepted as success'
@@ -232,6 +239,8 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation folderTrust 'a refusal also revoking trust in a neighboring folder' \
+    's/\[6,0,1,0,1\]/[6,0,1,0,0]/'
 reject_changed_observation tls 'the changed terminal outcome' \
     's/\[\[22,1,22,1\],\[1,0\]\]/[[22,1,22,1],[0,0]]/'
 reject_changed_observation launch 'the changed session selection' \

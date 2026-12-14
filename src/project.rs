@@ -2,9 +2,11 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod trust;
+
 use crate::{auth::Store, config};
 use anyhow::{Context, Result};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     env, fs,
     io::Read,
@@ -32,10 +34,12 @@ impl Project {
         Ok(Self { cwd, root })
     }
 
+    pub(crate) fn decision(&self, settings: &Value) -> Option<bool> {
+        trust::decision(settings, self.root.to_str()?)
+    }
+
     pub fn trusted(&self, settings: &Value) -> bool {
-        self.root
-            .to_str()
-            .is_some_and(|key| settings["projects"][key] == "trusted")
+        self.decision(settings) == Some(true)
     }
 
     /// A saved opt-out applies to the entire conversation. Recheck the
@@ -77,16 +81,9 @@ pub fn set_trust(store: &Store, trusted: bool) -> Result<()> {
         .context("Project path must be UTF-8")?;
     let _lock = store.lock("config.lock")?;
     let mut settings = config::settings(store)?;
-    if settings["projects"].is_null() {
-        settings["projects"] = json!({});
-    }
-    let projects = settings["projects"]
-        .as_object_mut()
-        .context("Expected a projects object in config.json")?;
-    let level = if trusted { "trusted" } else { "untrusted" };
-    projects.insert(key.to_owned(), json!(level));
+    let level = trust::record(&mut settings, key, trusted);
     store.write("config.json", &serde_json::to_vec_pretty(&settings)?)?;
-    ui_println!("Project {key} is now {level}.");
+    ui_println!("Project {key:?} is now {level}.");
     Ok(())
 }
 
@@ -147,12 +144,14 @@ pub fn task(
                 append(&mut text, &file, "project_instructions")?;
             }
         }
-    } else if !files.is_empty() && trusted {
-        ui_eprintln!("This session excludes project instructions and skills in {key}.");
-    } else if !files.is_empty() {
-        ui_eprintln!(
-            "Skipped project instructions in {key}. Until you trust this folder, its AGENTS.md and project skills are left out. Run coder trust to include them."
-        );
+    } else if !files.is_empty() || crate::skills::has_project_skills(store, &project)? {
+        if trusted {
+            ui_eprintln!("This session excludes project instructions and skills in {key:?}.");
+        } else {
+            ui_eprintln!(
+                "Skipped project instructions in {key:?}. Until you trust this folder, its AGENTS.md and project skills are left out. Run coder trust to include them."
+            );
+        }
     }
     text.push_str(&crate::skills::context(
         store,

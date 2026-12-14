@@ -18,15 +18,21 @@ use tokio_rustls::{
 use tokio_tungstenite::{MaybeTlsStream, tungstenite::http::Uri};
 
 fn setting(key: &str) -> Option<String> {
-    [key.to_lowercase(), key.into()]
-        .into_iter()
-        .find_map(|k| env::var(k).ok().filter(|s| !s.trim().is_empty()))
+    let read = |name: &str| env::var(name).ok().filter(|s| !s.trim().is_empty());
+    read(&key.to_ascii_lowercase()).or_else(|| {
+        // In CGI, HTTP_PROXY can originate in an incoming Proxy header.
+        if key == "HTTP_PROXY" && env::var_os("REQUEST_METHOD").is_some() {
+            None
+        } else {
+            read(key)
+        }
+    })
 }
 
 fn bypass(host: &str, port: u16, exceptions: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     let ip = host.parse::<IpAddr>().ok();
-    if host == "localhost" || ip.is_some_and(|i| i.is_loopback()) {
+    if host == "localhost" || ip.is_some_and(|i| i.to_canonical().is_loopback()) {
         return true;
     }
     exceptions.to_ascii_lowercase().split(',').any(|rule| {
@@ -46,9 +52,28 @@ fn bypass(host: &str, port: u16, exceptions: &str) -> bool {
             .trim_matches(['[', ']'])
             .trim_start_matches("*.")
             .trim_matches('.');
-        !domain.is_empty()
-            && (host == domain || (ip.is_none() && host.ends_with(&format!(".{domain}"))))
+        if let Some(ip) = ip {
+            return domain.parse::<IpAddr>() == Ok(ip);
+        }
+        !domain.is_empty() && (host == domain || host.ends_with(&format!(".{domain}")))
     })
+}
+
+// A refused upgrade must not send a local request to a proxy on fallback.
+// reqwest's automatic exclusions alone do not cover loopback or host:port.
+pub(super) fn http_client(base: &str) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder();
+    let direct = Url::parse(base).ok().is_some_and(|url| {
+        let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+            return false;
+        };
+        bypass(
+            host.trim_matches(['[', ']']),
+            port,
+            &setting("NO_PROXY").unwrap_or_default(),
+        )
+    });
+    if direct { builder.no_proxy() } else { builder }
 }
 
 fn request(host: &str, port: u16, proxy: &Url) -> String {
@@ -140,11 +165,38 @@ pub(super) async fn connect(uri: &Uri) -> Result<MaybeTlsStream<TcpStream>> {
         ensure!(response.len() < 65536, "Oversized proxy response");
         response.push(stream.read_u8().await?);
     }
-    let line = response.split(|&b| b == b'\r').next().unwrap_or_default();
+    let mut lines = response.split(|&b| b == b'\n');
+    let line = std::str::from_utf8(lines.next().unwrap_or_default())?;
+    let mut parts = line.split_ascii_whitespace();
     ensure!(
-        line.starts_with(b"HTTP/") && line.split(|&b| b == b' ').nth(1) == Some(b"200"),
-        "Proxy refused the tunnel"
+        matches!(parts.next(), Some("HTTP/1.0" | "HTTP/1.1")),
+        "Invalid proxy response"
     );
+    let status = parts
+        .next()
+        .context("Missing proxy status")?
+        .parse::<u16>()?;
+    if status == 429 || (500..=599).contains(&status) {
+        let delay = lines.find_map(|line| {
+            let (key, value) = std::str::from_utf8(line).ok()?.split_once(':')?;
+            if !key.eq_ignore_ascii_case("retry-after") {
+                return None;
+            }
+            super::retry::retry_after(value.trim(), crate::auth::now())
+        });
+        return Err(super::Retry {
+            cause: if status == 429 {
+                super::Cause::Stream
+            } else {
+                super::Cause::Server
+            },
+            delay,
+            status: Some(status),
+            reason: format!("Proxy tunnel failed (HTTP {status})"),
+        }
+        .into());
+    }
+    ensure!(status == 200, "Proxy refused the tunnel");
     Ok(stream)
 }
 
@@ -167,6 +219,9 @@ mod tests {
         assert!(!bypass("badexample.test", 443, "example.test"));
         assert!(!bypass("api.test", 80, "api.test:443"));
         assert!(bypass("2001:db8::1", 443, "[2001:db8::1]:443"));
+        assert!(bypass("2001:db8::1", 443, "[2001:0db8:0:0:0:0:0:1]:443"));
+        assert!(!bypass("2001:db8::1", 80, "[2001:db8::1]:443"));
+        assert!(bypass("::ffff:127.0.0.1", 80, ""));
         let proxy = Url::parse("http://user:p%40ss@proxy.test:8080").unwrap();
         for (host, authority) in [
             ("2001:db8::1", "[2001:db8::1]:443"),

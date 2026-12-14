@@ -134,8 +134,9 @@ rest of the connection. Text follow-ups in sessions with a cost limit
 wait for the next step. A message handed to the live
 transport can no longer be withdrawn with Up. Steering honors `HTTPS_PROXY`,
 `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`, including lowercase spellings.
-Localhost and loopback addresses bypass the steering proxy. HTTP and HTTPS
-proxies use CONNECT. An unavailable WebSocket falls back to HTTP.
+The WebSocket and HTTP model transports bypass the proxy for localhost,
+loopback addresses and matching `NO_PROXY` entries. A throttled CONNECT
+request honors the proxy's `Retry-After` delay before retrying the tunnel.
 
 You can send several follow-ups before the service acknowledges the first.
 Coder tracks them by submission order, so identical messages stay separate.
@@ -211,8 +212,10 @@ when the model is busy. Replacing or removing the file before
 pressing Enter leaves the captured image intact. The `@` file picker keeps
 the original spelling of filenames containing quotes, backslashes, Unicode,
 tabs or line breaks. It displays tabs and line breaks as `\t` and `\n`
-in the menu. Tab completes folders containing spaces, then lets you choose
-a file inside.
+in the menu. Tab keeps the picker open inside folders containing spaces,
+quotes or a literal `@`. Slash commands rank exact and prefix matches
+before substring matches. Enter fills a substring match for review and
+keeps existing arguments when you edit the command name.
 
 Some terminals deliver a drop as several bursts of ordinary keys.
 For an absolute path, a space or Enter finishes the drop. You can keep
@@ -254,6 +257,8 @@ Up and Ctrl+R recall the current conversation, then earlier inputs from
 this folder, then other folders. The history includes up to 1,000 messages
 from other sessions. Alt+P opens the model picker. It picks up edits to a
 saved list while the session still matches the connection profile.
+With no active connection ID it also checks the legacy `connections.current`
+profile. Model display names stay on one line.
 Otherwise it shows cached or bundled names during discovery. The picker
 and `coder models` use the gateway's shared `api_base` for discovery, even
 when a Claude model uses a separate `anthropic_api_base` for inference.
@@ -721,7 +726,10 @@ access is a separate decision made by passing `--allow-bash`.
 Run `make trust` once to include project instructions automatically, or
 `make untrust` to exclude them. Both update the current repository's entry
 in the shared Coder settings. Outside a repository they apply to the
-current folder. The CLI equivalents are `coder trust`, `coder untrust`,
+current folder. Folder names retain trailing spaces in the trust settings.
+An invalid trust value leaves the folder undecided. Answering the prompt
+or running a trust command repairs a malformed `projects` field while
+preserving other settings. The CLI equivalents are `coder trust`, `coder untrust`,
 and `coder --allow-bash -p "Your task"`.
 
 A session that excluded project instructions keeps project skills and
@@ -963,7 +971,9 @@ Totals include earlier turns even after the model shortens its history.
 
 `make skills` discovers `$CODER_HOME/skills/NAME/SKILL.md`. Trusted projects
 also supply `.agents/skills` and `.coder/skills` at the repository root and
-current directory. Project entries override personal ones. YAML front matter
+current directory. When the list is empty, `coder skills` shows where it
+looked. Headless agent tasks also warn when an untrusted folder contains
+only project skills. Project entries override personal ones. YAML front matter
 supports `name`, `description` and `disable-model-invocation: true`. Manual
 skills stay out of the model's skill list even if the flag has an inline
 YAML comment or follows a long description. They remain available by typing `/NAME arguments`. Use agent mode so the

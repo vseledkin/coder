@@ -32,20 +32,17 @@ pub(crate) fn trust(store: &Store) -> Result<bool> {
         .root
         .to_str()
         .context("Project path must be UTF-8")?;
-    if matches!(
-        config::settings(store)?["projects"][folder].as_str(),
-        Some("trusted" | "untrusted")
-    ) {
+    if project.decision(&config::settings(store)?).is_some() {
         return Ok(true);
     }
     let _questions = Questions;
     let decision = dialog::select(
         "Do you trust the files in this folder?",
         &format!(
-            "{folder}\nBash runs with your permissions either way. Coder has no sandbox. Use a container for untrusted code."
+            "{folder:?}\nBash runs with your permissions either way. Coder has no sandbox. Use a container for untrusted code."
         ),
         options([
-            ("yes", "Yes, load project instructions and skills"),
+            ("yes", "Yes, load AGENTS.md and project skills"),
             ("no", "No, leave project instructions and skills out"),
         ]),
         false,

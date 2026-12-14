@@ -291,3 +291,96 @@ fn custom_commands_display_their_description_and_use_the_same_file_on_submit() {
         success(p);
     }
 }
+
+#[test]
+fn malformed_trust_is_asked_again_and_refusal_is_remembered() {
+    let f = Fixture::new();
+    let root = f.home.path().canonicalize().unwrap();
+    let args = ["--allow-bash", "--api-base", &f.base];
+    fs::write(root.join("config.json"), r#"{"projects":"trusted"}"#).unwrap();
+    let mut t = Terminal::open(&f, &args);
+    t.wait("Do you trust");
+    assert!(t.visible().contains("AGENTS.md"));
+    t.send("\x1b[B\r");
+    t.wait("Ask anything");
+    t.finish();
+    assert_eq!(
+        f.read("config.json")["projects"][root.to_str().unwrap()],
+        "untrusted"
+    );
+    let mut next = Terminal::open(&f, &args);
+    next.wait("Ask anything");
+    assert!(!next.finish().contains("Do you trust"));
+}
+
+#[test]
+fn folder_decisions_repair_malformed_settings_and_preserve_other_roots() {
+    let f = Fixture::new();
+    let home = f.home.path().canonicalize().unwrap();
+    let root = home.join("workspace ");
+    let sibling = home.join("workspace");
+    let cwd = root.join("nested");
+    for dir in [&root, &sibling] {
+        assert!(
+            Command::new("git")
+                .args(["init", "-q"])
+                .arg(dir)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let skill = dir.join(".agents/skills/local-only");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: local-only\ndescription: local fixture\n---\nbody",
+        )
+        .unwrap();
+    }
+    fs::create_dir(&cwd).unwrap();
+    let invoke = |dir: &std::path::Path, action: &str| {
+        success(f.cmd(&[action]).current_dir(dir).spawn().unwrap())
+    };
+    let visible = |dir: &std::path::Path| invoke(dir, "skills").contains("/local-only");
+    let mut rows = Vec::new();
+    let key = root.to_str().unwrap();
+    let other = sibling.to_str().unwrap();
+    let seeds = [
+        Value::Null,
+        json!([key]),
+        json!("trusted"),
+        json!(true),
+        json!({key:{"trusted":true},other:"trusted"}),
+        json!({key:["trusted"],other:"trusted"}),
+        json!({key:"trusted",other:"trusted"}),
+        json!({key:"untrusted",other:"trusted"}),
+    ];
+    for (index, projects) in seeds.into_iter().enumerate() {
+        for allow in [false, true] {
+            let config = json!({"projects":projects, "unrelated":{"preserve":123}});
+            fs::write(home.join("config.json"), config.to_string()).unwrap();
+            let before = visible(&cwd);
+            assert_eq!(before, index == 6);
+            assert_eq!(f.read("config.json"), config);
+            invoke(&cwd, if allow { "trust" } else { "untrust" });
+            let saved = f.read("config.json");
+            assert_eq!(saved["unrelated"], config["unrelated"]);
+            assert_eq!(
+                saved["projects"][key],
+                if allow { "trusted" } else { "untrusted" }
+            );
+            assert_eq!(saved["projects"][other], projects[other]);
+            let after = visible(&cwd);
+            let neighbor = visible(&sibling);
+            assert_eq!((after, neighbor), (allow, index >= 4));
+            rows.push(vec![
+                index as u64,
+                allow.into(),
+                before.into(),
+                after.into(),
+                neighbor.into(),
+            ]);
+        }
+    }
+    design::observe("folderTrust.json", &rows);
+}

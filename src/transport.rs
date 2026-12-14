@@ -324,7 +324,7 @@ impl<'a> Transport<'a> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        let client = Client::builder()
+        let client = proxy::http_client(&route.base)
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("coder/", env!("CARGO_PKG_VERSION")))
             .http1_title_case_headers()
@@ -800,7 +800,12 @@ async fn decode(
         .headers()
         .get("content-type")
         .and_then(|h| h.to_str().ok())
-        .is_some_and(|v| v.starts_with("text/event-stream"));
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("text/event-stream"));
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|h| retry::retry_after(h.to_str().ok()?, crate::auth::now()));
     let idle = control.map_or(Duration::from_secs(300), |c| c.idle);
     // A silent summary still uses the configured idle deadline.
     let control = control.filter(|_| display);
@@ -826,12 +831,13 @@ async fn decode(
             .map_err(|_| interrupted())?;
         if let Some(part) = &chunk {
             bytes.extend_from_slice(part);
-            if !sse
-                && (bytes.starts_with(b"event:")
-                    || bytes.starts_with(b"data:")
-                    || bytes.starts_with(b":"))
-            {
-                sse = true;
+            if !sse {
+                // Headerless gateways may send an event ID, reconnection
+                // interval or blank line before the first data event.
+                let start = bytes.trim_ascii_start();
+                sse = ["event:", "data:", "id:", "retry:", ":"]
+                    .iter()
+                    .any(|field| start.starts_with(field.as_bytes()));
             }
         } else if !sse {
             return serde_json::from_slice(&bytes).map_err(|_| {
@@ -859,7 +865,9 @@ async fn decode(
                 data.push('\n');
             } else if let Some(name) = line.strip_prefix("event:") {
                 event = name.trim().into();
-            } else if line.is_empty() && !data.is_empty() {
+            } else if line.is_empty() && data.is_empty() {
+                event.clear();
+            } else if line.is_empty() {
                 if data.trim() == "[DONE]" {
                     return decoder.finish(true, control).ok_or_else(interrupted);
                 }
@@ -906,10 +914,12 @@ async fn decode(
                         {
                             return Err(InvalidInput(StatusCode::OK).into());
                         }
-                        if !detail.terminal() && !detail.requires_advice() {
+                        if !detail.terminal()
+                            && (!detail.requires_advice() || retry_after.is_some())
+                        {
                             return Err(Retry {
                                 cause: Cause::Stream,
-                                delay: detail.delay,
+                                delay: detail.delay.or(retry_after),
                                 status: Some(200),
                                 reason: "Provider stream failed".into(),
                             }

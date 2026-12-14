@@ -784,3 +784,65 @@ inheriting all variables.
 
 Coder [rejects invalid policy types](tests/cli/hook_parity.rs) before
 starting the shell command.
+
+## FH-041 · Trailing whitespace can merge two repositories' trust decisions
+
+**Impact** · A folder can inherit permission to load instructions and skills
+from a different repository.
+
+Initialize adjacent Git repositories named `workspace` and `workspace `
+(the second ends in a space). In a temporary Freehand home, trust only
+the first absolute path. Calling `session.project_key` on either repository
+returned the first path and `session.trust` returned true for both.
+`session.git_root` strips whitespace from the Git output.
+
+Coder [tests both names](tests/cli/setup.rs) through nested directories,
+including a refusal in the second repository while the first remains trusted.
+
+## FH-042 · Model display names can inject terminal rows
+
+**Impact** · A model service can insert misleading output into the list.
+
+Return a model with slug `real` and display name `Good\nforged\u001b[31m`
+from a local model endpoint. Freehand's `models` command printed a second
+line beginning with `forged` followed by a literal color escape.
+
+Coder [cleans display names](tests/cli/catalog.rs) before listing or caching
+them and skips model IDs containing control characters.
+
+## FH-043 · HTTP fallback can route local inference to a proxy
+
+**Impact** · A request intended for a local service can reach the configured
+HTTP proxy instead.
+
+Run two loopback listeners, configure one as `HTTP_PROXY` without
+`NO_PROXY`, and use the other as a model endpoint on `127.0.0.1`.
+Freehand's `runtime.wsclient._proxy_for` returned no proxy for WebSocket
+steering, but `runtime.providers._post` sent the HTTP request to the proxy.
+
+Coder [tests an actual refused upgrade](tests/cli/runtime.rs) and verifies
+that the original endpoint receives the POST and the proxy receives nothing.
+
+## FH-044 · A throttled proxy tunnel loses its retry delay
+
+**Impact** · The client can retry before the proxy permits another connection.
+
+With a local proxy configured, call Freehand's `runtime.wsclient._connect`
+for `2001:db8::1` on port 443 using `wss`. Reply to CONNECT with status
+429 and `Retry-After: 10`. The resulting handshake error retained status
+429 but its header dictionary was empty.
+
+Coder [retries CONNECT](tests/cli/runtime.rs) with a bracketed IPv6 address,
+records the requested wait and completes the WebSocket handshake.
+
+## FH-045 · Completing a filename with spaces can attach another image
+
+**Impact** · A person can unintentionally send a different file to the model.
+
+Put distinct images named `draft a.png` and `a.png` in the same folder.
+Freehand's terminal completion inserted `@draft a.png ` and
+`inputs.find_images` selected only `a.png`. Completing a folder name
+containing a space also closed the picker prematurely.
+
+Coder [checks the selected image bytes](tests/cli/terminal.rs) in a real
+terminal with competing names, both kinds of quotes and a literal `@`.

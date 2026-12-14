@@ -107,3 +107,119 @@ fn sync_uses_valid_exact_ids_and_intersects_conflicting_host_capabilities() {
     super::design::observe("catalogRates.json", &rows);
     assert_eq!(cache["efforts"]["first"]["toggle"], "none high");
 }
+
+#[test]
+fn implicit_current_profile_stays_offline_until_its_endpoint_changes() {
+    let f = Fixture::new();
+    let path = f.home.path().join("config.json");
+    let mut cfg =
+        json!({"provider":"openai-chat", "auth":"none", "api_base":f.base,"model":"local"});
+    let profile = cfg.clone();
+    cfg["connections"] =
+        json!({"current":{"name":"Current","config":profile,"models":["local","saved-first"]}});
+    fs::write(&path, cfg.to_string()).unwrap();
+    let mut terminal = super::terminal::Terminal::open(&f, &[]);
+    terminal.wait("Ask anything");
+    terminal.send("\x1bp");
+    terminal.wait("saved-first");
+    terminal.send("\x1b");
+    terminal.wait("shortcuts");
+    cfg["connections"]["current"]["models"] = json!(["local", "saved-other"]);
+    fs::write(&path, cfg.to_string()).unwrap();
+    terminal.send("\x1bp");
+    terminal.wait_for("saved-other", "saved-first");
+    terminal.send("\x1b");
+    terminal.wait("shortcuts");
+    assert!(f.server.try_recv().unwrap().is_none());
+    cfg["connections"]["current"]["config"]["api_base"] = json!(format!("{}/changed", f.base));
+    fs::write(&path, cfg.to_string()).unwrap();
+    terminal.send("\x1bp");
+    reply(
+        f.request("/models"),
+        200,
+        json!({"data":[{"id":"live-name"}]}),
+    );
+    terminal.wait_for("live-name", "saved-other");
+    terminal.send("\x1b");
+    terminal.wait("shortcuts");
+    terminal.finish();
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn discovery_rejects_hidden_rows_and_keeps_untrusted_names_on_one_line() {
+    let f = Fixture::new();
+    let child = f.cmd(&["--api-base", &f.base, "models"]).spawn().unwrap();
+    reply(
+        f.request("/models"),
+        200,
+        json!({"models":[
+            {"slug":"hidden","visibility":false},
+            {"slug":"private","visibility":null},
+            {"slug":"blank","visibility":""},
+            {"slug":"invalid\nrow"},
+            {"slug":"real","visibility":"list","display_name":"Good\nforged\x1b[31m"},
+            {"slug":"ok"}
+        ]}),
+    );
+    assert_eq!(success(child), "real  (Good forged)\nok\n");
+    let models = f.read("models.json");
+    assert_eq!(models["models"]["real"]["display_name"], "Good forged");
+    assert!(models["models"].get("invalid\nrow").is_none());
+}
+
+#[test]
+fn catalog_sync_diagnostics_omit_private_urls() {
+    let f = Fixture::new();
+    let path = "/private-catalog?key=fixture-private";
+    let url = format!("{}{path}", f.base);
+    let child = f
+        .cmd(&["models", "--sync", "--catalog-url", &url])
+        .spawn()
+        .unwrap();
+    reply(f.request(path), 503, json!({"error":"private body"}));
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("503"), "{error}");
+    assert!(
+        !error.contains("private") && !error.contains(&f.base),
+        "{error}"
+    );
+    assert!(!f.home.path().join("models.json").exists());
+}
+
+#[test]
+fn discovery_keeps_the_rotated_login_after_a_slow_refresh() {
+    let f = Fixture::new();
+    f.seed(1);
+    let discover = || {
+        f.cmd(&["--auth", "chatgpt", "--api-base", &f.base, "models"])
+            .spawn()
+            .unwrap()
+    };
+    let child = discover();
+    let mut refresh = f.request("/api/accounts/oauth/token");
+    assert_eq!(super::form(&mut refresh)["refresh_token"], "refresh");
+    // A server may retire the old token immediately, then take longer than
+    // the five-second discovery deadline to return its replacement.
+    std::thread::sleep(std::time::Duration::from_millis(5300));
+    reply(
+        refresh,
+        200,
+        json!({"refresh_token":"rotated", "access_token":"fresh","expires_in":3600}),
+    );
+    let finish = |process| {
+        let list = f.request("/models");
+        assert_eq!(super::header(&list, "Authorization"), Some("Bearer fresh"));
+        reply(list, 200, json!({"models":[]}));
+        assert_eq!(success(process), "");
+    };
+    finish(child);
+    assert_eq!(
+        f.read("auth.json")["accounts"]["u"]["refresh_token"],
+        "rotated"
+    );
+    finish(discover());
+}

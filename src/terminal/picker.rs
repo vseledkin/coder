@@ -27,31 +27,33 @@ fn skip(name: &str) -> bool {
     ) || name.ends_with(".pyc")
         || name.ends_with(".pyo")
 }
-fn scan(root: &Path, out: &mut Vec<String>) {
-    for e in fs::read_dir(root).into_iter().flatten().flatten() {
+fn scan(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
         if out.len() >= MAX_FILES {
             break;
         }
         let Ok(name) = e.file_name().into_string() else {
             continue;
         };
-        if name.starts_with('.') || skip(&name) {
+        if skip(&name) {
             continue;
         }
         let path = e.path();
         if e.file_type().is_ok_and(|t| t.is_dir()) {
-            if !matches!(name.as_str(), "target" | "build" | "dist" | "venv") {
-                scan(&path, out)
+            if !name.starts_with('.')
+                && !matches!(name.as_str(), "target" | "build" | "dist" | "venv")
+            {
+                scan(root, &path, out)
             }
-        } else if let Some(file) = path.to_str() {
-            out.push(file.trim_start_matches("./").into());
+        } else if let Some(file) = path.strip_prefix(root).ok().and_then(Path::to_str) {
+            out.push(file.into());
         }
     }
 }
-pub(super) fn files() -> Vec<String> {
+pub(super) fn files(root: &Path) -> Vec<String> {
     let mut files = vec![];
-    if let Ok(out) = Command::new("git")
-        .args([
+    if let Ok(out) = crate::snapshots::timed(
+        Command::new("git").current_dir(root).args([
             "-c",
             "core.fsmonitor=false",
             "ls-files",
@@ -61,19 +63,21 @@ pub(super) fn files() -> Vec<String> {
             "--exclude-standard",
             "--",
             ".",
-        ])
-        .output()
-        && out.status.success()
+        ]),
+        Duration::from_secs(5),
+    ) && out.status.success()
     {
+        // A replacement character could silently select a different file.
         files.extend(
-            String::from_utf8_lossy(&out.stdout)
-                .split_terminator('\0')
-                .filter(|p| !p.split('/').any(skip))
+            out.stdout
+                .split(|b| *b == 0)
+                .filter_map(|raw| std::str::from_utf8(raw).ok())
+                .filter(|p| !p.is_empty() && !p.split('/').any(skip))
                 .take(MAX_FILES)
                 .map(str::to_owned),
         );
     } else {
-        scan(Path::new("."), &mut files)
+        scan(root, root, &mut files)
     }
     let mut paths = BTreeSet::new();
     for path in files {
@@ -94,15 +98,8 @@ pub(super) fn matches(paths: &[String], part: &str) -> Vec<String> {
     let q = part.to_lowercase();
     let mut ranked = vec![];
     for path in paths {
-        let p = path.to_lowercase();
-        let base = p
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .unwrap_or_default();
-        if p == q && p.ends_with('/') {
-            continue;
-        }
+        let p = path.trim_end_matches('/').to_lowercase();
+        let base = p.rsplit('/').next().unwrap_or_default();
         let mut chars = p.chars();
         let score = if p.starts_with(&q) {
             0
@@ -117,12 +114,12 @@ pub(super) fn matches(paths: &[String], part: &str) -> Vec<String> {
         } else {
             continue;
         };
-        ranked.push((score, path.len(), path))
+        ranked.push((score, path.chars().count(), path))
     }
     ranked.sort_unstable();
     ranked
         .into_iter()
-        .take(50)
+        .take(30)
         .map(|(_, _, s)| format!("@{s}"))
         .collect()
 }
@@ -149,11 +146,16 @@ impl Source {
     // A profile can change while the composer is idle. Check both atomic
     // replacement and in-place edits without parsing settings on every key.
     fn saved_models(&mut self) -> Option<&[String]> {
-        let id = self.connection.as_deref()?;
         let meta = fs::metadata(self.home.join("config.json")).ok()?;
         let revision = (meta.ino(), meta.modified().ok()?);
         if self.revision != Some(revision) {
             let settings = crate::config::settings(&Store(self.home.clone())).ok()?;
+            // Legacy profiles without an active ID store the current route
+            // under "current". Never borrow another active profile on resume.
+            let id = self
+                .connection
+                .as_deref()
+                .or_else(|| settings["active_connection"].is_null().then_some("current"))?;
             let profile = &settings["connections"][id];
             let config = &profile["config"];
             self.saved = profile["models"]

@@ -14,6 +14,7 @@ use crossterm::{
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use std::{
+    borrow::Cow,
     io,
     process::Command,
     sync::{
@@ -100,16 +101,42 @@ pub(crate) fn reserved(name: &str) -> bool {
 
 // Keep a directory completion open while the user picks its next component.
 // A literal @ in a path does not start another mention.
-fn file_query(input: &str) -> Option<(usize, &str)> {
-    let (at, _) = input
-        .rmatch_indices('@')
-        .find(|(i, _)| *i == 0 || input[..*i].ends_with(char::is_whitespace))?;
-    let part = &input[at + 1..];
-    if let Some(quote @ ('"' | '\'')) = part.chars().next() {
-        let tail = &part[1..];
-        return (!tail.contains(quote)).then_some((at, tail));
+fn file_query(input: &str) -> Option<(usize, Cow<'_, str>)> {
+    let mut end = 0;
+    for (at, _) in input.match_indices('@') {
+        if at < end || (at != 0 && !input[..at].ends_with(char::is_whitespace)) {
+            continue;
+        }
+        let part = &input[at + 1..];
+        if let Some(quote @ ('"' | '\'')) = part.chars().next() {
+            let tail = &part[1..];
+            // Mirror images::quoted_path. A quoted name can itself contain
+            // space-@ or an escaped double quote, even in a folder prefix.
+            if let Some((i, _)) = tail
+                .match_indices(quote)
+                .find(|(i, _)| quote != '"' || !tail[..*i].ends_with('\\'))
+            {
+                end = at + 2 + i + 1;
+                continue;
+            }
+            let query = if quote == '"' && tail.contains("\\\"") {
+                Cow::Owned(tail.replace("\\\"", "\""))
+            } else {
+                Cow::Borrowed(tail)
+            };
+            return Some((at, query));
+        }
+        if !part.contains(char::is_whitespace) {
+            return Some((at, Cow::Borrowed(part)));
+        }
+        if !part
+            .char_indices()
+            .any(|(i, c)| c.is_whitespace() && !(c == ' ' && part[..i].ends_with('\\')))
+        {
+            return Some((at, Cow::Owned(part.replace("\\ ", " "))));
+        }
     }
-    (!part.contains(char::is_whitespace)).then_some((at, part))
+    None
 }
 
 impl Screen {
@@ -433,9 +460,12 @@ impl Screen {
                 .collect();
         }
         if let Some(prefix) = q.strip_prefix('/')
-            && !prefix.contains(' ')
+            && !prefix.contains(char::is_whitespace)
         {
-            return COMMANDS
+            if matches!(prefix, "exit" | "clear" | "branch") {
+                return vec![];
+            }
+            let mut names: Vec<_> = COMMANDS
                 .iter()
                 .chain(EXTRA.iter().filter(|_| !prefix.is_empty()))
                 .map(|(s, _)| *s)
@@ -445,19 +475,20 @@ impl Screen {
                         .map(String::as_str)
                         .filter(|key| !matches!(*key, "init" | "review")),
                 )
-                .filter(|s| s.starts_with(prefix))
-                .map(|s| format!("/{s}"))
+                .filter(|s| s.contains(prefix))
                 .collect();
+            names.sort_by_key(|name| (*name != prefix, !name.starts_with(prefix)));
+            return names.into_iter().map(|s| format!("/{s}")).collect();
         }
         if let Some((_, part)) = file_query(q) {
             if self
                 .files_loaded
                 .is_none_or(|at| at.elapsed() > Duration::from_secs(15))
             {
-                self.files = Some(super::picker::files());
+                self.files = Some(super::picker::files(std::path::Path::new(".")));
                 self.files_loaded = Some(Instant::now());
             }
-            return super::picker::matches(self.files.as_deref().unwrap_or_default(), part);
+            return super::picker::matches(self.files.as_deref().unwrap_or_default(), &part);
         }
         vec![]
     }
@@ -493,9 +524,18 @@ impl Screen {
             };
             self.input.replace_range(at..self.cursor, value);
             self.cursor = at + value.len();
-            if !value.ends_with('/') {
+            self.selected = 0;
+            if !value.ends_with('/') && !self.input[self.cursor..].starts_with(char::is_whitespace)
+            {
                 self.insert(" ");
             }
+        } else if self.cursor < self.input.len() && self.prompt().is_none() {
+            self.checkpoint(false);
+            let tail = &self.input[self.cursor..];
+            let end = self.cursor + tail.find(char::is_whitespace).unwrap_or(tail.len());
+            self.input.replace_range(..end, value);
+            self.cursor = value.len();
+            self.selected = 0;
         } else {
             self.set_input(value.to_owned());
         }
@@ -901,7 +941,12 @@ impl Screen {
                 if let Some(value) = choices.get(self.selected) {
                     let fill_only = k.code == K::Tab
                         || self.prompt() == Some(Prompt::History)
-                        || value.starts_with('@');
+                        || value.starts_with('@')
+                        // Inspect a substring match or a mid-line edit before
+                        // running it. For example /it also matches /quit.
+                        || self.prompt().is_none() && (self.cursor < self.input.len()
+                            || (value.starts_with('/') && !value.contains(' ')
+                                && !value.starts_with(&self.input)));
                     self.accept(value);
                     self.menu_closed = !value.ends_with('/');
                     if fill_only {

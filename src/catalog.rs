@@ -133,7 +133,7 @@ fn levels(options: &Value) -> Option<String> {
 
 fn add_details(entry: &mut Value, info: &Value) {
     if let Some(name) = field(info, "name") {
-        entry["display_name"] = json!(name);
+        entry["display_name"] = json!(crate::history::single_line(name));
     }
     let cost = &info["cost"];
     if let (Some(input), Some(output)) = (amount(&cost["input"]), amount(&cost["output"]))
@@ -170,11 +170,15 @@ pub(crate) fn sync(
     let response = client
         .get(target)
         .timeout(Duration::from_secs(15))
-        .send()?
-        .error_for_status()?;
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(reqwest::Error::without_url)?;
     let mut data = Vec::new();
     const MAX_BYTES: u64 = 64 * 1024 * 1024;
-    response.take(MAX_BYTES + 1).read_to_end(&mut data)?;
+    response
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| anyhow::anyhow!("Could not read the model catalog"))?;
     ensure!(data.len() as u64 <= MAX_BYTES, "Catalog too large");
     let raw: Value = serde_json::from_slice(&data)?;
     let providers = raw.as_object().context("Expected provider catalog")?;
@@ -232,6 +236,12 @@ pub(crate) fn sync(
     Ok(())
 }
 
+pub(crate) fn discovered_name(item: &Value) -> Option<String> {
+    field(item, "display_name")
+        .or_else(|| field(item, "name"))
+        .map(crate::history::single_line)
+}
+
 /// Refresh service metadata without replacing pricing or catalog effort levels.
 pub(crate) fn discovered(store: &Store, items: &[Value]) -> Result<()> {
     let mut updates = serde_json::Map::new();
@@ -243,8 +253,8 @@ pub(crate) fn discovered(store: &Store, items: &[Value]) -> Result<()> {
             continue;
         };
         let mut entry = json!({});
-        if let Some(name) = field(item, "display_name").or_else(|| field(item, "name")) {
-            entry["display_name"] = json!(crate::terminal::clean(name));
+        if let Some(name) = discovered_name(item) {
+            entry["display_name"] = json!(name);
         }
         if let Some(window) = [
             &item["context_window"],

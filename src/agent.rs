@@ -59,18 +59,13 @@ pub(crate) fn discover_models(
     }
     let mut names = vec![];
     for item in items {
-        if field(item, "visibility").is_some_and(|s| s != "list") {
+        if item.get("visibility").is_some_and(|v| v != "list") {
             continue;
         }
         if let Some(id) = field(item, "slug").or_else(|| field(item, "id"))
             && !id.chars().any(char::is_control)
         {
-            names.push((
-                id.to_string(),
-                field(item, "display_name")
-                    .or_else(|| field(item, "name"))
-                    .map(crate::terminal::clean),
-            ));
+            names.push((id.to_string(), crate::catalog::discovered_name(item)));
         }
     }
     Ok(names)

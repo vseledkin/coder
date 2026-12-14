@@ -17,6 +17,7 @@ User prompt and connection settings
 ├── ImageBoundary      distinguish a file name from a prefix or a URL suffix
 ├── Draft              keep attachments with the current prompt during recall and retries
 ├── Manual             authorize a shell command and decide whether its output can be shared
+├── Trust              remember a folder choice without changing adjacent keys
 ├── Startup            lock the task before loading saved state
 ├── Discovery          choose the model list endpoint and credential header
 ├── Binding            resolve an MCP name against the editor's saved history
@@ -84,6 +85,7 @@ equals the number of executions of the corresponding journal slot.
 | [Preferences](Coder/Preferences.lean) projects any sequence of resumed runs, messages, explicit selections and external updates onto the saved settings. An unflagged resume sees exactly those settings. | [Options](../tests/cli/options.rs) compares provider requests, saved JSON and the next unflagged request for eight combinations of mode, model and effort. Two command cases check independent changes. A terminal case adds a concurrent writer and checks the refreshed transcript and route. |
 | [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
+| [Trust](Coder/Trust.lean) accepts only explicit grants, remembers refusals and preserves every other folder's decision over a sequence of writes. The model assumes canonical path keys and JSON decoding. | [CLI and terminal](../tests/cli/setup.rs) check malformed settings, refusal on restart and 16 choices across adjacent repositories with similar names. Lean also checks the [complete decision and update module](../src/project/trust.rs). |
 | [Startup](Coder/Startup.lean) preserves saved contents across any sequence of busy and failed loads. A busy session retains its previous diagnostic. | [Standalone CLI](../tests/cli/history.rs) checks eight combinations of lock ownership, valid or malformed metadata, and text or JSON reporting. It checks exit codes, diagnostic creation and byte-for-byte preservation on failure. [Startup retries](../tests/cli/task_start.rs) compare crash counts and initial prompt delivery across lock contention, failed setup and recovery in both output modes. |
 | [Discovery](Coder/Discovery.lean) keeps the gateway list route independent of the inference protocol. Only a named credential can produce an authentication header. Only direct Messages discovery uses the native key header. | [Discovery](../tests/cli/gateway.rs) checks the URL and headers at a loopback service for 18 combinations of direct or gateway routing, three protocols and three key settings. The model covers custom endpoints with a fixture key, a missing key name or explicitly disabled authentication. |
 | [Transport](Coder/Transport.lean) preserves an installed TLS backend and excludes the modeled crash over arbitrary event histories. Eligible upgrade rejection disables further upgrades for that connection. | [Terminal](../tests/cli/terminal.rs) launches `coder --allow-bash`, sends `hey`, rejects two TLS ClientHellos, runs `/status`, checks zero model calls and quits normally. [Runtime](../tests/cli/runtime.rs) independently observes GET, POST, POST across two prompts after a rejected upgrade. |
@@ -122,8 +124,9 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Fifty-nine negative controls require
-Lean to reject a missing test, a busy runner writing a diagnostic, an inverted Rust privacy check, a dead composer
+`propext`, `Classical.choice` and `Quot.sound`. Sixty-one negative controls require
+Lean to reject an unknown setting granting trust, a refusal changing another
+folder’s trust, a missing test, a busy runner writing a diagnostic, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
 an image selected by a recovered command, a follow-up charged to the

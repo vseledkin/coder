@@ -1,5 +1,6 @@
 import Coder.TraceDelta
 import Coder.Selection
+import Coder.Trust
 import Coder.Retention
 import Coder.Paste
 import Coder.Summary
@@ -33,6 +34,7 @@ namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
+def folderTrust := Trust.runs
 def taskStart := Startup.taskRuns
 def traceResume := TraceDelta.resume
 def sessionSelection := Selection.removals

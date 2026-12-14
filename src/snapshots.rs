@@ -170,7 +170,8 @@ fn output(cmd: &mut Command) -> Result<Output> {
     timed(cmd, Duration::from_secs(30))
 }
 
-fn timed(cmd: &mut Command, timeout: Duration) -> Result<Output> {
+/// Run Git with a deadline and without inherited repository overrides.
+pub(crate) fn timed(cmd: &mut Command, timeout: Duration) -> Result<Output> {
     timed_input(cmd, timeout, Stdio::null())
 }
 

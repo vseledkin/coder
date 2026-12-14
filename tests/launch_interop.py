@@ -83,3 +83,32 @@ def test_resumed_flags_apply_to_one_run(tmp_path, flags, expected):
         assert len(srv.requests) == 6
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize("trusted", [False, True])
+def test_skills_without_an_instruction_file(tmp_path, trusted):
+    work = tmp_path / "work"
+    skill = work / ".agents" / "skills" / "internal"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: internal\ndescription: private fixture\n---\n")
+    srv = FakeResponses([[say("done")], [say("done")]])
+    try:
+        for name, command in [("freehand", [sys.executable, "-m", "freehand"]),
+                              ("coder", [os.environ["CODER_BIN"], "--allow-bash"])]:
+            home = tmp_path / name
+            home.mkdir()
+            cfg = {"api_base": srv.url, "session_titles": "off",
+                   "projects": {str(work.resolve()): "trusted" if trusted else "untrusted"}}
+            (home / "config.json").write_text(json.dumps(cfg))
+            env = dict(os.environ, FREEHAND_HOME=str(home), CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
+            listing = subprocess.run([*command, "skills"], cwd=work, env=env, capture_output=True,
+                                     check=True, text=True, timeout=15)
+            assert ("private fixture" in listing.stdout) == trusted
+            assert ("own skills are left out" in listing.stdout) != trusted
+            run = subprocess.run([*command, "-p", "hello"], cwd=work, env=env, capture_output=True,
+                                 check=True, text=True, timeout=15)
+            assert ("project skills are left out" in run.stderr) != trusted
+            assert ("private fixture" in json.dumps(srv.requests[-1]["input"])) == trusted
+        assert len(srv.requests) == 2
+    finally:
+        srv.close()

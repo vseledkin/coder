@@ -2066,6 +2066,7 @@ fn double_bang_keeps_the_command_and_result_out_of_the_model_request() {
 fn refusing_websocket_falls_back_once_for_the_connection() {
     use wait_timeout::ChildExt;
     let f = Fixture::new();
+    let proxy = Fixture::new();
     fs::write(
         f.home.path().join("config.json"),
         r#"{"mid_turn_steering":true}"#,
@@ -2075,6 +2076,7 @@ fn refusing_websocket_falls_back_once_for_the_connection() {
     let mut keys = fs::File::from(pty.master);
     let mut child = f
         .cmd(&["--api-base", &f.base])
+        .env("HTTP_PROXY", &proxy.base)
         .stdin(Stdio::from(pty.slave))
         .spawn()
         .unwrap();
@@ -2092,6 +2094,7 @@ fn refusing_websocket_falls_back_once_for_the_connection() {
     assert_eq!(second.method().as_str(), "POST");
     methods.push(u64::from(second.method().as_str() == "POST"));
     reply(second, 200, text("ok"));
+    assert!(proxy.server.try_recv().unwrap().is_none());
     super::design::observe("fallback.json", &[methods]);
     writeln!(keys, "/quit").unwrap();
     assert!(
@@ -3574,4 +3577,157 @@ print(json.dumps(prompts))
         success(child);
         assert_eq!(fs::read_to_string(&prompt).unwrap(), custom);
     }
+}
+
+fn steering_task(f: &Fixture, base: &str, idle: u64) -> Command {
+    let dir = f.home.path().join("task");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("config.json"),json!({
+        "model":"test","api_base":base,"workdir":".","mid_turn_steering":true,
+        "stream_idle_timeout_ms":idle,"stream_max_retries":1,"unbounded_connection_retries":false
+    }).to_string()).unwrap();
+    f.cmd(&["run-session", "task", "--json", "--message", "start"])
+}
+
+fn steering_connection(listener: &std::net::TcpListener) -> std::net::TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let start = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((tcp, _)) => {
+                tcp.set_nonblocking(false).unwrap();
+                tcp.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+                return tcp;
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    && start.elapsed() < Duration::from_secs(5) =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => panic!("No steering connection: {e}"),
+        }
+    }
+}
+
+#[test]
+fn ipv6_proxy_retries_connect_before_the_websocket_upgrade() {
+    use tokio_tungstenite::tungstenite::{Message, accept};
+    let f = Fixture::new();
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let child = steering_task(&f, "http://[2001:db8::1]:9042/v1", 2000)
+        .env(
+            "HTTP_PROXY",
+            format!("http://{}", proxy.local_addr().unwrap()),
+        )
+        .spawn()
+        .unwrap();
+    let connect = || {
+        let mut tcp = steering_connection(&proxy);
+        let mut header = String::new();
+        let mut reader = BufReader::new(&mut tcp);
+        while !header.ends_with("\r\n\r\n") {
+            assert_ne!(reader.read_line(&mut header).unwrap(), 0);
+        }
+        assert_eq!(
+            header,
+            "CONNECT [2001:db8::1]:9042 HTTP/1.1\r\nHost: [2001:db8::1]:9042\r\n\r\n"
+        );
+        tcp
+    };
+    connect()
+        .write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0.01\r\n\r\n")
+        .unwrap();
+    let mut tcp = connect();
+    tcp.write_all(b"HTTP/1.1  200 Connection established\r\n\r\n")
+        .unwrap();
+    let mut ws = accept(tcp).unwrap();
+    assert!(
+        ws.read()
+            .unwrap()
+            .to_text()
+            .unwrap()
+            .contains("response.create")
+    );
+    ws.send(Message::text(
+        json!({"type":"response.completed","response":text("tunnel restored")}).to_string(),
+    ))
+    .unwrap();
+    let out = success(child);
+    assert!(
+        out.contains("tunnel restored") && out.contains("\"status\":429"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\"wait_s\":0.01") && !out.contains("transport_fallback"),
+        "{out}"
+    );
+}
+
+#[test]
+fn websocket_ping_only_stream_retries_without_http_or_partial_reply() {
+    use tokio_tungstenite::tungstenite::{Message, accept};
+    let f = Fixture::new();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let child = steering_task(&f, &format!("http://{}", server.local_addr().unwrap()), 300)
+        .spawn()
+        .unwrap();
+    let open = || {
+        let mut ws = accept(steering_connection(&server)).unwrap();
+        let packet = ws.read().unwrap();
+        assert!(packet.to_text().unwrap().contains("response.create"));
+        (ws, packet)
+    };
+    let (mut ws, first) = open();
+    ws.send(Message::text(
+        json!({"type":"response.output_text.delta","delta":"discarded fragment"}).to_string(),
+    ))
+    .unwrap();
+    let start = Instant::now();
+    while ws.send(Message::Ping(Default::default())).is_ok() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "pings kept the response alive"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    let (mut ws, next) = open();
+    assert_eq!(first, next);
+    ws.send(Message::text(
+        json!({"type":"response.completed","response":text("recovered")}).to_string(),
+    ))
+    .unwrap();
+    let out = success(child);
+    assert!(
+        out.contains("recovered") && !out.contains("transport_fallback"),
+        "{out}"
+    );
+    let transcript = f.read("task/transcript.json").to_string();
+    assert!(
+        transcript.contains("recovered") && !transcript.contains("discarded fragment"),
+        "{transcript}"
+    );
+}
+
+#[test]
+fn headerless_event_streams_honor_metadata_and_retry_after() {
+    let f = Fixture::new();
+    let child = f.task(&["--json"]);
+    let send = |packet: Value| {
+        let stream =
+            format!("\r\nretry: 1000\r\nid: 1\r\n\r\nevent: error\r\n\r\ndata: {packet}\r\n\r\n");
+        f.request("/responses")
+            .respond(
+                Response::from_data(stream)
+                    .with_header(Header::from_bytes("Retry-After", "0.01").unwrap()),
+            )
+            .unwrap();
+    };
+    send(json!({"type":"response.failed","response":{"error":{"code":"server_error"}}}));
+    send(json!({"type":"response.completed","response":text("done")}));
+    let out = success(child);
+    assert!(out.contains("\"wait_s\":0.01"), "{out}");
+    assert_eq!(out.matches("\"type\":\"retry\"").count(), 1);
+    assert!(out.contains("done"));
 }

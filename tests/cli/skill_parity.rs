@@ -84,3 +84,48 @@ fn markdown_commands_strip_padded_fences_and_preserve_arguments() {
     );
     assert!(!message.contains("menu only"));
 }
+
+#[test]
+fn skipped_project_skills_explain_the_omission_without_sending_metadata() {
+    let f = Fixture::new();
+    let cwd = f.home.path().join("repo");
+    let skill = cwd.join(".agents/skills/internal");
+    fs::create_dir_all(&skill).unwrap();
+    let listing = || success(f.cmd(&["skills"]).current_dir(&cwd).spawn().unwrap());
+    let empty = listing();
+    assert!(empty.contains("NAME/SKILL.md") && empty.contains("not trusted"));
+    assert!(!empty.contains(".agents"));
+    for (present, trusted) in [(false, false), (true, false), (true, true)] {
+        if present {
+            fs::write(
+                skill.join("SKILL.md"),
+                "---\nname: internal\ndescription: private fixture\n---\n",
+            )
+            .unwrap();
+        }
+        if trusted {
+            success(f.cmd(&["trust"]).current_dir(&cwd).spawn().unwrap());
+        }
+        let list = listing();
+        assert_eq!(list.contains("private fixture"), trusted);
+        assert_eq!(list.contains("not trusted"), !trusted);
+        let child = f
+            .cmd(&["--allow-bash", "--api-base", &f.base, "-p", "hello"])
+            .current_dir(&cwd)
+            .spawn()
+            .unwrap();
+        let mut req = f.request("/responses");
+        let message = body(&mut req)["input"].to_string();
+        reply(req, 200, text("ok"));
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(message.contains("private fixture"), trusted);
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(
+            err.contains("project skills are left out"),
+            present && !trusted,
+            "{err}"
+        );
+        assert!(!err.contains("private fixture"));
+    }
+}

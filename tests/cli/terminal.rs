@@ -185,6 +185,54 @@ fn interrupted_reply_appears_once_on_screen_and_in_the_next_request() {
 }
 
 #[test]
+fn completion_attaches_the_chosen_file_from_a_quoted_folder() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    let folder = "Joe's \"photos\" @home";
+    fs::create_dir_all(root.join(folder)).unwrap();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
+    let bytes = b"\x89PNG\r\n\x1a\nchosen";
+    fs::write(root.join(folder).join("test image.png"), bytes).unwrap();
+    fs::write(root.join("image.png"), b"\x89PNG\r\n\x1a\nother").unwrap();
+    fs::write(root.join("Joe.png"), b"\x89PNG\r\n\x1a\nignored").unwrap();
+    fs::write(root.join(".gitignore"), "Joe.png\n").unwrap();
+    super::runtime::git(&root, &["init", "-q"]);
+    let unrelated = f.home.path().join("other");
+    fs::create_dir(&unrelated).unwrap();
+    super::runtime::git(&unrelated, &["init", "-q"]);
+    let mut t = Terminal::run(
+        f.cmd(&["--api-base", &f.base])
+            .current_dir(&root)
+            .env("GIT_DIR", unrelated.join(".git")),
+        26,
+        112,
+    );
+    t.wait("Ask anything");
+    t.send("review @Joe\t\tplease\r");
+    let mut req = f.request("/responses");
+    let request = body(&mut req);
+    reply(req, 200, text("image received"));
+    t.wait("image received");
+    t.wait("shortcuts");
+    t.finish();
+    let parts = &request["input"][0]["content"];
+    assert_eq!(
+        parts[0]["text"],
+        r#"review @"Joe's \"photos\" @home/test image.png" please"#
+    );
+    assert_eq!(parts.as_array().unwrap().len(), 2);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    assert_eq!(
+        parts[1]["image_url"],
+        format!("data:image/png;base64,{encoded}")
+    );
+}
+
+#[test]
 fn suspend_restores_terminal_modes_and_resume_repaints_the_draft() {
     use nix::{
         sys::{
