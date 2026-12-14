@@ -1,3 +1,4 @@
+import Coder.Terminal
 import Coder.Playback
 import Coder.Pairs
 import Coder.Compaction
@@ -19,6 +20,61 @@ import Coder.Effort
 /- Each receipt includes the input where it varies. Exact list equality
    checks the case inventory, order, multiplicity and all projected results. -/
 namespace Coder
+
+private def codes (s : String) : List Nat := s.toList.map Char.toNat
+
+open Terminal in
+def splitReports : List (List Nat) :=
+  let wires := [("\x1b[?997;2n",1), ("\x1b[?2031;2$y",4),
+    ("\x1b]11;rgb:ffff/ffff/ffff\x1b\\",1), ("\x1b]11;rgb:0/0/0\x07",0)]
+  wires.zipIdx.flatMap fun ((raw,v), index) =>
+    let wire := codes raw
+    (List.range (wire.length + 1)).map fun i =>
+      let events := [Event.keys (codes "hi"), .reply v,
+        .keys (afterSplit wire (codes "界\r") i)]
+      [index,i,0] ++ events.flatMap reports ++ events.flatMap keys
+
+open Terminal in
+def pastedReports : List (List Nat) :=
+  let literal := "hello\x1b[?997;2n\x1b]11;rgb:f/f/f\x07\nworld"
+  let wire := "\x1b[?2031;2$y\x1b]11;rgb:ffff/ffff/ffff\x1b\\\x1b[200~" ++
+    literal ++ "\x1b[201~\x1b[?997;1n!"
+  let events := [Event.reply 4, .reply 1, .paste (codes literal), .reply 0, .keys (codes "!")]
+  let captures := events.flatMap pasted
+  (List.range wire.length).map fun i =>
+    [i+1,0] ++ events.flatMap reports ++ captures.map List.length ++
+      [(captures == [codes literal]).toNat] ++ events.flatMap keys
+
+open Terminal in
+def terminalKeys : List (List Nat) :=
+  -- Key codes, modifiers, then the zero-based column and row of a mouse press.
+  let events := [Event.reply 1, .keys [27,0,'界'.toNat,0,'p'.toNat,4,13,1],
+    .keys [1003,2-1,3-1], .keys [127,0,1001,0,1002,4]]
+  [0 :: (events.flatMap reports ++ events.flatMap keys)]
+
+open Terminal in
+def firstMessage : List (List Nat) :=
+  let hey := codes "hey"
+  let rgb := codes "\x1b]11;rgb:0/0/0"
+  let scheme := codes "\x1b[?997;2"
+  let resume := fun (wire before : List Nat) (extra : Nat) (endKey : Bool) =>
+    let f : Fragment := ⟨wire.length + extra, some wire.length, endKey, true, true⟩
+    (wire ++ before ++ hey).drop ((cut f).getD 0)
+  let prompts := [hey,afterSplit (codes "\x1b]11;rgb:ffff/ffff/ffff\x07") hey 3,
+    afterSplit (codes "\x1b]11;rgb:f/f/f\x1b\\") hey 4, resume rgb [] 0 false,
+    resume (codes "\x1b[?2031;2$") [] 0 true, resume scheme [] 0 true,
+    resume rgb (codes "note ") 0 true, resume rgb [] 0 true,
+    resume rgb (codes "abc") 3 false, resume scheme (codes "123") 3 true,
+    resume (codes "\x1b]11;rgb:0000/0000/0000") [] 0 false]
+  -- Count the first user message and any Ctrl+G that would open an editor.
+  prompts.zipIdx.map fun (p,i) => [i,1,p.count 7] ++ p
+
+open Terminal in
+def terminalModes : List (List Nat) :=
+  [0,1,2,3,4,9].map fun n =>
+    let initial := ([n,2].foldl learn none).getD 0
+    [n,1,(owns initial).toNat,(subscribed initial).toNat,(owns initial).toNat]
+
 
 open Agent Reply in
 def agentCases : List (Bool × Nat × List Reply) :=

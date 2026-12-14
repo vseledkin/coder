@@ -393,3 +393,16 @@ def test_busy_manual_shell(tmp_path, isolated_home, prefix):
         release.set()
         term.close()
         srv.close()
+
+
+def test_slow_appearance_reports_keep_the_first_draft_intact(run):
+    # Split the OSC header itself, the RGB terminator and a mode report.
+    # The expected prefix catches stray terminal bytes in the first message.
+    run([
+        ("before" + "\x1b]1", None),
+        ("1;rgb:ffff/ffff/ffff\x07one\x1b]11", None),
+        (";rgb:0/0/0\x1b", None),
+        ("\\two\x1b[?2031;2$", None),
+        ("ythree\x1b[?997;", None),
+        ("2nend", None),
+    ], "beforeonetwothreeend")

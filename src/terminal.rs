@@ -1029,7 +1029,9 @@ impl Screen {
             if pending.is_empty() {
                 reader.poll(&mut pending)?;
                 for report in reader.reports.drain(..) {
-                    if let Some(theme) = self.appearance.report(report) {
+                    if let Some(theme) = self.appearance.report(report)
+                        && theme != self.theme
+                    {
                         self.theme = theme;
                         self.log.invalidate();
                         dirty = true;

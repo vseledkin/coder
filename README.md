@@ -297,7 +297,10 @@ launch override for later sessions in the same process.
 Display and input preferences persist in `config.json`. Auto theme checks
 the terminal background at startup and follows appearance notifications
 when supported. Use `/theme auto` to check again. If the terminal gives
-no answer, Coder uses `COLORFGBG` or defaults to dark. Drag to copy text
+no answer, Coder uses `COLORFGBG` or defaults to dark. Coder keeps delayed
+appearance replies out of your prompt. If a reply ends after a color
+value and you start typing after a pause, Coder keeps your draft editable.
+Drag to copy text
 without the conversation guides, or double-click a word to copy it.
 Use `/mouse off` for the terminal's own selection.
 The Vim option supports basic navigation and editing. Press Esc for
@@ -1292,7 +1295,8 @@ No GitHub account or paid inference is required.
 `make parity-terminal` uses `uv` and Python 3.13 to run upstream
 full-screen and theme tests against both executables in pseudo-terminals.
 They cover setup, help paging, initial prompts, terminal restoration and
-appearance notifications. Paired editing tests also check clipboard contents,
+appearance notifications. Paired editing tests also split appearance replies
+across several reads while typing the first prompt. Other cases check clipboard contents,
 merging local edits, overwrite confirmation, recovery and the next model
 request. Two cases hold a response open to check immediate `!` and `!!`
 execution and inspect the next model request. Five [queue comparisons](tests/terminal_queue.py)

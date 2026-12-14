@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod reports;
+
 use crossterm::event::{
     Event, KeyCode as K, KeyEvent, KeyModifiers as M, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -28,6 +30,7 @@ pub(super) struct Reader {
     pending: Vec<u8>,
     paste_at: Option<usize>,
     received: Option<Instant>,
+    appearance: reports::Parser,
     pub reports: Vec<Report>,
 }
 
@@ -84,20 +87,14 @@ impl Reader {
             } else if data.starts_with(b"\x1b[200~") {
                 self.paste_at = Some(0);
                 offset += 6;
-            } else if data.starts_with(b"\x1b]11;") {
-                let Some(i) = data.iter().enumerate().skip(5).find_map(|(i, &b)| {
-                    (b == 7 || b == ESC && data.get(i + 1) == Some(&b'\\')).then_some(i)
-                }) else {
-                    if data.len() <= 256 {
-                        break;
+            } else if let Some(frame) = self.appearance.parse(data, timeout) {
+                match frame {
+                    reports::Frame::Wait => break,
+                    reports::Frame::Consume(n, report) => {
+                        self.reports.extend(report);
+                        offset += n;
                     }
-                    offset += 5;
-                    continue;
-                };
-                if let Some(light) = background(&data[5..i]) {
-                    self.reports.push(Report::Light(light));
                 }
-                offset += i + if data[i] == 7 { 1 } else { 2 };
             } else if data.starts_with(b"\x1b[") || data.starts_with(b"\x1bO") {
                 let Some(i) = data[2..].iter().position(|c| (0x40..=0x7e).contains(c)) else {
                     if data.len() < 256 && !(timeout && data.len() == 2) {
@@ -109,13 +106,6 @@ impl Reader {
                 let end = i + 2;
                 let args = std::str::from_utf8(&data[2..end]).unwrap_or("");
                 match (args, data[end]) {
-                    ("?997;1", b'n') => self.reports.push(Report::Light(false)),
-                    ("?997;2", b'n') => self.reports.push(Report::Light(true)),
-                    (args, b'y') if args.starts_with("?2031;") && args.ends_with('$') => {
-                        if let Ok(mode) = args[6..args.len() - 1].parse() {
-                            self.reports.push(Report::Mode(mode));
-                        }
-                    }
                     ("", b'M') => {
                         if data.len() < 6 {
                             break;
@@ -286,12 +276,92 @@ fn background(raw: &[u8]) -> Option<bool> {
 mod tests {
     use super::*;
 
+    // The Esc timeout can elapse after any unambiguous prefix. The following
+    // keys must be delivered without an artificial key from the report.
+    #[test]
+    fn delayed_appearance_reports_keep_typeahead() {
+        let mut rows = vec![];
+        for (index, (wire, report)) in [
+            ("\x1b[?997;2n", Report::Light(true)),
+            ("\x1b[?2031;2$y", Report::Mode(2)),
+            ("\x1b]11;rgb:ffff/ffff/ffff\x1b\\", Report::Light(true)),
+            ("\x1b]11;rgb:0/0/0\x07", Report::Light(false)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for split in 0..=wire.len() {
+                let mut reader = Reader::default();
+                let mut events = VecDeque::new();
+                reader.pending.extend_from_slice(b"hi");
+                reader.pending.extend_from_slice(&wire.as_bytes()[..split]);
+                reader.decode(&mut events, false);
+                if split >= 3 {
+                    reader.decode(&mut events, true);
+                }
+                reader.pending.extend_from_slice(&wire.as_bytes()[split..]);
+                reader.pending.extend_from_slice("界\r".as_bytes());
+                reader.decode(&mut events, false);
+                reader.decode(&mut events, true);
+                assert_eq!(
+                    reader.reports,
+                    std::slice::from_ref(&report),
+                    "{index} {split}"
+                );
+                assert_eq!(
+                    events,
+                    [
+                        key('h', M::NONE),
+                        key('i', M::NONE),
+                        key('界', M::NONE),
+                        key('\r', M::NONE)
+                    ]
+                );
+                let mut row = vec![index as u64, split as u64, reader.pending.len() as u64];
+                row.extend(reader.reports.iter().map(encode));
+                row.extend(events.iter().map(encode_event));
+                rows.push(row);
+            }
+        }
+        observe("splitReports", rows);
+    }
+
+    fn encode(r: &Report) -> u64 {
+        match r {
+            Report::Light(b) => u64::from(*b),
+            Report::Mode(n) => 2 + u64::from(*n),
+        }
+    }
+
+    fn encode_event(e: &Event) -> u64 {
+        match e {
+            Event::Key(k) if k.modifiers.is_empty() => match k.code {
+                K::Char(c) => c as u64,
+                K::Enter => 13,
+                K::Esc => 27,
+                _ => panic!("{k:?}"),
+            },
+            _ => panic!("{e:?}"),
+        }
+    }
+
+    fn observe(name: &str, rows: Vec<Vec<u64>>) {
+        if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+            std::fs::write(
+                std::path::PathBuf::from(dir).join(format!("{name}.json")),
+                serde_json::to_vec(&rows).unwrap(),
+            )
+            .unwrap();
+        }
+    }
+
     #[test]
     fn partial_reports_are_never_keys_and_pasted_reports_are_literal() {
         let pasted = "hello\x1b[?997;2n\x1b]11;rgb:f/f/f\x07\nworld";
         let input = format!(
             "\x1b[?2031;2$y\x1b]11;rgb:ffff/ffff/ffff\x1b\\\x1b[200~{pasted}\x1b[201~\x1b[?997;1n!"
         );
+        let mut rows = Vec::new();
         for chunk in 1..=input.len() {
             let mut events = VecDeque::new();
             let mut reader = Reader::default();
@@ -303,8 +373,21 @@ mod tests {
                 reader.reports,
                 [Report::Mode(2), Report::Light(true), Report::Light(false)]
             );
-            assert_eq!(events, [Event::Paste(pasted.into()), key('!', M::NONE)]);
+            let [Event::Paste(text), last] = events.make_contiguous() else {
+                panic!("{events:?}")
+            };
+            assert_eq!(text, pasted);
+            assert_eq!(*last, key('!', M::NONE));
+            let mut row = vec![chunk as u64, reader.pending.len() as u64];
+            row.extend(reader.reports.iter().map(encode));
+            row.extend([
+                text.len() as u64,
+                u64::from(text == pasted),
+                encode_event(last),
+            ]);
+            rows.push(row);
         }
+        observe("pastedReports", rows);
         for bad in [
             b"rgb:/0/0".as_slice(),
             b"rgb:fffff/0/0",
@@ -331,6 +414,26 @@ mod tests {
             reader.pending.push(b);
             reader.decode(&mut events, false);
         }
+        let mut row = vec![reader.pending.len() as u64];
+        row.extend(reader.reports.iter().map(encode));
+        for e in &events {
+            match e {
+                Event::Key(k) => {
+                    let code = match k.code {
+                        K::Delete => 127,
+                        K::Up => 1001,
+                        K::Down => 1002,
+                        _ => encode_event(&Event::Key(KeyEvent::new(k.code, M::NONE))),
+                    };
+                    row.extend([code, k.modifiers.bits() as u64]);
+                }
+                Event::Mouse(m) if m.kind == MouseEventKind::Down(MouseButton::Left) => {
+                    row.extend([1003, m.column.into(), m.row.into()]);
+                }
+                _ => panic!("{e:?}"),
+            }
+        }
+        observe("terminalKeys", vec![row]);
         assert_eq!(
             events,
             [

@@ -358,3 +358,23 @@ matching entries and all candidates agree. Otherwise it retains the recorded
 prefix. An incomplete JSON string can end inside a Unicode escape. The
 [legacy tests](tests/cli/playback.rs) check safe display and both insertion
 orders without changing the provider transcript.
+
+## FH-016 · An unfinished color reply can swallow the first prompt
+
+**Impact** · The terminal can appear unresponsive, or parts of a terminal
+reply can become keyboard input.
+
+Create a fresh `freehand.terminal_theme.ColorParser` for each row. Call
+`feed("\x1b]11;rgb:0/0/0")`, then `flush()`. Feed the second string and
+flush again. The color reply lacks a terminator.
+
+| Second string | Concatenated key data | Pending data |
+|---|---|---|
+| `hey\r` | Empty | `\x1b]11;rgb:0/0/0hey\r` |
+| `\x1b[200~note \x1b[201~hey\r` | `\x1b]11;rgb:0/0/0note hey\r` | Empty |
+
+Coder remembers the end of a complete value across a pause. A valid
+terminator still completes the reply. If the user starts typing or pastes
+instead, Coder resumes input at the saved boundary. [Terminal tests](tests/cli/terminal.rs)
+check the visible draft before Enter, the editor invocation count and
+the message delivered to a loopback provider.

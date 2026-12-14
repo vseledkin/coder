@@ -12,6 +12,7 @@ User prompt and connection settings
 ├── Launch             pick a previous session or start a new one
 ├── Preferences        separate launch options from saved choices
 ├── Switch             branch, start fresh or change the turn budget
+├── Terminal           separate appearance replies, keystrokes and pasted text
 ├── Draft              keep attachments with the current prompt during recall and retries
 ├── Manual             authorize a shell command and decide whether its output can be shared
 ├── Startup            lock the task before loading saved state
@@ -49,6 +50,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Terminal](Coder/Terminal.lean) bounds discarded input at the recognized prefix and any earlier pause. It separates replies from paste and key events and tracks ownership of appearance notifications. | [Reader](../src/terminal/vt.rs) checks 64 splits, 93 paste chunk sizes and mixed keyboard and mouse events. [Process tests](../tests/cli/terminal.rs) check 11 first prompts and six notification modes. |
 | [Playback](Coder/Playback.lean) consumes each matched result once and rejects ambiguous legacy endings. | [Replay](../tests/cli/playback.rs) checks 18 ID and tool combinations, 11 boundaries, two terminal histories and seven sets of clipped prefixes. [Imported output](../tests/cli/runtime.rs) covers a moved file, an unreadable link and an interrupted command. |
 | [Pairs](Coder/Pairs.lean) accounts for every result exactly once, proves that a second resume preserves recovered slots and selects the latest eligible cut with no open call. | [Tool histories](../tests/cli/pairs.rs) compare 48 two-resume histories, 15 compaction cases, three mid-turn edits and three duplicate replies. The [legacy checkpoint test](../tests/cli/runtime.rs) checks preservation of prior usage and absence of execution. |
 | [Compaction](Coder/Compaction.lean) proves that summary batches leave the main turn count and context unchanged. A failed batch retains charges and cannot replace history. | [Three provider APIs](../tests/cli/compaction.rs) exercise 36 compaction paths and nine unusable replies followed by a capped resume. [Runtime tests](../tests/cli/runtime.rs) capture the message order after overflow, a concurrent edit, an unexpected tool, a cutoff or an oversized summary. |
@@ -98,7 +100,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Twenty-two negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Twenty-five negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -109,8 +111,18 @@ request, a stale summary that replaces a concurrent edit, a cut before
 all results have arrived, a previous result masking an interrupted call,
 an inverted checkpoint generation check, lost counters after recovery,
 an inverted call ID comparison, a late result after an interrupt, a
-conflicting command suffix, a lock surviving its last owner and deletion
-of a busy session.
+conflicting command suffix, a lock surviving its last owner, deletion
+of a busy session, an inverted terminal prefix bound, an unexpected editor
+launch and a split report leaking into a prompt.
+
+[Terminal.lean](Coder/Terminal.lean) renders the [recovery rule](../src/terminal/vt/reports/policy.rs).
+The proof takes the recognized length, pause and boundary flags as inputs.
+It trusts the byte recognizer, timing, Rust renderer and compiler.
+The `splitReports`, `pastedReports`, `terminalKeys`, `firstMessage` and
+`terminalModes` observations check those interfaces on concrete inputs.
+Split tests inject a timeout only after at least three bytes. A lone Escape
+can be a key. Without a pause, digits in the draft can also be part of an
+unfinished value. The recognizer takes the longest valid prefix in that case.
 
 [Startup.lean](Coder/Startup.lean) also models ownership during a locked
 operation. A refresh retains a managed reference while replacing the

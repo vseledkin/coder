@@ -1396,3 +1396,106 @@ fn foreground_shell_during_inference() {
     }
     super::design::observe("manual.json", &rows);
 }
+
+// Deliver a terminal's own reply between the first frame and the user's
+// first Enter, with a gap longer than the keyboard Escape timeout.
+#[test]
+fn first_message_survives_delayed_or_unfinished_terminal_reports() {
+    let mut rows = vec![];
+    for (i, (before, after, expected)) in [
+        ("", "", "hey"),
+        ("\x1b]1", "1;rgb:ffff/ffff/ffff\x07", "hey"),
+        ("\x1b]11", ";rgb:f/f/f\x1b\\", "hey"),
+        ("\x1b]11;rgb:0/0/0", "", "hey"),
+        ("\x1b[?2031;2$", "", "hey"),
+        ("\x1b[?997;2", "", "hey"),
+        ("\x1b]11;rgb:0/0/0", "\x1b[200~note \x1b[201~", "note hey"),
+        ("\x1b]11;rgb:f/f/f", "\x1b[?997;1n", "hey"),
+        ("\x1b]11;rgb:0/0/0", "abc", "abchey"),
+        ("\x1b[?997;2", "123", "123hey"),
+        ("", "\x1b]11;rgb:0000/0000/0000", "hey"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let f = Fixture::new();
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({
+                "api_base":f.base,"session_titles":"off","mid_turn_steering":false,
+                "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        // If a BEL terminator is misread as Ctrl+G, don't open a real editor.
+        let mut t = Terminal::run(
+            f.cmd(&["--allow-bash"])
+                .env("VISUAL", "/bin/sh -c 'touch editor-was-invoked'"),
+            26,
+            112,
+        );
+        t.wait("Ask anything");
+        if !before.is_empty() {
+            t.send(before);
+            std::thread::sleep(Duration::from_millis(120));
+        }
+        t.send(&format!("{after}hey"));
+        // The prompt must be editable before Enter. Waiting for a future
+        // control byte makes ordinary text appear to be lost.
+        t.wait(expected);
+        t.send("\r");
+        let mut req = f.request("/responses");
+        let data = body(&mut req);
+        reply(req, 200, text("first reply"));
+        t.wait("first reply");
+        t.wait("shortcuts");
+        t.finish();
+        let opened = f.home.path().join("editor-was-invoked").exists();
+        assert!(!opened, "an appearance reply opened the editor in case {i}");
+        let prompt = data["input"][0]["content"][0]["text"].as_str().unwrap();
+        let prompt = prompt
+            .split_once("</context>\n\n")
+            .map_or(prompt, |(_, text)| text);
+        assert_eq!(prompt, expected, "case {i}");
+        assert!(f.server.try_recv().unwrap().is_none());
+        let mut row = vec![
+            i as u64,
+            data["input"].as_array().unwrap().len() as u64,
+            opened.into(),
+        ];
+        row.extend(prompt.bytes().map(u64::from));
+        rows.push(row);
+    }
+    super::design::observe("firstMessage.json", &rows);
+}
+
+// A duplicate status report can describe our own enablement. Only the
+// original mode determines whether the terminal must be restored on exit.
+#[test]
+fn terminal_appearance_subscription_restores_only_owned_modes() {
+    let mut rows = Vec::new();
+    for mode in [0, 1, 2, 3, 4, 9] {
+        let f = Fixture::new();
+        let mut term = Terminal::open(&f, &["--api-base", &f.base]);
+        term.wait("Ask anything");
+        term.send(&format!("\x1b[?2031;{mode}$y\x1b[?2031;2$ydraft remains"));
+        term.wait("draft remains");
+        term.send("\x15");
+        term.wait("Ask anything");
+        let raw = term.finish();
+        let counts = ["\x1b[?2031$p", "\x1b[?2031h", "\x1b[?996n", "\x1b[?2031l"]
+            .map(|query| raw.matches(query).count() as u64);
+        let owns = u64::from(mode == 2);
+        assert_eq!(
+            counts,
+            [1, owns, u64::from((1..=3).contains(&mode)), owns],
+            "{mode}"
+        );
+        assert!(f.server.try_recv().unwrap().is_none());
+        let mut row = vec![mode];
+        row.extend(counts);
+        rows.push(row);
+    }
+    super::design::observe("terminalModes.json", &rows);
+}
