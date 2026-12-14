@@ -6,6 +6,8 @@
 mod acp;
 #[path = "cli/catalog.rs"]
 mod catalog;
+#[path = "cli/compaction.rs"]
+mod compaction;
 #[path = "cli/copilot.rs"]
 mod copilot;
 #[path = "cli/design.rs"]

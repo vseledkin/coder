@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Fixture, bash, body, events, header, reply, success, text};
+use super::{Fixture, bash, body, design::observe, events, header, reply, success, text};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -405,6 +405,38 @@ fn retries_do_not_execute_incomplete_tools_and_assembled_items_survive() {
     assert!(!f.home.path().join("bad").exists());
 }
 
+// Identify the observed message order independently of native JSON layout.
+fn compacted_history(f: &Fixture, input: &Value, labels: &[&str]) -> Vec<u64> {
+    let dir = session(f);
+    let meta: Value =
+        serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap();
+    let archives = fs::read_dir(dir.join("log/outputs"))
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("compaction-")
+        })
+        .count();
+    let mut row = vec![
+        meta["turn"].as_u64().unwrap(),
+        meta["model_calls"].as_u64().unwrap(),
+        archives as u64,
+    ];
+    for item in input.as_array().unwrap() {
+        let contents = item["content"].to_string();
+        for (i, label) in labels.iter().enumerate() {
+            if contents.contains(label) {
+                row.push(i as u64);
+            }
+        }
+    }
+    row
+}
+
 #[test]
 fn context_overflow_archives_history_and_retains_the_latest_task() {
     let f = Fixture::new();
@@ -440,16 +472,13 @@ fn context_overflow_archives_history_and_retains_the_latest_task() {
     assert!(input.contains("new instruction") && input.len() < 3000);
     reply(req, 200, text("ok"));
     success(child);
-    assert!(
-        fs::read_dir(session(&f).join("log/outputs"))
-            .unwrap()
-            .any(|e| {
-                e.unwrap()
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("compaction-")
-            })
+    let row = compacted_history(
+        &f,
+        &b["input"],
+        &["old task summarized", "new instruction", &"x".repeat(500)],
     );
+    assert_eq!(row[2], 1);
+    observe("overflow.json", &[row]);
 }
 
 #[test]
@@ -1781,7 +1810,8 @@ snap.finish(before,snap.diff(before,max_chars=0)["to"])
 
 #[test]
 fn summary_rejects_tools_and_preserves_a_concurrent_edit() {
-    for scenario in ["edit", "tool", "cutoff"] {
+    let mut rows = Vec::new();
+    for scenario in ["edit", "tool", "cutoff", "large"] {
         let f = Fixture::new();
         fs::write(
             f.home.path().join("config.json"),
@@ -1802,6 +1832,8 @@ fn summary_rejects_tools_and_preserves_a_concurrent_edit() {
         if scenario == "edit" {
             fs::write(&path,r#"{"items":[{"role":"user","content":[{"type":"input_text","text":"editor wins"}]}]}"#).unwrap();
             reply(req, 200, measured("discard this"));
+        } else if scenario == "large" {
+            reply(req, 200, measured(&"oversized".repeat(3000)));
         } else if scenario == "cutoff" {
             let mut partial = measured("incomplete summary");
             partial["status"] = json!("incomplete");
@@ -1822,7 +1854,21 @@ fn summary_rejects_tools_and_preserves_a_concurrent_edit() {
         reply(req, 200, measured("safe"));
         success(child);
         assert!(!f.home.path().join("forbidden").exists());
+        rows.push(compacted_history(
+            &f,
+            &b["input"],
+            &[
+                "editor wins",
+                &"ab".repeat(500),
+                "next",
+                "discard this",
+                "touch forbidden",
+                "incomplete summary",
+                "oversized",
+            ],
+        ));
     }
+    observe("discarded.json", &rows);
 }
 #[test]
 fn terminal_image_attachment_and_rewind_preserve_usage() {

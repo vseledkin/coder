@@ -1,0 +1,152 @@
+import Coder.Spending
+
+namespace Coder.Compaction
+
+-- Overrides cannot replace the chosen conversation or grant a tool.
+def reserved := ["model", "messages", "tools", "tool_choice", "functions", "function_call"]
+def summaryOnly := ["parallel_tool_calls", "input", "system", "instructions", "max_tokens",
+  "max_completion_tokens", "max_output_tokens", "response_format", "text"]
+
+def allowed (key : String) (summary : Bool) : Bool :=
+  !reserved.contains key && (!summary || !summaryOnly.contains key)
+
+theorem protected_fields (key : String) (summary : Bool) (h : key ∈ reserved) :
+    allowed key summary = false := by simp [allowed, h]
+
+theorem tools_fixed (summary : Bool) :
+    allowed "tools" summary = false ∧ allowed "tool_choice" summary = false ∧
+    allowed "functions" summary = false ∧ allowed "function_call" summary = false := by
+  cases summary <;> decide
+
+theorem summary_fields (key : String) :
+    allowed key true = true ↔ key ∉ reserved ∧ key ∉ summaryOnly := by simp [allowed]
+
+def rustList (name : String) (keys : List String) :=
+  "const " ++ name ++ ": &[&str] = &[\n" ++
+  String.join (keys.map fun k => "    \"" ++ k ++ "\",\n") ++ "];\n"
+
+def source :=
+  "//! Chat request overrides checked against Coder.Compaction in Lean.\n\n" ++
+  "// Rust guideline compliant 2026-08-12\n\n" ++
+  rustList "RESERVED" reserved ++ rustList "SUMMARY" summaryOnly ++
+  "\npub(super) fn allowed(key: &str, summary: bool) -> bool {\n" ++
+  "    !RESERVED.contains(&key) && (!summary || !SUMMARY.contains(&key))\n}\n"
+
+-- Amounts use a common unit. The subtotal survives a missing quote.
+structure Meter where
+  calls : Nat
+  turns : Nat
+  context : Option Nat
+  subtotal : Nat := 0
+  known : Bool := true
+
+def Meter.spent (m : Meter) : Option Nat := if m.known then some m.subtotal else none
+
+-- A main call advances the turn even if its input measurement is unavailable.
+inductive Purpose
+  | summary
+  | main (input : Option Nat)
+
+def account (m : Meter) (cost : Option Nat) (purpose : Purpose) : Meter :=
+  let billed := { m with
+    calls := m.calls + 1
+    subtotal := m.subtotal + cost.getD 0
+    known := m.known && cost.isSome }
+  match purpose with
+  | .summary => billed
+  | .main input => {billed with turns := m.turns + 1, context := input}
+
+theorem main_turn (m : Meter) (cost input : Option Nat) :
+    let next := account m cost (.main input)
+    next.calls = m.calls + 1 ∧ next.turns = m.turns + 1 ∧ next.context = input := by
+  simp [account]
+
+theorem accumulation (m : Meter) (cost : Option Nat) (ctx : Purpose) :
+    (account m cost ctx).spent = (m.spent.bind fun n => cost.map (n + ·)) := by
+  cases ctx <;> cases h : m.known <;> cases cost <;> simp [account, Meter.spent, h]
+
+structure Batch where
+  meter : Meter
+  attempts : Nat := 0
+  usable : Bool := true
+
+-- No reply means transport failure. A received but unusable summary
+-- still consumes one model call and may carry a charge.
+inductive Part
+  | failed
+  | reply (cost : Option Nat) (usable : Bool) (retries : Nat := 0)
+
+def step (cap : Option Nat) (b : Batch) (p : Part) : Batch :=
+  if b.usable = false ∨ Spending.policy cap b.meter.spent ≠ .allow then
+    { b with usable := false }
+  else match p with
+    | .failed => {b with attempts := b.attempts + 1, usable := false}
+    | .reply cost ok retries => ⟨account b.meter cost .summary, b.attempts + retries + 1, ok⟩
+
+theorem counts (cap : Option Nat) (b : Batch) (p : Part) :
+    let next := step cap b p
+    next.meter.turns = b.meter.turns ∧ next.meter.context = b.meter.context ∧
+    next.meter.calls + b.attempts ≤ b.meter.calls + next.attempts := by
+  cases p <;> simp [step] <;> split <;> simp [account] <;> omega
+
+theorem batch_counts (cap : Option Nat) (b : Batch) (ps : List Part) :
+    let last := ps.foldl (step cap) b
+    last.meter.turns = b.meter.turns ∧ last.meter.context = b.meter.context ∧
+    last.meter.calls + b.attempts ≤ b.meter.calls + last.attempts := by
+  induction ps generalizing b with
+  | nil => simp
+  | cons p ps ih =>
+    simp only [List.foldl_cons]
+    have ⟨ht, hc, ha⟩ := counts cap b p
+    have ⟨ht', hc', ha'⟩ := ih (step cap b p)
+    exact ⟨ht'.trans ht, hc'.trans hc, by omega⟩
+
+theorem failed_stable (cap : Option Nat) (b : Batch) (ps : List Part) (h : b.usable = false) :
+    ps.foldl (step cap) b = b := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    have same : step cap b p = b := by cases b <;> simp_all [step]
+    rw [List.foldl_cons, same, ih]
+
+theorem blocked_tail (cap : Option Nat) (b : Batch) (p : Part) (ps : List Part)
+    (h : Spending.policy cap b.meter.spent ≠ .allow) :
+    (p :: ps).foldl (step cap) b = {b with usable := false} := by
+  rw [List.foldl_cons]
+  have stop : step cap b p = {b with usable := false} := by simp [step, h]
+  rw [stop, failed_stable _ _ _ rfl]
+
+def replace (b : Batch) (unchanged smaller : Bool) (old new : List Nat) : List Nat :=
+  if b.usable && unchanged && smaller then new else old
+
+theorem preserve (b : Batch) (unchanged smaller : Bool) (old new : List Nat)
+    (h : b.usable = false ∨ unchanged = false ∨ smaller = false) :
+    replace b unchanged smaller old new = old := by
+  rcases h with h | h | h <;> simp [replace, h]
+
+theorem rejected_charge (cap : Option Nat) (b : Batch) (cost : Option Nat)
+    (retries : Nat) (ps : List Part) (ready : b.usable = true)
+    (ok : Spending.policy cap b.meter.spent = .allow) :
+    (Part.reply cost false retries :: ps).foldl (step cap) b =
+      ⟨account b.meter cost .summary, b.attempts + retries + 1, false⟩ := by
+  have first : step cap b (.reply cost false retries) =
+      ⟨account b.meter cost .summary, b.attempts + retries + 1, false⟩ := by simp [step, ready, ok]
+  rw [List.foldl_cons, first, failed_stable _ _ _ rfl]
+
+-- A priced last part can finish a summary, but crossing the limit
+-- before another part leaves the whole batch uncommitted.
+theorem split_crossing (b : Batch) (limit prior cost retries : Nat) (p : Part) (ps : List Part)
+    (ready : b.usable = true) (known : b.meter.spent = some prior)
+    (below : prior < limit) (cross : limit ≤ prior + cost) :
+    let last := (Part.reply (some cost) true retries :: p :: ps).foldl (step (some limit)) b
+    last.meter = account b.meter (some cost) .summary ∧ last.usable = false := by
+  let next : Batch := ⟨account b.meter (some cost) .summary, b.attempts + retries + 1, true⟩
+  have first : step (some limit) b (.reply (some cost) true retries) = next := by
+    simp [step, ready, known, Spending.priced, below, next]
+  have stop : Spending.policy (some limit) next.meter.spent ≠ .allow := by
+    simp [next, accumulation, known, Spending.priced, Nat.not_lt_of_ge cross]
+  dsimp only
+  rw [List.foldl_cons, first, blocked_tail _ _ _ _ stop]
+  exact ⟨rfl, rfl⟩
+
+end Coder.Compaction

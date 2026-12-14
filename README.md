@@ -515,9 +515,11 @@ you can set
 ```
 
 You can also set `context_window` and, for Chat Completions, `request_extra`
-at either level. Coder reserves `model`, `messages`, `tools` and `tool_choice`
-so additional request fields cannot change the selected model, replace
-history or enable tools. Auxiliary requests omit these extra fields.
+at either level. Coder reserves `model`, `messages`, `tools`, `tool_choice`,
+`functions` and `function_call` so additional request fields cannot change
+the selected model, replace history or enable tools. Compaction preserves
+settings such as temperature while supplying its own summary input, tool
+policy, output limit and format.
 
 For Chat Completions, Coder picks the output limit field by model and
 retries once without `stream_options` if a gateway rejects that parameter.
@@ -780,7 +782,10 @@ transient retries. A failed WebSocket can still fall back to HTTP.
 messages. **Summary requests consume tokens and can incur cost.** They use
 the same credentials, cancellation and cost checks as the main task. They
 have no tools and their text stays out of the displayed answer. The meter
-counts summary calls separately from conversation turns.
+counts summary calls separately from conversation turns. A completed
+provider reply counts even when the model refuses or the returned content
+cannot be used. A failed connection without a reply adds no model call.
+Silent summaries use the configured stream idle timeout.
 
 By default Coder attempts a summary near the model's context limit or
 after an overflow. To opt into earlier compaction, add a block like this
@@ -802,7 +807,10 @@ to `$CODER_HOME/config.json` before starting a session.
 
 Coder preserves recent messages verbatim, keeps tool calls paired with
 results and includes any prior summary in the next summary request.
-A split task can require a second summary. The original is archived in
+A split task can require a second summary. Coder checks the session total
+before each part and again before continuing the conversation. If the
+limit blocks a later part, Coder retains the original messages and the
+charges already incurred. A successful summary archives the original in
 `log/outputs/compaction-*.json`. Empty summaries, tool calls, summaries
 that do not shorten the conversation and stale summaries after an edit
 are discarded. If no safe cut exists outside the recent token budget,

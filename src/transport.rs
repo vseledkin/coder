@@ -640,11 +640,7 @@ impl<'a> Transport<'a> {
             return self.provider_failure(&host, status, &body, delay, token);
         }
         Ok(Some(
-            decode(
-                response,
-                self.control.filter(|_| self.summary_cap.is_none()),
-            )
-            .await?,
+            decode(response, self.control, self.summary_cap.is_none()).await?,
         ))
     }
 
@@ -795,13 +791,19 @@ fn overflow(message: &str) -> bool {
     .any(|s| message.contains(s))
 }
 
-async fn decode(mut response: reqwest::Response, control: Option<&Control>) -> Result<Value> {
+async fn decode(
+    mut response: reqwest::Response,
+    control: Option<&Control>,
+    display: bool,
+) -> Result<Value> {
     let mut sse = response
         .headers()
         .get("content-type")
         .and_then(|h| h.to_str().ok())
         .is_some_and(|v| v.starts_with("text/event-stream"));
     let idle = control.map_or(Duration::from_secs(300), |c| c.idle);
+    // A silent summary still uses the configured idle deadline.
+    let control = control.filter(|_| display);
     let mut bytes = Vec::new();
     let mut event = String::new();
     let mut data = String::new();

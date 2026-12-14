@@ -1,3 +1,4 @@
+import Coder.Compaction
 import Coder.Framing
 import Coder.Followup
 import Coder.Transcript
@@ -279,3 +280,62 @@ def Coder.spendingData : List (List Nat) :=
     let sent := (decision == .allow).toNat
     let s := Spending.submit (some 2) ⟨spent, []⟩ ⟨1, none⟩
     [i + 5, sent, sent, (decision == .unknown).toNat, s.prompts.length]
+
+namespace Coder
+open Compaction
+
+-- Responses, Chat Completions and Messages start with the same saved meter.
+-- A rejected summary, a missing quote and a malformed payload are distinct
+-- wire cases. Both an HTTP failure and a silent stream can end without a reply.
+def summaryCases : List (List Part) :=
+  let rejected := Part.reply (some 2) false
+  let missing := Part.reply none false
+  let full := Part.reply (some 2) true
+  let half := Part.reply (some 1) true
+  [[rejected], [missing], [rejected], [full], [.reply (some 1) false],
+   [full, half], [half, half], [.reply (some 2) false 1], [.failed], [.failed],
+   [half], [half, missing]]
+
+def compaction : List (List Nat) :=
+  (List.range 3).flatMap fun api =>
+    summaryCases.zipIdx.map fun (parts, i) =>
+      let b := parts.foldl (step (some 2)) {meter := ⟨1, 1, some 71, 0, true⟩}
+      let decision := Spending.policy (some 2) b.meter.spent
+      let sent := decision == .allow
+      let status := match decision with | .allow => 1 | .reached => 2 | .unknown => 3
+      let m := if sent then account b.meter (some 1) (.main (some 42)) else b.meter
+      let archives := (Compaction.replace b true true [] [1]).length
+      [api, i, b.attempts, sent.toNat, b.meter.calls - 1, archives, status, m.turns, m.calls,
+       m.context.getD 0, m.known.toNat, m.subtotal]
+
+-- These replies carry both token counts or neither. On disk an absent
+-- measurement is stored as zero, with usage_complete marking the gap.
+def unusable : List (List Nat) :=
+  (List.range 3).flatMap fun api =>
+    [some 2, none, some 2].zipIdx.map fun (charge, i) =>
+      let input := charge.map (fun _ => 18)
+      let m := account ⟨0, 0, none, 0, true⟩ charge (.main input)
+      let decision := Spending.policy (some 2) m.spent
+      let next := Spending.submit (some 2) ⟨m.spent, []⟩ ⟨1, none⟩
+      [api, i, m.calls, m.turns, m.context.isSome.toNat, m.context.getD 0,
+       m.known.toNat, m.subtotal, (decision == .allow).toNat, next.prompts.length]
+
+-- Message identifiers are the ordered labels captured in the next request.
+-- Each scenario begins after one main reply. A rejected HTTP request
+-- contributes no new model reply.
+private def historyRow (valid unchanged smaller : Bool) (old candidate : List Nat) : List Nat :=
+  let b := step none {meter := ⟨1, 1, none, 0, true⟩} (.reply none valid)
+  let m := account b.meter none (.main none)
+  let archives := Compaction.replace b unchanged smaller [] [1]
+  [m.turns, m.calls, archives.length] ++ Compaction.replace b unchanged smaller old candidate
+
+def overflow : List (List Nat) :=
+  [historyRow true true true [2, 1] [0, 1]]
+
+def discarded : List (List Nat) :=
+  [historyRow true false true [0] [3, 2],   -- concurrent edit
+   historyRow false true true [1, 2] [4, 2], -- tool call
+   historyRow false true true [1, 2] [5, 2], -- incomplete
+   historyRow true true false [1, 2] [6, 2]] -- larger than original
+
+end Coder

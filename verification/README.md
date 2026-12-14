@@ -19,6 +19,7 @@ User prompt and connection settings
 ├── Binding            resolve an MCP name against the editor's saved history
 ├── Framing            read one request across delayed writes on a persistent MCP socket
 ├── Steering           accept, withdraw, deliver or recover queued follow-ups
+├── Compaction         account for summaries before deciding whether to replace history
 ├── Spending           check the session total before a prompt can enter history
 ├── Followup           keep the current step budget or start a new prompt after an answer
 ├── Transcript         keep a completed exchange or remove provisional entries on retry
@@ -46,6 +47,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Compaction](Coder/Compaction.lean) proves that summary batches leave the main turn count and context unchanged. A failed batch retains charges and cannot replace history. | [Three provider APIs](../tests/cli/compaction.rs) exercise 36 compaction paths and nine unusable replies followed by a capped resume. [Runtime tests](../tests/cli/runtime.rs) capture the message order after overflow, a concurrent edit, an unexpected tool, a cutoff or an oversized summary. |
 | [Spending](Coder/Spending.lean) characterizes admission and proves that a blocked session stays unchanged under a fixed cap. A charge can cross the limit once. Missing usage stops further submissions. | [Process tests](../tests/cli/spending.rs) compare 21 ACP, task and print cases plus ten cases with invalid settings, damaged totals or missing counters. They check requests, results, model call counts, the transcript, the journal, saved messages and image files. |
 | [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check thirteen histories covering all eight acknowledgement patterns for three messages, a tool call, failed HTTP fallback, two continuations, Escape and refusal. They compare visible replies with the journal and check resubmission of restored drafts. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
 | [Transcript](Coder/Transcript.lean) proves the ordered deletion algorithm keeps exactly the durable rows, preserves command positions after reindexing and shifts pending indices correctly when the oldest entry expires. | The [retry test](../src/terminal/tests.rs) records 32 outcomes at the 10,000-entry limit. Each case updates both running commands after committing or discarding a mix of provisional and durable rows. |
@@ -92,13 +94,24 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Ten negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Thirteen negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
 an image selected by a recovered command, a follow-up charged to the
-completed turn, an inclusive spending comparison and a rejected ACP prompt
-in the transcript.
+completed turn, an inclusive spending comparison, a rejected ACP prompt
+in the transcript, a tool override, an uncharged refusal followed by a main
+request and a stale summary that replaces a concurrent edit.
+
+[Compaction.lean](Coder/Compaction.lean) renders both lists of reserved
+keys and the predicate in [options.rs](../src/agent/options.rs). This
+comparison trusts Rust string equality, slice membership and the renderer.
+The model uses the spending policy before each part. Its inputs distinguish
+transport failure from a returned reply, and include the charge, retry count
+and whether the reply is usable. It assumes the caller correctly determines
+whether the transcript changed and whether the replacement is smaller.
+Provider parsing, token estimation, the choice of cut point and file writes
+are exercised by the process tests.
 
 [Spending.lean](Coder/Spending.lean) interprets an ordered list of decision
 rules and renders it as [admission.rs](../src/agent/admission.rs). The kernel
@@ -173,7 +186,7 @@ operations. The concurrent test uses one completed turn between prompts.
 
 The Rust harness, fixture setup, observation encoding, compiler and OS are
 trusted. The TLS fixture observes ClientHello bytes before encryption. HTTP
-methods come from a separate loopback fixture. The model assumes ordinary
+methods come from a separate loopback fixture. The main agent model assumes ordinary
 storage and scheduling, a fixed permission per prompt, distinct tool slots,
 one tool at most per reply, no compaction or concurrent steering, and no
 transport retries beyond the modeled fallback. It describes the dual-provider

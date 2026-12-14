@@ -5,6 +5,7 @@
 mod admission;
 #[cfg(test)]
 mod conformance;
+mod options;
 
 use crate::{
     auth::{Store, field},
@@ -168,16 +169,74 @@ fn call(v: &Value, id_key: &str) -> Result<Call> {
     })
 }
 
-fn responses(
+// Keep a completed provider reply intact until the caller can record usage.
+// A refusal or invalid payload can still carry a billable charge.
+enum ProviderReply {
+    Responses(Value),
+    Chat(Value),
+    Copilot(Value),
+    Anthropic(Value, usize),
+}
+
+impl ProviderReply {
+    fn usage(&self) -> &Value {
+        match self {
+            Self::Responses(v) | Self::Chat(v) | Self::Copilot(v) | Self::Anthropic(v, _) => {
+                &v["usage"]
+            }
+        }
+    }
+
+    fn decode(self, history: &[Value], ends: &mut Vec<usize>) -> Result<Turn> {
+        match self {
+            Self::Responses(data) => decode_response(data),
+            Self::Chat(data) => decode_chat(data, history),
+            Self::Copilot(data) => decode_copilot(data),
+            Self::Anthropic(data, length) => {
+                let turn = decode_anthropic(data)?;
+                ends.push(length);
+                if ends.len() > 3 {
+                    ends.remove(0);
+                }
+                Ok(turn)
+            }
+        }
+    }
+}
+
+fn request(
     http: &Transport,
     history: &[Value],
     instructions: &str,
     tools: &[Value],
-) -> Result<Turn> {
-    let plan = crate::transport::uses_plan(http.store, http.route);
-    let body = responses_body(http, history, instructions, tools, plan);
-    let header = http.cache_key.then(|| http.session_id.to_string());
-    decode_response(http.request("/responses", Some(&body), header.as_deref())?)
+    cwd: &std::path::Path,
+    ends: &[usize],
+) -> Result<ProviderReply> {
+    let r = http.route;
+    match r.provider.as_str() {
+        RESPONSES => {
+            let plan = crate::transport::uses_plan(http.store, r);
+            let body = responses_body(http, history, instructions, tools, plan);
+            let header = http.cache_key.then(|| http.session_id.to_string());
+            http.request("/responses", Some(&body), header.as_deref())
+                .map(ProviderReply::Responses)
+        }
+        CHAT => {
+            let body = chat_body(http, history, instructions, tools);
+            http.chat_request(body).map(ProviderReply::Chat)
+        }
+        "copilot" => {
+            ensure!(
+                r.own() && r.mode == "auto",
+                "Copilot uses the official SDK endpoint and sign-in"
+            );
+            let body = json!({"operation":"call","model":r.model,
+                "prompt":instructions,"items":history,"tools":tools,"effort":r.effort});
+            http.copilot_request(&body).map(ProviderReply::Copilot)
+        }
+        ANTHROPIC => anthropic(http, history, instructions, tools, cwd, ends),
+        _ => bail!("Unsupported provider"),
+    }
 }
 
 fn responses_body(
@@ -189,7 +248,7 @@ fn responses_body(
 ) -> Value {
     let r = http.route;
     let mut body = json!({"model":http.deployment,"instructions":instructions,"input":history,"tools":tools,
-        "parallel_tool_calls":http.parallel_tools,"reasoning":{"effort":r.effort},"store":false,
+        "parallel_tool_calls":http.summary_cap.is_some() || http.parallel_tools,"reasoning":{"effort":r.effort},"store":false,
         "include":["reasoning.encrypted_content"],"stream":http.stream || plan});
     if http.cache_key {
         body["prompt_cache_key"] = json!(http.session_id.simple().to_string());
@@ -324,11 +383,9 @@ fn chat_body(http: &Transport, history: &[Value], instructions: &str, tools: &[V
         body[crate::chat::cap_key(r)] = json!(cap);
     }
     crate::catalog::chat_reasoning(r, &mut body);
-    if http.summary_cap.is_none()
-        && let Some(extra) = http.request_extra.as_object()
-    {
+    if let Some(extra) = http.request_extra.as_object() {
         for (key, value) in extra {
-            if !matches!(key.as_str(), "tools" | "tool_choice" | "messages" | "model") {
+            if options::allowed(key, http.summary_cap.is_some()) {
                 body[key] = value.clone();
             }
         }
@@ -336,33 +393,21 @@ fn chat_body(http: &Transport, history: &[Value], instructions: &str, tools: &[V
     body
 }
 
-fn chat(http: &Transport, history: &[Value], instructions: &str, tools: &[Value]) -> Result<Turn> {
-    let r = http.route;
-    if r.provider == "copilot" {
-        ensure!(
-            r.own() && r.mode == "auto",
-            "Copilot uses the official SDK endpoint and sign-in"
-        );
-        let body = json!({"operation":"call","model":r.model,
-            "prompt":instructions,"items":history,"tools":tools,"effort":r.effort});
-        let mut result = http.copilot_request(&body)?;
-        let usage = result["usage"].take();
-        if !result["refusal"].is_null() {
-            return Err(Refusal(usage).into());
-        }
-        let cutoff = match field(&result, "status") {
-            Some("completed") => None,
-            Some("incomplete") => Some(result["incomplete_details"].take()),
-            _ => bail!("Incomplete Copilot reply"),
-        };
-        ensure!(
-            result["output"]["role"] == "assistant",
-            "Invalid Copilot reply"
-        );
-        return chat_turn(result["output"].take(), usage, cutoff);
+fn decode_copilot(mut result: Value) -> Result<Turn> {
+    let usage = result["usage"].take();
+    if !result["refusal"].is_null() {
+        return Err(Refusal(usage).into());
     }
-    let body = chat_body(http, history, instructions, tools);
-    decode_chat(http.chat_request(body)?, history)
+    let cutoff = match field(&result, "status") {
+        Some("completed") => None,
+        Some("incomplete") => Some(result["incomplete_details"].take()),
+        _ => bail!("Incomplete Copilot reply"),
+    };
+    ensure!(
+        result["output"]["role"] == "assistant",
+        "Invalid Copilot reply"
+    );
+    chat_turn(result["output"].take(), usage, cutoff)
 }
 
 fn decode_chat(mut data: Value, history: &[Value]) -> Result<Turn> {
@@ -455,7 +500,7 @@ fn anthropic_body(
             body["output_config"] = json!({"effort":r.effort});
         }
     }
-    if !http.parallel_tools {
+    if !http.parallel_tools && http.summary_cap.is_none() {
         body["tool_choice"] = json!({"type":"auto","disable_parallel_tool_use":true});
     }
     (body, length)
@@ -467,8 +512,8 @@ fn anthropic(
     instructions: &str,
     tools: &[Value],
     cwd: &std::path::Path,
-    ends: &mut Vec<usize>,
-) -> Result<Turn> {
+    ends: &[usize],
+) -> Result<ProviderReply> {
     let r = http.route;
     let (mut body, length) = anthropic_body(http, history, instructions, tools, cwd, ends);
     let path = if r.mode == "google" {
@@ -485,12 +530,8 @@ fn anthropic(
     } else {
         "/v1/messages".to_owned()
     };
-    let turn = decode_anthropic(http.request(&path, Some(&body), None)?)?;
-    ends.push(length);
-    if ends.len() > 3 {
-        ends.remove(0);
-    }
-    Ok(turn)
+    let data = http.request(&path, Some(&body), None)?;
+    Ok(ProviderReply::Anthropic(data, length))
 }
 
 fn decode_anthropic(mut result: Value) -> Result<Turn> {
@@ -563,19 +604,15 @@ pub(crate) fn preview(
     let mut http = Transport::new(store, route, &oauth, None)?;
     http.summary_cap = Some(512);
     let input = [crate::session::message(&route.provider, "user", text)];
-    let result = match route.provider.as_str() {
-        RESPONSES => responses(&http, &input, instructions, &[]),
-        CHAT | "copilot" => chat(&http, &input, instructions, &[]),
-        ANTHROPIC => anthropic(
-            &http,
-            &input,
-            instructions,
-            &[],
-            std::path::Path::new("."),
-            &mut Vec::new(),
-        ),
-        _ => bail!("Unsupported provider"),
-    }?;
+    let result = request(
+        &http,
+        &input,
+        instructions,
+        &[],
+        std::path::Path::new("."),
+        &[],
+    )?
+    .decode(&input, &mut Vec::new())?;
     ensure!(result.cutoff.is_none(), "Incomplete preview response");
     ensure!(result.calls.is_empty(), "Unexpected tool call");
     Ok(result.text)
@@ -589,24 +626,13 @@ pub fn summary(
     cap: u64,
 ) -> Result<String> {
     http.summary_cap = Some(cap);
-    let result = match http.route.provider.as_str() {
-        RESPONSES => responses(http, input, system, &[]),
-        CHAT | "copilot" => chat(http, input, system, &[]),
-        ANTHROPIC => anthropic(
-            http,
-            input,
-            system,
-            &[],
-            &session.record.cwd,
-            &mut Vec::new(),
-        ),
-        _ => anyhow::bail!("Unsupported provider"),
-    };
+    let result = request(http, input, system, &[], &session.record.cwd, &[]);
     http.summary_cap = None;
     session.meter.observe(http.timing.take());
-    let turn = result?;
-    session.account(http.route, &turn.usage, true)?;
+    let reply = result?;
+    session.account(http.route, reply.usage(), true)?;
     session.save_meta("running")?;
+    let turn = reply.decode(input, &mut Vec::new())?;
     ensure!(
         turn.cutoff.is_none() && turn.calls.is_empty() && !turn.text.trim().is_empty(),
         "Invalid summary response"
@@ -713,18 +739,15 @@ pub fn run(
         crate::terminal::status(session, route, store);
         let mut baseline = crate::compaction::checkpoint(session, route, &tools);
         session.log(json!({"type":"model_call","turn":session.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
-        let send = |s: &mut Session| match route.provider.as_str() {
-            RESPONSES => responses(&http, &s.items, &s.instructions, &tools),
-            CHAT | "copilot" => chat(&http, &s.items, &s.instructions, &tools),
-            ANTHROPIC => anthropic(
+        let send = |s: &Session| {
+            request(
                 &http,
                 &s.items,
                 &s.instructions,
                 &tools,
                 &s.record.cwd,
-                &mut s.anthropic_ends,
-            ),
-            _ => bail!("Unsupported provider"),
+                &s.anthropic_ends,
+            )
         };
         let result = match send(session) {
             Err(e)
@@ -754,6 +777,19 @@ pub fn run(
             session.log(json!({"type":"model_call","steered":true}))?;
         }
         session.meter.observe(http.timing.take());
+        let result = result.and_then(|reply| {
+            // The decoder consumes the payload. Keep just its usage in case
+            // decoding fails after the provider has completed the request.
+            let usage = reply.usage().clone();
+            let decoded = reply.decode(&session.items, &mut session.anthropic_ends);
+            if let Err(error) = &decoded
+                && !error.is::<Refusal>()
+            {
+                session.account(route, &usage, false)?;
+                session.save_meta("running")?;
+            }
+            decoded
+        });
         if let Err(e) = &result
             && let Some(refusal) = e.downcast_ref::<Refusal>()
         {

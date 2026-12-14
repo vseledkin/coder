@@ -1,0 +1,350 @@
+//! Check compaction accounting and history at real provider boundaries.
+
+// Rust guideline compliant 2026-08-12
+
+use super::{Fixture, body, design::observe, reply, text};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Outcome {
+    Refused,
+    Unknown,
+    Invalid,
+    Accepted,
+    Below,
+    SplitStop,
+    SplitDone,
+    Retry,
+    Failure,
+    Idle,
+    Resume,
+    SplitUnknown,
+}
+
+fn answer(provider: &str, outcome: Outcome, main: bool) -> Value {
+    use Outcome::*;
+    let value = if main { "finished" } else { "checkpoint" };
+    let refused = !main && matches!(outcome, Refused | Unknown | Below | Retry);
+    let bad = !main && outcome == Invalid;
+    let mut v = match provider {
+        "openai-responses" if refused => json!({"status":"completed","output":[
+            {"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"no"}]}]}),
+        "openai-responses" if bad => {
+            json!({"status":"completed","output":[{"type":"message","content":null}]})
+        }
+        "openai-responses" => text(value),
+        "openai-chat" => {
+            json!({"choices":[{"finish_reason":if refused {"content_filter"} else if bad {"invalid"} else {"stop"},
+            "message":{"role":"assistant","content":value}}]})
+        }
+        _ => json!({"stop_reason":if refused {"refusal"} else if bad {"invalid"} else {"end_turn"},
+            "content":[{"type":"text","text":value}]}),
+    };
+    if main || outcome != Unknown {
+        let cost = if main || matches!(outcome, Below | SplitDone | Resume | SplitUnknown) {
+            0.01
+        } else {
+            0.02
+        };
+        v["usage"] =
+            json!({"input_tokens":if main {42} else {18},"output_tokens":2,"cost_usd":cost});
+    }
+    v
+}
+
+fn seed(f: &Fixture, provider: &str, outcome: Outcome) -> Value {
+    use Outcome::*;
+    let dir = f.home.path().join("task");
+    fs::create_dir_all(dir.join(".state")).unwrap();
+    fs::write(dir.join("prompt.md"), "Answer briefly").unwrap();
+    let mut config = json!({
+        "api_base": f.base, "provider": provider, "model": "unpriced-local", "workdir": ".",
+        "compaction": {"enabled": true, "threshold_tokens": 1000, "keep_recent_tokens": 1},
+        "max_cost_usd": 0.02, "request_max_retries": 1, "parallel_tool_calls": false,
+        "request_extra": {
+            "temperature": 0.3, "response_format": {"type":"json_object"}, "max_tokens": 1234,
+            "functions": [{"name":"example","parameters":{"type":"object"}}],
+            "function_call": {"name":"example"}, "tool_choice": "required", "parallel_tool_calls": false
+        }
+    });
+    if outcome == Idle {
+        config["stream_idle_timeout_ms"] = json!(150);
+        config["stream_max_retries"] = json!(0);
+    }
+    fs::write(dir.join("config.json"), config.to_string()).unwrap();
+    let mut items = vec![
+        json!({"role":"user","content":"old request"}),
+        json!({"role":"assistant","content":"x".repeat(8200)}),
+        json!({"role":"user","content":"latest request"}),
+    ];
+    let split = matches!(outcome, SplitStop | SplitDone | SplitUnknown);
+    if split {
+        items.push(json!({"role":"assistant","content":"tail message"}));
+    }
+    let original = json!({"items":items});
+    fs::write(dir.join("transcript.json"), original.to_string()).unwrap();
+    fs::write(
+        dir.join(".state/meta.json"),
+        json!({"turn":1,"model_calls":1,"cost_usd":0.0,
+        "cost_known":true,"last_context_tokens":71})
+        .to_string(),
+    )
+    .unwrap();
+    original
+}
+
+fn check_options(provider: &str, data: &Value, main: bool) {
+    assert!(data["functions"].is_null() && data["function_call"].is_null());
+    match provider {
+        "openai-responses" => assert_eq!(data["parallel_tool_calls"], !main),
+        "openai-chat" => {
+            assert_eq!(data["temperature"], 0.3);
+            assert_eq!(data["max_tokens"], if main { 1234 } else { 16384 });
+            assert_eq!(data["response_format"].is_object(), main);
+            assert_eq!(data["parallel_tool_calls"].is_boolean(), main);
+            assert!(data["tool_choice"].is_null());
+        }
+        _ => assert_eq!(
+            data["tool_choice"]["disable_parallel_tool_use"] == true,
+            main
+        ),
+    }
+}
+
+fn exchange(
+    f: &Fixture,
+    provider: &str,
+    path: &str,
+    outcome: Outcome,
+) -> (std::process::Output, u64, u64, usize) {
+    use Outcome::*;
+    let mut child = f
+        .cmd(&[
+            "--allow-bash",
+            "--timeout-s",
+            "6",
+            "run-session",
+            "task",
+            "--json",
+        ])
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    let (mut attempts, mut mains) = (0, 0);
+    let mut summaries = 0;
+    let mut stalled = None;
+    while child.try_wait().unwrap().is_none() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "{provider} {outcome:?}"
+        );
+        let Some(mut req) = f.server.recv_timeout(Duration::from_millis(15)).unwrap() else {
+            continue;
+        };
+        assert_eq!(req.url(), path);
+        let data = body(&mut req);
+        let main = !data["tools"].as_array().unwrap().is_empty();
+        check_options(provider, &data, main);
+        if main {
+            mains += 1;
+            assert_eq!(data.to_string().contains("old request"), outcome != Resume);
+            assert_eq!(data.to_string().contains("checkpoint"), outcome == Resume);
+            assert!(data.to_string().contains("latest request"));
+        } else {
+            attempts += 1;
+            if outcome == Idle {
+                assert!(stalled.is_none());
+                let mut stream = req.into_writer();
+                stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").unwrap();
+                stream.flush().unwrap();
+                stalled = Some(stream);
+                continue;
+            }
+            if outcome == Retry && attempts == 1 {
+                reply(req, 503, json!({"error":{"message":"try again"}}));
+                continue;
+            }
+            if outcome == Failure {
+                reply(req, 400, json!({"error":{"message":"no summary"}}));
+                continue;
+            }
+            let prompt = data.to_string();
+            assert_eq!(prompt.contains("old request"), summaries == 0);
+            assert_eq!(prompt.contains("latest request"), summaries != 0);
+            assert!(!prompt.contains("tail message"));
+            summaries += 1;
+        }
+        let outcome = if outcome == SplitUnknown && summaries == 2 {
+            Unknown
+        } else {
+            outcome
+        };
+        reply(req, 200, answer(provider, outcome, main));
+    }
+    drop(stalled);
+    (
+        child.wait_with_output().unwrap(),
+        attempts,
+        mains,
+        summaries,
+    )
+}
+
+fn run(api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
+    use Outcome::*;
+    let f = Fixture::new();
+    let dir = f.home.path().join("task");
+    let original = seed(&f, provider, outcome);
+    let (out, attempts, mains, summaries) = exchange(&f, provider, path, outcome);
+    let report = String::from_utf8(out.stdout).unwrap();
+    let meta = f.read("task/.state/meta.json");
+    let transcript = f.read("task/transcript.json");
+    let journal = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
+    let events: Vec<Value> = journal
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let charges = events
+        .iter()
+        .filter(|e| e["kind"] == "model_call" && e["purpose"] == "compaction")
+        .count();
+    let archives: Vec<_> = fs::read_dir(dir.join("log/outputs"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("compaction-"))
+        .collect();
+    let committed = matches!(outcome, Accepted | SplitDone | Resume);
+    let resumed = matches!(outcome, Below | Failure | Idle | Resume);
+    assert_eq!(
+        mains,
+        u64::from(resumed),
+        "{provider} {outcome:?}: {report}"
+    );
+    assert_eq!(charges, summaries, "{provider} {outcome:?}: {report}");
+    assert_eq!(archives.len(), usize::from(committed));
+    if committed {
+        let archived: Value =
+            serde_json::from_slice(&fs::read(archives[0].path()).unwrap()).unwrap();
+        assert_eq!(archived, original);
+        assert_eq!(
+            transcript["items"][1],
+            *original["items"].as_array().unwrap().last().unwrap()
+        );
+        assert_eq!(
+            transcript["items"][0]
+                .to_string()
+                .matches("checkpoint")
+                .count(),
+            summaries
+        );
+    } else if !resumed {
+        assert_eq!(transcript, original);
+    }
+    let status = match meta["status"].as_str().unwrap() {
+        "done" => 1,
+        "stopped_max_cost" => 2,
+        "error" => 3,
+        _ => panic!("{report}"),
+    };
+    assert_eq!(out.status.success(), status != 3);
+    vec![
+        api,
+        outcome as u64,
+        attempts,
+        mains,
+        charges as u64,
+        archives.len() as u64,
+        status,
+        meta["turn"].as_u64().unwrap(),
+        meta["model_calls"].as_u64().unwrap(),
+        meta["last_context_tokens"].as_u64().unwrap(),
+        u64::from(meta["cost_known"] == true),
+        (meta["cost_usd"].as_f64().unwrap() * 100.).round() as u64,
+    ]
+}
+
+#[test]
+fn summary_charges_and_history() {
+    use Outcome::*;
+    let mut rows = Vec::new();
+    for (api, provider, path) in [
+        (0, "openai-responses", "/responses"),
+        (1, "openai-chat", "/chat/completions"),
+        (2, "anthropic", "/v1/messages"),
+    ] {
+        for outcome in [
+            Refused,
+            Unknown,
+            Invalid,
+            Accepted,
+            Below,
+            SplitStop,
+            SplitDone,
+            Retry,
+            Failure,
+            Idle,
+            Resume,
+            SplitUnknown,
+        ] {
+            rows.push(run(api, provider, path, outcome));
+        }
+    }
+    observe("compaction.json", &rows);
+}
+
+#[test]
+fn unusable_main_reply_is_charged_before_resume() {
+    let mut rows = Vec::new();
+    for (api, provider, path) in [
+        (0, "openai-responses", "/responses"),
+        (1, "openai-chat", "/chat/completions"),
+        (2, "anthropic", "/v1/messages"),
+    ] {
+        for kind in [Outcome::Refused, Outcome::Unknown, Outcome::Invalid] {
+            let f = Fixture::new();
+            let first = f.task(&["--provider", provider, "--model", "unpriced-local"]);
+            reply(f.request(path), 200, answer(provider, kind, false));
+            let _ = first.wait_with_output().unwrap();
+            let task = super::runtime::session(&f);
+            let file = task.join("transcript.json");
+            let original = fs::read(&file).unwrap();
+            let meta: Value =
+                serde_json::from_slice(&fs::read(task.join(".state/meta.json")).unwrap()).unwrap();
+            assert_eq!(meta["model_calls"], 1, "{provider} {kind:?}");
+            let out = f
+                .cmd(&[
+                    "-c",
+                    "--max-cost-usd",
+                    "0.02",
+                    "--timeout-s",
+                    "2",
+                    "-p",
+                    "unsent",
+                ])
+                .output()
+                .unwrap();
+            let sent = f.server.try_recv().unwrap().is_some();
+            assert!(!sent && !out.status.success());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("cost limit"));
+            let changed = fs::read(&file).unwrap() != original;
+            assert!(!changed);
+            rows.push(vec![
+                api,
+                kind as u64,
+                meta["model_calls"].as_u64().unwrap(),
+                meta["turn"].as_u64().unwrap(),
+                u64::from(meta["usage_complete"] == true),
+                meta["last_context_tokens"].as_u64().unwrap(),
+                u64::from(meta["cost_known"] == true),
+                (meta["cost_usd"].as_f64().unwrap() * 100.).round() as u64,
+                sent.into(),
+                changed.into(),
+            ]);
+        }
+    }
+    observe("unusable.json", &rows);
+}

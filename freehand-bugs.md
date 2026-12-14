@@ -182,3 +182,51 @@ The [resume cases](tests/cli/options.rs) check unchanged messages and
 transcript bytes, and only a session-open event appended to the journal.
 The [spending cases](tests/cli/spending.rs) check the journal, transcript,
 message history, ACP image files and provider requests in separate processes.
+
+## FH-008 · A split summary can exceed the spending limit
+
+**Impact** · The second summary request can start after the first has
+already exhausted the session budget.
+
+Use the local `FakeResponses` and prices from FH-007 in a fresh interactive
+session. Set `compaction` to
+`{"enabled":true,"threshold_tokens":1000,"keep_recent_tokens":1}`.
+Save four messages in order, a user request, an assistant answer of 8,200
+`x` characters, another user request and an assistant message `tail message`.
+Run `Agent.run_turn(interactive=True)` with two short scripted summaries.
+
+The server received two requests. The first summarized the older exchange,
+and the second summarized the beginning of the current task. Each cost
+$0.01. Freehand archived the transcript and returned `stopped_max_cost`
+with a $0.02 total against a $0.01 cap. Its `compact_context` loop checks
+cancellation between summary calls but leaves the cost check to `run_turn`.
+
+Coder checks the cap before each part. The [split cases](tests/cli/compaction.rs)
+keep the first charge and the original transcript when the next part is blocked.
+
+## FH-009 · A tool-free summary can request a legacy function
+
+**Impact** · A Chat Completions summary can ask the provider for a function
+call despite its empty tool list. This observation concerns the outgoing
+request. The fixture did not execute a function.
+
+Use a local `FakeChat` server with the first three messages and compaction
+settings from FH-008, a $1 cap and the following session setting.
+
+```json
+{
+  "request_extra": {
+    "temperature": 0.3,
+    "functions": [{"name": "example", "parameters": {"type": "object"}}],
+    "function_call": {"name": "example"},
+    "response_format": {"type": "json_object"},
+    "max_tokens": 1234
+  }
+}
+```
+
+Freehand removed the response format and replaced the output limit for
+the summary, but sent both legacy function fields alongside `"tools":[]`.
+Coder [reserves both names](src/agent/options.rs) for all Chat Completions
+requests. [Provider tests](tests/cli/compaction.rs) check both request
+bodies, including temperature and the separate summary output budget.
