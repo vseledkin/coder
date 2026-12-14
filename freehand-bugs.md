@@ -396,3 +396,21 @@ Coder checks the rest of the word for both ordinary and explicit `@`
 mentions. The [interactive tests](tests/cli/runtime.rs) inspect the request
 sent to a loopback provider. They also check that a period, comma or
 question mark at the end of a sentence still allows the intended image.
+
+## FH-018 · Harbor publishes an incomplete cost as the trial total
+
+**Impact** · Harbor can understate the cost of a benchmark or show a free
+run when the cost is unknown.
+
+Create a `FreehandAgent` from `freehand.integrations.harbor`, set its
+`_context` to a fresh Harbor 0.28.0 `AgentContext` and call `_refresh`
+with an environment that returns a successful metadata read. With
+`{"cost_known": false, "cost_usd": 0.00191}`, the agent reported
+`context.cost_usd == 0.00191`. With the same flag and a zero subtotal,
+it reported `0.0`. The adapter copies the subtotal without checking
+whether the total is known. This affects reporting independently of the
+spending decision in FH-006.
+
+Coder reports an unknown total as `None` and keeps the subtotal in the
+trial metadata. [Harbor checks](tests/harbor_results.py) exercise the
+case where only the first of two calls supplies usage.

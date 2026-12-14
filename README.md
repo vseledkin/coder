@@ -1204,25 +1204,32 @@ in the task environment. Each trial runs with Bash enabled and a fresh home.
 The adapter downloads events, diagnostics and session files to `agent/harness`.
 Benchmark logs may contain task data. Keep them private.
 
-For the offline test, use a Linux Docker engine with Compose and a Linux
-binary matching the engine's CPU and Debian Bookworm libc. From a compatible
-Linux host, run
+For the offline tests, use a Linux Docker engine with Compose and Buildx.
+From macOS or Linux, run
 
 ```sh
-cargo build --release --locked
 uv venv --python 3.13 target/harbor-env
 uv pip install --python target/harbor-env/bin/python 'harbor==0.28.0'
 PATH="$PWD/target/harbor-env/bin:$PATH" make parity-harbor
 ```
 
-On macOS, build the executable in a Linux environment first and set
+The test builds a Linux release in Docker and writes it to
+`target/harbor-linux/coder`. It sends the Rust sources, Cargo manifests
+and [build recipe](tests/harbor-build.Dockerfile) to the builder. To reuse
+a Linux binary matching the engine's CPU and Debian Bookworm libc, set
 `CODER_HARBOR_BINARY` to that file. The fixture uses a non-root Docker
 user, a loopback provider and no external task network. The adapter includes
 the container user and working directory in the instruction. It defaults
 to `/app` and accepts `workdir` or `task_dir` for other images. The first run
 may need to download container images. The verifier checks `answer.txt`,
 the exact task text, provider options, transcript, tool count, cache, token
-usage and cost.
+usage and cost. With Elan installed, use `make prove-harbor` in the same
+environment to run the trials and compare their results with Lean.
+
+Harbor reports unknown token totals and unknown costs as `null` independently.
+The session metadata retains the measured subtotals and the flags
+`usage_complete` and `cost_known`. A quoted charge can be known even when
+token usage is missing. A measured zero remains zero.
 
 For other tasks, put the repository root on `PYTHONPATH` and pass
 `--agent coder_harbor:CoderAgent` to Harbor. Set the model, endpoint and

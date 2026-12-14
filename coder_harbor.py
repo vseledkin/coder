@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import shlex
@@ -136,10 +137,22 @@ class CoderAgent(BaseAgent):
         if result.return_code or not result.stdout:
             return
         meta = json.loads(result.stdout)
-        context.n_input_tokens = int(meta.get("input_tokens") or 0)
-        context.n_cache_tokens = int(meta.get("cached_tokens") or 0)
-        context.n_output_tokens = int(meta.get("output_tokens") or 0)
-        context.cost_usd = float(meta.get("cost_usd") or 0)
+        # The session preserves partial sums even when a later response
+        # lacks usage. Publish only confirmed totals, including real zeros.
+        # A provider can quote a cost without reporting any token counts.
+        def total(key):
+            value = meta.get(key)
+            if meta.get("usage_complete") is True and type(value) is int and value >= 0:
+                return value
+            return None
+
+        context.n_input_tokens = total("input_tokens")
+        context.n_cache_tokens = total("cached_tokens")
+        context.n_output_tokens = total("output_tokens")
+        cost = meta.get("cost_usd")
+        priced = (meta.get("cost_known") is True and type(cost) in (int, float)
+                  and 0 <= cost and math.isfinite(cost))
+        context.cost_usd = float(cost) if priced else None
         context.metadata = {
             **{k: v for k, v in meta.items() if k != "t0"},
             "harness": "coder", "version": self.version(),

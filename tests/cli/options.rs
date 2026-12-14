@@ -6,8 +6,28 @@ use super::{Fixture, bash, body, reply, runtime::session, success, text};
 use serde_json::{Value, json};
 use std::{fs, io::Write, process::Stdio};
 
+// Preserve sub-microdollar limit adjustments in the proof observations.
+fn meter(meta: &Value) -> Vec<u64> {
+    let nanos = |field: &str| {
+        let value = meta[field].as_f64().unwrap();
+        assert!(value.is_finite() && value >= 0.0);
+        (value * 1_000_000_000.0).round() as u64
+    };
+    vec![
+        meta["model_calls"].as_u64().unwrap(),
+        meta["input_tokens"].as_u64().unwrap(),
+        meta["cached_tokens"].as_u64().unwrap(),
+        meta["output_tokens"].as_u64().unwrap(),
+        nanos("cost_usd"),
+        nanos("cost_limit_extra_usd"),
+        meta["usage_complete"].as_bool().unwrap().into(),
+        meta["cost_known"].as_bool().unwrap().into(),
+    ]
+}
+
 #[test]
 fn deployment_and_tool_output_limits_survive_resume_without_cutting_unicode() {
+    let mut rows = Vec::new();
     let f = Fixture::new();
     let config = f.home.path().join("config.json");
     fs::write(
@@ -66,6 +86,7 @@ fn deployment_and_tool_output_limits_survive_resume_without_cutting_unicode() {
         );
         assert_eq!(meta["cost_known"], false);
         assert_eq!(meta["usage_complete"], false);
+        rows.push(meter(&meta));
         for log in fs::read_dir(dir.join("log/outputs")).unwrap() {
             assert_eq!(
                 fs::read_to_string(log.unwrap().path()).unwrap(),
@@ -84,6 +105,7 @@ fn deployment_and_tool_output_limits_survive_resume_without_cutting_unicode() {
         .unwrap();
     assert!(!blocked.status.success());
     assert!(String::from_utf8_lossy(&blocked.stderr).contains("Cannot enforce a cost limit"));
+    super::design::observe("partialUsage.json", &rows);
 }
 
 #[test]
@@ -222,6 +244,7 @@ fn structured_replies_display_only_assistant_text_and_filter_connection_ids_on_r
 
 #[test]
 fn session_totals_follow_model_prices_and_limits_keep_higher_quotes_after_resume() {
+    let mut rows = Vec::new();
     for (reported, cap) in [(0.04, "0.03"), (0.001, "0.014")] {
         let f = Fixture::new();
         let child = f.task(&["--model", "gpt-6-astra", "--json"]);
@@ -251,7 +274,11 @@ fn session_totals_follow_model_prices_and_limits_keep_higher_quotes_after_resume
         let report = success(f.cmd(&["stats", "--by-model"]).spawn().unwrap());
         assert!(report.contains("$0.015000 known cost"), "{report}");
         assert_resume_stops_at_limit(&f, cap);
+        let mut row = meter(&meta);
+        row.push((usage["provider_cost_usd"].as_f64().unwrap() * 1_000_000_000.).round() as u64);
+        rows.push(row);
     }
+    super::design::observe("usageQuotes.json", &rows);
 }
 
 #[test]
@@ -267,6 +294,7 @@ fn rounding_a_sub_microdollar_request_to_zero_does_not_disable_the_cap() {
     assert_eq!(meta["cost_usd"], 0.0);
     assert!(meta["cost_limit_extra_usd"].as_f64().unwrap() > 0.0000002);
     assert_resume_stops_at_limit(&f, "0.0000002");
+    super::design::observe("roundedUsage.json", &[meter(&meta)]);
 }
 
 fn assert_resume_stops_at_limit(f: &Fixture, cap: &str) {

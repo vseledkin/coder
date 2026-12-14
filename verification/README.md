@@ -24,6 +24,7 @@ User prompt and connection settings
 ├── Playback           associate journal output with a command and restore legacy text
 ├── Pairs              recover interrupted calls and keep tool groups together
 ├── Compaction         account for summaries before deciding whether to replace history
+├── Accounting         accumulate subtotals and report token and price completeness separately
 ├── Spending           check the session total before a prompt can enter history
 ├── Followup           keep the current step budget or start a new prompt after an answer
 ├── Transcript         keep a completed exchange or remove provisional entries on retry
@@ -51,6 +52,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Accounting](Coder/Accounting.lean) proves that unknown prices persist and a higher provider quote remains part of the spending limit. It distinguishes a known zero from a missing value. | [CLI usage](../tests/cli/options.rs) covers a partial total across resume, two provider quotes and a positive charge below the displayed precision. [Harbor](check-harbor.sh) separately checks five complete Docker trials. |
 | [ImageBoundary](Coder/ImageBoundary.lean) checks the rest of an unquoted name, excludes embedded path starts and preserves a candidate across a two-way split. | [Interactive requests](../tests/cli/runtime.rs) cover 26 messages, seven terminal cases and eight file completions or drops. [Busy drafts](../src/terminal/tests.rs) exercise bracketed paste, single keystrokes and six batch widths. |
 | [Terminal](Coder/Terminal.lean) bounds discarded input at the recognized prefix and any earlier pause. It separates replies from paste and key events and tracks ownership of appearance notifications. | [Reader](../src/terminal/vt.rs) checks 64 splits, 93 paste chunk sizes and mixed keyboard and mouse events. [Process tests](../tests/cli/terminal.rs) check 11 first prompts and six notification modes. |
 | [Playback](Coder/Playback.lean) consumes each matched result once and rejects ambiguous legacy endings. | [Replay](../tests/cli/playback.rs) checks 18 ID and tool combinations, 11 boundaries, two terminal histories and seven sets of clipped prefixes. [Imported output](../tests/cli/runtime.rs) covers a moved file, an unreadable link and an interrupted command. |
@@ -102,7 +104,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Twenty-nine negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Thirty-two negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -116,8 +118,24 @@ an inverted call ID comparison, a late result after an interrupt, a
 conflicting command suffix, a lock surviving its last owner, deletion
 of a busy session, an inverted terminal prefix bound, an unexpected editor
 launch, a split report leaking into a prompt, a weakened filename check,
-a URL selecting a local file, a backup name attaching a different image
-and a file reusing a clipboard number.
+a URL selecting a local file, a backup name attaching a different image,
+a file reusing a clipboard number, a subtotal reported as complete, a
+discarded provider quote and a positive charge lost to rounding.
+
+[Accounting](Coder/Accounting.lean) measures prices in billionths of a
+dollar and rounds the displayed total to millionths. The `partialUsage`,
+`usageQuotes` and `roundedUsage` observations read saved Rust metadata.
+The model reasons about integer amounts. Conversion from floating point
+and the Rust formatter remain outside the proof.
+
+With [Harbor and Docker](../README.md#run-a-harbor-benchmark) installed,
+`make prove-harbor` runs five trials. [The exporter](../tests/harbor_results.py)
+compares saved metadata with Harbor's published results and writes one
+numeric row per trial. Each optional total uses zero for absence and the
+successor of a known amount, including a measured zero. Lean checks the
+exact rows and rejects an invented zero cost. This extra check trusts
+Harbor, the adapter's environment and the exporter for measurement.
+The ordinary `make prove` checks the accounting theorems without Docker.
 
 [Draft.lean](Coder/Draft.lean) proves that searching through an available
 number yields the first number free of visible markers. It also proves

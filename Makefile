@@ -49,7 +49,8 @@ help:
 		'  make parity-copilot Compare native SDK calls with a local model' \
 		'  make parity-acp     Run upstream ACP process tests against both CLIs' \
 		'  make parity-neovim  Run ACP inside headless Neovim with CodeCompanion' \
-		'  make parity-harbor  Run a non-root Linux task with Harbor and Docker' \
+		'  make parity-harbor  Run non-root Linux trials with Harbor and Docker' \
+		'  make prove-harbor   Run the Harbor trials and check their accounting in Lean' \
 		'' \
 		'  make run PROMPT="Explain Rust ownership"'
 
@@ -120,6 +121,9 @@ parity-cli: build
 parity-acp: build
 	sh tests/parity-acp.sh
 
-.PHONY: parity-harbor
+.PHONY: parity-harbor prove-harbor
 parity-harbor:
 	sh tests/parity-harbor.sh
+
+prove-harbor:
+	sh tests/parity-harbor.sh --prove

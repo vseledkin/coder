@@ -12,6 +12,9 @@ def audit (names : List Name) : CoreM Unit := do
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``Accounting.quote_floor, ``Accounting.complete_iff, ``Accounting.priced_iff,
+  ``Accounting.unknown_persists, ``Accounting.zero_visible, ``Accounting.independent,
+  ``Accounting.unpriced_counts, ``Accounting.encoding_exact,
   ``ImageBoundary.continuation, ``ImageBoundary.whitespace, ``ImageBoundary.no_break,
   ``ImageBoundary.punctuation_inert, ``ImageBoundary.embedded, ``ImageBoundary.escaped_space,
   ``ImageBoundary.split, ``ImageBoundary.typed,

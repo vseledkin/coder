@@ -209,3 +209,9 @@ reject_changed_observation imageMentions 'a backup name selecting an image' \
     's/\[10,0\]/[10,1]/'
 reject_changed_observation attachmentLabels 'a file reusing the clipboard number' \
     's/\[40,2,0,52,48,/[40,2,1,52,48,/'
+reject_changed_observation partialUsage 'a known subtotal promoted to a total on resume' \
+    's/\[4,100,0,8,1400000,0,0,0\]/[4,100,0,8,1400000,0,1,1]/'
+reject_changed_observation usageQuotes 'a provider quote dropped from the spending limit' \
+    's/15000000,25000000/15000000,0/'
+reject_changed_observation roundedUsage 'a positive sub-microdollar charge rounded away' \
+    's/0,300,1,1/0,0,1,1/'

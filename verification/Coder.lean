@@ -1,4 +1,5 @@
 import Coder.Terminal
+import Coder.Accounting
 import Coder.ImageBoundary
 import Coder.Playback
 import Coder.Pairs
@@ -23,6 +24,21 @@ import Coder.Effort
 namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
+
+open Accounting in
+def partialUsage : List (List Nat) :=
+  let exchange : List Call := [{}, pricedCall 50 0 4]
+  let first := exchange.foldl record {}
+  [row first, row (exchange.foldl record first)]
+
+open Accounting in
+def usageQuotes : List (List Nat) :=
+  [40000000,1000000].map fun quote =>
+    row (record {} {pricedCall 1000 0 100 with quote}) ++ [quote]
+
+open Accounting in
+def roundedUsage : List (List Nat) :=
+  [row (record {} {input := 3, counted := true, charge := some (3 * 100)})]
 
 -- A list of possible path endings per prompt, after resolving file identity.
 -- Quoted names end at their closing quote. The last pair in the initial
