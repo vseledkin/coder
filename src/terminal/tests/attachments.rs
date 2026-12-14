@@ -54,9 +54,7 @@ fn load(screen: &mut Screen, id: &str) {
     ));
 }
 
-fn observe(file: bool, clipboard: bool, busy: bool, recover: bool, shell: bool) -> Vec<u64> {
-    let tmp = tempfile::tempdir().unwrap();
-    let store = Store(tmp.path().to_owned());
+fn new_session(store: &Store) -> (Route, Session) {
     let route = Route {
         provider: crate::config::RESPONSES.into(),
         base: String::new(),
@@ -67,7 +65,14 @@ fn observe(file: bool, clipboard: bool, busy: bool, recover: bool, shell: bool) 
         gateway: json!(null),
     };
     let record = Record::new(&route, false, store.0.clone(), "").unwrap();
-    let mut session = Session::open(&store, &json!({}), record, OpenMode::New, false).unwrap();
+    let session = Session::open(store, &json!({}), record, OpenMode::New, false).unwrap();
+    (route, session)
+}
+
+fn observe(file: bool, clipboard: bool, busy: bool, recover: bool, shell: bool) -> Vec<u64> {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store(tmp.path().to_owned());
+    let (route, mut session) = new_session(&store);
     let mut s = Screen::default();
     load(&mut s, if recover { "old" } else { &session.record.id });
     s.insert("explain ");
@@ -346,6 +351,88 @@ fn navigating_submitted_rows_keeps_captures_with_the_pending_draft() {
     if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
         fs::write(
             PathBuf::from(dir).join("navigation.json"),
+            serde_json::to_vec(&rows).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn attachment_labels_follow_saved_bytes_and_skip_clipboard_numbers() {
+    let mut rows = vec![];
+    for (size, expected) in [
+        (40, "40 bytes"),
+        (1023, "1023 bytes"),
+        (1024, "1 KB"),
+        (1536, "1 KB"),
+        (1_048_575, "1023 KB"),
+        (1_048_576, "1.0 MB"),
+        (1_310_720, "1.2 MB"),
+        (1_835_008, "1.8 MB"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store(tmp.path().to_owned());
+        let (route, mut session) = new_session(&store);
+        let mut s = Screen::default();
+        load(&mut s, &session.record.id);
+        let path = tmp.path().join("shot\tname.png");
+        let mut image = FILE.to_vec();
+        image.resize(size, 0);
+        fs::write(&path, &image).unwrap();
+        ctrl_v(&mut s);
+        s.paste(path.to_str().unwrap());
+        assert_eq!(s.display_draft().0, "[Image #1] @[Image #2] ");
+        fs::remove_file(path).unwrap();
+        let sent = enter(&mut s);
+        let (tx, rx) = mpsc::channel();
+        let old = UPDATES.replace(Some(tx));
+        let result = session.user(
+            &store,
+            &json!({}),
+            &route,
+            &sent.text,
+            Some(&sent.drops),
+            Delivery::Turn,
+        );
+        UPDATES.replace(old);
+        result.unwrap();
+        for update in rx.try_iter() {
+            s.update(update);
+        }
+        let view = super::lines(&super::draw(&mut s, 105, 28)).join("\n");
+        assert!(view.contains("[Image #1] @[Image #2]"), "{view}");
+        assert_eq!(
+            view.matches("[Image #1] clipboard · 17 bytes").count(),
+            1,
+            "{view}"
+        );
+        let label = view
+            .lines()
+            .find_map(|line| {
+                line.split_once("[Image #2] shot\\tname.png · ")
+                    .map(|(_, size)| size.trim())
+            })
+            .unwrap_or_else(|| panic!("{view}"));
+        assert_eq!(label, expected);
+        let parts = session.items.last().unwrap()["content"].as_array().unwrap();
+        assert_eq!(parts[0]["text"], sent.text);
+        assert_eq!(
+            fs::read(session.dir.0.join("images/0001.png")).unwrap(),
+            CLIP
+        );
+        let saved = fs::read(session.dir.0.join("images/0002.png")).unwrap();
+        assert_eq!(saved, image);
+        let mut row = vec![
+            saved.len() as u64,
+            (parts.len() - 1) as u64,
+            view.matches("@[Image #1]").count() as u64,
+        ];
+        row.extend(label.bytes().map(u64::from));
+        rows.push(row);
+    }
+    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+        fs::write(
+            PathBuf::from(dir).join("attachmentLabels.json"),
             serde_json::to_vec(&rows).unwrap(),
         )
         .unwrap();

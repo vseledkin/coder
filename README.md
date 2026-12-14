@@ -220,6 +220,11 @@ typing in the same burst. Coder waits for that boundary because a name
 ending in `.png` may continue in the next read. A URL containing a local
 path stays text.
 
+After saving an interactive message, Coder shows each attached image's
+name and size beneath the message. The size comes from the captured bytes,
+so replacing the file after a drop cannot change it. The confirmation stays
+in the live terminal and adds no text to the provider request.
+
 For paths typed into a message or mentioned in pasted prose, Coder reads
 the file at send time. You can use `@"Screen Shot.png"`, `@'Screen Shot.png'`
 or `@Screen\ Shot.png`. Coder tries a literal

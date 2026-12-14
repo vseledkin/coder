@@ -207,3 +207,5 @@ reject_changed_observation finder 'a URL selecting a local image' \
     's/\[0,0,0,0\]/[0,1,1,1]/'
 reject_changed_observation imageMentions 'a backup name selecting an image' \
     's/\[10,0\]/[10,1]/'
+reject_changed_observation attachmentLabels 'a file reusing the clipboard number' \
+    's/\[40,2,0,52,48,/[40,2,1,52,48,/'

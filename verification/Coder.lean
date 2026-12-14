@@ -72,6 +72,13 @@ def busyDrops : List (List Nat) :=
     [width, busy.queued.length, (historyText busy.draft).length, images.length] ++
       images ++ [sent.draft.length]
 
+open Draft in
+def attachmentLabels : List (List Nat) :=
+  let number := fresh (· == 1) 1 1
+  let sent := enter false [.clipboard 1, .file number]
+  [40,1023,1024,1536,1048575,1048576,1310720,1835008].map fun size =>
+    [size, (sent.outbound.filter image).length, (number == 1).toNat] ++ codes (label size)
+
 open Terminal in
 def splitReports : List (List Nat) :=
   let wires := [("\x1b[?997;2n",1), ("\x1b[?2031;2$y",4),

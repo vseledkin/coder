@@ -28,6 +28,7 @@ pub(super) fn duration(sec: u64) -> String {
 
 pub(super) enum Entry {
     User(String),
+    Attachments(Vec<String>),
     Reply(String),
     Note(String, bool),
     Commands(Vec<Step>),
@@ -272,12 +273,12 @@ fn render(e: &Entry, width: usize, height: usize, expanded: bool, p: Theme, out:
         Entry::User(s) => {
             let mut text = std::borrow::Cow::Borrowed(s.as_str());
             if !expanded && s.contains('@') {
-                let spans = crate::images::references(s)
-                    .map(|(r, _)| r)
+                let spans = crate::images::numbered_references(s)
+                    .map(|(n, r, _)| (n, r))
                     .collect::<Vec<_>>();
-                for (i, range) in spans.into_iter().enumerate().rev() {
+                for (n, range) in spans.into_iter().rev() {
                     text.to_mut()
-                        .replace_range(range, &format!("@[Image #{}]", i + 1));
+                        .replace_range(range, &format!("@[Image #{n}]"));
                 }
             }
             out.push(Row::default());
@@ -307,6 +308,30 @@ fn render(e: &Entry, width: usize, height: usize, expanded: bool, p: Theme, out:
                     row.style = row.style.bg(p.band);
                     out.part(row, 3, before);
                     first = false;
+                }
+            }
+        }
+        Entry::Attachments(labels) => {
+            for label in labels {
+                let label = super::clean(label)
+                    .replace('\n', "\\n")
+                    .replace('\t', "\\t");
+                for (i, (mut row, before)) in
+                    wrap(Row::from(label).fg(p.dim), width.saturating_sub(6).max(1))
+                        .into_iter()
+                        .enumerate()
+                {
+                    row.spans.insert(
+                        0,
+                        if i == 0 {
+                            "   ⎿  ".fg(p.dim)
+                        } else {
+                            "      ".into()
+                        },
+                    );
+                    row.push_span(" ".repeat(width.saturating_sub(row.width())));
+                    row.style = row.style.bg(p.band);
+                    out.part(row, 6, before);
                 }
             }
         }

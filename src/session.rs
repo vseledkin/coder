@@ -981,7 +981,9 @@ impl Session {
         let mut event = json!({"type":"user","text":text,"images":count,"pictures":pictures,"steered":steered,"queued":queued});
         images.annotate(&mut event);
         self.log(event)?;
-        self.save("running")
+        self.save("running")?;
+        crate::terminal::attachments(images.labels);
+        Ok(())
     }
 
     pub fn shell_context(&mut self, r: &Route, text: &str) -> Result<()> {

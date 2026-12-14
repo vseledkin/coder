@@ -8,9 +8,11 @@ use std::{borrow::Cow, ops::Range};
 impl Screen {
     pub(super) fn paste_clipboard(&mut self, bytes: Vec<u8>) {
         self.checkpoint(false);
-        self.next_clipboard = self
-            .next_clipboard
-            .max(crate::images::references(&self.input).count());
+        self.next_clipboard = self.next_clipboard.max(
+            crate::images::numbered_references(&self.input)
+                .last()
+                .map_or(0, |(n, ..)| n),
+        );
         let marker = loop {
             self.next_clipboard += 1;
             let candidate = format!("[Image #{}]", self.next_clipboard);
@@ -54,12 +56,7 @@ impl Screen {
             }
         }
         if self.input.contains('@') {
-            let mut n = 0;
-            for (range, _) in crate::images::references(&self.input) {
-                n += 1;
-                while self.drops.images.contains_key(&format!("[Image #{n}]")) {
-                    n += 1;
-                }
+            for (n, range, _) in crate::images::numbered_references(&self.input) {
                 spans.push((range, format!("@[Image #{n}]")))
             }
         }

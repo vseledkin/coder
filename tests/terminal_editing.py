@@ -406,3 +406,32 @@ def test_slow_appearance_reports_keep_the_first_draft_intact(run):
         ("ythree\x1b[?997;", None),
         ("2nend", None),
     ], "beforeonetwothreeend")
+
+
+@pytest.mark.parametrize("dropped", [False, True])
+def test_image_attachment_label(tmp_path, isolated_home, dropped):
+    import base64
+    import re
+
+    work = tmp_path / "work"
+    work.mkdir()
+    session.set_trust(work, True)
+    session.save_setting("session_titles", "off")
+    png = b"\x89PNG\r\n\x1a\n" + bytes(32)
+    (work / "shot.png").write_bytes(png)
+    srv = FakeResponses([[say("image received")]])
+    session.save_setting("api_base", srv.url)
+    term = Pty([], work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test"))
+    try:
+        term.wait_for("Ask anything", 8)
+        name = "\x1b[200~shot.png\x1b[201~" if dropped else "shot.png"
+        term.send(f"describe {name}?\r")
+        term.wait_for("Worked for", 8)
+        parts = srv.requests[0]["input"][-1]["content"]
+        assert len(parts) == 2
+        assert parts[1]["image_url"] == "data:image/png;base64," + base64.b64encode(png).decode()
+        assert "40 bytes" not in parts[0]["text"]
+        assert "shot.png·40bytes" in re.sub(r"\s", "", term.text)
+    finally:
+        term.close()
+        srv.close()

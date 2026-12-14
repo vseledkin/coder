@@ -175,6 +175,25 @@ pub(crate) fn references(text: &str) -> impl Iterator<Item = (std::ops::Range<us
     })
 }
 
+/// Reserve visible marker numbers, including literal examples. Drafts,
+/// submitted text and attachment labels must agree on each file number.
+pub(crate) fn numbered_references(
+    text: &str,
+) -> impl Iterator<Item = (usize, std::ops::Range<usize>, PathBuf)> {
+    let mut reserved = std::collections::HashSet::new();
+    if text.contains("[Image #") {
+        reserved.extend(markers(text).map(|m| m.as_str()));
+    }
+    let mut number = 0;
+    references(text).map(move |(span, path)| {
+        number += 1;
+        while !reserved.is_empty() && reserved.contains(format!("[Image #{number}]").as_str()) {
+            number += 1;
+        }
+        (number, span, path)
+    })
+}
+
 /// Only markers bound to captured clipboard bytes are attachments. A marker
 /// inside a quoted file name belongs to the file reference.
 pub(crate) fn markers(text: &str) -> impl Iterator<Item = regex::Match<'_>> {

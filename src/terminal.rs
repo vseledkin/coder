@@ -107,6 +107,7 @@ enum Update {
     ThoughtReady,
     ThoughtEnd(bool),
     Delivered(String),
+    Attachments(Vec<String>),
     Compacting(bool),
     Edit {
         live: Option<Box<crate::console::Live>>,
@@ -274,6 +275,11 @@ pub(crate) fn finish_thought(finished: bool) {
 pub fn delivered(s: &str) {
     if enabled() {
         send(Update::Delivered(clean(s)));
+    }
+}
+pub(crate) fn attachments(labels: Vec<String>) {
+    if !labels.is_empty() && enabled() {
+        send(Update::Attachments(labels));
     }
 }
 pub fn compacting(active: bool) {
@@ -906,6 +912,7 @@ impl Screen {
                 self.thought_ready = false;
             }
             Update::Delivered(text) => self.log.push(Entry::User(text)),
+            Update::Attachments(labels) => self.log.push(Entry::Attachments(labels)),
             Update::Quit => return false,
         }
         true

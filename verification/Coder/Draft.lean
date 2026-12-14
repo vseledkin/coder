@@ -106,4 +106,62 @@ theorem return_to_draft (xs : List Part) (moves : List (Option (List Part))) :
     (browse (moves.foldl browse {visible := xs}) none).visible = xs :=
   navigation_preserves {visible := xs} moves
 
+-- Start after the previous file number and skip any visible markers.
+-- The search bound is chosen beyond the largest reserved number.
+def fresh (reserved : Nat → Bool) (start : Nat) : Nat → Nat
+  | 0 => start
+  | k + 1 => if reserved start then fresh reserved (start + 1) k else start
+
+theorem first_free (reserved : Nat → Bool) (start fuel : Nat)
+    (enough : reserved (start + fuel) = false) :
+    start ≤ fresh reserved start fuel ∧ reserved (fresh reserved start fuel) = false ∧
+    ∀ i, start ≤ i → i < fresh reserved start fuel → reserved i = true := by
+  induction fuel generalizing start with
+  | zero => exact ⟨Nat.le_refl _, enough, fun _ lo hi => False.elim (Nat.not_lt_of_le lo hi)⟩
+  | succ k ih =>
+    cases h : reserved start with
+    | false => simp [fresh, h]; intro i lo hi; omega
+    | true =>
+      simp only [fresh, h, ↓reduceIte]
+      have step := ih (start + 1) (by rw [show start + 1 + k = start + (k + 1) by omega]; exact enough)
+      refine ⟨by omega, step.2.1, ?_⟩
+      intro i lo hi
+      by_cases eq : i = start
+      · exact eq.symm ▸ h
+      · exact step.2.2 i (by omega) hi
+
+-- Under 1 KiB show exact bytes. KB labels truncate, MB labels round
+-- to the nearest tenth, choosing the even digit on a tie.
+def tenths (n : Nat) :=
+  let q := n * 10 / 1048576
+  let r := n * 10 % 1048576
+  if 524288 < r ∨ (r = 524288 ∧ q % 2 = 1) then q + 1 else q
+
+theorem nearest (n : Nat) :
+    tenths n * 1048576 ≤ 10 * n + 524288 ∧
+    10 * n ≤ tenths n * 1048576 + 524288 ∧
+    (10 * n % 1048576 = 524288 → tenths n % 2 = 0) := by
+  unfold tenths
+  dsimp
+  rw [Nat.mul_comm 10 n]
+  have total := Nat.mod_add_div (n * 10) 1048576
+  have small := Nat.mod_lt (n * 10) (by decide : 0 < 1048576)
+  generalize n * 10 % 1048576 = r at *
+  generalize n * 10 / 1048576 = q at *
+  generalize n * 10 = b at *
+  split <;> omega
+
+def label (n : Nat) : String :=
+  if n < 1024 then toString n ++ " bytes"
+  else if n < 1048576 then toString (n / 1024) ++ " KB"
+  else toString (tenths n / 10) ++ "." ++ toString (tenths n % 10) ++ " MB"
+
+theorem bytes_exact (n : Nat) (small : n < 1024) :
+    label n = toString n ++ " bytes" := by simp [label, small]
+
+theorem kilobytes (n : Nat) (lo : 1024 ≤ n) (hi : n < 1048576) :
+    label n = toString (n / 1024) ++ " KB" ∧
+    (n / 1024) * 1024 ≤ n ∧ n < (n / 1024 + 1) * 1024 := by
+  exact ⟨by simp [label, Nat.not_lt.mpr lo, hi], by omega⟩
+
 end Coder.Draft

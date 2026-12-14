@@ -102,7 +102,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Twenty-eight negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Twenty-nine negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -116,7 +116,19 @@ an inverted call ID comparison, a late result after an interrupt, a
 conflicting command suffix, a lock surviving its last owner, deletion
 of a busy session, an inverted terminal prefix bound, an unexpected editor
 launch, a split report leaking into a prompt, a weakened filename check,
-a URL selecting a local file and a backup name attaching a different image.
+a URL selecting a local file, a backup name attaching a different image
+and a file reusing a clipboard number.
+
+[Draft.lean](Coder/Draft.lean) proves that searching through an available
+number yields the first number free of visible markers. It also proves
+the error bounds for truncated KB sizes and rounded MB sizes with ties
+going to the even digit. The `attachmentLabels` observation compares the
+rendered size characters with the model at eight file sizes. Each case
+checks a clipboard capture followed by a dropped file removed before
+submission. The [test](../src/terminal/tests/attachments.rs) compares the
+saved bytes, displayed numbers and provider message separately. The model
+uses integer arithmetic. The Rust decimal formatter is exercised by the
+observations and remains outside the proof.
 
 [ImageBoundary.lean](Coder/ImageBoundary.lean) renders the [filename rules](../src/images/boundary.rs).
 It treats whitespace classification and path resolution as inputs. In the
