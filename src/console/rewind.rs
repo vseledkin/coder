@@ -266,7 +266,7 @@ impl Console<'_> {
                     skills::menu(self.store, session.project_sources(self.store)?.as_ref())?,
                     crate::config::settings(self.store)?["show_thinking"] == "full",
                 );
-                terminal::input(point.text.clone());
+                terminal::input(point.draft.clone());
                 let outcome = if files {
                     "conversation and files restored"
                 } else {

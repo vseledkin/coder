@@ -438,6 +438,9 @@ pub(crate) enum Origin {
     /// A submitted full-screen follow-up, already checked for attachments.
     Queued,
     Shell,
+    /// Remaining submissions after an answer, kept intact until the next
+    /// session lock and provider preflight succeed.
+    Followup(Vec<Input>),
     /// A shell that finished after its turn. Attach without opening a new turn.
     Context(String),
 }
@@ -468,6 +471,11 @@ impl From<String> for Input {
 #[derive(Default, Clone)]
 pub(crate) struct Queue(Arc<std::sync::Mutex<std::collections::VecDeque<Input>>>);
 impl Queue {
+    fn followup(&self) -> Option<Input> {
+        let lines = std::mem::take(&mut *self.lines());
+        Input::followup(lines.into())
+    }
+
     fn withdraw(&self) -> Option<Input> {
         let mut lines = self.lines();
         let index = lines.iter().rposition(Input::withdrawable)?;
@@ -881,7 +889,14 @@ impl Screen {
                     self.log.entries.pop_back();
                     self.log.invalidate();
                 }
-                self.queued.lines().push_front(input);
+                if let Origin::Followup(lines) = input.origin {
+                    let mut queue = self.queued.lines();
+                    for line in lines.into_iter().rev() {
+                        queue.push_front(line);
+                    }
+                } else {
+                    self.queued.lines().push_front(input);
+                }
                 self.restore_queue();
             }
             Update::Active(busy) => {
@@ -903,11 +918,11 @@ impl Screen {
         dirty: &mut bool,
     ) -> bool {
         for update in rx.try_iter() {
-            if matches!(update, Update::Active(false)) {
-                for line in self.queued.lines().drain(..) {
-                    self.log.push(Entry::User(line.text.clone()));
-                    let _ = tx.send(line);
-                }
+            if matches!(update, Update::Active(false))
+                && let Some(line) = self.queued.followup()
+            {
+                self.log.push(Entry::User(line.text.clone()));
+                let _ = tx.send(line);
             }
             if !self.update(update) {
                 return false;

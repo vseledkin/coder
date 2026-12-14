@@ -1,4 +1,5 @@
 import Coder.Framing
+import Coder.Followup
 import Coder.Transcript
 import Coder.Steering
 import Coder.Manual
@@ -178,12 +179,12 @@ def Coder.navigation : List (List Nat) :=
 
 open Coder.Manual in
 def Coder.manual : List (List Nat) :=
-  -- Answer (0), tool (1), already committed (2), resubmit (3) or delete (4).
+  -- Answer (0), tool (1), committed (2), resubmit (3), delete (4) or mixed batch (5).
   [(false, false, false, 0), (false, true, false, 0),
    (true, true, false, 1), (true, false, false, 1),
    (true, false, true, 1), (true, false, false, 2),
    (true, false, false, 0), (true, false, false, 3),
-   (true, false, false, 4)].map fun (grant, hidden, stop, boundary) =>
+   (true, false, false, 4), (true, false, false, 5)].map fun (grant, hidden, stop, boundary) =>
     let env : Field → Bool := fun
       | .granted => grant
       | .available => true
@@ -191,7 +192,7 @@ def Coder.manual : List (List Nat) :=
       | .killed | .cancelled => stop
     let result := deliver ⟨env, !stop, boundary != 2⟩
     let sent := result.isSome && boundary != 4
-    let followUp := boundary != 1 && (!sent || result != some Destination.queue)
+    let followUp := boundary == 5 || (boundary != 1 && (!sent || result != some Destination.queue))
     [grant.toNat, hidden.toNat, stop.toNat, boundary, (allows env runGuard).toNat,
      sent.toNat, sent.toNat, 0, followUp.toNat, (boundary == 1).toNat]
 
@@ -213,7 +214,22 @@ def Coder.steering : List (List Nat) :=
     let automatic := success && ending != 5
     let replies := [(success && ending != 1).toNat, (batches.length == 2).toNat,
                     (automatic && !batches.isEmpty).toNat, 0]
-    [mask, ending, calls] ++ replies ++ delivered ++ queued.flatMap fun i => [i, if automatic then 0 else 2]
+    let checkpoints := 1 + (ending != 1 && !queued.isEmpty).toNat
+    [mask, ending, calls] ++ replies ++ delivered ++
+      (queued.flatMap fun i => [i, if automatic then 0 else 2]) ++ [checkpoints]
+
+open Coder.Agent Coder.Followup in
+def Coder.followups : List (List Nat) :=
+  [1, 2, 3].flatMap fun limit =>
+    [Reply.answer, .cutoff, .bash, .answer].zipIdx.map fun (first, kind) =>
+      let cap := if kind == 3 then some 1 else none
+      let cents := if limit == 3 then none else some limit
+      let prior := admit (run limit true [first]) cap cents
+      let plan := dispatch prior.status [0, 1]
+      let final := resume limit true prior [0, 1] [.cutoff, .answer]
+      let calls := final.calls + (if plan.fresh then prior.calls else 0)
+      [limit, kind, calls, 1 + plan.fresh.toNat, (!plan.restored.isEmpty).toNat,
+        (final.status == .done).toNat] ++ List.replicate (calls - prior.calls) plan.prompts.length
 
 open Coder.Transcript in
 def Coder.transcript : List (List Nat) :=

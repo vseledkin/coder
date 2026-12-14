@@ -88,6 +88,12 @@ by blank lines, with the cursor at the end of the returned messages.
 For a custom command, Coder captures the expanded prompt at submission.
 Taking it back restores the command and arguments so you can edit them.
 
+After a final answer in full-screen chat, Coder combines the messages still
+waiting into one new prompt, separated by blank lines. It gets a fresh
+`--max-turns` budget and its own rewind point. During a tool call or a
+cutoff, queued messages go into the current turn if another step remains.
+If the turn runs out of steps, the editor returns unsent messages to you.
+
 If a turn stops while shared shell output is waiting, the editor shows
 a removable `[Command output #1]` marker. Enter sends the captured output
 as text in a regular message. Backspace removes the whole marker. File
@@ -367,8 +373,9 @@ the conversation, the files or both. The initial choice is **Never mind**.
 If later changes conflict with the checkpoint, you can still restore the
 conversation and keep your files. A conversation rewind archives the
 transcript, removes turns starting at the selected message and puts that
-message back in the editor. Usage stays recorded. Queued follow-ups stay
-with the turn that received them.
+message back in the editor. Usage stays recorded. Follow-ups delivered
+mid-turn stay with that turn. Rewinding a later batch restores the text
+you typed and omits captured command output.
 
 Use `/rewind NUMBER` to skip the picker and review that turn directly.
 `/rewind NUMBER chat` keeps files. In plain mode, `/rewind NUMBER`
@@ -734,7 +741,9 @@ followed by its output. Only the output and status go back to the model.
 Use `--timeout-s 300` to bound a task's inference, backoff and Bash time.
 `--max-cost-usd 1.50` checks cumulative session cost before each request.
 A single response can cross the limit. Missing usage or pricing blocks the
-next request when a limit is set. The deadline also covers the Vertex AI
+next request when a limit is set. A new turn or resume keeps this spending
+limit check. Coder checks the session total before recording the new prompt
+and returns blocked full-screen messages to the editor. The deadline also covers the Vertex AI
 token exchange and Copilot requests. ChatGPT token rotation can finish
 before cancellation takes effect.
 
@@ -1246,9 +1255,10 @@ They cover setup, help paging, initial prompts, terminal restoration and
 appearance notifications. Paired editing tests also check clipboard contents,
 merging local edits, overwrite confirmation, recovery and the next model
 request. Two cases hold a response open to check immediate `!` and `!!`
-execution and inspect the next model request. Three [queue comparisons](tests/terminal_queue.py)
-check late file creation, withdrawal alongside shell output and multiple
-messages on one live WebSocket response. Session switches check
+execution and inspect the next model request. Five [queue comparisons](tests/terminal_queue.py)
+check late file creation, withdrawal alongside shell output, multiple
+messages on one live WebSocket response and new prompts after a final
+answer with one- and two-step limits. Session switches check
 paste numbering, empty forks, parent preservation and
 the model and effort sent after `/branch` and `/new`. The same fragmented
 summary stream runs in each of the three

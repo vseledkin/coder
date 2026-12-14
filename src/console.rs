@@ -476,6 +476,19 @@ impl Console<'_> {
         prompt: &str,
         input: Option<&crate::terminal::Input>,
     ) -> Result<LoggedTurn> {
+        // A new prompt resets the step budget, never the spending limit.
+        // Check before recording the prompt or creating a rewind checkpoint.
+        if let Err(error) = agent::check_cost(s, &self.control) {
+            if let Some(input) = input.filter(|_| crate::terminal::enabled()) {
+                let count = match &input.origin {
+                    crate::terminal::Origin::Followup(lines) => lines.len(),
+                    _ => 1,
+                };
+                crate::terminal::restore(input.clone());
+                return Err(error.context(format!("Not sent · {count} back in the input")));
+            }
+            return Err(error);
+        }
         let started = std::time::Instant::now();
         if !crate::terminal::enabled() && !self.control.json {
             use crate::reasoning::Print;
@@ -495,10 +508,11 @@ impl Console<'_> {
             route,
             prompt,
             input.and_then(crate::terminal::Input::attachments),
-            if input.is_some_and(crate::terminal::Input::shell_output) {
-                crate::session::Delivery::ShellTurn
-            } else {
-                crate::session::Delivery::Turn
+            match input.map(|i| &i.origin) {
+                Some(crate::terminal::Origin::Followup(lines)) => {
+                    crate::session::Delivery::Followup(lines)
+                }
+                _ => crate::session::Delivery::Turn,
             },
         )?;
         let position = s

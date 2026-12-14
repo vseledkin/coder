@@ -836,7 +836,12 @@ pub fn run(
         turn.record_cutoff(route)?;
         session.finish_turn(route, turn.items, &turn.usage, done)?;
         control.check()?;
-        if done && (step + 1 == limit || !deliver_queue(control, session, store, settings, route)?)
+        // The full-screen editor starts one new turn for everything still
+        // waiting after a final answer. Tools and cutoffs stay in this run.
+        if done
+            && (control.queue().is_some()
+                || step + 1 == limit
+                || !deliver_queue(control, session, store, settings, route)?)
         {
             return Ok(turn.text);
         }

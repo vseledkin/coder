@@ -484,3 +484,124 @@ fn switching_chats_uses_the_selected_turn_budget() {
     }
     super::design::observe("budgets.json", &rows);
 }
+
+/// Hold the first response open across two user submissions. The next reply
+/// is cut off, so the final request is possible only with sufficient budget.
+#[test]
+fn queued_followup_turn_boundaries() {
+    use super::terminal::Terminal;
+    fn cutoff() -> Value {
+        let mut reply = text("partial");
+        reply["status"] = json!("incomplete");
+        reply["incomplete_details"] = json!({"reason":"max_output_tokens"});
+        reply
+    }
+
+    let mut rows = vec![];
+    for limit in 1..=3u64 {
+        let mut capped = text("answer before cap");
+        if limit != 3 {
+            capped["usage"] =
+                json!({"input_tokens":12,"output_tokens":5,"cost_usd":0.01 * limit as f64});
+        }
+        for (kind, first) in [
+            text("first complete"),
+            cutoff(),
+            super::bash("printf budgettool"),
+            capped,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let f = Fixture::new();
+            fs::write(
+                f.home.path().join("config.json"),
+                json!({"api_base": f.base,"session_titles":"off","mid_turn_steering":false,
+                "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}})
+                .to_string(),
+            )
+            .unwrap();
+            let cap = limit.to_string();
+            let mut args = vec!["--allow-bash", "--max-turns", &cap];
+            if kind == 3 {
+                args.extend(["--max-cost-usd", "0.01"]);
+            }
+            let mut t = Terminal::sized(&f, &args, 38, 120);
+            t.wait("Ask anything");
+            t.send("begin\r");
+            let held = f.request("/responses");
+            t.wait("esc to interrupt");
+            t.send("firstnote\rsecondnote\r");
+            t.wait("at the next step");
+            reply(held, 200, first);
+            let remaining = match kind {
+                0 => limit,
+                3 => 0,
+                _ => limit - 1,
+            };
+            let mut counts = vec![];
+            for i in 0..remaining.min(2) {
+                let mut req = f.request("/responses");
+                let payload = body(&mut req);
+                let users: Vec<_> = payload["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|m| m["role"] == "user")
+                    .skip(1)
+                    .map(|m| m["content"][0]["text"].as_str().unwrap())
+                    .collect();
+                assert_eq!(users.join("\n\n"), "firstnote\n\nsecondnote");
+                counts.push(users.len() as u64);
+                reply(
+                    req,
+                    200,
+                    if i == 0 {
+                        cutoff()
+                    } else {
+                        text("finishedbatch")
+                    },
+                );
+            }
+            if kind == 3 {
+                t.wait("2 back in the input");
+                t.wait("secondnote");
+            } else if remaining >= 2 {
+                t.wait_for("finishedbatch", "enter queues a message");
+            } else {
+                t.wait_for("Stopped", "enter queues a message");
+            }
+            let screen = t.visible();
+            let restored = screen.contains("2 back in the input");
+            if restored {
+                assert_eq!(screen.matches("firstnote").count(), 1, "{screen}");
+                assert_eq!(screen.matches("secondnote").count(), 1, "{screen}");
+                if kind == 3 {
+                    // A manual resubmission must not leave a phantom user
+                    // message or bypass the session's spending limit.
+                    t.send("\r");
+                    t.wait("1 back in the input");
+                    t.wait("secondnote");
+                }
+                t.send("\x03");
+                t.wait("Cleared");
+            }
+            t.finish();
+            assert!(f.server.try_recv().unwrap().is_none());
+            let records: Vec<Value> =
+                serde_json::from_slice(&fs::read(session(&f).join("messages.json")).unwrap())
+                    .unwrap();
+            let mut row = vec![
+                limit,
+                kind as u64,
+                meta(&f)["model_calls"].as_u64().unwrap(),
+                records.len() as u64,
+                restored.into(),
+                screen.contains("finishedbatch").into(),
+            ];
+            row.extend(counts);
+            rows.push(row);
+        }
+    }
+    super::design::observe("followups.json", &rows);
+}

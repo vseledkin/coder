@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 /// A journal turn can predate the first saved file checkpoint.
 pub(crate) struct Point {
     pub text: String,
+    pub draft: String,
     pub record: Option<usize>,
     pub time: Option<f64>,
     position: Option<usize>,
@@ -41,6 +42,9 @@ impl Session {
             };
             points.push(Point {
                 text: text.to_owned(),
+                draft: data
+                    .or_else(|| users.get(i))
+                    .map_or_else(|| text.to_owned(), |v| history::recall(v, text)),
                 record,
                 time: data.and_then(|v| v["time"].as_f64()),
                 position: data

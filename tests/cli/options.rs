@@ -270,6 +270,11 @@ fn rounding_a_sub_microdollar_request_to_zero_does_not_disable_the_cap() {
 }
 
 fn assert_resume_stops_at_limit(f: &Fixture, cap: &str) {
+    let dir = session(f);
+    let journal = dir.join("log/journal.jsonl");
+    let log = fs::read(&journal).unwrap();
+    let before =
+        ["messages.json", "transcript.json"].map(|name| (name, fs::read(dir.join(name)).unwrap()));
     let result = f
         .cmd(&[
             "-c",
@@ -285,6 +290,20 @@ fn assert_resume_stops_at_limit(f: &Fixture, cap: &str) {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("cost limit"));
     assert!(f.server.try_recv().unwrap().is_none());
+    // Reopening records one session event. No user prompt or model attempt
+    // may be recorded for the blocked submission.
+    let after = fs::read(journal).unwrap();
+    let resumed: Value =
+        serde_json::from_slice(after.strip_prefix(log.as_slice()).unwrap()).unwrap();
+    assert_eq!(resumed["kind"], "session");
+    assert_eq!(resumed["resumed"], true);
+    for (name, original) in before {
+        assert_eq!(
+            fs::read(dir.join(name)).unwrap(),
+            original,
+            "{name} changed on a blocked submission"
+        );
+    }
 }
 
 /// Encode the actual model and effort from either a Responses request or

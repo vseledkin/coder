@@ -151,7 +151,7 @@ namespace Coder.Steering
 
 -- Classify inputs once. No phase of live or deferred delivery may select
 -- files after a follow-up has entered the text-only queue.
-inductive Origin | draft | queued | shell | context
+inductive Origin | draft | queued | shell | context | followup
   deriving DecidableEq
 
 def queueable (o : Origin) := o == .queued || o == .shell
@@ -174,10 +174,58 @@ def pattern : Origin → String
   | .queued => "Origin::Queued"
   | .shell => "Origin::Shell"
   | .context => "Origin::Context(_)"
+  | .followup => "Origin::Followup(_)"
 
 def predicate (allowed : Origin → Bool) : String :=
-  let origins : List Origin := [.draft, .queued, .shell, .context]
+  let origins : List Origin := [.draft, .queued, .shell, .context, .followup]
   "matches!(self.origin, " ++ String.intercalate " | " ((origins.filter allowed).map pattern) ++ ")"
+
+-- Keep original command spellings distinct from prompts expanded at Enter.
+structure Line where
+  text : String
+  expanded : Option String
+
+inductive Projection | display | wire
+
+def select : Projection → Line → String
+  | .display, line => line.text
+  | .wire, line => line.expanded.getD line.text
+
+def join (field : Projection) (xs : List Line) := String.intercalate "\n\n" (xs.map (select field))
+
+structure Batch where
+  text : String
+  prompt : String
+  originals : List Line
+  origin : Origin
+
+def batch (xs : List Line) : Option Batch :=
+  if xs.isEmpty then none else some ⟨join .display xs, join .wire xs, xs, .followup⟩
+
+theorem batch_intact (xs : List Line) (b : Batch) (h : batch xs = some b) :
+    xs ≠ [] ∧ b.originals = xs ∧ files b.origin = false ∧
+    b.text = String.intercalate "\n\n" (xs.map Line.text) ∧
+    b.prompt = String.intercalate "\n\n" (xs.map fun x => x.expanded.getD x.text) := by
+  cases xs with
+  | nil => simp [batch] at h
+  | cons x xs =>
+    simp [batch] at h
+    subst b
+    exact ⟨List.cons_ne_nil _ _, rfl, rfl, rfl, rfl⟩
+
+def renderJoin (name : String) (field : Projection) : String :=
+  let selector := match field with
+    | .display => "|i| i.text.as_str()"
+    | .wire => "Input::prompt"
+  "        let " ++ name ++ " = lines\n            .iter()\n            .map(" ++ selector ++
+  ")\n            .collect::<Vec<_>>()\n            .join(\"\\n\\n\");\n"
+
+def renderBatch : String :=
+  "    pub(super) fn followup(lines: Vec<Input>) -> Option<Self> {\n" ++
+  "        if lines.is_empty() {\n            return None;\n        }\n" ++
+  renderJoin "text" .display ++ renderJoin "prompt" .wire ++
+  "        Some(Input {\n            text,\n            origin: Origin::Followup(lines),\n" ++
+  "            expanded: Some(prompt),\n            ..Default::default()\n        })\n    }\n"
 
 def source : String :=
   "//! Input permissions checked against Coder.Steering in Lean.\n\n" ++
@@ -186,6 +234,6 @@ def source : String :=
   "    pub(super) fn withdrawable(&self) -> bool {\n        " ++ predicate withdrawable ++ "\n    }\n\n" ++
   "    pub(crate) fn shell_output(&self) -> bool {\n        " ++ predicate shellOutput ++ "\n    }\n\n" ++
   "    pub(crate) fn attachments(&self) -> Option<&crate::images::Drops> {\n        " ++
-  predicate files ++ ".then_some(&self.drops)\n    }\n}\n"
+  predicate files ++ ".then_some(&self.drops)\n    }\n\n" ++ renderBatch ++ "}\n"
 
 end Coder.Steering

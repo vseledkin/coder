@@ -76,7 +76,7 @@ cat "$dir/replay.log"
 
 # Changing the Rust predicate must fail even with unchanged observation files.
 sed 's/!private \&\&/private \&\&/' "$dir/policy.rs" > "$dir/changed.rs"
-sed -e 's/include_str "policy.rs"/include_str "changed.rs"/' -e '/^theorem .*Agrees /,$d' \
+sed -e 's/include_str "policy.rs"/include_str "changed.rs"/' -e '/^run_cmd .*checkedManualSource/q' \
     "$dir/Replay.lean" > "$dir/ChangedSource.lean"
 if lake env lean -s65536 "$dir/ChangedSource.lean" > "$dir/source-mutation.log" 2>&1 ||
     ! grep -Fq 'Coder.Manual.source' "$dir/source-mutation.log" ||
@@ -118,3 +118,5 @@ reject_changed_observation steering 'the stale reply after disconnect' \
     's/\[5,2,1,0,0,0,0,/[5,2,1,1,0,0,0,/'
 reject_changed_observation manual 'an image selected by recovered shell output' \
     's/\[1,0,0,3,1,1,1,0,0,0\]/[1,0,0,3,1,1,1,1,0,0]/'
+reject_changed_observation followups 'a follow-up charged to the completed turn' \
+    's/\[2,0,3,2,0,1,1,1\]/[2,0,2,1,0,0,2]/'

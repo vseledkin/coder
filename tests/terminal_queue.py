@@ -14,13 +14,16 @@ from freehand import session
 from pty_driver import Pty, environment
 
 
-def start(tmp_path, isolated_home, work, url, live):
+def start(tmp_path, isolated_home, work, url, live, limit=None):
     session.set_trust(work, True)
     session.save_setting("session_titles", "off")
     session.save_setting("api_base", url)
     args = []
-    if live:
-        saved = session.create(work, interactive=True, overrides={"mid_turn_steering": True})
+    if live or limit is not None:
+        overrides = {"mid_turn_steering": live}
+        if limit is not None:
+            overrides["max_turns"] = limit
+        saved = session.create(work, interactive=True, overrides=overrides)
         args = ["--resume", saved.name]
     term = Pty(args, work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test"))
     try:
@@ -32,10 +35,10 @@ def start(tmp_path, isolated_home, work, url, live):
         raise
 
 
-def finish(term):
+def finish(term, after=None):
     # A differential terminal redraw can reuse spaces already on screen.
     deadline = time.monotonic() + 10
-    while "Workedfor" not in "".join(term.text.split()):
+    while "Workedfor" not in "".join((term.text.partition(after)[2] if after else term.text).split()):
         assert time.monotonic() < deadline, term.text[-1200:]
         time.sleep(0.05)
     term.send("\x04")
@@ -80,6 +83,44 @@ def test_pending_input(tmp_path, isolated_home, scenario):
                 expected = ["I ran this command myself:\n$ printf shared-output\nshared-output\n[exit 0]",
                             "discuss future.png amended"]
             assert [parts[0]["text"] for parts in users[1:]] == expected
+        finally:
+            term.close()
+    finally:
+        release.set()
+        server.close()
+
+
+@pytest.mark.parametrize("limit", [1, 2])
+def test_after_answer(tmp_path, isolated_home, limit):
+    """A completed answer gives all waiting messages one new checkpoint and budget."""
+    work = tmp_path / "work"
+    work.mkdir()
+    holding, release = threading.Event(), threading.Event()
+
+    def held(_):
+        holding.set()
+        release.wait(15)
+        return [say("originalanswer")]
+
+    script = [held]
+    if limit == 2:
+        script.append([call("bash", 1, command="printf freshbudget", description="Test budget")])
+    server = FakeResponses([*script, [say("completedbatch")]])
+    try:
+        term = start(tmp_path, isolated_home, work, server.url, False, limit)
+        try:
+            assert holding.wait(8), term.text[-500:]
+            term.send("firstnote\rsecondnote\r")
+            term.wait_for("secondnote", 6)
+            release.set()
+            term.wait_for("completedbatch", 8)
+            finish(term, "completedbatch")
+            assert len(server.requests) == len(script) + 1
+            for request in server.requests[1:]:
+                users = [item["content"][0]["text"] for item in request["input"] if item.get("role") == "user"]
+                assert users[1:] == ["firstnote\n\nsecondnote"]
+            messages, = (isolated_home / "sessions").glob("*/messages.json")
+            assert [m["text"] for m in json.loads(messages.read_text())] == ["begin", "firstnote\n\nsecondnote"]
         finally:
             term.close()
     finally:

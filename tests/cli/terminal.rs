@@ -409,11 +409,17 @@ fn rewind_picker_only_offers_turn_boundaries_and_restores_the_selected_draft() {
     t.wait("esc to interrupt");
     t.send("queued text\r");
     t.wait("take back");
-    reply(started, 200, text("first reply"));
-    reply(f.request("/responses"), 200, text("followup reply"));
-    t.wait("followup reply");
-    t.wait("shortcuts");
+    // A pending message after a cutoff stays within the first turn.
+    let mut partial = text("first reply");
+    partial["status"] = json!("incomplete");
+    partial["incomplete_details"] = json!({"reason":"max_output_tokens"});
+    reply(started, 200, partial);
+    let next = f.request("/responses");
+    t.wait_for("first reply", "take back");
+    // A pending message after a final answer gets a separate rewind point.
     t.send("second turn\r");
+    t.wait("take back");
+    reply(next, 200, text("followup reply"));
     reply(f.request("/responses"), 200, text("second reply"));
     t.wait("second reply");
     t.wait("shortcuts");
@@ -1211,6 +1217,7 @@ fn foreground_shell_during_inference() {
         Idle,
         Rejected,
         Removed,
+        Mixed,
     }
     use Boundary::*;
     for (allow, private, stop, boundary) in [
@@ -1223,6 +1230,7 @@ fn foreground_shell_during_inference() {
         (true, false, false, Answer),
         (true, false, false, Rejected),
         (true, false, false, Removed),
+        (true, false, false, Mixed),
     ] {
         let late = boundary == Idle;
         let f = Fixture::new();
@@ -1260,6 +1268,10 @@ fn foreground_shell_during_inference() {
                 t.wait("stopped");
             } else if !late && !private {
                 t.wait("at its next step");
+                if boundary == Mixed {
+                    t.send("follow up\r");
+                    t.wait("take back");
+                }
             }
         }
         let before = fs::read(f.home.path().join("count")).unwrap_or_default();
@@ -1295,9 +1307,12 @@ fn foreground_shell_during_inference() {
         let images = input.matches("input_image").count();
         assert_eq!(images, 0, "Shell output must stay text");
         if copies > 0 {
-            let expected = format!(
+            let mut expected = format!(
                 "I ran this command myself:\n$ {command}\nforeground-ready @fixture.png\n[exit 7]"
             );
+            if boundary == Mixed {
+                expected.push_str("\n\nfollow up");
+            }
             assert!(
                 payload["input"]
                     .as_array()
@@ -1319,7 +1334,7 @@ fn foreground_shell_during_inference() {
         }
         reply(req, 200, text("completed next request"));
         t.wait("completed next request");
-        t.finish();
+        t.wait("shortcuts");
         let after = fs::read(f.home.path().join("count")).unwrap_or_default();
         assert_eq!(before, after);
         assert!(before.len() <= 1);
@@ -1337,7 +1352,11 @@ fn foreground_shell_during_inference() {
                             .is_some_and(|s| s.contains("foreground-ready"))
                 })
                 .unwrap();
-            assert_eq!(event["recall_text"], "", "{event}");
+            assert_eq!(
+                event["recall_text"],
+                if boundary == Mixed { "follow up" } else { "" },
+                "{event}"
+            );
         }
         for path in fs::read_dir(dir.join("log/outputs")).unwrap() {
             assert!(
@@ -1358,6 +1377,22 @@ fn foreground_shell_during_inference() {
             input.contains("follow up").into(),
             input.contains("agent-output").into(),
         ]);
+        if boundary == Mixed {
+            t.send("/rewind 2 chat\r");
+            t.wait("Rewound to before");
+            t.wait("› follow up");
+            t.send(" revised\r");
+            let mut revised = f.request("/responses");
+            let items = body(&mut revised)["input"].to_string();
+            assert!(items.contains("follow up revised"), "{items}");
+            assert!(
+                !items.contains("foreground-ready") && !items.contains("input_image"),
+                "{items}"
+            );
+            reply(revised, 200, text("revised answer"));
+            t.wait("revised answer");
+        }
+        t.finish();
     }
     super::design::observe("manual.json", &rows);
 }

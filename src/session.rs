@@ -76,15 +76,11 @@ pub(crate) struct RunOptions {
     pub effort: Option<String>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Delivery {
+#[derive(Clone, Copy)]
+pub(crate) enum Delivery<'a> {
     Turn,
-    /// A queued command result that arrived after the last model step.
-    ShellTurn,
-    Queued {
-        steered: bool,
-        shell: bool,
-    },
+    Followup(&'a [crate::terminal::Input]),
+    Queued { steered: bool, shell: bool },
 }
 
 pub struct Session {
@@ -781,15 +777,23 @@ impl Session {
         route: &Route,
         text: &str,
         attachments: Option<&crate::images::Drops>,
-        delivery: Delivery,
+        delivery: Delivery<'_>,
     ) -> Result<()> {
         let mut images =
             attachments::collect(text, attachments, crate::images::limit(&self.record.config))?;
-        if matches!(
-            delivery,
-            Delivery::ShellTurn | Delivery::Queued { shell: true, .. }
-        ) {
-            images.recall = Some(String::new());
+        match delivery {
+            Delivery::Queued { shell: true, .. } => images.recall = Some(String::new()),
+            Delivery::Followup(lines) => {
+                images.recall = Some(
+                    lines
+                        .iter()
+                        .filter(|i| !i.shell_output())
+                        .map(|i| i.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n\n"),
+                );
+            }
+            _ => {}
         }
         let composed = attachments.and_then(|draft| {
             let prompt = draft.compose(text)?;
@@ -843,7 +847,7 @@ impl Session {
         route: &Route,
         text: &str,
         images: attachments::Images<'_>,
-        delivery: Delivery,
+        delivery: Delivery<'_>,
     ) -> Result<()> {
         self.prepare(route)?;
         let task = if self.items.is_empty() && self.record.config["benchmark"] == true {

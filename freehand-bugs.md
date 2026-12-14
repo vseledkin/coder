@@ -141,3 +141,41 @@ rejects an active HTTP request and inspects the next one after keeping or
 deleting the marker. The [attachment matrix](src/terminal/tests/attachments.rs)
 combines bare and explicit paths in the output with real user selections
 and checks the saved image bytes and history.
+
+## FH-006 · Unknown cost allows another capped request
+
+**Impact** · A session with a spending limit can continue making requests
+after it loses the information needed to enforce that limit.
+
+In a temporary checkout copy, use the upstream `FakeResponses` with two
+answers, a model named `unpriced-local` and no custom pricing. Configure
+the local server as `api_base`, set `auth` to `none`, disable live steering
+and set `max_cost_usd` to 0.01. Call `Agent.submit("first")`, then
+`Agent.submit("pending")`.
+
+After the first answer I observed `cost_known = False` and `cost_usd = 0.0`.
+The second submit also returned `replied`. The server received two requests.
+`Agent.run_turn` compares the numeric subtotal against the cap without
+checking whether the total is known.
+
+Coder checks the priced total before sending more work. The
+[budget tests](tests/cli/limits.rs) check a missing total after the first
+answer. The [resume tests](tests/cli/options.rs) also cover an unpriced
+call in a previous process.
+
+## FH-007 · A blocked prompt enters the transcript
+
+**Impact** · A later request can include a user message that the spending
+limit prevented from reaching the provider when it was submitted.
+
+Repeat FH-006 in a fresh session with `pricing_per_token` set to
+`{"output": 0.0002}`. The fixture reports 50 output tokens and the first
+answer costs exactly 0.01. The second submit returned `stopped_max_cost`
+and the server received just one request, but `transcript.json` contained
+`pending`. In the reference, `Agent.submit` records and saves the prompt
+before `Agent.run_turn` checks the limit.
+
+Coder checks admission before saving an interactive or print prompt. The
+[terminal cases](tests/cli/limits.rs) verify recovery and resubmission.
+The [resume cases](tests/cli/options.rs) check unchanged messages and
+transcript bytes, and only a session-open event appended to the journal.

@@ -237,9 +237,21 @@ fn run(mask: u64, end: End) -> Vec<u64> {
             .skip(1)
             .map(|item| item["content"][0]["text"].as_str().unwrap())
             .collect();
-        assert_eq!(users.len(), 3, "request: {req}");
-        for prompt in PROMPTS {
-            assert!(users.contains(&prompt), "{users:?}");
+        if end == End::Tool {
+            assert_eq!(users, PROMPTS);
+        } else {
+            let mut expected = vec![];
+            let mut deferred = vec![];
+            for (i, prompt) in PROMPTS.iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    expected.push(*prompt);
+                } else {
+                    deferred.push(*prompt);
+                }
+            }
+            let batch = deferred.join("\n\n");
+            expected.push(&batch);
+            assert_eq!(users, expected);
         }
         assert!(
             !req["input"]
@@ -247,6 +259,7 @@ fn run(mask: u64, end: End) -> Vec<u64> {
                 .contains("Changed after submission")
         );
         complete(&mut next, text("next reply"));
+        terminal.wait("next reply");
     }
     terminal.wait("Worked for");
     let screen = terminal.visible();
@@ -285,9 +298,17 @@ fn run(mask: u64, end: End) -> Vec<u64> {
         if event["kind"] == "user" && event["queued"] == true {
             let id = PROMPTS.iter().position(|s| event["text"] == *s).unwrap() as u64;
             row.extend([id, if event["steered"] == true { batch } else { 0 }]);
+        } else if end == End::Answer && event["kind"] == "user" && batch > 0 {
+            for line in event["text"].as_str().unwrap().split("\n\n") {
+                let id = PROMPTS.iter().position(|&s| s == line).unwrap() as u64;
+                row.extend([id, 0]);
+            }
         }
     }
     row.extend(restored);
+    let messages: Vec<Value> =
+        serde_json::from_slice(&fs::read(dir.join("messages.json")).unwrap()).unwrap();
+    row.push(messages.len() as u64);
     row
 }
 
