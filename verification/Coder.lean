@@ -1,3 +1,4 @@
+import Coder.Summary
 import Coder.Pricing
 import Coder.Terminal
 import Coder.Accounting
@@ -25,6 +26,9 @@ import Coder.Effort
 namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
+
+def summaryModes := Summary.modes
+def summaryText := Summary.streamed
 
 open Pricing in
 def cachePrices : List (List Nat) :=

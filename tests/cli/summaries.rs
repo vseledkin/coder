@@ -12,6 +12,10 @@ fn send_steps(req: Request) {
         json!({"type":"response.reasoning_summary_part.done"}),
         json!({"type":"response.reasoning_summary_part.added"}),
         json!({"type":"response.reasoning_summary_text.delta","delta":"Checking tests.\nSecond paragraph."}),
+        json!({"type":"response.reasoning_summary_part.done"}),
+        json!({"type":"response.reasoning_summary_part.added"}),
+        json!({"type":"response.reasoning_summary_text.delta","delta":"界".repeat(100)}),
+        json!({"type":"response.reasoning_summary_text.delta","delta":"KEEP THIS ENDING\nLast paragraph."}),
         // Some gateways only include the final response envelope.
         json!({"type":"response.completed","response":text("All done")}),
     ];
@@ -43,7 +47,7 @@ fn print_keeps_step_titles_on_stderr_and_replays_the_original_bodies() {
         .map(|l| serde_json::from_str::<Value>(l).unwrap())
         .filter(|v| v["kind"] == "reasoning")
         .collect();
-    assert_eq!(saved.len(), 2);
+    assert_eq!(saved.len(), 3);
     assert_eq!(
         saved[0]["text"],
         "**Exploring the project**\n\nFirst paragraph."
@@ -61,8 +65,35 @@ fn print_keeps_step_titles_on_stderr_and_replays_the_original_bodies() {
     term.wait("First paragraph.");
     term.wait("◇ Checked tests.");
     term.wait("Second paragraph.");
+    term.wait("KEEP THIS ENDING");
+    term.wait("Last paragraph.");
     term.wait("All done");
     term.finish();
+
+    let mut plain = f
+        .cmd(&["--plain", "-c"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(plain.stdin.take().unwrap(), "continue\n/quit").unwrap();
+    send_steps(f.request("/responses"));
+    let out = plain.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let display = String::from_utf8(out.stderr).unwrap();
+    let saved = saved[2]["text"].as_str().unwrap();
+    let rows: Vec<_> = [&*stderr, saved, &display]
+        .into_iter()
+        .enumerate()
+        .map(|(i, line)| {
+            vec![
+                i as u64,
+                line.matches('界').count() as u64,
+                line.matches("KEEP THIS ENDING").count() as u64,
+                line.matches("Last paragraph.").count() as u64,
+            ]
+        })
+        .collect();
+    super::design::observe("summaryText.json", &rows);
 }
 
 #[test]

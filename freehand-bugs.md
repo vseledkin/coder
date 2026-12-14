@@ -479,3 +479,19 @@ inconsistent usage incomplete and skips the estimate. An independent quote
 remains usable. Anthropic's separate cache counts are added to uncached
 input before the check. [Pricing.lean](verification/Coder/Pricing.lean)
 proves conservation for accepted partitions.
+
+## FH-022 · Full summaries lose the end of a long first line
+
+**Impact** · The end of a provider's summary can disappear from the
+conversation even when the user explicitly asks to see the full text.
+
+Use a Freehand `ui.Renderer` with `thinking="full"` and an in-memory Rich
+console. Stream a summary part with no bold heading. Give it 100 copies
+of `界` followed by `CONTINUATION`, a newline and `Known body`. Finish
+the part and the output item. The console showed 100 copies and the
+body but omitted `CONTINUATION`. The renderer limits the title to 100
+characters and skips the entire first line when locating the body.
+
+Coder applies that limit only to plain title previews. The
+[streaming and replay test](tests/cli/summaries.rs) checks the suffix
+in the saved journal, a resumed terminal and live full output.

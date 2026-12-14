@@ -21,6 +21,7 @@ User prompt and connection settings
 ├── Binding            resolve an MCP name against the editor's saved history
 ├── Framing            read one request across delayed writes on a persistent MCP socket
 ├── Steering           accept, withdraw, deliver or recover queued follow-ups
+├── Summary            bound the preview and keep the full first line for replay
 ├── Playback           associate journal output with a command and restore legacy text
 ├── Pairs              recover interrupted calls and keep tool groups together
 ├── Compaction         account for summaries before deciding whether to replace history
@@ -53,6 +54,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Summary](Coder/Summary.lean) proves the preview length, its stability after 100 characters and preservation of the suffix in full mode. | `summaryModes` checks five Unicode line lengths across hidden, title and full modes. `summaryText` observes print output, the journal and live full output. [Terminal replay](../tests/cli/summaries.rs) checks the same suffix on screen. |
 | [Pricing](Coder/Pricing.lean) proves that cache categories conserve input, flat prices are independent of the split, and invalid estimates without a quote block capped requests. | [Spending](../tests/cli/spending.rs) records the price, flags, second request and transcript in 20 sessions across three APIs. [Catalog sync](../tests/cli/catalog.rs) checks four proposed price tables. |
 | [Accounting](Coder/Accounting.lean) proves that unknown prices persist and a higher provider quote remains part of the spending limit. It distinguishes a known zero from a missing value. | [CLI usage](../tests/cli/options.rs) covers a partial total across resume, two provider quotes and a positive charge below the displayed precision. [Harbor](check-harbor.sh) separately checks five complete Docker trials. |
 | [ImageBoundary](Coder/ImageBoundary.lean) checks the rest of an unquoted name, excludes embedded path starts and preserves a candidate across a two-way split. | [Interactive requests](../tests/cli/runtime.rs) cover 26 messages, seven terminal cases and eight file completions or drops. [Busy drafts](../src/terminal/tests.rs) exercise bracketed paste, single keystrokes and six batch widths. |
@@ -106,7 +108,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Thirty-eight negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Thirty-nine negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -125,7 +127,8 @@ a file reusing a clipboard number, a subtotal reported as complete, a
 discarded provider quote, a positive charge lost to rounding, an absent
 counter treated as zero, a quote treated as a token count, a negative
 price in an export, overlapping reads accepted as free input, a negative
-rate authorizing a request and a negative rate imported from a catalog.
+rate authorizing a request, a negative rate imported from a catalog and
+a long summary missing its ending.
 
 [Pricing](Coder/Pricing.lean) interprets the subtraction expressions and
 renders them into [partition.rs](../src/usage/partition.rs). The source

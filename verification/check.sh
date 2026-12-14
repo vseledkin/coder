@@ -223,6 +223,8 @@ reject_changed_observation imageMentions 'a backup name selecting an image' \
     's/\[10,0\]/[10,1]/'
 reject_changed_observation attachmentLabels 'a file reusing the clipboard number' \
     's/\[40,2,0,52,48,/[40,2,1,52,48,/'
+reject_changed_observation summaryText 'a long summary losing its ending in full mode' \
+    's/\[2,100,1,1\]/[2,100,0,1]/'
 reject_changed_observation cachePrices 'a negative cache rate authorizing another request' \
     's/\[1,1,0,0,0,1,0,0,0\]/[1,1,1,15000,0,0,1,1,1]/'
 reject_changed_observation catalogRates 'a negative cache rate imported from a catalog' \

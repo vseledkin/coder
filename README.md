@@ -330,6 +330,9 @@ each title and its paragraphs to the conversation and replay. `off` hides
 them. Completed steps read “Checked tests” and interrupted steps keep
 “Checking tests”. In print mode, `-p` writes step titles to stderr and
 leaves stdout for the answer. `-p --json` streams structured events.
+For summaries without a bold heading, the activity line and print preview
+use up to 100 characters of the first line. Full mode keeps the entire
+first line, including when reopening a session.
 
 With the built binary on PATH you can also script a task.
 
