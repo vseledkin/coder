@@ -1,8 +1,7 @@
 # Coder
 
-Our goal is to port Microsoft Freehand from `external/FreeHand-main/` to idiomatic Rust.
-Start with authentication and a minimal agent loop. Use the upstream source and
-tests to understand behavior, and document any intentional differences.
+Our goal is to port Microsoft Freehand from `external/FreeHand-main/` to
+idiomatic Rust.
 
 Treat **everything under `external/` as read-only**. Never edit, move, delete,
 format, or generate files there. Run builds and tests from the Rust project

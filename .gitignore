@@ -1,3 +1,7 @@
 /target
 external/*
 /verification/.lake/
+tests/.DS_Store
+.DS_Store
+*.pdf
+*.zip
