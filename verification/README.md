@@ -98,7 +98,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Twenty negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Twenty-two negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -108,8 +108,20 @@ in the transcript, a tool override, an uncharged refusal followed by a main
 request, a stale summary that replaces a concurrent edit, a cut before
 all results have arrived, a previous result masking an interrupted call,
 an inverted checkpoint generation check, lost counters after recovery,
-an inverted call ID comparison, a late result after an interrupt and a
-conflicting command suffix.
+an inverted call ID comparison, a late result after an interrupt, a
+conflicting command suffix, a lock surviving its last owner and deletion
+of a busy session.
+
+[Startup.lean](Coder/Startup.lean) also models ownership during a locked
+operation. A refresh retains a managed reference while replacing the
+session. The last owner explicitly unlocks, regardless of unrelated copies
+of the file descriptor. The proof assumes successful operating system calls
+and that the reference count matches the session owners. It excludes the
+explicit release at the idle prompt. The [lock test](../src/history.rs)
+tries a second real lock as each owner leaves, for one to four owners and
+zero to three duplicate descriptors. The [picker test](../src/terminal/tests.rs)
+compares the visible choices and trash marker with the model for both
+confirmation keys, with and without a competing lock.
 
 [Playback.lean](Coder/Playback.lean) models the serial execution journal.
 Its rules render [playback.rs](../src/history/playback.rs). The model

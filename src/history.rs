@@ -270,7 +270,31 @@ impl Record {
     }
 }
 
-pub fn lock(dir: &Store) -> Result<fs::File> {
+/// A refresh can replace the session while retaining the same lock. Share
+/// one release action between the old and new session, even on error.
+#[derive(Clone)]
+pub(crate) struct SessionLock(std::sync::Arc<Lease>);
+
+struct Lease {
+    file: fs::File,
+}
+
+impl SessionLock {
+    pub(crate) fn file(&self) -> &fs::File {
+        &self.0.file
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        // Closing our descriptor alone can leave the lock held in an
+        // unrelated child between fork and exec. Closing is still the
+        // fallback if an explicit unlock fails during teardown.
+        let _ = self.file.unlock();
+    }
+}
+
+pub(crate) fn lock(dir: &Store) -> Result<SessionLock> {
     // A session selected before another process removed it must stay removed.
     match fs::create_dir(dir.0.join(".state")) {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
@@ -283,7 +307,7 @@ pub fn lock(dir: &Store) -> Result<fs::File> {
         .open(dir.0.join(".state/session.lock"))?;
     file.try_lock()
         .context("Session is already in use or cannot be locked")?;
-    Ok(file)
+    Ok(SessionLock(std::sync::Arc::new(Lease { file })))
 }
 
 pub fn journal(dir: &Store, event: &Value) -> Result<()> {
@@ -839,6 +863,59 @@ fn export_format(dir: &Store, path: Option<&Path>, format: Format) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A duplicate FD models a descriptor held across fork, before exec.
+    // Only managed session references participate in the ownership count.
+    #[test]
+    fn session_lock_ends_with_the_last_owner() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = Store(tmp.path().to_owned());
+        let mut rows = Vec::new();
+        for owners in 1..=4 {
+            for copies in 0..=3 {
+                let guard = lock(&dir).unwrap();
+                let inherited: Vec<_> = (0..copies)
+                    .map(|_| guard.file().try_clone().unwrap())
+                    .collect();
+                let mut active = vec![guard; owners];
+                let probe = || match lock(&dir) {
+                    Ok(_) => 1,
+                    Err(e)
+                        if matches!(
+                            e.downcast_ref::<fs::TryLockError>(),
+                            Some(fs::TryLockError::WouldBlock)
+                        ) =>
+                    {
+                        0
+                    }
+                    Err(e) => panic!("{e:#}"),
+                };
+                let mut row = vec![owners, copies];
+                while !active.is_empty() {
+                    row.push(probe());
+                    assert_eq!(row.last(), Some(&0));
+                    active.pop();
+                }
+                row.push(probe());
+                assert_eq!(row.last(), Some(&1), "owners={owners} copies={copies}");
+                let next = lock(&dir).unwrap();
+                drop(inherited);
+                row.push(probe());
+                assert_eq!(row.last(), Some(&0));
+                drop(next);
+                row.push(probe());
+                assert_eq!(row.last(), Some(&1));
+                rows.push(row);
+            }
+        }
+        if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+            fs::write(
+                PathBuf::from(dir).join("ownership.json"),
+                serde_json::to_vec(&rows).unwrap(),
+            )
+            .unwrap();
+        }
+    }
 
     #[test]
     fn edit_notes_bound_image_lists_and_keep_the_token_delta() {

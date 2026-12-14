@@ -133,6 +133,23 @@ def Coder.startup : List (List Nat) :=
     [busy.toNat, valid.toNat, json.toNat, result.ctorIdx,
      disk.diagnostic.toNat, (!disk.data).toNat]
 
+open Coder.Startup in
+def Coder.ownership : List (List Nat) :=
+  (List.range 4).flatMap fun i =>
+  (List.range 4).map fun k =>
+    let n := i + 1
+    let probes := (List.range (n+1)).map fun j =>
+      (available ((List.replicate j Action.release).foldl step (beginLease n k))).toNat
+    let next := (List.replicate k Action.closeCopy).foldl step (beginLease 1 k)
+    [n,k] ++ probes ++ [(available next).toNat, (available (step next .release)).toNat]
+
+open Coder.Startup in
+def Coder.pickerActions : List (List Nat) :=
+  [true, false].flatMap fun busy =>
+  [false, true].map fun confirmed =>
+    let moved := moveToTrash busy confirmed
+    [busy.toNat, confirmed.toNat, (!moved).toNat, moved.toNat, (!moved).toNat]
+
 open Coder.Discovery in
 def Coder.discovery : List (List Nat) :=
   [false, true].flatMap fun gateway =>

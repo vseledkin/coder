@@ -72,6 +72,7 @@ core history::rejected_edit_after_restart_restores_accepted_input_and_unrepeated
 core history::standalone_lock_precedes_loading_and_failed_loads_preserve_state startup
 core history::tests::edit_notes_bound_image_lists_and_keep_the_token_delta
 core history::tests::history_prefers_the_active_folder_and_keeps_complete_pastes
+core history::tests::session_lock_ends_with_the_last_owner ownership
 core hooks::tests::blocking_hook_with_large_stdin_times_out
 core hooks::tests::core_none_and_include_only_apply_before_overrides
 macos images::clipboard_tiff_conversion_produces_a_png
@@ -273,7 +274,7 @@ core terminal::tests::running_command_becomes_expandable_output
 core terminal::tests::scroll_between_user_messages_resize_and_return_to_the_latest_answer
 core terminal::tests::search_and_history_leave_the_draft_cursor_and_scroll_intact
 core terminal::tests::session_header_is_plain_text_at_every_width
-core terminal::tests::session_picker_manages_other_folders_with_confirmation
+core terminal::tests::session_picker_manages_other_folders_with_confirmation pickerActions
 core terminal::tests::stopped_command_finishes_in_place_while_another_notice_is_visible
 core terminal::tests::streamed_markdown_has_styles_and_a_single_receipt
 core terminal::tests::switching_chats_restarts_paste_numbers_without_resetting_on_refresh

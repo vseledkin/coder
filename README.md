@@ -263,7 +263,10 @@ The exit hint gives the command to resume a saved conversation.
 The `coder --resume` and `/resume` pickers start with interactive chats here.
 Press Ctrl+A to include scripted tasks and other folders, Ctrl+R to rename
 a session and Ctrl+D to move it to trash. Press `y` to confirm removal.
-Esc cancels the action. In plain mode, `--resume` asks for an ID or prefix.
+Esc cancels the action. A session locked by another process stays in the
+picker even if you confirm removal. After a rename or export, a child
+process starting in the background cannot keep the session locked.
+In plain mode, `--resume` asks for an ID or prefix.
 
 You can keep a conversation open in more than one terminal. The session
 lock is released at the prompt. On your next submission, Coder picks up

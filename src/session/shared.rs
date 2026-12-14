@@ -33,21 +33,21 @@ fn revision(dir: &Store) -> Result<Revision> {
 impl Session {
     pub(crate) fn idle(&self) -> Result<Revision> {
         let before = revision(&self.dir)?;
-        self.lock.unlock()?;
+        self.lock.file().unlock()?;
         Ok(before)
     }
 
     /// Never create a missing directory here. An idle session may have been
     /// moved to the trash by another process while the prompt was visible.
     pub(crate) fn reclaim(&self) -> Result<bool> {
-        match self.lock.try_lock() {
+        match self.lock.file().try_lock() {
             Err(fs::TryLockError::WouldBlock) => return Ok(false),
             Err(fs::TryLockError::Error(e)) => return Err(e.into()),
             Ok(()) => (),
         }
         let path = fs::metadata(self.dir.0.join(".state/session.lock"))
             .context("This session was removed while the prompt was open")?;
-        let held = self.lock.metadata()?;
+        let held = self.lock.file().metadata()?;
         ensure!(
             (path.dev(), path.ino()) == (held.dev(), held.ino()),
             "Session lock was replaced"
@@ -96,7 +96,7 @@ impl Session {
             record,
             OpenMode::Resume,
             false,
-            Some(self.lock.try_clone()?),
+            Some(self.lock.clone()),
         )?;
         next.set_bash(self.record.agent)?;
         // A different transcript protocol requires an explicit conversion.
@@ -120,7 +120,7 @@ impl Session {
             return Ok(());
         }
         let updated = crate::history::rename(&self.dir, title, Some(fallback));
-        self.lock.unlock()?;
+        self.lock.file().unlock()?;
         if updated? {
             self.record.title = title.to_owned();
         }

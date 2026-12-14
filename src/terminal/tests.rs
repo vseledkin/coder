@@ -637,13 +637,39 @@ fn session_picker_manages_other_folders_with_confirmation() {
     s.paste("Revised");
     press(&mut s, K::Enter, M::NONE);
     assert_eq!(crate::history::Record::load(&dir).unwrap().title, "Revised");
-    press(&mut s, K::Char('d'), M::CONTROL);
-    press(&mut s, K::Enter, M::NONE);
-    assert!(dir.0.is_dir());
-    press(&mut s, K::Char('d'), M::CONTROL);
-    press(&mut s, K::Char('y'), M::NONE);
-    assert!(temp.path().join("trash/example/.trashed-at").is_file());
-    assert!(s.choices().is_empty());
+    let mut rows = vec![];
+    for busy in [true, false] {
+        let held = busy.then(|| crate::history::lock(&dir).unwrap());
+        for confirm in [false, true] {
+            press(&mut s, K::Char('d'), M::CONTROL);
+            press(
+                &mut s,
+                if confirm { K::Char('y') } else { K::Enter },
+                M::NONE,
+            );
+            let moved = temp.path().join("trash/example/.trashed-at").is_file();
+            let present = dir.0.is_dir();
+            let choices = s.choices().len();
+            assert_eq!(moved, confirm && !busy, "busy={busy} confirm={confirm}");
+            assert_eq!(present, !moved);
+            assert_eq!(choices, usize::from(present));
+            rows.push([
+                usize::from(busy),
+                usize::from(confirm),
+                usize::from(present),
+                usize::from(moved),
+                choices,
+            ]);
+        }
+        drop(held);
+    }
+    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+        std::fs::write(
+            std::path::PathBuf::from(dir).join("pickerActions.json"),
+            serde_json::to_vec(&rows).unwrap(),
+        )
+        .unwrap();
+    }
 }
 
 #[test]

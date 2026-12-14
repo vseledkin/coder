@@ -181,3 +181,7 @@ reject_changed_observation playback 'a late output after an interrupt' \
     's/\[20,0,0,0,0,0,0,0\]/[20,1,1,0,1,0,1,0]/'
 reject_changed_observation legacyPlayback 'an ambiguous command restored from the last candidate' \
     's/\[2,2,2,0,0,0,0,/[2,2,2,0,0,2,2,/'
+reject_changed_observation ownership 'a child keeping the lock after its final owner' \
+    's/\[1,1,0,1,0,1\]/[1,1,0,0,0,1]/'
+reject_changed_observation pickerActions 'a busy session moved to trash' \
+    's/\[1,1,1,0,1\]/[1,1,0,1,0]/'

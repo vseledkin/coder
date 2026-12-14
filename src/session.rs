@@ -100,7 +100,7 @@ pub struct Session {
     pub dir: Store,
     pub meter: Meter,
     pub(crate) checkpoints: crate::snapshots::Checkpoints,
-    lock: fs::File,
+    lock: history::SessionLock,
     generation: u64,
     pub extra: Value,
     template: String,
@@ -393,7 +393,7 @@ impl Session {
         mut record: Record,
         mode: OpenMode<'_>,
         json: bool,
-        held: Option<fs::File>,
+        held: Option<history::SessionLock>,
     ) -> Result<Self> {
         let refreshing = held.is_some();
         let new = mode == OpenMode::New;
