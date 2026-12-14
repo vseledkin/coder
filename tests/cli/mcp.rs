@@ -36,42 +36,106 @@ fn tools_pagination_rejects_cycles_and_partial_lists_but_allows_the_last_page() 
 echo '{"jsonrpc":"2.0","id":1,"result":{}}'
 read -r ready
 id=1
-while read -r request; do
+for page do
+    IFS= read -r request || exit 1
+    printf '%s\n' "$request" >> requests
     id=$((id+1))
-    next=' ,"nextCursor":"page'"$id"'"'
-    case "$MODE" in
-        cycle) next=',"nextCursor":"same"';;
-        invalid) next=',"nextCursor":123';;
-        valid) if test "$id" = 51; then next=; fi;;
-    esac
-    echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"tools":[{"name":"tool'"$id"'"}]'"$next"'}}'
+    printf '{"jsonrpc":"2.0","id":%d,"result":%s}\n' "$id" "$page"
 done"#;
-    success(
-        f.cmd(&["mcp", "add", "pages", "--", "/bin/sh", "-c", worker])
-            .spawn()
-            .unwrap(),
-    );
-    let list = |mode: &str| {
-        f.cmd(&["mcp", "tools", "pages", "--json"])
-            .env("MODE", mode)
-            .output()
-            .unwrap()
+    let page = |n: u64, next: Value| json!({"tools":[{"name":format!("t{n}")}],"nextCursor":next});
+    let first = page(1, json!("中 /+?="));
+    let mut cases = vec![
+        vec![json!({"tools":[]})],
+        vec![first.clone(), json!({"tools":[]})],
+        vec![first.clone(), page(2, json!(""))],
+        vec![json!({"tools":[],"nextCursor":"x"}), page(2, Value::Null)],
+    ];
+    let mut rejected = vec![
+        vec![first.clone(), page(2, json!("b")), first.clone()],
+        vec![page(1, json!(123))],
+        vec![first.clone(), page(2, json!(false))],
+        vec![first.clone(), page(2, json!(0))],
+        vec![json!({})],
+        vec![first.clone(), json!({})],
+        vec![first.clone(), json!({"tools":null})],
+        vec![first.clone(), json!({"tools":"partial"})],
+        vec![first.clone(), Value::Null],
+    ];
+    let full = || {
+        (1..50)
+            .map(|n| page(n, json!(n.to_string())))
+            .collect::<Vec<_>>()
     };
-    for (mode, expected) in [
-        ("cycle", "cursor"),
-        ("invalid", "cursor"),
-        ("endless", "50 pages"),
-    ] {
-        let out = list(mode);
-        assert_eq!(out.status.code(), Some(1));
-        assert!(out.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&out.stderr).contains(expected));
+    let mut complete = full();
+    complete.push(page(50, Value::Null));
+    cases.push(complete);
+    for last in [page(50, json!("50")), page(50, json!("1")), json!({})] {
+        let mut pages = full();
+        pages.push(last);
+        // A 51st page must never be requested, even when it would terminate.
+        pages.push(page(51, Value::Null));
+        rejected.push(pages);
     }
-    let out = list("valid");
-    assert!(out.status.success());
-    let tools: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(tools.len(), 50);
-    assert_eq!(tools[49]["name"], "tool51");
+
+    let valid = cases.len();
+    cases.extend(rejected);
+    let mut rows = vec![];
+    let trace = f.home.path().join("requests");
+    for (case, pages) in cases.into_iter().enumerate() {
+        fs::write(&trace, "").unwrap();
+        let mut args = vec!["-c".to_owned(), worker.into(), "pages".into()];
+        args.extend(pages.iter().map(Value::to_string));
+        let cfg = json!({"mcp_servers":{"pages":{"command":"/bin/sh","args":args}}});
+        fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+        let out = f
+            .cmd(&["mcp", "tools", "pages", "--json"])
+            .output()
+            .unwrap();
+        let requests = fs::read_to_string(&trace).unwrap();
+        for (i, line) in requests.lines().enumerate() {
+            let msg: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(msg["method"], "tools/list");
+            if i == 0 {
+                assert!(msg.get("params").is_none());
+            } else {
+                assert_eq!(msg["params"], json!({"cursor":pages[i-1]["nextCursor"]}));
+            }
+        }
+        let count = requests.lines().count();
+        assert!((1..=50).contains(&count));
+        assert_eq!(out.status.success(), case < valid, "case {case}: {out:?}");
+        let mut row = vec![case as u64, count as u64];
+        if out.status.success() {
+            let tools: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
+            let expected: Vec<_> = pages
+                .iter()
+                .flat_map(|p| p["tools"].as_array().unwrap())
+                .collect();
+            assert_eq!(tools.iter().collect::<Vec<_>>(), expected);
+            row.push(0);
+            for tool in tools {
+                let name = tool["name"].as_str().unwrap();
+                row.push(name.strip_prefix('t').unwrap().parse().unwrap());
+            }
+        } else {
+            assert_eq!(out.status.code(), Some(1));
+            assert!(out.stdout.is_empty());
+            let error = String::from_utf8_lossy(&out.stderr);
+            row.push(if error.contains("expected a tools array") {
+                1
+            } else if error.contains("Invalid tools/list cursor") {
+                2
+            } else if error.contains("Repeated tools/list cursor") {
+                3
+            } else if error.contains("50 pages") {
+                4
+            } else {
+                panic!("case {case}: {error}");
+            });
+        }
+        rows.push(row);
+    }
+    super::design::observe("toolPages.json", &rows);
 }
 
 #[test]

@@ -21,7 +21,8 @@ for line in sys.stdin:
     if message["method"] == "initialize":
         result = {"protocolVersion": "2025-06-18"}
     elif message["method"] == "tools/list":
-        if message.get("params", {}).get("cursor") == "page2":
+        if "params" in message:
+            assert message["params"] == {"cursor":"page2"}
             result = {"tools":[{"name":"increment"}]}
         else:
             result = {"tools":[{"name":"info"}],"nextCursor":"page2"}

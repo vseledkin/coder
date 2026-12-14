@@ -11,9 +11,10 @@ use clap::{Args, Subcommand};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 pub(crate) mod editor;
+mod pagination;
 mod persistent;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     env,
     io::{BufRead, BufReader, Write},
     process::{Child, Command, ExitCode, Stdio},
@@ -689,37 +690,15 @@ impl<'a> Rpc<'a> {
         Ok(None)
     }
 
-    fn tools(&mut self) -> Result<Vec<Value>> {
-        // Match the upstream ceiling while allowing the final page to finish.
-        const MAX_PAGES: usize = 50;
-        let mut found = Vec::new();
-        let mut cursors = HashSet::new();
-        let mut params = json!({});
-        for _ in 0..MAX_PAGES {
-            let mut result = self.request("tools/list", params)?;
-            if let Some(Value::Array(items)) = result.get_mut("tools").map(Value::take) {
-                found.extend(items.into_iter().filter(|t| field(t, "name").is_some()));
-            }
-            let next = &result["nextCursor"];
-            if next.is_null() || next == "" {
-                return Ok(found);
-            }
-            let next = next.as_str().context("Invalid tools/list cursor")?;
-            ensure!(
-                cursors.insert(next.to_owned()),
-                "Repeated tools/list cursor"
-            );
-            params = json!({"cursor":next});
-        }
-        bail!("Incomplete tools list after {MAX_PAGES} pages")
-    }
-
     fn request(&mut self, method: &str, params: Value) -> Result<Value> {
         if let Some(proxy) = &mut self.proxy {
             return proxy.request(method, params, self.timeout);
         }
         self.id += 1;
-        let req = json!({"jsonrpc":"2.0","id":self.id,"method":method,"params":params});
+        let mut req = json!({"jsonrpc":"2.0","id":self.id,"method":method});
+        if !params.is_null() {
+            req["params"] = params;
+        }
         if let Some(response) = self.send(&req)? {
             if response
                 .headers()

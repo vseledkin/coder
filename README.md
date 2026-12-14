@@ -972,7 +972,10 @@ By default each operation opens a fresh stdio or HTTP session. The optional
 socket until it is idle for five minutes or the server definition changes.
 Stdio servers inherit the launching process's working directory unless the
 server definition sets `cwd`. The `env` map overrides inherited variables.
-Coder follows paginated tool lists. A persistent server can keep its state
+Coder follows up to 50 pages of tools. Each page must include a `tools`
+array. If a page is malformed, a cursor repeats, or page 50 still points
+to another page, Coder reports an error and prints no partial list.
+A persistent server can keep its state
 across Coder and Freehand calls when both explicitly use the same home and
 the socket fits under `mcp/`. For long paths Coder isolates sockets by home
 in a private directory under `/tmp`. Coder reads a queued reply even if

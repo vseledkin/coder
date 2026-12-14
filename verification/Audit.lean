@@ -32,6 +32,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Playback.compatible, ``Playback.closes, ``Playback.rejected, ``Playback.latest,
   ``Playback.fold_equiv, ``Playback.fold_common, ``Playback.conflict_sticks,
   ``Playback.consumed, ``Playback.bounded, ``Playback.sound, ``Playback.conflict, ``Playback.missing,
+  ``Pagination.bounded, ``Pagination.malformed, ``Pagination.cycle, ``Pagination.complete,
+  ``Pagination.last_allowed, ``Pagination.no_overrun,
   ``Framing.assemble, ``Framing.split, ``Framing.expiry,
   ``Framing.queued, ``Framing.invalid_reply, ``Framing.race, ``Framing.once,
   ``Pairs.slot_count, ``Pairs.conservation, ``Pairs.separated, ``Pairs.matched,

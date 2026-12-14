@@ -8,6 +8,7 @@ import Coder.Playback
 import Coder.Pairs
 import Coder.Compaction
 import Coder.Framing
+import Coder.Pagination
 import Coder.Followup
 import Coder.Transcript
 import Coder.Steering
@@ -515,6 +516,8 @@ def Coder.withdrawal : List (List Nat) :=
     let (out, pending) := pop rows.reverse
     let draft := out.toList.map Prod.fst
     [mask, draft.headD 0] ++ pending.reverse.map Prod.fst ++ draft
+
+def Coder.toolPages := Pagination.observed
 
 def Coder.earlyReply := Framing.observed
 

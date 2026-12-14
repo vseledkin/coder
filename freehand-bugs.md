@@ -534,3 +534,22 @@ Both workers already read newline-delimited requests. Coder now sends
 one line and reads the reply directly. The [socket regression
 test](src/mcp/persistent.rs) forces peer closure before the final write
 returns and checks success, a server error, empty input and truncated JSON.
+
+## FH-025 · A malformed MCP page silently truncates tool discovery
+
+**Impact** · An incomplete server reply looks like a complete tool list.
+An agent can conclude that a tool on a later page does not exist.
+
+Use a local stdio server with `mcp tools test --json`. On the first
+`tools/list` request, return `{"tools":[{"name":"one"}],"nextCursor":"again"}`.
+For the second result try `{}`, `{"tools":null}`, `{"tools":"partial"}`
+or `null`. Both Freehand and Coder at `599db21` printed just `one` and
+exited successfully in all four cases. Freehand also accepts `false`
+and `0` as final cursors. Its client treats any falsy cursor as termination.
+
+Coder now requires a tools array on every page and rejects non-string
+cursors other than null. A valid empty array can still finish the list.
+Malformed pages, cycles and unfinished pagination at the limit leave stdout
+empty and return a failure. The [process test](tests/cli/mcp.rs) checks the
+exit status, request parameters and output against the [pagination
+model](verification/Coder/Pagination.lean).
