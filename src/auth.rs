@@ -25,7 +25,9 @@ pub struct Store(pub PathBuf);
 pub struct Data {
     pub active: Option<String>,
     pub accounts: BTreeMap<String, Value>,
-    pub api_keys: BTreeMap<String, String>,
+    // Preserve unrecognized entries during a targeted change. Only nonempty
+    // string credentials are available for use or shown as saved keys.
+    api_keys: BTreeMap<String, Value>,
     #[serde(flatten)]
     extra: BTreeMap<String, Value>,
 }
@@ -40,12 +42,43 @@ impl Data {
             .is_some_and(|a| field(a, "refresh_token").is_some() && a["plan_usage"] == true)
     }
 
+    pub(crate) fn has_local_tokens(&self) -> bool {
+        self.account().is_some_and(has_tokens)
+    }
+
+    pub(crate) fn saved_key(&self, name: &str) -> Option<&str> {
+        self.api_keys.get(name)?.as_str().filter(|v| !v.is_empty())
+    }
+
+    pub(crate) fn saved_names(&self) -> impl Iterator<Item = &str> {
+        self.api_keys
+            .keys()
+            .map(String::as_str)
+            .filter(|name| valid_name(name) && self.saved_key(name).is_some())
+    }
+
     pub fn key(&self, name: &str) -> Option<String> {
+        if !valid_name(name) {
+            return None;
+        }
         env::var(name)
             .ok()
             .filter(|v| !v.is_empty())
-            .or_else(|| self.api_keys.get(name).filter(|v| !v.is_empty()).cloned())
+            .or_else(|| self.saved_key(name).map(str::to_owned))
     }
+}
+
+pub(crate) fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name
+            .chars()
+            .any(|c| c == '=' || c.is_control() || c.is_whitespace())
+}
+
+fn has_tokens(account: &Value) -> bool {
+    ["access_token", "id_token", "refresh_token"]
+        .iter()
+        .any(|name| !account[*name].is_null())
 }
 
 pub fn field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -140,11 +173,12 @@ impl Store {
     }
 
     pub fn set_key(&self, name: &str, key: Option<String>) -> Result<bool> {
+        ensure!(valid_name(name), "Invalid key variable");
         let _guard = self.lock("auth.lock")?;
         let mut data = self.load()?;
         if let Some(key) = key {
             ensure!(!key.is_empty(), "No key given. Nothing was saved.");
-            data.api_keys.insert(name.into(), key);
+            data.api_keys.insert(name.into(), Value::String(key));
         } else if data.api_keys.remove(name).is_none() {
             return Ok(false);
         }
@@ -185,6 +219,7 @@ impl Store {
         let _guard = self.lock("auth.lock")?;
         let mut data = self.load()?;
         let account = data.accounts.entry(sub.into()).or_insert_with(|| json!({}));
+        ensure!(account.is_object(), "Invalid account record in auth.json");
         let first = field(account, "client_id").is_none();
         account["subject"] = json!(sub);
         account["issuer"] = claims["iss"].clone();
@@ -244,11 +279,15 @@ impl Store {
         else {
             return Ok(None);
         };
-        let Some(refresh) = field(account, "refresh_token") else {
+        if !has_tokens(account) {
             return Ok(None);
-        };
+        }
+        // A damaged or partial sign-in may only have an access or ID token.
+        // Clear it locally even when remote revocation is impossible.
         let revoked = field(account, "issuer").is_none_or(|issuer| issuer == api.base)
-            && field(account, "client_id").is_some_and(|id| api.revoke(id, refresh));
+            && field(account, "client_id")
+                .zip(field(account, "refresh_token"))
+                .is_some_and(|(id, refresh)| api.revoke(id, refresh));
         clear(account);
         self.save(&data)?;
         Ok(Some(revoked))

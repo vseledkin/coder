@@ -42,10 +42,10 @@ use serde_json::Value;
 use std::{
     cell::RefCell,
     env, fs,
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
@@ -140,10 +140,24 @@ pub fn output(args: std::fmt::Arguments<'_>, err: bool, newline: bool) {
         send(Update::Output(s, err));
     } else {
         let tail = if newline { "\n" } else { "" };
-        if err {
-            eprint!("{args}{tail}")
+        // A one-shot answer may go straight to a terminal. Preserve the
+        // original bytes for pipes and files used by scripts.
+        let tty = if err {
+            io::stderr().is_terminal()
         } else {
-            print!("{args}{tail}")
+            io::stdout().is_terminal()
+        };
+        let safe;
+        let output: &dyn std::fmt::Display = if tty {
+            safe = tty_text(&args.to_string());
+            &safe
+        } else {
+            &args
+        };
+        if err {
+            eprint!("{output}{tail}")
+        } else {
+            print!("{output}{tail}")
         }
     }
 }
@@ -497,9 +511,40 @@ impl Queue {
         self.0.lock().expect("terminal queue poisoned")
     }
 }
-pub struct Guard(Option<thread::JoinHandle<()>>, pub(crate) Queue);
+#[derive(Default)]
+struct Termination {
+    signal: Arc<AtomicUsize>,
+    handlers: Vec<signal_hook::SigId>,
+}
+impl Drop for Termination {
+    fn drop(&mut self) {
+        for handler in self.handlers.drain(..) {
+            signal_hook::low_level::unregister(handler);
+        }
+    }
+}
+
+pub struct Guard(
+    Option<thread::JoinHandle<()>>,
+    pub(crate) Queue,
+    Termination,
+);
 impl Guard {
+    pub(crate) fn stopping(&self) -> bool {
+        self.2.signal.load(Ordering::Relaxed) != 0
+    }
+
     pub fn start(tx: mpsc::Sender<Input>, cancel: Arc<AtomicBool>) -> io::Result<Self> {
+        // Signal handlers only set a flag. The renderer restores terminal
+        // modes and the main thread can cancel and reap outstanding tools.
+        let mut termination = Termination::default();
+        for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGHUP] {
+            termination.handlers.push(signal_hook::flag::register_usize(
+                signal,
+                termination.signal.clone(),
+                signal as usize,
+            )?);
+        }
         terminal::enable_raw_mode()?;
         let scope = Restore;
         execute!(
@@ -509,17 +554,19 @@ impl Guard {
             Hide
         )?;
         let (updates, rx) = mpsc::channel();
-        UPDATES.with_borrow_mut(|out| *out = Some(updates));
         let queue = Queue::default();
         let mut screen = Screen {
             queued: queue.clone(),
+            exit_signal: termination.signal.clone(),
             ..Default::default()
         };
-        let worker = thread::spawn(move || {
+        let worker = thread::Builder::new().spawn(move || {
             let result = screen.run(rx, tx, cancel.clone());
             screen.appearance.close();
             drop(scope);
-            if let Err(e) = result {
+            if screen.exit_signal.load(Ordering::Relaxed) != 0 {
+                cancel.store(true, Ordering::Relaxed);
+            } else if let Err(e) = result {
                 cancel.store(true, Ordering::Relaxed);
                 eprintln!("Terminal error: {e}. Try --plain.");
             } else {
@@ -540,8 +587,9 @@ impl Guard {
                     }
                 }
             }
-        });
-        Ok(Self(Some(worker), queue))
+        })?;
+        UPDATES.with_borrow_mut(|out| *out = Some(updates));
+        Ok(Self(Some(worker), queue, termination))
     }
 }
 impl Drop for Guard {
@@ -550,6 +598,10 @@ impl Drop for Guard {
         UPDATES.with_borrow_mut(|out| *out = None);
         if let Some(worker) = self.0.take() {
             let _ = worker.join();
+        }
+        let signal = self.2.signal.load(Ordering::Relaxed);
+        if signal != 0 {
+            let _ = signal_hook::low_level::emulate_default_handler(signal as i32);
         }
     }
 }
@@ -579,6 +631,7 @@ impl Drop for Restore {
 }
 #[derive(Default)]
 struct Screen {
+    exit_signal: Arc<AtomicUsize>,
     shell: Option<crate::control::Manual>,
     foreground: Option<manual::Job>,
     appearance: theme::Appearance,
@@ -649,7 +702,7 @@ struct Screen {
     height: usize,
 }
 
-pub(crate) fn clean(s: &str) -> String {
+fn terminal_controls() -> &'static regex::Regex {
     static ESCAPES: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(concat!(
             r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|",
@@ -657,7 +710,22 @@ pub(crate) fn clean(s: &str) -> String {
         ))
         .expect("terminal control sequence pattern")
     });
-    ESCAPES.replace_all(s, "").into_owned()
+    &ESCAPES
+}
+
+pub(crate) fn clean(s: &str) -> String {
+    terminal_controls().replace_all(s, "").into_owned()
+}
+
+fn tty_text(s: &str) -> String {
+    // JSON encodes C0 controls but allows literal DEL and C1. Escape those
+    // on the terminal so parsing an event still recovers the exact reply.
+    terminal_controls()
+        .replace_all(s, |m: &regex::Captures<'_>| match m[0].chars().next() {
+            Some(ch @ '\x7f'..='\u{9f}') => format!("\\u{:04x}", ch as u32),
+            _ => String::new(),
+        })
+        .into_owned()
 }
 impl Screen {
     fn run_live(&mut self, command: &str, args: &str) {
@@ -829,7 +897,9 @@ impl Screen {
                 self.vim = vim;
                 self.normal &= vim;
                 self.mouse = mouse;
-                if theme != "auto" || !self.appearance.auto {
+                // An unanswered background query leaves the last palette
+                // intact. Initial auto mode already uses the environment.
+                if theme != "auto" {
                     self.theme = Theme::new(&theme);
                 }
                 self.appearance.configure(theme == "auto");
@@ -964,6 +1034,10 @@ impl Screen {
         let mut size = terminal::size()?;
         self.appearance.attached = true;
         loop {
+            if self.exit_signal.load(Ordering::Relaxed) != 0 {
+                cancel.store(true, Ordering::Relaxed);
+                return Ok(());
+            }
             if !self.apply_updates(&rx, &tx, &mut dirty) {
                 return Ok(());
             }
@@ -973,7 +1047,7 @@ impl Screen {
                     && !self.session_picker.active)
             {
                 // The composer must not receive input before replay or between sign-in fields.
-                match rx.recv() {
+                match rx.recv_timeout(Duration::from_millis(50)) {
                     Ok(update) => {
                         if !self.update(update) {
                             return Ok(());
@@ -981,7 +1055,8 @@ impl Screen {
                         dirty = true;
                         continue;
                     }
-                    Err(_) => return Ok(()),
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
                 }
             }
             if self.clear {

@@ -225,18 +225,15 @@ pub(crate) fn sign_out(store: &Store, api: &OpenAi, route: &Route, service: &str
     let _questions = Questions;
     let data = store.load()?;
     let mut entries = Vec::new();
-    if data
-        .account()
-        .is_some_and(|a| field(a, "refresh_token").is_some())
-    {
+    if data.has_local_tokens() {
         entries.push(("chatgpt".to_owned(), "ChatGPT sign-in".to_owned()));
     }
-    for name in data.api_keys.keys() {
+    for name in data.saved_names() {
         let label = SERVICES
             .as_object()
             .into_iter()
             .flat_map(|m| m.values())
-            .find(|v| v["api_key_env"] == name.as_str())
+            .find(|v| v["api_key_env"] == name)
             .and_then(|v| field(v, "label"))
             .unwrap_or(name);
         entries.push((format!("key:{name}"), format!("{label} API key")));

@@ -315,6 +315,11 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         cli.json |= *json;
         return session::task::run(&cli, &store, &oauth, directory, message.as_deref());
     }
+    // Removing a credential does not depend on model or project settings.
+    if let Some(Action::Logout { service, key_env }) = &cli.command {
+        logout(&store, &oauth, service, key_env.as_deref())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let settings = match config::settings(&store) {
         Ok(settings) => settings,
         Err(error) => {
@@ -322,7 +327,7 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         }
     };
     match cli.command.take() {
-        Some(Action::RunSession { .. }) => unreachable!("handled above"),
+        Some(Action::RunSession { .. } | Action::Logout { .. }) => unreachable!("handled above"),
         Some(Action::Acp {
             allow_bash,
             model,
@@ -361,9 +366,6 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         Some(Action::Trust) => project::set_trust(&store, true)?,
         Some(Action::Untrust) => project::set_trust(&store, false)?,
         Some(Action::Login(args)) => login(&store, &oauth, &settings, &args)?,
-        Some(Action::Logout { service, key_env }) => {
-            logout(&store, &oauth, &service, key_env.as_deref())?
-        }
         Some(Action::Status) => {
             if !status(&store, &settings)? {
                 return Ok(ExitCode::FAILURE);
@@ -389,10 +391,7 @@ fn login(store: &Store, api: &oauth::OpenAi, settings: &Value, args: &Login) -> 
         .as_deref()
         .or_else(|| field(spec, "api_key_env"))
     {
-        ensure!(
-            !name.is_empty() && !name.contains('='),
-            "Invalid key variable"
-        );
+        ensure!(auth::valid_name(name), "Invalid key variable");
         let label = args
             .key_env
             .as_deref()
@@ -500,10 +499,11 @@ fn logout(store: &Store, api: &oauth::OpenAi, service: &str, key_env: Option<&st
     Ok(())
 }
 
-fn identity(account: &Value) -> &str {
-    field(account, "email")
+fn identity(account: &Value) -> String {
+    let name = field(account, "email")
         .or_else(|| field(account, "subject"))
-        .unwrap_or("your account")
+        .unwrap_or("your account");
+    history::single_line(name)
 }
 
 fn key_sources<'a>(
@@ -512,7 +512,7 @@ fn key_sources<'a>(
     current: Option<&'a str>,
 ) -> Vec<(&'a str, &'static str)> {
     let mut names: BTreeSet<&str> = config::names().collect();
-    names.extend(data.api_keys.keys().map(String::as_str));
+    names.extend(data.saved_names());
     names.extend(field(settings, "api_key_env"));
     names.extend(current);
     if let Some(key) = field(&settings["gateway"], "api_key_env") {
@@ -520,10 +520,11 @@ fn key_sources<'a>(
     }
     names
         .into_iter()
+        .filter(|name| auth::valid_name(name))
         .filter_map(|name| {
             if env::var(name).is_ok_and(|s| !s.is_empty()) {
                 Some((name, "environment"))
-            } else if data.api_keys.get(name).is_some_and(|s| !s.is_empty()) {
+            } else if data.saved_key(name).is_some() {
                 Some((name, "saved"))
             } else {
                 None
@@ -629,9 +630,12 @@ fn status(store: &Store, settings: &Value) -> Result<bool> {
     } else {
         ui_println!(
             "Provider of new sessions: {}",
-            field(settings, "provider").unwrap_or(RESPONSES)
+            history::single_line(field(settings, "provider").unwrap_or(RESPONSES))
         );
     }
-    ui_println!("Credentials: {}", store.0.join("auth.json").display());
+    ui_println!(
+        "Credentials: {}",
+        history::single_line(&store.0.join("auth.json").to_string_lossy())
+    );
     Ok(found || keys)
 }

@@ -585,11 +585,23 @@ impl Screen {
         self.edge(self.input.len() - word.len() + end, true)
     }
     pub(super) fn run_external(&mut self, command: &mut Command) -> io::Result<()> {
+        use wait_timeout::ChildExt;
+        let exit_signal = self.exit_signal.clone();
         self.with_shell_terminal(|| {
-            if command.status()?.success() {
-                Ok(())
-            } else {
-                Err(io::Error::other("Command did not complete successfully"))
+            let mut child = command.spawn()?;
+            loop {
+                if let Some(status) = child.wait_timeout(Duration::from_millis(50))? {
+                    return if status.success() {
+                        Ok(())
+                    } else {
+                        Err(io::Error::other("Command did not complete successfully"))
+                    };
+                }
+                if exit_signal.load(Ordering::Relaxed) != 0 {
+                    let _ = child.kill();
+                    child.wait()?;
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
             }
         })
     }
@@ -606,7 +618,16 @@ impl Screen {
             LeaveAlternateScreen
         )?;
         terminal::disable_raw_mode()?;
-        let result = run();
+        // An editor can exit with echo or canonical input disabled. Restore
+        // the shell state before crossterm captures its next baseline.
+        let result = (|| {
+            use nix::sys::termios::{SetArg, tcgetattr, tcsetattr};
+            let stdin = io::stdin();
+            let original = tcgetattr(&stdin)?;
+            let result = run();
+            tcsetattr(&stdin, SetArg::TCSANOW, &original)?;
+            result
+        })();
         terminal::enable_raw_mode()?;
         execute!(
             io::stdout(),

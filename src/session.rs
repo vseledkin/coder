@@ -449,6 +449,23 @@ impl Session {
                 .cloned()
                 .unwrap_or_else(|| json!("auto"));
         }
+        // A missing retry option in a saved session means the runtime
+        // default. Only a new session inherits today's home preferences.
+        if new {
+            for key in [
+                "request_max_retries",
+                "stream_max_retries",
+                "stream_idle_timeout_ms",
+                "unbounded_connection_retries",
+                "retry_budget_s",
+            ] {
+                if record.config.get(key).is_none()
+                    && (settings.get(key).is_some() || key == "retry_budget_s")
+                {
+                    record.config[key] = settings[key].clone();
+                }
+            }
+        }
         for key in [
             "compaction",
             "pricing_per_token",
@@ -458,18 +475,13 @@ impl Session {
             "image_max_bytes",
             "keep_reasoning_items",
             "accounts",
-            "request_max_retries",
             "stream",
             "prompt_cache_key",
             "parallel_tool_calls",
             "reasoning_summary",
             "benchmark",
-            "stream_max_retries",
-            "stream_idle_timeout_ms",
-            "unbounded_connection_retries",
             "send_reasoning",
             "mid_turn_steering",
-            "retry_budget_s",
             "status_line",
             "max_cost_usd",
         ] {

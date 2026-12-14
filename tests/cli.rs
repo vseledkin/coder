@@ -1034,3 +1034,121 @@ fn new_install_uses_coder_name_and_home() {
     assert!(f.home.path().join(".coder/auth.json").is_file());
     assert!(!f.home.path().join(".freehand").exists());
 }
+
+#[test]
+fn changing_the_endpoint_does_not_forward_saved_credentials() {
+    let f = Fixture::new();
+    f.seed(4102444800);
+    let path = f.home.path().join("config.json");
+    for (mode, endpoint, explicit, expected) in [
+        ("api_key", "https://api.openai.com/v1", false, None),
+        (
+            "api_key",
+            "https://api.openai.com/v1",
+            true,
+            Some("Bearer fake-key"),
+        ),
+        ("api_key", f.base.as_str(), false, Some("Bearer fake-key")),
+        ("chatgpt", "https://api.openai.com/v1", false, None),
+        ("google", "https://gateway.invalid/v1", false, None),
+    ] {
+        let mut cfg = json!({"api_base":endpoint,"auth":mode});
+        if mode == "api_key" {
+            cfg["api_key_env"] = json!("NAMED_KEY");
+        }
+        if mode == "google" {
+            cfg["provider"] = json!("openai-chat");
+        }
+        fs::write(&path, cfg.to_string()).unwrap();
+        let mut cmd = f.cmd(&["--api-base", &format!("{}/", f.base)]);
+        if explicit {
+            cmd.args(["--api-key-env", "NAMED_KEY"]);
+        }
+        let child = cmd
+            .arg("models")
+            .env("NAMED_KEY", "fake-key")
+            .env("OPENAI_API_KEY", "never-implicit")
+            .spawn()
+            .unwrap();
+        let request = f.request("/models");
+        assert_eq!(header(&request, "authorization"), expected, "{mode}");
+        reply(request, 200, json!({"data":[]}));
+        assert_eq!(success(child), "");
+        assert_eq!(f.read("config.json"), cfg);
+    }
+}
+
+#[test]
+fn logout_clears_partial_tokens_without_changing_other_accounts_or_settings() {
+    let f = Fixture::new();
+    let other = json!({"subject":"other","client_id":"other-client","refresh_token":"keep-refresh","access_token":"keep-access"});
+    let data = json!({"active":"one","accounts":{
+        "one":{"subject":"one","client_id":"registration","access_token":"partial","id_token":"identity","expires_at":1},
+        "other":other},"api_keys":{"OPENAI_API_KEY":"remove","CUSTOM":"keep"}});
+    fs::write(f.home.path().join("auth.json"), data.to_string()).unwrap();
+    let cfg = f.home.path().join("config.json");
+    fs::write(&cfg, "{broken").unwrap();
+    let log = success(f.cmd(&["logout"]).spawn().unwrap());
+    assert!(log.contains("Signed out locally"), "{log}");
+    assert!(success(f.cmd(&["logout"]).spawn().unwrap()).contains("Not signed in"));
+    success(f.cmd(&["logout", "openai"]).spawn().unwrap());
+    let saved = f.read("auth.json");
+    assert_eq!(saved["active"], "one");
+    assert_eq!(
+        saved["accounts"]["one"],
+        json!({"subject":"one","client_id":"registration"})
+    );
+    assert_eq!(saved["accounts"]["other"], other);
+    assert_eq!(saved["api_keys"], json!({"CUSTOM":"keep"}));
+    assert_eq!(fs::read(cfg).unwrap(), b"{broken");
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn invalid_key_entries_do_not_disable_valid_credentials() {
+    let f = Fixture::new();
+    let keys =
+        json!({"OPENAI_API_KEY":"good-private","EMPTY":"","DAMAGED":null,"FUTURE":{"version":2}});
+    fs::write(
+        f.home.path().join("auth.json"),
+        json!({"api_keys":keys}).to_string(),
+    )
+    .unwrap();
+    let status = success(f.cmd(&["status"]).spawn().unwrap());
+    assert!(status.contains("OPENAI_API_KEY: saved"), "{status}");
+    for private in ["good-private", "EMPTY", "DAMAGED", "FUTURE"] {
+        assert!(!status.contains(private));
+    }
+    let child = f.task(&["--api-key-env", "OPENAI_API_KEY"]);
+    let req = f.request("/responses");
+    assert_eq!(header(&req, "authorization"), Some("Bearer good-private"));
+    reply(req, 200, text("ok"));
+    assert_eq!(success(child), "ok\n");
+    f.save(&["login", "--key-env", "CUSTOM"], "added");
+    success(f.cmd(&["logout", "--key-env", "CUSTOM"]).spawn().unwrap());
+    assert_eq!(f.read("auth.json")["api_keys"], keys);
+}
+
+#[test]
+fn status_keeps_untrusted_account_labels_on_one_line() {
+    let f = Fixture::new();
+    f.seed(4102444800);
+    let mut data = f.read("auth.json");
+    data["accounts"]["u"]["email"] = json!("test@example.org\nsecond\x1b[31m");
+    data["api_keys"] = json!({"BAD\nNAME":"fake-credential"});
+    fs::write(f.home.path().join("auth.json"), data.to_string()).unwrap();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"provider":"custom\tname\x1b[31m"}).to_string(),
+    )
+    .unwrap();
+    let status = success(f.cmd(&["status"]).spawn().unwrap());
+    assert!(status.contains("Provider of new sessions: custom name\n"));
+    assert!(
+        status.starts_with("Signed in with ChatGPT as test@example.org second\n"),
+        "{status}"
+    );
+    assert!(
+        !status.contains('\x1b') && !status.contains("BAD") && !status.contains("fake-credential")
+    );
+}

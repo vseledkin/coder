@@ -846,3 +846,98 @@ containing a space also closed the picker prematurely.
 
 Coder [checks the selected image bytes](tests/cli/terminal.rs) in a real
 terminal with competing names, both kinds of quotes and a literal `@`.
+
+## FH-046 · Changing the API address forwards a saved credential
+
+**Impact** · A temporary endpoint override can send the previous service's
+key to a different service.
+
+In an isolated home configure the OpenAI address, API key authentication
+and a custom `api_key_env` naming a synthetic saved key. Override only
+`--api-base` with a second, local endpoint. The Freehand request arrived
+with an Authorization header. Both programs returned the local answer.
+
+Coder [checks the destination](tests/cli.rs) before inheriting a saved
+key name or sign-in mode. An explicit key override still works.
+
+## FH-047 · Signing out can leave active tokens behind
+
+**Impact** · Someone signing out can be told that no login exists while
+local credentials remain.
+
+Leave a synthetic account with access and ID tokens and no refresh token.
+Freehand's `logout` reported that the user was signed out and left the
+tokens in place. Coder [clears the active tokens](tests/cli.rs) even when
+it cannot perform remote revocation, preserving unrelated accounts.
+
+## FH-048 · A malformed settings file blocks credential removal
+
+**Impact** · An unrelated configuration error can delay removing a saved key.
+
+Save a synthetic API key, truncate `config.json` to an opening brace and
+request logout for that key. Freehand stopped with exit code 2 during
+settings validation. Coder [allows targeted logout](tests/cli.rs) and
+leaves the damaged settings untouched.
+
+## FH-049 · An account name can insert terminal rows
+
+**Impact** · Saved identity text can misrepresent the status display.
+
+Put a newline and a terminal color escape in a synthetic account's email
+address. Freehand's `status` emitted both literally. Coder [prints each
+account on one line](tests/cli.rs).
+
+## FH-050 · Valid event streams can lose an MCP response
+
+**Impact** · A completed tool request can appear to have no answer.
+
+Have a loopback MCP server reply with one matching event containing a UTF-8
+byte order mark before the first `data:` field, or separate lines using
+carriage returns alone. Freehand failed to find the matching response.
+Coder [handles both forms](tests/cli/mcp.rs) as well as LF and CRLF.
+
+## FH-051 · A server error can echo private MCP headers
+
+**Impact** · Tool errors can print a configured credential.
+
+Send `X-Private: synthetic-only` to a local MCP fixture. Have it reply with
+a JSON-RPC error containing `Rejected synthetic-only`. Freehand displayed
+the entire message. Coder [redacts the configured value](tests/cli/mcp.rs).
+
+## FH-052 · An ordinary tool error discards the editor's MCP session
+
+**Impact** · Retrying a different tool call can lose server-side state.
+
+On one HTTP server, return a JSON-RPC error with HTTP status 200 for the
+first tool and succeed on the second. Freehand's ACP worker initialized
+the server twice. Coder [keeps the valid session](tests/cli/mcp.rs). An
+expired HTTP session is reopened on the next explicit request.
+
+## FH-053 · Termination leaves a terminal in raw mode
+
+**Impact** · The shell can lose normal input editing and echo after exit.
+
+Open Freehand in a pseudo-terminal, acknowledge appearance notifications,
+type a draft and send SIGTERM. The process exited with echo and canonical
+input disabled. Alternate screen and appearance notifications remained
+active. Coder [checks restoration](tests/cli/terminal.rs) at idle, during a
+request and while Bash or an editor is running.
+
+## FH-054 · A printed response can control the terminal
+
+**Impact** · A provider reply can clear the screen or write to the clipboard.
+
+Direct the output of `-p` to an isolated pseudo-terminal. A mock response
+containing an OSC 52 sequence and an erase-screen sequence reached that
+terminal unchanged in Freehand. Coder [filters terminal destinations](tests/cli/terminal.rs)
+and preserves the original data in pipes and parsed JSON events.
+
+## FH-055 · Decimal retry waits can exceed an equal cap through rounding
+
+**Impact** · A permitted final attempt can be skipped.
+
+Set `retry_budget_s` to 0.3 and have a local provider send two HTTP 503
+responses with `Retry-After` values of 0.1 and 0.2 seconds. The next reply
+is successful. Freehand made two requests and stopped. Coder [compares
+durations](tests/cli/gateway.rs), completes the third request at the exact
+cap and stops after two requests with a 0.299 second cap.

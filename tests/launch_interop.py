@@ -112,3 +112,53 @@ def test_skills_without_an_instruction_file(tmp_path, trusted):
         assert len(srv.requests) == 2
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize("scenario", ["quoted", "resume", "budget"])
+def test_retry_preferences_apply_at_creation(tmp_path, scenario):
+    from http.server import BaseHTTPRequestHandler
+    from test_runtime import serve
+    from fakes import send_json
+
+    class Script(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            hits.append(self.path)
+            if len(hits) == (2 if scenario == "resume" else 1):
+                send_json(self, 503, {"error": {"message": "busy"}})
+            else:
+                send_json(self, 200, {"status": "completed", "output": [say("done")]})
+
+    server, url = serve(Script)
+    try:
+        for name, command in [("freehand", [sys.executable, "-m", "freehand"]),
+                              ("coder", [os.environ["CODER_BIN"], "--allow-bash"])]:
+            home = tmp_path / name
+            home.mkdir()
+            cfg = home / "config.json"
+            env = dict(os.environ, FREEHAND_HOME=str(home), CODER_HOME=str(home), OPENAI_API_KEY="fixture")
+            hits = []
+
+            def run(*flags):
+                return subprocess.run([*command, *flags, "--json", "-p", "hello"], cwd=tmp_path,
+                                      env=env, text=True, capture_output=True, timeout=12)
+
+            settings = {"api_base": url, "session_titles": "off", "stream": False}
+            if scenario == "resume":
+                cfg.write_text(json.dumps(settings))
+                assert run().returncode == 0
+                settings.update(request_max_retries=0)
+            elif scenario == "quoted":
+                settings.update(request_max_retries=" 0 ")
+            else:
+                settings.update(retry_budget_s=" 0.0 ")
+            cfg.write_text(json.dumps(settings))
+            result = run("-c") if scenario == "resume" else run()
+            assert result.returncode == (0 if scenario == "resume" else 1), (name, result)
+            assert len(hits) == (3 if scenario == "resume" else 1), (name, hits)
+    finally:
+        server.shutdown()
+        server.server_close()

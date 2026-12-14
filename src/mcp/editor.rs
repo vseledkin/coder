@@ -217,13 +217,17 @@ fn request<'a>(
     };
     rpc.timeout = timeout;
     let result = if method == "tools" {
-        Value::Array(rpc.tools()?)
+        rpc.tools().map(Value::Array)
     } else {
         let args = json!({"name":req["tool"],"arguments":req["arguments"].take()});
-        rpc.request("tools/call", args)?
+        rpc.request("tools/call", args)
     };
-    *active = Some(rpc);
-    Ok(result)
+    // A tool error does not invalidate the negotiated HTTP session. Drop a
+    // failed transport and reopen on the next request, never replay a call.
+    if result.is_ok() || result.as_ref().is_err_and(|e| e.is::<super::ReplyError>()) {
+        *active = Some(rpc);
+    }
+    result
 }
 
 pub(super) fn serve(client: &Client) -> Result<()> {

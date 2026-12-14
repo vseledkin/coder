@@ -238,6 +238,18 @@ impl std::fmt::Display for InvalidArguments {
 }
 impl std::error::Error for InvalidArguments {}
 
+// A matching JSON-RPC error completes a request on a healthy transport.
+#[derive(Debug)]
+struct ReplyError(String);
+
+impl std::fmt::Display for ReplyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ReplyError {}
+
 fn execute(store: &Store, client: &Client, options: Options) -> Result<()> {
     let mut cfg = config::settings(store)?;
     let action = options.action.unwrap_or(Action::List);
@@ -629,6 +641,11 @@ impl<'a> Rpc<'a> {
             .header("Accept", "application/json, text/event-stream")
             .json(packet);
         for (k, v) in self.spec["headers"].as_object().into_iter().flatten() {
+            if (self.session.is_some() && k.eq_ignore_ascii_case("mcp-session-id"))
+                || (self.version.is_some() && k.eq_ignore_ascii_case("mcp-protocol-version"))
+            {
+                continue;
+            }
             let value = v.as_str().context("Invalid header")?;
             request = request.header(
                 k,
@@ -651,10 +668,54 @@ impl<'a> Rpc<'a> {
             "the server answered HTTP {}",
             response.status()
         );
-        if let Some(id) = response.headers().get("mcp-session-id") {
+        if let Some(id) = response.headers().get("mcp-session-id")
+            && !id.to_str()?.trim().is_empty()
+        {
             self.session = Some(id.to_str()?.to_owned());
         }
         Ok(Some(response))
+    }
+
+    fn diagnostic(&self, message: &str) -> String {
+        let mut reason = crate::terminal::clean(message);
+        let mut redact = |value: &str| {
+            if !value.is_empty() {
+                reason = reason.replace(value, "[redacted]");
+            }
+        };
+        if let Some(id) = &self.session {
+            redact(id);
+        }
+        // Servers can echo literal or expanded credentials in JSON-RPC
+        // errors as well as in their process diagnostics.
+        for section in ["headers", "env"] {
+            for (name, raw) in self.spec[section].as_object().into_iter().flatten() {
+                if let Some(raw) = raw.as_str() {
+                    let value = if self.spec["_literal"] == true {
+                        raw.to_owned()
+                    } else {
+                        expand(raw)
+                    };
+                    redact(&value);
+                    if name.eq_ignore_ascii_case("authorization")
+                        && let Some((_, credential)) = value.split_once(' ')
+                    {
+                        redact(credential.trim());
+                    }
+                }
+            }
+        }
+        for (key, value) in std::env::vars_os() {
+            let key = key.to_string_lossy().to_ascii_uppercase();
+            if ["KEY", "SECRET", "TOKEN", "PASSWORD"]
+                .iter()
+                .any(|s| key.contains(s))
+                && let Some(value) = value.to_str()
+            {
+                redact(value);
+            }
+        }
+        crate::transport::safe_message(&reason, None)
     }
 
     fn take(&mut self, message: Value) -> Result<Option<Value>> {
@@ -678,16 +739,55 @@ impl<'a> Rpc<'a> {
             && (message.get("result").is_some() || !message["error"].is_null())
         {
             if let Some(error) = message.get("error").filter(|e| !e.is_null()) {
-                bail!(
-                    "{}",
-                    crate::terminal::clean(
-                        field(error, "message")
-                            .or_else(|| error.as_str())
-                            .unwrap_or("unknown error")
-                    )
-                );
+                let message = field(error, "message")
+                    .or_else(|| error.as_str())
+                    .unwrap_or("unknown error");
+                return Err(ReplyError(self.diagnostic(message)).into());
             }
             return Ok(Some(message["result"].clone()));
+        }
+        Ok(None)
+    }
+
+    fn stream(&mut self, response: reqwest::blocking::Response) -> Result<Option<Value>> {
+        use std::io::Read;
+        let mut line = Vec::new();
+        let mut data = Vec::new();
+        let mut first = true;
+        let mut cr = false;
+        // Dispatch on CR, LF or CRLF without waiting for another byte after
+        // a bare CR. A final unterminated event is also accepted at EOF.
+        for byte in BufReader::new(response)
+            .bytes()
+            .chain([Ok(b'\n'), Ok(b'\n')])
+        {
+            let byte = byte?;
+            let after_cr = std::mem::replace(&mut cr, byte == b'\r');
+            if after_cr && byte == b'\n' {
+                continue;
+            }
+            if !matches!(byte, b'\r' | b'\n') {
+                line.push(byte);
+                continue;
+            }
+            let field = if first {
+                first = false;
+                line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&line)
+            } else {
+                &line
+            };
+            if let Some(part) = field.strip_prefix(b"data:") {
+                data.extend_from_slice(part.strip_prefix(b" ").unwrap_or(part));
+                data.push(b'\n');
+            } else if field.is_empty() && !data.is_empty() {
+                if let Ok(message) = serde_json::from_slice(&data)
+                    && let Some(value) = self.take(message)?
+                {
+                    return Ok(Some(value));
+                }
+                data.clear();
+            }
+            line.clear();
         }
         Ok(None)
     }
@@ -702,7 +802,7 @@ impl<'a> Rpc<'a> {
             req["params"] = params;
         }
         if let Some(response) = self.send(&req)? {
-            if response
+            let stream = response
                 .headers()
                 .get("content-type")
                 .and_then(|v| v.to_str().ok())
@@ -710,31 +810,13 @@ impl<'a> Rpc<'a> {
                     s.split(';')
                         .next()
                         .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("text/event-stream"))
-                })
-            {
-                let mut data = String::new();
-                for line in BufReader::new(response)
-                    .lines()
-                    .chain(std::iter::once(Ok(String::new())))
-                {
-                    let line = line?;
-                    if let Some(part) = line.strip_prefix("data:") {
-                        data.push_str(part);
-                        data.push('\n');
-                    }
-                    if line.is_empty() && !data.is_empty() {
-                        if let Ok(message) = serde_json::from_str(&data)
-                            && let Some(value) = self.take(message)?
-                        {
-                            return Ok(value);
-                        }
-                        data.clear();
-                    }
-                }
-            } else if let Some(value) = self.take(response.json()?)? {
-                return Ok(value);
+                });
+            return if stream {
+                self.stream(response)?
+            } else {
+                self.take(response.json().map_err(|e| e.without_url())?)?
             }
-            bail!("No matching MCP response");
+            .context("No matching MCP response");
         }
         let deadline = Instant::now() + self.timeout;
         loop {
@@ -755,35 +837,14 @@ impl<'a> Rpc<'a> {
                 ),
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     let mut process = self.process.take().context("Missing MCP process")?;
-                    let mut reason = match process.errors.recv_timeout(Duration::from_millis(100)) {
+                    let reason = match process.errors.recv_timeout(Duration::from_millis(100)) {
                         Ok(stderr) => stderr,
                         Err(_) if process.child.try_wait()?.is_none() => {
                             bail!("the server closed its output before replying");
                         }
                         Err(_) => String::new(),
                     };
-                    for raw in self.spec["env"]
-                        .as_object()
-                        .into_iter()
-                        .flat_map(|m| m.values())
-                        .filter_map(Value::as_str)
-                    {
-                        let value = expand(raw);
-                        if !value.is_empty() {
-                            reason = reason.replace(&value, "[redacted]");
-                        }
-                    }
-                    for (key, value) in std::env::vars_os() {
-                        let key = key.to_string_lossy().to_ascii_uppercase();
-                        if ["KEY", "SECRET", "TOKEN", "PASSWORD"]
-                            .iter()
-                            .any(|s| key.contains(s))
-                            && let Some(value) = value.to_str().filter(|v| !v.is_empty())
-                        {
-                            reason = reason.replace(value, "[redacted]");
-                        }
-                    }
-                    let reason = crate::transport::safe_message(&reason, None);
+                    let reason = self.diagnostic(&reason);
                     if reason.is_empty() {
                         bail!("the server stopped before replying");
                     }

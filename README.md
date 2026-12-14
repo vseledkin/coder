@@ -107,6 +107,11 @@ the latest reported totals. Commands such as `/new` and messages with images
 stay in the draft. Press Enter again after the turn finishes to submit them.
 Piped lines run sequentially. Ctrl+C interrupts the model request, retry
 wait or Bash process group. Use `/quit` or EOF to exit.
+On SIGTERM or SIGHUP the full-screen UI restores shell input modes and
+stops active work. An editor that leaves echo or line editing disabled
+cannot change the shell modes that Coder restores. When writing to a
+terminal, print mode filters control sequences from provider replies.
+Pipes receive the original reply, and parsed JSON preserves its contents.
 On exit, the full-screen UI writes up to 5,000 rendered lines to terminal
 scrollback. This can include command output. Unknown slash commands return
 to the draft for correction when the input is empty.
@@ -319,8 +324,9 @@ launch override for later sessions in the same process.
 
 Display and input preferences persist in `config.json`. Auto theme checks
 the terminal background at startup and follows appearance notifications
-when supported. Use `/theme auto` to check again. If the terminal gives
-no answer, Coder uses `COLORFGBG` or defaults to dark. Coder keeps delayed
+when supported. At startup, if the terminal gives no answer, Coder uses
+`COLORFGBG` or defaults to dark. Switching back to `/theme auto` keeps
+the current palette until a new terminal report arrives. Coder keeps delayed
 appearance replies out of your prompt. If a reply ends after a color
 value and you start typing after a pause, Coder keeps your draft editable.
 Drag to copy text
@@ -680,7 +686,9 @@ that limit returns `max_turn_requests`. A new prompt gets a fresh budget.
 
 Editor-supplied stdio and Streamable HTTP MCP servers are scoped to their
 session. The same connection serves successive prompts, so stateful tools
-can retain their state. A busy server rejects overlapping requests while
+can retain their state. An ordinary JSON-RPC tool error preserves the
+connection. If an HTTP session expires, the next explicit request opens
+a fresh one. Coder never silently repeats the failed tool call. A busy server rejects overlapping requests while
 other servers in the same session remain available. Both CLIs can use the
 same active session broker. A second editor cannot take over a live binding.
 Cancellation closes the session broker before the cancellation reply.
@@ -854,6 +862,16 @@ up to 60 seconds. Set `unbounded_connection_retries` to `false` to bound
 reconnection attempts. Set both retry counts to zero as well to disable
 transient retries. A failed WebSocket can still fall back to HTTP.
 
+New sessions inherit retry preferences. Changing the home configuration
+leaves earlier sessions on their saved settings or runtime defaults.
+Retry counts accept integers or their quoted decimal forms and clamp to
+0–100. The wait budget accepts a finite nonnegative number of seconds or
+`null` for no cap. Request and stream waits share the same budget for a
+model call, including a server-advised wait before falling back to HTTP.
+A wait that exactly uses the remaining time is allowed.
+`unbounded_connection_retries` takes a JSON boolean. Invalid settings
+stop the task before inference.
+
 ## Context compaction
 
 `/compact` asks the current provider for a structured summary of older
@@ -1009,6 +1027,9 @@ array and results that provide only a `structuredContent` object.
 `make mcp` lists configured servers. Coder stores server definitions in
 `config.json` under `mcp_servers`. Use literal `${VARIABLE}` references with
 `--env NAME=VALUE` or `--header NAME=VALUE` to avoid storing credentials.
+HTTP event streams accept LF, CRLF or CR separators and a leading UTF-8
+byte order mark. Coder redacts configured credentials from JSON-RPC error
+messages. Treat successful tool output as potentially sensitive.
 By default each operation opens a fresh stdio or HTTP session. The optional
 `--persistent` flag keeps a stdio program running behind a private Unix
 socket until it is idle for five minutes or the server definition changes.
@@ -1184,7 +1205,8 @@ failure leaves them available for retry.
 In automatic mode a ChatGPT plan grant takes precedence at OpenAI's Responses
 endpoint unless another available key variable is named. Environment values
 override saved keys of the same name. A custom endpoint gets no implicit
-OpenAI or Anthropic key. Name its key explicitly with `--api-key-env`. Forcing
+OpenAI or Anthropic key. Changing `--api-base` also releases any key
+name or sign-in mode inherited from the previous address. Name its key explicitly with `--api-key-env`. Forcing
 `--auth chatgpt` sends the plan token to the configured Responses endpoint.
 
 ```sh

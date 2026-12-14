@@ -1,0 +1,142 @@
+/- The request budget belongs to one batch. Interrupted streams can begin
+   another batch. All waits count toward the same model call's time budget. -/
+namespace Coder.Retry
+
+inductive Cause | server | network | localRefusal | disconnected | stream | malformed
+  deriving DecidableEq
+inductive Step | request | reconnect | stream | fallback | stop
+  deriving DecidableEq
+inductive Rule | batch | reconnect | refused | noAdvice | stream | fallback
+  deriving DecidableEq
+
+def priority := [Rule.batch, .reconnect, .refused, .noAdvice, .stream, .fallback]
+
+def Rule.action : Rule → Step
+  | .batch => .request
+  | .reconnect => .reconnect
+  | .refused | .noAdvice => .stop
+  | .stream => .stream
+  | .fallback => .fallback
+
+def applies (cause : Cause) (requests reconnect advised streams fallback : Bool) : Rule → Bool
+  | .batch => requests && cause != .stream && cause != .malformed
+  | .reconnect => cause == .disconnected && reconnect
+  | .refused => cause == .localRefusal
+  | .noAdvice => cause == .server && !advised
+  | .stream => streams
+  | .fallback => fallback
+
+def next (c : Cause) (r n a s f : Bool) : Step :=
+  ((priority.find? (applies c r n a s f)).map Rule.action).getD .stop
+
+theorem local_bound (n a s f : Bool) :
+    next .localRefusal false n a s f = .stop := by
+  cases n <;> cases a <;> cases s <;> cases f <;> decide
+
+theorem no_unadvised_batch (n s f : Bool) :
+    next .server false n false s f = .stop := by
+  cases n <;> cases s <;> cases f <;> decide
+
+theorem only_lost_network (c : Cause) (r n a s f : Bool) :
+    next c r n a s f = .reconnect ↔ c = .disconnected ∧ r = false ∧ n = true := by
+  cases c <;> cases r <;> cases n <;> cases a <;> cases s <;> cases f <;> decide
+
+theorem fallback_exhausted (c : Cause) (r n a s f : Bool)
+    (h : next c r n a s f = .fallback) : s = false ∧ f = true := by
+  revert h
+  cases c <;> cases r <;> cases n <;> cases a <;> cases s <;> cases f <;> decide
+
+def fits (limit : Option Nat) (spent delay : Nat) : Bool :=
+  limit.all fun cap => spent + delay ≤ cap
+
+def wait (limit : Option Nat) (spent delay : Nat) :=
+  if fits limit spent delay then spent + delay else spent
+
+theorem accumulated_bound (cap spent : Nat) (delays : List Nat) (h : spent ≤ cap) :
+    delays.foldl (wait (some cap)) spent ≤ cap := by
+  induction delays generalizing spent with
+  | nil => exact h
+  | cons d ds ih =>
+    apply ih
+    simp [wait, fits]
+    split <;> omega
+
+/-- Count attempts and record the ordered retry layers on the HTTP wire.
+    Each failure specifies a server-advised wait in milliseconds. -/
+def run (c : Cause) (requests streams : Nat) (cap : Option Nat)
+    (batch retries spent : Nat) : List Nat → List Nat × Bool
+  | [] => ([], true)
+  | delay :: failures =>
+    let action := next c (batch < requests) false true (retries < streams) false
+    if !fits cap spent delay then ([], false) else
+      match action with
+      | .request =>
+        let (events, ok) := run c requests streams cap (batch + 1) retries (spent + delay) failures
+        (1 :: (batch + 1) :: events, ok)
+      | .stream =>
+        let (events, ok) := run c requests streams cap 0 (retries + 1) (spent + delay) failures
+        (2 :: (retries + 1) :: events, ok)
+      | _ => ([], false)
+
+def runs : List (List Nat) :=
+  let scenarios : List (Cause × Nat × Nat × Option Nat × List Nat) := [
+    (.server,0,0,none,[10]), (.server,1,1,some 0,[10]), (.server,1,1,some 10,[10,10,10]),
+    (.server,1,1,some 20,[10,10,10]), (.server,1,1,none,[10,10,10]),
+    (.server,1,1,none,[10,10,10,10]), (.stream,2,1,none,[10]), (.stream,2,1,none,[10,10]),
+    (.stream,2,1,some 1,[10]), (.server,2,1,some 300,[100,200]),
+    (.server,2,1,some 299,[100,200])]
+  scenarios.zipIdx.map fun ((c,r,s,cap,failures),i) =>
+    let (events, ok) := run c r s cap 0 0 0 failures
+    i :: (events.length / 2 + 1) :: ok.toNat :: events
+
+def Step.rust : Step → String
+  | .request => "Step::Request"
+  | .reconnect => "Step::Reconnect"
+  | .stream => "Step::Stream"
+  | .fallback => "Step::Fallback"
+  | .stop => "Step::Stop"
+
+def Rule.rust (r : Rule) :=
+  let label := r.action.rust
+  match r with
+  | .batch => "        Cause::Server | Cause::Network | Cause::LocalRefusal | Cause::Disconnected\n            if requests_left =>\n        {\n            " ++ label ++ "\n        }\n"
+  | _ =>
+    let guard := match r with
+      | .reconnect => "Cause::Disconnected if reconnect"
+      | .refused => "Cause::LocalRefusal"
+      | .noAdvice => "Cause::Server if !advised"
+      | .stream => "_ if streams_left"
+      | .fallback => "_ if fallback"
+      | .batch => ""
+    "        " ++ guard ++ " => " ++ label ++ ",\n"
+
+def source := r#"//! Decide which retry budget is eligible after a failed provider attempt.
+
+// Rust guideline compliant 2026-08-12
+
+use super::Cause;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    Request,
+    Reconnect,
+    Stream,
+    Fallback,
+    Stop,
+}
+
+pub(super) fn next(
+    cause: Cause,
+    requests_left: bool,
+    reconnect: bool,
+    advised: bool,
+    streams_left: bool,
+    fallback: bool,
+) -> Step {
+    match cause {
+"# ++ String.join (priority.map Rule.rust) ++ r#"        _ => Step::Stop,
+    }
+}
+"#
+
+end Coder.Retry

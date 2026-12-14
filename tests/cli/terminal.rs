@@ -113,20 +113,24 @@ impl Terminal {
 
     pub(super) fn finish(mut self) -> String {
         self.send("/quit\r");
-        assert!(
-            self.child
-                .wait_timeout(Duration::from_secs(5))
-                .unwrap()
-                .unwrap()
-                .success()
-        );
+        let (status, raw) = self.wait_exit();
+        assert!(status.success(), "{status}");
+        raw
+    }
+
+    fn wait_exit(mut self) -> (std::process::ExitStatus, String) {
+        let status = self
+            .child
+            .wait_timeout(Duration::from_secs(5))
+            .unwrap()
+            .expect("terminal did not exit");
         let slave = self.slave.take().unwrap();
         assert_eq!(self.flags, tcgetattr(&slave).unwrap().local_flags);
         drop(slave);
         for chunk in &self.output {
             self.raw.extend(chunk);
         }
-        String::from_utf8_lossy(&self.raw).into_owned()
+        (status, String::from_utf8_lossy(&self.raw).into_owned())
     }
 }
 
@@ -230,6 +234,174 @@ fn completion_attaches_the_chosen_file_from_a_quoted_folder() {
         parts[1]["image_url"],
         format!("data:image/png;base64,{encoded}")
     );
+}
+
+#[test]
+fn terminal_output_rejects_control_sequences_from_replies_and_tools() {
+    let f = Fixture::new();
+    let answer = "OK\x1b]52;c;VEVTVA==\x1b\\END\x1b[2J.";
+    let t = Terminal::open(&f, &["-p", "show", "--api-base", &f.base]);
+    reply(f.request("/responses"), 200, text(answer));
+    let (status, raw) = t.wait_exit();
+    assert!(status.success());
+    assert!(raw.contains("OKEND."));
+    assert!(!raw.contains("\x1b]52;") && !raw.contains("\x1b[2J"));
+
+    let pipe = f.task(&[]);
+    reply(f.request("/responses"), 200, text(answer));
+    assert_eq!(success(pipe), format!("{answer}\n"));
+
+    let t = Terminal::open(&f, &["-p", "show", "--json", "--api-base", &f.base]);
+    let message = format!("{answer}\x7f\u{9b}2J");
+    reply(f.request("/responses"), 200, text(&message));
+    let (status, raw) = t.wait_exit();
+    assert!(status.success());
+    assert!(!raw.contains(['\x1b', '\x7f', '\u{9b}']));
+    let events: Vec<Value> = raw
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(events.last().unwrap()["summary"], message);
+
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base": f.base,
+            "session_titles":"off",
+            "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut t = Terminal::open(&f, &["--allow-bash"]);
+    t.wait("Ask anything");
+    t.send("show\r");
+    reply(
+        f.request("/responses"),
+        200,
+        bash(r"printf 'tool-start\033]52;c;VEVTVA==\007tool-end\n'"),
+    );
+    reply(f.request("/responses"), 200, text(answer));
+    t.wait("OKEND.");
+    let raw = t.finish();
+    assert!(!raw.contains("\x1b]52;"));
+}
+
+#[test]
+fn auto_theme_keeps_the_active_palette_until_a_report() {
+    let f = Fixture::new();
+    fs::write(f.home.path().join("config.json"), r#"{"theme":"light"}"#).unwrap();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("/theme auto\r");
+    t.wait("theme · auto");
+    t.send("\x0cdraft");
+    t.wait("draft");
+    let initial = String::from_utf8_lossy(&t.raw);
+    assert!(initial.contains("\x1b]11;?\x1b\\"));
+    assert!(initial.contains("38;2;102;102;107"));
+    assert!(!initial.contains("38;2;156;156;161"));
+    let start = t.raw.len();
+    t.send("\x1b[?997;1n remains");
+    t.wait("draft remains");
+    assert!(String::from_utf8_lossy(&t.raw[start..]).contains("38;2;156;156;161"));
+    t.send("\x15");
+    t.wait("Ask anything");
+    t.finish();
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn failed_editor_restores_the_original_shell_modes() {
+    let f = Fixture::new();
+    let mut t = Terminal::run(
+        f.cmd(&["--api-base", &f.base])
+            .env("VISUAL", "/bin/sh -c 'stty -icanon -echo; exit 1'"),
+        25,
+        104,
+    );
+    t.wait("Ask anything");
+    t.send("\x1b[?2031;2$yunsubmitted draft\x07");
+    t.wait("Command did not complete successfully");
+    assert!(t.visible().contains("unsubmitted draft"));
+    t.send("\x15");
+    t.wait("Ask anything");
+    let raw = t.finish();
+    for mode in ["1049", "2004", "2031"] {
+        for state in ["h", "l"] {
+            assert_eq!(raw.matches(&format!("\x1b[?{mode}{state}")).count(), 2);
+        }
+    }
+}
+
+#[test]
+fn termination_restores_the_terminal_before_exit() {
+    use nix::{
+        errno::Errno,
+        sys::signal::{Signal, kill},
+        unistd::Pid,
+    };
+    use std::os::unix::process::ExitStatusExt;
+    let f = Fixture::new();
+    let (status, raw) = Terminal::open(&f, &["--resume", "missing"]).wait_exit();
+    assert!(!status.success());
+    assert!(raw.contains("\x1b[?1049h") && raw.contains("\x1b[?1049l"));
+    assert!(raw.contains("\x1b[?2004l"));
+
+    for (phase, signal) in [
+        ("idle", Signal::SIGHUP),
+        ("provider", Signal::SIGTERM),
+        ("bash", Signal::SIGTERM),
+        ("editor", Signal::SIGTERM),
+    ] {
+        let f = Fixture::new();
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({"api_base":f.base,"session_titles":"off","projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}}).to_string(),
+        ).unwrap();
+        let mut t = Terminal::run(
+            f.cmd(&["--allow-bash"]).env(
+                "VISUAL",
+                "/bin/sh -c 'stty -icanon -echo; echo $$ > tool-pid; echo running-editor; exec sleep 12'",
+            ),
+            22,
+            98,
+        );
+        t.wait("Ask anything");
+        t.send("\x1b[?2031;2$ytest");
+        t.wait("› test");
+        let mut request = None;
+        if phase == "editor" {
+            t.send("\x07");
+            t.wait("running-editor");
+        } else if phase != "idle" {
+            t.send("\r");
+            request = Some(f.request("/responses"));
+        }
+        if phase == "bash" {
+            reply(
+                request.take().unwrap(),
+                200,
+                bash("echo $$ > tool-pid; echo running-$(printf tool); exec sleep 12"),
+            );
+            t.wait("running-tool");
+        }
+        kill(Pid::from_raw(t.child.id() as i32), signal).unwrap();
+        let (status, raw) = t.wait_exit();
+        drop(request);
+        assert_eq!(status.signal(), Some(signal as i32), "{phase}");
+        for mode in ["1049", "2004", "2031"] {
+            assert!(raw.contains(&format!("\x1b[?{mode}h")), "{phase} {mode}");
+            assert!(raw.contains(&format!("\x1b[?{mode}l")), "{phase} {mode}");
+        }
+        if matches!(phase, "bash" | "editor") {
+            let pid = fs::read_to_string(f.home.path().join("tool-pid")).unwrap();
+            assert_eq!(
+                kill(Pid::from_raw(pid.trim().parse().unwrap()), None),
+                Err(Errno::ESRCH)
+            );
+        }
+    }
 }
 
 #[test]

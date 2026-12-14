@@ -2,8 +2,11 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod plan;
+
 use super::Control;
 use anyhow::{Result, bail};
+use plan::Step;
 use serde_json::json;
 use std::{error::Error, io::ErrorKind, time::Duration};
 
@@ -62,10 +65,7 @@ impl Retry {
             .url()
             .and_then(reqwest::Url::host_str)
             .unwrap_or("provider");
-        let local = matches!(host, "localhost" | "0.0.0.0" | "[::1]" | "::1")
-            || host
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback());
+        let local = super::proxy::local(host);
         let mut cause = Cause::Network;
         let mut description = "the network request failed";
         let mut source = error.source();
@@ -127,7 +127,7 @@ pub(super) struct Recovery {
     streams: u64,
     connections: u64,
     malformed: bool,
-    waited: f64,
+    waited: Duration,
 }
 
 impl Recovery {
@@ -144,56 +144,53 @@ impl Recovery {
         } else {
             control.retries
         };
-        let request = matches!(
-            err.cause,
-            Cause::Server | Cause::Network | Cause::LocalRefusal | Cause::Disconnected
-        );
         if err.cause == Cause::Malformed && std::mem::replace(&mut self.malformed, true) {
             return self.exhausted(err);
         }
-        let (layer, attempt, limit, delay) = if request && self.requests < request_limit {
-            let seconds = err.delay.unwrap_or_else(|| backoff(self.requests));
-            ("request", &mut self.requests, Some(request_limit), seconds)
-        } else if err.cause == Cause::Disconnected && control.reconnect {
+        let step = plan::next(
+            err.cause,
+            self.requests < request_limit,
+            control.reconnect,
+            err.delay.is_some(),
+            self.streams < control.stream_retries,
+            fallback,
+        );
+        if step != Step::Request {
             self.requests = 0;
-            let seconds = reconnect_delay(self.connections);
-            ("connection", &mut self.connections, None, seconds)
-        } else {
-            if err.cause == Cause::LocalRefusal
-                || (err.cause == Cause::Server && err.delay.is_none())
-            {
-                return self.exhausted(err);
+        }
+        let (layer, attempt, limit, delay) = match step {
+            Step::Stop => return self.exhausted(err),
+            Step::Request => {
+                let seconds = err.delay.unwrap_or_else(|| backoff(self.requests));
+                ("request", &mut self.requests, Some(request_limit), seconds)
             }
-            self.requests = 0;
-            if self.streams >= control.stream_retries {
-                if !fallback {
-                    return self.exhausted(err);
-                }
-                if let Some(wait) = err.delay {
-                    if control.budget.is_some_and(|cap| self.waited + wait > cap) {
-                        return self.exhausted(err);
-                    }
-                    control.wait(Duration::try_from_secs_f64(wait)?)?;
-                    self.waited += wait;
-                }
-                control.discard_stream();
-                control.ws_off.set(true);
-                self.streams = 0;
-                super::notice_fallback(control);
-                return Ok(err.delay);
+            Step::Reconnect => {
+                let seconds = reconnect_delay(self.connections);
+                ("connection", &mut self.connections, None, seconds)
             }
-            let seconds = err.delay.unwrap_or_else(|| backoff(self.streams));
-            (
-                "stream",
-                &mut self.streams,
-                Some(control.stream_retries),
-                seconds,
-            )
+            Step::Fallback if err.delay.is_none() => {
+                self.fallback(control);
+                return Ok(None);
+            }
+            Step::Stream | Step::Fallback => {
+                let seconds = err.delay.unwrap_or_else(|| backoff(self.streams));
+                (
+                    "stream",
+                    &mut self.streams,
+                    Some(control.stream_retries),
+                    seconds,
+                )
+            }
         };
-        if control.budget.is_some_and(|cap| self.waited + delay > cap) {
+        // Compare elapsed and requested waits at the same precision used for
+        // sleeping. Floating point addition can reject an exact 0.1 + 0.2 s cap.
+        let duration = Duration::try_from_secs_f64(delay)?;
+        let Some(total) = self.waited.checked_add(duration) else {
+            return self.exhausted(err);
+        };
+        if control.budget.is_some_and(|cap| total > cap) {
             return self.exhausted(err);
         }
-        let duration = Duration::try_from_secs_f64(delay)?;
         *attempt += 1;
         if let Some(task) = &control.task {
             task.log(format_args!(
@@ -224,13 +221,26 @@ impl Recovery {
         let waited = control.wait(duration);
         crate::terminal::retry_wait(None);
         waited?;
-        self.waited += delay;
+        self.waited = total;
+        if step == Step::Fallback {
+            self.fallback(control);
+        }
         Ok(Some(delay))
     }
 
+    fn fallback(&mut self, control: &Control) {
+        control.discard_stream();
+        control.ws_off.set(true);
+        self.streams = 0;
+        super::notice_fallback(control);
+    }
+
     fn exhausted(&self, err: &Retry) -> Result<Option<f64>> {
-        if self.waited > 0.0 {
-            bail!("{err} Gave up after retrying for {:.1}s.", self.waited);
+        if !self.waited.is_zero() {
+            bail!(
+                "{err} Gave up after retrying for {:.1}s.",
+                self.waited.as_secs_f64()
+            );
         }
         bail!("{err}");
     }

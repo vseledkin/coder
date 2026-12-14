@@ -938,3 +938,155 @@ fn model_discovery_keeps_gateway_credentials_and_inference_routes_separate() {
     }
     super::design::observe("discovery.json", &rows);
 }
+
+#[test]
+fn request_batches_and_stream_retries_share_the_wait_limit() {
+    use std::time::{Duration, Instant};
+
+    let mut rows = Vec::new();
+    // The provider returns a transient error until the last scripted call.
+    // Include an exact 0.1 + 0.2 second boundary and a one millisecond overrun.
+    for (index, (status, requests, streams, budget, delays, expected)) in [
+        (503, " 0 ", 0, None, &[10][..], 1),
+        (503, "1", 1, Some("0"), &[10], 1),
+        (503, "1", 1, Some(" 0.01 "), &[10, 10, 10], 2),
+        (503, "1", 1, Some("0.02"), &[10, 10, 10], 3),
+        (503, "1", 1, None, &[10, 10, 10], 4),
+        (503, "1", 1, None, &[10, 10, 10, 10], 4),
+        (429, "2", 1, None, &[10], 2),
+        (429, "2", 1, None, &[10, 10], 2),
+        (429, "2", 1, Some("0.001"), &[10], 1),
+        (503, "2", 1, Some("0.30"), &[100, 200], 3),
+        (503, "2", 1, Some("0.299"), &[100, 200], 2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let f = Fixture::new();
+        let cfg = json!({"request_max_retries":requests,"stream_max_retries":streams.to_string(),
+            "retry_budget_s":budget,"unbounded_connection_retries":false});
+        fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+        let mut child = f.task(&["--json"]);
+        let start = Instant::now();
+        let mut calls = 0;
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(8), "case {index}");
+            let Some(request) = f.server.recv_timeout(Duration::from_millis(20)).unwrap() else {
+                continue;
+            };
+            calls += 1;
+            if let Some(&millis) = delays.get(calls - 1) {
+                request
+                    .respond(
+                        tiny_http::Response::from_string(r#"{"error":{"message":"busy"}}"#)
+                            .with_status_code(status)
+                            .with_header(
+                                tiny_http::Header::from_bytes(
+                                    "Retry-After",
+                                    (f64::from(millis) / 1000.).to_string(),
+                                )
+                                .unwrap(),
+                            ),
+                    )
+                    .unwrap();
+            } else {
+                reply(request, 200, text("ok"));
+            }
+        }
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(calls, expected, "case {index}: {out:?}");
+        assert_eq!(out.status.success(), calls > delays.len(), "{out:?}");
+        let events = String::from_utf8(out.stdout).unwrap();
+        let retries = events
+            .lines()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .filter(|e| e["type"] == "retry")
+            .collect::<Vec<_>>();
+        assert_eq!(retries.len() + 1, calls);
+        let mut row = vec![index as u64, calls as u64, out.status.success().into()];
+        for (event, &delay) in retries.iter().zip(delays) {
+            assert_eq!(event["wait_s"], f64::from(delay) / 1000.);
+            assert_eq!(event["status"], status);
+            row.extend([
+                match event["layer"].as_str() {
+                    Some("request") => 1,
+                    Some("stream") => 2,
+                    _ => panic!("{event}"),
+                },
+                event["attempt"].as_u64().unwrap(),
+            ]);
+        }
+        rows.push(row);
+    }
+    super::design::observe("retryLayers.json", &rows);
+}
+
+#[test]
+fn resumed_retry_defaults_ignore_new_home_preferences() {
+    let f = Fixture::new();
+    let start = f.task(&[]);
+    reply(f.request("/responses"), 200, text("first"));
+    success(start);
+    let saved = super::runtime::session(&f).join("config.json");
+    let cfg: Value = serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
+    assert_eq!(cfg.get("retry_budget_s"), Some(&Value::Null));
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"request_max_retries":0,"stream_max_retries":0,"retry_budget_s":0}"#,
+    )
+    .unwrap();
+    let child = f.cmd(&["-c", "-p", "resume", "--json"]).spawn().unwrap();
+    reply(
+        f.request("/responses"),
+        503,
+        json!({"error":{"message":"busy"}}),
+    );
+    reply(f.request("/responses"), 200, text("recovered"));
+    let log = success(child);
+    assert!(
+        log.contains("recovered") && log.contains("\"max_retries\":4"),
+        "{log}"
+    );
+    let fresh = f.task(&[]);
+    reply(
+        f.request("/responses"),
+        503,
+        json!({"error":{"message":"busy"}}),
+    );
+    assert!(!fresh.wait_with_output().unwrap().status.success());
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn invalid_retry_limits_fail_before_inference() {
+    for (key, value) in [
+        ("request_max_retries", json!(true)),
+        ("stream_max_retries", json!("many")),
+        ("retry_budget_s", json!("NaN")),
+        ("retry_budget_s", json!(-1)),
+        ("stream_idle_timeout_ms", json!([])),
+        ("unbounded_connection_retries", json!("false")),
+    ] {
+        let f = Fixture::new();
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({key:value}).to_string(),
+        )
+        .unwrap();
+        let child = f.task(&["--json"]);
+        if let Some(req) = f
+            .server
+            .recv_timeout(std::time::Duration::from_millis(250))
+            .unwrap()
+        {
+            reply(req, 200, text("unexpected"));
+            panic!("invalid {key} reached provider");
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(!out.status.success());
+        let events = String::from_utf8(out.stdout).unwrap();
+        let last: Value = serde_json::from_str(events.lines().last().unwrap()).unwrap();
+        assert_eq!(last["status"], "error");
+        assert!(last.to_string().contains(key), "{last}");
+    }
+}

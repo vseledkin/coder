@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod retries;
+
 use crate::{Cli, terminal::Input};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -30,7 +32,7 @@ pub struct Control {
     pub cost_limit: Option<f64>,
     pub retries: u64,
     pub stream_retries: u64,
-    pub budget: Option<f64>,
+    pub budget: Option<Duration>,
     pub reconnect: bool,
     pub idle: Duration,
     pub bash_timeout: u64,
@@ -184,18 +186,7 @@ impl Control {
             "Set a positive cost limit"
         );
         self.cost_limit = cost_limit;
-        let count =
-            |key: &str, default| settings[key].as_i64().unwrap_or(default).clamp(0, 100) as u64;
-        self.retries = count("request_max_retries", 4);
-        self.stream_retries = count("stream_max_retries", 5);
-        self.budget = settings["retry_budget_s"].as_f64();
-        self.reconnect = settings["unbounded_connection_retries"] != false;
-        self.idle = Duration::from_millis(
-            settings["stream_idle_timeout_ms"]
-                .as_u64()
-                .unwrap_or(300000)
-                .clamp(1, 3600000),
-        );
+        retries::configure(self, settings)?;
         self.shell_policy = settings["shell_environment_policy"].clone();
         self.bash_timeout = settings["bash_timeout_s"].as_u64().unwrap_or(120);
         self.output_chars = match settings["tool_output_max_chars"].as_i64() {
@@ -213,8 +204,14 @@ impl Control {
         Ok(())
     }
 
+    fn stopping(&self) -> bool {
+        self._screen
+            .as_ref()
+            .is_some_and(crate::terminal::Guard::stopping)
+    }
+
     pub fn begin(&self) {
-        self.cancelled.store(false, Ordering::Relaxed);
+        self.cancelled.store(self.stopping(), Ordering::Relaxed);
         crate::terminal::active(true);
         self.deadline
             .set(self.timeout.and_then(|d| Instant::now().checked_add(d)));
@@ -240,7 +237,7 @@ impl Control {
     }
 
     pub fn check(&self) -> Result<()> {
-        if self.cancelled.load(Ordering::Relaxed) {
+        if self.cancelled.load(Ordering::Relaxed) || self.stopping() {
             bail!("Interrupted");
         }
         if self.deadline.get().is_some_and(|t| Instant::now() >= t) {
@@ -253,6 +250,9 @@ impl Control {
     }
     pub(crate) fn line_with(&self, mut poll: impl FnMut()) -> Option<Input> {
         crate::terminal::active(false);
+        if self.stopping() {
+            return None;
+        }
         if let Some(line) = self.pending.borrow_mut().pop_front() {
             return Some(line);
         }
@@ -266,8 +266,9 @@ impl Control {
                 .as_ref()?
                 .recv_timeout(Duration::from_millis(100))
             {
-                Ok(s) => return Some(s),
+                Ok(s) => return (!self.stopping()).then_some(s),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+                Err(_) if self.stopping() => return None,
                 Err(_) => {}
             }
         }

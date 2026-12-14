@@ -302,6 +302,19 @@ impl Route {
         } else {
             json!({})
         };
+        // A saved key or sign-in belongs to the configured endpoint. Name
+        // credentials explicitly when redirecting this run to another service.
+        let saved_base = field(&cfg, "api_base").unwrap_or(defaults(provider).0);
+        if cli
+            .api_base
+            .as_deref()
+            .is_some_and(|base| base.trim_end_matches('/') != saved_base.trim_end_matches('/'))
+        {
+            cfg["api_key_env"] = Value::Null;
+            if matches!(field(&cfg, "auth"), Some("chatgpt" | "google")) {
+                cfg["auth"] = Value::Null;
+            }
+        }
         let model = cli
             .model
             .as_deref()

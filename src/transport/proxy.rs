@@ -29,10 +29,19 @@ fn setting(key: &str) -> Option<String> {
     })
 }
 
+pub(super) fn local(host: &str) -> bool {
+    let name = host.trim_matches(['[', ']']).trim_end_matches('.');
+    name.eq_ignore_ascii_case("localhost")
+        || name.parse::<IpAddr>().is_ok_and(|ip| {
+            let ip = ip.to_canonical();
+            ip.is_loopback() || ip.is_unspecified()
+        })
+}
+
 fn bypass(host: &str, port: u16, exceptions: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     let ip = host.parse::<IpAddr>().ok();
-    if host == "localhost" || ip.is_some_and(|i| i.to_canonical().is_loopback()) {
+    if local(&host) {
         return true;
     }
     exceptions.to_ascii_lowercase().split(',').any(|rule| {
