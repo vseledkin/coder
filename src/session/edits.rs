@@ -3,7 +3,11 @@
 // Rust guideline compliant 2026-08-12
 
 use crate::auth::field;
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 
@@ -55,19 +59,24 @@ impl<'a> Contents<'a> {
             Value::Object(fields) => {
                 if matches!(kind, None | Some("text" | "input_text" | "output_text"))
                     && !fields.contains_key("content")
-                    && let Some(text) = field(v, "text")
+                    && let Some(text) = v["text"].as_str()
                 {
                     self.parts.push(Part::Text(text));
                     return;
                 }
                 let user = v["role"] == "user" && matches!(kind, None | Some("message"));
+                let body = if kind == Some("function_call_output") {
+                    "output"
+                } else {
+                    "content"
+                };
                 let own = fields
                     .iter()
-                    .filter(|(k, _)| *k != "content")
+                    .filter(|(k, _)| *k != body)
                     .map(|(k, v)| (k.as_str(), v))
                     .collect();
                 self.parts.push(Part::Fields(user, own));
-                self.visit(&v["content"]);
+                self.visit(&v[body]);
             }
             Value::Null => {}
             _ => self.parts.push(Part::Other(v)),
@@ -115,8 +124,10 @@ fn dimensions(data: &str) -> Value {
         .map_or(data, |(_, payload)| payload);
     let mut result = json!({"kb":payload.len().saturating_mul(3)/4/1024});
     // Decode only the first 64 KiB of the image to inspect its header.
-    let bytes = payload.as_bytes();
-    if let Ok(head) = STANDARD.decode(&bytes[..bytes.len().min(87_384)])
+    let bytes = &payload.as_bytes()[..payload.len().min(87_384)];
+    if let Ok(head) = STANDARD
+        .decode(bytes)
+        .or_else(|_| STANDARD_NO_PAD.decode(bytes))
         && let Ok(size) = imagesize::blob_size(&head)
     {
         result["w"] = json!(size.width);
@@ -126,42 +137,69 @@ fn dimensions(data: &str) -> Value {
 }
 
 // Match json.dumps with unescaped Unicode and a space after commas and colons.
-fn array_size(items: &[Value]) -> u64 {
-    2 + 2 * items.len().saturating_sub(1) as u64 + items.iter().map(size).sum::<u64>()
+fn array_size(items: &[Value], images: &mut u64) -> u64 {
+    2 + 2 * items.len().saturating_sub(1) as u64
+        + items.iter().map(|v| size(v, images)).sum::<u64>()
 }
 
-fn size(v: &Value) -> u64 {
+fn size(v: &Value, images: &mut u64) -> u64 {
     match v {
-        Value::Array(items) => array_size(items),
-        Value::Object(_) if image(v) => 10 + v["type"].to_string().len() as u64,
+        Value::Array(items) => array_size(items, images),
+        Value::Object(_) if image(v) => {
+            *images += 1;
+            10 + v["type"].to_string().len() as u64
+        }
         Value::Object(m) => {
             2 + 2 * m.len().saturating_sub(1) as u64
                 + m.iter()
-                    .map(|(k, v)| json!(k).to_string().chars().count() as u64 + 2 + size(v))
+                    .map(|(k, v)| json!(k).to_string().chars().count() as u64 + 2 + size(v, images))
                     .sum::<u64>()
         }
         _ => v.to_string().chars().count() as u64,
     }
 }
 
+/// Keep only counts for a pending edit. The last good transcript must
+/// remain available for rollback even if a second edit replaces the first.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Footprint {
+    items: usize,
+    chars: u64,
+    images: u64,
+}
+
+impl Footprint {
+    pub(super) fn read(items: &[Value]) -> Self {
+        let mut images = 0;
+        let chars = array_size(items, &mut images);
+        Self {
+            items: items.len(),
+            chars,
+            images,
+        }
+    }
+
+    pub(super) fn change(&self, new: &[Value], when: &str, tokens: u64) -> Value {
+        let after = Self::read(new);
+        let text = tokens.saturating_sub(self.images.saturating_mul(IMAGE_TOKENS));
+        let estimate = (tokens > 0 && self.chars > 0).then(|| {
+            (text as f64 * after.chars as f64 / self.chars as f64
+                + (after.images * IMAGE_TOKENS) as f64)
+                .round_ties_even() as u64
+        });
+        json!({"type":"context_edit","when":when,
+            "before":self.items,"after":after.items,"items_before":self.items,"items_after":after.items,
+            "tokens_before":(tokens>0).then_some(tokens),"tokens_after_est":estimate,
+            "images_before":self.images,"images_after":after.images,"viewed":null})
+    }
+}
+
 pub(super) fn event(old: &[Value], new: &[Value], when: &str, tokens: u64) -> Value {
-    let before = Contents::read(old);
-    let after = Contents::read(new);
-    let text = tokens.saturating_sub(before.images.len() as u64 * IMAGE_TOKENS);
-    let estimate = (tokens > 0).then(|| {
-        (text as f64 * array_size(new) as f64 / array_size(old) as f64
-            + (after.images.len() as u64 * IMAGE_TOKENS) as f64)
-            .round_ties_even() as u64
-    });
-    let viewed = if when != "between turns" {
-        after.viewed(&before)
-    } else {
-        None
-    };
-    json!({"type":"context_edit","when":when,
-        "before":old.len(),"after":new.len(),"items_before":old.len(),"items_after":new.len(),
-        "tokens_before":(tokens>0).then_some(tokens),"tokens_after_est":estimate,
-        "images_before":before.images.len(),"images_after":after.images.len(),"viewed":viewed})
+    let mut change = Footprint::read(old).change(new, when, tokens);
+    if when != "between turns" {
+        change["viewed"] = json!(Contents::read(new).viewed(&Contents::read(old)));
+    }
+    change
 }
 
 #[cfg(test)]
@@ -175,7 +213,7 @@ mod tests {
         header.extend(1400u32.to_be_bytes());
         header.extend(954u32.to_be_bytes());
         header.resize(8192, 0);
-        let data = STANDARD.encode(header);
+        let data = STANDARD.encode(&header);
         for image in [
             json!({"type":"image","source":{"data":data}}),
             json!({"type":"input_image","image_url":format!("data:image/png;base64,{data}")}),
@@ -191,5 +229,26 @@ mod tests {
             new[0]["content"][0]["text"] = json!("replacement");
             assert!(event(&old, &new, "mid-turn", 100)["viewed"].is_null());
         }
+        let image = json!({"type":"image","source":{"data":STANDARD_NO_PAD.encode(header)}});
+        let before = [
+            json!({"role":"user","content":""}),
+            json!({"role":"assistant","content":"ok"}),
+            json!({"role":"user","content":[{"type":"image","source":{"data":"AAAA"}}]}),
+        ];
+        let mut labelled = before.clone();
+        labelled[0]["content"] = json!([
+            {"type":"text","text":""},{"type":"text","text":"[screenshots]"},image,image
+        ]);
+        let size = json!({"w":1400,"h":954,"kb":8});
+        let viewed =
+            |old: &[Value], new: &[Value]| event(old, new, "mid-turn", 100)["viewed"].clone();
+        assert_eq!(viewed(&before, &labelled), json!([size, size]));
+        let mut swapped = before.clone();
+        swapped[2]["content"] = json!([image]);
+        assert_eq!(viewed(&before, &swapped), json!([size]));
+        assert!(viewed(&labelled, &before).is_null());
+        assert!(viewed(&before, &swapped[1..]).is_null());
+        labelled[0]["content"][1]["text"] = json!("x".repeat(CAPTION_LIMIT + 1));
+        assert!(viewed(&before, &labelled).is_null());
     }
 }

@@ -18,7 +18,7 @@ use nix::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, PermissionsExt};
 use wait_timeout::ChildExt;
 
 #[derive(Deserialize)]
@@ -54,11 +54,14 @@ pub(crate) fn timeout(raw: &Value, default: u64) -> Result<u64> {
     let seconds = match raw {
         Value::Null => default,
         Value::Number(number) => number.as_f64().unwrap_or_default() as u64,
-        Value::String(value)
-            if !value.trim().is_empty() && value.trim().bytes().all(|b| b.is_ascii_digit()) =>
-        {
-            value.trim().parse().unwrap_or(u64::MAX)
-        }
+        Value::String(value) => value
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .ok_or_else(|| {
+                anyhow::anyhow!("timeout_s must be a number of seconds. Nothing was run.")
+            })? as u64,
         _ => anyhow::bail!("timeout_s must be a number of seconds. Nothing was run."),
     };
     ensure!(
@@ -66,6 +69,24 @@ pub(crate) fn timeout(raw: &Value, default: u64) -> Result<u64> {
         "timeout_s must be between 1 and 86400 seconds. Nothing was run."
     );
     Ok(seconds)
+}
+
+// Resolve the interpreter in the caller's environment. A filtered PATH
+// controls commands inside Bash, not which executable starts the shell.
+fn bash_path() -> std::path::PathBuf {
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let file = dir.join("bash");
+            if file
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                && let Ok(path) = std::path::absolute(file)
+            {
+                return path;
+            }
+        }
+    }
+    "/bin/bash".into()
 }
 
 pub fn spec() -> Value {
@@ -148,9 +169,26 @@ pub(crate) fn call(
 }
 
 fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) -> Result<Outcome> {
-    let seconds = timeout(&args.timeout_s, control.bash_timeout)?;
+    let raw = if args.timeout_s.is_null() {
+        &control.bash_timeout
+    } else {
+        &args.timeout_s
+    };
+    let seconds = timeout(raw, 120)?;
     ensure!(!args.command.trim().is_empty(), "empty command");
     control.check()?;
+    // Prepare the environment before a hook can run, a log can be created,
+    // or the terminal can suggest that the command actually started.
+    let mut command = if control.check_dir.is_some() || control.shell_policy.is_null() {
+        Command::new("bash")
+    } else {
+        let mut command = Command::new(bash_path());
+        crate::hooks::environment(&mut command, &control.shell_policy)?;
+        // Login profiles could restore filtered variables, even looking up
+        // the account home when the policy deliberately removed HOME.
+        command.arg("--noprofile");
+        command
+    };
     let cwd = match (&control.acp, &control.task) {
         (Some(s), _) => s.cwd.clone(),
         (_, Some(task)) => {
@@ -207,7 +245,6 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         .map(|t| t.home.as_path())
         .or_else(|| session.parent().and_then(Path::parent))
         .ok_or_else(|| anyhow::anyhow!("Invalid session path"))?;
-    let mut command = Command::new("bash");
     if let Some(work) = &control.check_dir {
         ensure!(
             args.command == crate::maintenance::CHECK_COMMAND,
@@ -218,12 +255,6 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
             .env_clear()
             .env("PATH", "/usr/bin:/bin");
     } else {
-        crate::hooks::environment(&mut command, &control.shell_policy)?;
-        // Login profiles could restore filtered variables, even looking up
-        // the account home when the policy deliberately removed HOME.
-        if !control.shell_policy.is_null() {
-            command.arg("--noprofile");
-        }
         crate::git::isolate_linked(&mut command, &cwd);
         command.current_dir(&cwd);
     }

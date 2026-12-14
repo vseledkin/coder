@@ -18,6 +18,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Attachments.monotone, ``Attachments.disjoint, ``Attachments.missing, ``Attachments.no_shift,
   ``Attachments.rewind_keeps_numbers, ``Attachments.never_reuse,
   ``Vim.digit_bound, ``Vim.product_bound, ``Vim.swap, ``Vim.exact_count,
+  ``Progress.due_iff, ``Progress.bounded, ``Progress.no_stack,
+  ``Progress.visible_resets, ``Progress.saturating,
   ``Vim.machine_bounds, ``Vim.retains_suffix,
   ``Imports.duplicate_iff, ``Imports.latest, ``Imports.last_complete,
   ``Imports.idempotent, ``Imports.conserved,

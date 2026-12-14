@@ -136,6 +136,35 @@ fn check_file(dir: &Store, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Read regular session settings or metadata without following replacement links.
+pub(crate) fn session_json(dir: &Store, name: &str, missing: Value) -> Result<Value> {
+    // A replacement can race the directory scan. Check the descriptor we
+    // actually opened, and never wait for a writer if the file became a pipe.
+    let file = match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(dir.0.join(name))
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(missing),
+        Err(e) if e.raw_os_error() == Some(nix::libc::ELOOP) => {
+            anyhow::bail!("Expected a regular session file at {name}")
+        }
+        Err(e) => return Err(e).with_context(|| format!("Cannot open {name}")),
+    };
+    ensure!(
+        file.metadata()?.is_file(),
+        "Expected a regular session file at {name}"
+    );
+    serde_json::from_reader(std::io::BufReader::new(file)).map_err(|error| {
+        anyhow::anyhow!(
+            "{name} is not valid JSON (line {}, column {}). Fix it before continuing.",
+            error.line(),
+            error.column()
+        )
+    })
+}
+
 impl Record {
     /// Only sessions marked as interactive belong in the local terminal picker.
     pub(crate) fn interactive(&self) -> bool {
@@ -195,7 +224,7 @@ impl Record {
         ] {
             check_file(dir, name)?;
         }
-        let mut info: Value = dir.read("session.json", Value::Null)?;
+        let mut info = session_json(dir, "session.json", Value::Null)?;
         let id = info["id"]
             .as_str()
             .context("Missing session ID")?
@@ -205,7 +234,7 @@ impl Record {
             .as_str()
             .map(PathBuf::from)
             .unwrap_or_else(|| cwd.clone());
-        let config: Value = dir.read("config.json", json!({}))?;
+        let config = session_json(dir, "config.json", json!({}))?;
         let route = if let Some(model) = config["model"].as_str() {
             let provider = config["provider"]
                 .as_str()

@@ -7,19 +7,6 @@ import sys
 
 from coder_harbor import CoderAgent
 
-base = Path(sys.argv[1])
-trial = base.with_name(base.name + "-bench")
-agent = CoderAgent(trial / "agent", base_url="http://127.0.0.1:8042/custom",
-                   model_api_key_name="FIXTURE_KEY", workdir="/custom",
-                   model="123", status_line="no", stream="yes",
-                   accounts='{"gw-":"team-a"}', tool_output_max_chars="111")
-settings = agent._config()
-assert settings["model"] == "123" and agent.task_dir == "/custom"
-assert settings["api_key_env"] == "FIXTURE_KEY"
-assert settings["api_base"] == "http://127.0.0.1:8042/custom"
-assert settings["status_line"] is False and settings["stream"] is True
-assert settings["accounts"] == {"gw-": "team-a"} and settings["tool_output_max_chars"] == 111
-
 # Separate completeness flags protect real zeros and quoted costs.
 # Amounts below are integer microdollars.
 cases = [
@@ -31,13 +18,11 @@ cases = [
     ("turncap", (100, 10, 20), 1910, True, True),
     ("costcap", (100, 10, 20), 1910, True, True),
 ]
-rows = []
-for index, (scenario, counts, subtotal, complete, priced) in enumerate(cases):
-    trial = base.with_name(f"{base.name}-{scenario}")
-    result = json.loads((trial / "result.json").read_text())
-    assert result["exception_info"] is None, trial
-    assert result["verifier_result"]["rewards"]["reward"] == 1.0
-    agent = result["agent_result"]
+
+
+def verify_trial(index, trial, agent, user):
+    """Check native session artifacts and encode only measured values for Lean."""
+    scenario, counts, subtotal, complete, priced = cases[index]
     session, = (trial / "agent/harness/sessions").iterdir()
     meta = json.loads((session / ".state/meta.json").read_text())
     for key in ("usage_complete", "cost_known", "cost_usd", "input_tokens", "cached_tokens", "output_tokens"):
@@ -64,7 +49,7 @@ for index, (scenario, counts, subtotal, complete, priced) in enumerate(cases):
     assert (session / "log/result.md").read_text().startswith(f"# {status}\n")
     events = (trial / "agent/harness/events.jsonl").read_text().splitlines()
     assert json.loads(events[-1])["status"] == status
-    assert "you are runner" in (session / "task.md").read_text()
+    assert f"you are {user})" in (session / "task.md").read_text()
     config = json.loads((session / "config.json").read_text())
     assert config["parallel_tool_calls"] is config["keep_reasoning_items"] is False
 
@@ -75,7 +60,37 @@ for index, (scenario, counts, subtotal, complete, priced) in enumerate(cases):
     row.extend(0 if v is None else v + 1 for v in reported)
     row.append(0 if cost is None else round(cost * 1_000_000) + 1)
     assert all(type(value) is int and value >= 0 for value in row)
-    rows.append(row)
     print(f"Verified {scenario} task, transcript, tool call, tokens {reported} and cost {cost}")
+    return row
 
-base.with_suffix(".json").write_text(json.dumps(rows, separators=(",", ":")) + "\n")
+
+def write_rows(path, rows):
+    assert len(rows) == len(cases)
+    path.write_text(json.dumps(rows, separators=(",", ":")) + "\n")
+
+
+def docker_trials(base):
+    trial = base.with_name(base.name + "-bench")
+    agent = CoderAgent(trial / "agent", base_url="http://127.0.0.1:8042/custom",
+                       model_api_key_name="FIXTURE_KEY", workdir="/custom",
+                       model="123", status_line="no", stream="yes",
+                       accounts='{"gw-":"team-a"}', tool_output_max_chars="111")
+    settings = agent._config()
+    assert settings["model"] == "123" and agent.task_dir == "/custom"
+    assert settings["api_key_env"] == "FIXTURE_KEY"
+    assert settings["api_base"] == "http://127.0.0.1:8042/custom"
+    assert settings["status_line"] is False and settings["stream"] is True
+    assert settings["accounts"] == {"gw-": "team-a"} and settings["tool_output_max_chars"] == 111
+
+    rows = []
+    for index, (scenario, *_) in enumerate(cases):
+        trial = base.with_name(f"{base.name}-{scenario}")
+        result = json.loads((trial / "result.json").read_text())
+        assert result["exception_info"] is None, trial
+        assert result["verifier_result"]["rewards"]["reward"] == 1.0
+        rows.append(verify_trial(index, trial, result["agent_result"], "runner"))
+    write_rows(base.with_suffix(".json"), rows)
+
+
+if __name__ == "__main__":
+    docker_trials(Path(sys.argv[1]))

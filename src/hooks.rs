@@ -94,6 +94,11 @@ pub(crate) fn environment(command: &mut Command, policy: &Value) -> Result<()> {
     let only = patterns("include_only")?;
     command.env_clear();
     for (name, value) in env::vars_os() {
+        // Noninteractive Bash reads BASH_ENV even with --noprofile. The
+        // startup file could reintroduce values removed by this policy.
+        if name == "BASH_ENV" {
+            continue;
+        }
         let key = name.to_string_lossy();
         if inherit == "none" || (inherit == "core" && !CORE.contains(&key.as_ref())) {
             continue;
@@ -110,15 +115,21 @@ pub(crate) fn environment(command: &mut Command, policy: &Value) -> Result<()> {
     }
     if let Some(set) = policy["set"].as_object() {
         for (key, value) in set {
-            if !value.is_null() {
-                command.env(
-                    key,
-                    value
-                        .as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| value.to_string()),
-                );
-            }
+            let text = match value {
+                Value::Null => continue,
+                Value::String(s) => s.clone(),
+                // Preserve Freehand's str(bool) for imported configurations.
+                Value::Bool(true) => "True".into(),
+                Value::Bool(false) => "False".into(),
+                other => other.to_string(),
+            };
+            // execve encodes each pair as NAME=VALUE. Reject ambiguous
+            // keys without printing names or values in tool output.
+            ensure!(
+                !key.is_empty() && !key.contains(['=', '\0']) && !text.contains('\0'),
+                "Invalid variable in shell_environment_policy.set"
+            );
+            command.env(key, text);
         }
     }
     Ok(())

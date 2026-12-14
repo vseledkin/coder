@@ -24,6 +24,7 @@ _PROTOCOLS = {
     "anthropic_messages": "anthropic",
 }
 _SESSION = "home/sessions/harbor"
+_POLL_SECONDS = 60
 
 _FLAGS = {
     "stream", "prompt_cache_key", "parallel_tool_calls", "progress_updates",
@@ -94,6 +95,8 @@ class CoderAgent(BaseAgent):
         self._user = "an unknown user"
         self.root = None
         self._version = None
+        self._setup_started = False
+        self._environment = None
 
     @staticmethod
     def name() -> str:
@@ -116,29 +119,38 @@ class CoderAgent(BaseAgent):
         return cfg
 
     async def setup(self, environment: BaseEnvironment) -> None:
+        # Harbor gives each trial its own agent and logs directory. Reserve
+        # this instance before any await, including concurrent setup calls.
+        if self._setup_started:
+            raise RuntimeError("Create a new Coder agent for each Harbor trial")
+        self._setup_started = True
         if not self.binary.is_file():
             raise FileNotFoundError("Set CODER_HARBOR_BINARY to a Coder executable built for the task OS and CPU")
         identity = await environment.exec("id -un 2>/dev/null || id -u")
         self._user = (identity.stdout or "").strip() or "an unknown user"
         if not PurePosixPath(self.task_dir).is_absolute():
-            result = await environment.exec(f"cd -- {shlex.quote(self.task_dir)} && pwd -P")
-            if result.return_code or not result.stdout:
+            # A final sentinel preserves whitespace even when the transport
+            # trims command output. Prefixing ./ also handles a literal '-'.
+            path = shlex.quote("./" + self.task_dir)
+            result = await environment.exec(f"unset CDPATH && cd -- {path} && pwd -P && printf .")
+            output = result.stdout or ""
+            if result.return_code or not output.startswith("/") or not output.endswith("\n."):
                 raise RuntimeError("Cannot resolve the task working directory")
-            self.task_dir = result.stdout.strip().splitlines()[-1]
+            self.task_dir = output.removesuffix("\n.")
         # Every trial gets a fresh home, including when the task runs as a non-root user.
         parent = shlex.quote(str(self.parent)) if self.parent else ""
         result = await environment.exec(
-            f'for d in {parent} "${{HOME:+$HOME/.coder}}" /tmp /var/tmp; do '
+            f'unset CDPATH; for d in {parent} "${{HOME:+$HOME/.coder}}" /tmp /var/tmp; do '
             '[ -n "$d" ] || continue; '
             '(umask 077 && mkdir -p -- "$d" && cd -- "$d" && '
             'mktemp -d "$(pwd -P)/coder.XXXXXXXX") 2>/dev/null && exit 0; done; exit 1'
         )
         if result.return_code or not result.stdout:
             raise RuntimeError("No writable Coder trial directory in the task environment")
-        self.root = result.stdout.strip().splitlines()[-1]
-        if not PurePosixPath(self.root).is_absolute():
+        root = result.stdout.removesuffix("\n")
+        if not PurePosixPath(root).is_absolute():
             raise RuntimeError("Expected an absolute Coder trial directory")
-        q = shlex.quote(self.root)
+        q = shlex.quote(root)
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)
             shutil.copyfile(self.binary, src / "coder")
@@ -154,7 +166,7 @@ class CoderAgent(BaseAgent):
                 (src / "prompt.md").chmod(0o644)
                 files.append("prompt.md")
             for name in files:
-                await environment.upload_file(src / name, f"{self.root}/{name}.stage")
+                await environment.upload_file(src / name, f"{root}/{name}.stage")
         # Docker may retain the uploader's UID. Copy as the task user before starting.
         install = " && ".join(f"cp {name}.stage {_SESSION}/{name}" for name in files[1:])
         result = await environment.exec(
@@ -164,6 +176,13 @@ class CoderAgent(BaseAgent):
         if result.return_code:
             raise RuntimeError("Coder failed its in-container version check. Verify the target OS, CPU and libc.")
         self._version = (result.stdout or "").strip().removeprefix("coder ")
+        self.root = root
+        self._environment = environment
+
+    @staticmethod
+    def _clear_usage(context: AgentContext) -> None:
+        context.n_input_tokens = context.n_cache_tokens = context.n_output_tokens = None
+        context.cost_usd = context.metadata = None
 
     async def _refresh(self, environment, context, start):
         result = await environment.exec(f"cat {shlex.quote(self.root)}/{_SESSION}/.state/meta.json")
@@ -173,19 +192,23 @@ class CoderAgent(BaseAgent):
         # The session preserves partial sums even when a later response
         # lacks usage. Publish only confirmed totals, including real zeros.
         # A provider can quote a cost without reporting any token counts.
-        def total(key):
-            value = meta.get(key)
-            if meta.get("usage_complete") is True and type(value) is int and value >= 0:
-                return value
-            return None
-
-        context.n_input_tokens = total("input_tokens")
-        context.n_cache_tokens = total("cached_tokens")
-        context.n_output_tokens = total("output_tokens")
+        if not isinstance(meta, dict):
+            raise ValueError("Expected a Coder metadata object")
+        counts = tuple(meta.get(k) for k in ("input_tokens", "cached_tokens", "output_tokens"))
+        if (meta.get("usage_complete") is not True
+                or not all(type(v) is int and 0 <= v < 1 << 64 for v in counts)
+                or counts[1] > counts[0]):
+            counts = (None, None, None)
         cost = meta.get("cost_usd")
-        priced = (meta.get("cost_known") is True and type(cost) in (int, float)
-                  and 0 <= cost and math.isfinite(cost))
-        context.cost_usd = float(cost) if priced else None
+        price = None
+        if meta.get("cost_known") is True and type(cost) in (int, float) and cost >= 0:
+            try:
+                if math.isfinite(cost):
+                    price = float(cost)
+            except OverflowError:
+                pass  # An oversized JSON integer cannot represent a Harbor price.
+        context.n_input_tokens, context.n_cache_tokens, context.n_output_tokens = counts
+        context.cost_usd = price
         context.metadata = {
             **{k: v for k, v in meta.items() if k != "t0"},
             "harness": "coder", "version": self.version(),
@@ -196,6 +219,12 @@ class CoderAgent(BaseAgent):
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         if not self.root:
             raise RuntimeError("Harbor must call setup before run")
+        if self._environment is not environment:
+            raise RuntimeError("Run Coder once in the same Harbor environment used for setup")
+        # Consume the staged trial before uploading. A retry would resume
+        # the previous transcript and ignore the replacement instruction.
+        self._environment = None
+        self._clear_usage(context)
         start = time.monotonic()
         q = shlex.quote(self.root)
         with tempfile.TemporaryDirectory() as tmp:
@@ -208,7 +237,7 @@ class CoderAgent(BaseAgent):
 
         async def poll():
             while True:
-                await asyncio.sleep(60)
+                await asyncio.sleep(_POLL_SECONDS)
                 try:
                     await self._refresh(environment, context, start)
                 except Exception:
@@ -232,6 +261,8 @@ class CoderAgent(BaseAgent):
         finally:
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
+            # A progress sample cannot stand in for missing final evidence.
+            self._clear_usage(context)
             try:
                 await self._refresh(environment, context, start)
             except Exception:

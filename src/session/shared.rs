@@ -3,6 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 use super::{OpenMode, PENDING, Record, STATE, Session, Store};
+use crate::history::session_json;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{fs, io::ErrorKind, os::unix::fs::MetadataExt};
@@ -21,13 +22,34 @@ fn revision(dir: &Store) -> Result<Revision> {
         STATE,
         PENDING,
     ] {
-        files.push(match fs::metadata(dir.0.join(name)) {
+        files.push(match fs::symlink_metadata(dir.0.join(name)) {
             Ok(m) => Some((m.ino(), m.len(), m.mtime(), m.mtime_nsec())),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         });
     }
     Ok(Revision(files))
+}
+
+pub(crate) enum Refresh {
+    Current,
+    Reloaded,
+    InvalidConfig(anyhow::Error),
+}
+
+pub(super) fn validate_progress(config: &Value) -> Result<()> {
+    ensure!(
+        config.get("progress_updates").is_none_or(Value::is_boolean),
+        "progress_updates must be true or false"
+    );
+    Ok(())
+}
+
+fn saved_config(dir: &Store) -> Result<Value> {
+    let config = session_json(dir, "config.json", Value::Null)?;
+    ensure!(config.is_object(), "Expected a session config.json object");
+    validate_progress(&config)?;
+    Ok(config)
 }
 
 impl Session {
@@ -61,15 +83,32 @@ impl Session {
         &mut self,
         store: &Store,
         settings: &Value,
-        before: Revision,
-    ) -> Result<bool> {
+        before: Option<Revision>,
+    ) -> Result<Refresh> {
         crate::git::verify_session(&self.record)?;
-        if revision(&self.dir)? == before {
-            let info: Value = self.dir.read("session.json", Value::Null)?;
+        ensure!(
+            !self.dir.0.is_symlink() && !self.dir.0.join(".state").is_symlink(),
+            "Invalid session directory"
+        );
+        // A broken settings file is recoverable while the editor stays open.
+        // Session identity, connection and lock failures still abort the reload.
+        let saved = match saved_config(&self.dir) {
+            Ok(config) => config,
+            Err(error) => return Ok(Refresh::InvalidConfig(error)),
+        };
+        // An edit during inference predates the idle snapshot. Apply it
+        // through the same guarded reload as an idle edit.
+        if let Some(before) = before
+            && revision(&self.dir)? == before
+            && ["progress_updates", "status_line"]
+                .iter()
+                .all(|key| saved.get(key) == self.record.config.get(key))
+        {
+            let info = session_json(&self.dir, "session.json", Value::Null)?;
             if let Some(title) = info["title"].as_str() {
                 self.record.title = title.to_owned();
             }
-            return Ok(false);
+            return Ok(Refresh::Current);
         }
         let mut record = Record::load(&self.dir)?;
         ensure!(
@@ -103,7 +142,7 @@ impl Session {
         next.apply_run_options(store, self.run_options.clone())?;
         next.checkpoints = std::mem::take(&mut self.checkpoints);
         *self = next;
-        Ok(true)
+        Ok(Refresh::Reloaded)
     }
 
     /// A background title must not overwrite another process's rename or

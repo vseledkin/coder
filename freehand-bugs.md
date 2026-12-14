@@ -1147,3 +1147,72 @@ enter `0d0`. Repeat from the original draft with `0df!`. In both cases
 the buffer became `abc abc abc abc abc`. Coder [leaves the draft
 unchanged](src/terminal/tests.rs) when the range is empty or the target
 is absent.
+
+## FH-077 · A filtered shell can reload excluded variables at startup
+
+**Impact** · A command can receive values the user asked the shell policy to remove.
+
+Give Freehand's `runtime/shellenv.py` a synthetic environment containing
+`EXAMPLE_TOKEN` and a `BASH_ENV` file that exports `EXAMPLE_TOKEN=restored`.
+With `ignore_default_excludes` false, the filtered map omits the token but
+keeps the startup file. Bash with `--noprofile -lc` still printed `restored`.
+Coder [drops inherited startup files](tests/cli/hook_parity.rs) under a policy
+and honors a deliberate `set.BASH_ENV` override.
+
+## FH-078 · An overflowing Bash timeout raises an exception
+
+**Impact** · An invalid tool argument bypasses the normal validation response.
+
+Call Freehand's `Agent.tool_bash` with a stub process launcher and the string
+`1e9999` as `timeout_s`. Converting infinity to an integer raised
+`OverflowError`. Coder [checks finiteness](src/shell.rs) before conversion
+and reports a validation error without running a command.
+
+## FH-079 · Invisible text can end a turn or suppress reminders
+
+**Impact** · A user can get an empty answer and no explanation.
+
+Return ANSI color escapes around a space, or U+200B followed by U+FEFF,
+then a visible reply. Freehand's `Agent.submit("hello")` returned
+`replied` after the first response. Passing the same text to
+`Reminder.observe` on the fourth of five silent tool responses also
+suppressed the next reminder. Coder [checks visibility](src/progress.rs)
+and [tests all three APIs and a terminal](tests/cli/progress.rs).
+
+## FH-080 · Malformed transcript items prevent restart
+
+**Impact** · One malformed entry can make an otherwise recoverable session unusable.
+
+Start a Freehand agent, save history, replace the transcript with
+`{"items":[null]}` and start again. Loading raised `AttributeError`
+on the null entry. Coder [recovers from the last accepted snapshot](tests/cli/task_start.rs)
+when one is available.
+
+## FH-081 · Restart loses a pending image edit
+
+**Impact** · An unaccepted edit can lose its rollback state and context estimate.
+
+Replace the saved history with a valid image edit between runs. After
+`Agent.start()` and `load_transcript_if_edited()`, Freehand reported no
+pending edit, zero edits and no estimate. Coder [records the change](src/session.rs)
+and [tests consecutive edits across restarts](tests/cli/task_start.rs).
+
+## FH-082 · Image recovery misses tool output
+
+**Impact** · A rejected image can remain in the next request.
+
+Pass a Responses `function_call_output` with an `output` array containing
+an `input_image` data URL to Freehand's `strip_image_parts`. It reported
+zero removals although `text_size` counted one image. Coder
+[removes the rejected image and preserves the tool text](tests/cli/task_start.rs).
+
+## FH-083 · A missing final Harbor report leaves stale usage
+
+**Impact** · A progress sample can become the reported trial total.
+
+Poll Freehand's Harbor adapter with a sample of 100 input, 2 cached and
+8 output tokens at $0.50. A failed final metadata read left those amounts
+in the context. A malformed report with 4 input tokens, 9 cached tokens
+and boolean `true` for output then published 4, 9 and 1. Coder
+[clears old samples and validates all three counts together](tests/harbor_adapter.py).
+A valid charge remains independently reportable.

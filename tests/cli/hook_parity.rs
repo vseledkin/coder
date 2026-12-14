@@ -58,12 +58,105 @@ fn malformed_environment_options_never_restore_full_inheritance() {
         json!({"inherit":false}),
         json!({"ignore_default_excludes":"false"}),
         json!({"set":["EXAMPLE_TOKEN=redacted"]}),
+        json!({"set":{"EXAMPLE_TOKEN=unexpected":"value"}}),
+        json!({"set":{"":"unexpected"}}),
+        json!({"set":{"INVALID\0NAME":"unexpected"}}),
+        json!({"set":{"EXAMPLE_TOKEN":"invalid\0value"}}),
     ] {
         let f = Fixture::new();
-        let log = manual(&f, json!({"shell_environment_policy":policy}));
+        let log = manual(
+            &f,
+            json!({
+                "shell_environment_policy":policy,
+                "hooks":{"pre_bash":"touch invited","post_bash":"touch observed"}
+            }),
+        );
         assert!(log.contains("shell_environment_policy."), "{log}");
+        assert!(!log.contains("$ printf"), "{log}");
+        for name in ["invited", "ran", "observed"] {
+            assert!(!f.home.path().join(name).exists(), "unexpected {name}");
+        }
+    }
+}
+
+#[test]
+fn invalid_default_timeout_blocks_execution_unless_the_tool_overrides_it() {
+    for invalid in [
+        json!("not-numeric"),
+        json!("0.9"),
+        json!(0),
+        json!(-2),
+        json!(86401),
+        json!(false),
+    ] {
+        let f = Fixture::new();
+        let log = manual(
+            &f,
+            json!({
+                "bash_timeout_s":invalid,
+                "hooks":{"pre_bash":"touch invited"}
+            }),
+        );
+        assert!(log.contains("timeout_s"), "{log}");
+        assert!(!f.home.path().join("invited").exists());
         assert!(!f.home.path().join("ran").exists());
     }
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"bash_timeout_s":"invalid"}"#,
+    )
+    .unwrap();
+    let child = f.task(&["--allow-bash", "--max-turns", "2"]);
+    let mut calls = bash("touch denied");
+    let mut override_call = calls["output"][0].clone();
+    override_call["call_id"] = json!("override");
+    override_call["arguments"] = json!({"command":"printf permitted","timeout_s":2})
+        .to_string()
+        .into();
+    calls["output"].as_array_mut().unwrap().push(override_call);
+    reply(f.request("/responses"), 200, calls);
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].clone();
+    reply(req, 200, text("done"));
+    success(child);
+    let results: Vec<_> = input
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["output"].as_str())
+        .collect();
+    assert!(results[0].contains("timeout_s"));
+    assert!(results[1].starts_with("permitted\n[exit 0,"));
+    assert!(!f.home.path().join("denied").exists());
+}
+
+#[test]
+fn foreground_private_shell_uses_the_configured_timeout() {
+    let f = Fixture::new();
+    let home = f.home.path();
+    fs::write(
+        home.join("config.json"),
+        json!({
+            "api_base":f.base, "session_titles":"off", "mid_turn_steering":false,
+            "projects":{(home.canonicalize().unwrap().to_str().unwrap()):"trusted"},
+            "bash_timeout_s":" 1.9 "
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut terminal = super::terminal::Terminal::open(&f, &["--allow-bash"]);
+    terminal.wait("Ask anything");
+    terminal.send("first\r");
+    let req = f.request("/responses");
+    terminal.wait("esc to interrupt");
+    terminal.send("!! printf private; sleep 2; touch late\r");
+    terminal.wait("killed after 1s timeout");
+    reply(req, 200, text("turn completed"));
+    terminal.wait("turn completed");
+    terminal.finish();
+    assert!(!home.join("late").exists());
+    assert!(f.server.try_recv().unwrap().is_none());
 }
 
 #[test]
@@ -153,5 +246,115 @@ fn login_profiles_cannot_restore_filtered_variables() {
         manual(&f, settings);
         let sent = fs::read_to_string(f.home.path().join("ran")).unwrap();
         assert_eq!(sent, if filtered { "" } else { "profile" });
+    }
+}
+
+#[test]
+fn filtered_shell_ignores_inherited_startup_and_honors_explicit_set() {
+    for explicit in [false, true] {
+        let f = Fixture::new();
+        let home = f.home.path();
+        let startup = home.join("shell-startup");
+        fs::write(&startup, "export EXAMPLE_TOKEN=restored\n").unwrap();
+        let mut policy = json!({"ignore_default_excludes":false,
+            "set":{"ENABLED":true,"DISABLED":false,"COUNT":4,"IGNORED":null}});
+        if explicit {
+            policy["set"]["BASH_ENV"] = json!(startup);
+        }
+        fs::write(
+            home.join("config.json"),
+            json!({"shell_environment_policy":policy}).to_string(),
+        )
+        .unwrap();
+        let mut child = f
+            .cmd(&["--plain", "--allow-bash", "--api-base", &f.base])
+            .env("BASH_ENV", &startup)
+            .env("EXAMPLE_TOKEN", "synthetic")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(
+            child.stdin.take().unwrap(),
+            "!! printf '%s' \"$EXAMPLE_TOKEN:$ENABLED:$DISABLED:$COUNT:$IGNORED\" > ran\n/quit"
+        )
+        .unwrap();
+        success(child);
+        assert_eq!(
+            fs::read_to_string(home.join("ran")).unwrap(),
+            if explicit {
+                "restored:True:False:4:"
+            } else {
+                ":True:False:4:"
+            }
+        );
+    }
+}
+
+#[test]
+fn shell_uses_parent_executable_and_accepts_numeric_timeout_strings() {
+    let f = Fixture::new();
+    let home = f.home.path();
+    let path = home.join("empty-bin");
+    fs::create_dir(&path).unwrap();
+    fs::write(
+        home.join("config.json"),
+        json!({
+            "shell_environment_policy":{"inherit":"none","set":{"PATH":path}},
+            "hooks":{"pre_bash":"cat >> allowed","post_bash":"cat >> finished"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let child = f.task(&["--allow-bash", "--max-turns", "2"]);
+    let call = |id: &str, seconds: &str| {
+        json!({
+            "type":"function_call","name":"bash","call_id":id,
+            "arguments":json!({"command":format!("printf '%s' \"$PATH\" > {id}"), "timeout_s":seconds}).to_string()
+        })
+    };
+    reply(
+        f.request("/responses"),
+        200,
+        json!({"status":"completed","output":[
+            call("integer","2"),call("decimal"," 2.5 "),call("exponent","2e0"),
+            call("invalid","NaN"),call("overflow","1e9999"),call("short","0.9")
+        ]}),
+    );
+    let mut req = f.request("/responses");
+    let next = body(&mut req);
+    reply(req, 200, text("done"));
+    assert_eq!(success(child), "done\n");
+    let results: Vec<_> = next["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["output"].as_str())
+        .collect();
+    assert_eq!(results.len(), 6);
+    assert!(
+        results[..3].iter().all(|s| s.starts_with("[exit 0,")),
+        "{results:?}"
+    );
+    assert!(
+        results[3..].iter().all(|s| s.contains("timeout_s")),
+        "{results:?}"
+    );
+    for id in ["integer", "decimal", "exponent"] {
+        assert_eq!(
+            fs::read_to_string(home.join(id)).unwrap(),
+            path.to_string_lossy()
+        );
+    }
+    for id in ["invalid", "overflow", "short"] {
+        assert!(!home.join(id).exists());
+    }
+    for event in ["allowed", "finished"] {
+        assert_eq!(
+            fs::read_to_string(home.join(event))
+                .unwrap()
+                .lines()
+                .count(),
+            3
+        );
     }
 }

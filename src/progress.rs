@@ -2,7 +2,10 @@
 
 // Rust guideline compliant 2026-08-12
 
-use std::time::{Duration, Instant};
+mod reminder;
+
+pub(crate) use reminder::Reminder;
+use unicode_width::UnicodeWidthChar;
 
 // Keep this note byte-compatible with the reference runtime's progress module.
 pub(crate) const REMINDER: &str = concat!(
@@ -12,65 +15,45 @@ pub(crate) const REMINDER: &str = concat!(
     "tool call in the same response."
 );
 
-const SILENT_RESPONSES: u8 = 5;
-const SILENT_TIME: Duration = Duration::from_secs(60);
-const MAX_REMINDERS: u8 = 3;
-
-/// One user's turn, reset only by visible assistant text or another user message.
-pub(crate) struct Reminder {
-    since: Instant,
-    silent: u8,
-    sent: u8,
-}
-
-impl Reminder {
-    pub(crate) fn new(now: Instant) -> Self {
-        Self {
-            since: now,
-            silent: 0,
-            sent: 0,
-        }
-    }
-
-    pub(crate) fn observe(&mut self, reply: &str, now: Instant) {
-        if reply.trim().is_empty() {
-            self.silent = self.silent.saturating_add(1);
-        } else {
-            *self = Self::new(now);
-        }
-    }
-
-    /// Re-arm after emitting a note so slow operations cannot stack reminders.
-    pub(crate) fn due(&mut self, now: Instant) -> Option<u8> {
-        if self.silent == 0
-            || self.sent >= MAX_REMINDERS
-            || (self.silent < SILENT_RESPONSES && now.duration_since(self.since) < SILENT_TIME)
-        {
-            return None;
-        }
-        self.sent += 1;
-        self.silent = 0;
-        self.since = now;
-        Some(self.sent)
-    }
+/// Does the assistant's text include anything visible to the user?
+pub(crate) fn visible(reply: &str) -> bool {
+    // Strip ANSI sequences for this check only. Preserve the original answer,
+    // including intentional whitespace, when storing or returning it.
+    let cleaned;
+    let text = if reply.contains('\x1b') {
+        cleaned = crate::terminal::clean(reply);
+        &cleaned
+    } else {
+        reply
+    };
+    text.chars()
+        .any(|c| !c.is_whitespace() && c.width().is_some_and(|width| width > 0))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn long_tools_count_but_only_after_a_silent_response() {
         let mut now = Instant::now();
         let mut progress = Reminder::new(now);
+        let mut measured = vec![];
         now += Duration::from_secs(120);
-        assert_eq!(progress.due(now), None);
-        progress.observe("", now);
-        assert_eq!(progress.due(now), Some(1));
-        assert_eq!(progress.due(now), None);
-        progress.observe("  ", now);
-        assert_eq!(progress.due(now + Duration::from_secs(59)), None);
-        assert_eq!(progress.due(now + Duration::from_secs(60)), Some(2));
+        let mut check = |p: &mut Reminder, time, expected| {
+            let actual = p.due(time);
+            assert_eq!(actual, expected);
+            measured.push(u64::from(actual.unwrap_or(0)));
+        };
+        check(&mut progress, now, None);
+        progress.observe(false, now);
+        check(&mut progress, now, Some(1));
+        check(&mut progress, now, None);
+        progress.observe(false, now);
+        check(&mut progress, now + Duration::from_secs(59), None);
+        check(&mut progress, now + Duration::from_secs(60), Some(2));
+        crate::receipts::observe("timedNotes.json", &[measured]);
     }
 
     #[test]
@@ -78,7 +61,7 @@ mod tests {
         let now = Instant::now();
         let mut progress = Reminder::new(now);
         for n in 1..=20 {
-            progress.observe(" ", now);
+            progress.observe(false, now);
             assert_eq!(
                 progress.due(now),
                 match n {
@@ -89,9 +72,9 @@ mod tests {
                 }
             );
         }
-        progress.observe("Checking the results.", now);
+        progress.observe(true, now);
         assert_eq!(progress.due(now + Duration::from_secs(60)), None);
-        progress.observe("", now);
+        progress.observe(false, now);
         assert_eq!(progress.due(now + Duration::from_secs(60)), Some(1));
     }
 }

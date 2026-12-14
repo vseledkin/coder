@@ -3,6 +3,7 @@ import Coder.Selection
 import Coder.Trust
 import Coder.Attachments
 import Coder.Vim
+import Coder.Progress
 import Coder.Imports
 import Coder.Worktree
 import Coder.Retry
@@ -41,6 +42,8 @@ private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
 def imageOwners := Attachments.runs
 def vimCounts := Vim.runs
+def progressNotes := Progress.requests
+def timedNotes := Progress.timed
 def uniqueUsage := Imports.runs
 def ignoredPaths := Worktree.runs
 def retryLayers := Retry.runs

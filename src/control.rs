@@ -35,7 +35,7 @@ pub struct Control {
     pub budget: Option<Duration>,
     pub reconnect: bool,
     pub idle: Duration,
-    pub bash_timeout: u64,
+    pub bash_timeout: Value,
     pub output_chars: usize,
     pub shell_policy: Value,
     timeout: Option<Duration>,
@@ -55,7 +55,7 @@ pub struct Control {
 #[derive(Clone)]
 pub(crate) struct Manual {
     timeout: Option<Duration>,
-    bash_timeout: u64,
+    bash_timeout: Value,
     output_chars: usize,
     policy: Value,
 }
@@ -155,7 +155,7 @@ impl Control {
             budget: None,
             reconnect: true,
             idle: Duration::from_secs(300),
-            bash_timeout: 120,
+            bash_timeout: Value::Null,
             output_chars: 40_000,
             shell_policy: Value::Null,
             timeout: None,
@@ -188,7 +188,8 @@ impl Control {
         self.cost_limit = cost_limit;
         retries::configure(self, settings)?;
         self.shell_policy = settings["shell_environment_policy"].clone();
-        self.bash_timeout = settings["bash_timeout_s"].as_u64().unwrap_or(120);
+        // Only commands without an explicit timeout depend on this setting.
+        self.bash_timeout = settings["bash_timeout_s"].clone();
         self.output_chars = match settings["tool_output_max_chars"].as_i64() {
             None | Some(0) => 40_000,
             Some(n) => usize::try_from(n).unwrap_or(usize::MAX),
@@ -196,7 +197,7 @@ impl Control {
         if self._screen.is_some() {
             crate::terminal::manual_settings(self.allow_bash.then(|| Manual {
                 timeout: self.timeout,
-                bash_timeout: self.bash_timeout,
+                bash_timeout: self.bash_timeout.clone(),
                 output_chars: self.output_chars,
                 policy: self.shell_policy.clone(),
             }));

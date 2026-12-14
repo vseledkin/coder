@@ -52,6 +52,7 @@ help:
 		'  make test-harbor-adapter  Check the native adapter with a loopback provider' \
 		'  make parity-harbor  Run non-root Linux trials with Harbor and Docker' \
 		'  make prove-harbor   Run the Harbor trials and check their accounting in Lean' \
+		'  make prove-harbor-native  Check the seven Harbor accounting cases locally with Lean' \
 		'' \
 		'  make run PROMPT="Explain Rust ownership"'
 
@@ -122,9 +123,19 @@ parity-cli: build
 parity-acp: build
 	sh tests/parity-acp.sh
 
-.PHONY: parity-harbor prove-harbor test-harbor-adapter
+.PHONY: parity-harbor prove-harbor prove-harbor-native test-harbor-adapter
+HARBOR_TEST_ENV = PYTHONDONTWRITEBYTECODE=1 HARBOR_TELEMETRY=0 LITELLM_LOCAL_MODEL_COST_MAP=True \
+	CODER_TEST_BINARY="$${CARGO_TARGET_DIR:-target}/debug/coder"
+
 test-harbor-adapter: build
-	PYTHONDONTWRITEBYTECODE=1 HARBOR_TELEMETRY=0 CODER_TEST_BINARY="$${CARGO_TARGET_DIR:-target}/debug/coder" python3 tests/harbor_adapter.py -v
+	$(HARBOR_TEST_ENV) python3 tests/harbor_adapter.py -v
+
+prove-harbor-native: test-harbor-adapter
+	@set -eu; mkdir -p target/harbor-trials; \
+		trials=$$(mktemp -d "$$PWD/target/harbor-trials/native.XXXXXXXX"); \
+		echo "Native Harbor trials in $$trials"; \
+		$(HARBOR_TEST_ENV) python3 tests/harbor_native.py "$$trials"; \
+		sh verification/check-harbor.sh "$$trials/trials.json"
 
 parity-harbor: test-harbor-adapter
 	sh tests/parity-harbor.sh

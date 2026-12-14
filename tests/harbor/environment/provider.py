@@ -5,6 +5,9 @@ import json
 
 
 class Fixture(BaseHTTPRequestHandler):
+    workdir = "/app"
+    user = "runner"
+
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         scenario = self.path.split("/")[1]
@@ -15,7 +18,7 @@ class Fixture(BaseHTTPRequestHandler):
         assert data["model"] == ("unpriced-local" if scenario == "unpriced" else "gpt-6-astra")
         assert data["reasoning"]["effort"] == "high"
         task = data["input"][0]["content"][0]["text"]
-        assert task == ("<environment>\ncwd: /app (the task's container; you are runner)\n"
+        assert task == (f"<environment>\ncwd: {self.workdir} (the task's container; you are {self.user})\n"
                         "</environment>\n\nCreate answer.txt in the working directory with the single word done.\n")
         assert data["parallel_tool_calls"] is False
         if len(data["input"]) == 1:
@@ -45,4 +48,5 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
-HTTPServer(("127.0.0.1", 8042), Fixture).serve_forever()
+if __name__ == "__main__":
+    HTTPServer(("127.0.0.1", 8042), Fixture).serve_forever()

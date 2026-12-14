@@ -736,15 +736,20 @@ Interactive agent sessions add the reference interactive note and default to
 after a minute with at least one silent response, Coder adds a reminder
 to the next model request. It sends at most three reminders until the
 assistant writes a visible update or the user sends another message.
-Reminders never trigger extra requests. Set `"progress_updates": false` in
+Reminders never trigger extra requests. ANSI formatting, whitespace and
+zero-width characters alone count as silence. After three consecutive
+empty final replies, the interactive editor reports the error and stays
+open for another message. Set `"progress_updates": false` in
 `config.json` before starting a new session to disable both the instructions
 and reminders. Print mode defaults to off.
 
 To customize an agent session, edit its `prompt.md` between turns.
 Coder expands `{transcript_path}` and `{image_part}` for the active provider
 and adds progress instructions in memory when enabled. You can change
-`progress_updates` in the session's own `config.json` while the terminal
-is idle. The next submission picks up both files and preserves the template.
+`progress_updates` and `status_line` in the session's own `config.json`
+even during a turn. The next submission picks up the changes. A broken
+settings file blocks submission until repaired. The full-screen editor
+keeps the draft and still accepts `/help` and `/quit`.
 
 `make hello`, `make run`, and `make run-openai` send direct questions without
 tools or automatic project instructions. Both modes save a local transcript.
@@ -821,8 +826,9 @@ Choose `all`, `core` or `none` for inheritance. The default exclusions
 match `*KEY*`, `*SECRET*` and `*TOKEN*` when enabled. Coder applies
 case-insensitive `exclude` and `include_only` patterns, then `set`.
 It supplies the Coder and Freehand session and home paths to Bash.
-When you supply a policy, Coder checks its field types before execution
-and skips Bash login profiles so they cannot restore filtered variables.
+When you supply a policy, Coder validates it before running hooks,
+locates Bash using the parent process's PATH, skips login profiles and
+drops inherited `BASH_ENV`. Use `set` to supply a startup file explicitly.
 Without a policy, Bash still reads login profiles. Commands retain the
 user's permissions and can read files or set variables themselves.
 
@@ -839,7 +845,9 @@ have no default cap. Use `--max-turns` to limit a task. A resumed task gets
 a fresh turn budget and honors the saved limit unless overridden. In chat,
 `/resume` uses the selected session's limit and `/new` resets it. An explicit
 `--max-turns` applies across both commands. Bash calls default to 120 seconds
-and can specify `timeout_s` from 1 through 86400.
+and can specify `timeout_s` from 1 through 86400. A per-call value takes
+precedence over `bash_timeout_s`. Both accept numbers and numeric strings,
+discard fractional seconds and check the range before launching Bash.
 The loop pairs results by call ID and only executes completed tool requests.
 If the provider reports an output limit, Coder saves the partial answer and
 usage, adds a note explaining the cutoff, and asks for the next turn within
@@ -999,6 +1007,11 @@ content in the provider's native format. For OpenAI Responses, append an
 `input_image` part with an `image_url` data URL to a user message's content.
 Chat Completions uses `image_url` parts and Anthropic uses `image` blocks.
 The model must support image input.
+
+Coder tracks the estimated context change across successive edits and
+restarts. For older pending edits without saved sizes it uses the last
+accepted context as the baseline. Recovering an interrupted tool result
+keeps a later edit pending until the provider sees it.
 
 The transcript holds an `items` array. A bare array is also accepted on edit.
 Edits replace earlier history while the current tool calls and results stay
@@ -1346,7 +1359,8 @@ Metadata records model latency separately from completed waits on HTTP
 
 [Harbor's optional Python adapter](coder_harbor.py) stages a Rust executable
 in the task environment. Each trial runs `coder run-session` with Bash
-enabled and a fresh home. A turn or cost limit ends the trial normally
+enabled and a fresh home. Use a new adapter instance for each trial.
+Setup and execution must use the same environment. A turn or cost limit ends the trial normally
 and leaves the stop reason in the task metadata.
 The adapter downloads events, diagnostics and session files to `agent/harness`.
 Benchmark logs may contain task data. Keep them private.
@@ -1374,11 +1388,17 @@ usage, cost and stop reason across seven trials. To check the adapter alone
 against a local provider, use `make test-harbor-adapter` with the same
 Python environment. With Elan installed, use `make prove-harbor` in the same
 environment to run the trials and compare their results with Lean.
+For the same seven accounting checks without Docker, run
+`make prove-harbor-native`. It uses the host binary and a temporary
+workspace for each task. Docker additionally tests the non-root runner,
+container file transfers and verifier reward.
 
 Harbor reports unknown token totals and unknown costs as `null` independently.
 The session metadata retains the measured subtotals and the flags
 `usage_complete` and `cost_known`. A quoted charge can be known even when
-token usage is missing. A measured zero remains zero.
+token usage is missing. A measured zero remains zero. Invalid or inconsistent
+token counts make all three token totals unknown. If the final metadata
+is unavailable, Coder clears earlier progress samples.
 
 For other tasks, put the repository root on `PYTHONPATH` and pass
 `--agent coder_harbor:CoderAgent` to Harbor. Set the model, endpoint and

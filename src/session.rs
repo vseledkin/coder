@@ -8,6 +8,7 @@ mod pairs;
 mod recovery;
 mod rewind;
 mod shared;
+pub(crate) use shared::Refresh;
 pub(crate) mod task;
 
 use self::recovery::Recovery;
@@ -407,13 +408,7 @@ impl Session {
                 record.config["progress_updates"] = json!(true);
             }
         }
-        ensure!(
-            record
-                .config
-                .get("progress_updates")
-                .is_none_or(Value::is_boolean),
-            "progress_updates must be true or false"
-        );
+        shared::validate_progress(&record.config)?;
         let dir = match mode {
             OpenMode::Task(path) => Store(path.to_owned()),
             _ => Store(store.sessions()?.join(&record.id)),
@@ -450,8 +445,8 @@ impl Session {
                 .cloned()
                 .unwrap_or_else(|| json!("auto"));
         }
-        // A missing retry option in a saved session means the runtime
-        // default. Only a new session inherits today's home preferences.
+        // Missing retry and status options in a saved session keep their
+        // runtime defaults. Only a new session inherits today's preferences.
         if new {
             for key in [
                 "request_max_retries",
@@ -459,6 +454,7 @@ impl Session {
                 "stream_idle_timeout_ms",
                 "unbounded_connection_retries",
                 "retry_budget_s",
+                "status_line",
             ] {
                 if record.config.get(key).is_none()
                     && (settings.get(key).is_some() || key == "retry_budget_s")
@@ -483,7 +479,6 @@ impl Session {
             "benchmark",
             "send_reasoning",
             "mid_turn_steering",
-            "status_line",
             "max_cost_usd",
         ] {
             if record.config.get(key).is_none() && !settings[key].is_null() {
@@ -605,6 +600,7 @@ impl Session {
             .then(|| read::<Pending>(&s.dir, PENDING))
             .transpose()?;
         let generation = s.generation;
+        let mut reopened = s.reopened_edit();
         if fork {
             // Recover interrupted work only in the branch. The original journal,
             // checkpoints and any pending result belong to the source session.
@@ -626,12 +622,22 @@ impl Session {
                     s.extra["tool_calls"] = json!(tools);
                     s.extra["bash_calls"] = json!(bash);
                 }
-                s.finish_turn(&s.record.route.clone(), pending.tail, &pending.usage, false)?;
+                s.merge_turn(
+                    &s.record.route.clone(),
+                    pending.tail,
+                    &pending.usage,
+                    false,
+                    reopened.take(),
+                )?;
                 s.log(json!({"type":"recovery","reason":"interrupted tool call"}))?;
                 ui_eprintln!("Recovered interrupted tool calls without running them again.");
             } else if !fork {
                 fs::remove_file(s.dir.0.join(PENDING))?;
             }
+        }
+        if let Some(before) = reopened {
+            s.record_reopened_edit(before, "between turns", 0)?;
+            s.save_meta("idle")?;
         }
         if resume && s.repair_pairs()? {
             s.save("idle")?;
@@ -721,6 +727,7 @@ impl Session {
         copy.log(json!({"type":"fork_origin"}))?;
         copy.items = self.items.clone();
         copy.rollback = self.rollback.clone();
+        copy.context_estimate = self.context_estimate;
         if let Ok(bytes) = fs::read(self.dir.0.join("task.md")) {
             copy.dir.write("task.md", &bytes)?;
         }
@@ -1038,6 +1045,7 @@ impl Session {
             if hash.is_none() || hash == Some(state.previous_hash) || hash == Some(state.hash) {
                 self.items = state.items;
                 self.rollback = state.rollback;
+                self.context_estimate = state.meta["context_estimate"].as_u64();
                 self.meter.resume(&state.meta, &self.items);
                 self.edits = state.meta["transcript_edits"].as_u64().unwrap_or_default();
                 self.generation = state.generation;
@@ -1066,27 +1074,45 @@ impl Session {
             }
             let mut saved: Good = read(&self.dir, GOOD)?;
             saved.items.extend(saved.tail);
+            ensure!(
+                saved.items.iter().all(Value::is_object),
+                "Invalid last good transcript"
+            );
             Ok(saved.items)
         };
         let parsed = raw
             .as_ref()
             .and_then(|r| serde_json::from_slice::<Edit>(r).ok());
+        let mut recovered = false;
         self.items = match parsed {
-            Some(Edit::Snapshot { items } | Edit::List(items)) => items,
-            None if fork => Vec::new(),
-            None if raw.is_none() && meta["turn"].as_u64().unwrap_or(0) == 0 => vec![],
-            None => good().context("Cannot recover malformed session transcript")?,
+            Some(Edit::Snapshot { items } | Edit::List(items))
+                if fork || items.iter().all(Value::is_object) =>
+            {
+                items
+            }
+            _ if fork => Vec::new(),
+            _ if raw.is_none() && meta["turn"].as_u64().unwrap_or(0) == 0 => vec![],
+            _ => {
+                let previous = good().context("Cannot recover malformed session transcript")?;
+                ui_eprintln!("Could not load transcript.json. Recovered the last good transcript.");
+                recovered = true;
+                previous
+            }
         };
         if fork {
             self.items.retain(Value::is_object);
         }
         self.hash = hash.unwrap_or_default();
-        if meta["transcript_edit_pending"] == true
-            || meta["transcript_sha"]
-                .as_str()
-                .is_some_and(|v| v != hex(&self.hash))
+        if !recovered
+            && (meta["transcript_edit_pending"] == true
+                || meta["transcript_sha"]
+                    .as_str()
+                    .is_some_and(|v| v != hex(&self.hash)))
         {
             self.rollback = good().ok();
+            if meta["transcript_edit_pending"] == true {
+                self.context_estimate = meta["context_estimate"].as_u64();
+            }
         }
         self.meter.resume(&meta, &self.items);
         self.edits = meta["transcript_edits"].as_u64().unwrap_or_default();
@@ -1104,6 +1130,48 @@ impl Session {
                 self.save("idle")?;
             }
         }
+        Ok(())
+    }
+
+    fn reopened_edit(&self) -> Option<edits::Footprint> {
+        let good = self.rollback.as_ref()?;
+        if self.extra["transcript_sha"]
+            .as_str()
+            .is_none_or(|v| v == hex(&self.hash))
+        {
+            return None;
+        }
+        // The newly opened file may have replaced a still-unaccepted edit.
+        // Only the accepted version is retained verbatim for recovery.
+        Some(
+            serde_json::from_value::<edits::Footprint>(self.extra["edit_footprint"].clone())
+                .unwrap_or_else(|_| edits::Footprint::read(good)),
+        )
+    }
+
+    fn record_reopened_edit(
+        &mut self,
+        before: edits::Footprint,
+        when: &str,
+        tail: usize,
+    ) -> Result<()> {
+        let tokens = self
+            .context_estimate
+            .or(self.meter.context())
+            .unwrap_or_default();
+        let mut event = before.change(&self.items, when, tokens);
+        event["bytes_before"] = self.extra["transcript_bytes"].clone();
+        event["bytes_after"] = json!(self.saved_bytes);
+        event["tail"] = json!(tail);
+        if let Some(previous) = &self.rollback
+            && self.extra["accepted_items"].is_null()
+        {
+            self.extra["accepted_items"] = json!(previous.len());
+        }
+        self.context_estimate = event["tokens_after_est"].as_u64();
+        self.edits = self.edits.saturating_add(1);
+        self.log(event.clone())?;
+        crate::terminal::transcript_edit(self, &event);
         Ok(())
     }
 
@@ -1166,6 +1234,7 @@ impl Session {
             .finalize()
             .into();
         self.generation += 1;
+        self.saved_bytes = raw.len() + 1;
         #[derive(Serialize)]
         struct Save<'a> {
             items: &'a [Value],
@@ -1185,7 +1254,6 @@ impl Session {
         };
         self.dir.write(STATE, &serde_json::to_vec(&state)?)?;
         self.dir.write(TRANSCRIPT, &raw)?;
-        self.saved_bytes = raw.len() + 1;
         self.write_good()?;
         self.save_meta(status)?;
         fs::remove_file(self.dir.0.join(STATE))?;
@@ -1209,14 +1277,18 @@ impl Session {
         }
         meta["generation"] = json!(self.generation);
         meta["transcript_sha"] = json!(hex(&self.hash));
+        meta["transcript_bytes"] = json!(self.saved_bytes);
         meta["status"] = json!(status);
         meta["version"] = json!(env!("CARGO_PKG_VERSION"));
         meta["transcript_edits"] = json!(self.edits);
         meta["transcript_edit_pending"] = json!(self.rollback.is_some());
-        if self.rollback.is_none()
-            && let Some(fields) = meta.as_object_mut()
-        {
+        if self.rollback.is_some() {
+            meta["context_estimate"] = json!(self.context_estimate);
+            meta["edit_footprint"] = json!(edits::Footprint::read(&self.items));
+        } else if let Some(fields) = meta.as_object_mut() {
             fields.remove("accepted_items");
+            fields.remove("context_estimate");
+            fields.remove("edit_footprint");
         }
         meta
     }
@@ -1286,7 +1358,7 @@ impl Session {
             self.rollback = Some(old);
         }
         self.anthropic_ends.clear();
-        self.edits += 1;
+        self.edits = self.edits.saturating_add(1);
         self.repair_pairs()?;
         self.log(event.clone())?;
         crate::terminal::transcript_edit(self, &event);
@@ -1379,8 +1451,21 @@ impl Session {
         let removed: usize = self
             .items
             .iter_mut()
-            .filter(|i| i.is_object() && (i["role"] == "user" || route.provider == ANTHROPIC))
-            .map(|i| strip(&mut i["content"], &route.provider))
+            .filter_map(|item| {
+                let field = if route.provider == RESPONSES && item["type"] == "function_call_output"
+                {
+                    "output"
+                } else if item["role"] == "user"
+                    || item["role"] == "tool"
+                    || route.provider == ANTHROPIC
+                {
+                    "content"
+                } else {
+                    return None;
+                };
+                item.get_mut(field)
+            })
+            .map(|parts| strip(parts, &route.provider))
             .sum();
         if removed == 0 {
             return Ok(false);
@@ -1491,10 +1576,28 @@ impl Session {
         usage: &Value,
         done: bool,
     ) -> Result<()> {
-        self.rollback = None;
+        self.merge_turn(route, tail, usage, done, None)
+    }
+
+    fn merge_turn(
+        &mut self,
+        route: &Route,
+        tail: Vec<Value>,
+        usage: &Value,
+        done: bool,
+        reopened: Option<edits::Footprint>,
+    ) -> Result<()> {
         self.account(route, usage, false)?;
         self.context_estimate = None;
-        let notice = self.edit("mid-turn", tail.len())?;
+        let notice = if let Some(before) = reopened {
+            // The interrupted request accepted the pre-edit file. Keep its
+            // rollback target until the provider sees the later edit.
+            self.record_reopened_edit(before, "mid-turn", tail.len())?;
+            None
+        } else {
+            self.rollback = None;
+            self.edit("mid-turn", tail.len())?
+        };
         if let Some(previous) = &mut self.rollback {
             previous.extend_from_slice(&tail);
         }

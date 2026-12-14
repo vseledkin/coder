@@ -18,6 +18,7 @@ User prompt and connection settings
 ├── Draft              keep attachments with the current prompt during recall and retries
 ├── Manual             authorize a shell command and decide whether its output can be shared
 ├── Attachments        preserve image numbers across deletions and rewinds
+├── Progress           reminder timing, budget and reset on visible text
 ├── Vim                multiply counts on both sides of an operator
 ├── Imports            count repeated usage snapshots and message revisions once
 ├── Worktree           check live registrations and protect ignored files
@@ -91,6 +92,7 @@ equals the number of executions of the corresponding journal slot.
 | [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
 | [Attachments](Coder/Attachments.lean) proves that legacy image ranges are disjoint and earlier numbers stay reserved after a rewind. | [ACP session replay](../tests/cli/image_parity.rs) records `imageOwners` across a missing file, a rewind, a named attachment and a legacy handoff. The model assumes decoded numbers and excludes ambiguous files. Filesystem operations remain outside the proof. |
+| [Progress](Coder/Progress.lean) proves when a note is due, the budget bound, rearming, visible reset and saturation. | Lean renders the [Rust scheduler](../src/progress/reminder.rs). `timedNotes` captures clock boundaries. `progressNotes` measures notes on twelve requests and their journal indexes in a [CLI run](../tests/cli/progress.rs). The model takes visibility as an input. Rust tests exercise ANSI stripping and Unicode widths. |
 | [Vim](Coder/Vim.lean) proves bounds, multiplication before saturation and invariance under swapping counts. | [Composer tests](../src/terminal/tests.rs) capture remaining and restored word counts in `vimCounts`. Lean renders the [count functions](../src/terminal/vi/count.rs). The deletion examples start at the first word. Grapheme segmentation, folded content and input decoding are tested separately. |
 | [Imports](Coder/Imports.lean) proves snapshot idempotence, conservation for nondecreasing totals and selection of the last complete usage across a revision history. | [Local usage logs](../tests/cli/stats_parity.rs) check per-model calls and totals with `uniqueUsage`. Lean renders the [duplicate decisions](../src/stats/duplicates.rs). Decoding, grouping by identity and reading files remain outside these proofs. |
 | [Worktree](Coder/Worktree.lean) proves that incomplete listings and isolated stale records fail, successful merges exclude both directions of a path collision, and ignored files prevent removal. | [Git tests](../tests/cli/git_parity.rs) compare eight merge decisions, branch movements, file contents and removal outcomes in `ignoredPaths`. Lean renders the [registration predicate](../src/git/registration.rs). Git output, parsing, case folding, the Rust path index and filesystem operations are outside the proofs. |
@@ -134,8 +136,9 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Seventy-one negative controls require
-Lean to reject reassignment of a missing image, addition of Vim counts,
+`propext`, `Classical.choice` and `Quot.sound`. Seventy-four negative controls require
+Lean to reject a fourth reminder, an early reminder, suppression by invisible text,
+reassignment of a missing image, addition of Vim counts,
 deletion of too many words, an incomplete record replacing complete counts, a duplicated
 charge, an edit losing repeated items, a stale worktree registration, a merge overwriting an
 ignored file, an extra request after a zero wait budget, a new batch
@@ -215,7 +218,11 @@ successor of a known amount, including a measured zero. Lean checks the
 exact rows, including the stop reason and request count, and rejects both an
 invented zero cost and a turn cap reported as normal completion. This extra check trusts
 Harbor, the adapter's environment and the exporter for measurement.
-The ordinary `make prove` checks the accounting theorems without Docker.
+With Harbor installed, `make prove-harbor-native` uses the same exporter,
+provider and Lean comparison against a [native run](../tests/harbor_native.py).
+It measures the adapter context directly. Only Docker checks the Harbor
+verifier reward. The ordinary `make prove` checks the accounting theorems
+without the optional Harbor dependency.
 
 [Draft.lean](Coder/Draft.lean) proves that searching through an available
 number yields the first number free of visible markers. It also proves

@@ -15,7 +15,7 @@ use crate::{
     history::{self, Record},
     mcp,
     oauth::OpenAi,
-    session::{OpenMode, RunOptions, Session},
+    session::{OpenMode, Refresh, RunOptions, Session},
     skills, transport,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -310,6 +310,7 @@ pub fn run(
         if let Some(message) = setup_message.take() {
             ui_println!("{message}");
         }
+        let mut reload_required = false;
         loop {
             crate::terminal::status(&session, &route, store);
             let input = if let Some(text) = first.take() {
@@ -362,7 +363,20 @@ pub fn run(
                         "Session already in use by another process. Wait for its turn to finish and submit again."
                     );
                 };
-                if session.refresh(store, &driver.settings, before)? {
+                let before = (!reload_required).then_some(before);
+                let refresh = session.refresh(store, &driver.settings, before)?;
+                // A rejected file must never become the new baseline. Keep
+                // the editor open for local help and a repair.
+                reload_required = matches!(refresh, Refresh::InvalidConfig(_));
+                if let Refresh::InvalidConfig(error) = refresh {
+                    ui_eprintln!("Cannot reload session: {error:#}");
+                    if input.local_text() != Some("/help") {
+                        if !matches!(input.origin, crate::terminal::Origin::Context(_)) {
+                            crate::terminal::restore(input);
+                        }
+                        continue;
+                    }
+                } else if matches!(refresh, Refresh::Reloaded) {
                     hints = Default::default();
                     route = session.record.route.clone();
                     driver

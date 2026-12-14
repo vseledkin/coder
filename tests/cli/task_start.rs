@@ -165,3 +165,169 @@ fn busy_task_precedes_invalid_config_and_missing_task_can_be_retried() {
     reply(req, 200, text("ok"));
     success(child);
 }
+
+fn task_with_result() -> Fixture {
+    let f = Fixture::new();
+    let dir = f.home.path().join("task");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("config.json"),
+        json!({"model":"custom","api_base":f.base,"workdir":"work","status_line":false})
+            .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("transcript.json"),
+        json!({"items":[
+            {"type":"message","role":"user","content":[{"type":"input_text","text":"x".repeat(4000)}]},
+            {"type":"function_call","call_id":"view","name":"bash","arguments":"{}"},
+            {"type":"function_call_output","call_id":"view","output":[{"type":"input_text","text":"caption"}]}
+        ]}).to_string()
+    ).unwrap();
+    f
+}
+
+fn transcript_edit(log: &str) -> Value {
+    log.lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|event| event["type"] == "context_edit")
+        .expect("missing context edit")
+}
+
+#[test]
+fn standalone_edits_chain_image_estimates_across_restarts() {
+    let f = task_with_result();
+    let transcript = f.home.path().join("task/transcript.json");
+    let run = || f.cmd(&["run-session", "task", "--json"]).spawn().unwrap();
+    let child = run();
+    let req = f.request("/responses");
+    let mut edited = f.read("task/transcript.json");
+    let output = edited["items"][2]["output"].as_array_mut().unwrap();
+    let image = json!({"type":"input_image","image_url":format!("data:image/png;base64,{}", "A".repeat(1_000_000))});
+    output.extend([image.clone(), image]);
+    fs::write(&transcript, edited.to_string()).unwrap();
+    let mut answer = text("observed");
+    answer["usage"] = json!({"input_tokens":10000,"output_tokens":1});
+    reply(req, 200, answer);
+    let log = success(child);
+    assert!(log.len() < 20_000);
+    let first = transcript_edit(&log);
+    assert_eq!(first["images_before"], 0);
+    assert_eq!(first["images_after"], 2);
+    assert_eq!(first["tokens_before"], 10000);
+    assert!((12350..=13650).contains(&first["tokens_after_est"].as_u64().unwrap()));
+    let meta = f.read("task/.state/meta.json");
+    assert_eq!(meta["input_tokens"], 10000);
+    assert_eq!(meta["last_context_tokens"], 10000);
+    assert!(meta.to_string().len() < 20_000);
+
+    // Remove both images from the pending edit, retaining the completed turn.
+    let mut edited = f.read("task/transcript.json");
+    edited["items"][2]["output"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    fs::write(&transcript, edited.to_string()).unwrap();
+    let child = run();
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert!(!input.contains("input_image") && input.contains("observed"));
+    let mut answer = text("accepted");
+    answer["usage"] = json!({"input_tokens":9200,"output_tokens":1});
+    reply(req, 200, answer);
+    let second = transcript_edit(&success(child));
+    assert_eq!(second["images_before"], 2);
+    assert_eq!(second["images_after"], 0);
+    assert_eq!(second["tokens_before"], first["tokens_after_est"]);
+    assert!((9500..=10500).contains(&second["tokens_after_est"].as_u64().unwrap()));
+    let meta = f.read("task/.state/meta.json");
+    assert_eq!(meta["transcript_edits"], 2);
+    assert_eq!(meta["input_tokens"], 19200);
+    assert_eq!(meta["last_context_tokens"], 9200);
+    assert_eq!(meta["transcript_edit_pending"], false);
+}
+
+#[test]
+fn rejected_tool_images_preserve_text_and_recover_malformed_restart() {
+    let f = task_with_result();
+    let path = f.home.path().join("task/transcript.json");
+    let mut edited = f.read("task/transcript.json");
+    edited["items"][2]["output"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"input_image","image_url":"data:image/png;base64,QUJD"}));
+    fs::write(&path, edited.to_string()).unwrap();
+    let run = || f.cmd(&["run-session", "task", "--json"]).spawn().unwrap();
+    let child = run();
+    let mut req = f.request("/responses");
+    assert_eq!(
+        body(&mut req)["input"][2]["output"][1]["type"],
+        "input_image"
+    );
+    super::events(
+        req,
+        json!({"type":"response.failed","response":{"error":{"code":"invalid_image","message":"invalid image data"}}}),
+    );
+    let mut req = f.request("/responses");
+    let input = body(&mut req);
+    let result = &input["input"][2];
+    assert_eq!(result["call_id"], "view");
+    assert_eq!(result["output"][0]["text"], "caption");
+    assert_eq!(result["output"][1]["type"], "input_text");
+    assert!(!input.to_string().contains("QUJD"));
+    reply(req, 200, text("accepted"));
+    let log = success(child);
+    assert!(log.contains("image_recovery"));
+    let mut good = f.read("task/transcript.json");
+    // The Responses transport drops empty IDs before replay.
+    good["items"][4].as_object_mut().unwrap().remove("id");
+    fs::write(&path, r#"{"items":[null]}"#).unwrap();
+    let child = run();
+    let mut req = f.request("/responses");
+    assert_eq!(body(&mut req)["input"], good["items"]);
+    reply(req, 200, text("recovered"));
+    success(child);
+}
+
+#[test]
+fn interrupted_result_does_not_accept_a_later_transcript_edit() {
+    let f = task_with_result();
+    let run = || f.cmd(&["run-session", "task", "--json"]).spawn().unwrap();
+    let child = run();
+    reply(f.request("/responses"), 200, text("accepted"));
+    success(child);
+
+    // A tool finished and edited the transcript before its turn committed.
+    let dir = f.home.path().join("task");
+    let generation = f.read("task/.state/meta.json")["generation"].clone();
+    let pending = json!({"generation":generation, "usage":{"input_tokens":1700,"output_tokens":1},
+    "tail":[
+        {"type":"function_call","call_id":"update","name":"bash","arguments":"{}"},
+        {"type":"function_call_output","call_id":"update","output":"finished-once"}
+    ]});
+    fs::write(dir.join(".state/pending.json"), pending.to_string()).unwrap();
+    fs::write(
+        dir.join("transcript.json"),
+        json!({"items":[{"role":"user","content":"invalid edit"}]}).to_string(),
+    )
+    .unwrap();
+    let child = run();
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert!(input.contains("invalid edit") && input.contains("finished-once"));
+    let safe = f.read("task/.state/transcript.last_good.json");
+    assert!(!safe.to_string().contains("invalid edit"));
+    reply(
+        req,
+        422,
+        json!({"error":{"message":"input[0].content: unknown variant `bad`"}}),
+    );
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert!(input.contains("accepted") && !input.contains("invalid edit"));
+    assert_eq!(input.matches("finished-once").count(), 1);
+    reply(req, 200, text("recovered"));
+    success(child);
+    assert!(!dir.join(".state/pending.json").exists());
+    assert_eq!(f.read("task/.state/meta.json")["transcript_edits"], 1);
+}

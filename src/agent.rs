@@ -11,7 +11,7 @@ use crate::{
     auth::{Store, field},
     config::{ANTHROPIC, CHAT, RESPONSES, Route},
     oauth::OpenAi,
-    progress::Reminder,
+    progress::{self, Reminder},
     sdk,
     session::Session,
     shell,
@@ -656,7 +656,7 @@ pub fn summary(
     session.save_meta("running")?;
     let turn = reply.decode(input, &mut Vec::new())?;
     ensure!(
-        turn.cutoff.is_none() && turn.calls.is_empty() && !turn.text.trim().is_empty(),
+        turn.cutoff.is_none() && turn.calls.is_empty() && progress::visible(&turn.text),
         "Invalid summary response"
     );
     Ok(turn.text.trim().to_string())
@@ -883,12 +883,15 @@ pub fn run(
         session.record_summaries(control)?;
         baseline["tokens"] = json!(crate::usage::context_input(&turn.usage));
         session.extra["compaction_usage"] = baseline;
-        if !turn.text.trim().is_empty() {
+        let visible = progress::visible(&turn.text);
+        if visible {
             session.log(json!({"type":"assistant","text":turn.text}))?;
+            control.complete(&turn.text);
+        } else {
+            control.reset_stream();
         }
-        control.complete(&turn.text);
         let done = turn.calls.is_empty() && turn.cutoff.is_none();
-        if done && turn.text.trim().is_empty() {
+        if done && !visible {
             empty += 1;
             turn.items.retain(|item| item["role"] == "user");
             session.finish_turn(route, turn.items, &turn.usage, false)?;
@@ -900,7 +903,7 @@ pub fn run(
         }
         empty = 0;
         if let Some(reminder) = &mut progress {
-            reminder.observe(&turn.text, Instant::now());
+            reminder.observe(visible, Instant::now());
         }
         if !turn.calls.is_empty() {
             execute(session, route, control, &mut turn)?;
