@@ -19,6 +19,7 @@ User prompt and connection settings
 ├── Binding            resolve an MCP name against the editor's saved history
 ├── Framing            read one request across delayed writes on a persistent MCP socket
 ├── Steering           accept, withdraw, deliver or recover queued follow-ups
+├── Pairs              recover interrupted calls and keep tool groups together
 ├── Compaction         account for summaries before deciding whether to replace history
 ├── Spending           check the session total before a prompt can enter history
 ├── Followup           keep the current step budget or start a new prompt after an answer
@@ -47,6 +48,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Pairs](Coder/Pairs.lean) accounts for every result exactly once, proves that a second resume preserves recovered slots and selects the latest eligible cut with no open call. | [Tool histories](../tests/cli/pairs.rs) compare 48 two-resume histories, 15 compaction cases, three mid-turn edits and three duplicate replies. The [legacy checkpoint test](../tests/cli/runtime.rs) checks preservation of prior usage and absence of execution. |
 | [Compaction](Coder/Compaction.lean) proves that summary batches leave the main turn count and context unchanged. A failed batch retains charges and cannot replace history. | [Three provider APIs](../tests/cli/compaction.rs) exercise 36 compaction paths and nine unusable replies followed by a capped resume. [Runtime tests](../tests/cli/runtime.rs) capture the message order after overflow, a concurrent edit, an unexpected tool, a cutoff or an oversized summary. |
 | [Spending](Coder/Spending.lean) characterizes admission and proves that a blocked session stays unchanged under a fixed cap. A charge can cross the limit once. Missing usage stops further submissions. | [Process tests](../tests/cli/spending.rs) compare 21 ACP, task and print cases plus ten cases with invalid settings, damaged totals or missing counters. They check requests, results, model call counts, the transcript, the journal, saved messages and image files. |
 | [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check thirteen histories covering all eight acknowledgement patterns for three messages, a tool call, failed HTTP fallback, two continuations, Escape and refusal. They compare visible replies with the journal and check resubmission of restored drafts. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
@@ -94,14 +96,25 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Thirteen negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Fifteen negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
 an image selected by a recovered command, a follow-up charged to the
 completed turn, an inclusive spending comparison, a rejected ACP prompt
 in the transcript, a tool override, an uncharged refusal followed by a main
-request and a stale summary that replaces a concurrent edit.
+request, a stale summary that replaces a concurrent edit, a cut before
+all results have arrived and a previous result masking an interrupted call.
+
+[Pairs.lean](Coder/Pairs.lean) projects the reverse history scan onto a
+single ID. Calls consume later results one at a time. A user prompt clears
+the available results. The proof for repeated IDs covers any number of
+exchanges with one occurrence of that ID in each. The model uses the
+journal's resume transition for saved and interrupted slots. It renders
+the Boolean expression for [boundary.rs](../src/compaction/boundary.rs)
+and assumes a chronological list of candidates inside the token budget.
+Extracting IDs from native messages, computing the budget, merging result
+blocks and persisting recovered rows remain process-tested boundaries.
 
 [Compaction.lean](Coder/Compaction.lean) renders both lists of reserved
 keys and the predicate in [options.rs](../src/agent/options.rs). This

@@ -1,3 +1,4 @@
+import Coder.Pairs
 import Coder.Compaction
 import Coder.Framing
 import Coder.Followup
@@ -337,5 +338,77 @@ def discarded : List (List Nat) :=
    historyRow false true true [1, 2] [4, 2], -- tool call
    historyRow false true true [1, 2] [5, 2], -- incomplete
    historyRow true true false [1, 2] [6, 2]] -- larger than original
+
+end Coder
+
+namespace Coder
+open Pairs
+
+private def label : Journal.Slot → Nat
+  | .saved => 1
+  | .interrupted => 2
+  | _ => 0
+
+-- Each identifier occurs once per user exchange. Read out in call order,
+-- regardless of the order in which results arrived.
+private def paired (mask : Nat) : List Journal.Slot :=
+  let column := fun id =>
+    (scan (exchange (mask.testBit id) ++ exchange (mask.testBit (id + 2)))).slots
+  ((column 0).zip (column 1)).flatMap fun (a, b) => [a, b]
+
+def pairs : List (List Nat) :=
+  (List.range 3).flatMap fun api =>
+    (List.range 16).map fun mask =>
+      let slots := paired mask
+      let missing := slots.count .interrupted
+      let note := (missing > 0 : Bool).toNat
+      [api, mask] ++ slots.map label ++ [note] ++ (slots.map reopen).map label ++
+        [note, note, missing, 0]
+
+def pairEdits : List (List Nat) :=
+  (List.range 3).map fun api =>
+    let slots := (paired 2).take 2
+    [api] ++ slots.map label ++ [(slots.contains .interrupted).toNat]
+
+def legacyRepair : List (List Nat) :=
+  let s := scan (exchange false)
+  let count := s.slots.count .interrupted
+  let m := Compaction.account ⟨1, 1, none, 0, true⟩ (some 1) (.main (some 100))
+  [[count, (count > 0 : Bool).toNat, 0, 0, m.calls, 11 + m.context.getD 0]]
+
+def duplicateCalls : List (List Nat) :=
+  (List.range 3).map fun api =>
+    let m := Compaction.account ⟨0, 0, none, 0, true⟩ (some 2) (.main (some 18))
+    let calls := Pairs.dispatch [] [0, 0]
+    let sent := Spending.policy (some 2) m.spent == .allow
+    [api, m.calls, calls.length, m.subtotal, calls.length, sent.toNat]
+
+-- A completed old batch, a new task, then parallel native calls. The first
+-- assistant boundary is eligible. Result rows and continuations are not.
+private def nativeBoundary (pending result assistant continuation : Bool) : Boundary
+  | .pending => pending
+  | .result => result
+  | .user => false
+  | .assistant => assistant
+  | .continuation => continuation
+
+def toolGroups : List (List Nat) :=
+  (List.range 3).flatMap fun api =>
+    (List.range 5).map fun scenario =>
+      let duplicate := scenario == 4
+      let prior := scan (exchange true ++ if duplicate then [.result] else [])
+      let candidates := [nativeBoundary false false true false,
+                         nativeBoundary true false true true,
+                         nativeBoundary true true false false,
+                         nativeBoundary true true false false]
+      let compact := prior.discarded == 0 && (choose candidates).isSome
+      let all := paired (3 + 4 * (scenario % 4))
+      let tail := all.drop 2
+      let retained := if compact then tail else paired 15
+      let extra := prior.discarded
+      let kept := (!compact).toNat
+      [api, scenario, 2 * compact.toNat, compact.toNat, kept, kept, retained.length,
+       retained.count .saved + extra, retained.count .interrupted] ++
+        if compact then all.map label else []
 
 end Coder

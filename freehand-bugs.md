@@ -230,3 +230,64 @@ the summary, but sent both legacy function fields alongside `"tools":[]`.
 Coder [reserves both names](src/agent/options.rs) for all Chat Completions
 requests. [Provider tests](tests/cli/compaction.rs) check both request
 bodies, including temperature and the separate summary output budget.
+
+## FH-010 · Reused call IDs hide interrupted work
+
+**Impact** · A resumed request can contain one tool call without a result
+even after the runner reports that recovery found no missing results.
+
+In a temporary reference copy, build two user exchanges with one Bash call
+each. Use the same call ID `repeat` in both. Give only the first call a
+`function_call_output` containing `kept`. Convert the items with
+`providers.convert` to Responses, Chat Completions and Anthropic Messages.
+Call each provider's `open_calls` and `pair_calls(items, "interrupted")`.
+Repeat with the sole result on the second call.
+
+All six runs reported no open calls and added zero results. Each provider
+uses a set of answered IDs over the entire transcript. A single result
+therefore satisfied both occurrences.
+
+Coder [matches only later results](src/session/pairs.rs) and consumes each
+one once within its exchange. The [process tests](tests/cli/pairs.rs) use
+two parallel calls per exchange, reversed result order and two successive
+resumes. Missing results become interruption records without running a tool.
+
+## FH-011 · Duplicate IDs in a live reply dispatch twice
+
+**Impact** · A provider can repeat a tool request under the same ID in
+a single reply and the runner can execute the action twice.
+
+Create a standalone session with the reference `make_session` and
+`FakeResponses`. Script the first reply with two copies of
+`call("bash", 1, command="true")` and the next reply with `say("done")`.
+Replace `agent.tool_bash` with a stub that records the call number and
+returns `"simulated"`. Run `agent.run()`.
+
+The stub received calls 1 and 2. Both results went back to the provider
+as `call_bash_1`, and the run finished successfully. No shell command
+was needed to demonstrate the duplicate dispatch.
+
+Coder rejects the entire ambiguous batch before executing any member.
+The completed reply still counts toward usage and spending limits.
+The [duplicate-call tests](tests/cli/pairs.rs) also check a capped restart.
+
+## FH-012 · Compaction accepts an extra tool result
+
+**Impact** · A summary can treat duplicate output as separate evidence
+and replace the malformed part of the active transcript.
+
+Create two exchanges like FH-010, each with calls `a` and `b` followed
+by their results in reverse order. Include 8,200 characters of history in
+the first prompt. Convert to each provider's native messages, then duplicate
+the final result item immediately before the second prompt. Run
+`compaction.prepare(items, 1)` on each transcript.
+
+Freehand proposed cuts at positions 7, 6 and 6 for Responses, Chat
+Completions and Messages respectively. Both copies of the duplicated
+output were in the portion selected for summarization. The planner
+silently discards a result ID from its pending set even when no call
+is pending for it. This reproduction inspected the plan only.
+
+Coder [declines to compact](src/compaction.rs) if a result has no matching
+pending call, two unresolved calls share an ID, or an ID is missing. The
+original items remain available for inspection and correction.

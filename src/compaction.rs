@@ -4,9 +4,12 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod boundary;
+
 use crate::{
     agent,
-    config::Route,
+    auth::field,
+    config::{ANTHROPIC, RESPONSES, Route},
     control::Control,
     session::{Session, hex, message},
     transport::Transport,
@@ -212,36 +215,51 @@ fn text(content: &Value) -> String {
         .filter_map(|v| v["text"].as_str())
         .collect()
 }
-pub fn ids(item: &Value) -> (Vec<&str>, Vec<&str>) {
-    let mut calls = Vec::new();
-    let mut results = Vec::new();
-    if item["type"] == "function_call" {
-        calls.extend(item["call_id"].as_str());
-    }
-    if item["type"] == "function_call_output" {
-        results.extend(item["call_id"].as_str());
-    }
-    if item["role"] == "tool" {
-        results.extend(item["tool_call_id"].as_str());
-    }
-    for c in item["tool_calls"].as_array().into_iter().flatten() {
-        calls.extend(c["id"].as_str());
-    }
-    for c in item["content"].as_array().into_iter().flatten() {
-        match c["type"].as_str() {
-            Some("tool_use") => calls.extend(c["id"].as_str()),
-            Some("tool_result") => results.extend(c["tool_use_id"].as_str()),
-            _ => {}
-        }
-    }
-    (calls, results)
+
+/// Preserve a missing identifier as an invalid slot. It cannot authorize
+/// either a synthetic result or a compaction boundary.
+#[derive(Default)]
+pub(crate) struct Ids<'a> {
+    pub calls: Vec<Option<&'a str>>,
+    pub results: Vec<Option<&'a str>>,
 }
+
+pub(crate) fn ids<'a>(provider: &str, item: &'a Value) -> Ids<'a> {
+    let mut ids = Ids::default();
+    match provider {
+        RESPONSES => match field(item, "type") {
+            Some("function_call") => ids.calls.push(field(item, "call_id")),
+            Some("function_call_output") => ids.results.push(field(item, "call_id")),
+            _ => {}
+        },
+        ANTHROPIC => {
+            for block in item["content"].as_array().into_iter().flatten() {
+                match (field(item, "role"), field(block, "type")) {
+                    (Some("assistant"), Some("tool_use")) => ids.calls.push(field(block, "id")),
+                    (Some("user"), Some("tool_result")) => {
+                        ids.results.push(field(block, "tool_use_id"))
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ if item["role"] == "tool" => ids.results.push(field(item, "tool_call_id")),
+        _ if item["role"] == "assistant" => {
+            for call in item["tool_calls"].as_array().into_iter().flatten() {
+                ids.calls.push(field(call, "id"));
+            }
+        }
+        _ => {}
+    }
+    ids
+}
+
 fn assistant(item: &Value) -> bool {
     item["role"] == "assistant"
         || matches!(item["type"].as_str(), Some("reasoning" | "function_call"))
 }
 fn user(item: &Value) -> bool {
-    if item["role"] != "user" || !ids(item).1.is_empty() {
+    if item["role"] != "user" {
         return false;
     }
     let s = text(&item["content"]);
@@ -252,7 +270,7 @@ struct Plan {
     cut: usize,
     tasks: Vec<(String, bool)>,
 }
-fn plan(items: &[Value], keep: u64) -> Option<Plan> {
+fn plan(provider: &str, items: &[Value], keep: u64) -> Option<Plan> {
     let first = text(&items.first()?["content"]);
     let previous = first
         .strip_prefix(PREFIX)
@@ -271,18 +289,33 @@ fn plan(items: &[Value], keep: u64) -> Option<Plan> {
     let mut cut = None;
     let mut turn = start;
     for (i, item) in items.iter().enumerate() {
-        let (calls, results) = ids(item);
-        if i >= start && i <= target && pending.is_empty() && results.is_empty() {
-            if user(item) {
-                turn = i;
-            }
-            if i > start && (user(item) || assistant(item) && !assistant(&items[i - 1])) {
+        let Ids { calls, results } = ids(provider, item);
+        if start < i && i <= target {
+            let prompt = user(item);
+            if boundary::eligible(
+                !pending.is_empty(),
+                !results.is_empty(),
+                prompt,
+                assistant(item),
+                assistant(&items[i - 1]),
+            ) {
+                if prompt {
+                    turn = i;
+                }
                 cut = Some((i, turn));
             }
         }
-        pending.extend(calls);
+        // Reuse after a result is valid. Simultaneous duplicates and
+        // stray outputs make the correspondence ambiguous.
+        for id in calls {
+            if !pending.insert(id?) {
+                return None;
+            }
+        }
         for id in results {
-            pending.remove(id);
+            if !pending.remove(id?) {
+                return None;
+            }
         }
     }
     if !pending.is_empty() {
@@ -400,7 +433,7 @@ pub fn compact(
     if force.is_none() && policy.limit.is_none_or(|limit| before <= limit) {
         return Ok(false);
     }
-    let Some(plan) = plan(&s.items, policy.keep) else {
+    let Some(plan) = plan(&r.provider, &s.items, policy.keep) else {
         return Ok(false);
     };
     let reason = force.unwrap_or(if policy.enabled {

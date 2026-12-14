@@ -1940,11 +1940,22 @@ fn legacy_rust_checkpoint_migrates_and_unpaired_calls_are_repaired() {
     );
     reply(req, 200, measured("ok"));
     success(child);
-    assert!(!dir.join(".state/checkpoint.json").exists());
-    assert!(!cwd.join("must-not-run").exists());
-    assert_eq!(
-        f.read(&format!("sessions/{id}/.state/meta.json"))["input_tokens"],
-        111
+    let checkpoint = dir.join(".state/checkpoint.json").exists();
+    let ran = cwd.join("must-not-run").exists();
+    let meta = f.read(&format!("sessions/{id}/.state/meta.json"));
+    assert!(!checkpoint && !ran);
+    assert_eq!(meta["input_tokens"], 111);
+    let wire = data["input"].to_string();
+    observe(
+        "legacyRepair.json",
+        &[vec![
+            wire.matches("Interrupted").count() as u64,
+            wire.matches("tool call(s) had no result").count() as u64,
+            checkpoint.into(),
+            ran.into(),
+            meta["model_calls"].as_u64().unwrap(),
+            meta["input_tokens"].as_u64().unwrap(),
+        ]],
     );
 }
 

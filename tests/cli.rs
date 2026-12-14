@@ -22,6 +22,8 @@ mod limits;
 mod mcp;
 #[path = "cli/options.rs"]
 mod options;
+#[path = "cli/pairs.rs"]
+mod pairs;
 #[path = "cli/progress.rs"]
 mod progress;
 #[path = "cli/runtime.rs"]

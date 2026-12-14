@@ -47,6 +47,7 @@ echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/shell/policy.rs "$dir/policy.rs"
 cp ../src/agent/options.rs "$dir/options.rs"
+cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
 cat >> "$dir/Replay.lean" <<'EOF'
@@ -70,6 +71,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedCompactionSource : (include_str "options.rs") = Coder.Compaction.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedCompactionSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedPairsSource : (include_str "boundary.rs") = Coder.Pairs.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPairsSource]
 EOF
 while IFS= read -r name; do
     file="$dir/$name.json"
@@ -111,6 +117,7 @@ reject_changed_source() {
 }
 reject_changed_source Manual policy 's/!private \&\&/private \&\&/' 'the inverted shell privacy check'
 reject_changed_source Compaction options 's/"tools",/"unused",/' 'a tool override in Chat Completions'
+reject_changed_source Pairs boundary 's/!pending/pending/' 'a cut with pending tool calls'
 reject_changed_source Spending admission 's/total < limit/total <= limit/' 'the inclusive cost comparison'
 
 # Isolate each changed equation. Rechecking the whole source rendering and
@@ -152,3 +159,5 @@ reject_changed_observation compaction 'an unbilled refusal followed by another r
     's/\[0,0,1,0,1,0,2,1,2,71,1,2\]/[0,0,1,1,0,0,1,2,2,42,1,1]/'
 reject_changed_observation discarded 'a stale summary replacing a concurrent edit' \
     's/\[2,3,0,0\]/[2,3,1,3,2]/'
+reject_changed_observation pairs 'a previous result masking an interrupted call' \
+    's/\[0,1,1,2,2,2,1,1,2,2,2,1,1,3,0\]/[0,1,1,2,0,2,1,1,2,0,2,1,1,2,0]/'

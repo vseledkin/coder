@@ -40,7 +40,12 @@ for suite in $suites; do
             "tests/test_vertex.py" > "tests/test_coder_vertex.py"
         continue
     fi
-    sed -E -e 's/(load_runtime\(h2?\)|mod|fast\(h\)|quick\(load_runtime\(h\)\))\.Agent\(/__import__("task_bridge").Agent(/g' \
+    # The interrupted-call fixture monkeypatches the first Python worker
+    # to crash. Only the second worker, which recovers the task, is Coder.
+    sed -E -e '/^def test_a_tool_call_left_without_a_result_is_repaired_on_resume/,/^def / {
+            /agent = mod\.Agent\(h\)/b
+        }' \
+        -e 's/(load_runtime\(h2?\)|mod|fast\(h\)|quick\(load_runtime\(h\)\))\.Agent\(/__import__("task_bridge").Agent(/g' \
         -e 's/monkeypatch.setattr\(mod\._auth\.Store, "access_token", lambda self, force=False: "fixture-plan-token"\)/__import__("task_bridge").plan_fixture()/g' \
         -e 's/run_runner\(h\)/__import__("task_bridge").run_runner(h)/g' \
         -e 's/freehand login/coder login/g' \
@@ -63,6 +68,7 @@ for prefix in '' coder_; do
             422_recovery or schema_error_naming or image_rejection_is_stripped or recovery_does_not_loop or \
             context_suffix_edit or invalid_transcript_json or api_rejected_transcript_edit or \
             max_turns_resets_for_each or a_tool_that_raises or image_rejected_by_the_api or \
+            a_tool_call_left_without_a_result_is_repaired_on_resume or \
             anthropic_session_stuck or anthropic_result_added or a_refusal_ends or anthropic_without_a_key or \
             the_model_sees_the_window or benchmark_sessions_without_a_window or an_overflow_ends or apple_fm_overflow or \
             empty_reply_after_a_tool or three_empty_replies or another_tool_resets or explicit_refusals or \

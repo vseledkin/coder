@@ -807,6 +807,9 @@ to `$CODER_HOME/config.json` before starting a session.
 
 Coder preserves recent messages verbatim, keeps tool calls paired with
 results and includes any prior summary in the next summary request.
+A cut cannot separate parallel calls from their results or split consecutive
+assistant output items. If tool IDs are missing or overlap, or a result
+has no pending call, Coder skips compaction so you can inspect the history.
 A split task can require a second summary. Coder checks the session total
 before each part and again before continuing the conversation. If the
 limit blocks a later part, Coder retains the original messages and the
@@ -854,6 +857,13 @@ a batch of tool calls before execution and after each result. After a crash,
 resume keeps completed results and marks uncertain calls interrupted.
 Check their effects before retrying. Killing the CLI abruptly can leave a
 child process running. `log/journal.jsonl` records the sequence of events.
+
+When a saved or edited transcript contains an unanswered tool call, Coder
+inserts an interruption result and a note with the number of repairs.
+A result can satisfy only one earlier call in the same exchange, even if
+a later prompt reuses an ID. Coder never runs a command to reconstruct
+a missing result. If a live response repeats a tool ID within the current
+turn, Coder rejects the batch before dispatch and records the reply's usage.
 
 Bash receives this directory as `$CODER_SESSION`. The model can edit
 `transcript.json` to shorten history, reorganize messages, or add image

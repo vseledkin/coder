@@ -4,6 +4,7 @@
 
 mod attachments;
 mod edits;
+mod pairs;
 mod rewind;
 mod shared;
 pub(crate) mod task;
@@ -616,8 +617,8 @@ impl Session {
                 fs::remove_file(s.dir.0.join(PENDING))?;
             }
         }
-        if resume {
-            s.repair_pairs()?;
+        if resume && s.repair_pairs()? {
+            s.save("idle")?;
         }
         if !fork && !refreshing && s.record.agent && !crate::terminal::enabled() {
             ui_eprintln!("Transcript: {}", s.dir.0.join(TRANSCRIPT).display());
@@ -1090,64 +1091,6 @@ impl Session {
         Ok(())
     }
 
-    // Upstream can stop after persisting a tool call but before its result.
-    fn repair_pairs(&mut self) -> Result<()> {
-        let present: std::collections::HashSet<_> = self
-            .items
-            .iter()
-            .flat_map(|v| crate::compaction::ids(v).1)
-            .collect();
-        let mut additions = Vec::new();
-        let mut count = 0;
-        for (i, item) in self.items.iter().enumerate() {
-            let mut blocks = vec![];
-            for id in crate::compaction::ids(item).0 {
-                if present.contains(id) {
-                    continue;
-                }
-                count += 1;
-                let missing = "[harness] Interrupted before a result was recorded. Check side effects before retrying.";
-                match self.record.route.provider.as_str(){
-                    RESPONSES=>{
-                        let mut at=i+1;
-                        while at<self.items.len() && matches!(self.items[at]["type"].as_str(),Some("function_call"|"function_call_output")){at+=1;}
-                        additions.push((at,json!({"type":"function_call_output","call_id":id,"output":missing})));
-                    }
-                    ANTHROPIC=>blocks.push(json!({"type":"tool_result","tool_use_id":id,"content":missing,"is_error":true})),
-                    _=>additions.push((i+1,json!({"role":"tool","tool_call_id":id,"content":missing}))),
-                }
-            }
-            if !blocks.is_empty() {
-                additions.push((i + 1, json!({"role":"user","content":blocks})));
-            }
-        }
-        if count > 0 {
-            for (i, v) in additions.into_iter().rev() {
-                if self.record.route.provider == ANTHROPIC
-                    && self
-                        .items
-                        .get(i)
-                        .is_some_and(|e| e["content"][0]["type"] == "tool_result")
-                {
-                    let mut content = v["content"].as_array().cloned().unwrap_or_default();
-                    content.extend(
-                        self.items[i]["content"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .cloned(),
-                    );
-                    self.items[i]["content"] = json!(content);
-                } else {
-                    self.items.insert(i, v);
-                }
-            }
-            self.save("idle")?;
-            self.log(json!({"type":"tool_result_repair","added":count}))?;
-        }
-        Ok(())
-    }
-
     fn write_good(&self) -> Result<()> {
         // Freehand reads only the exact accepted request from items. Keep
         // later calls and their results alongside it for crash recovery.
@@ -1329,6 +1272,7 @@ impl Session {
         }
         self.anthropic_ends.clear();
         self.edits += 1;
+        self.repair_pairs()?;
         self.log(event.clone())?;
         crate::terminal::transcript_edit(self, &event);
         let kept = if tail == 0 {

@@ -781,7 +781,16 @@ pub fn run(
             // The decoder consumes the payload. Keep just its usage in case
             // decoding fails after the provider has completed the request.
             let usage = reply.usage().clone();
-            let decoded = reply.decode(&session.items, &mut session.anthropic_ends);
+            let decoded = reply
+                .decode(&session.items, &mut session.anthropic_ends)
+                .and_then(|turn| {
+                    // Reject an ambiguous batch before dispatch, but keep the charge
+                    // just like any other unusable completed reply.
+                    for call in &turn.calls {
+                        ensure!(seen.insert(call.id.clone()), "Duplicate tool call ID");
+                    }
+                    Ok(turn)
+                });
             if let Err(error) = &decoded
                 && !error.is::<Refusal>()
             {
@@ -861,9 +870,6 @@ pub fn run(
         empty = 0;
         if let Some(reminder) = &mut progress {
             reminder.observe(&turn.text, Instant::now());
-        }
-        for c in &turn.calls {
-            ensure!(seen.insert(c.id.clone()), "Duplicate tool call ID");
         }
         if !turn.calls.is_empty() {
             execute(session, route, control, &mut turn)?;
