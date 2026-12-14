@@ -633,3 +633,141 @@ done
         Err(nix::errno::Errno::ESRCH)
     );
 }
+
+#[test]
+fn editor_server_resolution_matrix() {
+    let f = Fixture::new();
+    let mut peer = Peer::new(&f);
+    let worker = r#"read -r init
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r ready
+id=1
+while read -r request; do
+    id=$((id+1))
+    echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"tools":[{"name":"editor"}]}}'
+done"#;
+    peer.send(
+        2,
+        "session/new",
+        json!({"cwd":f.home.path(),"mcpServers":[
+            {"name":"host","command":"/bin/sh","args":["-c",worker],"env":[]}
+        ]}),
+    );
+    let sid = peer.until(2)["result"]["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let dir = f.home.path().join("sessions").join(sid);
+    let info = dir.join("session.json");
+    let marker = dir.join(".state/acp-mcp.json");
+    let active: Value = serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
+    let mut metadata: Value = serde_json::from_slice(&fs::read(&info).unwrap()).unwrap();
+    let local = format!("touch global-ran\n{}", worker.replace("editor", "global"));
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"mcp_servers":{"host":{
+            "command":"/bin/sh","args":["-c",local]
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+
+    let mut rows = Vec::new();
+    for history in 0..3 {
+        metadata.as_object_mut().unwrap().remove("acp_mcp_names");
+        if history == 1 {
+            metadata["acp_mcp_names"] = json!([]);
+        }
+        if history == 2 {
+            metadata["acp_mcp_names"] = json!(["host"]);
+        }
+        fs::write(&info, metadata.to_string()).unwrap();
+        for (state, binding) in [
+            None,
+            Some(json!({"names":42,"socket":"sensitive"})),
+            Some(json!({"names":[],"socket":""})),
+            Some(json!({"names":[],"removed":["host"],"socket":""})),
+            Some(active.clone()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Some(value) = binding {
+                fs::write(&marker, value.to_string()).unwrap();
+            } else {
+                fs::remove_file(&marker).unwrap();
+            }
+            let flag = f.home.path().join("global-ran");
+            if flag.exists() {
+                fs::remove_file(&flag).unwrap();
+            }
+            let output = f
+                .cmd(&["mcp", "tools", "host", "--json"])
+                .env("CODER_SESSION", &dir)
+                .output()
+                .unwrap();
+            let outcome = if output.status.success() {
+                let tools: Value = serde_json::from_slice(&output.stdout).unwrap();
+                match tools[0]["name"].as_str() {
+                    Some("global") => 0,
+                    Some("editor") => 1,
+                    _ => panic!("unknown server {tools}"),
+                }
+            } else {
+                assert_eq!(output.status.code(), Some(1));
+                let error = String::from_utf8(output.stderr).unwrap();
+                assert!(!error.contains("sensitive"));
+                if error.contains("no longer") {
+                    2
+                } else if error.contains("reconnect") {
+                    3
+                } else {
+                    panic!("unexpected MCP error {error}");
+                }
+            };
+            assert_eq!(flag.exists(), outcome == 0);
+            assert!(!flag.exists() || (history != 2 && state == 2) || (history == 0 && state == 0));
+            rows.push(vec![history, state as u64, outcome]);
+        }
+    }
+    super::design::observe("bindings.json", &rows);
+}
+
+#[test]
+fn failed_binding_load_releases_the_editor_lease_without_changing_history() {
+    let f = Fixture::new();
+    let mut owner = Peer::new(&f);
+    owner.send(
+        2,
+        "session/new",
+        json!({"cwd":f.home.path(),"mcpServers":[]}),
+    );
+    let sid = owner.until(2)["result"]["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    drop(owner);
+    let dir = f.home.path().join("sessions").join(&sid);
+    let marker = dir.join(".state/acp-mcp.json");
+    let before = fs::read(dir.join("session.json")).unwrap();
+    let damaged = br#"{"names":"private-value","socket":false}"#;
+    fs::write(&marker, damaged).unwrap();
+    let load = json!({"cwd":f.home.path(),"sessionId":sid,"mcpServers":[]});
+    let mut first = Peer::new(&f);
+    first.send(2, "session/load", load.clone());
+    let rejection = first.until(2);
+    assert!(
+        rejection["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("unreadable")
+    );
+    assert!(!rejection.to_string().contains("private-value"));
+    assert_eq!(fs::read(&marker).unwrap(), damaged);
+    assert_eq!(fs::read(dir.join("session.json")).unwrap(), before);
+    fs::remove_file(&marker).unwrap();
+    let mut second = Peer::new(&f);
+    second.send(2, "session/load", load);
+    assert_eq!(second.until(2)["result"], json!({}));
+    assert!(marker.is_file());
+}

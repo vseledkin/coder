@@ -2,11 +2,11 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod binding;
+pub(crate) use binding::{UNREADABLE, bind, reserve};
+
 use super::{Rpc, TIMEOUT};
-use crate::{
-    auth::{Store, field},
-    session::Session,
-};
+use crate::{auth::field, session::Session};
 use anyhow::{Context, Result, ensure};
 use nix::{
     sys::signal::{Signal, killpg},
@@ -35,7 +35,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MARKER: &str = ".state/acp-mcp.json";
+fn valid_name(name: &str) -> bool {
+    (1..=128).contains(&name.len())
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
 pub(crate) fn validate(raw: &Value, settings: &Value) -> Result<Value> {
     let list = raw.as_array().context("Expected mcpServers")?;
     ensure!(list.len() <= 64, "Too many servers");
@@ -43,11 +50,7 @@ pub(crate) fn validate(raw: &Value, settings: &Value) -> Result<Value> {
     for item in list {
         let name = field(item, "name").context("Missing name")?;
         ensure!(
-            name.len() <= 128
-                && name.as_bytes()[0].is_ascii_alphanumeric()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+            valid_name(name)
                 && servers.get(name).is_none()
                 && settings["mcp_servers"].get(name).is_none(),
             "Invalid or duplicate name"
@@ -101,41 +104,6 @@ pub(crate) fn validate(raw: &Value, settings: &Value) -> Result<Value> {
     Ok(servers)
 }
 
-fn apply(cfg: &mut Value, info: &Value, binding: &Value) -> Result<()> {
-    if cfg["mcp_servers"].is_null() {
-        cfg["mcp_servers"] = json!({});
-    }
-    let servers = cfg["mcp_servers"]
-        .as_object_mut()
-        .context("Invalid configuration")?;
-    for name in info["acp_mcp_names"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
-        servers.remove(name);
-        if binding["names"]
-            .as_array()
-            .is_some_and(|ns| ns.iter().any(|n| n == name))
-            && let Some(path) = field(binding, "socket")
-        {
-            servers.insert(name.into(), json!({"command":"editor","_editor":path}));
-        }
-    }
-    Ok(())
-}
-pub(super) fn bind(cfg: &mut Value) -> Result<()> {
-    if let Some(path) = crate::app_env("SESSION") {
-        let dir = Store(path.into());
-        let info: Value = dir.read("session.json", Value::Null)?;
-        if info.get("acp_mcp_names").is_some() {
-            apply(cfg, &info, &dir.read(MARKER, Value::Null)?)?;
-        }
-    }
-    Ok(())
-}
-
 pub(crate) struct Broker {
     child: Child,
     _temp: tempfile::TempDir,
@@ -152,25 +120,15 @@ impl Broker {
         servers: &Value,
         cfg: &mut Value,
     ) -> Result<Option<Self>> {
-        let names: Vec<_> = servers
-            .as_object()
-            .context("Invalid servers")?
-            .keys()
-            .collect();
-        let binding = |socket: &std::path::Path, active: &[&String]| {
-            let removed: Vec<_> = session.record.info["acp_mcp_names"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .filter(|name| !active.iter().any(|s| s.as_str() == *name))
-                .collect();
-            json!({"names":active,"socket":socket,"removed":removed})
-        };
+        let names = servers.as_object().context("Invalid servers")?;
         if names.is_empty() || !session.record.agent {
-            let inactive = binding(std::path::Path::new(""), &[]);
-            session.dir.write(MARKER, &serde_json::to_vec(&inactive)?)?;
-            apply(cfg, &session.record.info, &inactive)?;
+            binding::publish(
+                &session.dir,
+                &session.record.info,
+                cfg,
+                Default::default(),
+                String::new(),
+            )?;
             return Ok(None);
         }
         let temp = tempfile::Builder::new()
@@ -209,9 +167,13 @@ impl Broker {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
-        let binding = binding(&socket, &names);
-        session.dir.write(MARKER, &serde_json::to_vec(&binding)?)?;
-        apply(cfg, &session.record.info, &binding)?;
+        binding::publish(
+            &session.dir,
+            &session.record.info,
+            cfg,
+            names.keys().cloned().collect(),
+            socket.to_string_lossy().into_owned(),
+        )?;
         Ok(Some(broker))
     }
 }

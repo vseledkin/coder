@@ -1,3 +1,4 @@
+import Coder.Binding
 import Coder.Startup
 import Coder.Discovery
 import Coder.Design
@@ -65,3 +66,9 @@ def Coder.discovery : List (List Nat) :=
     let (endpoint, header) := listRoute gateway p key
     [gateway.toNat, p.ctorIdx, key.ctorIdx, (endpoint == .shared).toNat,
      (header == .bearer).toNat, (header == .apiKey).toNat, (endpoint == .anthropic).toNat]
+
+open Coder.Binding in
+def Coder.bindings : List (List Nat) :=
+  [History.ordinary, .unrelated, .owned].flatMap fun h =>
+  [Marker.missing, .invalid, .unrelated, .removed, .active].map fun m =>
+    [h.ctorIdx, m.ctorIdx, (resolve h m).ctorIdx]

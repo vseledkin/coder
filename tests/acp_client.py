@@ -322,3 +322,51 @@ for line in sys.stdin:
         asyncio.run(asyncio.wait_for(run(), 25))
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize("agent", ["freehand", "coder"])
+def test_sdk_reconnect_recovers_names_and_never_calls_a_global_replacement(agent, tmp_path, monkeypatch):
+    from acp.schema import McpServerStdio
+
+    srv = setup_provider(monkeypatch, [])
+    spec = McpServerStdio(name="private", command=sys.executable, args=["-c", "pass"], env=[])
+
+    async def run():
+        cwd = str(tmp_path.resolve())
+        async with connect(agent) as (client, _):
+            sid = (await client.new_session(cwd=cwd, mcp_servers=[spec])).session_id
+            directory = session.sessions_dir() / sid
+            env = dict(os.environ, CODER_SESSION=str(directory), FREEHAND_SESSION=str(directory))
+            await client.load_session(cwd=cwd, session_id=sid, mcp_servers=[])
+            marker = directory / ".state/acp-mcp.json"
+            metadata = directory / "session.json"
+            session.save_setting("mcp_servers", {"private": {
+                "command": sys.executable, "args": ["-c", "open('unexpected', 'w').close()"]}})
+
+            async def reject(expected):
+                for command in ([os.environ["CODER_BIN"]], [sys.executable, "-m", "freehand"]):
+                    proc = await asyncio.create_subprocess_exec(
+                        *command, "mcp", "tools", "private", env=env, cwd=cwd,
+                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    stdout, stderr = await proc.communicate()
+                    assert proc.returncode == 1 and not stdout and expected in stderr, (command, stderr)
+                    assert not (tmp_path / "unexpected").exists()
+
+            # A previous client recorded the removed name only in its marker.
+            info = json.loads(metadata.read_text())
+            del info["acp_mcp_names"]
+            metadata.write_text(json.dumps(info))
+            await reject(b"no longer")
+            await client.load_session(cwd=cwd, session_id=sid, mcp_servers=[])
+            assert json.loads(metadata.read_text())["acp_mcp_names"] == ["private"]
+            marker.unlink()
+            await reject(b"reconnect")
+            await client.load_session(cwd=cwd, session_id=sid, mcp_servers=[])
+            assert json.loads(marker.read_text())["removed"] == ["private"]
+            await reject(b"no longer")
+            assert not srv.requests
+
+    try:
+        asyncio.run(asyncio.wait_for(run(), 25))
+    finally:
+        srv.close()

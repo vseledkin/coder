@@ -550,9 +550,14 @@ can retain their state. A busy server rejects overlapping requests while
 other servers in the same session remain available. Both CLIs can use the
 same active session broker. A second editor cannot take over a live binding.
 Cancellation closes the session broker before the cancellation reply.
-A later prompt can reconnect. The client resupplies its configuration on load. Coder passes connection details privately to a local
-broker and saves only server names and a temporary socket address. Tool
-results can contain sensitive data and enter the transcript like Bash output.
+A later prompt can reconnect. The client resupplies its configuration on load.
+Coder passes connection details privately to a local broker and saves only
+server names and a temporary socket address. A removed editor server keeps
+its name reserved for that session. A global server with the same name
+cannot take its place. If the socket marker is missing, reconnect the ACP
+client to rebuild it from the saved session and the current server list.
+Coder rejects malformed bindings. Tool results can contain sensitive data
+and enter the transcript like Bash output.
 
 ## Run an agent
 
@@ -1188,7 +1193,9 @@ only the executable invocations and enables Bash for the agent tests.
 It also runs [independent ACP SDK checks](tests/acp_client.py) with
 `agent-client-protocol` 1.1.0. These check session handoff in both
 directions, history replay, retries, locks, turn limits, and access to
-stateful MCP servers. The upstream 0.8.1 SDK smoke test runs separately
+stateful MCP servers. [HTTP server tests](tests/acp_http.py) exercise
+isolation, credential handling, replacement, cancellation and validation
+through both ACP processes. The upstream 0.8.1 SDK smoke test runs separately
 against both executables. Python-only internal unit tests are excluded.
 
 `make parity-neovim` runs both agents through CodeCompanion's ACP

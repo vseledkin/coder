@@ -21,7 +21,7 @@ CODER_TEST_RECEIPTS="$dir/minimal" "${CARGO:-cargo}" test --locked --no-default-
 cmp "$dir/tls.json" "$dir/minimal/tls.json"
 cd verification
 cp Audit.lean "$dir/Replay.lean"
-for name in agent tls fallback recovery effort startup discovery; do
+for name in agent tls fallback recovery effort startup discovery bindings; do
     file="$dir/$name.json"
     # Only arrays of unsigned decimal numbers may enter the proof source.
     test -s "$file" || { echo "Missing $name observations" >&2; exit 1; }

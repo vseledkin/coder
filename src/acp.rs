@@ -144,10 +144,6 @@ impl Server {
         if self.chats.len() >= 64 && !self.chats.contains_key(&sid) {
             return Err((-32001, "Too many open sessions."));
         }
-        let mut names: std::collections::BTreeSet<String> =
-            serde_json::from_value(record.info["acp_mcp_names"].clone()).unwrap_or_default();
-        names.extend(servers.as_object().ok_or(INVALID)?.keys().cloned());
-        record.info["acp_mcp_names"] = json!(names);
         // Share Freehand's ACP lease even when no MCP servers were supplied.
         // Another client must not replace the binding between prompts.
         let lease = if let Some(chat) = self.chats.get(&sid) {
@@ -168,6 +164,9 @@ impl Server {
                 .map_err(|_| (-32602, "Session is connected to another ACP client."))?;
             file
         };
+        let directory = Store(self.store.0.join("sessions").join(&sid));
+        crate::mcp::editor::reserve(&directory, &mut record.info, &servers)
+            .map_err(|_| (-32000, crate::mcp::editor::UNREADABLE))?;
         let mut session = Session::open(
             &self.store,
             &settings,

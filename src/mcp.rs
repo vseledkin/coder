@@ -510,6 +510,10 @@ impl<'a> Rpc<'a> {
             timeout,
             proxy: None,
         };
+        ensure!(
+            spec["_removed"] != true,
+            "This MCP server is no longer supplied by the ACP client."
+        );
         if let Some(address) = field(spec, "_editor") {
             rpc.proxy = Some(persistent::Proxy::Editor {
                 path: address.into(),

@@ -115,3 +115,67 @@ fn streaming_http_finishes_on_the_matching_result_or_error_without_waiting_for_e
         }
     }
 }
+
+#[test]
+fn editor_binding_history_never_falls_back_to_a_global_server() {
+    let f = Fixture::new();
+    let dir = f.home.path().join("editor");
+    fs::create_dir_all(dir.join(".state")).unwrap();
+    let marker = dir.join(".state/acp-mcp.json");
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"mcp_servers":{"host":{
+            "command":"/bin/sh","args":["-c","touch global-ran; exit 1"]
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let info = dir.join("session.json");
+    let command = || {
+        f.cmd(&["mcp", "tools", "host"])
+            .env("CODER_SESSION", &dir)
+            .output()
+            .unwrap()
+    };
+    for (metadata, binding, error) in [
+        (
+            json!({}),
+            Some(json!({"names":[],"removed":["host"],"socket":""})),
+            "no longer",
+        ),
+        (
+            json!({"acp_mcp_names":["host"]}),
+            Some(json!({"names":[],"socket":""})),
+            "no longer",
+        ),
+        (json!({"acp_mcp_names":["host"]}), None, "reconnect"),
+        (
+            json!({}),
+            Some(json!({"names":"secret","socket":""})),
+            "unreadable",
+        ),
+        (
+            json!({}),
+            Some(json!({"names":[],"removed":["secret name"],"socket":""})),
+            "unreadable",
+        ),
+        (
+            json!({"acp_mcp_names":7}),
+            Some(json!({"names":[],"socket":""})),
+            "unreadable",
+        ),
+        (json!({}), Some(Value::Null), "unreadable"),
+    ] {
+        fs::write(&info, metadata.to_string()).unwrap();
+        if let Some(binding) = binding {
+            fs::write(&marker, binding.to_string()).unwrap();
+        } else {
+            fs::remove_file(&marker).unwrap();
+        }
+        let out = command();
+        assert!(!f.home.path().join("global-ran").exists(), "{metadata}");
+        assert_eq!(out.status.code(), Some(1));
+        let text = String::from_utf8(out.stderr).unwrap();
+        assert!(text.contains(error) && !text.contains("secret"), "{text}");
+    }
+}
