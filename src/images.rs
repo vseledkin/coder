@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
 };
@@ -21,6 +21,16 @@ use wait_timeout::ChildExt;
 pub(crate) type Drops = std::collections::HashMap<String, Vec<u8>>;
 pub(crate) const LIMIT: u64 = 4_000_000;
 
+/// Quote a literal path for a terminal mention. Backslashes in a filename
+/// remain literal. Only a quote inside the double-quoted form needs escaping.
+pub(crate) fn quoted_path(path: &str) -> String {
+    if path.contains('"') && !path.contains('\'') {
+        format!("'{path}'")
+    } else {
+        format!("\"{}\"", path.replace('"', "\\\""))
+    }
+}
+
 /// Resolve a single image path pasted by the terminal without invoking a shell.
 pub(crate) fn pasted_path(text: &str) -> Option<String> {
     let raw = text.trim_matches(' ');
@@ -28,7 +38,11 @@ pub(crate) fn pasted_path(text: &str) -> Option<String> {
         .into_iter()
         .find_map(|quote| raw.strip_prefix(quote)?.strip_suffix(quote));
     let path = quoted.unwrap_or(raw);
-    if path.starts_with('@') || path.contains('"') || path.chars().any(char::is_control) {
+    if path.starts_with('@')
+        || path
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\t' | '\n'))
+    {
         return None;
     }
     let ext = Path::new(path).extension()?.to_str()?;
@@ -138,16 +152,18 @@ pub(crate) fn resolve(path: &str, escaped: bool) -> Option<String> {
     existing(&decoded)
 }
 
-pub(crate) fn references(text: &str) -> impl Iterator<Item = (std::ops::Range<usize>, &Path)> {
+pub(crate) fn references(text: &str) -> impl Iterator<Item = (std::ops::Range<usize>, PathBuf)> {
     static IMAGE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         // A closing quote already ends the path, even when more prose follows.
-        regex::Regex::new(r#"(?i)(?:^|\s)(@(?:"([^"\r\n]+\.(?:png|jpe?g|gif|webp))"|'([^'\r\n]+\.(?:png|jpe?g|gif|webp))'|((?:[^\s"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp))\b))"#).expect("valid image pattern")
+        regex::Regex::new(r#"(?i)(?:^|\s)(@(?:"((?:\\"|[^"\r])+\.(?:png|jpe?g|gif|webp))"|'([^'\r]+\.(?:png|jpe?g|gif|webp))'|((?:[^\s"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp))\b))"#).expect("valid image pattern")
     });
     IMAGE.captures_iter(text).filter_map(|m| {
-        Some((
-            m.get(1)?.range(),
-            Path::new(m.get(2).or_else(|| m.get(3)).or_else(|| m.get(4))?.as_str()),
-        ))
+        let path = if let Some(quoted) = m.get(2) {
+            PathBuf::from(quoted.as_str().replace("\\\"", "\""))
+        } else {
+            PathBuf::from(m.get(3).or_else(|| m.get(4))?.as_str())
+        };
+        Some((m.get(1)?.range(), path))
     })
 }
 
@@ -164,18 +180,31 @@ pub(crate) fn format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
         None
     }
 }
-pub fn read(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn limit(config: &Value) -> u64 {
+    config["image_max_bytes"]
+        .as_u64()
+        .filter(|&n| n > 0)
+        .unwrap_or(LIMIT)
+}
+
+pub fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     ensure!(path.is_file(), "Image path must name a file");
     let mut bytes = Vec::new();
     fs::File::open(path)?
-        .take(LIMIT + 1)
+        .take(limit.saturating_add(1))
         .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64 <= LIMIT, "Image exceeds {LIMIT} bytes");
+    ensure!(bytes.len() as u64 <= limit, "Image exceeds {limit} bytes");
     Ok(bytes)
 }
 
-pub fn attach(dir: &Store, bytes: &[u8], provider: &str, item: &mut Value) -> Result<String> {
-    ensure!(bytes.len() as u64 <= LIMIT, "Image exceeds {LIMIT} bytes");
+pub fn attach(
+    dir: &Store,
+    bytes: &[u8],
+    provider: &str,
+    item: &mut Value,
+    limit: u64,
+) -> Result<String> {
+    ensure!(bytes.len() as u64 <= limit, "Image exceeds {limit} bytes");
     let (mime, ext) = format(bytes).context("Expected a PNG, JPEG, GIF or WebP image")?;
     let folder = dir.0.join("images");
     fs::create_dir_all(&folder)?;
@@ -248,7 +277,7 @@ fn convert_tiff(source: &Path, path: &Path) -> Result<()> {
     run(command, 10)
 }
 
-pub fn clipboard() -> Result<tempfile::NamedTempFile> {
+pub fn clipboard(limit: u64) -> Result<tempfile::NamedTempFile> {
     let file = tempfile::Builder::new()
         .prefix("coder-")
         .suffix(".png")
@@ -279,7 +308,7 @@ pub fn clipboard() -> Result<tempfile::NamedTempFile> {
         run(command, 5)?;
     }
     ensure!(
-        format(&read(file.path())?).is_some_and(|(_, ext)| ext == "png"),
+        format(&read(file.path(), limit)?).is_some_and(|(_, ext)| ext == "png"),
         "No PNG image under 4 MB on clipboard"
     );
     Ok(file)
@@ -332,9 +361,17 @@ pub(crate) fn pasted_paths(text: &str) -> Option<Vec<String>> {
 
 /// Resolve paths mentioned by the user, without interpreting shell expressions.
 pub(crate) fn mentioned(text: &str) -> impl Iterator<Item = std::path::PathBuf> + '_ {
-    PATHS.captures_iter(text).filter_map(|m| {
+    let mut explicit = references(text).map(|(span, _)| span).peekable();
+    PATHS.captures_iter(text).filter_map(move |m| {
         let whole = m.get(0)?;
-        if whole.as_str().starts_with('@')
+        while explicit
+            .peek()
+            .is_some_and(|span| span.end <= whole.start())
+        {
+            explicit.next();
+        }
+        if explicit.peek().is_some_and(|span| span.start < whole.end())
+            || whole.as_str().starts_with('@')
             || (m.get(3).is_some()
                 && text[whole.end()..]
                     .starts_with(|c: char| !c.is_whitespace() && !",.;:)!?".contains(c)))

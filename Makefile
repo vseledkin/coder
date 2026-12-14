@@ -42,7 +42,13 @@ help:
 		'  make test           Run the default test suite' \
 		'  make check          Check formatting, lint and test all features' \
 		'  make parity         Compare a local task with the Python reference' \
+		'  make parity-terminal  Compare full-screen behavior in pseudo-terminals' \
+		'  make parity-cli     Run upstream CLI cases against both programs' \
+		'  make parity-runtime Compare standalone container task sessions' \
+		'  make parity-copilot Compare native SDK calls with a local model' \
 		'  make parity-acp     Run upstream ACP process tests against both CLIs' \
+		'  make parity-neovim  Run ACP inside headless Neovim with CodeCompanion' \
+		'  make parity-harbor  Run a non-root Linux task with Harbor and Docker' \
 		'' \
 		'  make run PROMPT="Explain Rust ownership"'
 
@@ -81,7 +87,7 @@ worktrees:
 	@$(CODER) worktree list
 
 parity:
-	$(CARGO) test --locked --test cli reference_parity -- --ignored
+	$(CARGO) test --locked reference_parity -- --ignored
 
 test:
 	$(CARGO) test --locked
@@ -91,6 +97,25 @@ check:
 	$(CARGO) clippy --locked --all-targets --all-features -- -D warnings
 	$(CARGO) test --locked --all-features
 
-.PHONY: parity-acp
+.PHONY: parity-cli parity-acp parity-terminal parity-runtime parity-copilot parity-neovim
+parity-neovim: build
+	sh tests/parity-neovim.sh
+
+parity-copilot: build
+	sh tests/parity-copilot.sh
+
+parity-runtime: build
+	sh tests/parity-runtime.sh
+
+parity-terminal: build
+	sh tests/parity-terminal.sh
+
+parity-cli: build
+	sh tests/parity-cli.sh
+
 parity-acp: build
 	sh tests/parity-acp.sh
+
+.PHONY: parity-harbor
+parity-harbor:
+	sh tests/parity-harbor.sh

@@ -26,7 +26,7 @@ pub(crate) fn legacy(model: &str) -> bool {
     .any(|m| model.starts_with(m))
 }
 
-fn takes_system(model: &str) -> bool {
+pub(crate) fn takes_system(model: &str) -> bool {
     [
         "claude-opus-5",
         "claude-opus-4-8",
@@ -78,7 +78,8 @@ fn local_image(block: &Value, cwd: &Path) -> Result<Value, String> {
     if !path.is_file() {
         return Err(format!("{raw:?} does not exist or is not a regular file."));
     }
-    let bytes = images::read(&path).map_err(|e| format!("could not read {raw:?}: {e}"))?;
+    let bytes =
+        images::read(&path, images::LIMIT).map_err(|e| format!("could not read {raw:?}: {e}"))?;
     let (mime, _) = images::format(&bytes)
         .ok_or_else(|| format!("{raw:?} is not a supported PNG, JPEG, GIF or WEBP image."))?;
     Ok(

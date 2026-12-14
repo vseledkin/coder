@@ -1,0 +1,400 @@
+//! Check snapshot recovery against real Git repositories and ordinary folders.
+
+// Rust guideline compliant 2026-08-12
+
+use super::{
+    Fixture, bash, reply,
+    runtime::{git, session},
+    success, text,
+};
+use std::{fs, io::Write, path::Path, process::Stdio};
+
+fn task(f: &Fixture, root: &Path, command: &str) {
+    let child = f
+        .cmd(&["--api-base", &f.base, "--allow-bash", "-p", "edit"])
+        .current_dir(root)
+        .spawn()
+        .unwrap();
+    reply(f.request("/responses"), 200, bash(command));
+    reply(f.request("/responses"), 200, text("ok"));
+    success(child);
+}
+
+fn chat(f: &Fixture, root: &Path, input: &str) -> String {
+    let mut child = f
+        .cmd(&["-c"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "{input}\n/quit").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{log}");
+    log
+}
+
+#[test]
+fn snapshots_in_plain_folders_ignore_large_files_and_unborn_repositories() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir_all(root.join("unborn")).unwrap();
+    git(&root.join("unborn"), &["init", "-q"]);
+    let big = root.join("data [1]*.bin");
+    fs::write(&big, vec![0u8; 1024 * 1024 + 1]).unwrap();
+    fs::write(root.join("file"), "original\n").unwrap();
+    task(
+        &f,
+        &root,
+        "echo small > 'data [1]*.bin'; echo second > file; echo keep > unborn/x",
+    );
+    let out = chat(&f, &root, "/diff\n/undo --yes");
+    assert!(
+        out.contains("+second") && !out.contains("data [1]"),
+        "{out}"
+    );
+    assert_eq!(fs::read(root.join("file")).unwrap(), b"original\n");
+    assert_eq!(fs::read(big).unwrap(), b"small\n");
+    assert_eq!(fs::read(root.join("unborn/x")).unwrap(), b"keep\n");
+    assert!(!root.join(".git").exists());
+}
+
+#[test]
+fn stale_shadow_lock_recovery_leaves_user_index_and_other_locks_intact() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q"]);
+    task(&f, &root, "echo one > file");
+    let repo = fs::read_dir(f.home.path().join("snapshots"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let stale = repo.join("index.lock");
+    let user = root.join(".git/index.lock");
+    let other = repo.join("refs/heads/something.lock");
+    for p in [&user, &other] {
+        fs::write(p, b"busy").unwrap();
+    }
+    fs::write(&stale, "old").unwrap();
+    task(&f, &root, "echo two > file");
+    assert!(!stale.exists());
+    for line in ["/diff", "/undo --yes"] {
+        fs::write(&stale, "old").unwrap();
+        let out = chat(&f, &root, line);
+        assert!(!stale.exists(), "{out}");
+        for p in [&user, &other] {
+            assert_eq!(fs::read(p).unwrap(), b"busy");
+        }
+    }
+    assert_eq!(fs::read(root.join("file")).unwrap(), b"one\n");
+}
+
+#[test]
+fn nested_repositories_block_the_whole_restore_and_keep_the_chat_usable() {
+    for during in [true, false] {
+        let f = Fixture::new();
+        let root = f.home.path().join("work");
+        let nested = root.join("tools/helper");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(root.join("outer"), "before\n").unwrap();
+        let init = "git init -q tools/helper && git -C tools/helper add tracked && git -C tools/helper -c user.name=test -c user.email=test@example.org commit -qm initial";
+        let edits = "echo after > outer; echo local > tools/helper/tracked";
+        if during {
+            task(&f, &root, &format!("{edits}; {init}"));
+        } else {
+            task(&f, &root, edits);
+            git(&nested, &["init", "-q"]);
+        }
+        fs::write(nested.join("untracked"), "draft").unwrap();
+        let saved = session(&f);
+        let files = ["transcript.json", "messages.json", "snapshots.json"];
+        let before = files.map(|name| fs::read(saved.join(name)).unwrap());
+        for line in ["/undo --yes", "/rewind 1 files --yes"] {
+            let log = chat(&f, &root, &format!("{line}\n/diff"));
+            assert!(
+                log.contains("nested Git repository at tools/helper") && log.contains("+after"),
+                "{log}"
+            );
+            assert_eq!(fs::read(root.join("outer")).unwrap(), b"after\n");
+            assert_eq!(fs::read(nested.join("tracked")).unwrap(), b"local\n");
+            assert_eq!(fs::read(nested.join("untracked")).unwrap(), b"draft");
+            assert_eq!(
+                before,
+                files.map(|name| fs::read(saved.join(name)).unwrap())
+            );
+        }
+    }
+}
+
+#[test]
+fn rewind_merges_nearby_edits_between_and_after_turns_in_the_same_file() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q"]);
+    let path = root.join("story [1]*");
+    fs::write(&path, "original\ngap\nthree\ngap\nfive\n").unwrap();
+    git(&root, &["add", "."]);
+    let staged = git(&root, &["write-tree"]);
+    task(
+        &f,
+        &root,
+        "printf 'agent\\ngap\\nthree\\ngap\\nfive\\n' > 'story [1]*'",
+    );
+    fs::write(&path, "agent\ngap\nbetween\ngap\nfive\n").unwrap();
+    let child = f
+        .cmd(&["-c", "--allow-bash", "-p", "another change"])
+        .current_dir(&root)
+        .spawn()
+        .unwrap();
+    reply(
+        f.request("/responses"),
+        200,
+        bash("printf 'second\\ngap\\nbetween\\ngap\\nfive\\n' > 'story [1]*'"),
+    );
+    reply(f.request("/responses"), 200, text("ok"));
+    success(child);
+    let later = "second\ngap\nbetween\ngap\nafter\n";
+    fs::write(&path, later).unwrap();
+    let out = chat(&f, &root, "/rewind 1 files --yes");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "original\ngap\nbetween\ngap\nafter\n",
+        "{out}"
+    );
+    assert_eq!(git(&root, &["write-tree"]), staged);
+    let out = chat(&f, &root, "/undo --yes");
+    assert_eq!(fs::read_to_string(&path).unwrap(), later, "{out}");
+}
+
+#[test]
+fn scripted_confirmation_cannot_overwrite_conflicts_or_remove_the_chat() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("binary"), b"a\0b").unwrap();
+    fs::write(root.join("removed"), "old").unwrap();
+    task(
+        &f,
+        &root,
+        "printf 'b\\000b' > binary; mv removed created; echo clean > separate",
+    );
+    fs::write(root.join("binary"), b"z\0b").unwrap();
+    fs::write(root.join("created"), "later").unwrap();
+    fs::write(root.join("removed"), "recreated").unwrap();
+    let saved = session(&f);
+    let files = ["transcript.json", "messages.json", "snapshots.json"];
+    let before = files.map(|name| fs::read(saved.join(name)).unwrap());
+    for line in ["/undo --yes", "/rewind 1 files --yes"] {
+        let log = chat(&f, &root, line);
+        assert!(
+            log.contains("Conflicting changes in binary, created, removed")
+                && log.contains("Undo refused"),
+            "{log}"
+        );
+        assert_eq!(fs::read(root.join("binary")).unwrap(), b"z\0b");
+        assert_eq!(fs::read(root.join("created")).unwrap(), b"later");
+        assert_eq!(fs::read(root.join("removed")).unwrap(), b"recreated");
+        assert_eq!(fs::read(root.join("separate")).unwrap(), b"clean\n");
+        assert_eq!(
+            before,
+            files.map(|name| fs::read(saved.join(name)).unwrap())
+        );
+    }
+}
+
+#[test]
+fn another_sessions_overlapping_checkpoint_blocks_ambiguous_restores_but_a_fork_does_not() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    task(&f, &root, "echo edit > file");
+    let saved = session(&f);
+    let other = saved.parent().unwrap().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::copy(saved.join("config.json"), other.join("config.json")).unwrap();
+    let mut entries: serde_json::Value =
+        serde_json::from_slice(&fs::read(saved.join("snapshots.json")).unwrap()).unwrap();
+    let owner = entries[0]["owner"].take();
+    entries[0]["owner"] = serde_json::json!("other");
+    entries[0]["commit"] = serde_json::json!("0".repeat(40));
+    fs::write(other.join("snapshots.json"), entries.to_string()).unwrap();
+    for line in ["/undo --yes", "/rewind 1 files --yes"] {
+        let log = chat(&f, &root, line);
+        assert!(log.contains("Another session overlapped"), "{log}");
+        assert_eq!(fs::read(root.join("file")).unwrap(), b"edit\n");
+    }
+    entries[0]["owner"] = owner;
+    fs::write(other.join("snapshots.json"), entries.to_string()).unwrap();
+    let log = chat(&f, &root, "/undo --yes");
+    assert!(!root.join("file").exists(), "{log}");
+}
+
+#[test]
+fn diff_compares_live_files_filters_both_ranges_and_hides_patch_headers() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir_all(root.join("docs")).unwrap();
+    let file = root.join("docs/橙 [a]*");
+    fs::write(&file, "old\n").unwrap();
+    task(&f, &root, "echo first > 'docs/橙 [a]*'; echo x > removed");
+    let child = f
+        .cmd(&["-c", "--allow-bash", "-p", "follow up"])
+        .current_dir(&root)
+        .spawn()
+        .unwrap();
+    reply(f.request("/responses"), 200, bash("mv removed renamed"));
+    reply(f.request("/responses"), 200, text("ok"));
+    success(child);
+    fs::write(&file, "++ data\n").unwrap();
+    fs::write(root.join("bytes"), b"a\0b").unwrap();
+    let log = chat(&f, &root, "/diff");
+    for marker in [
+        "4 files changed since your last message, “follow up”",
+        "+2 −2",
+        "A  bytes  binary",
+        "D  removed  −1",
+        "M  docs/橙 [a]*  +1  −1",
+        "A  renamed  +1",
+        "-first",
+        "+++ data",
+    ] {
+        assert!(log.contains(marker), "{marker} missing from {log}");
+    }
+    for header in [
+        "GIT binary patch",
+        "diff --git",
+        "--- a/",
+        "+++ b/",
+        "index ",
+    ] {
+        assert!(!log.contains(header), "{log}");
+    }
+    for filter in ["docs", "docs/橙 [a]*"] {
+        let log = chat(&f, &root, &format!("/diff all {filter}"));
+        assert!(
+            log.contains("1 file changed since your first message, “edit” · +1 −1")
+                && log.contains("-old")
+                && !log.contains("removed"),
+            "{log}"
+        );
+    }
+    assert!(chat(&f, &root, "/diff missing").contains(" in missing."));
+    fs::write(&file, "several\n".repeat(800)).unwrap();
+    let log = chat(&f, &root, "/diff docs");
+    assert!(
+        log.contains("+800 −1")
+            && log.contains("/diff PATH")
+            && log.matches("+several").count() < 400,
+        "{log}"
+    );
+}
+
+#[test]
+fn checkpoint_overlaps_inference_but_tools_wait_for_it() {
+    use std::{os::unix::fs::PermissionsExt, thread, time::Duration};
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    let bin = f.home.path().join("bin");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&bin).unwrap();
+    let shim = bin.join("git");
+    fs::write(
+        &shim,
+        r#"#!/bin/sh
+case " $* " in
+  *" ls-files "*)
+    touch "$HOME/started"
+    for i in $(seq 1 400); do
+      test ! -e "$HOME/release" || break
+      test ! -e made.txt || touch "$HOME/ran-early"
+      sleep 0.025
+    done
+    test -e "$HOME/release" || exit 1 ;;
+esac
+exec /usr/bin/git "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+    let child = f
+        .cmd(&["--api-base", &f.base, "--allow-bash", "-p", "make a file"])
+        .current_dir(&root)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .spawn()
+        .unwrap();
+    let first = f.request("/responses");
+    for _ in 0..200 {
+        if f.home.path().join("started").exists() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(f.home.path().join("started").exists());
+    reply(first, 200, bash("echo made > made.txt"));
+    let pending = session(&f).join(".state/pending.json");
+    for _ in 0..200 {
+        if pending.is_file() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        pending.is_file(),
+        "the model reply should already be recorded"
+    );
+    assert!(!root.join("made.txt").exists());
+    fs::write(f.home.path().join("release"), "").unwrap();
+    reply(f.request("/responses"), 200, text("ok"));
+    success(child);
+    assert!(!f.home.path().join("ran-early").exists());
+    assert!(root.join("made.txt").is_file());
+    let log = chat(&f, &root, "/undo --yes");
+    assert!(!root.join("made.txt").exists(), "{log}");
+}
+
+#[test]
+fn shadow_reuses_committed_blobs_without_adding_project_objects() {
+    let f = Fixture::new();
+    let root = f.home.path().join("my repo");
+    fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q"]);
+    for n in 0..20 {
+        fs::write(root.join(format!("file{n}")), format!("version {n}\n")).unwrap();
+    }
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "base"]);
+    let initial = git(&root, &["count-objects", "-v"]);
+    let index = fs::read(root.join(".git/index")).unwrap();
+    fs::write(root.join("file1"), "unstaged\n").unwrap();
+    task(&f, &root, "echo changed > file2");
+    task(&f, &root, "echo more > file3");
+    let repos = fs::read_dir(f.home.path().join("snapshots"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(repos.len(), 1);
+    let objects = repos[0].join("objects");
+    let alternate = fs::read_to_string(objects.join("info/alternates")).unwrap();
+    assert_eq!(
+        Path::new(alternate.trim()),
+        root.join(".git/objects").canonicalize().unwrap()
+    );
+    let count: usize = fs::read_dir(&objects)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|dir| dir.file_name().unwrap().len() == 2)
+        .map(|dir| fs::read_dir(dir).unwrap().count())
+        .sum();
+    assert!(count <= 10, "unexpectedly copied {count} objects");
+    assert_eq!(git(&root, &["count-objects", "-v"]), initial);
+    assert_eq!(fs::read(root.join(".git/index")).unwrap(), index);
+    assert_eq!(fs::read(root.join("file1")).unwrap(), b"unstaged\n");
+}

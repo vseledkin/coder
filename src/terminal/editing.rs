@@ -1,0 +1,119 @@
+//! Keep draft edits separate from transient search and picker input.
+
+// Rust guideline compliant 2026-08-12
+
+use super::Screen;
+use std::{collections::VecDeque, mem};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Prompt {
+    Find,
+    History,
+    Model,
+    Setting,
+}
+
+pub(super) struct Saved {
+    kind: Prompt,
+    text: String,
+    cursor: usize,
+    edits: Edits,
+    normal: bool,
+    scroll: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Edits {
+    undo: VecDeque<(String, usize)>,
+    redo: Vec<(String, usize)>,
+    pub(super) typing: bool,
+}
+
+impl Screen {
+    pub(super) fn checkpoint(&mut self, typing: bool) {
+        let edits = &mut self.edits;
+        if !mem::replace(&mut edits.typing, typing) || !typing {
+            edits.redo.clear();
+            // Retain one large draft, but avoid multiplying it on every edit.
+            let mut bytes = self.input.len();
+            for (text, _) in &edits.undo {
+                bytes += text.len();
+            }
+            while edits.undo.len() >= 100 || bytes > 4 * 1024 * 1024 {
+                let Some((old, _)) = edits.undo.pop_front() else {
+                    break;
+                };
+                bytes -= old.len();
+            }
+            edits.undo.push_back((self.input.clone(), self.cursor));
+        }
+    }
+
+    pub(super) fn undo(&mut self, redo: bool) {
+        let edits = &mut self.edits;
+        let Some((text, cursor)) = (if redo {
+            edits.redo.pop()
+        } else {
+            edits.undo.pop_back()
+        }) else {
+            return;
+        };
+        let prior = (
+            mem::replace(&mut self.input, text),
+            mem::replace(&mut self.cursor, cursor),
+        );
+        if redo {
+            edits.undo.push_back(prior);
+        } else {
+            edits.redo.push(prior);
+        }
+        edits.typing = false;
+        self.cursor = self.edge(self.cursor, true);
+        self.selected = 0;
+    }
+
+    pub(super) fn prompt(&self) -> Option<Prompt> {
+        self.saved.as_ref().map(|saved| saved.kind)
+    }
+
+    pub(super) fn open_prompt(&mut self, kind: Prompt) {
+        self.close_prompt();
+        self.saved = Some(Saved {
+            kind,
+            text: mem::take(&mut self.input),
+            cursor: self.cursor,
+            edits: mem::take(&mut self.edits),
+            normal: mem::take(&mut self.normal),
+            scroll: self.scroll,
+        });
+        self.match_at = 0;
+        self.moving = false;
+        self.menu_closed = false;
+        self.set_input(if kind == Prompt::Model {
+            "/model ".into()
+        } else {
+            String::new()
+        });
+    }
+
+    pub(super) fn close_prompt(&mut self) {
+        if let Some(saved) = self.saved.take() {
+            self.input = saved.text;
+            self.cursor = saved.cursor;
+            self.normal = saved.normal;
+            self.edits = saved.edits;
+            self.scroll = saved.scroll;
+            self.selected = 0;
+            self.menu_closed = true;
+        }
+    }
+
+    pub(super) fn clear_draft(&mut self) {
+        if !self.input.is_empty() {
+            self.cleared_drops = Some((self.history.len(), mem::take(&mut self.drops)));
+            self.history.push(mem::take(&mut self.input));
+        }
+        self.set_input(String::new());
+        self.index = None;
+    }
+}

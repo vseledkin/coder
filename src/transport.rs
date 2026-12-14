@@ -2,7 +2,11 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod failure;
+pub(crate) use failure::clean as safe_message;
 mod live;
+mod proxy;
+mod retry;
 use crate::control::Control;
 use crate::{
     auth::{Store, field},
@@ -12,6 +16,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::{Client, StatusCode};
+use retry::{Cause, Recovery, Retry, interrupted};
 use serde_json::Value;
 use serde_json::json;
 use std::time::Duration;
@@ -30,6 +35,18 @@ impl std::error::Error for InvalidInput {}
 
 #[derive(Debug)]
 pub(crate) struct InvalidReasoning;
+
+#[derive(Debug)]
+pub(crate) struct PlanLimit;
+
+impl std::fmt::Display for PlanLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Usage limit reached on your ChatGPT plan or its allocation for Coder. Manage usage at https://chatgpt.com/settings/usage")
+    }
+}
+
+impl std::error::Error for PlanLimit {}
+
 impl std::fmt::Display for InvalidReasoning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Provider rejected prior reasoning")
@@ -56,7 +73,7 @@ fn check_reasoning(error: &str) -> Result<()> {
 }
 
 #[derive(Debug)]
-pub struct InvalidImage;
+pub struct InvalidImage(pub StatusCode);
 impl std::fmt::Display for InvalidImage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("The provider rejected image data")
@@ -64,6 +81,13 @@ impl std::fmt::Display for InvalidImage {
 }
 impl std::error::Error for InvalidImage {}
 fn invalid_image(error: &str) -> bool {
+    if let Some((_, detail)) = error.split_once("image data")
+        && ["invalid", "valid image", "decode"]
+            .iter()
+            .any(|s| detail.contains(s))
+    {
+        return true;
+    }
     [
         "invalid_image",
         "invalid image",
@@ -97,6 +121,9 @@ enum Credential {
 }
 
 pub fn preflight(store: &Store, route: &Route) -> Result<()> {
+    if route.mode == "google" {
+        return sdk::google_ready();
+    }
     if route.provider == "copilot" {
         ensure!(sdk::ready(store), "Run coder login copilot.");
     } else if route.own() {
@@ -108,7 +135,22 @@ pub fn preflight(store: &Store, route: &Route) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn key_in_use<'a>(store: &Store, route: &'a Route) -> Option<&'a str> {
+    if route.provider != "copilot" && matches!(select(store, route), Ok(Credential::Key(_))) {
+        return route.key.as_deref();
+    }
+    None
+}
+
 pub fn credential_label(store: &Store, route: &Route) -> String {
+    if route.provider == "copilot" {
+        return if sdk::ready(store) {
+            "GitHub Copilot"
+        } else {
+            "Not signed in"
+        }
+        .to_owned();
+    }
     let via = if route.own() {
         String::new()
     } else {
@@ -137,7 +179,7 @@ pub fn credential_label(store: &Store, route: &Route) -> String {
             }
         }
         Ok(Credential::Plan) => "ChatGPT plan".into(),
-        Ok(Credential::Google) => "Google".into(),
+        Ok(Credential::Google) if sdk::google_ready().is_ok() => "Google Cloud".into(),
         Ok(Credential::None) => "No API key".into(),
         _ => "Not signed in".into(),
     };
@@ -150,6 +192,10 @@ pub(crate) fn check_credentials(store: &Store, route: &Route) -> Result<()> {
     }
     preflight(store, route)?;
     select(store, route).map(|_| ())
+}
+
+pub(crate) fn uses_plan(store: &Store, route: &Route) -> bool {
+    matches!(select(store, route), Ok(Credential::Plan))
 }
 
 fn select(store: &Store, route: &Route) -> Result<Credential> {
@@ -175,13 +221,21 @@ fn select(store: &Store, route: &Route) -> Result<Credential> {
     if let Some(key) = key {
         return Ok(Credential::Key(key));
     }
+    if route.provider == ANTHROPIC
+        && let Some(name) = route.key.as_deref()
+    {
+        bail!("No Anthropic API key. Run coder login anthropic or set {name}.");
+    }
     if !route.own() {
         return Ok(Credential::None);
     }
     if route.provider == ANTHROPIC {
-        bail!("No Anthropic API key. Run coder login anthropic.");
+        let key = route.key.as_deref().unwrap_or("ANTHROPIC_API_KEY");
+        bail!("No Anthropic API key. Run coder login anthropic or set {key}.");
     }
-    bail!("Not signed in. Run coder login, coder login openai, or coder login anthropic.");
+    bail!(
+        "Not signed in. Run coder login for ChatGPT, coder login openai, or coder login anthropic. You can also set OPENAI_API_KEY."
+    );
 }
 
 #[derive(Debug)]
@@ -202,28 +256,37 @@ impl std::fmt::Display for UnsupportedStreamOptions {
 }
 impl std::error::Error for UnsupportedStreamOptions {}
 
-#[derive(Debug)]
-struct Retry {
-    stream: bool,
-    delay: Option<u64>,
-    reason: String,
-}
-impl std::fmt::Display for Retry {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.reason)
-    }
-}
-impl std::error::Error for Retry {}
-fn interrupted() -> anyhow::Error {
-    Retry {
-        stream: true,
-        delay: None,
-        reason: "Stream ended without a completed response".into(),
-    }
+#[cfg(feature = "vertex")]
+pub(crate) fn google_unavailable() -> anyhow::Error {
+    Retry::new(
+        Cause::Network,
+        "Could not reach Google Cloud to refresh the sign-in.",
+    )
     .into()
 }
 
+fn notice_fallback(control: &Control) {
+    let message = "WebSocket unavailable. Continuing over HTTP with follow-ups between steps.";
+    ui_eprintln!("{message}");
+    if let Some(sink) = &control.acp {
+        sink.retry();
+    }
+    if control.json {
+        ui_println!("{}", json!({"type":"transport_fallback","message":message}));
+    }
+}
+
+/// Successful model time excludes retries and the waits between attempts.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Timing {
+    pub auth: Option<&'static str>,
+    pub latency_s: f64,
+    pub throttle_waits: u64,
+    pub throttle_wait_s: f64,
+}
+
 pub struct Transport<'a> {
+    pub(crate) timing: std::cell::Cell<Timing>,
     pub store: &'a Store,
     pub route: &'a Route,
     pub oauth: &'a OpenAi<'a>,
@@ -231,14 +294,20 @@ pub struct Transport<'a> {
     pub summary_cap: Option<u64>,
     pub output_cap: Option<u64>,
     pub service_tier: Option<String>,
+    pub deployment: String,
     pub request_extra: Value,
     pub send_reasoning: Value,
     omit_stream_options: std::cell::Cell<bool>,
     pub steering: bool,
-    pub trace: Option<crate::trace::Trace>,
+    pub stream: bool,
+    pub cache_key: bool,
+    pub session_id: uuid::Uuid,
+    pub parallel_tools: bool,
+    pub reasoning_summary: Option<String>,
+    pub trace: Option<std::sync::Arc<crate::trace::Trace>>,
     pub continued: std::cell::RefCell<Vec<(Value, String)>>,
     client: Client,
-    google: sdk::Google,
+    clients: sdk::Clients,
     runtime: tokio::runtime::Runtime,
 }
 
@@ -255,9 +324,11 @@ impl<'a> Transport<'a> {
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("coder/", env!("CARGO_PKG_VERSION")))
+            .http1_title_case_headers()
             .connect_timeout(Duration::from_secs(30))
             .build()?;
         Ok(Self {
+            timing: Default::default(),
             store,
             route,
             oauth,
@@ -265,47 +336,83 @@ impl<'a> Transport<'a> {
             summary_cap: None,
             output_cap: None,
             service_tier: None,
+            deployment: route.deployment(&Value::Null),
             request_extra: Value::Null,
             send_reasoning: Value::Null,
             omit_stream_options: std::cell::Cell::new(false),
             steering: false,
+            stream: true,
+            cache_key: true,
+            session_id: uuid::Uuid::new_v4(),
+            parallel_tools: true,
+            reasoning_summary: None,
             trace: None,
             continued: Default::default(),
             client,
             runtime,
-            google: sdk::Google::default(),
+            clients: sdk::Clients::default(),
         })
     }
 
     pub fn configure_session(&mut self, s: &crate::session::Session) -> Result<()> {
-        self.output_cap = s.record.config["max_output_tokens"].as_u64();
-        self.request_extra = s.record.config["request_extra"].clone();
-        self.send_reasoning = s.record.config["send_reasoning"].clone();
-        self.service_tier = s.record.config["service_tier"].as_str().map(str::to_owned);
-        let home = s
-            .dir
-            .0
-            .parent()
-            .and_then(std::path::Path::parent)
-            .context("Missing session root")?;
-        match crate::trace::Trace::open(&Store(home.to_owned()), &s.record.id) {
-            Ok(trace) => self.trace = Some(trace),
-            Err(e) => ui_eprintln!("Call trace unavailable: {e}"),
+        if self.route.provider == "copilot" {
+            crate::config::check_copilot_settings(&s.record.config)?;
         }
+        self.configure_request(&s.record.config);
+        self.clients = s.clients.clone();
+        self.session_id = uuid::Uuid::parse_str(
+            field(&s.extra, "session_id").context("Missing provider session ID")?,
+        )?;
+        self.trace = s.trace().cloned();
         Ok(())
     }
 
-    pub(crate) fn responses_output_cap(&self) -> Result<Option<u64>> {
-        let cap = self.summary_cap.or(self.output_cap);
-        // ChatGPT sign-in rejects max_output_tokens, including on background calls.
-        if cap.is_some() && matches!(select(self.store, self.route)?, Credential::Plan) {
-            return Ok(None);
-        }
-        Ok(cap)
+    pub(crate) fn configure_request(&mut self, cfg: &Value) {
+        self.stream = cfg["stream"] != false;
+        self.cache_key = cfg["prompt_cache_key"] != false;
+        self.parallel_tools = cfg["parallel_tool_calls"] != false;
+        self.deployment = self.route.deployment(&cfg["accounts"]);
+        self.reasoning_summary = field(cfg, "reasoning_summary").map(str::to_owned);
+        self.output_cap = cfg["max_output_tokens"].as_u64();
+        self.request_extra = cfg["request_extra"].clone();
+        self.send_reasoning = cfg["send_reasoning"].clone();
+        self.service_tier = cfg["service_tier"].as_str().map(str::to_owned);
     }
 
     pub fn configure_steering(&mut self, setting: &Value) {
         self.steering = live::enabled(self.route, setting);
+    }
+
+    pub(crate) fn copilot_request(&self, body: &Value) -> Result<Value> {
+        self.with_retries("copilot", Some(body), || {
+            self.timing.set(Timing {
+                auth: Some("copilot"),
+                ..self.timing.get()
+            });
+            let result = self.clients.copilot.call(
+                self.store,
+                body,
+                self.control,
+                self.summary_cap.is_some(),
+            );
+            if let Err(e) = &result
+                && let Some(failure) = e.downcast_ref::<sdk::Failure>()
+                && matches!(failure.status, 408 | 409 | 429 | 500..=599)
+            {
+                return Err(Retry {
+                    cause: if failure.status >= 500 {
+                        Cause::Server
+                    } else {
+                        Cause::Stream
+                    },
+                    status: Some(failure.status),
+                    delay: None,
+                    reason: failure.to_string(),
+                }
+                .into());
+            }
+            result
+        })
     }
 
     pub(crate) fn chat_request(&self, mut body: Value) -> Result<Value> {
@@ -333,13 +440,35 @@ impl<'a> Transport<'a> {
         body: Option<&Value>,
         session: Option<&str>,
     ) -> Result<Value> {
+        self.with_retries(path, body, || self.attempt(path, body, session))
+    }
+
+    fn with_retries(
+        &self,
+        path: &str,
+        body: Option<&Value>,
+        attempt: impl Fn() -> Result<Value>,
+    ) -> Result<Value> {
         let Some(control) = self.control else {
-            return self.attempt(path, body, session);
+            return attempt();
         };
-        let (mut requests, mut streams, mut waited) = (0u64, 0u64, 0.0);
+        let mut recovery = Recovery::default();
         loop {
             control.check()?;
-            let send = || self.attempt(path, body, session);
+            let websocket = self.steering
+                && self.summary_cap.is_none()
+                && path == "/responses"
+                && body.is_some()
+                && control.can_steer();
+            let send = || {
+                let start = std::time::Instant::now();
+                let result = attempt()?;
+                self.timing.set(Timing {
+                    latency_s: start.elapsed().as_secs_f64(),
+                    ..self.timing.get()
+                });
+                Ok(result)
+            };
             let result = match (&self.trace, body) {
                 (Some(trace), Some(body)) => trace.record(body, send),
                 _ => send(),
@@ -348,52 +477,42 @@ impl<'a> Transport<'a> {
                 Ok(value) => return Ok(value),
                 Err(e) => e,
             };
+            control.check()?;
             let Some(retry) = err.downcast_ref::<Retry>() else {
                 return Err(err);
             };
-            let (attempt, limit) = if retry.stream {
-                (&mut streams, control.stream_retries)
-            } else {
-                (&mut requests, control.retries)
-            };
-            if *attempt >= limit {
-                return Err(err);
+            if let Some(wait) = recovery.retry(control, retry, websocket)?
+                && matches!(retry.status, Some(429 | 500..=599))
+            {
+                let mut timing = self.timing.get();
+                timing.throttle_waits += 1;
+                timing.throttle_wait_s += wait;
+                self.timing.set(timing);
             }
-            let delay = retry
-                .delay
-                .map(|s| s as f64)
-                .unwrap_or(0.2 * 2f64.powi((*attempt).min(6) as i32));
-            waited += delay;
-            if delay > 120.0 || control.budget.is_some_and(|cap| waited > cap) {
-                return Err(err);
-            }
-            *attempt += 1;
-            control.reset_stream();
-            if let Some(s) = &control.acp {
-                s.text(
-                    "agent_message_chunk",
-                    "\n\n[Retrying the request. Partial output may repeat.]\n\n",
-                )
-            }
-            ui_eprintln!("Retry {attempt}/{limit} in {delay:.1}s ({err})");
-            if control.json {
-                ui_println!(
-                    "{}",
-                    json!({"type":"retry","reason":retry.reason,"attempt":attempt,"wait_s":delay})
-                );
-            }
-            control.wait(Duration::from_secs_f64(delay))?;
         }
     }
 
     fn attempt(&self, path: &str, body: Option<&Value>, session: Option<&str>) -> Result<Value> {
         let r = self.route;
         let source = select(self.store, r)?;
+        self.timing.set(Timing {
+            auth: Some(match source {
+                Credential::Plan => "chatgpt",
+                Credential::Google => "google",
+                Credential::Key(_) => "api_key",
+                Credential::None => "none",
+            }),
+            ..self.timing.get()
+        });
         let url = format!("{}{path}", r.base);
         let mut rejected = None;
         loop {
             let mut req = match body {
-                Some(body) => self.client.post(&url).json(body),
+                Some(body) => self
+                    .client
+                    .post(&url)
+                    .header("Content-Type", "application/json")
+                    .body(crate::trace::wire::bytes(body)?),
                 None => self.client.get(&url).timeout(Duration::from_secs(5)),
             };
             if self.control.is_none() && body.is_some() {
@@ -401,10 +520,21 @@ impl<'a> Transport<'a> {
             }
             if let Some(id) = session {
                 req = req.header("session_id", id);
+            } else if path == "/chat/completions"
+                && reqwest::Url::parse(&url)
+                    .ok()
+                    .and_then(|url| url.host_str().map(str::to_owned))
+                    .is_some_and(|host| host == "openrouter.ai" || host.ends_with(".openrouter.ai"))
+            {
+                req = req.header("x-session-id", self.session_id.to_string());
             }
             let token = match &source {
                 Credential::Plan => Some(self.store.token(self.oauth, rejected.as_deref())?),
-                Credential::Google => Some(self.google.token(rejected.is_some())?),
+                Credential::Google => Some(
+                    self.clients
+                        .google
+                        .token(rejected.is_some(), self.control)?,
+                ),
                 Credential::Key(key) => Some(key.clone()),
                 Credential::None => None,
             };
@@ -417,130 +547,95 @@ impl<'a> Transport<'a> {
                 req = req.bearer_auth(key);
             }
 
+            let refresh =
+                rejected.is_none() && matches!(source, Credential::Plan | Credential::Google);
             if self.steering
                 && self.summary_cap.is_none()
                 && path == "/responses"
-                && let (Some(control), Some(body), Some(id)) = (self.control, body, session)
+                && let (Some(control), Some(body)) = (self.control, body)
                 && control.can_steer()
             {
                 let result = self.runtime.block_on(live::request(
                     control,
                     &url,
                     token.as_deref(),
-                    id,
+                    session,
                     body,
                     &self.continued,
-                ))?;
-                if let Some(data) = result {
-                    return Ok(data);
+                ));
+                match result {
+                    Ok(Some(data)) => return Ok(data),
+                    Ok(None) => {}
+                    Err(e) => {
+                        let Some(tokio_tungstenite::tungstenite::Error::Http(reply)) =
+                            e.downcast_ref::<tokio_tungstenite::tungstenite::Error>()
+                        else {
+                            return Err(e);
+                        };
+                        if reply.status() == StatusCode::UNAUTHORIZED && refresh {
+                            rejected = token;
+                            continue;
+                        }
+                        let host = reqwest::Url::parse(&url)?;
+                        let delay = reply
+                            .headers()
+                            .get("retry-after")
+                            .and_then(|s| retry::retry_after(s.to_str().ok()?, crate::auth::now()));
+                        return self.provider_failure(
+                            host.host_str().unwrap_or("Provider"),
+                            reply.status(),
+                            &String::from_utf8_lossy(reply.body().as_deref().unwrap_or_default()),
+                            delay,
+                            token.as_deref(),
+                        );
+                    }
                 }
                 control.ws_off.set(true);
-                ui_eprintln!(
-                    "WebSocket unavailable. Continuing over HTTP with follow-ups between steps."
-                );
+                notice_fallback(control);
             }
-            // Keep blocking token refresh outside Tokio so rotation can finish atomically.
-            let result = self.runtime.block_on(self.send(req))?;
+            let result = if body.is_none() {
+                self.runtime.block_on(discovery(req, refresh))?
+            } else {
+                self.runtime.block_on(Control::cancellable(
+                    self.control,
+                    self.exchange(req, token.as_deref(), refresh),
+                ))?
+            };
             if let Some(value) = result {
                 validate_reply(path, &value)?;
                 return Ok(value);
             }
-            ensure!(
-                token.is_some(),
-                "The provider requires a key and none was sent. Name it with --api-key-env."
-            );
-            ensure!(
-                rejected.is_none() && matches!(source, Credential::Plan | Credential::Google),
-                "Provider returned HTTP 401"
-            );
             rejected = token;
         }
     }
-    async fn send(&self, req: reqwest::RequestBuilder) -> Result<Option<Value>> {
-        let Some(control) = self.control else {
-            return self.exchange(req).await;
-        };
-        let cancel = async {
-            loop {
-                control.check()?;
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        };
-        tokio::select! {
-            value = self.exchange(req) => value,
-            value = cancel => value,
-        }
-    }
 
-    async fn exchange(&self, req: reqwest::RequestBuilder) -> Result<Option<Value>> {
+    async fn exchange(
+        &self,
+        req: reqwest::RequestBuilder,
+        token: Option<&str>,
+        refresh: bool,
+    ) -> Result<Option<Value>> {
         let idle = self.control.map_or(Duration::from_secs(300), |c| c.idle);
         let response = tokio::time::timeout(idle, req.send())
             .await
-            .map_err(|_| Retry {
-                stream: false,
-                delay: None,
-                reason: "Timed out waiting for provider headers".into(),
-            })?
-            .map_err(|e| {
-                if e.is_builder() {
-                    return anyhow::Error::from(e.without_url());
-                }
-                Retry {
-                    stream: false,
-                    delay: None,
-                    reason: e.without_url().to_string(),
-                }
-                .into()
-            })?;
+            .map_err(|_| Retry::new(Cause::Network, "Timed out waiting for provider headers"))?
+            .map_err(Retry::network)?;
         let status = response.status();
-        if status == StatusCode::UNAUTHORIZED {
+        if status == StatusCode::UNAUTHORIZED && refresh {
             return Ok(None);
         }
-        if matches!(
-            status.as_u16(),
-            408 | 409 | 429 | 500 | 502 | 503 | 504 | 529
-        ) {
+        if !status.is_success() {
+            let host = response.url().host_str().unwrap_or("Provider").to_owned();
             let delay = response
                 .headers()
                 .get("retry-after")
-                .and_then(|s| s.to_str().ok()?.parse().ok());
-            return Err(Retry {
-                stream: false,
-                delay,
-                reason: format!("Provider returned HTTP {status}"),
-            }
-            .into());
+                .and_then(|s| retry::retry_after(s.to_str().ok()?, crate::auth::now()));
+            let body =
+                tokio::time::timeout(idle.min(Duration::from_secs(5)), failure::body(response))
+                    .await
+                    .unwrap_or_default();
+            return self.provider_failure(&host, status, &body, delay, token);
         }
-        if matches!(status.as_u16(), 400 | 413 | 422) {
-            let error = tokio::time::timeout(idle, response.text())
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            if self.route.provider == crate::config::CHAT
-                && status == StatusCode::BAD_REQUEST
-                && error.contains("stream_options")
-            {
-                return Err(UnsupportedStreamOptions.into());
-            }
-            check_reasoning(&error)?;
-            if invalid_image(&error) {
-                return Err(InvalidImage.into());
-            }
-            if status == StatusCode::PAYLOAD_TOO_LARGE || overflow(&error) {
-                return Err(Overflow.into());
-            }
-            if status == StatusCode::BAD_REQUEST
-                || ["messages[", "messages.", "input[", "input."]
-                    .iter()
-                    .any(|s| error.contains(s))
-            {
-                return Err(InvalidInput(status).into());
-            }
-            bail!("Provider returned HTTP {status}");
-        }
-        ensure!(status.is_success(), "Provider returned HTTP {status}");
         Ok(Some(
             decode(
                 response,
@@ -549,37 +644,128 @@ impl<'a> Transport<'a> {
             .await?,
         ))
     }
+
+    /// Apply the same provider diagnostics and retry policy to failed HTTP
+    /// requests and refused WebSocket upgrades.
+    fn provider_failure<T>(
+        &self,
+        host: &str,
+        status: StatusCode,
+        body: &str,
+        delay: Option<f64>,
+        token: Option<&str>,
+    ) -> Result<T> {
+        let detail = failure::Detail::parse(&serde_json::from_str(body).unwrap_or_default())?;
+        let reason = detail.describe(self.route, host, status, token);
+        let error = body.to_ascii_lowercase();
+        if status.is_server_error() && overflow(&error) {
+            return Err(Overflow.into());
+        }
+        let delay = delay.or(detail.delay);
+        if !detail.terminal()
+            && (status.is_server_error()
+                || matches!(status.as_u16(), 408 | 409)
+                || status.as_u16() == 429 && (detail.rate_limited || delay.is_some()))
+        {
+            return Err(Retry {
+                cause: if status.is_server_error() {
+                    Cause::Server
+                } else {
+                    Cause::Stream
+                },
+                status: Some(status.as_u16()),
+                delay,
+                reason,
+            }
+            .into());
+        }
+        if matches!(status.as_u16(), 400 | 413 | 422) {
+            if self.route.provider == crate::config::CHAT
+                && status == StatusCode::BAD_REQUEST
+                && error.contains("stream_options")
+            {
+                return Err(UnsupportedStreamOptions.into());
+            }
+            if status == StatusCode::BAD_REQUEST && error.contains("effort") {
+                bail!("{reason}");
+            }
+            check_reasoning(&error)?;
+            if status == StatusCode::PAYLOAD_TOO_LARGE || overflow(&error) {
+                return Err(Overflow.into());
+            }
+            if invalid_image(&error) {
+                return Err(InvalidImage(status).into());
+            }
+            if status == StatusCode::BAD_REQUEST || detail.rejects_history() {
+                return Err(anyhow::Error::new(InvalidInput(status)).context(reason));
+            }
+        }
+        bail!(reason);
+    }
+}
+
+// A picker must never display a service's untrusted response or exception text.
+async fn discovery(req: reqwest::RequestBuilder, refresh: bool) -> Result<Option<Value>> {
+    fn network(error: reqwest::Error) -> anyhow::Error {
+        if error.is_timeout() {
+            anyhow::anyhow!("Connection check timed out. Try again later.")
+        } else if error.is_decode() {
+            anyhow::anyhow!("Could not read the model list. Enter a model ID manually.")
+        } else {
+            anyhow::anyhow!(
+                "Could not reach the service. Check the address, network and TLS certificates."
+            )
+        }
+    }
+    let response = req.send().await.map_err(network)?;
+    match response.status().as_u16() {
+        200..=299 => Ok(Some(response.json().await.map_err(network)?)),
+        401 if refresh => Ok(None),
+        401 => bail!("Authentication failed (HTTP 401). Check the API key or sign in again."),
+        403 => bail!("Access denied (HTTP 403). Check the permissions for this credential."),
+        status @ (404 | 405) => bail!(
+            "The service does not support this model list address (HTTP {status}). Enter a model ID manually."
+        ),
+        408 | 504 => bail!("Connection check timed out. Try again later."),
+        status => bail!("The service could not list models (HTTP {status}). Try again later."),
+    }
 }
 
 // Some gateways return HTTP 200 for interrupted JSON bodies and upstream errors.
 fn validate_reply(path: &str, value: &Value) -> Result<()> {
-    if !matches!(path, "/responses" | "/chat/completions") {
+    let messages = path == "/v1/messages"
+        || path.ends_with(":rawPredict")
+        || path.ends_with(":streamRawPredict");
+    if !messages && !matches!(path, "/responses" | "/chat/completions") {
         return Ok(());
     }
     if !value["error"].is_null() {
+        let detail = failure::Detail::parse(&value["error"])?;
+        if detail.quota {
+            bail!("Provider has no credit or quota left.");
+        }
         let message = value["error"].to_string().to_ascii_lowercase();
         check_reasoning(&message)?;
         if invalid_image(&message) {
-            return Err(InvalidImage.into());
+            return Err(InvalidImage(StatusCode::OK).into());
         }
         if overflow(&message) {
             return Err(Overflow.into());
         }
-        if matches!(
-            field(&value["error"], "code").or_else(|| field(&value["error"], "type")),
-            Some(
-                "invalid_request_error"
-                    | "validation_error"
-                    | "invalid_api_key"
-                    | "authentication_error"
-                    | "permission_error"
-            )
-        ) {
+        if detail.terminal() || detail.requires_advice() {
             bail!("Provider rejected the model request");
         }
-        return Err(interrupted());
+        return Err(Retry {
+            cause: Cause::Stream,
+            delay: detail.delay,
+            status: Some(200),
+            reason: "Provider stream failed".into(),
+        }
+        .into());
     }
-    let complete = if path == "/responses" {
+    let complete = if messages {
+        field(value, "stop_reason").is_some() && value["content"].is_array()
+    } else if path == "/responses" {
         matches!(field(value, "status"), Some("completed" | "incomplete"))
             && value["output"].is_array()
     } else {
@@ -600,6 +786,7 @@ fn overflow(message: &str) -> bool {
         "maximum context",
         "prompt is too long",
         "too many input tokens",
+        "exceeded the model's context size",
     ]
     .iter()
     .any(|s| message.contains(s))
@@ -616,8 +803,19 @@ async fn decode(mut response: reqwest::Response, control: Option<&Control>) -> R
     let mut event = String::new();
     let mut data = String::new();
     let mut decoder = crate::stream::Decoder::default();
+    // Bytes keep the socket alive. Only reply data extends the longer stall deadline.
+    let grace = idle * 4;
+    let mut progress = tokio::time::Instant::now();
     loop {
-        let chunk = tokio::time::timeout(idle, response.chunk())
+        let remaining = if sse {
+            grace.saturating_sub(progress.elapsed()).min(idle)
+        } else {
+            idle
+        };
+        if remaining.is_zero() {
+            return Err(interrupted());
+        }
+        let chunk = tokio::time::timeout(remaining, response.chunk())
             .await
             .map_err(|_| interrupted())?
             .map_err(|_| interrupted())?;
@@ -631,7 +829,13 @@ async fn decode(mut response: reqwest::Response, control: Option<&Control>) -> R
                 sse = true;
             }
         } else if !sse {
-            return serde_json::from_slice(&bytes).map_err(|_| interrupted());
+            return serde_json::from_slice(&bytes).map_err(|_| {
+                Retry::new(
+                    Cause::Malformed,
+                    "The provider response could not be parsed.",
+                )
+                .into()
+            });
         } else {
             bytes.extend_from_slice(b"\n\n");
         }
@@ -652,20 +856,31 @@ async fn decode(mut response: reqwest::Response, control: Option<&Control>) -> R
                 event = name.trim().into();
             } else if line.is_empty() && !data.is_empty() {
                 if data.trim() == "[DONE]" {
-                    return decoder.finish().ok_or_else(interrupted);
+                    return decoder.finish(true, control).ok_or_else(interrupted);
                 }
                 let packet: Value = serde_json::from_str(&data).map_err(|_| interrupted())?;
-                let kind = field(&packet, "type").unwrap_or(&event);
+                let kind = if !packet["error"].is_null() {
+                    "error"
+                } else {
+                    field(&packet, "type").unwrap_or(&event)
+                };
+                if !matches!(kind, "ping" | "keepalive") {
+                    progress = tokio::time::Instant::now();
+                }
                 match kind {
-                    "response.failed" | "response.incomplete" | "error" => {
+                    "response.failed" | "error" => {
                         let error = packet["response"]
                             .get("error")
                             .or_else(|| packet.get("error"))
                             .unwrap_or(&packet);
+                        let detail = failure::Detail::parse(error)?;
+                        if detail.quota {
+                            bail!("Provider has no credit or quota left.");
+                        }
                         let message = error.to_string().to_ascii_lowercase();
                         check_reasoning(&message)?;
                         if invalid_image(&message) {
-                            return Err(InvalidImage.into());
+                            return Err(InvalidImage(StatusCode::OK).into());
                         }
                         if overflow(&message) {
                             return Err(Overflow.into());
@@ -686,14 +901,29 @@ async fn decode(mut response: reqwest::Response, control: Option<&Control>) -> R
                         {
                             return Err(InvalidInput(StatusCode::OK).into());
                         }
-                        if message.contains("server_error") || message.contains("overloaded_error")
-                        {
-                            return Err(interrupted());
+                        if !detail.terminal() && !detail.requires_advice() {
+                            return Err(Retry {
+                                cause: Cause::Stream,
+                                delay: detail.delay,
+                                status: Some(200),
+                                reason: "Provider stream failed".into(),
+                            }
+                            .into());
                         }
                         bail!("Model response failed or was cut off");
                     }
                     _ => {
                         if let Some(done) = decoder.push(kind, &packet, control)? {
+                            if kind == "message_stop" {
+                                // Allow a Messages server to finish trailing keepalives
+                                // and return the HTTP connection to the pool. A missing
+                                // EOF must never invalidate an already completed reply.
+                                let _ = tokio::time::timeout(
+                                    idle.min(Duration::from_millis(250)),
+                                    async { while let Ok(Some(_)) = response.chunk().await {} },
+                                )
+                                .await;
+                            }
                             return Ok(done);
                         }
                     }
@@ -704,7 +934,15 @@ async fn decode(mut response: reqwest::Response, control: Option<&Control>) -> R
         }
         bytes.drain(..consumed);
         if chunk.is_none() {
-            return decoder.finish().ok_or_else(interrupted);
+            return decoder.finish(false, control).ok_or_else(interrupted);
         }
     }
+}
+
+pub(crate) fn failure_status(error: &anyhow::Error) -> Option<u16> {
+    error
+        .downcast_ref::<Retry>()
+        .and_then(|r| r.status)
+        .or_else(|| error.downcast_ref::<InvalidInput>().map(|i| i.0.as_u16()))
+        .or_else(|| error.downcast_ref::<InvalidImage>().map(|i| i.0.as_u16()))
 }

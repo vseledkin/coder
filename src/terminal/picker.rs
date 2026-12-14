@@ -76,7 +76,10 @@ pub(super) fn files() -> Vec<String> {
     }
     let mut paths = BTreeSet::new();
     for path in files {
-        if path.chars().any(char::is_control) {
+        if path
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\t' | '\n'))
+        {
             continue;
         }
         for (i, _) in path.match_indices('/') {
@@ -123,36 +126,116 @@ pub(super) fn matches(paths: &[String], part: &str) -> Vec<String> {
         .collect()
 }
 
+pub(super) struct Source {
+    pub home: PathBuf,
+    pub route: Route,
+    pub saved: Option<Vec<String>>,
+}
+
+impl Source {
+    pub(super) fn new(store: &Store, route: &Route, connection: &serde_json::Value) -> Self {
+        let saved = connection.as_str().and_then(|id| {
+            let settings = crate::config::settings(store).ok()?;
+            let profile = &settings["connections"][id];
+            let config = &profile["config"];
+            if !config.is_object() || !route.matches_connection(config) {
+                return None;
+            }
+            let names = profile["models"]
+                .as_array()?
+                .iter()
+                .map(|name| {
+                    name.as_str()
+                        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+                        .map(str::to_owned)
+                })
+                .collect::<Option<Vec<_>>>()?;
+            (!names.is_empty()).then_some(names)
+        });
+        Self {
+            home: store.0.clone(),
+            route: route.clone(),
+            saved,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Models {
+    listed: bool,
+    pub(super) waiting: Option<mpsc::Sender<Option<Vec<String>>>>,
     names: Vec<String>,
     key: String,
     last: Option<Instant>,
-    rx: Option<mpsc::Receiver<Vec<String>>>,
+    pub(super) error: Option<String>,
+    rx: Option<mpsc::Receiver<Result<Vec<String>, String>>>,
 }
 impl Models {
+    pub(super) fn request(
+        &mut self,
+        source: Option<&Source>,
+        reply: mpsc::Sender<Option<Vec<String>>>,
+    ) {
+        self.list(source);
+        self.waiting = Some(reply);
+        self.answer();
+    }
+    fn answer(&mut self) {
+        if self.rx.is_none()
+            && let Some(reply) = self.waiting.take()
+        {
+            let _ = reply.send(Some(if self.listed {
+                self.names.clone()
+            } else {
+                Vec::new()
+            }));
+        }
+    }
     pub(super) fn poll(&mut self) -> bool {
         if let Some(rx) = &self.rx {
             match rx.try_recv() {
-                Ok(names) => {
-                    self.names = names;
+                Ok(result) => {
+                    match result {
+                        Ok(names) if !names.is_empty() => {
+                            self.names = names;
+                            self.listed = true;
+                        }
+                        Ok(_) => {}
+                        Err(error) => self.error = Some(error),
+                    }
                     self.rx = None;
+                    self.answer();
                     return true;
                 }
-                Err(mpsc::TryRecvError::Disconnected) => self.rx = None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.rx = None;
+                    self.answer();
+                    return true;
+                }
                 _ => (),
             }
         }
         false
     }
-    pub(super) fn list(&mut self, source: Option<&(PathBuf, Route)>) -> &[String] {
-        let Some((home, route)) = source else {
+    pub(super) fn list(&mut self, source: Option<&Source>) -> &[String] {
+        let Some(Source { home, route, saved }) = source else {
             return &self.names;
         };
         let key = format!(
-            "{}:{}:{:?}:{}",
-            route.provider, route.base, route.key, route.mode
+            "{}:{}:{:?}:{}:{}",
+            route.provider, route.base, route.key, route.mode, route.gateway
         );
+        if let Some(names) = saved {
+            if self.names != *names || self.key != "profile" {
+                *self = Self {
+                    names: names.clone(),
+                    key: "profile".into(),
+                    listed: true,
+                    ..Default::default()
+                };
+            }
+            return &self.names;
+        }
         if self.key != key {
             *self = Self {
                 key,
@@ -183,6 +266,7 @@ impl Models {
                 && !names.is_empty()
             {
                 self.names = names;
+                self.listed = true;
             }
             let route = route.clone();
             let (tx, rx) = mpsc::channel();
@@ -191,22 +275,24 @@ impl Models {
             std::thread::spawn(move || {
                 let Ok(client) = reqwest::blocking::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
-                    .timeout(Duration::from_secs(30))
+                    .timeout(Duration::from_secs(60))
                     .build()
                 else {
                     return;
                 };
-                if let Ok(models) =
-                    crate::agent::discover_models(&store, &route, &OpenAi::new(&client))
-                {
-                    let names: Vec<_> = models.into_iter().map(|(id, _)| id).collect();
-                    if !names.is_empty() {
-                        if let Ok(data) = serde_json::to_vec(&names) {
+                let result = crate::agent::discover_models(&store, &route, &OpenAi::new(&client));
+                let names = result
+                    .map(|models| {
+                        let names: Vec<_> = models.into_iter().map(|(id, _)| id).collect();
+                        if !names.is_empty()
+                            && let Ok(data) = serde_json::to_vec(&names)
+                        {
                             let _ = store.write(&cache, &data);
                         }
-                        let _ = tx.send(names);
-                    }
-                }
+                        names
+                    })
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(names);
             });
         }
         &self.names
@@ -227,12 +313,11 @@ impl Sessions {
         let cwd = std::env::current_dir()?.canonicalize()?;
         let entries = crate::history::entries(store, true)?
             .into_iter()
-            .filter(|r| {
-                r.id != current && !r.title.is_empty() && !r.id.chars().any(char::is_whitespace)
-            })
+            .filter(|r| r.id != current && !r.id.chars().any(char::is_whitespace))
             .map(|r| {
                 let away = (r.cwd != cwd && r.project != cwd).then(|| r.cwd.display().to_string());
-                (r.id, r.title, away)
+                let title = r.display_title().to_owned();
+                (r.id, title, away)
             })
             .collect();
         Ok(Self {

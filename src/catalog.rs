@@ -224,6 +224,59 @@ pub(crate) fn sync(
         count > 0 || efforts != json!({}),
         "No model metadata in catalog"
     );
+    save_models(store, updates, Some(efforts))?;
+    ui_println!("Synced {count} models.");
+    Ok(())
+}
+
+/// Refresh service metadata without replacing pricing or catalog effort levels.
+pub(crate) fn discovered(store: &Store, items: &[Value]) -> Result<()> {
+    let mut updates = serde_json::Map::new();
+    for item in items {
+        let Some(id) = field(item, "slug")
+            .or_else(|| field(item, "id"))
+            .filter(|id| !id.chars().any(char::is_control))
+        else {
+            continue;
+        };
+        let mut entry = json!({});
+        if let Some(name) = field(item, "display_name").or_else(|| field(item, "name")) {
+            entry["display_name"] = json!(crate::terminal::clean(name));
+        }
+        if let Some(window) = [
+            &item["context_window"],
+            &item["context_length"],
+            &item["max_input_tokens"],
+            &item["max_model_len"],
+            &item["input_token_limit"],
+            &item["top_provider"]["context_length"],
+        ]
+        .into_iter()
+        .filter_map(Value::as_u64)
+        .find(|n| (1..=100_000_000).contains(n))
+        {
+            entry["context_window"] = json!(window);
+        }
+        if let Some(visibility) = field(item, "visibility") {
+            entry["visibility"] = json!(visibility);
+        }
+        if let Some(inputs) = item["input_modalities"].as_array() {
+            entry["input_modalities"] =
+                json!(inputs.iter().filter_map(Value::as_str).collect::<Vec<_>>());
+        }
+        updates.insert(id.to_owned(), entry);
+    }
+    if !updates.is_empty() {
+        save_models(store, updates, None)?;
+    }
+    Ok(())
+}
+
+fn save_models(
+    store: &Store,
+    updates: serde_json::Map<String, Value>,
+    efforts: Option<Value>,
+) -> Result<()> {
     let _lock = store.lock("config.lock")?;
     let mut cache = store.read("models.json", json!({}))?;
     ensure!(cache.is_object(), "Invalid model cache");
@@ -238,15 +291,14 @@ pub(crate) fn sync(
             *dest = entry;
         }
     }
-    if efforts != json!({}) {
-        cache["efforts"] = efforts;
+    cache["fetched"] = json!(crate::auth::now());
+    if let Some(efforts) = efforts {
+        if efforts != json!({}) {
+            cache["efforts"] = efforts;
+        }
+        cache["catalog_synced"] = cache["fetched"].clone();
     }
-    let now = crate::auth::now();
-    cache["fetched"] = json!(now);
-    cache["catalog_synced"] = json!(now);
-    store.write("models.json", &serde_json::to_vec(&cache)?)?;
-    ui_println!("Synced {count} models.");
-    Ok(())
+    store.write("models.json", &serde_json::to_vec(&cache)?)
 }
 
 /// Apply the reasoning controls supported by a chat-completions service.
@@ -265,12 +317,20 @@ pub(crate) fn chat_reasoning(route: &Route, body: &mut Value) {
             .iter()
             .any(|d| host == *d || host.ends_with(&format!(".{d}")))
     };
-    let off = route.effort == "none";
+    let effort = route.effort.as_str();
+    if effort.is_empty() {
+        return;
+    }
+    let off = matches!(effort, "none" | "off");
+    let mut sent = effort;
     let toggle = if off { "disabled" } else { "enabled" };
     let use_effort = if at(&["openrouter.ai"]) {
-        body["reasoning"] = json!({"effort":route.effort});
+        body["reasoning"] = json!({"effort":if off {"none"} else {effort}});
         false
     } else if at(&["mistral.ai"]) && starts(&["deepseek-v4"]) {
+        if off {
+            sent = "none";
+        }
         true
     } else if at(&["deepseek.com"])
         || starts(&["deepseek-reasoner", "deepseek-v3.2", "deepseek-v4"])
@@ -300,15 +360,27 @@ pub(crate) fn chat_reasoning(route: &Route, body: &mut Value) {
         if starts(&["minimax-m3"]) && !starts(&["minimax-m3.1"]) {
             body["thinking"] = json!({"type":if off{"disabled"}else{"adaptive"}});
         }
-        !off && starts(&["minimax-m3.1", "minimax-m4"])
+        (!off && starts(&["minimax-m3.1"]))
+            || (model == "minimax-m4"
+                && matches!(
+                    host,
+                    "api.minimax.io" | "api.minimax.cn" | "api.minimaxi.com"
+                )
+                && matches!(effort, "low" | "medium" | "high" | "xhigh" | "max"))
     } else if at(&["aliyuncs.com", "qwencloud.com"]) {
         body["enable_thinking"] = json!(!off);
         !off && starts(&["qwen3.8", "qwen4"])
     } else if at(&["mistral.ai"])
         || starts(&["mistral-large-4", "mistral-medium-26", "mistral-medium-3"])
     {
+        if off {
+            sent = "none";
+        }
         starts(&["mistral-medium-26", "mistral-medium-3"]) || (!off && starts(&["mistral-large-4"]))
     } else if at(&["groq.com"]) && starts(&["gpt-oss", "qwen3"]) {
+        if off {
+            sent = "none";
+        }
         !off || starts(&["qwen3"])
     } else if at(&["generativelanguage.googleapis.com"]) {
         !off
@@ -329,6 +401,6 @@ pub(crate) fn chat_reasoning(route: &Route, body: &mut Value) {
         ])
     };
     if use_effort {
-        body["reasoning_effort"] = json!(route.effort);
+        body["reasoning_effort"] = json!(sent);
     }
 }

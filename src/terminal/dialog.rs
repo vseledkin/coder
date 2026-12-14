@@ -1,0 +1,290 @@
+//! Collect single-use choices and masked credentials separately from the chat editor.
+
+// Rust guideline compliant 2026-08-12
+
+use super::{
+    Update, clean, send,
+    theme::{Theme, fit},
+};
+use crossterm::event::{Event, KeyCode as K, KeyEventKind, KeyModifiers as M};
+use ratatui::{Frame, layout::Position, style::Stylize, text::Line, widgets::Paragraph};
+use std::sync::mpsc;
+use unicode_width::UnicodeWidthStr;
+
+pub(crate) type Choice = (String, String);
+
+enum Field {
+    Pick(Vec<Choice>, bool),
+    Text,
+    Password,
+}
+
+pub(super) struct Dialog {
+    title: String,
+    hint: String,
+    field: Field,
+    value: String,
+    selected: usize,
+    reply: mpsc::Sender<Option<String>>,
+}
+
+fn ask(title: &str, hint: &str, field: Field, value: &str, selected: usize) -> Option<String> {
+    let (reply, result) = mpsc::channel();
+    send(Update::Dialog(Dialog {
+        title: clean(title),
+        hint: clean(hint),
+        field,
+        value: clean(value),
+        selected,
+        reply,
+    }));
+    result.recv().ok().flatten()
+}
+
+/// Keep typeahead inside a sequence of questions until the caller finishes.
+pub(crate) struct Questions;
+impl Drop for Questions {
+    fn drop(&mut self) {
+        send(Update::QuestionsDone);
+    }
+}
+
+pub(crate) fn select(
+    title: &str,
+    hint: &str,
+    choices: Vec<Choice>,
+    filterable: bool,
+) -> Option<String> {
+    select_at(title, hint, choices, filterable, 0)
+}
+
+pub(crate) fn select_at(
+    title: &str,
+    hint: &str,
+    choices: Vec<Choice>,
+    filterable: bool,
+    selected: usize,
+) -> Option<String> {
+    let selected = selected.min(choices.len().saturating_sub(1));
+    ask(title, hint, Field::Pick(choices, filterable), "", selected)
+}
+
+pub(crate) fn text(title: &str, hint: &str, initial: &str) -> Option<String> {
+    ask(title, hint, Field::Text, initial, 0)
+}
+
+pub(crate) fn password(title: &str) -> Option<String> {
+    ask(
+        title,
+        "Type or paste the key. Coder saves it in your private auth.json.",
+        Field::Password,
+        "",
+        0,
+    )
+}
+
+/// Check a typed name against the same service list used for completions.
+pub(crate) fn model(name: &str, current: &str) -> Option<String> {
+    if name == current {
+        return Some(name.to_owned());
+    }
+    let _questions = Questions;
+    let (reply, result) = mpsc::channel();
+    send(Update::ModelNames(reply));
+    let known = result.recv().ok()??;
+    if known.is_empty() || known.iter().any(|item| item == name) {
+        return Some(name.to_owned());
+    }
+    let mut near = known
+        .into_iter()
+        .filter(|item| item.len() <= 256 && name.len() <= 256)
+        .map(|item| (strsim::normalized_levenshtein(&item, name), item))
+        .filter(|(score, _)| *score >= 0.4)
+        .collect::<Vec<_>>();
+    near.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut choices = near
+        .into_iter()
+        .take(3)
+        .map(|(_, item)| (item.clone(), item))
+        .collect::<Vec<_>>();
+    choices.push((name.into(), format!("Use {name} anyway")));
+    choices.push((String::new(), format!("Keep {current}")));
+    select(
+        &format!("{name} is not a model this service lists"),
+        "Choose a model or press Esc to keep the current one.",
+        choices,
+        false,
+    )
+    .filter(|id| !id.is_empty())
+}
+
+impl Dialog {
+    pub(super) fn local_picker(
+        title: &str,
+        hint: &str,
+        choices: Vec<Choice>,
+    ) -> (Self, mpsc::Receiver<Option<String>>) {
+        let (reply, choice) = mpsc::channel();
+        (
+            Self {
+                title: title.into(),
+                hint: hint.into(),
+                field: Field::Pick(choices, false),
+                value: String::new(),
+                selected: 0,
+                reply,
+            },
+            choice,
+        )
+    }
+    fn matches(&self) -> Vec<&Choice> {
+        let Field::Pick(choices, _) = &self.field else {
+            return vec![];
+        };
+        let q = self.value.trim().to_lowercase();
+        choices
+            .iter()
+            .filter(|(id, label)| {
+                label.to_lowercase().contains(&q) || id.to_lowercase().starts_with(&q)
+            })
+            .collect()
+    }
+
+    // Return true when this dialog is finished. Never hand an event to the composer.
+    pub(super) fn event(&mut self, event: Event) -> bool {
+        let editable = !matches!(self.field, Field::Pick(_, false));
+        match event {
+            Event::Paste(text) if editable => {
+                self.value
+                    .extend(text.trim().chars().filter(|c| !c.is_control()));
+                self.selected = 0;
+            }
+            Event::Key(k) if k.kind != KeyEventKind::Release => {
+                let ctrl = k.modifiers.contains(M::CONTROL);
+                match k.code {
+                    K::Esc => return self.finish(None),
+                    K::Char('c' | 'd') if ctrl => return self.finish(None),
+                    K::Enter => {
+                        if matches!(self.field, Field::Pick(..)) {
+                            if let Some((key, _)) = self.matches().get(self.selected) {
+                                return self.finish(Some(key.clone()));
+                            }
+                        } else {
+                            let value = self.value.trim();
+                            return self.finish((!value.is_empty()).then(|| value.to_owned()));
+                        }
+                    }
+                    K::Char('n') if ctrl => {
+                        self.selected =
+                            (self.selected + 1).min(self.matches().len().saturating_sub(1))
+                    }
+                    K::Char('p') if ctrl => self.selected = self.selected.saturating_sub(1),
+                    K::Down | K::Tab => {
+                        self.selected =
+                            (self.selected + 1).min(self.matches().len().saturating_sub(1))
+                    }
+                    K::Up | K::BackTab => self.selected = self.selected.saturating_sub(1),
+                    K::Char('u') if ctrl => {
+                        self.value.clear();
+                        self.selected = 0;
+                    }
+                    K::Backspace if editable => {
+                        self.value.pop();
+                        self.selected = 0;
+                    }
+                    K::Char(c)
+                        if editable
+                            && !ctrl
+                            && !c.is_control()
+                            && !k.modifiers.contains(M::ALT) =>
+                    {
+                        self.value.push(c);
+                        self.selected = 0;
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn finish(&self, value: Option<String>) -> bool {
+        let _ = self.reply.send(value);
+        true
+    }
+
+    pub(super) fn render(&self, frame: &mut Frame<'_>, theme: Theme) {
+        let area = frame.area();
+        let width = usize::from(area.width).saturating_sub(4);
+        let height = usize::from(area.height);
+        let mut rows = vec![
+            Line::from(format!("  {}", fit(&self.title, width)))
+                .fg(theme.accent)
+                .bold(),
+        ];
+        let editable = !matches!(self.field, Field::Pick(_, false));
+        let hint_limit = height.saturating_sub(5 + usize::from(editable)).min(5);
+        for line in self.hint.lines() {
+            let mut part = String::new();
+            for word in line.split_whitespace() {
+                if !part.is_empty() && part.width() + word.width() + 1 > width {
+                    rows.push(Line::from(format!("  {part}")).fg(theme.dim));
+                    part.clear();
+                }
+                if !part.is_empty() {
+                    part.push(' ');
+                }
+                part.push_str(&fit(word, width));
+            }
+            rows.push(Line::from(format!("  {part}")).fg(theme.dim));
+        }
+        rows.truncate(1 + hint_limit);
+        rows.push(Line::default());
+        if editable {
+            let field = if matches!(self.field, Field::Password) {
+                "•".repeat(self.value.chars().count().min(width))
+            } else {
+                let mut visible = self.value.as_str();
+                let mut cells = visible.width();
+                while cells > width {
+                    let ch = visible.chars().next().expect("nonempty field");
+                    visible = &visible[ch.len_utf8()..];
+                    cells = cells
+                        .saturating_sub(unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0));
+                }
+                visible.to_owned()
+            };
+            frame.set_cursor_position(Position::new((3 + field.width()) as u16, rows.len() as u16));
+            rows.push(Line::from(format!(" › {field}")).fg(theme.text));
+        }
+        let choices = self.matches();
+        let limit = height.saturating_sub(rows.len() + 2).clamp(1, 12);
+        let start = self
+            .selected
+            .saturating_sub(limit / 2)
+            .min(choices.len().saturating_sub(limit));
+        for (i, (_, label)) in choices.iter().enumerate().skip(start).take(limit) {
+            let label = fit(&clean(label), width);
+            rows.push(if i == self.selected {
+                Line::from(format!(" ❯ {label}"))
+                    .fg(theme.accent)
+                    .bg(theme.band)
+                    .bold()
+            } else {
+                Line::from(format!("   {label}")).fg(theme.text)
+            });
+        }
+        let hint = if matches!(self.field, Field::Pick(..)) {
+            if choices.is_empty() {
+                rows.push(Line::from("   No matches").fg(theme.dim));
+            }
+            "esc cancel · ↑↓ move · enter select"
+        } else {
+            "esc cancel · enter confirm"
+        };
+        rows.push(Line::default());
+        rows.push(Line::from(format!("  {}", fit(hint, width))).fg(theme.dim));
+        frame.render_widget(Paragraph::new(rows), area);
+    }
+}

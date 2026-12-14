@@ -11,6 +11,36 @@ use std::{
     sync::LazyLock,
 };
 
+/// Supply stable IDs for gateways that omit them, without reusing earlier call IDs.
+pub(crate) fn fill_call_ids(history: &[Value], message: &mut Value) {
+    let Some(calls) = message.get_mut("tool_calls").and_then(Value::as_array_mut) else {
+        return;
+    };
+    if calls.iter().all(|call| field(call, "id").is_some()) {
+        return;
+    }
+    let used: HashSet<_> = history
+        .iter()
+        .flat_map(|item| item["tool_calls"].as_array().into_iter().flatten())
+        .chain(calls.iter())
+        .filter_map(|call| field(call, "id").map(str::to_owned))
+        .collect();
+    let mut next = 0;
+    for (n, call) in calls.iter_mut().enumerate() {
+        if call.is_object() && field(call, "id").is_none() {
+            next = next.max(n);
+            loop {
+                let id = format!("call_{next}");
+                next += 1;
+                if !used.contains(&id) {
+                    call["id"] = Value::String(id);
+                    break;
+                }
+            }
+        }
+    }
+}
+
 fn slug(route: &Route) -> String {
     route
         .model
@@ -63,7 +93,7 @@ impl MistralIds {
     }
 }
 
-fn image_url(block: &Value) -> Option<Value> {
+pub(crate) fn image_url(block: &Value) -> Option<Value> {
     if block["type"] == "image" {
         let source = &block["source"];
         if !crate::anthropic::valid_source(source) {
@@ -238,8 +268,7 @@ pub(crate) fn messages(
             Some("tool") => {
                 if mistral {
                     ids.replace(&mut m["tool_call_id"]);
-                }
-                if let Some(blocks) = m["content"].as_array() {
+                } else if let Some(blocks) = m["content"].as_array() {
                     let text: String = blocks
                         .iter()
                         .filter(|p| p["type"] == "text")
@@ -272,6 +301,7 @@ mod tests {
 
     fn route(model: &str) -> Route {
         Route {
+            gateway: Value::Null,
             provider: crate::config::CHAT.into(),
             model: model.into(),
             base: "https://gateway.example/v1".into(),

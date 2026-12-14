@@ -4,14 +4,9 @@
 
 use crate::{auth::Store, history, session::hex};
 use anyhow::{Context, Result, ensure};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{
-    fs,
-    io::{BufRead, BufReader, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
-    path::PathBuf,
-};
+use std::{fs, os::unix::fs::OpenOptionsExt, path::PathBuf};
 
 #[derive(clap::Args)]
 pub(crate) struct Options {
@@ -39,83 +34,11 @@ fn hash(value: &Value) -> Result<String> {
     Ok(hex(&Sha256::digest(serde_json::to_vec(value)?)))
 }
 
-pub(crate) struct Trace {
-    dir: Store,
-    log: fs::File,
-}
+mod shared;
+pub(crate) mod wire;
+pub(crate) use shared::Trace;
 
-impl Trace {
-    pub(crate) fn open(store: &Store, id: &str) -> Result<Self> {
-        let dir = folder(store, id)?;
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .recursive(true)
-            .create(&dir.0)?;
-        let log = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .custom_flags(nix::libc::O_NOFOLLOW)
-            .open(dir.0.join("calls.jsonl"))?;
-        Ok(Self { dir, log })
-    }
-    fn blob(&self, value: &Value) -> Result<String> {
-        let data = serde_json::to_vec(value)?;
-        let key = hex(&Sha256::digest(&data));
-        if !self.dir.0.join(&key).is_file() {
-            self.dir.write(&key, &data)?;
-        }
-        Ok(key)
-    }
-    fn append(&self, entry: Value) -> Result<()> {
-        let mut line = serde_json::to_vec(&entry)?;
-        line.push(b'\n');
-        (&self.log).write_all(&line)?;
-        Ok(())
-    }
-    fn start(&self, body: &Value) -> Result<()> {
-        let mut frame = body.clone();
-        let mut parts = Vec::new();
-        let key = ["input", "messages", "items"]
-            .into_iter()
-            .find(|k| frame[*k].is_array());
-        if let Some(k) = key {
-            for item in frame[k]
-                .as_array_mut()
-                .context("Invalid request")?
-                .drain(..)
-            {
-                parts.push(self.blob(&item)?);
-            }
-        }
-        self.append(json!({"kind":"request","time":crate::auth::now(),"frame":self.blob(&frame)?,"key":key,"parts":parts,"sha":hash(body)?}))
-    }
-    fn finish(&self, result: &Result<Value>) -> Result<()> {
-        let response = result
-            .as_ref()
-            .ok()
-            .map(|data| self.blob(data))
-            .transpose()?;
-        let usage = result.as_ref().ok().and_then(|v| v.get("usage"));
-        self.append(json!({"kind":"response","time":crate::auth::now(),"ok":result.is_ok(),"response":response,"usage":usage}))
-    }
-    pub(crate) fn record(
-        &self,
-        body: &Value,
-        send: impl FnOnce() -> Result<Value>,
-    ) -> Result<Value> {
-        if let Err(e) = self.start(body) {
-            ui_eprintln!("Could not record request: {e}");
-            return send();
-        }
-        let result = send();
-        if let Err(e) = self.finish(&result) {
-            ui_eprintln!("Could not record outcome: {e}");
-        }
-        result
-    }
-}
-
+// Read traces created before the shared JSONL format.
 fn read(dir: &Store, key: &Value) -> Result<Value> {
     let name = key.as_str().context("Missing trace hash")?;
     ensure!(
@@ -155,10 +78,8 @@ fn rebuild(dir: &Store, event: &Value) -> Result<Value> {
 pub(crate) fn show(store: &Store, args: Options) -> Result<()> {
     let record = history::find(store, args.id.as_deref())?.context("No session here")?;
     let dir = folder(store, &record.id)?;
-    let file = fs::File::open(dir.0.join("calls.jsonl"))
-        .context("No Coder call trace for this session")?;
     let mut calls = Vec::new();
-    for line in BufReader::new(file).lines() {
+    for line in shared::lines(&dir, "calls.jsonl")? {
         let event: Value = serde_json::from_str(&line?)?;
         if event["kind"] == "request" {
             calls.push((event, None));
@@ -166,13 +87,22 @@ pub(crate) fn show(store: &Store, args: Options) -> Result<()> {
             *out = Some(event);
         }
     }
+    let mut reader = shared::Reader::default();
+    reader.load(&dir, &mut calls, args.verify || args.request.is_some())?;
+    let body = |event: &Value| {
+        if event.get("keep").is_some() {
+            reader.rebuild(event)
+        } else {
+            rebuild(&dir, event)
+        }
+    };
     ensure!(!calls.is_empty(), "Empty trace");
     if let Some(n) = args.request {
         let (entry, _) = n
             .checked_sub(1)
             .and_then(|i| calls.get(i))
             .context("No such request")?;
-        let body = rebuild(&dir, entry)?;
+        let body = body(entry)?;
         if let Some(path) = args.output {
             let mut file = fs::OpenOptions::new()
                 .write(true)
@@ -185,8 +115,7 @@ pub(crate) fn show(store: &Store, args: Options) -> Result<()> {
         }
     } else if args.verify {
         for (index, (event, _)) in calls.iter().enumerate() {
-            rebuild(&dir, event)
-                .with_context(|| format!("Request {} failed verification", index + 1))?;
+            body(event).with_context(|| format!("Request {} failed verification", index + 1))?;
         }
         ui_println!(
             "{} of {} requests rebuild exactly as sent",
@@ -198,16 +127,39 @@ pub(crate) fn show(store: &Store, args: Options) -> Result<()> {
             .iter()
             .filter(|(_, v)| v.as_ref().is_some_and(|v| v["ok"] == false))
             .count();
-        ui_println!("{} · {} requests ({failed} failed)", record.id, calls.len());
+        ui_println!(
+            "{} · {} requests ({failed} failed) · {} context edits",
+            record.id,
+            calls.len(),
+            reader.edits.len()
+        );
+        for edit in &reader.edits {
+            ui_println!(
+                "turn {} · edit ({}) · {} items removed · {} written",
+                edit["turn"],
+                edit["when"].as_str().unwrap_or("unknown"),
+                edit["removed"].as_array().map_or(0, Vec::len),
+                edit["added"].as_array().map_or(0, Vec::len)
+            );
+        }
         for (i, (request, out)) in calls.iter().enumerate() {
             let status = match out.as_ref().and_then(|o| o["ok"].as_bool()) {
                 Some(true) => {
                     let usage = &out.as_ref().context("Missing response")?["usage"];
                     let count = |key: &str, alt: &str| {
-                        usage[key]
+                        let n = usage[key]
                             .as_u64()
                             .or_else(|| usage[alt].as_u64())
-                            .unwrap_or_default()
+                            .unwrap_or_default();
+                        let digits = n.to_string();
+                        let mut text = String::new();
+                        for (i, digit) in digits.chars().enumerate() {
+                            if i > 0 && (digits.len() - i).is_multiple_of(3) {
+                                text.push(',');
+                            }
+                            text.push(digit);
+                        }
+                        text
                     };
                     format!(
                         "ok · {} in · {} out",
@@ -221,7 +173,9 @@ pub(crate) fn show(store: &Store, args: Options) -> Result<()> {
             ui_println!(
                 "{} · {} items · {status}",
                 i + 1,
-                request["parts"].as_array().map_or(0, Vec::len)
+                request["items"]
+                    .as_u64()
+                    .unwrap_or_else(|| request["parts"].as_array().map_or(0, Vec::len) as u64)
             );
         }
     }

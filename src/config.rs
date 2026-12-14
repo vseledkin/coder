@@ -52,6 +52,20 @@ pub fn read_line(prompt: &str, offered: &str) -> Result<String> {
 
 pub fn preset(args: &Login) -> Result<Value> {
     let spec = &SERVICES[&args.service];
+    let prompt = |place: &str, offered: &str| -> Result<String> {
+        if !crate::terminal::enabled() {
+            return read_line(place, offered);
+        }
+        let hint = match place {
+            "project" => "Enter your Google Cloud project ID.",
+            "resource" => "Enter the resource name from your Azure endpoint.",
+            "region" => "Enter the region hosting your models.",
+            _ => "Enter the deployment name from your Azure resource.",
+        };
+        let label = field(spec, "label").unwrap_or(&args.service);
+        crate::terminal::dialog::text(&format!("{label} {}", place.to_lowercase()), hint, offered)
+            .context("Setup canceled. Nothing was saved.")
+    };
     let mut cfg = json!({"provider":spec["provider"]});
     let Some(template) = field(spec, "api_base") else {
         return Ok(cfg);
@@ -93,9 +107,16 @@ pub fn preset(args: &Login) -> Result<Value> {
             .unwrap_or_else(|| field(spec, place).unwrap_or_default().into());
         let value = match provided {
             Some(v) => v.clone(),
-            None => read_line(place, offered.trim())?,
+            None => prompt(place, offered.trim())?,
         };
-        ensure!(re.is_match(value.trim()), "Pass a valid --{place}.");
+        if place == "project" {
+            ensure!(
+                re.is_match(value.trim()),
+                "Pass a valid Google Cloud project ID with --project."
+            );
+        } else {
+            ensure!(re.is_match(value.trim()), "Pass a valid --{place}.");
+        }
         base = base.replace(&marker, value.trim());
     }
     cfg["api_base"] = json!(base);
@@ -108,7 +129,7 @@ pub fn preset(args: &Login) -> Result<Value> {
         let offered = field(spec, "model").unwrap_or(MODEL);
         cfg["model"] = json!(match &args.deployment {
             Some(v) => v.trim().to_owned(),
-            None => read_line("Deployment name", offered)?,
+            None => prompt("Deployment name", offered)?,
         });
     }
     Ok(cfg)
@@ -144,6 +165,10 @@ fn identity(v: &Value) -> Value {
     json!([provider, base, key, mode, v["gateway"]])
 }
 
+pub(crate) fn same_connection(a: &Value, b: &Value) -> bool {
+    identity(a) == identity(b)
+}
+
 pub fn switch(store: &Store, cfg: Value, label: &str) -> Result<()> {
     let _lock = store.lock("config.lock")?;
     let mut data = settings(store)?;
@@ -151,6 +176,7 @@ pub fn switch(store: &Store, cfg: Value, label: &str) -> Result<()> {
     for key in [
         "provider",
         "gateway",
+        "accounts",
         "reasoning_effort",
         "model",
         "api_base",
@@ -229,6 +255,42 @@ pub struct Route {
     pub mode: String,
     pub key: Option<String>,
     pub effort: String,
+    #[serde(default)]
+    pub gateway: Value,
+}
+
+// Pin only routing fields, including the key name, never its value.
+fn gateway_config(settings: &Value) -> Value {
+    let gw = &settings["gateway"];
+    if field(gw, "api_base").is_none() {
+        return Value::Null;
+    }
+    json!({"api_base":gw["api_base"], "anthropic_api_base":gw["anthropic_api_base"],
+        "api_key_env":gw["api_key_env"], "accounts":gw["accounts"]})
+}
+
+pub(crate) fn gateway_target<'a>(gw: &'a Value, model: &str) -> Option<(&'static str, &'a str)> {
+    let base = field(gw, "api_base")?.trim_end_matches('/');
+    Some(if model.contains("claude-") {
+        let target = field(gw, "anthropic_api_base")
+            .unwrap_or_else(|| base.strip_suffix("/v1").unwrap_or(base));
+        (ANTHROPIC, target.trim_end_matches('/'))
+    } else if model.contains("gemini-") {
+        (CHAT, base)
+    } else {
+        (RESPONSES, base)
+    })
+}
+
+pub(crate) fn check_copilot_settings(cfg: &Value) -> Result<()> {
+    ensure!(
+        ["gateway", "request_extra"]
+            .iter()
+            .all(|key| cfg[key].is_null() || cfg[key].as_object().is_some_and(|v| v.is_empty()))
+            && (cfg["max_output_tokens"].is_null() || cfg["max_output_tokens"] == 0),
+        "Copilot uses the official SDK. Remove gateway, request_extra and max_output_tokens."
+    );
+    Ok(())
 }
 
 impl Route {
@@ -246,26 +308,33 @@ impl Route {
             .or_else(|| field(&cfg, "model"))
             .unwrap_or(defaults(provider).2)
             .to_owned();
-        let gateway = &settings["gateway"];
-        if cli.provider.is_none()
-            && let Some(base) = field(gateway, "api_base")
+        let gateway = if cli.provider.is_none()
+            && cli.api_base.is_none()
+            && !matches!(cli.auth.as_deref(), Some("chatgpt" | "google"))
         {
-            let base = base.trim_end_matches('/');
-            provider = if model.contains("claude-") {
-                ANTHROPIC
-            } else if model.contains("gemini-") {
-                CHAT
-            } else {
-                RESPONSES
-            };
-            cfg["api_base"] = if provider == ANTHROPIC {
-                json!(
-                    field(gateway, "anthropic_api_base")
-                        .unwrap_or(base.strip_suffix("/v1").unwrap_or(base))
-                )
-            } else {
-                json!(base)
-            };
+            let mut gw = gateway_config(settings);
+            if gw.is_object()
+                && let Some(name) = &cli.api_key_env
+            {
+                gw["api_key_env"] = json!(name);
+            }
+            gw
+        } else {
+            Value::Null
+        };
+        if provider == "copilot" {
+            check_copilot_settings(&cfg)?;
+            check_copilot_settings(&cfg["model_options"][&model])?;
+        }
+        if cli.auth.as_deref().or_else(|| field(&cfg, "auth")) == Some("google") {
+            ensure!(
+                gateway.is_null() && matches!(provider, CHAT | ANTHROPIC),
+                "Google Cloud sign-in requires Vertex AI Chat Completions or Claude without a gateway."
+            );
+        }
+        if let Some((kind, base)) = gateway_target(&gateway, &model) {
+            provider = kind;
+            cfg["api_base"] = json!(base);
             cfg["api_key_env"] = gateway["api_key_env"].clone();
             cfg["auth"] = json!("api_key");
         }
@@ -292,6 +361,18 @@ impl Route {
             .as_deref()
             .or_else(|| field(&cfg, "auth"))
             .unwrap_or("auto");
+        if provider == "copilot" {
+            ensure!(
+                base == own && mode == "auto",
+                "Copilot uses the official SDK endpoint and sign-in"
+            );
+        }
+        if mode == "google" && provider == ANTHROPIC {
+            ensure!(
+                Regex::new(r"^https?://[^/]+/v1/projects/[^/]+/locations/[^/]+$")?.is_match(base),
+                "Claude on Vertex AI requires /v1/projects/<project>/locations/<location>."
+            );
+        }
         let effort = cli
             .effort
             .as_deref()
@@ -305,7 +386,73 @@ impl Route {
             mode: mode.into(),
             key,
             effort: effort.into(),
+            gateway,
         })
+    }
+
+    pub fn select_model(&mut self, model: &str) {
+        if let Some((provider, base)) = gateway_target(&self.gateway, model) {
+            let (own, key, _) = defaults(provider);
+            self.key = field(&self.gateway, "api_key_env")
+                .or_else(|| (base == own).then_some(key))
+                .map(str::to_owned);
+            self.provider = provider.into();
+            self.base = base.into();
+        }
+        self.model = model.into();
+    }
+
+    pub fn deployment(&self, accounts: &Value) -> String {
+        if let Some(accounts) = self.gateway["accounts"]
+            .as_object()
+            .or_else(|| accounts.as_object())
+        {
+            for (prefix, account) in accounts {
+                if !prefix.is_empty()
+                    && let Some(name) = self.model.strip_prefix(prefix).filter(|s| !s.is_empty())
+                    && let Some(account) = account.as_str().filter(|s| !s.is_empty())
+                {
+                    return format!("{}/{name}@{account}", prefix.trim_end_matches('-'));
+                }
+            }
+        }
+        self.model.clone()
+    }
+
+    pub(crate) fn matches_connection(&self, cfg: &Value) -> bool {
+        if self.gateway != gateway_config(cfg) {
+            return false;
+        }
+        if !self.gateway.is_null() {
+            return self.mode == "api_key";
+        }
+        identity(cfg)
+            == identity(&json!({
+                "provider":self.provider,"api_base":self.base,"auth":self.mode,"api_key_env":self.key
+            }))
+    }
+
+    pub fn save_preference(&self, store: &Store, connection: &Value, model: bool) -> Result<()> {
+        let _guard = store.lock("config.lock")?;
+        let mut data = settings(store)?;
+        let active = data["active_connection"].clone();
+        if connection != &active || !self.matches_connection(&data) {
+            return Ok(());
+        }
+        let (key, value) = if model {
+            ("model", &self.model)
+        } else {
+            ("reasoning_effort", &self.effort)
+        };
+        if let Some(id) = active.as_str() {
+            let profile = &data["connections"][id]["config"];
+            if !profile.is_object() || !self.matches_connection(profile) {
+                return Ok(());
+            }
+            data["connections"][id]["config"][key] = json!(value);
+        }
+        data[key] = json!(value);
+        store.write("config.json", &serde_json::to_vec_pretty(&data)?)
     }
 
     pub fn own(&self) -> bool {

@@ -3,7 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 use std::io::{Read, Seek};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -20,11 +20,50 @@ use std::os::unix::fs::FileExt;
 use wait_timeout::ChildExt;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+// Extra model-supplied fields never change the invocation's permissions.
 struct Args {
     command: String,
-    description: Option<String>,
-    timeout_s: Option<u64>,
+    #[serde(default)]
+    description: Value,
+    #[serde(default)]
+    timeout_s: Value,
+}
+
+/// Separate execution facts from the bounded text shown to the model.
+#[derive(Debug, Default)]
+pub(crate) struct Outcome {
+    pub text: String,
+    pub exit_code: Option<i32>,
+    pub killed: bool,
+    pub chars: usize,
+    pub duration: Duration,
+}
+
+impl Outcome {
+    pub(crate) fn skipped(text: String) -> Self {
+        Self {
+            text,
+            ..Self::default()
+        }
+    }
+}
+
+fn timeout(raw: &Value, default: u64) -> Result<u64> {
+    let seconds = match raw {
+        Value::Null => default,
+        Value::Number(number) => number.as_f64().unwrap_or_default() as u64,
+        Value::String(value)
+            if !value.trim().is_empty() && value.trim().bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            value.trim().parse().unwrap_or(u64::MAX)
+        }
+        _ => anyhow::bail!("timeout_s must be a number of seconds. Nothing was run."),
+    };
+    ensure!(
+        (1..=86400).contains(&seconds),
+        "timeout_s must be between 1 and 86400 seconds. Nothing was run."
+    );
+    Ok(seconds)
 }
 
 pub fn spec() -> Value {
@@ -33,40 +72,53 @@ pub fn spec() -> Value {
         "required":["command","description"],"additionalProperties":false}})
 }
 
-pub fn call(
+pub(crate) fn call(
     name: &str,
     arguments: &str,
     session: Option<&Path>,
     control: &Control,
     log: Option<&Path>,
-) -> String {
-    let Some(path) = session.filter(|_| name == "bash") else {
-        return "Tool unavailable. Nothing was run.".into();
+) -> Outcome {
+    let Some(path) = session else {
+        return Outcome::skipped("Tool unavailable. Nothing was run.".into());
     };
+    if name != "bash" {
+        return Outcome::skipped(format!("unknown tool {name}"));
+    }
     match serde_json::from_str::<Args>(arguments) {
         Ok(args) => {
-            let output = execute(args, path, control, log).unwrap_or_else(|e| format!("bash: {e}"));
-            crate::terminal::tool_end(&output);
+            let output = execute(args, path, control, log)
+                .unwrap_or_else(|e| Outcome::skipped(format!("bash: {e}")));
+            crate::terminal::tool_end(
+                if control.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                    "[stopped]"
+                } else {
+                    &output.text
+                },
+            );
             output
         }
-        Err(_) => {
-            "bash: expected a command string and optional integer timeout_s. Nothing was run."
-                .into()
+        Err(e) if e.is_syntax() || e.is_eof() => {
+            Outcome::skipped("bash: arguments are not valid JSON. Nothing was run.".into())
         }
+        Err(_) => Outcome::skipped(
+            "bash: expected an object with a command string. Nothing was run.".into(),
+        ),
     }
 }
 
-fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) -> Result<String> {
-    let seconds = args.timeout_s.unwrap_or(control.bash_timeout);
-    ensure!(
-        (1..=86400).contains(&seconds),
-        "timeout_s must be between 1 and 86400"
-    );
+fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) -> Result<Outcome> {
+    let seconds = timeout(&args.timeout_s, control.bash_timeout)?;
     ensure!(!args.command.trim().is_empty(), "empty command");
     control.check()?;
-    let cwd = match &control.acp {
-        Some(s) => s.cwd.clone(),
-        None => std::env::current_dir()?,
+    let cwd = match (&control.acp, &control.task) {
+        (Some(s), _) => s.cwd.clone(),
+        (_, Some(task)) => {
+            std::fs::create_dir_all(&task.workdir)
+                .map_err(|e| anyhow::anyhow!("the tool call failed ({e})"))?;
+            task.workdir.clone()
+        }
+        _ => std::env::current_dir()?,
     };
     if control.check_dir.is_none() {
         if let Err(error) = crate::hooks::run(
@@ -92,24 +144,24 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         .write(true)
         .create_new(true)
         .open(&path)?;
+    let header = format!("$ {}\n", args.command);
+    std::io::Write::write_all(&mut file, header.as_bytes())?;
+    let output_start = header.len() as u64;
     let start = Instant::now();
     if crate::terminal::enabled() {
-        if let Some(desc) = args.description.as_deref().filter(|s| !s.trim().is_empty()) {
-            ui_eprintln!(
-                "{}",
-                crate::terminal::clean(&desc.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .chars()
-                    .take(160)
-                    .collect::<String>()
-            );
-        }
-        crate::terminal::tool(&args.command);
+        crate::terminal::tool(
+            &args.command,
+            args.description.as_str().unwrap_or_default(),
+            log.is_none(),
+        );
     } else {
-        ui_eprintln!("$ {}", args.command);
+        ui_eprintln!(" ├─ $ {}", crate::terminal::clean(&args.command));
     }
-    let home = session
-        .parent()
-        .and_then(Path::parent)
+    let home = control
+        .task
+        .as_ref()
+        .map(|t| t.home.as_path())
+        .or_else(|| session.parent().and_then(Path::parent))
         .ok_or_else(|| anyhow::anyhow!("Invalid session path"))?;
     let mut command = Command::new("bash");
     if let Some(work) = &control.check_dir {
@@ -146,10 +198,21 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
     let mut offset = 0;
     let status = loop {
         let status = child.wait_timeout(Duration::from_millis(40))?;
-        if (control.interactive || control.acp.is_some()) && offset < 40_000 {
+        if crate::terminal::enabled() && status.is_none() {
+            let size = file.metadata()?.len().saturating_sub(output_start);
+            if size != offset {
+                offset = size;
+                if let Ok(preview) = live_preview(&file, output_start, size) {
+                    crate::terminal::tool_progress(&preview);
+                }
+            }
+        } else if !crate::terminal::enabled()
+            && (control.interactive || control.acp.is_some())
+            && offset < 40_000
+        {
             let mut buf = [0; 8192];
             while offset < 40_000 {
-                let Ok(n) = file.read_at(&mut buf, offset) else {
+                let Ok(n) = file.read_at(&mut buf, output_start + offset) else {
                     break;
                 };
                 if n == 0 {
@@ -158,7 +221,10 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
                 if let Some(s) = &control.acp {
                     s.progress(&String::from_utf8_lossy(&buf[..n]));
                 } else {
-                    ui_eprint!("{}", String::from_utf8_lossy(&buf[..n]));
+                    ui_eprint!(
+                        "{}",
+                        crate::terminal::clean(&String::from_utf8_lossy(&buf[..n]))
+                    );
                 }
                 offset += n as u64;
             }
@@ -170,40 +236,34 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
             break None;
         }
     };
-    let tail = if let Some(status) = status {
-        format!(
-            "[exit {}, {:.1}s]",
-            status.code().unwrap_or(-1),
-            start.elapsed().as_secs_f32()
-        )
+    let killed = status.is_none();
+    let status = if let Some(status) = status {
+        status
     } else {
         let _ = killpg(Pid::from_raw(i32::try_from(child.id())?), Signal::SIGKILL);
         let _ = child.kill();
-        child.wait()?;
+        child.wait()?
+    };
+    let duration = start.elapsed();
+    let code = status
+        .code()
+        .unwrap_or_else(|| -status.signal().unwrap_or(1));
+    let tail = if killed {
         format!("[killed after {seconds}s timeout]")
+    } else {
+        format!("[exit {code}, {:.1}s]", duration.as_secs_f64())
     };
     if control.check_dir.is_none() {
         let _ = crate::hooks::run(
             session,
             &cwd,
             "post_bash",
-            json!({"command":args.command,"exit_code":status.and_then(|s|s.code()).unwrap_or(-1),"duration_s":start.elapsed().as_secs_f64()}),
+            json!({"command":args.command,"exit_code":code,"duration_s":duration.as_secs_f64()}),
             Some(control),
         );
     }
     control.check()?;
-    // Keep the beginning and end of long command output, including compiler diagnostics.
-    const LIMIT: u64 = 40_000;
-    let len = file.metadata()?.len();
-    file.rewind()?;
-    let mut bytes = Vec::new();
-    if len > LIMIT {
-        file.by_ref().take(LIMIT / 2).read_to_end(&mut bytes)?;
-        bytes.extend_from_slice(format!("\n[full output: {}]\n", path.display()).as_bytes());
-        file.seek(std::io::SeekFrom::Start(len - LIMIT / 2))?;
-    }
-    file.take(LIMIT).read_to_end(&mut bytes)?;
-    let text = String::from_utf8_lossy(&bytes);
+    let (text, chars) = shown_output(file, &path, output_start, control.output_chars)?;
     if control.interactive && !crate::terminal::enabled() {
         ui_eprintln!("{tail}");
     }
@@ -213,9 +273,85 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
     {
         control.check_tool.set(true);
     }
-    Ok(if text.trim().is_empty() {
+    let text = if text.trim().is_empty() {
         tail
     } else {
         format!("{}\n{tail}", text.trim_end_matches('\n'))
+    };
+    Ok(Outcome {
+        text,
+        chars,
+        duration,
+        exit_code: Some(code),
+        killed,
     })
+}
+
+/// Read a bounded preview without moving the writer's file offset. Reading a
+/// fresh tail keeps the activity line current even beyond the display budget.
+fn live_preview(file: &std::fs::File, start: u64, len: u64) -> std::io::Result<String> {
+    const HALF: u64 = 64 * 1024;
+    let mut body = vec![0; len.min(HALF * 2) as usize];
+    if len <= HALF * 2 {
+        file.read_exact_at(&mut body, start)?;
+        return Ok(String::from_utf8_lossy(&body).into_owned());
+    }
+    let (head, tail) = body.split_at_mut(HALF as usize);
+    file.read_exact_at(head, start)?;
+    file.read_exact_at(tail, start + len - HALF)?;
+    Ok(format!(
+        "{}\n… {} bytes omitted from preview …\n{}",
+        String::from_utf8_lossy(head),
+        len - 2 * HALF,
+        String::from_utf8_lossy(tail)
+    ))
+}
+
+/// Bound reads of large logs before truncating by Unicode character count.
+fn shown_output(
+    mut file: std::fs::File,
+    path: &Path,
+    start: u64,
+    limit: usize,
+) -> Result<(String, usize)> {
+    const MAX_BYTES: u64 = 4_000_000;
+    let len = file.metadata()?.len().saturating_sub(start);
+    file.seek(std::io::SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    if len > MAX_BYTES {
+        file.by_ref().take(MAX_BYTES / 2).read_to_end(&mut bytes)?;
+        bytes.extend_from_slice(
+            format!(
+                "\n…[{} bytes omitted here; full output: {}]…\n",
+                len - MAX_BYTES,
+                path.display()
+            )
+            .as_bytes(),
+        );
+        file.seek(std::io::SeekFrom::Start(start + len - MAX_BYTES / 2))?;
+    }
+    file.take(MAX_BYTES).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let count = text.chars().count();
+    if limit == 0 || count <= limit {
+        return Ok((text.into_owned(), count));
+    }
+    let head = limit / 2;
+    let start = text.char_indices().nth(head).map_or(text.len(), |(i, _)| i);
+    let tail = limit - head;
+    let end = text
+        .char_indices()
+        .rev()
+        .nth(tail - 1)
+        .map_or(0, |(i, _)| i);
+    Ok((
+        format!(
+            "{}\n…[{} chars truncated; full output: {}]…\n{}",
+            &text[..start],
+            count - limit,
+            path.display(),
+            &text[end..]
+        ),
+        count,
+    ))
 }

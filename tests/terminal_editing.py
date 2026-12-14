@@ -1,0 +1,236 @@
+"""Feed identical editing sequences to each full-screen executable and check model input."""
+import shlex
+import time
+
+import pytest
+
+from fakes import FakeResponses, say
+from freehand import session
+from pty_driver import Pty, environment
+
+
+@pytest.fixture
+def run(tmp_path, isolated_home):
+    work = tmp_path / "work"
+    work.mkdir()
+    srv = FakeResponses([[say("received")]])
+    session.set_trust(work, True)
+    session.save_setting("api_base", srv.url)
+    session.save_setting("session_titles", "off")
+
+    def check(parts, expected, **env):
+        term = Pty([], work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test", **env))
+        try:
+            term.wait_for("Ask anything", 8)
+            for keys, marker in parts:
+                term.send(keys)
+                if marker:
+                    term.wait_for(marker, 6)
+                else:
+                    time.sleep(0.35)
+            term.send("\r")
+            term.wait_for("Worked for", 8)
+            term.send("\x04")
+            assert term.wait_exit(6) == 0
+            sent = srv.requests[0]["input"][0]["content"][0]["text"]
+            assert sent.endswith(expected)
+        finally:
+            term.close()
+
+    try:
+        yield check
+    finally:
+        srv.close()
+
+
+@pytest.mark.parametrize("shortcut", ["\x07", "\x18\x05"])
+def test_editor(run, tmp_path, shortcut):
+    editor = tmp_path / "my editor" / "nano"
+    editor.parent.mkdir()
+    editor.write_text("""#!/bin/sh
+set -eu
+printf '%s\\n' "$1" "$2" > "$REPORT"
+cat "$3" >> "$REPORT"
+printf 'line one\\nEDITED  \\n' > "$3"
+""")
+    editor.chmod(0o700)
+    report = tmp_path / "observed"
+    run([("first\x0asecond" + shortcut, "EDITED"), ("!", None)],
+        "line one\nEDITED  !", VISUAL=shlex.join([str(editor), "one argument"]), REPORT=str(report))
+    assert report.read_text() == "one argument\n+2,7\nfirst\nsecond"
+
+
+def test_multiline_movement(run):
+    run([("first\x0asecond\x1b[A\x05!\x1b[B\x01>", None)], "first!\n>second")
+
+
+def test_find_keeps_the_draft_and_cursor(run):
+    run([("abcd\x1b[D\x06needle\x06", None), ("\x03!", None)], "abc!d")
+
+
+def test_ctrl_c_recovers_with_up(run):
+    run([("recover this\x03", "Cleared"), ("\x1b[A!", None)], "recover this!")
+
+
+def test_vim_line_change(run):
+    session.save_setting("editor_mode", "vim")
+    run([("first\x0asecond\x1b", None), ("0ccchanged", None)], "first\nchanged")
+
+
+def test_copy_earlier_reply_and_pick_a_fenced_block(tmp_path, isolated_home):
+    import base64
+    import re
+
+    work = tmp_path / "work"
+    work.mkdir()
+    session.set_trust(work, True)
+    session.save_setting("session_titles", "off")
+    earlier = "Two samples\n\n~~~python\nprint('earlier')\n~~~\n\n" + "```sh\necho 橙  \n```"
+    srv = FakeResponses([[say(earlier)], [say("second answer")]])
+    session.save_setting("api_base", srv.url)
+    # Force remote clipboard transport inside the PTY. Leave the host clipboard alone.
+    env = environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test", SSH_CONNECTION="fixture")
+    term = Pty([], work, env)
+    try:
+        term.wait_for("Ask anything", 8)
+        term.send("one\r")
+        term.wait_for("Worked for", 8)
+        term.send("two\r")
+        term.wait_for("second answer", 8)
+        term.send("/copy 2\r")
+        term.wait_for("Copied the model's reply 2 from the end", 6)
+        term.send("/copy code 2\r")
+        term.wait_for("Copy which code block?", 6)
+        term.send("\x1b[B\r")
+        term.wait_for("Copied the model's code block from the reply 2 from the end", 6)
+        term.send("/copy 9\r")
+        term.wait_for("There are 2 replies to copy from.", 6)
+        copied = [base64.b64decode(item).decode() for item in re.findall(r"\x1b]52;c;([a-zA-Z0-9+/=]+)\x07", term.raw)]
+        assert copied == [earlier, "echo 橙  "]
+        assert len(srv.requests) == 2
+    finally:
+        term.close()
+        srv.close()
+
+
+def test_misspelling_offers_a_suggestion_without_running_it(run):
+    run([("/qiut\r", "Did you mean /quit?"), ("\x01 ", None)], " /qiut")
+
+
+@pytest.mark.parametrize("case", ["merge", "conflict"])
+def test_undo_in_fullscreen_preserves_or_recovers_later_edits(tmp_path, isolated_home, case):
+    from fakes import call, developer_texts
+
+    work = tmp_path / "work"
+    work.mkdir()
+    path = work / "keep.txt"
+    path.write_text("original\ngap\nlast\n")
+    session.set_trust(work, True)
+    session.save_setting("session_titles", "off")
+    command = "printf 'agent\\ngap\\nlast\\n' > keep.txt && echo new > added.txt"
+    srv = FakeResponses([[call("bash", 1, command=command)], [say("All done.")], [say("Understood.")]])
+    session.save_setting("api_base", srv.url)
+    term = Pty([], work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test"))
+    try:
+        term.wait_for("Ask anything", 8)
+        term.send("change the files\r")
+        term.wait_for("Worked for", 8)
+        assert path.read_text() == "agent\ngap\nlast\n"
+        conflict = case == "conflict"
+        path.write_text("mine\ngap\nlast\n" if conflict else "agent\ngap\nmine\n")
+        term.send("/undo\r")
+        term.wait_for("Yes, restore these files", 8)
+        assert (work / "added.txt").is_file()
+        term.send("\x1b[B\r")
+        if conflict:
+            term.wait_for("Yes, overwrite them", 8)
+            assert path.read_text().startswith("mine")
+            term.send("\x1b[B\r")
+        term.wait_for("2 files restored", 8)
+        assert not (work / "added.txt").exists()
+        assert path.read_text() == ("original\ngap\nlast\n" if conflict else "original\ngap\nmine\n")
+        if conflict:
+            term.send("/undo\r")
+            term.wait_for("Yes, put them back", 8)
+            term.send("\x1b[B\r")
+            term.wait_for("Put back 1 file", 8)
+            assert path.read_text() == "mine\ngap\nlast\n"
+            assert not (work / "added.txt").exists()
+        term.send("what now?\r")
+        term.wait_for("Understood.", 8)
+        notes = developer_texts(srv.requests[-1]["input"])
+        expected = "put back their own changes" if conflict else "undid the file changes"
+        assert any(expected in note and "keep.txt" in note for note in notes), notes
+    finally:
+        term.close()
+        srv.close()
+
+
+def test_diff_in_fullscreen_includes_edits_after_the_turn(tmp_path, isolated_home):
+    from fakes import call
+
+    work = tmp_path / "work"
+    work.mkdir()
+    path = work / "story.txt"
+    path.write_text("original\n")
+    session.set_trust(work, True)
+    session.save_setting("session_titles", "off")
+    srv = FakeResponses([[call("bash", 1, command="echo agent > story.txt; echo test > another")], [say("OK")]])
+    session.save_setting("api_base", srv.url)
+    term = Pty([], work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test"))
+    try:
+        term.wait_for("Ask anything", 8)
+        term.send("edit story\r")
+        term.wait_for("Worked for", 8)
+        assert path.read_text() == "agent\n"
+        path.write_text("later\n")
+        term.send("/diff all story.txt\r")
+        term.wait_for("1 file changed since your last message", 8)
+        term.wait_for("+later", 8)
+        assert "-original" in term.text and "diff --git" not in term.text
+        assert path.read_text() == "later\n"
+        assert len(srv.requests) == 2
+    finally:
+        term.close()
+        srv.close()
+
+
+@pytest.mark.parametrize("mode", ["titles", "full", "off"])
+def test_provider_summary_steps(tmp_path, isolated_home, monkeypatch, mode):
+    """Feed the same fragmented summaries to both full-screen programs."""
+    import fakes
+
+    normal = fakes.stream_events
+
+    def stream(resp):
+        for event in normal(resp):
+            if event["type"] == "response.output_item.done" and event["item"]["type"] == "reasoning":
+                for title in ["**Reading and writing files**\n\nFirst paragraph.", "Checking tests.\nSecond paragraph."]:
+                    yield {"type": "response.reasoning_summary_part.added"}
+                    for i in range(0, len(title), 7):
+                        yield {"type": "response.reasoning_summary_text.delta", "delta": title[i:i + 7]}
+                    yield {"type": "response.reasoning_summary_part.done"}
+            yield event
+
+    monkeypatch.setattr(fakes, "stream_events", stream)
+    work = tmp_path / "work"
+    work.mkdir()
+    srv = FakeResponses([[say("Summary complete")]])
+    session.set_trust(work, True)
+    session.save_setting("api_base", srv.url)
+    session.save_setting("session_titles", "off")
+    session.save_setting("show_thinking", mode)
+    term = Pty([], work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test"))
+    try:
+        term.wait_for("Ask anything", 8)
+        term.send("check the project\r")
+        term.wait_for("Worked for", 8)
+        term.send("\x04")
+        assert term.wait_exit(6) == 0
+        assert len(srv.requests) == 1 and srv.requests[0]["stream"]
+        assert "Summary complete" in term.text
+        for marker in ("Read and wrote files", "First paragraph.", "Checked tests.", "Second paragraph."):
+            assert (marker in term.text) == (mode == "full"), term.text[-2000:]
+    finally:
+        term.close()
+        srv.close()

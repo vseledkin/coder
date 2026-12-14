@@ -10,7 +10,7 @@ use crate::{
     control::Control,
     history::{self, Record},
     oauth::OpenAi,
-    session::Session,
+    session::{OpenMode, Session},
     transport,
 };
 use anyhow::Result;
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     io::{self, BufRead, Read, Write},
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::fs::DirBuilderExt},
     path::PathBuf,
     sync::{
         Arc,
@@ -78,8 +78,9 @@ struct Job {
     thread: thread::JoinHandle<()>,
 }
 struct Chat {
+    clients: crate::sdk::Clients,
     broker: Option<crate::mcp::editor::Broker>,
-    lease: Option<std::fs::File>,
+    lease: std::fs::File,
     settings: Value,
     cwd: PathBuf,
     servers: Value,
@@ -136,6 +137,7 @@ impl Server {
                 Record::new(&route, self.cli.allow_bash, cwd.clone(), "").map_err(|_| FAILED)?;
             record.cwd = cwd.clone();
             record.info["interactive"] = json!(true);
+            record.config["max_turns"] = json!(self.cli.max_turns.map(|n| n.get()));
             record
         };
         let sid = record.id.clone();
@@ -146,26 +148,43 @@ impl Server {
             serde_json::from_value(record.info["acp_mcp_names"].clone()).unwrap_or_default();
         names.extend(servers.as_object().ok_or(INVALID)?.keys().cloned());
         record.info["acp_mcp_names"] = json!(names);
-        let mut session =
-            Session::open(&self.store, &settings, record, load, false).map_err(|_| BUSY)?;
-        let lease = if names.is_empty() {
-            None
-        } else if let Some(file) = self.chats.get(&sid).and_then(|c| c.lease.as_ref()) {
-            Some(file.try_clone().map_err(|_| BUSY)?)
+        // Share Freehand's ACP lease even when no MCP servers were supplied.
+        // Another client must not replace the binding between prompts.
+        let lease = if let Some(chat) = self.chats.get(&sid) {
+            chat.lease.try_clone().map_err(|_| BUSY)?
         } else {
+            let state = self.store.0.join("sessions").join(&sid).join(".state");
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&state)
+                .map_err(|_| FAILED)?;
             let file = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(session.dir.0.join(".state/acp-mcp.lock"))
+                .open(state.join("acp.lock"))
                 .map_err(|_| FAILED)?;
-            file.try_lock().map_err(|_| BUSY)?;
-            Some(file)
+            file.try_lock()
+                .map_err(|_| (-32602, "Session is connected to another ACP client."))?;
+            file
         };
+        let mut session = Session::open(
+            &self.store,
+            &settings,
+            record,
+            if load {
+                OpenMode::Resume
+            } else {
+                OpenMode::New
+            },
+            false,
+        )
+        .map_err(|_| BUSY)?;
         session.set_bash(self.cli.allow_bash).map_err(|_| FAILED)?;
         session.record.save(&session.dir).map_err(|_| FAILED)?;
         if load {
             self.sink(&sid, cwd.clone())
-                .replay(&session.dir)
+                .replay(&session.dir, crate::images::limit(&session.record.config))
                 .map_err(|_| FAILED)?;
         }
         let broker = crate::mcp::editor::Broker::start(&session, &servers, &mut settings)
@@ -174,6 +193,7 @@ impl Server {
         self.chats.insert(
             sid.clone(),
             Chat {
+                clients: session.clients,
                 broker,
                 lease,
                 settings,
@@ -203,7 +223,6 @@ impl Server {
         if chat.job.is_some() {
             return Err(BUSY);
         }
-        let prompt = content::parse(&p["prompt"]).map_err(|_| INVALID)?;
         let record =
             Record::load(&Store(self.store.0.join("sessions").join(&sid))).map_err(|_| INVALID)?;
         if record.id != sid
@@ -212,14 +231,23 @@ impl Server {
         {
             return Err(INVALID);
         }
+        let prompt = content::parse(&p["prompt"], crate::images::limit(&record.config))
+            .map_err(|_| INVALID)?;
         transport::preflight(&self.store, &record.route).map_err(|_| {
-            (
-                -32000,
-                "Authentication required. Run coder login in a terminal.",
-            )
+            let hint = match (record.route.mode.as_str(), record.route.provider.as_str()) {
+                ("google", _) if cfg!(feature = "vertex") => {
+                    "Authentication required. Run gcloud auth application-default login."
+                }
+                ("google", _) => "Enable Vertex AI with cargo build --features vertex.",
+                (_, "copilot") => "Authentication required. Run coder login copilot in a terminal.",
+                _ => "Authentication required. Run coder login in a terminal.",
+            };
+            (-32000, hint)
         })?;
         let mut session =
-            Session::open(&self.store, &chat.settings, record, true, false).map_err(|_| BUSY)?;
+            Session::open(&self.store, &chat.settings, record, OpenMode::Resume, false)
+                .map_err(|_| BUSY)?;
+        session.clients = chat.clients.clone();
         session.set_bash(self.cli.allow_bash).map_err(|_| FAILED)?;
         let cancel = Arc::new(AtomicBool::new(false));
         let mut control =
@@ -232,7 +260,12 @@ impl Server {
         let client = self.client.clone();
         let store = Store(self.store.0.clone());
         let tx = self.tx.clone();
-        let limit = self.cli.max_turns.get();
+        let limit = self
+            .cli
+            .max_turns
+            .map(|n| n.get())
+            .or_else(|| session.record.turn_limit())
+            .unwrap_or(u32::MAX);
         let chat = self.chats.get_mut(&sid).ok_or(INVALID)?;
         if chat.broker.is_none()
             && session.record.agent
@@ -253,18 +286,13 @@ impl Server {
                 limit,
             }
             .run(&control, &mut session, prompt);
+            if let Some(sink) = &control.acp {
+                sink.interrupt_tool();
+            }
             let reason = if control.cancelled.load(Ordering::Relaxed) {
                 Ok("cancelled")
             } else {
-                match result {
-                    Ok(()) => Ok("end_turn"),
-                    Err(e) if e.is::<transport::Overflow>() => Ok("max_tokens"),
-                    Err(e) if e.to_string().starts_with("Reached --max-turns") => {
-                        Ok("max_turn_requests")
-                    }
-                    Err(e) if e.is::<agent::Refusal>() => Ok("refusal"),
-                    Err(_) => Err(FAILED),
-                }
+                result.map_err(|_| FAILED)
             };
             drop(session);
             let _ = tx.send(Event::Done(sid, reason.map(|r| json!({"stopReason":r}))));
@@ -345,7 +373,12 @@ struct Turn {
     limit: u32,
 }
 impl Turn {
-    fn run(self, control: &Control, session: &mut Session, prompt: content::Prompt) -> Result<()> {
+    fn run(
+        self,
+        control: &Control,
+        session: &mut Session,
+        prompt: content::Prompt,
+    ) -> Result<&'static str> {
         let Self {
             store,
             client,
@@ -374,22 +407,37 @@ impl Turn {
             limit,
             control,
         );
-        let status = if control.cancelled.load(Ordering::Relaxed) {
-            "interrupted"
-        } else if answer.as_ref().is_err_and(|e| e.is::<agent::Refusal>()) {
-            "stopped_refusal"
-        } else if answer.is_ok() {
-            "done"
-        } else {
-            "error"
+        let (status, summary) = match &answer {
+            _ if control.cancelled.load(Ordering::Relaxed) => ("interrupted", String::new()),
+            Ok(text) => ("done", text.clone()),
+            Err(error) => {
+                let status = agent::stop_status(error);
+                // Only local explanations are safe to send to the editor.
+                let summary = match error.downcast_ref::<agent::Limit>() {
+                    Some(agent::Limit::Turns(n)) => format!("max_turns={n} reached"),
+                    Some(agent::Limit::Cost(cap)) => format!("max_cost_usd={cap} reached"),
+                    None if status != "error" => error.to_string(),
+                    None => String::new(),
+                };
+                if let Some(sink) = &control.acp {
+                    sink.text("agent_message_chunk", &summary);
+                }
+                (status, summary)
+            }
         };
-        if answer.is_err() && !control.partial().is_empty() {
-            session.partial(&route, &control.partial())?
+        if answer.is_err() || status == "interrupted" {
+            session.stopped(&route, control, status)?;
         }
         crate::hooks::finish(session, status, started);
-        session.result(status, answer.as_deref().unwrap_or(""), true)?;
-        session.log(json!({"type":"result","status":status}))?;
-        answer.map(|_| ())
+        session.result(status, &summary, true)?;
+        session.log(json!({"type":"result","status":status,"summary":summary}))?;
+        match status {
+            "stopped_max_turns" => Ok("max_turn_requests"),
+            "context_full" => Ok("max_tokens"),
+            "stopped_refusal" => Ok("refusal"),
+            "interrupted" => Ok("cancelled"),
+            _ => answer.map(|_| "end_turn"),
+        }
     }
 }
 

@@ -178,9 +178,9 @@ pub(crate) fn run(
     mut event: Value,
     control: Option<&Control>,
 ) -> Result<()> {
-    let home = dir
-        .parent()
-        .and_then(Path::parent)
+    let home = control
+        .and_then(|c| c.task.as_ref().map(|t| t.home.as_path()))
+        .or_else(|| dir.parent().and_then(Path::parent))
         .context("Missing session home")?;
     // Never take executable hooks from project files or editable session metadata.
     let settings = config::settings(&Store(home.into()))?;

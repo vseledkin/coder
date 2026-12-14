@@ -38,6 +38,18 @@ impl Project {
             .is_some_and(|key| settings["projects"][key] == "trusted")
     }
 
+    /// A saved opt-out applies to the entire conversation. Recheck the
+    /// folder as well so revoking trust takes effect before another load.
+    pub(crate) fn permitted(store: &Store, enabled: bool) -> Result<Option<Self>> {
+        if !enabled {
+            return Ok(None);
+        }
+        let project = Self::current()?;
+        Ok(project
+            .trusted(&config::settings(store)?)
+            .then_some(project))
+    }
+
     fn instructions(&self) -> Vec<PathBuf> {
         let mut files = Vec::new();
         for dir in self.cwd.ancestors() {
@@ -98,7 +110,13 @@ fn append(text: &mut String, path: &Path, tag: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn task(store: &Store, settings: &Value, cwd: &Path, prompt: &str) -> Result<String> {
+pub fn task(
+    store: &Store,
+    settings: &Value,
+    cwd: &Path,
+    enabled: bool,
+    prompt: &str,
+) -> Result<String> {
     let project = Project::at(cwd)?;
     let shell = env::var("SHELL").unwrap_or_else(|_| "sh".into());
     let mut text = format!(
@@ -122,16 +140,24 @@ pub fn task(store: &Store, settings: &Value, cwd: &Path, prompt: &str) -> Result
         .root
         .to_str()
         .context("Project path must be UTF-8")?;
-    if settings["projects"][key] == "trusted" {
+    let trusted = project.trusted(&config::settings(store)?);
+    if enabled && trusted {
         for file in files {
             if file != own {
                 append(&mut text, &file, "project_instructions")?;
             }
         }
+    } else if !files.is_empty() && trusted {
+        ui_eprintln!("This session excludes project instructions and skills in {key}.");
     } else if !files.is_empty() {
-        ui_eprintln!("Skipped project instructions in {key}. Run coder trust to include them.");
+        ui_eprintln!(
+            "Skipped project instructions in {key}. Until you trust this folder, its AGENTS.md and project skills are left out. Run coder trust to include them."
+        );
     }
-    text.push_str(&crate::skills::context(store, settings, &project)?);
+    text.push_str(&crate::skills::context(
+        store,
+        (enabled && trusted).then_some(&project),
+    )?);
     text.push_str(&crate::mcp::context(settings)?);
     text.push_str("</context>\n\n");
     text.push_str(prompt);

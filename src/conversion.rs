@@ -1,0 +1,360 @@
+//! Translate visible turns and paired tool calls when a gateway changes APIs.
+
+// Rust guideline compliant 2026-08-12
+
+use crate::{
+    auth::field,
+    chat::image_url,
+    config::{ANTHROPIC, CHAT, RESPONSES},
+    session::hex,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+fn call_id(id: &Value) -> String {
+    let raw = id.as_str().unwrap_or_default();
+    let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    if (1..=64).contains(&raw.len()) && raw.chars().all(valid) {
+        return raw.into();
+    }
+    let stem: String = raw
+        .chars()
+        .take(48)
+        .map(|c| if valid(c) { c } else { '_' })
+        .collect();
+    format!("{stem}_{}", &hex(&Sha256::digest(raw))[..12])
+}
+
+fn text(block: &Value) -> Option<&str> {
+    match field(block, "type") {
+        Some("text" | "input_text" | "output_text") => field(block, "text"),
+        Some("refusal") => field(block, "refusal"),
+        _ => None,
+    }
+}
+
+fn plain(content: &Value) -> String {
+    if let Some(s) = content.as_str() {
+        return s.into();
+    }
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(text)
+        .collect()
+}
+
+fn image(block: &Value, dst: &str) -> Option<Value> {
+    if !matches!(
+        field(block, "type"),
+        Some("image" | "image_url" | "input_image")
+    ) {
+        return None;
+    }
+    let url = image_url(block);
+    if let Some(url) = url.as_ref().and_then(Value::as_str) {
+        if dst == CHAT {
+            return Some(json!({"type":"image_url","image_url":{"url":url}}));
+        }
+        if let Some((mime, data)) = url
+            .strip_prefix("data:")
+            .and_then(|v| v.split_once(";base64,"))
+        {
+            return Some(if dst == ANTHROPIC {
+                json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}})
+            } else {
+                json!({"type":"input_image","image_url":url})
+            });
+        }
+        if dst == RESPONSES && block["type"] != "image" {
+            return Some(json!({"type":"input_image","image_url":url}));
+        }
+    }
+    let kind = if dst == RESPONSES {
+        "input_text"
+    } else {
+        "text"
+    };
+    Some(
+        json!({"type":kind,"text":"[harness] An unavailable or non-inline image was omitted during conversion."}),
+    )
+}
+
+fn parts(content: &Value, dst: &str, assistant: bool) -> Vec<Value> {
+    let kind = match (dst, assistant) {
+        (RESPONSES, true) => "output_text",
+        (RESPONSES, false) => "input_text",
+        _ => "text",
+    };
+    let part = |s: &str| json!({"type":kind,"text":s});
+    if let Some(s) = content.as_str().filter(|s| !s.is_empty()) {
+        return vec![part(s)];
+    }
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|b| {
+            text(b)
+                .map(part)
+                .or_else(|| if assistant { None } else { image(b, dst) })
+        })
+        .collect()
+}
+
+// Responses items are the intermediate form. Expand only one source item at a time
+// so a change in turn count can be reflected in the rewind index.
+fn expand(item: &Value, out: &mut Vec<Value>) {
+    let content = &item["content"];
+    let blocks = content.as_array().into_iter().flatten();
+    let message =
+        |role: &str, content: Vec<Value>| json!({"type":"message","role":role,"content":content});
+    match field(item, "role") {
+        Some("assistant") => {
+            let mut words = Vec::new();
+            if content.is_string() {
+                words = parts(content, RESPONSES, true);
+            }
+            for b in blocks {
+                if let Some(t) = text(b) {
+                    words.push(json!({"type":"output_text","text":t}));
+                } else if b["type"] == "tool_use" {
+                    if !words.is_empty() {
+                        out.push(message("assistant", std::mem::take(&mut words)));
+                    }
+                    out.push(json!({
+                        "type":"function_call", "call_id":b["id"],
+                        "name":b["name"], "arguments":b["input"].to_string()
+                    }));
+                }
+            }
+            if !words.is_empty() {
+                out.push(message("assistant", words));
+            }
+            for call in item["tool_calls"].as_array().into_iter().flatten() {
+                let f = &call["function"];
+                out.push(json!({
+                    "type":"function_call", "call_id":call["id"], "name":f["name"],
+                    "arguments":field(f,"arguments").unwrap_or("{}")
+                }));
+            }
+        }
+        Some("system" | "developer") => {
+            out.push(message("developer", parts(content, RESPONSES, false)))
+        }
+        Some("tool") => {
+            out.push(json!({
+                "type":"function_call_output",
+                "call_id":item["tool_call_id"],
+                "output":plain(content)
+            }));
+        }
+        Some("user") => {
+            let mut images = Vec::new();
+            for b in blocks.filter(|b| b["type"] == "tool_result") {
+                out.push(json!({
+                    "type":"function_call_output", "call_id":b["tool_use_id"],
+                    "output":plain(&b["content"])
+                }));
+                images.extend(
+                    b["content"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|b| image(b, RESPONSES)),
+                );
+            }
+            if !images.is_empty() {
+                out.push(message("user", images));
+            }
+            let body = parts(content, RESPONSES, false);
+            if !body.is_empty() {
+                out.push(message("user", body));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn anthropic(item: &Value, out: &mut Vec<Value>) {
+    let content = &item["content"];
+    let (role, mut blocks) = match field(item, "type") {
+        Some("reasoning") => return,
+        Some("function_call") => {
+            let input = field(item, "arguments")
+                .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                .filter(Value::is_object)
+                .unwrap_or_else(|| json!({}));
+            (
+                "assistant",
+                vec![
+                    json!({"type":"tool_use","id":call_id(&item["call_id"]),"name":item["name"],"input":input}),
+                ],
+            )
+        }
+        Some("function_call_output") => {
+            let result = &item["output"];
+            let body = if result.is_array() {
+                Value::Array(parts(result, ANTHROPIC, false))
+            } else {
+                json!(plain(result))
+            };
+            (
+                "user",
+                vec![
+                    json!({"type":"tool_result","tool_use_id":call_id(&item["call_id"]),"content":body}),
+                ],
+            )
+        }
+        _ => match field(item, "role") {
+            Some("system" | "developer") => {
+                out.push(json!({"role":"system","content":plain(content)}));
+                return;
+            }
+            Some(role @ ("user" | "assistant")) => {
+                (role, parts(content, ANTHROPIC, role == "assistant"))
+            }
+            _ => return,
+        },
+    };
+    if role == "assistant"
+        && let Some(last) = out.last_mut().filter(|v| v["role"] == "assistant")
+        && let Some(previous) = last["content"].as_array_mut()
+    {
+        previous.append(&mut blocks);
+    } else if !blocks.is_empty() {
+        out.push(json!({"role":role,"content":blocks}));
+    }
+}
+
+fn chat(item: &Value, out: &mut Vec<Value>) {
+    match field(item, "type") {
+        Some("reasoning") => {}
+        Some("function_call") => {
+            let call = json!({"type":"function","id":item["call_id"],"function":{"name":item["name"],"arguments":item["arguments"]}});
+            if let Some(m) = out.last_mut().filter(|m| m["role"] == "assistant") {
+                if let Some(calls) = m["tool_calls"].as_array_mut() {
+                    calls.push(call);
+                } else {
+                    m["tool_calls"] = json!([call]);
+                }
+            } else {
+                out.push(json!({"role":"assistant","content":"","tool_calls":[call]}));
+            }
+        }
+        Some("function_call_output") => {
+            out.push(json!({"role":"tool","tool_call_id":item["call_id"],"content":plain(&item["output"])}));
+            let images: Vec<_> = item["output"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|b| image(b, CHAT))
+                .collect();
+            if !images.is_empty() {
+                out.push(json!({"role":"user","content":images}));
+            }
+        }
+        _ => {
+            let content = &item["content"];
+            match field(item, "role") {
+                Some("assistant") => out.push(json!({"role":"assistant","content":plain(content)})),
+                Some("user" | "developer" | "system") => {
+                    let blocks = parts(content, CHAT, false);
+                    let body = if blocks.iter().any(|b| b["type"] == "image_url") {
+                        Value::Array(blocks)
+                    } else {
+                        json!(plain(content))
+                    };
+                    out.push(json!({"role":"user","content":body}));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+pub(crate) fn convert(items: &[Value], src: &str, dst: &str, messages: &mut [Value]) -> Vec<Value> {
+    let mut out = Vec::with_capacity(items.len());
+    let mut offsets = Vec::with_capacity(items.len());
+    let mut expanded = Vec::new();
+    for item in items {
+        offsets.push(out.len());
+        if dst == RESPONSES {
+            expand(item, &mut out);
+        } else {
+            let emit = if dst == ANTHROPIC { anthropic } else { chat };
+            if src == RESPONSES {
+                emit(item, &mut out);
+            } else {
+                expand(item, &mut expanded);
+                for v in expanded.drain(..) {
+                    emit(&v, &mut out);
+                }
+            }
+        }
+    }
+    for msg in messages {
+        if let Some(n) = msg["items"].as_u64().and_then(|n| offsets.get(n as usize)) {
+            msg["items"] = json!(n);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parallel_calls_and_inline_images_survive_all_six_directions() {
+        let img = "data:image/png;base64,QUJD";
+        let history = vec![
+            json!({"type":"message","role":"user","content":[{"type":"input_text","text":"look"},{"type":"input_image","image_url":img}]}),
+            json!({"type":"reasoning","encrypted_content":"omit"}),
+            json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"checking"}]}),
+            json!({"type":"function_call","name":"bash","arguments":"{}","call_id":"a"}),
+            json!({"type":"function_call","name":"bash","arguments":"{}","call_id":"b"}),
+            json!({"type":"function_call_output","call_id":"a","output":"A"}),
+            json!({"type":"function_call_output","call_id":"b","output":"B"}),
+        ];
+        let mut expected = history.clone();
+        expected.remove(1);
+        for (via, next) in [(CHAT, ANTHROPIC), (ANTHROPIC, CHAT)] {
+            let mut items = convert(&history, RESPONSES, via, &mut []);
+            assert_eq!(items.len(), 4);
+            if via == CHAT {
+                items[1]["reasoning_content"] = json!("omit");
+            } else {
+                items[1]["content"].as_array_mut().unwrap().insert(
+                    0,
+                    json!({"type":"thinking","thinking":"omit","signature":"private"}),
+                );
+            }
+            let other = convert(&items, via, next, &mut []);
+            assert_eq!(other.len(), 4);
+            assert!(!serde_json::to_string(&other).unwrap().contains("omit"));
+            assert_eq!(convert(&other, next, RESPONSES, &mut []), expected);
+        }
+    }
+
+    #[test]
+    fn nested_tool_media_follows_the_result_and_preserves_next_user_offset() {
+        let items = vec![
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"abc","content":[
+                {"type":"text","text":"chart"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"QUJD"}}
+            ]}]}),
+            json!({"role":"system","content":"note"}),
+            json!({"role":"user","content":"next"}),
+        ];
+        let mut messages = [json!({"items":2,"text":"next"})];
+        let out = convert(&items, ANTHROPIC, RESPONSES, &mut messages);
+        assert_eq!(out[0]["output"], "chart");
+        assert_eq!(
+            out[1]["content"][0]["image_url"],
+            "data:image/png;base64,QUJD"
+        );
+        assert_eq!(out[2]["role"], "developer");
+        assert_eq!(messages[0]["items"], 3);
+    }
+}

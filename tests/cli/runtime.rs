@@ -11,7 +11,7 @@ use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
-use tiny_http::Response;
+use tiny_http::{Header, Response};
 
 const PNG: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -115,6 +115,11 @@ fn deduplicated_image_export_and_rejected_stream_recovery() {
 
 #[test]
 fn websocket_continuation_consumes_a_steer_once_and_records_both_requests() {
+    verify_steered_turn(false);
+    verify_steered_turn(true);
+}
+
+fn verify_steered_turn(cutoff: bool) {
     use tokio_tungstenite::tungstenite::{Message, accept};
     use wait_timeout::ChildExt;
     let f = Fixture::new();
@@ -156,9 +161,14 @@ fn websocket_continuation_consumes_a_steer_once_and_records_both_requests() {
         steer,
         json!({"type":"response.steer","previous_response_id":"r1","input":"steer this"})
     );
+    let mut first = measured("partial");
+    if cutoff {
+        first["status"] = json!("incomplete");
+        first["incomplete_details"] = json!({"reason":"max_output_tokens"});
+    }
     for packet in [
         json!({"type":"response.steer.accepted"}),
-        json!({"type":"response.completed","response":measured("partial")}),
+        json!({"type":if cutoff {"response.incomplete"} else {"response.completed"},"response":first}),
         json!({"type":"response.created","response":{"id":"r2"}}),
         json!({"type":"response.completed","response":measured("steered")}),
     ] {
@@ -174,15 +184,27 @@ fn websocket_continuation_consumes_a_steer_once_and_records_both_requests() {
     );
     let data: Value =
         serde_json::from_slice(&fs::read(session(&f).join("transcript.json")).unwrap()).unwrap();
-    assert_eq!(data["items"][2]["content"][0]["text"], "steer this");
-    assert_eq!(data["items"][3]["content"][0]["text"], "steered");
-    assert_eq!(data["items"].as_array().unwrap().len(), 4);
+    let offset = usize::from(cutoff);
+    if cutoff {
+        assert!(
+            data["items"][2]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("max_output_tokens")
+        );
+    }
+    assert_eq!(
+        data["items"][2 + offset]["content"][0]["text"],
+        "steer this"
+    );
+    assert_eq!(data["items"][3 + offset]["content"][0]["text"], "steered");
+    assert_eq!(data["items"].as_array().unwrap().len(), 4 + offset);
     let meta: Value =
         serde_json::from_slice(&fs::read(session(&f).join(".state/meta.json")).unwrap()).unwrap();
     assert_eq!(meta["model_calls"], 2);
 }
 
-fn session(f: &Fixture) -> PathBuf {
+pub(super) fn session(f: &Fixture) -> PathBuf {
     fs::read_dir(f.home.path().join("sessions"))
         .unwrap()
         .next()
@@ -202,10 +224,20 @@ fn resume_is_locked_forks_are_independent_and_journal_tracks_usage() {
     let f = Fixture::new();
     let child = f.task(&["--json"]);
     let mut req = f.request("/responses");
-    let id = body(&mut req)["prompt_cache_key"]
+    let id = session(&f)
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let key = body(&mut req)["prompt_cache_key"]
         .as_str()
         .unwrap()
         .to_owned();
+    assert_ne!(key, id);
+    let uuid = uuid::Uuid::parse_str(&key).unwrap();
+    assert_eq!(key, uuid.simple().to_string());
+    assert_eq!(header(&req, "session_id"), Some(uuid.to_string().as_str()));
     let locked = f.cmd(&["--resume", &id, "-p", "racing"]).output().unwrap();
     assert!(!locked.status.success());
     assert!(String::from_utf8_lossy(&locked.stderr).contains("already in use"));
@@ -220,7 +252,7 @@ fn resume_is_locked_forks_are_independent_and_journal_tracks_usage() {
     let child = f.cmd(&["-c", "-p", "second"]).spawn().unwrap();
     let mut req = f.request("/responses");
     let b = body(&mut req);
-    assert_eq!(b["prompt_cache_key"], id);
+    assert_eq!(b["prompt_cache_key"], key);
     assert_eq!(b["input"][1]["content"][0]["text"], "first");
     assert_eq!(b["input"][2]["content"][0]["text"], "second");
     reply(req, 200, measured("done"));
@@ -236,15 +268,19 @@ fn resume_is_locked_forks_are_independent_and_journal_tracks_usage() {
         .unwrap();
     let mut req = f.request("/responses");
     let b = body(&mut req);
-    assert_ne!(b["prompt_cache_key"], id);
+    assert_ne!(b["prompt_cache_key"], key);
     assert_eq!(b["input"][4]["content"][0]["text"], "third");
     reply(req, 200, measured("forked"));
     success(child);
-    let fork = b["prompt_cache_key"].as_str().unwrap();
-    assert_eq!(
-        f.read(&format!("sessions/{fork}/.state/meta.json"))["input_tokens"],
-        300
-    );
+    let fork = fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p != &path)
+        .unwrap();
+    let meta: Value =
+        serde_json::from_slice(&fs::read(fork.join(".state/meta.json")).unwrap()).unwrap();
+    assert_eq!(meta["input_tokens"], 300);
+    assert_eq!(b["prompt_cache_key"], meta["session_id"]);
     assert_eq!(fs::read(path.join("transcript.json")).unwrap(), original);
     assert!(success(f.cmd(&["stats"]).spawn().unwrap()).contains("3 calls · 300 input"));
     success(
@@ -458,7 +494,7 @@ fn interactive_input_streams_before_completion_and_supports_commands() {
     reply(req, 200, text("done"));
     success(child);
 }
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .current_dir(dir)
         .env_clear()
@@ -534,6 +570,45 @@ fn worktree_merge_requires_clean_main_and_keeps_the_branch_on_removal() {
     );
     assert!(!branch.exists());
     assert!(git(&root, &["branch", "--list"]).contains("task/a"));
+}
+
+#[test]
+fn fork_inherits_a_legacy_private_snapshot_repository_without_sharing_undo() {
+    let f = Fixture::new();
+    let root = repo(&f);
+    let child = f
+        .cmd(&["--api-base", &f.base, "--allow-bash", "-p", "edit"])
+        .current_dir(&root)
+        .spawn()
+        .unwrap();
+    reply(f.request("/responses"), 200, bash("echo changed > file"));
+    reply(f.request("/responses"), 200, text("ok"));
+    success(child);
+    let parent = session(&f);
+    let original_index = fs::read(parent.join("snapshots.json")).unwrap();
+    let shared = fs::read_dir(f.home.path().join("snapshots"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::rename(shared, parent.join("snapshots.git")).unwrap();
+
+    let mut fork = f
+        .cmd(&["-c", "--fork"])
+        .current_dir(&root)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(fork.stdin.take().unwrap(), "/diff\n/undo --yes\n/quit").unwrap();
+    let out = success(fork);
+    assert!(out.contains("+changed"), "{out}");
+    assert_eq!(fs::read_to_string(root.join("file")).unwrap(), "original\n");
+    assert_eq!(
+        fs::read(parent.join("snapshots.json")).unwrap(),
+        original_index
+    );
+    assert!(parent.join("snapshots.git/HEAD").is_file());
 }
 
 #[test]
@@ -755,12 +830,24 @@ fn reference_parity_for_streamed_bash_turn() {
     .unwrap();
     let run = |child: std::process::Child| {
         let mut requests = Vec::new();
-        for item in [bash("printf proof | tee once"), text("verified")] {
+        for (index, item) in [
+            bash("printf proof | tee once"),
+            text("half a"),
+            text("verified"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let mut req = f.request("/responses");
             requests.push(body(&mut req));
+            let mut envelope = json!({"status":"completed","output":[],"usage":{"input_tokens":110,"output_tokens":5}});
+            if index <= 1 {
+                envelope["status"] = json!("incomplete");
+                envelope["incomplete_details"] = json!({"reason":"max_output_tokens"});
+            }
             let packets = [
                 json!({"type":"response.output_item.done","output_index":0,"item":item["output"][0]}),
-                json!({"type":"response.completed","response":{"status":"completed","output":[],"usage":{"input_tokens":110,"output_tokens":5}}}),
+                json!({"type":if index <= 1 {"response.incomplete"} else {"response.completed"},"response":envelope}),
             ];
             req.respond(
                 Response::from_string(format!("data: {}\n\ndata: {}\n\n", packets[0], packets[1]))
@@ -838,9 +925,14 @@ fn reference_parity_for_streamed_bash_turn() {
             assert!(items[2]["output"].as_str().unwrap().contains("proof"));
         }
     }
+    // The partial response and cutoff note must reach the next request in order.
     assert_eq!(
-        actual["items"][3]["content"],
-        expected["items"][3]["content"]
+        rust[2]["input"].as_array().unwrap()[3..],
+        original[2]["input"].as_array().unwrap()[3..]
+    );
+    assert_eq!(
+        actual["items"].as_array().unwrap()[3..],
+        expected["items"].as_array().unwrap()[3..]
     );
     assert_eq!(
         fs::read(copy.join("once")).unwrap(),
@@ -1184,7 +1276,9 @@ assert agent.submit("from python")[1]=="first answer"
 print(d.name)
 "#).spawn().unwrap();
     let mut req = f.request("/responses");
-    let prompt = body(&mut req)["instructions"].clone();
+    let affinity = header(&req, "session_id").unwrap().to_string();
+    let first = body(&mut req);
+    let prompt = first["instructions"].clone();
     events(
         req,
         json!({"type":"response.completed","response":measured("first answer")}),
@@ -1198,6 +1292,8 @@ print(d.name)
     let mut req = f.request("/responses");
     let b = body(&mut req);
     assert_eq!(b["instructions"], prompt);
+    assert_eq!(header(&req, "session_id"), Some(affinity.as_str()));
+    assert_eq!(b["prompt_cache_key"], first["prompt_cache_key"]);
     assert!(b["input"].to_string().contains("first answer"));
     success(
         reference_command(
@@ -1248,10 +1344,74 @@ assert a.submit("back to python")[1]=="third answer"
     assert!(body(&mut req)["input"].to_string().contains("third answer"));
     reply(req, 200, measured("fourth answer"));
     success(child);
+    assert!(success(f.cmd(&["trace", id, "--verify"]).spawn().unwrap()).contains("4 of 4"));
+    success(
+        reference_command(
+            &f,
+            r#"
+from freehand import session
+from freehand.runtime import calltrace
+d=session.all_sessions()[0]["path"]
+reader=calltrace.Reader(calltrace.trace_dir(d))
+assert list(reader.requests)==[1,2,3,4]
+assert all(reader.check(n) for n in reader.requests)
+assert reader.output(2)[0]["content"][0]["text"]=="second answer"
+"#,
+        )
+        .spawn()
+        .unwrap(),
+    );
     assert_eq!(
         f.read(&format!("sessions/{id}/.state/meta.json"))["input_tokens"],
         400
     );
+}
+
+#[test]
+#[ignore = "requires the reference checkout and Python 3"]
+fn reference_parity_freehand_can_send_a_turn_in_a_rust_created_session() {
+    let f = Fixture::new();
+    let child = f.task(&["--allow-bash"]);
+    let mut req = f.request("/responses");
+    let affinity = header(&req, "session_id").unwrap().to_owned();
+    let first = body(&mut req);
+    reply(req, 200, measured("created by coder"));
+    success(child);
+    let py = reference_command(
+        &f,
+        r#"
+from freehand import session
+from freehand.runtime.agent import Agent
+d=session.all_sessions()[0]["path"]
+agent=Agent(d)
+assert agent.start()
+assert agent.submit("continue in freehand")[1]=="returned"
+"#,
+    )
+    .spawn()
+    .unwrap();
+    let mut req = f.request("/responses");
+    let next = body(&mut req);
+    assert_eq!(header(&req, "session_id"), Some(affinity.as_str()));
+    assert_eq!(next["prompt_cache_key"], first["prompt_cache_key"]);
+    assert!(next["input"].to_string().contains("created by coder"));
+    events(
+        req,
+        json!({"type":"response.completed","response":measured("returned")}),
+    );
+    success(py);
+    let child = f
+        .cmd(&["-c", "--allow-bash", "-p", "back"])
+        .spawn()
+        .unwrap();
+    let mut req = f.request("/responses");
+    let resumed = body(&mut req);
+    assert_eq!(header(&req, "session_id"), Some(affinity.as_str()));
+    assert_eq!(resumed["prompt_cache_key"], first["prompt_cache_key"]);
+    assert!(resumed["input"].to_string().contains("returned"));
+    reply(req, 200, measured("ok"));
+    success(child);
+    assert!(success(f.cmd(&["trace", "--verify"]).spawn().unwrap()).contains("3 of 3"));
 }
 
 #[test]
@@ -1310,80 +1470,110 @@ print(json.dumps([compaction.SYSTEM,compaction.prompt(p["history"],a.provider),p
     assert_eq!(meta["input_tokens"], 300);
 }
 #[test]
+fn file_completion_and_drops_keep_literal_paths_and_image_bytes() {
+    use base64::Engine;
+    let f = Fixture::new();
+    let root = f.home.path();
+    git(root, &["init", "-q"]);
+    fs::write(root.join("config.json"), r#"{"session_titles":"off"}"#).unwrap();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(PNG)
+        .unwrap();
+    let cases = [
+        ("tabbed", "tabbed\tname.png"),
+        ("linebreak", "linebreak\nname.png"),
+        ("unicode", "unicode中文.png"),
+        ("backslash", "backslash\\name.png"),
+        ("quoted", "quoted\"name.png"),
+        ("mixed", "mixed'\"name.png"),
+    ];
+    for (i, (_, name)) in cases.iter().enumerate() {
+        fs::write(root.join(name), &bytes).unwrap();
+        if i % 2 == 0 {
+            git(root, &["add", "--", name]);
+        }
+    }
+    fs::create_dir(root.join("folder name")).unwrap();
+    fs::write(root.join("folder name/a@b.png"), &bytes).unwrap();
+    let mut t = super::terminal::Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    for (i, (prefix, name)) in cases
+        .into_iter()
+        .chain([("folder\t", "folder name/a@b.png")])
+        .enumerate()
+    {
+        t.send(&format!("look @{prefix}\tplease\r"));
+        let mut req = f.request("/responses");
+        let request = body(&mut req);
+        let parts = &request["input"].as_array().unwrap().last().unwrap()["content"];
+        let expected = if name.contains('"') && !name.contains('\'') {
+            format!("@'{name}'")
+        } else if name.contains(['\t', '\n', '\\', ' ', '"']) {
+            format!("@\"{}\"", name.replace('"', "\\\""))
+        } else {
+            format!("@{name}")
+        };
+        assert_eq!(parts[0]["text"], format!("look {expected} please"));
+        assert_eq!(parts.as_array().unwrap().len(), 2);
+        assert_eq!(
+            parts[1]["image_url"],
+            format!("data:image/png;base64,{PNG}")
+        );
+        let answer = format!("accepted {i}");
+        reply(req, 200, text(&answer));
+        t.wait(&answer);
+        t.wait("shortcuts");
+    }
+    let path = root.join("mixed'\"name.png");
+    let escaped = path
+        .to_str()
+        .unwrap()
+        .replace('\'', "\\'")
+        .replace('"', "\\\"");
+    t.send(&format!("capture \x1b[200~{escaped} \x1b[201~"));
+    t.wait("capture @[Image #1]");
+    fs::write(path, "replaced").unwrap();
+    t.send("now\r");
+    let mut req = f.request("/responses");
+    let request = body(&mut req);
+    let parts = &request["input"].as_array().unwrap().last().unwrap()["content"];
+    assert_eq!(
+        parts[1]["image_url"],
+        format!("data:image/png;base64,{PNG}")
+    );
+    reply(req, 200, text("drop accepted"));
+    t.wait("drop accepted");
+    t.finish();
+}
+
+#[test]
 fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
-    use nix::{
-        pty::{Winsize, openpty},
-        sys::termios::tcgetattr,
-    };
-    use std::{io::Read, sync::mpsc};
-    use wait_timeout::ChildExt;
     let f = Fixture::new();
     fs::write(
         f.home.path().join("config.json"),
         r#"{"session_titles":"off"}"#,
     )
     .unwrap();
-    let terminal = openpty(
-        Some(&Winsize {
-            ws_row: 24,
-            ws_col: 100,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        }),
-        None,
-    )
-    .unwrap();
-    let slave = fs::File::from(terminal.slave);
-    let attrs = tcgetattr(&slave).unwrap();
-    let mut keys = fs::File::from(terminal.master);
-    let mut child = f
-        .cmd(&["--api-base", &f.base])
-        .env("TERM", "xterm-256color")
-        .stdin(slave.try_clone().unwrap())
-        .stdout(slave.try_clone().unwrap())
-        .stderr(slave.try_clone().unwrap())
-        .spawn()
-        .unwrap();
-    let mut reader = keys.try_clone().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = [0; 4096];
-        while let Ok(n) = reader.read(&mut buf) {
-            if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
-                break;
-            }
-        }
-    });
-    let wait = |needle: &str| {
-        let mut output = Vec::new();
-        let start = Instant::now();
-        while !String::from_utf8_lossy(&output).contains(needle) {
-            let remaining = Duration::from_secs(4).saturating_sub(start.elapsed());
-            output.extend(rx.recv_timeout(remaining).unwrap_or_else(|_| {
-                panic!("missing {needle} in {:?}", String::from_utf8_lossy(&output))
-            }));
-        }
-    };
-    wait("gpt-6.3-astra");
-    keys.write_all(b"/eff").unwrap();
-    wait("/effort");
-    keys.write_all(b"\t low\r").unwrap();
+    let mut t = super::terminal::Terminal::sized(&f, &["--api-base", &f.base], 24, 100);
+    t.wait("gpt-6.3-astra");
+    t.send("/eff");
+    t.wait("/effort");
+    t.send("\t low\r");
     // Ratatui redraws just the changed cells. The next request checks the applied effort.
-    wait("low");
-    keys.write_all("hiX\u{7f}\u{1b}[200~\n世界\u{1b}[201~\r".as_bytes())
-        .unwrap();
+    t.wait("low");
+    t.send("hiX\u{7f}\u{1b}[200~\n世界\u{1b}[201~\r");
     let mut req = f.request("/responses");
     let b = body(&mut req);
     assert_eq!(b["input"][0]["content"][0]["text"], "hi\n世界");
     assert_eq!(b["reasoning"]["effort"], "low");
-    wait("esc to interrupt");
+    t.wait("esc to interrupt");
     reply(req, 200, measured("reply received"));
-    wait("reply received");
-    keys.write_all(b"\x1b[A\r").unwrap();
+    t.wait("reply received");
+    t.send("\x1b[A\r");
     let mut req = f.request("/responses");
     assert_eq!(body(&mut req)["input"][2]["content"][0]["text"], "hi\n世界");
-    keys.write_all(b"\x03").unwrap();
-    wait("Interrupted");
+    t.send("\x03");
+    t.wait("Interrupted");
     let path = f.home.path().join("Screenshot 2026-12-13 at 13.25.12.png");
     fs::write(
         &path,
@@ -1391,11 +1581,11 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
     )
     .unwrap();
     let escaped = path.to_str().unwrap().replace(' ', "\\ ");
-    write!(keys, "explain \x1b[200~{escaped} \x1b[201~").unwrap();
-    wait("@[Image #1]");
+    t.send(&format!("explain \x1b[200~{escaped} \x1b[201~"));
+    t.wait("@[Image #1]");
     // A screenshot application can overwrite the file while the user is typing.
     fs::write(&path, b"replacement").unwrap();
-    keys.write_all(b"this part of ui\r").unwrap();
+    t.send("this part of ui\r");
     let mut req = f.request("/responses");
     let b = body(&mut req);
     let parts = &b["input"].as_array().unwrap().last().unwrap()["content"];
@@ -1409,14 +1599,15 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
         format!("data:image/png;base64,{PNG}")
     );
     reply(req, 200, measured("got the screenshot"));
-    wait("got the screenshot");
+    t.wait("got the screenshot");
+    t.wait("shortcuts");
     fs::write(
         &path,
         base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG).unwrap(),
     )
     .unwrap();
     // Some terminals omit bracketed paste markers for a Finder drop.
-    keys.write_all(format!("{escaped} \r").as_bytes()).unwrap();
+    t.send(&format!("{escaped} \r"));
     let mut req = f.request("/responses");
     let b = body(&mut req);
     let parts = &b["input"].as_array().unwrap().last().unwrap()["content"];
@@ -1429,12 +1620,11 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
         format!("data:image/png;base64,{PNG}")
     );
     reply(req, 200, measured("received again"));
-    wait("received again");
-    write!(
-        keys,
+    t.wait("received again");
+    t.wait("shortcuts");
+    t.send(&format!(
         "\x1b[200~explain {escaped} this part of ui for context\x1b[201~\r"
-    )
-    .unwrap();
+    ));
     let mut req = f.request("/responses");
     let b = body(&mut req);
     let parts = &b["input"].as_array().unwrap().last().unwrap()["content"];
@@ -1443,8 +1633,8 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
         format!("data:image/png;base64,{PNG}")
     );
     reply(req, 200, measured("sentence attached"));
-    wait("sentence attached");
-    keys.write_all(b" /quit\r").unwrap();
+    t.wait("sentence attached");
+    t.send(" /quit\r");
     let mut req = f.request("/responses");
     let b = body(&mut req);
     assert_eq!(
@@ -1452,26 +1642,30 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
         " /quit"
     );
     reply(req, 200, measured("literal sent"));
-    wait("literal sent");
+    t.wait("literal sent");
+    // A streamed reply is visible before the turn releases the model picker.
+    t.wait("shortcuts");
     // A model available only from the current provider replaces the bundled suggestions.
-    keys.write_all(b"\x1bp").unwrap();
+    t.send("\x1bp");
     let req = f.request("/models");
     reply(req, 200, json!({"data":[{"id":"local-picker-test"}]}));
-    wait("local-picker-test");
-    keys.write_all(b"\r").unwrap();
-    keys.write_all(b"test busy\r").unwrap();
+    t.wait("local-picker-test");
+    t.send("\r");
+    t.send("test busy\r");
     let mut held = f.request("/responses");
     assert_eq!(body(&mut held)["model"], "local-picker-test");
-    wait("esc to interrupt");
-    keys.write_all(b"withdraw this\r").unwrap();
-    wait("take back");
-    keys.write_all(b"\x1b[A").unwrap();
-    wait("withdraw this");
-    keys.write_all(b"\x03").unwrap();
+    t.wait("esc to interrupt");
+    t.send("withdraw this\x1bp");
+    t.wait("Alt-P switches");
+    t.send("\r");
+    t.wait("take back");
+    t.send("\x1b[A");
+    t.wait_for("withdraw this", "take back");
+    t.send("\x03");
     // An old "Interrupted" receipt can be redrawn as queued rows disappear.
     // Wait for the idle footer before submitting the edited draft.
-    wait("shortcuts");
-    keys.write_all(b" and resend\r").unwrap();
+    t.wait("shortcuts");
+    t.send(" and resend\r");
     let mut req = f.request("/responses");
     let input = body(&mut req)["input"].clone();
     assert_eq!(
@@ -1480,16 +1674,8 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
     );
     assert_eq!(input.to_string().matches("withdraw this").count(), 1);
     reply(req, 200, measured("queue verified"));
-    wait("queue verified");
-    keys.write_all(b"/quit\r").unwrap();
-    assert!(
-        child
-            .wait_timeout(Duration::from_secs(3))
-            .unwrap()
-            .unwrap()
-            .success()
-    );
-    assert_eq!(attrs.local_flags, tcgetattr(&slave).unwrap().local_flags);
+    t.wait("queue verified");
+    t.finish();
 }
 #[test]
 #[ignore = "requires the reference checkout and Python 3"]
@@ -1547,7 +1733,7 @@ snap.finish(before,snap.diff(before,max_chars=0)["to"])
 
 #[test]
 fn summary_rejects_tools_and_preserves_a_concurrent_edit() {
-    for edit in [true, false] {
+    for scenario in ["edit", "tool", "cutoff"] {
         let f = Fixture::new();
         fs::write(
             f.home.path().join("config.json"),
@@ -1565,16 +1751,22 @@ fn summary_rejects_tools_and_preserves_a_concurrent_edit() {
         let b = body(&mut req);
         assert_eq!(b["tools"], json!([]));
         let path = session(&f).join("transcript.json");
-        if edit {
+        if scenario == "edit" {
             fs::write(&path,r#"{"items":[{"role":"user","content":[{"type":"input_text","text":"editor wins"}]}]}"#).unwrap();
             reply(req, 200, measured("discard this"));
+        } else if scenario == "cutoff" {
+            let mut partial = measured("incomplete summary");
+            partial["status"] = json!("incomplete");
+            partial["incomplete_details"] = json!({"reason":"max_output_tokens"});
+            reply(req, 200, partial);
         } else {
             reply(req, 200, bash("touch forbidden"));
         }
         let mut req = f.request("/responses");
         let b = body(&mut req);
         let input = b["input"].to_string();
-        if edit {
+        assert!(!input.contains("incomplete summary"));
+        if scenario == "edit" {
             assert!(input.contains("editor wins") && !input.contains("discard this"));
         } else {
             assert!(input.contains("next") && input.contains(&"ab".repeat(1000)));
@@ -1791,7 +1983,8 @@ fn call_trace_verifies_resumed_requests_and_detects_changes() {
     let original = body(&mut req);
     reply(req, 200, measured("one"));
     success(first);
-    let id = original["prompt_cache_key"].as_str().unwrap();
+    let path = session(&f);
+    let id = path.file_name().unwrap().to_str().unwrap();
     let mut second = f
         .cmd(&["--plain", "--resume"])
         .stdin(Stdio::piped())
@@ -1805,9 +1998,11 @@ fn call_trace_verifies_resumed_requests_and_detects_changes() {
     let got = success(f.cmd(&["trace", id, "--request", "1"]).spawn().unwrap());
     assert_eq!(serde_json::from_str::<Value>(&got).unwrap(), original);
     let dir = f.home.path().join("trace").join(id);
-    let log = fs::read_to_string(dir.join("calls.jsonl")).unwrap();
+    let log = fs::read_to_string(dir.join("requests.jsonl")).unwrap();
     let record: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
-    fs::write(dir.join(record["frame"].as_str().unwrap()), b"{}").unwrap();
+    let blobs = fs::read_to_string(dir.join("blobs.jsonl")).unwrap();
+    assert!(blobs.contains(record["frame"].as_str().unwrap()));
+    fs::write(dir.join("blobs.jsonl"), blobs.replace("test", "modified")).unwrap();
     assert!(!f.cmd(&["trace", "--verify"]).status().unwrap().success());
 }
 
@@ -1853,7 +2048,7 @@ fn catalog_sync_controls_efforts_and_stats_group_by_requested_model() {
     let result = success(f.cmd(&["stats", "--by-model"]).spawn().unwrap());
     for model in ["org/demo", "start"] {
         assert!(
-            result.contains(&format!("{model} · 7 days · 1 calls")),
+            result.contains(&format!("{model} · 7 days · 1 call")),
             "{result}"
         );
     }
@@ -2153,7 +2348,8 @@ fn chat_completion_extra_fields_and_session_cli_options() {
         let mut req = f.request("/chat/completions");
         let b = body(&mut req);
         assert_eq!(b["temperature"], 0.35);
-        assert!(b.get("tools").is_none());
+        // Match the explicit empty list even when request_extra tries to add a tool.
+        assert_eq!(b["tools"], json!([]));
         reply(
             req,
             200,
@@ -2218,64 +2414,21 @@ fn screenshot_meridiem_spacing_uses_literal_path_first_and_deduplicates() {
 
 #[test]
 fn fullscreen_title_suggestion_correction_and_scrollback() {
-    use nix::pty::{Winsize, openpty};
-    use std::{io::Read, sync::mpsc};
-    use wait_timeout::ChildExt;
     let f = Fixture::new();
     let config = f.home.path().join("config.json");
     fs::write(
         &config,
-        json!({"next_question":true,"api_base":f.base,"mid_turn_steering":false}).to_string(),
+        json!({"next_question":true,"api_base":f.base,"mid_turn_steering":false,
+            "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}})
+        .to_string(),
     )
     .unwrap();
-    let pty = openpty(
-        Some(&Winsize {
-            ws_row: 26,
-            ws_col: 120,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        }),
-        None,
-    )
-    .unwrap();
-    let slave = fs::File::from(pty.slave);
-    let mut keys = fs::File::from(pty.master);
-    let mut child = f
-        .cmd(&["--allow-bash"])
-        .env("TERM", "xterm-256color")
-        .stdin(slave.try_clone().unwrap())
-        .stdout(slave.try_clone().unwrap())
-        .stderr(slave)
-        .spawn()
-        .unwrap();
-    let mut reader = keys.try_clone().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut bytes = [0; 4096];
-        while let Ok(n) = reader.read(&mut bytes) {
-            if n == 0 || tx.send(bytes[..n].to_vec()).is_err() {
-                break;
-            }
-        }
-    });
-    let wait = |needle: &str| {
-        let start = Instant::now();
-        let mut raw = vec![];
-        while !String::from_utf8_lossy(&raw).contains(needle) {
-            raw.extend(
-                rx.recv_timeout(Duration::from_secs(6).saturating_sub(start.elapsed()))
-                    .unwrap_or_else(|_| {
-                        panic!("missing {needle}: {}", String::from_utf8_lossy(&raw))
-                    }),
-            );
-        }
-        raw
-    };
-    wait("Ask");
-    keys.write_all(b"/quitt now\r").unwrap();
-    wait("Unknown");
+    let mut t = super::terminal::Terminal::sized(&f, &["--allow-bash"], 26, 120);
+    t.wait("Ask");
+    t.send("/quitt now\r");
+    t.wait("Unknown");
     // A leading space turns the restored draft into a literal message.
-    keys.write_all(b"\x01 \r").unwrap();
+    t.send("\x01 \r");
     let mut req = f.request("/responses");
     let b = body(&mut req);
     assert!(
@@ -2306,7 +2459,7 @@ fn fullscreen_title_suggestion_correction_and_scrollback() {
         );
     }
     assert!(kinds.contains(&true) && kinds.contains(&false));
-    wait("Suggest");
+    t.wait("Suggest");
     let path = session(&f).join("session.json");
     let start = Instant::now();
     while !fs::read_to_string(&path)
@@ -2317,7 +2470,7 @@ fn fullscreen_title_suggestion_correction_and_scrollback() {
         std::thread::sleep(Duration::from_millis(25));
     }
     fs::write(&config, b"{}").unwrap();
-    keys.write_all(b"\t please\r").unwrap();
+    t.send("\t please\r");
     let mut req = f.request("/responses");
     let b = body(&mut req);
     assert_eq!(
@@ -2326,19 +2479,11 @@ fn fullscreen_title_suggestion_correction_and_scrollback() {
     );
     assert!(!b.to_string().contains("Session testing"));
     reply(req, 200, measured("Second-answer"));
-    wait("Second-answer");
-    keys.write_all(b"/quit\r").unwrap();
-    let raw = wait("Resume with coder");
-    let raw = String::from_utf8_lossy(&raw);
+    t.wait("Second-answer");
+    let raw = t.finish();
     let restored = raw.split_once("\x1b[?1049l").unwrap().1;
+    assert!(restored.contains("Resume with coder"), "{restored:?}");
     assert!(restored.contains("First-answer") && restored.contains("Second-answer"));
-    assert!(
-        child
-            .wait_timeout(Duration::from_secs(3))
-            .unwrap()
-            .unwrap()
-            .success()
-    );
 }
 
 fn chat_events(req: tiny_http::Request, events: &[Value]) {
@@ -2353,6 +2498,68 @@ fn chat_events(req: tiny_http::Request, events: &[Value]) {
         ),
     )
     .unwrap();
+}
+
+#[test]
+fn chat_stream_requires_completion_and_pairs_unindexed_calls() {
+    let f = Fixture::new();
+    let child = f.task(&[
+        "--allow-bash",
+        "--provider",
+        "openai-chat",
+        "--model",
+        "local",
+        "--max-turns",
+        "3",
+    ]);
+    let path = "/chat/completions";
+    let call = |command: &str| json!({"function":{"name":"bash","arguments":json!({"command":command}).to_string()}});
+    // EOF alone must not release a tool, even when its JSON is complete.
+    events(
+        f.request(path),
+        json!({"choices":[{"delta":{"tool_calls":[call("touch unexpected")]}}]}),
+    );
+    chat_events(
+        f.request(path),
+        &[
+            json!({"choices":[{"delta":{"tool_calls":[call("printf first"),call("printf second")]}}]}),
+            json!({"usage":{"prompt_tokens":25,"completion_tokens":7}}),
+        ],
+    );
+    let mut req = f.request(path);
+    assert!(!f.home.path().join("unexpected").exists());
+    let messages = body(&mut req)["messages"].take();
+    for (n, output) in ["first", "second"].iter().enumerate() {
+        let id = format!("call_{n}");
+        assert_eq!(messages[2]["tool_calls"][n]["id"], id);
+        assert_eq!(messages[3 + n]["tool_call_id"], id);
+        assert!(
+            messages[3 + n]["content"]
+                .as_str()
+                .unwrap()
+                .starts_with(output)
+        );
+    }
+    chat_events(
+        req,
+        &[json!({"choices":[{"delta":{"tool_calls":[call("printf third")]}}]})],
+    );
+    let mut req = f.request(path);
+    let next = body(&mut req);
+    let messages = next["messages"].as_array().unwrap();
+    let index = messages
+        .iter()
+        .rposition(|m| m["role"] == "assistant")
+        .unwrap();
+    assert_eq!(messages[index]["tool_calls"][0]["id"], "call_2");
+    let result = &messages[index + 1];
+    assert_eq!(result["tool_call_id"], "call_2");
+    assert!(result["content"].as_str().unwrap().starts_with("third"));
+    chat_events(req, &[json!({"choices":[{"delta":{"content":"okay"}}]})]);
+    assert_eq!(success(child), "okay\n");
+    let meta: Value =
+        serde_json::from_slice(&fs::read(session(&f).join(".state/meta.json")).unwrap()).unwrap();
+    assert_eq!(meta["input_tokens"], 25);
 }
 
 #[test]
@@ -2515,6 +2722,138 @@ fn claude_stream_keeps_signed_thinking_and_recovers_without_rerunning_bash() {
 }
 
 #[test]
+fn standalone_task_resumes_in_place_with_explicit_home_and_new_bash_permission() {
+    let f = Fixture::new();
+    let dir = f.home.path().join("input/batch/task");
+    let work = dir.join("work");
+    fs::create_dir_all(&work).unwrap();
+    let config = json!({"model":"fake","api_base":f.base,"workdir":"work","max_turns":1,
+        "hooks":{"pre_bash":{"command":"touch unexpected"}}})
+    .to_string();
+    fs::write(dir.join("config.json"), &config).unwrap();
+    fs::write(dir.join("task.md"), "original task\n").unwrap();
+    fs::write(dir.join("prompt.md"), "Custom prompt {transcript_path}").unwrap();
+    let run = |opts: &[&str]| {
+        f.cmd(&["run-session", "input/batch/task", "--json"])
+            .args(opts)
+            .spawn()
+            .unwrap()
+    };
+    let first = run(&["--allow-bash"]);
+    let mut req = f.request("/responses");
+    let initial = body(&mut req);
+    assert!(
+        initial["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("Custom prompt")
+    );
+    assert_eq!(initial["input"][0]["content"][0]["text"], "original task\n");
+    let busy = run(&[]).wait_with_output().unwrap();
+    assert!(!busy.status.success());
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("already in use"));
+    reply(
+        req,
+        200,
+        bash("printf '%s\\n' \"$CODER_HOME\" \"$CODER_SESSION\" > locations"),
+    );
+    assert!(success(first).contains("stopped_max_turns"));
+    assert_eq!(
+        fs::read_to_string(work.join("locations")).unwrap(),
+        format!(
+            "{}\n{}\n",
+            f.home.path().canonicalize().unwrap().display(),
+            dir.canonicalize().unwrap().display()
+        )
+    );
+    assert!(!work.join("unexpected").exists());
+    fs::write(dir.join("task.md"), "do not send this").unwrap();
+    let resumed = run(&[]);
+    let mut req = f.request("/responses");
+    let second = body(&mut req);
+    let input = second["input"].to_string();
+    assert_eq!(input.matches("original task").count(), 1);
+    assert!(!input.contains("do not send this"));
+    assert!(second["tools"].as_array().is_none_or(Vec::is_empty));
+    reply(req, 200, bash("touch forbidden"));
+    success(resumed);
+    assert!(!work.join("forbidden").exists());
+    assert_eq!(fs::read_to_string(dir.join("config.json")).unwrap(), config);
+    assert!(dir.join("log/outputs/t001_c1.txt").is_file());
+    assert!(!f.home.path().join("sessions").exists());
+}
+
+#[test]
+fn chatgpt_plan_limit_is_terminal_for_http_json_and_streaming_replies() {
+    for format in ["http", "json", "stream"] {
+        let f = Fixture::new();
+        let child = f.task(&["--json"]);
+        let req = f.request("/responses");
+        let error = json!({"code":"subscription_sharing_usage_limit_exceeded","message":"private response"});
+        match format {
+            "http" => req
+                .respond(
+                    Response::from_string(json!({"error":error}).to_string())
+                        .with_status_code(429)
+                        .with_header(Header::from_bytes("Retry-After", "0").unwrap()),
+                )
+                .unwrap(),
+            "json" => reply(req, 200, json!({"error":error})),
+            _ => events(
+                req,
+                json!({"type":"response.failed","response":{"error":error}}),
+            ),
+        }
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            stdout.contains("stopped_usage_limit") && stdout.contains("chatgpt.com/settings/usage")
+        );
+        assert!(!stdout.contains("private response") && !stdout.contains("\"retry\""));
+        let meta: Value =
+            serde_json::from_slice(&fs::read(session(&f).join(".state/meta.json")).unwrap())
+                .unwrap();
+        assert_eq!(meta["status"], "stopped_usage_limit");
+        assert_eq!(meta["throttle_waits"], 0);
+    }
+}
+
+#[test]
+fn throttling_and_latency_survive_a_session_restart() {
+    let f = Fixture::new();
+    let child = f.task(&[]);
+    for status in [529, 429, 409] {
+        f.request("/responses")
+            .respond(
+                Response::empty(status)
+                    .with_header(Header::from_bytes("Retry-After", "0.03").unwrap()),
+            )
+            .unwrap();
+    }
+    reply(f.request("/responses"), 200, measured("finished"));
+    success(child);
+    let dir = session(&f);
+    let meta = || {
+        serde_json::from_slice::<Value>(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap()
+    };
+    let initial = meta();
+    assert_eq!(initial["throttle_waits"], 2);
+    assert_eq!(initial["throttle_wait_s"], 0.06);
+    let latency = initial["model_latency_s"].as_f64().unwrap();
+    assert!(latency > 0.0);
+    let child = f.cmd(&["-c", "-p", "again"]).spawn().unwrap();
+    reply(f.request("/responses"), 200, measured("again"));
+    success(child);
+    let final_meta = meta();
+    assert_eq!(final_meta["throttle_waits"], 2);
+    assert_eq!(final_meta["throttle_wait_s"], 0.06);
+    assert!(final_meta["model_latency_s"].as_f64().unwrap() > latency);
+    let log = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
+    assert_eq!(log.matches("\"latency_s\"").count(), 2);
+}
+
+#[test]
 fn unfinished_json_and_overload_retry_inside_one_model_turn() {
     for (provider, path) in [
         ("anthropic", "/v1/messages"),
@@ -2666,4 +3005,254 @@ fn imported_journal_has_tool_output_and_a_title_without_trusting_external_paths(
     );
     assert!(out.contains("sleep 10\n````\n\n> Interrupted\n\n## Model\n\nStopped."));
     assert!(out.contains("1 model calls"));
+}
+
+#[test]
+fn mcp_text_output_saves_private_media_and_json_remains_lossless() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let result = json!({"content":[
+        {"type":"text","text":"chart"},
+        {"type":"image","mimeType":"image/PNG; version=1","data":"QUJD"},
+        {"type":"audio","mimeType":"audio/../../a","data":"REVG"},
+        {"type":"image","data":"**bad**"},
+        {"type":"resource","resource":{"text":"embedded"}},
+        {"type":"resource_link","uri":"file:///ref"}
+    ],"structuredContent":{"extra":true}});
+    let script = format!(
+        r#"read -r init
+echo '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":"2025-06-18"}}}}'
+read -r ready
+read -r call
+echo '{{"jsonrpc":"2.0","id":2,"result":{result}}}'"#
+    );
+    success(
+        f.cmd(&["mcp", "add", "fixture", "--", "/bin/sh", "-c", &script])
+            .spawn()
+            .unwrap(),
+    );
+    let run = |args: &[&str]| {
+        success(
+            f.cmd(&["mcp", "call", "fixture", "draw", "{}"])
+                .args(args)
+                .env("TMPDIR", f.home.path())
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let text = run(&[]);
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines[0], "chart");
+    assert_eq!(lines.len(), 6);
+    let mut folder = None;
+    for (line, name, bytes) in [
+        (lines[1], "image-2.png", b"ABC"),
+        (lines[2], "audio-3.bin", b"DEF"),
+    ] {
+        let path = Path::new(
+            line.split_once(" saved to ")
+                .unwrap()
+                .1
+                .strip_suffix(']')
+                .unwrap(),
+        );
+        assert_eq!(path.file_name().unwrap(), name);
+        assert_eq!(fs::read(path).unwrap(), bytes);
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        let parent = path.parent().unwrap();
+        assert_eq!(
+            parent.metadata().unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(folder.get_or_insert(parent), &parent);
+    }
+    assert!(lines[3].contains("could not be saved"));
+    assert_eq!(lines[4], "embedded");
+    assert_eq!(lines[5], "[resource file:///ref]");
+    assert_eq!(
+        serde_json::from_str::<Value>(&run(&["--json"])).unwrap(),
+        result
+    );
+}
+
+#[test]
+fn persistent_mcp_restarts_after_losing_stdout_even_when_the_child_is_alive() {
+    let f = Fixture::new();
+    let script = r#"read -r init
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}'
+read -r ready
+read -r request
+echo '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"echo"}]}}'
+read -r request
+exec 1>&-
+read -r request"#;
+    success(
+        f.cmd(&[
+            "mcp",
+            "add",
+            "drops",
+            "--persistent",
+            "--",
+            "/bin/sh",
+            "-c",
+            script,
+        ])
+        .spawn()
+        .unwrap(),
+    );
+    let list = || {
+        f.cmd(&["mcp", "tools", "drops", "--timeout", "2"])
+            .spawn()
+            .unwrap()
+    };
+    assert!(success(list()).contains("echo"));
+    let output = list().wait_with_output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("closed its output"));
+    assert!(success(list()).contains("echo"));
+    success(f.cmd(&["mcp", "remove", "drops"]).spawn().unwrap());
+}
+
+#[test]
+#[ignore = "requires the reference checkout and Python 3"]
+fn reference_parity_idle_terminal_and_live_freehand_agent_alternate_turns() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
+    let mut t =
+        super::terminal::Terminal::sized(&f, &["--api-base", &f.base, "--allow-bash"], 28, 110);
+    t.wait("Do you trust");
+    t.send("\x1b[B\r");
+    t.wait("Ask anything");
+    t.send("turn one\r");
+    let mut req = f.request("/responses");
+    let affinity = header(&req, "session_id").unwrap().to_owned();
+    let key = body(&mut req)["prompt_cache_key"].clone();
+    reply(req, 200, measured("first message accepted"));
+    t.wait("first message accepted");
+    t.wait("shortcuts");
+    let mut py = reference_command(
+        &f,
+        r#"
+from freehand import session
+from freehand.runtime.agent import Agent
+a=Agent(session.all_sessions()[0]["path"])
+assert a.start() and a.meta["model_calls"] == 1
+assert a.submit("turn two")[1] == "second message accepted"
+input("ready\n")
+assert a.submit("turn four")[1] == "fourth message accepted"
+assert a.meta["model_calls"] == 4 and a.meta["input_tokens"] == 400
+"#,
+    )
+    .stdin(Stdio::piped())
+    .spawn()
+    .unwrap();
+    let mut req = f.request("/responses");
+    assert!(
+        body(&mut req)["input"]
+            .to_string()
+            .contains("first message accepted")
+    );
+    events(
+        req,
+        json!({"type":"response.completed","response":measured("second message accepted")}),
+    );
+    let mut ready = String::new();
+    BufReader::new(py.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready.trim(), "ready");
+    t.send("turn three\r");
+    let mut req = f.request("/responses");
+    assert_eq!(header(&req, "session_id"), Some(affinity.as_str()));
+    let request = body(&mut req);
+    assert_eq!(request["prompt_cache_key"], key);
+    let input = request["input"].to_string();
+    assert!(
+        input.contains("second message accepted") && !input.contains("edited transcript.json"),
+        "{input}"
+    );
+    reply(req, 200, measured("third message accepted"));
+    t.wait("third message accepted");
+    t.wait("shortcuts");
+    writeln!(py.stdin.take().unwrap(), "go").unwrap();
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert!(
+        input.contains("third message accepted") && !input.contains("edited transcript.json"),
+        "{input}"
+    );
+    events(
+        req,
+        json!({"type":"response.completed","response":measured("fourth message accepted")}),
+    );
+    success(py);
+    t.send("/status\r");
+    t.wait("model calls 4");
+    t.wait("context edits 0");
+    t.finish();
+    let saved = session(&f);
+    let items: Value =
+        serde_json::from_slice(&fs::read(saved.join("transcript.json")).unwrap()).unwrap();
+    assert_eq!(
+        items["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["role"] == "user")
+            .count(),
+        4
+    );
+    let log = fs::read_to_string(saved.join("log/journal.jsonl")).unwrap();
+    assert!(!log.contains("\"transcript_edit\""));
+}
+
+#[test]
+#[ignore = "requires the reference checkout and Python 3"]
+fn reference_parity_custom_prompt_reloads_keep_the_original_template() {
+    let f = Fixture::new();
+    let first = f.task(&["--allow-bash"]);
+    reply(f.request("/responses"), 200, text("started"));
+    success(first);
+    let dir = session(&f);
+    let prompt = dir.join("prompt.md");
+    let config = dir.join("config.json");
+    let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    let custom = "Original template 🌲\n{transcript_path} · {image_part}  \n\n\n";
+    fs::write(&prompt, custom).unwrap();
+    let py = reference_command(
+        &f,
+        r#"
+from pathlib import Path
+from freehand.runtime.agent import Agent
+import json
+a = Agent(next(Path("sessions").resolve().iterdir()))
+a.start()
+prompts = []
+for enabled in (True, True, False):
+    a.cfg["progress_updates"] = enabled
+    a.load_prompt()
+    prompts.append(a.prompt)
+print(json.dumps(prompts))
+"#,
+    )
+    .spawn()
+    .unwrap();
+    let expected: Vec<String> = serde_json::from_str(&success(py)).unwrap();
+    for (enabled, rendered) in [true, true, false].into_iter().zip(expected) {
+        cfg["progress_updates"] = json!(enabled);
+        fs::write(&config, cfg.to_string()).unwrap();
+        let child = f
+            .cmd(&["--allow-bash", "-c", "-p", "continue"])
+            .spawn()
+            .unwrap();
+        let mut req = f.request("/responses");
+        assert_eq!(body(&mut req)["instructions"], rendered);
+        reply(req, 200, text("done"));
+        success(child);
+        assert_eq!(fs::read_to_string(&prompt).unwrap(), custom);
+    }
 }

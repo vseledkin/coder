@@ -18,6 +18,7 @@ use std::{
 };
 
 pub struct Control {
+    pub(crate) task: Option<crate::session::task::Runtime>,
     pub check_stream: Cell<usize>,
     pub check_tool: Cell<bool>,
     pub check_dir: Option<std::path::PathBuf>,
@@ -30,14 +31,18 @@ pub struct Control {
     pub retries: u64,
     pub stream_retries: u64,
     pub budget: Option<f64>,
+    pub reconnect: bool,
     pub idle: Duration,
     pub bash_timeout: u64,
+    pub output_chars: usize,
     pub shell_policy: Value,
     timeout: Option<Duration>,
     deadline: Cell<Option<Instant>>,
     input: Option<mpsc::Receiver<Input>>,
     pending: RefCell<VecDeque<Input>>,
     text: RefCell<String>,
+    pub(crate) print_summaries: crate::reasoning::Print,
+    pub(crate) summaries: RefCell<VecDeque<Vec<String>>>,
     tty: bool,
     pub ws_off: Cell<bool>,
     _screen: Option<crate::terminal::Guard>,
@@ -79,6 +84,11 @@ impl Control {
         c.acp = Some(sink);
         Ok(c)
     }
+    pub(crate) fn task(cli: &Cli) -> Result<Self> {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&cancelled))?;
+        Self::build(cli, cancelled, None, None, false)
+    }
     fn build(
         cli: &Cli,
         cancelled: Arc<AtomicBool>,
@@ -87,6 +97,7 @@ impl Control {
         interactive: bool,
     ) -> Result<Self> {
         let mut control = Self {
+            task: None,
             check_stream: Cell::new(0),
             check_tool: Cell::new(false),
             check_dir: None,
@@ -100,14 +111,18 @@ impl Control {
             retries: 4,
             stream_retries: 5,
             budget: None,
+            reconnect: true,
             idle: Duration::from_secs(300),
             bash_timeout: 120,
+            output_chars: 40_000,
             shell_policy: Value::Null,
             timeout: cli.timeout_s.map(Duration::from_secs),
             deadline: Cell::new(None),
             input,
             pending: RefCell::default(),
             text: RefCell::default(),
+            print_summaries: crate::reasoning::Print::Hidden,
+            summaries: RefCell::default(),
             tty: io::stdin().is_terminal(),
             ws_off: Cell::new(false),
         };
@@ -124,15 +139,12 @@ impl Control {
             "Set a positive cost limit"
         );
         self.cost_limit = cost_limit;
-        self.retries = settings["request_max_retries"]
-            .as_u64()
-            .unwrap_or(4)
-            .min(100);
-        self.stream_retries = settings["stream_max_retries"]
-            .as_u64()
-            .unwrap_or(5)
-            .min(100);
+        let count =
+            |key: &str, default| settings[key].as_i64().unwrap_or(default).clamp(0, 100) as u64;
+        self.retries = count("request_max_retries", 4);
+        self.stream_retries = count("stream_max_retries", 5);
         self.budget = settings["retry_budget_s"].as_f64();
+        self.reconnect = settings["unbounded_connection_retries"] != false;
         self.idle = Duration::from_millis(
             settings["stream_idle_timeout_ms"]
                 .as_u64()
@@ -141,16 +153,39 @@ impl Control {
         );
         self.shell_policy = settings["shell_environment_policy"].clone();
         self.bash_timeout = settings["bash_timeout_s"].as_u64().unwrap_or(120);
+        self.output_chars = match settings["tool_output_max_chars"].as_i64() {
+            None | Some(0) => 40_000,
+            Some(n) => usize::try_from(n).unwrap_or(usize::MAX),
+        };
         Ok(())
     }
 
     pub fn begin(&self) {
-        crate::terminal::active(true);
         self.cancelled.store(false, Ordering::Relaxed);
+        crate::terminal::active(true);
         self.deadline
             .set(self.timeout.and_then(|d| Instant::now().checked_add(d)));
         self.reset_stream();
     }
+    pub(crate) async fn cancellable<T>(
+        control: Option<&Self>,
+        operation: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let Some(control) = control else {
+            return operation.await;
+        };
+        let cancel = async {
+            loop {
+                control.check()?;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::select! {
+            value = operation => value,
+            value = cancel => value,
+        }
+    }
+
     pub fn check(&self) -> Result<()> {
         if self.cancelled.load(Ordering::Relaxed) {
             bail!("Interrupted");
@@ -188,7 +223,9 @@ impl Control {
         self._screen.as_ref().map(|guard| &guard.1)
     }
     pub fn can_steer(&self) -> bool {
-        self.tty && self.interactive && !self.ws_off.get() && self.cost_limit.is_none()
+        (self.tty && self.interactive || self.task.as_ref().is_some_and(|task| task.message))
+            && !self.ws_off.get()
+            && self.cost_limit.is_none()
     }
     pub fn reserve(&self) -> Option<String> {
         let eligible = |line: &Input| {
@@ -229,7 +266,10 @@ impl Control {
             let mut q = queue.lines();
             let n = q
                 .iter()
-                .take_while(|s| !s.text.trim_start().starts_with(['/', '!']))
+                .take_while(|s| {
+                    s.expanded.is_some()
+                        || (!s.text.starts_with('!') && !crate::console::is_command(&s.text))
+                })
                 .count();
             return q.drain(..n).collect();
         }
@@ -268,8 +308,17 @@ impl Control {
         if crate::terminal::enabled() {
             crate::terminal::delta(text);
         } else if self.interactive {
-            ui_print!("{text}");
+            ui_print!("{}", crate::terminal::clean(text));
             let _ = io::stdout().flush();
+        }
+    }
+    pub fn discard_stream(&self) {
+        self.summaries.borrow_mut().clear();
+        if crate::terminal::enabled() {
+            crate::terminal::retry();
+            self.text.borrow_mut().clear();
+        } else {
+            self.reset_stream();
         }
     }
     pub fn reset_stream(&self) {

@@ -2,16 +2,26 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod copy;
+pub(crate) mod dialog;
 mod draft;
+mod editing;
+mod editor;
+use editing::Prompt;
 mod input;
+pub(crate) use input::reserved;
 mod markdown;
+mod notify;
 mod picker;
 mod ruler;
+mod selection;
 #[cfg(test)]
 mod tests;
 mod theme;
 mod transcript;
+mod vi;
 mod view;
+mod vt;
 
 use crate::{config::Route, session::Session};
 use crossterm::{
@@ -29,7 +39,7 @@ use serde_json::Value;
 use std::{
     cell::RefCell,
     env, fs,
-    io::{self, BufRead, BufReader, Write},
+    io::{self, Write},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -39,7 +49,7 @@ use std::{
     time::{Duration, Instant},
 };
 use theme::Theme;
-use transcript::{Entry, Log};
+use transcript::{Entry, Log, Step};
 
 macro_rules! ui_println {($($a:tt)*)=>{{ $crate::terminal::output(format_args!($($a)*),false,true) }}}
 macro_rules! ui_eprintln {($($a:tt)*)=>{{ $crate::terminal::output(format_args!($($a)*),true,true) }}}
@@ -48,8 +58,10 @@ macro_rules! ui_eprint {($($a:tt)*)=>{{ $crate::terminal::output(format_args!($(
 
 #[derive(Default)]
 struct Status {
+    live: Option<Box<crate::console::Live>>,
+    image_limit: Option<u64>,
     efforts: Option<Vec<&'static str>>,
-    source: Option<Box<(std::path::PathBuf, Route)>>,
+    source: Option<Box<picker::Source>>,
     model: String,
     provider: String,
     auth: String,
@@ -58,19 +70,25 @@ struct Status {
     cost: Option<String>,
 }
 enum Update {
+    ModelNames(mpsc::Sender<Option<Vec<String>>>),
+    Dialog(dialog::Dialog),
+    QuestionsDone,
     Output(String, bool),
     Status(Status),
-    Session(Vec<Entry>, Vec<String>, Vec<String>),
-    Editor(std::path::PathBuf),
+    Session(Vec<Entry>, Vec<String>, crate::skills::Menu),
+    Editor(std::path::PathBuf, mpsc::Sender<()>),
     Picker(picker::Sessions),
     Active(bool),
-    Question(String, mpsc::Sender<char>),
     Input(String),
+    Restore(Input),
     Correct(String),
     Suggestion(Option<String>),
     Delta(String),
     End,
-    Tool(String),
+    Retry,
+    RetryWait(Option<(Instant, Duration, String)>),
+    Tool(Step),
+    ToolProgress(String),
     ToolEnd(String),
     Receipt(String),
     Preferences {
@@ -81,9 +99,16 @@ enum Update {
     },
     Login(String, std::path::PathBuf, mpsc::Sender<io::Result<()>>),
     Thought(String),
+    ThoughtReady,
+    ThoughtEnd(bool),
     Delivered(String),
     Compacting(bool),
-    Edit(u64, u64),
+    Edit {
+        live: Option<Box<crate::console::Live>>,
+        note: String,
+        counts: Option<(u64, u64)>,
+        animate: bool,
+    },
     Quit,
 }
 thread_local! {
@@ -115,16 +140,14 @@ pub fn output(args: std::fmt::Arguments<'_>, err: bool, newline: bool) {
         }
     }
 }
-pub fn confirm(question: &str) -> char {
-    let (tx, rx) = mpsc::channel();
-    send(Update::Question(question.to_owned(), tx));
-    rx.recv().unwrap_or('n')
-}
 pub fn active(busy: bool) {
     send(Update::Active(busy));
 }
 pub fn editor(path: std::path::PathBuf) {
-    send(Update::Editor(path));
+    // Keep the turn lock until the editor has closed the shared transcript.
+    let (done, wait) = mpsc::channel();
+    send(Update::Editor(path, done));
+    let _ = wait.recv();
 }
 pub fn picker(store: &crate::auth::Store, current: &str) -> anyhow::Result<()> {
     send(Update::Picker(picker::Sessions::new(store, current)?));
@@ -136,6 +159,9 @@ pub(crate) fn suggestion(text: Option<String>) {
 pub(crate) fn correct(text: &str) {
     send(Update::Correct(clean(text)));
 }
+pub(crate) fn restore(input: Input) {
+    send(Update::Restore(input));
+}
 pub fn input(text: String) {
     send(Update::Input(text));
 }
@@ -143,13 +169,33 @@ pub fn input(text: String) {
 pub fn delta(text: &str) {
     send(Update::Delta(clean(text)));
 }
+pub(crate) fn retry_wait(wait: Option<(Duration, String)>) {
+    send(Update::RetryWait(wait.map(|(duration, reason)| {
+        (Instant::now(), duration, clean(&reason))
+    })));
+}
+pub fn retry() {
+    send(Update::Retry);
+}
 pub fn end() {
     send(Update::End);
 }
-pub fn tool(cmd: &str) {
+pub fn tool(cmd: &str, description: &str, manual: bool) {
     if enabled() {
-        send(Update::Tool(clean(cmd)));
+        let label = clean(description)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        send(Update::Tool(Step::new(
+            clean(cmd),
+            label.chars().take(120).collect(),
+            manual,
+        )));
     }
+}
+
+pub fn tool_progress(text: &str) {
+    send(Update::ToolProgress(clean(text)));
 }
 pub fn tool_end(out: &str) {
     if enabled() {
@@ -163,9 +209,27 @@ pub fn receipt(status: &str) {
 }
 pub fn help() {
     for &(name, desc) in input::COMMANDS {
+        let heading = match name {
+            "diff" => Some("Conversation"),
+            "new" => Some("Session"),
+            "model" => Some("Model"),
+            "login" => Some("Setup"),
+            _ => None,
+        };
+        if let Some(heading) = heading {
+            ui_println!("{heading}");
+        }
         ui_println!("  /{name:<10} {desc}");
     }
-    ui_println!("  ?           keyboard shortcuts");
+    ui_println!("Keyboard shortcuts");
+    for (key, action) in view::SHORTCUTS.into_iter().chain([
+        ("ctrl+x ctrl+e", "edit in $EDITOR"),
+        ("ctrl+z", "suspend to the shell"),
+        ("ctrl+_", "undo draft edit"),
+        ("?", "show shortcuts"),
+    ]) {
+        ui_println!("  {key:<14} {action}");
+    }
 }
 pub fn preferences(settings: &Value) {
     if enabled() {
@@ -190,6 +254,12 @@ pub fn thought(s: &str) {
         send(Update::Thought(clean(s)));
     }
 }
+pub(crate) fn thought_ready() {
+    send(Update::ThoughtReady);
+}
+pub(crate) fn finish_thought(finished: bool) {
+    send(Update::ThoughtEnd(finished));
+}
 pub fn delivered(s: &str) {
     if enabled() {
         send(Update::Delivered(clean(s)));
@@ -198,16 +268,37 @@ pub fn delivered(s: &str) {
 pub fn compacting(active: bool) {
     send(Update::Compacting(active));
 }
-pub fn context_edit(before: u64, after: u64) {
+pub(crate) fn transcript_edit(session: &Session, event: &serde_json::Value) {
     if enabled() {
-        send(Update::Edit(before, after));
+        send(Update::Edit {
+            live: Some(Box::new(crate::console::Live::new(session))),
+            note: crate::history::edit_note(event),
+            counts: event["tokens_before"]
+                .as_u64()
+                .zip(event["tokens_after_est"].as_u64()),
+            animate: event["viewed"].is_null(),
+        });
+    }
+}
+
+pub(crate) fn context_edit(session: &Session, before: u64, after: u64) {
+    if enabled() {
+        send(Update::Edit {
+            live: Some(Box::new(crate::console::Live::new(session))),
+            note: format!(
+                "Context compacted · {} → ~{} tokens · original transcript archived",
+                crate::history::grouped(before),
+                crate::history::grouped(after)
+            ),
+            counts: Some((before, after)),
+            animate: true,
+        });
     }
 }
 pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
     if !enabled() {
         return;
     }
-    let meta = s.meter.meta();
     let cwd = env::home_dir()
         .and_then(|h| s.record.cwd.strip_prefix(h).ok())
         .map_or_else(
@@ -221,14 +312,16 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
             },
         );
     let auth = crate::transport::credential_label(store, r);
-    let prefix = if auth.starts_with("ChatGPT") {
-        "≈"
-    } else {
-        ""
-    };
+    let prefix = if s.meter.plan_pricing() { "≈" } else { "" };
     send(Update::Status(Status {
+        live: Some(Box::new(crate::console::Live::new(s))),
+        image_limit: Some(crate::images::limit(&s.record.config)),
         efforts: Some(crate::catalog::efforts(store, r)),
-        source: Some(Box::new((store.0.clone(), r.clone()))),
+        source: Some(Box::new(picker::Source::new(
+            store,
+            r,
+            &s.record.config["connection_id"],
+        ))),
         model: clean(&format!("{} · {}", r.model, r.effort)),
         provider: if r.provider == crate::config::RESPONSES {
             String::new()
@@ -238,62 +331,77 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
         auth: clean(&auth),
         cwd: clean(&cwd.to_string_lossy()),
         budget: crate::compaction::budget(s, r),
-        cost: meta["cost_usd"]
-            .as_f64()
+        cost: s
+            .meter
+            .known_cost()
             .filter(|&v| v >= 0.01)
             .map(|n| format!("{prefix}${n:.2}")),
     }));
 }
 
-pub fn replay(s: &Session, commands: Vec<String>) {
+pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) {
     if !enabled() {
         return;
     }
     let mut log = vec![];
     let mut history = vec![];
     let mut began = 0.;
-    if let Ok(file) = fs::File::open(s.dir.0.join("log/journal.jsonl")) {
-        for line in BufReader::new(file).lines().map_while(Result::ok) {
-            let Ok(v) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
+    let mut pending = std::collections::VecDeque::new();
+    if let Ok(entries) = crate::history::timeline(&s.dir) {
+        for v in entries {
             let text = clean(v["text"].as_str().unwrap_or_default());
             let ts = v["ts"].as_f64().unwrap_or_default();
             match v["kind"].as_str().or_else(|| v["type"].as_str()) {
                 Some("user") if v["context_only"] != true => {
+                    let text = clean(crate::history::user_text(&v));
                     began = ts;
                     history.push(text.clone());
                     log.push(Entry::User(text));
                 }
                 Some("assistant") => log.push(Entry::Reply(text)),
+                Some("transcript_edit") => {
+                    log.push(Entry::Note(crate::history::edit_note(&v), false))
+                }
+                Some("compaction" | "compaction_failed") => log.push(Entry::Note(
+                    clean(&crate::history::compaction_note(&v)),
+                    false,
+                )),
+                Some("reasoning") if full_summaries => {
+                    if let Some(note) = crate::reasoning::note(&text, true, true) {
+                        log.push(Entry::Note(note, true));
+                    }
+                }
                 Some("tool_call" | "tool_start") => {
                     let args =
                         serde_json::from_str::<Value>(v["args"].as_str().unwrap_or_default())
                             .unwrap_or_else(|_| v["args"].clone());
                     if let Some(cmd) = args["command"].as_str() {
-                        log.push(Entry::Tool(clean(cmd), String::new()));
+                        pending.push_back((v["call_id"].clone(), log.len()));
+                        log.push(Entry::Commands(vec![Step::recorded(clean(cmd))]));
                     }
                 }
                 Some("tool_result" | "tool_end") => {
-                    if let Some(Entry::Tool(_, out)) = log.last_mut() {
-                        *out = clean(&crate::history::tool_result(&s.dir, &v));
+                    if let Some(pos) = pending
+                        .iter()
+                        .position(|(id, _)| *id == v["call_id"] || v["call_id"].is_null())
+                        && let Some((_, index)) = pending.remove(pos)
+                        && let Some(Entry::Commands(steps)) = log.get_mut(index)
+                    {
+                        let step = &mut steps[0];
+                        step.output = clean(&crate::history::tool_result(
+                            &s.dir,
+                            &v,
+                            Some(&step.command),
+                        ));
+                        if step.output == "bash: Interrupted" {
+                            step.output = "[stopped]".into();
+                        }
                     }
                 }
                 Some("finish" | "turn_end") => {
+                    pending.clear();
                     let state = v["status"].as_str().unwrap_or("done");
                     log.push(Entry::receipt(state, (ts - began).max(0.) as u64));
-                }
-                Some("rewind") => {
-                    let n = v["users"].as_u64().unwrap_or_default() as usize;
-                    if let Some((pos, _)) = log
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, e)| matches!(e, Entry::User(_)))
-                        .nth(n)
-                    {
-                        log.truncate(pos);
-                    }
-                    history.truncate(n);
                 }
                 _ => {}
             }
@@ -312,6 +420,8 @@ pub fn replay(s: &Session, commands: Vec<String>) {
 #[derive(Default, Clone)]
 pub(crate) struct Input {
     pub text: String,
+    /// The prompt for a queued user command. Keep its spelling for withdrawal.
+    pub expanded: Option<String>,
     pub drops: crate::images::Drops,
 }
 impl From<String> for Input {
@@ -350,14 +460,22 @@ impl Guard {
         };
         let worker = thread::spawn(move || {
             let result = screen.run(rx, tx, cancel.clone());
+            screen.appearance.close();
             drop(scope);
             if let Err(e) = result {
                 cancel.store(true, Ordering::Relaxed);
                 eprintln!("Terminal error: {e}. Try --plain.");
             } else {
-                let width = terminal::size().map_or(80, |(w, _)| usize::from(w).max(8));
+                let (w, size_height) = terminal::size().unwrap_or((80, 24));
+                let width = usize::from(w).max(8);
                 screen.log.close();
-                let rows = screen.log.rows(width, screen.expanded, screen.theme);
+                screen.log.layout(
+                    width,
+                    usize::from(size_height),
+                    screen.expanded,
+                    screen.theme,
+                );
+                let rows = &screen.log.rows.lines;
                 let mut stdout = io::stdout().lock();
                 for row in &rows[rows.len().saturating_sub(5000)..] {
                     if writeln!(stdout, "{}", clean(&row.to_string()).trim_end()).is_err() {
@@ -387,13 +505,27 @@ impl Drop for Restore {
             Show,
             DisableMouseCapture,
             DisableBracketedPaste,
-            LeaveAlternateScreen
+            LeaveAlternateScreen,
+            terminal::EnableLineWrap
         );
         let _ = terminal::disable_raw_mode();
+        #[cfg(target_os = "macos")]
+        {
+            // Restoring canonical mode sets PENDIN on Darwin. Let the line
+            // discipline reprocess pending bytes without consuming them.
+            use nix::poll::{PollFd, PollFlags, poll};
+            use std::os::fd::AsFd;
+            let stdin = io::stdin();
+            let _ = poll(&mut [PollFd::new(stdin.as_fd(), PollFlags::POLLIN)], 0u16);
+        }
     }
 }
 #[derive(Default)]
 struct Screen {
+    appearance: theme::Appearance,
+    dialog: Option<dialog::Dialog>,
+    copy_picker: Option<copy::Pending>,
+    waiting_for_question: bool,
     log: Log,
     history: Vec<String>,
     images: Vec<tempfile::NamedTempFile>,
@@ -404,29 +536,42 @@ struct Screen {
     input: String,
     cursor: usize,
     scroll: usize,
+    scroll_anchor: Option<(usize, usize, usize, usize)>,
+    jump: Option<bool>,
+    copy_rows: Vec<transcript::CopyText>,
+    last_click: Option<(Instant, u16, u16)>,
+    select_word: bool,
+    matches: usize,
     selected: usize,
     files: Option<Vec<String>>,
-    commands: Vec<String>,
+    commands: crate::skills::Menu,
     sessions: Vec<(String, String)>,
     session_picker: picker::Sessions,
     killed: String,
-    deleting: bool,
+    edits: editing::Edits,
+    saved: Option<editing::Saved>,
+    ctrl_x: bool,
+    column: Option<usize>,
+    ctrl_c: Option<Instant>,
+    flash: Option<(Instant, String)>,
+    moving: bool,
+    vi: vi::Vi,
     status: Status,
     theme: Theme,
     busy: Option<Instant>,
     queued: Queue,
-    question: Option<mpsc::Sender<char>>,
     pastes: Vec<String>,
     files_loaded: Option<Instant>,
     models: picker::Models,
     expanded: bool,
-    history_search: bool,
-    search: bool,
     match_at: usize,
     help: bool,
     help_page: usize,
     menu_closed: bool,
     last_escape: Option<Instant>,
+    cleared_drops: Option<(usize, crate::images::Drops)>,
+    retry_wait: Option<(Instant, Duration, String)>,
+    quit_warning: Option<Instant>,
     clear: bool,
     mouse: bool,
     drag: Option<((u16, u16), (u16, u16))>,
@@ -435,75 +580,173 @@ struct Screen {
     vim: bool,
     normal: bool,
     thought: String,
+    thought_ready: bool,
     streamed: usize,
     compacting: bool,
-    edit: Option<(Instant, u64, u64)>,
+    edit: Option<(Instant, f64, f64)>,
     height: usize,
 }
 
 pub(crate) fn clean(s: &str) -> String {
-    s.chars()
-        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
-        .collect()
+    static ESCAPES: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|",
+            r"\x1b[()][A-Z0-9]|[\x00-\x08\x0b-\x1f\x7f-\x9f]"
+        ))
+        .expect("terminal control sequence pattern")
+    });
+    ESCAPES.replace_all(s, "").into_owned()
 }
 impl Screen {
+    fn run_live(&mut self, command: &str, args: &str) {
+        let (Some(summary), Some(source)) = (&self.status.live, &self.status.source) else {
+            return;
+        };
+        // This thread owns the screen. Capture the shared console formatter's
+        // output locally so that it cannot mix with a running tool's stdout.
+        let (tx, rx) = mpsc::channel();
+        let prior = UPDATES.replace(Some(tx));
+        let result = summary.run(
+            &crate::auth::Store(source.home.clone()),
+            &source.route,
+            command,
+            args,
+        );
+        UPDATES.replace(prior);
+        for update in rx.try_iter() {
+            if let Update::Output(text, dim) = update {
+                self.log.push(Entry::Note(clean(text.trim_end()), dim));
+            } else {
+                self.update(update);
+            }
+        }
+        if let Err(error) = result {
+            self.log.push(Entry::Note(
+                clean(&format!("{command} failed, {error:#}")),
+                true,
+            ));
+        }
+    }
+
+    fn finish_thought(&mut self, finished: bool) {
+        if self.thinking == "full"
+            && let Some(note) = crate::reasoning::note(&self.thought, finished, true)
+        {
+            self.log.close();
+            self.log.push(Entry::Note(note, true));
+        }
+        self.thought.clear();
+        self.thought_ready = false;
+    }
+
     fn update(&mut self, u: Update) -> bool {
         match u {
+            Update::ModelNames(reply) => self.models.request(self.status.source.as_deref(), reply),
+            Update::Dialog(dialog) => {
+                self.waiting_for_question = false;
+                self.copy_picker = None;
+                self.dialog = Some(dialog);
+            }
+            Update::QuestionsDone => {
+                self.dialog = None;
+                self.waiting_for_question = false;
+            }
             Update::Output(s, dim) => {
                 if dim && s.starts_with("[harness] turn ") {
                     return true;
                 }
                 let text = clean(&s);
-                if let Some((_, out, _)) = &mut self.log.running {
-                    out.push_str(&text);
-                } else if !text.trim().is_empty() {
+                if !text.trim().is_empty() {
                     self.log.push(Entry::Note(text.trim_end().to_owned(), dim));
                 }
             }
-            Update::Tool(cmd) => {
-                self.log.running = Some((cmd, String::new(), Instant::now()));
+            Update::Tool(step) => {
+                self.log.close();
+                self.log.add_step(step);
             }
-            Update::ToolEnd(out) => {
-                if let Some((cmd, _, _)) = self.log.running.take() {
-                    self.log.push(Entry::Tool(cmd, out));
-                }
-            }
+            Update::ToolProgress(out) => self.log.update_step(out, false),
+            Update::ToolEnd(out) => self.log.update_step(out, true),
             Update::Delta(s) => {
+                if !self.thought.is_empty() {
+                    self.finish_thought(true);
+                }
                 self.streamed += s.chars().count();
                 self.log.partial.push_str(&s);
             }
-            Update::Thought(s) => self.thought.push_str(&s),
-            Update::End => {
-                if self.thinking == "full" && !self.thought.is_empty() {
-                    self.log.push(Entry::Note(self.thought.clone(), true));
+            Update::Thought(s) => {
+                if self.thought_ready {
+                    self.finish_thought(true);
                 }
+                self.thought.push_str(&s);
+            }
+            Update::ThoughtReady => self.thought_ready = true,
+            Update::ThoughtEnd(finished) => self.finish_thought(finished),
+            Update::RetryWait(wait) => self.retry_wait = wait,
+            Update::Retry => {
+                self.streamed = self
+                    .streamed
+                    .saturating_sub(self.log.partial.chars().count());
+                self.log.partial.clear();
                 self.thought.clear();
+                self.thought_ready = false;
+            }
+            Update::End => {
+                if !self.log.partial.is_empty() {
+                    self.edit = None;
+                }
+                self.finish_thought(true);
                 self.log.close();
             }
             Update::Receipt(status) => {
-                if matches!(status.as_str(), "error" | "interrupted" | "stopped_refusal") {
-                    self.restore_queue();
+                self.edit = None;
+                self.quit_warning = None;
+                if !matches!(status.as_str(), "done" | "idle" | "replied") {
+                    let count = self.restore_queue();
+                    if count > 0 {
+                        self.log.push(Entry::Note(
+                            format!("Not sent · {count} back in the input"),
+                            true,
+                        ));
+                    }
                 }
                 self.log.close();
-                self.log.push(Entry::receipt(
-                    &status,
-                    self.busy.map_or(0, |start| start.elapsed().as_secs()),
-                ));
+                let elapsed = self
+                    .busy
+                    .take()
+                    .map_or(0, |start| start.elapsed().as_secs());
+                self.log.push(Entry::receipt(&status, elapsed));
+                self.notify(elapsed, &status);
             }
             Update::Compacting(active) => self.compacting = active,
-            Update::Edit(before, after) => {
-                self.edit = Some((Instant::now(), before, after));
-                if let Some(budget) = &mut self.status.budget {
+            Update::Edit {
+                live,
+                note,
+                counts,
+                animate,
+            } => {
+                self.log.close();
+                self.log.push(Entry::Note(note, false));
+                self.status.live = live;
+                self.edit = None;
+                if let Some((before, after)) = counts
+                    && let Some(budget) = &mut self.status.budget
+                {
                     budget.used = after;
+                    let share = |n: u64| (n as f64 / budget.window.max(1) as f64).min(1.);
+                    let (from, to) = (share(before), share(after));
+                    if animate && (to - from).abs() > 0.005 {
+                        self.edit = Some((Instant::now(), from, to));
+                    }
                 }
             }
             Update::Login(service, home, tx) => {
                 let result = env::current_exe().and_then(|exe| {
-                    self.run_external(
-                        std::process::Command::new(exe)
-                            .args(["login", &service])
-                            .env("CODER_HOME", home),
-                    )
+                    let mut command = std::process::Command::new(exe);
+                    command.args(["login", &service]).env("CODER_HOME", home);
+                    if service == "copilot" {
+                        command.args(["--allow-plaintext", "--default"]);
+                    }
+                    self.run_external(&mut command)
                 });
                 let _ = tx.send(result);
             }
@@ -517,16 +760,18 @@ impl Screen {
                 self.vim = vim;
                 self.normal &= vim;
                 self.mouse = mouse;
-                self.theme = Theme::new(&theme);
+                if theme != "auto" || !self.appearance.auto {
+                    self.theme = Theme::new(&theme);
+                }
+                self.appearance.configure(theme == "auto");
                 self.log.invalidate();
             }
             Update::Session(log, h, c) => {
                 self.log = Log::from(log);
                 self.history = h;
-                self.commands = c
-                    .into_iter()
-                    .filter(|s| !s.chars().any(char::is_control))
-                    .collect();
+                self.cleared_drops = None;
+                self.last_escape = None;
+                self.commands = c;
                 self.scroll = 0;
                 self.files = None;
                 self.files_loaded = None;
@@ -540,34 +785,74 @@ impl Screen {
                 self.menu_closed = false;
                 self.set_input("/resume ".into());
             }
-            Update::Editor(path) => {
-                if let Err(e) = self.external_editor(&path) {
-                    self.log.push(Entry::Note(e.to_string(), true));
-                }
+            Update::Editor(path, done) => {
+                let result = fs::read(&path).and_then(|before| {
+                    self.external_editor(&path, false)?;
+                    Ok(if fs::read(&path)? == before {
+                        "The context is unchanged."
+                    } else {
+                        "Your edits are sent with the next message. Coder reports and ignores invalid edits."
+                    })
+                });
+                let notice = match result {
+                    Ok(message) => message.to_string(),
+                    Err(error) => format!("/context failed, {error}"),
+                };
+                self.log.push(Entry::Note(clean(&notice), true));
+                let _ = done.send(());
             }
             Update::Suggestion(text) => self.suggestion = text,
             Update::Correct(text) => {
-                if self.input.is_empty() {
+                self.log.push(Entry::Note(self.command_hint(&text), true));
+                if self.input.is_empty() && self.prompt().is_none() {
                     self.set_input(text);
                     self.menu_closed = true;
                 }
             }
             Update::Input(text) => self.set_input(clean(&text)),
-            Update::Question(text, answer) => {
-                self.question = Some(answer);
-                self.log.push(Entry::Note(text, false));
-                self.scroll = 0;
+            Update::Restore(mut input) => {
+                self.waiting_for_question = false;
+                input.text = clean(&input.text);
+                if matches!(self.log.entries.back(), Some(Entry::User(s)) if s == &input.text) {
+                    self.log.entries.pop_back();
+                    self.log.invalidate();
+                }
+                self.queued.lines().push_front(input);
+                self.restore_queue();
             }
             Update::Active(busy) => {
                 self.busy = busy.then(Instant::now);
+                self.quit_warning = None;
                 self.streamed = 0;
                 self.thought.clear();
+                self.thought_ready = false;
             }
             Update::Delivered(text) => self.log.push(Entry::User(text)),
             Update::Quit => return false,
         }
         true
     }
+    fn apply_updates(
+        &mut self,
+        rx: &mpsc::Receiver<Update>,
+        tx: &mpsc::Sender<Input>,
+        dirty: &mut bool,
+    ) -> bool {
+        for update in rx.try_iter() {
+            if matches!(update, Update::Active(false)) {
+                for line in self.queued.lines().drain(..) {
+                    self.log.push(Entry::User(line.text.clone()));
+                    let _ = tx.send(line);
+                }
+            }
+            if !self.update(update) {
+                return false;
+            }
+            *dirty = true;
+        }
+        true
+    }
+
     fn run(
         &mut self,
         rx: mpsc::Receiver<Update>,
@@ -580,18 +865,29 @@ impl Screen {
         let mut captured = false;
         let mut pending = std::collections::VecDeque::new();
         let mut drawn = Instant::now();
+        let mut reader = vt::Reader::default();
+        let mut size = terminal::size()?;
+        self.appearance.attached = true;
         loop {
-            for update in rx.try_iter() {
-                if matches!(update, Update::Active(false)) {
-                    for line in self.queued.lines().drain(..) {
-                        self.log.push(Entry::User(line.text.clone()));
-                        let _ = tx.send(line);
+            if !self.apply_updates(&rx, &tx, &mut dirty) {
+                return Ok(());
+            }
+            if self.waiting_for_question
+                || (self.dialog.is_none()
+                    && self.status.model.is_empty()
+                    && !self.session_picker.active)
+            {
+                // The composer must not receive input before replay or between sign-in fields.
+                match rx.recv() {
+                    Ok(update) => {
+                        if !self.update(update) {
+                            return Ok(());
+                        }
+                        dirty = true;
+                        continue;
                     }
+                    Err(_) => return Ok(()),
                 }
-                if !self.update(update) {
-                    return Ok(());
-                }
-                dirty = true;
             }
             if self.clear {
                 // A fresh framebuffer avoids a cursor-position query on PTYs that never answer one.
@@ -608,6 +904,22 @@ impl Screen {
                 }
                 captured = self.mouse;
             }
+            if self.ctrl_c.is_some() && !self.confirming_ctrl_c() {
+                self.ctrl_c = None;
+                dirty = true;
+            }
+            if self
+                .flash
+                .as_ref()
+                .is_some_and(|(t, _)| t.elapsed() >= Duration::from_secs(2))
+            {
+                self.flash = None;
+                dirty = true;
+            }
+            if self.last_escape.is_some() && !self.confirming_escape() {
+                self.last_escape = None;
+                dirty = true;
+            }
             if self
                 .edit
                 .is_some_and(|(t, _, _)| t.elapsed() > Duration::from_secs(3))
@@ -616,9 +928,18 @@ impl Screen {
                 dirty = true;
             }
             if self.models.poll() {
+                if let Some(error) = self.models.error.take()
+                    && self.input.starts_with("/model")
+                {
+                    self.log.push(Entry::Note(clean(&error), true));
+                }
                 dirty = true;
             }
-            if dirty
+            // Paint a burst of ordinary keys together, including a dropped
+            // path. Still process each key through the active input mode.
+            let typing = matches!(pending.front(), Some(Event::Key(k))
+                if k.code.as_char().is_some() && !k.modifiers.intersects(event::KeyModifiers::CONTROL | event::KeyModifiers::ALT));
+            if dirty && (!typing || pending.len().is_multiple_of(512))
                 || (self.busy.is_some() || self.edit.is_some())
                     && drawn.elapsed() >= Duration::from_millis(50)
             {
@@ -626,13 +947,58 @@ impl Screen {
                 dirty = false;
                 drawn = Instant::now();
             }
-            if pending.is_empty() && !event::poll(Duration::from_millis(20))? {
-                continue;
+            if pending.is_empty() {
+                reader.poll(&mut pending)?;
+                for report in reader.reports.drain(..) {
+                    if let Some(theme) = self.appearance.report(report) {
+                        self.theme = theme;
+                        self.log.invalidate();
+                        dirty = true;
+                    }
+                }
+                if let Ok(new_size) = terminal::size()
+                    && new_size != size
+                {
+                    size = new_size;
+                    self.clear = true;
+                    self.drag = None;
+                    dirty = true;
+                }
+                if pending.is_empty() {
+                    continue;
+                }
             }
             dirty = true;
-            let Some(event) = self.read_event(&mut pending)? else {
+            let Some(event) = self.read_event(&mut pending) else {
                 continue;
             };
+            // The agent can begin a request while poll is waiting for a key.
+            // Apply the new busy state before deciding what Ctrl-C should do.
+            if !self.apply_updates(&rx, &tx, &mut dirty) {
+                return Ok(());
+            }
+            if self.models.waiting.is_some() {
+                if let Event::Key(k) = event
+                    && (k.code == event::KeyCode::Esc
+                        || k.code == event::KeyCode::Char('c')
+                            && k.modifiers.contains(event::KeyModifiers::CONTROL))
+                    && let Some(reply) = self.models.waiting.take()
+                {
+                    let _ = reply.send(None);
+                }
+                continue;
+            }
+            if let Some(dialog) = &mut self.dialog {
+                if dialog.event(event) {
+                    self.dialog = None;
+                    if self.copy_picker.is_some() {
+                        self.finish_copy();
+                    } else {
+                        self.waiting_for_question = true;
+                    }
+                }
+                continue;
+            }
             match event {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
                     if !self.key(k, &tx, &cancel) {
@@ -647,10 +1013,15 @@ impl Screen {
                 Event::Mouse(m) => match m.kind {
                     MouseEventKind::Down(MouseButton::Left) => {
                         let at = (m.row, m.column);
+                        self.select_word = self.last_click.is_some_and(|(when, y, x)| {
+                            (y, x) == at && when.elapsed() < Duration::from_millis(450)
+                        });
+                        self.last_click = Some((Instant::now(), m.row, m.column));
                         self.drag = Some((at, at));
                         self.selection.clear();
                     }
                     MouseEventKind::Drag(MouseButton::Left) => {
+                        self.select_word = false;
                         if let Some((_, end)) = &mut self.drag {
                             *end = (m.row, m.column);
                         }

@@ -1,0 +1,252 @@
+//! Exercise saved sessions created outside Coder, including hand-edited transcripts.
+
+// Rust guideline compliant 2026-08-12
+
+use super::{Fixture, bash, body, reply, success, text};
+use serde_json::{Value, json};
+use std::{fs, path::PathBuf};
+
+fn saved(f: &Fixture, id: &str, messages: Value, meta: Value, transcript: Value) -> PathBuf {
+    let dir = f.home.path().join("sessions").join(id);
+    fs::create_dir_all(dir.join(".state")).unwrap();
+    fs::create_dir_all(dir.join("log")).unwrap();
+    fs::write(dir.join("log/journal.jsonl"), b"{\"kind\":\"test\"}\n").unwrap();
+    for (path, value) in [
+        (
+            "session.json",
+            json!({"id":id,"cwd":f.home.path().canonicalize().unwrap(),"interactive":true,"agent":false}),
+        ),
+        ("config.json", json!({"model":"custom","api_base":f.base})),
+        ("messages.json", messages),
+        (".state/meta.json", meta),
+        ("transcript.json", transcript),
+    ] {
+        fs::write(dir.join(path), value.to_string()).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn rejected_edit_after_restart_restores_accepted_input_and_unrepeated_tool_results() {
+    let f = Fixture::new();
+    let task = f.home.path().join("task");
+    fs::create_dir(&task).unwrap();
+    fs::write(
+        task.join("config.json"),
+        json!({"workdir":"workspace","api_base":f.base,"model":"test"}).to_string(),
+    )
+    .unwrap();
+    fs::write(task.join("task.md"), "initial").unwrap();
+    let first = f
+        .cmd(&["--max-turns", "1", "run-session", "--allow-bash", "task"])
+        .spawn()
+        .unwrap();
+    let mut req = f.request("/responses");
+    let accepted = body(&mut req)["input"].clone();
+    let command = r#"printf x >> executions
+printf '%s' '{"items":[{"role":"user","content":"bad edit"}]}' > "$CODER_SESSION/transcript.json"
+printf retained-result"#;
+    reply(req, 200, bash(command));
+    success(first);
+    let checkpoint = f.read("task/.state/transcript.last_good.json");
+    assert_eq!(checkpoint["items"], accepted);
+    assert_eq!(checkpoint["tail"][1]["call_id"], "edit");
+    let child = f
+        .cmd(&[
+            "run-session",
+            "--allow-bash",
+            "task",
+            "--message",
+            "follow-up",
+        ])
+        .spawn()
+        .unwrap();
+    let mut req = f.request("/responses");
+    let edited = body(&mut req);
+    assert_eq!(edited["input"][0]["content"], "bad edit");
+    reply(
+        req,
+        422,
+        json!({"error":{"message":"input[0].content: unknown variant `bad`"}}),
+    );
+    let mut req = f.request("/responses");
+    let restored = body(&mut req);
+    let input = &restored["input"];
+    assert_eq!(input[0], accepted[0]);
+    assert_eq!(input[1]["call_id"], "edit");
+    assert_eq!(input[2]["call_id"], "edit");
+    assert!(
+        input[2]["output"]
+            .as_str()
+            .unwrap()
+            .starts_with("retained-result")
+    );
+    assert_eq!(input.to_string().matches("follow-up").count(), 1);
+    assert!(input.to_string().contains("HTTP 422"));
+    reply(req, 200, text("finished"));
+    assert_eq!(success(child), "finished\n");
+    assert_eq!(fs::read(task.join("workspace/executions")).unwrap(), b"x");
+    let meta = f.read("task/.state/meta.json");
+    assert_eq!(meta["status"], "idle");
+    assert_eq!(meta["transcript_edit_pending"], false);
+    assert!(
+        f.read("task/.state/transcript.last_good.json")
+            .get("tail")
+            .is_none()
+    );
+}
+
+#[test]
+fn empty_sessions_do_not_displace_conversations_and_untitled_rows_can_resume() {
+    let f = Fixture::new();
+    let older = saved(
+        &f,
+        "older",
+        json!([]),
+        json!({"turn":1}),
+        json!([{
+            "role":"user","content":[{"text":"<context>details</context>  你好 "},null,{},{"text":1},{"text":"world\nsecond line"}]
+        }]),
+    );
+    let mut info = f.read("sessions/older/session.json");
+    info["updated"] = json!(1);
+    fs::write(older.join("session.json"), info.to_string()).unwrap();
+    saved(
+        &f,
+        "recent",
+        json!([{"time":10,"text":"private input"}]),
+        json!(42),
+        json!({"items":[{"role":"user","content":"<context>hidden</context>"}]}),
+    );
+    let empty = saved(
+        &f,
+        "empty",
+        json!([]),
+        json!({"turn":0}),
+        json!({"items":[]}),
+    );
+    fs::write(empty.join("task.md"), "unused").unwrap();
+    let bad = saved(
+        &f,
+        "invalid",
+        json!([{"time":99}]),
+        json!({"turn":42}),
+        json!([]),
+    );
+    fs::write(bad.join("session.json"), "[]").unwrap();
+    let listed = success(f.cmd(&["sessions"]).spawn().unwrap());
+    let rows: Vec<_> = listed.lines().collect();
+    assert_eq!(rows.len(), 2, "{listed}");
+    assert!(rows[0].starts_with("recent ") && rows[0].ends_with("(untitled)"));
+    assert!(rows[1].starts_with("older ") && rows[1].ends_with("你好 world"));
+    assert!(!listed.contains("private input") && !listed.contains("hidden"));
+    fs::write(f.home.path().join("sessions/recent/.state/meta.json"), "{}").unwrap();
+    let child = f.cmd(&["-c", "-p", "next"]).spawn().unwrap();
+    let mut req = f.request("/responses");
+    let sent = body(&mut req);
+    assert!(
+        sent["input"]
+            .to_string()
+            .contains("<context>hidden</context>")
+    );
+    assert_ne!(sent["prompt_cache_key"], "recent");
+    reply(req, 200, text("ok"));
+    success(child);
+    success(
+        f.cmd(&["sessions", "rm", "empty", "--yes"])
+            .spawn()
+            .unwrap(),
+    );
+    assert!(!empty.exists());
+}
+
+#[test]
+fn fork_tolerates_malformed_records_without_editing_the_parent() {
+    for (transcript, meta, items, title) in [
+        (json!(null), json!(42), json!([]), "Untitled"),
+        (json!({"items":5}), json!([]), json!([]), "Untitled"),
+        (json!({"items":[1]}), json!(null), json!([]), "Untitled"),
+        (
+            json!([{"role":"user","content":123}]),
+            json!("broken"),
+            json!([{"role":"user","content":123}]),
+            "Untitled",
+        ),
+        (
+            json!([false,{"role":"user","content":"Hello"}]),
+            json!({}),
+            json!([{"role":"user","content":"Hello"}]),
+            "Hello",
+        ),
+    ] {
+        let f = Fixture::new();
+        let source = saved(
+            &f,
+            "original",
+            json!([{"time":1,"text":"private input"}]),
+            meta,
+            transcript,
+        );
+        let files = [
+            "session.json",
+            "config.json",
+            "transcript.json",
+            "messages.json",
+            ".state/meta.json",
+            "log/journal.jsonl",
+        ];
+        let before = files.map(|p| fs::read(source.join(p)).unwrap());
+        success(f.cmd(&["--resume", "original", "--fork"]).spawn().unwrap());
+        let copy = fs::read_dir(source.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p != &source)
+            .unwrap();
+        let read =
+            |name| serde_json::from_slice::<Value>(&fs::read(copy.join(name)).unwrap()).unwrap();
+        assert_eq!(read("transcript.json"), json!({"items":items}));
+        assert_eq!(read("session.json")["title"], format!("{title} (branch)"));
+        assert_eq!(read("config.json")["progress_updates"], false);
+        assert_eq!(before, files.map(|p| fs::read(source.join(p)).unwrap()));
+    }
+}
+
+#[test]
+fn an_idle_process_never_sends_a_draft_to_a_changed_connection() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::Stdio,
+        time::Duration,
+    };
+    let f = Fixture::new();
+    let mut child = f
+        .cmd(&["--plain", "--api-base", &f.base])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let mut prompt = vec![];
+    err.read_until(b'>', &mut prompt).unwrap();
+    assert!(prompt.ends_with(b"coder>"), "{prompt:?}");
+    let dir = super::runtime::session(&f);
+    let path = dir.join("config.json");
+    let mut cfg: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    cfg["api_base"] = json!(format!("{}/changed", f.base));
+    fs::write(path, cfg.to_string()).unwrap();
+    writeln!(child.stdin.take().unwrap(), "hold this draft").unwrap();
+    let mut error = String::new();
+    std::io::Read::read_to_string(&mut err, &mut error).unwrap();
+    assert!(!child.wait().unwrap().success());
+    assert!(error.contains("session connection changed"), "{error}");
+    assert!(
+        f.server
+            .recv_timeout(Duration::from_millis(100))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !fs::read_to_string(dir.join("transcript.json"))
+            .unwrap()
+            .contains("hold this draft")
+    );
+}

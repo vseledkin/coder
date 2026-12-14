@@ -49,8 +49,7 @@ fn welcome_and_shortcuts_fit_each_terminal_width() {
             assert_eq!(start[21], "  files");
             assert_eq!(start[23], "  gpt-6.3-astra · high");
         } else {
-            assert!(start[0].starts_with("   ▄███▄"));
-            assert!(start[0].contains("Coder  v"));
+            assert!(start[0].starts_with("  Coder  v"));
             assert_eq!(start[21], "› Ask anything · / commands · @ files");
             assert_eq!(start[23], "  gpt-6.3-astra · high   ? for shortcuts");
         }
@@ -207,17 +206,17 @@ fn collapsed_content_round_trips_and_deletes_as_a_unit() {
 }
 #[test]
 fn confirmation_defaults_to_keeping_files() {
-    for (key, want) in [
-        (K::Enter, 'n'),
-        (K::Esc, 'n'),
-        (K::Char('y'), 'y'),
-        (K::Char('c'), 'c'),
-    ] {
-        let mut s = Screen::default();
-        let (tx, rx) = mpsc::channel();
-        s.update(Update::Question("Confirm?".into(), tx));
-        press(&mut s, key, M::NONE);
-        assert_eq!(rx.recv().unwrap(), want);
+    for (key, want) in [(K::Enter, Some("keep")), (K::Esc, None)] {
+        let (mut dialog, reply) = super::dialog::Dialog::local_picker(
+            "Confirm?",
+            "",
+            vec![
+                ("keep".into(), "Keep".into()),
+                ("yes".into(), "Restore".into()),
+            ],
+        );
+        assert!(dialog.event(crossterm::event::Event::Key(KeyEvent::new(key, M::NONE))));
+        assert_eq!(reply.recv().unwrap().as_deref(), want);
     }
 }
 #[test]
@@ -233,7 +232,8 @@ fn queue_withdrawal_preserves_duplicates_and_restores_draft() {
     assert_eq!(s.queued.lines().len(), 1);
     s.insert(" draft");
     s.update(Update::Receipt("interrupted".into()));
-    assert_eq!(s.input, "same\nsame draft");
+    assert_eq!(s.input, "same\n\nsame draft");
+    assert_eq!(s.cursor, 4);
     assert!(s.queued.lines().is_empty());
 }
 #[test]
@@ -282,8 +282,12 @@ fn menu_selects_arguments_and_filters_session_titles() {
 fn running_command_becomes_expandable_output() {
     let mut s = Screen::default();
     s.update(Update::Active(true));
-    s.update(Update::Tool("example".into()));
-    s.update(Update::Output("live\x1b[2J\n".into(), false));
+    s.update(Update::Tool(super::Step::new(
+        "example".into(),
+        String::new(),
+        false,
+    )));
+    s.update(Update::ToolProgress(super::clean("live\x1b[2J\n")));
     let frame = lines(&draw(&mut s, 100, 24)).join("\n");
     assert!(frame.contains("Running…") && frame.contains("live") && !frame.contains('\x1b'));
     s.update(Update::ToolEnd(
@@ -291,7 +295,7 @@ fn running_command_becomes_expandable_output() {
     ));
     s.update(Update::Active(false));
     let frame = lines(&draw(&mut s, 100, 24)).join("\n");
-    assert!(frame.contains("exit 0 · 1.2s") && !frame.contains("hidden"));
+    assert!(frame.contains("Ran 1 shell command") && !frame.contains("hidden"));
     press(&mut s, K::Char('o'), M::CONTROL);
     assert!(lines(&draw(&mut s, 100, 24)).join("\n").contains("hidden"));
 }
@@ -359,7 +363,7 @@ fn vim_and_summary_modes_apply_to_the_current_session() {
     assert!(
         lines(&draw(&mut s, 100, 24))
             .join("\n")
-            .contains("Checking sources")
+            .contains("◇ Checked sources")
     );
 }
 
@@ -419,10 +423,52 @@ fn ruler_distinguishes_early_compaction_from_reserved_space() {
     assert_eq!(rows[21].matches('░').count(), 8);
     assert!(rows[22].contains("25k to compact"));
     assert!(rows[22].ends_with("10k reserve"));
-    s.update(Update::Edit(25_000, 8_000));
+    s.update(Update::Edit {
+        live: None,
+        note: "Context compacted".into(),
+        counts: Some((25_000, 8_000)),
+        animate: true,
+    });
     let rows = lines(&draw(&mut s, 94, 24));
     assert!(rows[22].contains("8k used (8%)"));
     assert!(rows[22].contains("42k to compact"));
+    s.update(Update::Delta("next response".into()));
+    assert!(
+        !lines(&draw(&mut s, 94, 24))
+            .join("")
+            .contains("next response")
+    );
+    s.update(Update::End);
+    assert!(s.edit.is_none());
+    assert!(
+        lines(&draw(&mut s, 94, 24))
+            .join("")
+            .contains("next response")
+    );
+}
+
+#[test]
+fn ruler_updates_every_edit_but_animates_only_substantial_text_changes() {
+    let mut s = Screen::default();
+    s.status.budget = Some(astra_budget(10_000));
+    for (before, after, animate, expected) in [
+        (10_000, 100_000, false, false),
+        (100_000, 100_100, true, false),
+        (100_100, 200_000, true, true),
+        (200_000, 20_000, true, true),
+    ] {
+        s.update(Update::Edit {
+            live: None,
+            note: "Context edited".into(),
+            counts: Some((before, after)),
+            animate,
+        });
+        assert_eq!(s.status.budget.as_ref().unwrap().used, after);
+        assert_eq!(s.edit.is_some(), expected);
+        if let Some((_, from, to)) = s.edit {
+            assert_eq!(to > from, after > before);
+        }
+    }
 }
 
 #[test]
@@ -464,37 +510,21 @@ fn ruler_adapts_to_tiny_terminals_menus_and_empty_sessions() {
 }
 
 #[test]
-fn coder_wordmark_uses_a_gradient_at_both_sizes() {
+fn session_header_is_plain_text_at_every_width() {
     for theme in ["light", "dark"] {
-        let mut s = Screen {
-            theme: super::Theme::new(theme),
-            ..Screen::default()
-        };
-        for w in [32, 59, 60, 64, 100] {
-            let frame = draw(&mut s, w, 24);
-            let title = &lines(&frame)[0];
-            let x = title.chars().position(|c| c == 'C').unwrap() as u16;
-            assert!(title.contains("Coder  v"));
-            assert_ne!(frame[(x, 0)].fg, frame[(x + 4, 0)].fg);
-            assert!(frame[(x, 0)].modifier.contains(Modifier::BOLD));
-            let green = |color| matches!(color, ratatui::style::Color::Rgb(r,g,b) if g>r && g>b);
-            for col in x..x + 5 {
-                assert!(green(frame[(col, 0)].fg));
-            }
-            if w >= 60 {
-                assert_eq!(frame[(2, 2)].symbol(), "█");
-                assert_ne!(frame[(2, 2)].fg, frame[(26, 2)].fg);
-                for row in 0..4 {
-                    for col in 2..32 {
-                        let cell = &frame[(col, row)];
-                        if cell.symbol() != " " {
-                            assert!(green(cell.fg));
-                        }
-                    }
-                }
-            } else {
-                assert_eq!(x, 2);
-            }
+        for width in [32, 59, 60, 64, 100] {
+            let lines =
+                super::Theme::new(theme).banner(width, "gpt", "gateway", "api key", "~/src");
+            let rows: Vec<_> = lines.iter().map(ToString::to_string).collect();
+            assert_eq!(
+                rows,
+                [
+                    concat!("  Coder  v", env!("CARGO_PKG_VERSION")),
+                    "  gpt · gateway",
+                    "  api key",
+                    "  ~/src"
+                ]
+            );
         }
     }
 }
@@ -529,6 +559,8 @@ fn session_picker_manages_other_folders_with_confirmation() {
     )
     .unwrap();
     dir.write("config.json", br#"{"model":"demo"}"#).unwrap();
+    dir.write("messages.json", br#"[{"time":1,"text":"hello"}]"#)
+        .unwrap();
     let mut s = Screen::default();
     s.update(Update::Picker(
         picker::Sessions::new(&store, "active").unwrap(),
@@ -551,7 +583,7 @@ fn session_picker_manages_other_folders_with_confirmation() {
 }
 
 #[test]
-fn queued_image_drops_preserve_original_bytes_across_withdrawal() {
+fn busy_image_drafts_require_resubmission_and_keep_original_bytes_through_recall() {
     let root = tempfile::tempdir().unwrap();
     let first = root.path().join("one.png");
     let second = root.path().join("two files.png");
@@ -569,14 +601,501 @@ fn queued_image_drops_preserve_original_bytes_across_withdrawal() {
     assert_eq!(s.display_draft().0, "compare @[Image #1] @[Image #2] ");
     std::fs::write(&first, b"replacement").unwrap();
     std::fs::remove_file(&second).unwrap();
-    press(&mut s, K::Enter, M::NONE);
+    assert!(press(&mut s, K::Enter, M::NONE).is_none());
+    assert_eq!(s.display_draft().0, "compare @[Image #1] @[Image #2] ");
+    assert!(s.queued.lines().is_empty());
+    s.update(Update::Receipt("done".into()));
+    press(&mut s, K::Char('c'), M::CONTROL);
     press(&mut s, K::Up, M::NONE);
-    press(&mut s, K::Enter, M::NONE);
-    let queued = s.queued.lines().pop_front().unwrap();
-    assert_eq!(queued.drops[first.to_str().unwrap()], png);
+    let (tx, rx) = mpsc::channel();
+    s.key(
+        KeyEvent::new(K::Enter, M::NONE),
+        &tx,
+        &AtomicBool::new(false),
+    );
+    let sent = rx.try_recv().unwrap();
+    assert_eq!(sent.drops[first.to_str().unwrap()], png);
     assert_eq!(
-        queued.drops[second.to_str().unwrap()],
+        sent.drops[second.to_str().unwrap()],
         b"\x89PNG\r\n\x1a\nsecond"
     );
     assert!(s.drops.is_empty());
+}
+
+#[test]
+fn retry_discards_the_interrupted_reply_only() {
+    let mut s = Screen::default();
+    s.update(Update::Delta("previous answer".into()));
+    s.update(Update::End);
+    s.update(Update::Delta("Hello there".into()));
+    s.update(Update::Thought("discarded".into()));
+    s.update(Update::Retry);
+    assert!(s.thought.is_empty());
+    s.update(Update::Delta("Hello there, completed".into()));
+    s.update(Update::End);
+    let view = lines(&draw(&mut s, 100, 24)).join("\n");
+    assert!(view.contains("previous answer"));
+    assert_eq!(view.matches("Hello there").count(), 1);
+    assert!(view.contains("completed"));
+}
+
+#[test]
+fn missing_credentials_restore_the_original_draft_and_dropped_bytes() {
+    let mut screen = Screen::default();
+    let mut input = super::Input::from("inspect @pic.png".to_owned());
+    input.drops.insert("pic.png".into(), vec![1, 2, 3]);
+    screen.update(Update::Delivered(input.text.clone()));
+    screen.insert("later");
+    screen.update(Update::Restore(input));
+    assert!(screen.log.entries.is_empty());
+    assert_eq!(screen.input, "inspect @pic.png\n\nlater");
+    assert_eq!(screen.cursor, "inspect @pic.png".len());
+    assert_eq!(screen.drops["pic.png"], [1, 2, 3]);
+}
+
+#[test]
+fn terminal_sequences_are_removed_without_losing_text_or_indentation() {
+    let message =
+        "a\x1b[2Jb\x1b]52;c;cGFzdGVk\x1b\\c\x1b]8;;https://example.test\x1b\\link\x1b]8;;\x1b\\";
+    assert_eq!(super::clean(message), "abclink");
+    assert_eq!(super::clean("one\ntwo\tthree"), "one\ntwo\tthree");
+}
+
+#[test]
+fn ctrl_d_while_busy_warns_in_the_footer_then_quits() {
+    let mut s = Screen::default();
+    s.update(Update::Active(true));
+    assert_eq!(press(&mut s, K::Char('d'), M::CONTROL), None);
+    assert!(
+        lines(&draw(&mut s, 40, 12))
+            .iter()
+            .any(|row| row.contains("Ctrl-D again"))
+    );
+    assert!(s.log.entries.is_empty());
+    s.quit_warning = Some(std::time::Instant::now() - std::time::Duration::from_secs(4));
+    assert_eq!(press(&mut s, K::Char('d'), M::CONTROL), None);
+    assert_eq!(
+        press(&mut s, K::Char('d'), M::CONTROL).as_deref(),
+        Some("/quit")
+    );
+    s.update(Update::Receipt("done".into()));
+    assert!(!s.confirming_quit());
+    // "Worked for" is visible before the main loop has finished saving.
+    assert_eq!(
+        press(&mut s, K::Char('d'), M::CONTROL).as_deref(),
+        Some("/quit")
+    );
+}
+
+#[test]
+fn double_escape_recovers_a_draft_with_captured_images_without_rewinding() {
+    let mut s = Screen::default();
+    s.insert("unfinished @/tmp/captured.png");
+    s.drops.insert("/tmp/captured.png".into(), vec![4, 2]);
+    assert!(press(&mut s, K::Esc, M::NONE).is_none());
+    assert!(s.input.starts_with("unfinished"));
+    assert!(press(&mut s, K::Esc, M::NONE).is_none());
+    assert!(s.input.is_empty() && s.drops.is_empty());
+    press(&mut s, K::Up, M::NONE);
+    assert_eq!(s.input, "unfinished @/tmp/captured.png");
+    assert_eq!(s.drops["/tmp/captured.png"], [4, 2]);
+    press(&mut s, K::Char('c'), M::CONTROL);
+    press(&mut s, K::Esc, M::NONE);
+    assert_eq!(press(&mut s, K::Esc, M::NONE).as_deref(), Some("/rewind"));
+}
+
+#[test]
+fn retries_show_the_remaining_wait_and_expanded_commands_keep_heredocs() {
+    use std::time::{Duration, Instant};
+    let mut s = Screen::default();
+    s.update(Update::Active(true));
+    s.update(Update::RetryWait(Some((
+        Instant::now(),
+        Duration::from_secs(8),
+        "HTTP 429".into(),
+    ))));
+    assert!(
+        lines(&draw(&mut s, 100, 24))
+            .iter()
+            .any(|row| row.contains("Retrying in 8s · HTTP 429"))
+    );
+    s.update(Update::RetryWait(Some((
+        Instant::now(),
+        Duration::ZERO,
+        "HTTP 429".into(),
+    ))));
+    assert!(
+        lines(&draw(&mut s, 100, 24))
+            .iter()
+            .any(|row| row.contains("Retrying now"))
+    );
+    s.update(Update::RetryWait(None));
+    s.update(Update::Tool(super::Step::new(
+        "cat <<EOF\nexpanded here\nEOF".into(),
+        String::new(),
+        false,
+    )));
+    press(&mut s, K::Char('o'), M::CONTROL);
+    assert!(
+        lines(&draw(&mut s, 100, 24))
+            .iter()
+            .any(|row| row.contains("expanded here"))
+    );
+}
+
+#[test]
+fn copy_rejoins_soft_wraps_skips_decorations_and_selects_a_word() {
+    let mut s = Screen::default();
+    let question =
+        "first line of a question long enough to wrap twice on a narrow screen\nsecond line";
+    let reply = "A reply paragraph that goes on long enough to wrap, ending in averyveryverylongwordthatisfoldedheretoo.";
+    s.log.push(super::Entry::User(question.into()));
+    s.log.push(super::Entry::Reply(reply.into()));
+    let rows = lines(&draw(&mut s, 40, 30));
+    let pos = |needle: &str| rows.iter().position(|row| row.contains(needle)).unwrap() as u16;
+    s.drag = Some(((pos("first line"), 0), (pos("second line"), 39)));
+    draw(&mut s, 40, 30);
+    assert_eq!(s.selection, question);
+    s.drag = Some(((pos("heretoo."), 39), (pos("A reply"), 0)));
+    let buf = draw(&mut s, 40, 30);
+    assert_eq!(s.selection, reply);
+    assert!(
+        !buf[(1, pos("A reply"))]
+            .modifier
+            .contains(Modifier::REVERSED)
+    );
+    let point = (pos("A reply"), 7);
+    s.drag = Some((point, point));
+    s.select_word = true;
+    draw(&mut s, 40, 30);
+    assert_eq!(s.selection, "reply");
+}
+
+#[test]
+fn scroll_between_user_messages_resize_and_return_to_the_latest_answer() {
+    let mut s = Screen::default();
+    for i in 0..4 {
+        s.log.push(super::Entry::User(format!("question {i}")));
+        s.log.push(super::Entry::Reply(format!(
+            "answer {i} {}",
+            "example ".repeat(130)
+        )));
+    }
+    draw(&mut s, 80, 16);
+    for (key, n) in [(K::Up, 3), (K::Up, 2), (K::Down, 3)] {
+        press(&mut s, key, M::ALT);
+        assert!(lines(&draw(&mut s, 80, 16))[0].contains(&format!("question {n}")));
+    }
+    assert!(lines(&draw(&mut s, 45, 18))[0].contains("question 3"));
+    press(&mut s, K::End, M::NONE);
+    draw(&mut s, 45, 18);
+    assert_eq!(s.scroll, 0);
+}
+
+fn type_keys(s: &mut Screen, keys: &str) {
+    for key in keys.chars() {
+        assert!(press(s, K::Char(key), M::NONE).is_none());
+    }
+}
+
+#[test]
+fn vertical_motion_remembers_a_grapheme_column_across_shorter_lines() {
+    let mut s = Screen::default();
+    s.history.push("earlier".into());
+    s.insert("👩‍💻béfg\nx\ncafe\u{301}");
+    press(&mut s, K::Up, M::NONE);
+    assert_eq!(&s.input[s.cursor..], "\ncafe\u{301}");
+    press(&mut s, K::Up, M::NONE);
+    assert_eq!(&s.input[..s.cursor], "👩‍💻béf");
+    press(&mut s, K::Char('k'), M::CONTROL);
+    assert_eq!(s.input, "👩‍💻béf\nx\ncafe\u{301}");
+    press(&mut s, K::Down, M::NONE);
+    press(&mut s, K::Char('u'), M::CONTROL);
+    assert_eq!(s.input, "👩‍💻béf\n\ncafe\u{301}");
+    press(&mut s, K::Char('y'), M::CONTROL);
+    press(&mut s, K::Home, M::NONE);
+    assert!(s.input[s.cursor..].starts_with('x'));
+    press(&mut s, K::Up, M::NONE);
+    press(&mut s, K::Up, M::NONE);
+    assert_eq!(s.input, "earlier");
+}
+
+#[test]
+fn undo_groups_typing_and_does_not_recover_sent_or_cleared_drafts() {
+    let mut s = Screen::default();
+    type_keys(&mut s, "one");
+    s.paste(" two");
+    type_keys(&mut s, " three");
+    press(&mut s, K::Char('_'), M::CONTROL);
+    assert_eq!(s.input, "one two");
+    press(&mut s, K::Char('x'), M::CONTROL);
+    press(&mut s, K::Char('u'), M::CONTROL);
+    assert_eq!(s.input, "one");
+    press(&mut s, K::Char('_'), M::ALT);
+    assert_eq!(s.input, "one two");
+    assert_eq!(press(&mut s, K::Enter, M::NONE).unwrap(), "one two");
+    press(&mut s, K::Char('_'), M::CONTROL);
+    assert_eq!(s.input, "");
+    type_keys(&mut s, "draft");
+    press(&mut s, K::Char('c'), M::CONTROL);
+    press(&mut s, K::Char('_'), M::CONTROL);
+    assert_eq!(s.input, "");
+    press(&mut s, K::Up, M::NONE);
+    assert_eq!(s.input, "draft");
+}
+
+#[test]
+fn vim_operators_do_not_split_adjacent_pastes_and_named_registers_survive_other_edits() {
+    for register in ["", "\"a"] {
+        let mut s = Screen {
+            vim: true,
+            ..Default::default()
+        };
+        let first = "pasted line\n".repeat(30);
+        let second = "other line\n".repeat(30);
+        s.paste(&first);
+        s.insert(" ");
+        s.paste(&second);
+        press(&mut s, K::Esc, M::NONE);
+        type_keys(&mut s, &format!("0{register}dw"));
+        assert_eq!(s.input, format!(" {second}"));
+        if !register.is_empty() {
+            type_keys(&mut s, "xu");
+        }
+        type_keys(&mut s, &format!("{register}p"));
+        assert_eq!(s.input, format!(" {first}{second}"));
+        assert_eq!(s.cursor, 1);
+        type_keys(&mut s, "u");
+        assert_eq!(s.input, format!(" {second}"));
+    }
+}
+
+#[test]
+fn vim_yank_delete_and_change_apply_to_logical_lines() {
+    let mut s = Screen {
+        vim: true,
+        ..Default::default()
+    };
+    s.insert("α\nbeta\ngamma");
+    press(&mut s, K::Esc, M::NONE);
+    type_keys(&mut s, "kyyp");
+    assert_eq!(s.input, "α\nbeta\nbeta\ngamma");
+    type_keys(&mut s, "2dd");
+    assert_eq!(s.input, "α\nbeta");
+    type_keys(&mut s, "ccnew");
+    assert_eq!(s.input, "α\nnew");
+    press(&mut s, K::Esc, M::NONE);
+    type_keys(&mut s, "u");
+    assert_eq!(s.input, "α\nbeta");
+}
+
+#[test]
+fn search_and_history_leave_the_draft_cursor_and_scroll_intact() {
+    let mut s = Screen {
+        scroll: 4,
+        history: vec!["prior".into(), "OTHER".into(), "prior".into()],
+        ..Default::default()
+    };
+    s.insert("unfinished");
+    press(&mut s, K::Left, M::NONE);
+    press(&mut s, K::Char('f'), M::CONTROL);
+    s.paste("n\nN");
+    assert_eq!(s.input, "n N");
+    s.matches = 3;
+    press(&mut s, K::Char('f'), M::CONTROL);
+    assert_eq!(s.match_at, 1);
+    type_keys(&mut s, "n");
+    assert_eq!(s.match_at, 2);
+    type_keys(&mut s, "N");
+    assert_eq!(s.match_at, 1);
+    s.scroll = 60;
+    press(&mut s, K::Esc, M::NONE);
+    assert_eq!(s.scroll, 4);
+    press(&mut s, K::Char('r'), M::CONTROL);
+    assert_eq!(s.choices(), ["prior", "OTHER"]);
+    type_keys(&mut s, "ot");
+    assert_eq!(s.choices(), ["OTHER"]);
+    press(&mut s, K::Esc, M::NONE);
+    assert_eq!(s.input, "unfinished");
+    assert_eq!(s.cursor, 9);
+    press(&mut s, K::Char('r'), M::CONTROL);
+    press(&mut s, K::Char('n'), M::CONTROL);
+    press(&mut s, K::Enter, M::NONE);
+    assert_eq!(s.input, "OTHER");
+    press(&mut s, K::Up, M::NONE);
+    assert_eq!(s.input, "unfinished");
+}
+
+#[test]
+fn interrupted_queue_restores_pending_items_in_order_while_finding() {
+    let mut s = Screen::default();
+    s.update(Update::Active(true));
+    for item in ["first", "again", "again"] {
+        s.insert(item);
+        press(&mut s, K::Enter, M::NONE);
+    }
+    s.insert("later");
+    press(&mut s, K::Char('f'), M::CONTROL);
+    s.insert("query");
+    s.update(Update::Receipt("interrupted".into()));
+    assert_eq!(s.input, "first\n\nagain\n\nagain\n\nlater");
+    assert_eq!(&s.input[s.cursor..], "\n\nlater");
+    assert!(s.prompt().is_none());
+}
+
+#[test]
+fn model_shortcut_and_quit_confirmation_protect_drafts() {
+    let mut s = Screen::default();
+    s.insert("draft");
+    s.update(Update::Active(true));
+    press(&mut s, K::Char('p'), M::ALT);
+    assert_eq!(s.input, "draft");
+    s.update(Update::Active(false));
+    press(&mut s, K::Char('P'), M::ALT);
+    assert_eq!(s.input, "/model ");
+    press(&mut s, K::Esc, M::NONE);
+    assert_eq!(s.input, "draft");
+    press(&mut s, K::Char('p'), M::ALT);
+    s.insert("custom-model");
+    assert_eq!(
+        press(&mut s, K::Enter, M::NONE).as_deref(),
+        Some("/model custom-model")
+    );
+    assert_eq!(s.input, "draft");
+    assert!(press(&mut s, K::Char('c'), M::CONTROL).is_none());
+    assert!(press(&mut s, K::Char('c'), M::CONTROL).is_none());
+    assert_eq!(
+        press(&mut s, K::Char('c'), M::CONTROL).as_deref(),
+        Some("/quit")
+    );
+}
+
+#[test]
+fn vim_word_motion_keeps_combining_marks_with_their_base_and_handles_fast_escape() {
+    let mut s = Screen {
+        vim: true,
+        ..Default::default()
+    };
+    s.insert("e\u{301}clair next");
+    press(&mut s, K::Char('0'), M::ALT);
+    type_keys(&mut s, "cwnew");
+    assert_eq!(s.input, "new next");
+    press(&mut s, K::Esc, M::NONE);
+    type_keys(&mut s, "u");
+    assert_eq!(s.input, "e\u{301}clair next");
+}
+
+#[test]
+fn undo_reinstates_folded_images_with_the_bytes_captured_before_file_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("image with spaces.png");
+    let bytes = b"\x89PNG\r\n\x1a\n";
+    std::fs::write(&path, bytes).unwrap();
+    let mut s = Screen::default();
+    s.paste(path.to_str().unwrap());
+    std::fs::remove_file(&path).unwrap();
+    let before = s.input.clone();
+    press(&mut s, K::Home, M::NONE);
+    press(&mut s, K::Delete, M::NONE);
+    assert_eq!(s.input, " ");
+    press(&mut s, K::Char('_'), M::CONTROL);
+    assert_eq!(s.input, before);
+    assert_eq!(s.display_draft().0, "@[Image #1] ");
+    let (tx, rx) = mpsc::channel();
+    s.key(
+        KeyEvent::new(K::Enter, M::NONE),
+        &tx,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(rx.recv().unwrap().drops[path.to_str().unwrap()], bytes);
+}
+
+#[test]
+fn consecutive_commands_have_one_summary_failure_tails_and_full_details() {
+    let mut s = Screen::default();
+    s.update(Update::Active(true));
+    for cmd in [
+        "export K=v; cd src && git grep struct",
+        "head lib.rs",
+        "cat file.rs",
+        "ls",
+        "cat > out <<EOF\none\ntwo\nEOF",
+    ] {
+        s.update(Update::Tool(super::Step::new(
+            cmd.into(),
+            String::new(),
+            false,
+        )));
+        s.update(Update::ToolEnd("all good\n[exit 0, 1.2s]".into()));
+        draw(&mut s, 110, 40);
+    }
+    for i in 1..=4 {
+        s.update(Update::Tool(super::Step::new(
+            format!("false {i}"),
+            String::new(),
+            false,
+        )));
+        s.update(Update::ToolEnd(format!(
+            "discarded\n{}\nfailed {i}\n[exit 1, 1.0s]",
+            "line\n".repeat(12)
+        )));
+    }
+    let frame = lines(&draw(&mut s, 110, 60)).join("\n");
+    assert_eq!(frame.matches("Searched for 1 pattern, read 2 files, listed 1 directory, ran 5 shell commands · 4 failed").count(),1);
+    assert!(frame.contains("failed 3") && frame.contains("and 1 more failed"));
+    assert!(
+        !frame.contains("discarded") && !frame.contains("all good") && !frame.contains("failed 4")
+    );
+    press(&mut s, K::Char('o'), M::CONTROL);
+    let full = lines(&draw(&mut s, 110, 110)).join("\n");
+    for expected in [
+        "cat > out <<EOF",
+        "one",
+        "two",
+        "all good",
+        "failed 4",
+        "discarded",
+        "exit 1 · 1.0s",
+    ] {
+        assert!(full.contains(expected), "{expected} missing from {full}");
+    }
+}
+
+#[test]
+fn stopped_command_finishes_in_place_while_another_notice_is_visible() {
+    let mut s = Screen::default();
+    s.update(Update::Active(true));
+    s.update(Update::Tool(super::Step::new(
+        "sleep 30".into(),
+        String::new(),
+        false,
+    )));
+    s.update(Update::ToolProgress("progress\n".into()));
+    s.update(Update::Output("side note".into(), false));
+    let frame = lines(&draw(&mut s, 90, 22)).join("\n");
+    assert!(frame.contains("Running 1 shell command…") && frame.contains("side note"));
+    s.update(Update::ToolEnd("[stopped]".into()));
+    s.update(Update::Receipt("interrupted".into()));
+    let frame = lines(&draw(&mut s, 90, 22)).join("\n");
+    assert!(frame.contains("Ran 1 shell command · stopped") && frame.contains("Interrupted"));
+    assert!(!frame.contains("Running") && frame.contains("side note"));
+    press(&mut s, K::Char('o'), M::CONTROL);
+    let full = lines(&draw(&mut s, 90, 22)).join("\n");
+    assert!(full.contains("progress") && full.matches("sleep 30").count() == 1);
+}
+
+#[test]
+fn manual_shell_output_is_visible_without_expanding_the_model_commands() {
+    let mut s = Screen::default();
+    s.update(Update::Tool(super::Step::new(
+        "seq 1 500".into(),
+        String::new(),
+        true,
+    )));
+    let text = (1..=500).map(|n| format!("file {n}\n")).collect::<String>();
+    s.update(Update::ToolEnd(format!("{text}[exit 0, 0.1s]")));
+    let frame = lines(&draw(&mut s, 90, 40)).join("\n");
+    assert!(frame.contains("file 8") && frame.contains("… +473 lines"));
+    press(&mut s, K::Char('o'), M::CONTROL);
+    assert!(lines(&draw(&mut s, 90, 40)).join("\n").contains("file 500"));
 }

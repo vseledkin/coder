@@ -4,8 +4,33 @@
 
 #[path = "cli/acp.rs"]
 mod acp;
+#[path = "cli/copilot.rs"]
+mod copilot;
+#[path = "cli/gateway.rs"]
+mod gateway;
+#[path = "cli/history.rs"]
+mod history;
+#[path = "cli/limits.rs"]
+mod limits;
+#[path = "cli/mcp.rs"]
+mod mcp;
+#[path = "cli/options.rs"]
+mod options;
+#[path = "cli/progress.rs"]
+mod progress;
 #[path = "cli/runtime.rs"]
 mod runtime;
+#[path = "cli/setup.rs"]
+mod setup;
+#[path = "cli/snapshots.rs"]
+mod snapshots;
+#[path = "cli/summaries.rs"]
+mod summaries;
+#[path = "cli/terminal.rs"]
+mod terminal;
+#[cfg(feature = "vertex")]
+#[path = "cli/vertex.rs"]
+mod vertex;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use reqwest::Url;
@@ -705,13 +730,10 @@ fn editable_context_preserves_the_tool_result_and_accounts_for_both_astra_price_
     let child = f.task(&["--allow-bash"]);
     let mut req = f.request("/responses");
     let initial = body(&mut req);
-    let session = f
-        .home
-        .path()
-        .canonicalize()
-        .unwrap()
-        .join("sessions")
-        .join(initial["prompt_cache_key"].as_str().unwrap());
+    let session = runtime::session(&f).canonicalize().unwrap();
+    let meta: Value =
+        serde_json::from_slice(&fs::read(session.join(".state/meta.json")).unwrap()).unwrap();
+    assert_eq!(initial["prompt_cache_key"], meta["session_id"]);
     let path = session.join("transcript.json");
     let expected = include_str!("../src/prompt.md")
         .replace("{transcript_path}", path.to_str().unwrap())
@@ -754,7 +776,7 @@ printf 'edited successfully'"#
             .starts_with("edited successfully")
     );
     assert_eq!(input[4]["role"], "developer");
-    assert!(input[4]["content"][0]["text"].as_str().unwrap().contains("turn 1 | context 272000 / 1050000 tokens | total in 272000 (cached 100000) out 1000 | $1.52"));
+    assert!(input[4]["content"][0]["text"].as_str().unwrap().contains("turn 1 | context 272,000 / 1,050,000 tokens | total in 272,000 (cached 100,000) out 1,000 | $1.52"));
     assert_eq!(read("transcript.json")["items"], *input);
     let mut final_reply = text("viewed");
     final_reply["usage"] = usage(272001);
@@ -850,7 +872,7 @@ fn project_context_obeys_trust_and_walks_from_root_to_current_folder() {
         let mut req = f.request("/responses");
         let data = body(&mut req);
         let task = data["input"][0]["content"][0]["text"].as_str().unwrap();
-        assert!(task.contains("personal instructions") && task.ends_with("</context>\n\ntest"));
+        assert!(task.contains("personal instructions") && task.ends_with("</context>\n\ntest\n"));
         assert!(!task.contains("lower precedence"));
         assert_eq!(task.contains("repo instructions"), decision == "trust");
         assert_eq!(task.contains("nested instructions"), decision == "trust");
@@ -864,7 +886,13 @@ fn project_context_obeys_trust_and_walks_from_root_to_current_folder() {
 #[test]
 fn anthropic_tool_results_precede_usage_and_include_cache_tokens_in_context() {
     let f = Fixture::new();
-    let child = f.task(&["--allow-bash", "--provider", "anthropic"]);
+    let child = f.task(&[
+        "--allow-bash",
+        "--provider",
+        "anthropic",
+        "--model",
+        "claude-opus-5-5",
+    ]);
     let mut req = f.request("/v1/messages");
     let first = body(&mut req);
     assert!(
@@ -885,7 +913,14 @@ fn anthropic_tool_results_precede_usage_and_include_cache_tokens_in_context() {
     let result = &next["messages"][2];
     assert_eq!(result["role"], "user");
     assert_eq!(result["content"][0]["tool_use_id"], "tool1");
-    let line = result["content"][1]["text"].as_str().unwrap();
+    assert_eq!(result["content"].as_array().unwrap().len(), 1);
+    let status = &next["messages"][3];
+    assert_eq!(status["role"], "system");
+    let line = status["content"].as_str().unwrap();
+    let meta: Value =
+        serde_json::from_slice(&fs::read(runtime::session(&f).join(".state/meta.json")).unwrap())
+            .unwrap();
+    assert_eq!(meta["compaction_usage"]["tokens"], 600);
     assert!(line.contains("context 600 /") && line.contains("total in 600 (cached 500) out 20"));
     reply(
         req,
@@ -906,22 +941,29 @@ fn coder_home_precedence_and_legacy_credentials() {
         cmd.env_remove("CODER_HOME");
         cmd
     };
-    // An existing Freehand home remains usable without moving any credentials.
+    // Only an explicit environment override may select a Freehand home.
     fs::create_dir(&legacy).unwrap();
     fs::write(
         legacy.join("auth.json"),
         r#"{"api_keys":{"OPENAI_API_KEY":"legacy-fixture"}}"#,
     )
     .unwrap();
-    let output = success(status().spawn().unwrap());
-    assert!(output.contains("OPENAI_API_KEY: saved") && !output.contains("legacy-fixture"));
-    assert!(!fresh.exists());
-    fs::create_dir(&fresh).unwrap();
+    let original = fs::read(legacy.join("auth.json")).unwrap();
+    let output = status().output().unwrap();
+    assert!(!output.status.success());
+    assert!(fresh.is_dir());
+    assert_eq!(
+        fresh.metadata().unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(fs::read(legacy.join("auth.json")).unwrap(), original);
+    assert!(!fresh.join("auth.json").exists());
     let out = status().output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains(".coder/auth.json"));
     let out = success(status().env("FREEHAND_HOME", &legacy).spawn().unwrap());
     assert!(out.contains(".freehand/auth.json"));
+    assert!(out.contains("OPENAI_API_KEY: saved") && !out.contains("legacy-fixture"));
     let out = status()
         .env("CODER_HOME", &fresh)
         .env("FREEHAND_HOME", &legacy)
@@ -929,6 +971,19 @@ fn coder_home_precedence_and_legacy_credentials() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains(".coder/auth.json"));
+    for (dir, name) in [(&fresh, "personal"), (&legacy, "legacy")] {
+        let skill = dir.join("skills").join(name);
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(
+            skill.join("SKILL.md"),
+            format!("---\nname: {name}\n---\nexample"),
+        )
+        .unwrap();
+    }
+    let run = |arg: &str| success(f.cmd(&[arg]).env_remove("CODER_HOME").spawn().unwrap());
+    run("trust");
+    let list = run("skills");
+    assert!(list.contains("/personal") && !list.contains("/legacy"));
 }
 
 #[test]

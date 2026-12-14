@@ -2,13 +2,19 @@
 
 Coder is a Rust port of Microsoft's Freehand agent harness for macOS and Linux.
 Run an interactive conversation or one task per invocation. The default is `gpt-6.3-astra` with
-`high` reasoning on OpenAI Responses.
+`high` reasoning on OpenAI Responses. The default home is `~/.coder`.
+See [compatibility checks](PARITY.md) for the scope and the reproducible tests.
 
 Run `make install` from the repository root to build and install the release
 binary. Cargo installs it at `~/.cargo/bin/coder` by default. With
 `~/.cargo/bin` on your `PATH`, run `coder` from any directory.
 
-To use an OpenAI API key, run these commands from the repository root.
+On a first launch without credentials, the full-screen chat offers sign-in.
+Choose ChatGPT, an API key, another provider or GitHub Copilot. Press Esc
+to skip setup and use `/login` when ready. Paste keys only into the masked
+field. Coder stores saved API keys in `~/.coder/auth.json` with mode `0600`.
+
+To use an OpenAI API key from the command line, run these commands from the repository root.
 When `make login-openai` asks for the key, paste it and press Enter.
 The terminal hides the input.
 
@@ -45,12 +51,25 @@ make stats                     # usage across sessions for the last seven days
 
 Run `coder` in a terminal for the full-screen conversation. Ratatui
 renders the screen and Crossterm handles terminal events and raw mode.
-The UI and OpenAI chat run in Rust without Python. The input stays visible
+The plain text header shows the version, model, connection and working
+directory. The UI and OpenAI chat run in Rust without Python. The input stays visible
 as replies and Bash output arrive. Replies support Markdown, tables and
 syntax highlighting for completed code blocks. The footer shows the
 model, reasoning effort, context usage and estimated cost when space allows. Use
 `coder --plain` for a line prompt. Redirecting a standard stream or
 setting `TERM=dumb` also selects plain mode.
+
+Consecutive model commands share a summary such as “Read 2 files, ran
+1 shell command”. The activity line shows what is running and its last
+four lines of output. Failed commands keep their status and output tail
+in view. Press Ctrl+O to expand commands, including multiline scripts and
+their output, then PgUp or PgDn to scroll. Large live previews retain
+the first and last 64 KiB. The saved command log holds the full output.
+
+After a turn of at least 30 seconds, Coder rings the terminal bell.
+Set `"notify": "off"` in `~/.coder/config.json` to silence it. Use
+`"notify": "system"` for macOS notifications. Other platforms use the
+terminal bell for this setting.
 
 The context ruler shows how much of the model's window the last request
 used. The filled line turns amber at 70% and red at 90%. The `┊` marker
@@ -60,11 +79,19 @@ earlier threshold you configured. After compaction or rewind, Coder
 estimates usage until the next request. On small screens the ruler
 collapses to a percentage.
 
-While the model works, send a follow-up to steer it. Press Up on an empty
-draft to take back the newest message still in the queue. On interruption
-or failure, Coder restores unsent messages before your draft. Slash commands
-wait until the task finishes. Piped lines run sequentially. Ctrl+C interrupts
-the model request, retry wait or Bash process group. Use `/quit` or EOF to exit.
+While the model works, send a text follow-up to steer it. Press Up on an
+empty draft to take back the newest message still in the queue. On
+interruption or failure, Coder restores unsent messages in order, separated
+by blank lines, with the cursor at the end of the returned messages.
+For a custom command, Coder captures the expanded prompt at submission.
+Taking it back restores the command and arguments so you can edit them.
+
+In full-screen chat, `/help`, `/status`, `/usage`, `/skills`, `/diff`, `/copy`,
+`/theme`, `/thinking`, `/vim` and `/mouse` work during a turn. Usage reflects
+the latest reported totals. Commands such as `/new` and messages with images
+stay in the draft. Press Enter again after the turn finishes to submit them.
+Piped lines run sequentially. Ctrl+C interrupts the model request, retry
+wait or Bash process group. Use `/quit` or EOF to exit.
 On exit, the full-screen UI writes up to 5,000 rendered lines to terminal
 scrollback. This can include command output. Unknown slash commands return
 to the draft for correction when the input is empty.
@@ -88,22 +115,44 @@ when a cost cap is active and in plain, print and ACP modes.
 Interactive OpenAI Responses sessions with GPT-6 or newer try live steering
 over WebSocket. Set `"mid_turn_steering": true` for a compatible gateway
 or `false` to use HTTP. If the handshake fails, Coder uses HTTP for the
-rest of the connection. Images, messages after a queued image, and sessions
-with a cost limit wait for the next step. A message handed to the live
-transport can no longer be withdrawn with Up.
+rest of the connection. Text follow-ups in sessions with a cost limit
+wait for the next step. A message handed to the live
+transport can no longer be withdrawn with Up. Steering honors `HTTPS_PROXY`,
+`HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`, including lowercase spellings.
+Localhost and loopback addresses bypass the steering proxy. HTTP and HTTPS
+proxies use CONNECT. An unavailable WebSocket falls back to HTTP.
+
+If Coder needs credentials before it can send a message, the full-screen
+editor offers sign-in and restores your draft, including any dropped
+images. Press Enter again when you want to send it.
 
 | Keys | Action |
 |---|---|
 | `/` or `@` | Suggest commands or fuzzy-match files and folders. Select with arrows, Tab to fill, Enter to accept |
 | Enter, Alt+Enter or Ctrl+J | Send, or insert a newline with the latter two shortcuts |
-| Up / Down, Ctrl+R | Recall or search prior messages |
-| Ctrl+G, Alt+P | Edit the draft in `$VISUAL` or `$EDITOR`, or choose a model |
-| Ctrl+O, Ctrl+F, PgUp / PgDn | Expand drafts and output, find text, or scroll |
-| Esc, Esc twice on an empty draft | Interrupt work, or list rewind points while idle |
+| Up / Down | Move between draft lines. At the top or bottom, browse prior messages |
+| Ctrl+R | Filter message history. Enter loads a draft and Esc returns to the original |
+| Ctrl+G or Ctrl+X Ctrl+E | Edit the draft in `$VISUAL` or `$EDITOR`. Save and exit to review the text before sending |
+| Alt+P | Choose a model while idle. The draft stays intact |
+| Ctrl+O, PgUp / PgDn | Expand drafts and output, or scroll |
+| Ctrl+F | Find text in the conversation. Enter steps back, then `n` and `N` move between results. Esc restores the draft |
+| Alt+Up / Alt+Down or Ctrl+Up / Ctrl+Down | Jump between your messages |
+| Ctrl+A / Ctrl+E | Move to the beginning or end of the current line |
+| Esc | Close the menu or interrupt a running turn |
+| Esc twice while idle | Clear a draft (Up restores it), or show rewind points on an empty draft |
+| Ctrl+C | Interrupt a turn, clear an idle draft, or press twice on empty input to quit |
+| Ctrl+Z | Suspend Coder in a shell with job control. Run `fg` to resume |
 | Ctrl+V | Paste a PNG image reference into the draft |
-| Ctrl+W, Ctrl+U, Ctrl+K | Cut a word, text before the cursor, or text after it |
+| Ctrl+W, Ctrl+U, Ctrl+K | Cut a word, cut to the start of this line, or cut to its end |
 | Ctrl+Y | Restore the last cut, including folded pastes |
-| Ctrl+D | Delete the next character or folded block, or exit on an empty draft |
+| Ctrl+_ or Ctrl+X Ctrl+U | Undo the last draft edit. Alt+_ redoes it |
+| Ctrl+D | Delete the next character or folded block. On an empty draft, exit while idle or press twice within three seconds to stop work and quit |
+
+With `/vim` enabled, Esc leaves insert mode. Use `j` and `k` to move
+between lines, `dd`, `cc` and `yy` to delete, change or copy a line, and
+`p` or `P` to put it back. A folded paste or image is one editable unit.
+For example, `"adw` cuts a folded paste into register `a` and `"ap`
+inserts it after the cursor. Use `u` to undo and `i` to resume typing.
 
 Type `?` on an empty draft for shortcut help. In Bash mode, prefix a
 command with `!` to run it yourself and add its output to the next model
@@ -116,14 +165,20 @@ goes to the model, while `!pwd` runs locally when Bash is enabled.
 message to the provider.** This includes typed or pasted prose like
 `explain shot.png`, quoted filenames, shell-escaped spaces, and explicit
 references like `@"my picture.jpg"`. PNG, JPEG, WebP and GIF images up to
-4 MB are supported. The files are also stored in the session. Headless
+4 MB are supported by default. Set `image_max_bytes` in `config.json`
+to change the attachment limit for new sessions. The limit also applies to
+image drops and ACP prompts. Files are stored in the session. Headless
 `-p` and ACP text do not scan local paths. Editors can send ACP image blocks.
 
 In full-screen chat, drop an image or a space-separated group of image paths
 into the draft. The draft shows `explain @[Image #1] here`. Ctrl+O reveals the
 underlying `@"…"` reference. Coder captures the bytes at drop time, including
-when a message waits in the queue. Replacing or removing the file before
-pressing Enter leaves the captured image intact.
+when the model is busy. Replacing or removing the file before
+pressing Enter leaves the captured image intact. The `@` file picker keeps
+the original spelling of filenames containing quotes, backslashes, Unicode,
+tabs or line breaks. It displays tabs and line breaks as `\t` and `\n`
+in the menu. Tab completes folders containing spaces, then lets you choose
+a file inside.
 
 For paths typed into a message or mentioned in pasted prose, Coder reads
 the file at send time. You can use `@"Screen Shot.png"`, `@'Screen Shot.png'`
@@ -142,8 +197,11 @@ opens the full draft. The model receives the full text.
 
 Up and Ctrl+R recall the current conversation, then earlier inputs from
 this folder, then other folders. The history includes up to 1,000 messages
-from other sessions. Alt+P opens the model picker, which shows cached or
-bundled names while it requests the active provider's list in the background.
+from other sessions. Alt+P opens the model picker. It uses a saved list
+when the session still matches the connection profile. Otherwise it shows
+cached or bundled names during discovery. If the service lists models and
+a typed name is missing, Coder offers close matches. You can use the typed
+name anyway or press Esc to keep your current model.
 
 | Goal | Commands at the prompt |
 |---|---|
@@ -152,7 +210,13 @@ bundled names while it requests the active provider's list in the background.
 | Find tools and instructions | `/skills`, `/mcp [SERVER]`, `/init`, `/review` |
 | Inspect files and Git | `/git`, `/git diff --staged`, `/worktree`, `/diff`, `/diff PATH`, `/diff all`, `/undo` |
 | Configure the screen | `/theme auto`, `/theme light`, `/theme dark`, `/thinking titles`, `/thinking full`, `/thinking off`, `/mouse off`, `/vim on` |
-| Copy a reply, the previous reply or the first code block | `/copy`, `/copy 2`, `/copy code` |
+| Copy a reply or select a code block | `/copy`, `/copy 2`, `/copy code`, `/copy code 2` |
+
+Reply numbers count back from the latest reply. If a reply contains several
+fenced code blocks, use the arrows to choose one and press Enter to copy.
+Esc cancels. Over SSH or if a local clipboard program is unavailable,
+Coder sends the selection to the terminal using OSC 52. Your terminal
+settings determine whether it accepts clipboard writes.
 
 Use `coder "Explain this project"` to start a chat with an initial message.
 The exit hint gives the command to resume a saved conversation.
@@ -161,19 +225,51 @@ folders, Ctrl+R to rename a session and Ctrl+D to move it to trash. Press
 `y` to confirm removal. Esc cancels the action. In plain mode, `--resume`
 asks for an ID or prefix.
 
-In full-screen mode, `/context` opens the editable transcript in your editor. Plain mode lists sessions or
-prints the transcript path. Use `/login` or `/logout` to choose ChatGPT,
-OpenAI or Anthropic in the terminal. Enter API keys only at the hidden
-key prompt. The current conversation retains its provider settings.
+You can keep a conversation open in more than one terminal. The session
+lock is released at the prompt. On your next submission, Coder picks up
+the other process’s completed turns and usage totals. If a turn is still
+running elsewhere, full-screen chat restores your draft so you can submit
+it later. If another process removed the conversation, Coder keeps the
+draft in a new session and waits for you to send it. Each process keeps
+its own Bash permission.
 
-Display and input preferences persist in `config.json`. Auto theme uses
-`COLORFGBG` and defaults to dark. Mouse capture supports wheel scrolling
-and drag to copy. Use `/mouse off` for the terminal's own selection.
+In full-screen mode, `/context` opens the editable transcript and reports
+whether it changed. Plain mode prints the transcript path. After an edit,
+the ruler updates as soon as Coder loads the change. When a previous token
+count is available, `/status` marks estimated context with `~` until the
+provider reports usage again. Estimates never add to billed tokens. At 85%
+of the context window Coder suggests trimming the transcript.
+
+Use `/mcp` to pick a configured server and inspect its tools. `/status` shows
+credential sources, context size, session totals, cache hits, skills, MCP
+server count and session location. It also works during a request.
+
+Use `/login` to add credentials or `/logout` to choose a saved credential
+to remove. An empty session that lacks usable credentials can switch to
+the newly configured service. Existing conversations keep their provider.
+`/new` uses the current default and honors command-line overrides.
+Choosing a different model or effort in chat replaces the corresponding
+launch override for later sessions in the same process.
+
+Display and input preferences persist in `config.json`. Auto theme checks
+the terminal background at startup and follows appearance notifications
+when supported. Use `/theme auto` to check again. If the terminal gives
+no answer, Coder uses `COLORFGBG` or defaults to dark. Drag to copy text
+without the conversation guides, or double-click a word to copy it.
+Use `/mouse off` for the terminal's own selection.
 The Vim option supports basic navigation and editing. Press Esc for
 normal mode and `i` to resume typing. The usual keys return with `/vim off`.
-Reasoning summaries depend on provider support. The default `titles`
-shows the current step, `full` adds summaries to the conversation, and
-`off` hides them.
+New interactive sessions request provider summaries by default. The session
+keeps its `reasoning_summary` setting when resumed, including with `-p`. Set
+it to `null` in the session's `config.json` to disable the request. Providers
+vary in which summaries they support.
+
+`/thinking` controls how Coder displays the summaries it receives. The
+default `titles` shows the current step in the activity line. `full` adds
+each title and its paragraphs to the conversation and replay. `off` hides
+them. Completed steps read “Checked tests” and interrupted steps keep
+“Checking tests”. In print mode, `-p` writes step titles to stderr and
+leaves stdout for the answer. `-p --json` streams structured events.
 
 With the built binary on PATH you can also script a task.
 
@@ -191,19 +287,36 @@ coder sessions rm 20261213-104215-abc
 coder stats --days 30
 ```
 
-`-c` starts a session if there is no previous task here. Resume reopens the
+The session list and `-c` skip empty chats and include untitled conversations.
+The latest user message determines the order, so a background model call
+doesn't move an older conversation to the top. You can still address an
+empty session by ID. `-c` starts a session if there is no previous task here.
+The local session ID selects the directory. A separate UUID in
+`.state/meta.json` keeps provider requests together across resumes and
+between Coder and Freehand. Forks receive a fresh UUID.
+Resume reopens the
 saved working directory and provider settings. Credentials are resolved
 again. Use `--allow-bash` on each invocation that should run commands, even
 on resume. Earlier messages and tool output remain in the conversation.
-`--fork-session` is an alias for `--fork`. A fork gets a new ID and inherits the conversation, attachments and usage
-totals. Rust stats exclude the duplicated portion of a fork's journal.
-Use `/rewind` to list stored messages. `/rewind NUMBER` archives the
-transcript, removes conversation turns starting at that message and puts
-the original text back into the full-screen editor. Usage stays recorded.
-In the full-screen UI, review the file summary first. Press `y` to restore
-the conversation and its recorded file changes, `c` to rewind only the
-conversation or Enter to cancel. `/rewind NUMBER chat` keeps files, including
-when a conflict prevents file restoration. In plain mode, `/rewind NUMBER`
+`--fork-session` is an alias for `--fork`. A fork gets a new ID and inherits
+the conversation, attachments, file snapshots and usage totals. Recovery
+runs in the branch, leaving the original journal and transcript intact.
+When forking an edited transcript, Coder keeps the objects in a bare list
+or in `items`. An unreadable JSON structure produces an empty branch
+transcript. Rust stats exclude the duplicated portion of a fork's journal.
+
+In full-screen chat, type `/rewind` or press Esc twice on empty input.
+The picker selects the newest turn first. Type to filter, or use the arrows
+and press Enter. Review the file summary and choose whether to restore
+the conversation, the files or both. The initial choice is **Never mind**.
+If later changes conflict with the checkpoint, you can still restore the
+conversation and keep your files. A conversation rewind archives the
+transcript, removes turns starting at the selected message and puts that
+message back in the editor. Usage stays recorded. Queued follow-ups stay
+with the turn that received them.
+
+Use `/rewind NUMBER` to skip the picker and review that turn directly.
+`/rewind NUMBER chat` keeps files. In plain mode, `/rewind NUMBER`
 changes only the conversation. Preview with `/rewind NUMBER files` and
 confirm with `/rewind NUMBER files --yes`. A file rewind can itself be
 reversed with `/undo`. File checkpoints cover a whole agent task, including
@@ -213,7 +326,14 @@ follow-ups delivered while it runs.
 model calls, tool calls, token totals, cache usage and estimated cost when
 available. Use `--json` to get the editable transcript or `--html` for a
 standalone page. With `-o`, the filename extension selects the format unless
-you specify a flag. A long tool result keeps its first and last 30 lines.
+you specify a flag. Markdown keeps the first and last 30 lines of long tool
+results. HTML keeps up to 400 lines, renders Markdown replies and embeds
+saved screenshots. It never fetches remote images.
+
+Both readable exports follow the conversation journal. They preserve earlier
+turns through context compaction, omit rewound messages and keep visible
+fragments of interrupted replies. For sessions without a journal, HTML falls
+back to the provider transcript. JSON always returns the current transcript.
 
 In the full-screen UI, `/export` saves `coder-SESSION_ID.html` in the
 current folder. The HTML includes inline images, messages and tool activity
@@ -221,15 +341,25 @@ without loading remote assets. Use `/export notes.md` for a Markdown journal wit
 60 lines per tool result or `/export session.json` for the current transcript.
 Exports preserve existing files and fail if the destination exists.
 `coder sessions rm ID` asks before moving a session to `$CODER_HOME/trash`.
-Use `--yes` to skip the prompt. The trace remains on disk until cleanup.
-Stats count usage events from active sessions.
+Use `--yes` to skip the prompt. Coder moves the trace into the trashed
+session as `.archived-trace`. The next eligible `coder gc` removes both.
+
+`/usage` reports calls, input, cache hits, output and estimated cost for the
+current session. For ChatGPT plans it also gives the usage dashboard link.
+`coder stats` compares active Coder sessions with local Codex and Claude Code
+logs in `~/.codex/sessions` and `~/.claude/projects`. It reads these files
+locally and prints aggregate usage. `--days` accepts fractions, so `--days 0.5`
+selects the last 12 hours. Coder uses journal timestamps. External logs are
+selected by file modification time and counted for the whole session.
+Codex totals use the last cumulative token report. Claude Code entries are
+deduplicated by message and request ID. Unpriced calls are counted separately.
 
 ### Diagnostics and maintenance
 
 | Command | Behavior |
 |---|---|
 | `coder doctor` | Check local tools, authentication, permissions, proxy settings and storage offline. |
-| `coder check [SERVICE]` | Contact the provider and test model listing, streaming and a tool round trip. This can incur provider charges. Only the fixed Bash probe can run, in a temporary directory. |
+| `coder check [SERVICE]` | Contact the provider and test model listing, streaming and a tool round trip. A ChatGPT plan check also makes two requests to test encrypted reasoning reuse. These calls can incur charges. Only the fixed Bash probe can run, in a temporary directory. |
 | `coder models --sync` | Refresh pricing, context limits and reasoning options from models.dev. Override the URL with `--catalog-url URL` or `model_catalog_url`. |
 | `coder stats --by-model --days 30` | Group recorded usage by the requested model. |
 | `coder trace [ID]` | List model requests, outcomes and usage. Defaults to the latest session here. |
@@ -241,8 +371,47 @@ Stats count usage events from active sessions.
 Traces contain **private prompts, images, tool results and model replies**.
 Coder records model request JSON before transport framing, excluding HTTP
 headers, under `$CODER_HOME/trace/ID`. Each distinct input item is stored
-once. These files use Coder's own format. The trace command reads calls
-recorded by Coder. A rewind leaves earlier trace data intact.
+once. Coder and Freehand share `requests.jsonl` and `blobs.jsonl`.
+The trace records retries, response usage and context edits. Coder
+sanitizes provider errors before recording them. `coder trace` also reads
+the older Coder `calls.jsonl` format. A rewind leaves earlier trace data intact.
+
+`coder models` and the terminal picker cache discovered context windows,
+display names and input capabilities in `models.json`. A refresh preserves
+catalog pricing, reasoning levels and entries for other providers.
+
+`/model NAME` and `/effort LEVEL` also update the defaults for new sessions
+when the current session still belongs to the active connection. Resuming
+an older connection leaves the active profile alone. Command-line `--model`
+and `--effort` overrides apply only to the session.
+
+For a gateway serving several APIs, set `gateway` in `config.json`. For example,
+
+```json
+{
+  "model": "gw-gpt-6-astra",
+  "gateway": {
+    "api_base": "http://127.0.0.1:4000/v1",
+    "api_key_env": "GATEWAY_KEY",
+    "accounts": { "gw-": "team-a" }
+  }
+}
+```
+
+Names containing `claude-` use Anthropic Messages at `anthropic_api_base`
+or the gateway base without its trailing `/v1`. Names containing `gemini-`
+use Chat Completions. Other names use Responses. The optional `accounts`
+map sends `gw-gpt-6-astra` as `gw/gpt-6-astra@team-a`. The UI and usage
+records keep the configured name. Explicit `--provider` or `--api-base`
+bypasses gateway routing. The runtime also accepts a top-level `accounts`
+map for deployment names on a single provider. A gateway's own `accounts`
+map takes priority.
+
+Gateway sessions retain their routing settings on resume. When `/model`
+or `-c --model` changes APIs, Coder converts visible messages, inline
+images and tool calls with their results, omitting provider-specific
+reasoning. Sessions created before gateway settings were recorded keep
+their original endpoint.
 
 The `/effort` picker uses the selected provider and model. The synced
 catalog takes priority over bundled Freehand effort metadata. Changing
@@ -250,6 +419,9 @@ models selects the nearest supported level. Responses requests honor
 `service_tier` from session settings. If the provider rejects encrypted
 reasoning after a model switch, Coder removes those reasoning items and
 retries once, preserving the visible conversation and tool results.
+Responses WebSockets can be enabled independently of HTTP streaming and
+prompt caching. An unsupported upgrade falls back to HTTP with the same
+service tier. Authentication and rate limits apply to the upgrade itself.
 
 Set `model_options` in `config.json` to override the connection defaults for
 a particular model. Switching models restores the defaults for any fields
@@ -277,11 +449,18 @@ history or enable tools. Auxiliary requests omit these extra fields.
 
 For Chat Completions, Coder picks the output limit field by model and
 retries once without `stream_options` if a gateway rejects that parameter.
+For streamed replies, each unindexed tool call starts a separate entry.
+Coder assigns missing call IDs without reusing IDs from the conversation.
+Either a finish reason or an explicit `[DONE]` ends a Chat Completions
+stream. A dropped connection alone never releases pending tool calls.
 Explicit refusals stop the turn with status `stopped_refusal`. Coder
 discards tool calls from the refused response and reports `refusal` to ACP.
 
 Coder preserves streamed tool signatures and reasoning metadata in the
-local transcript. The default `"send_reasoning": "auto"` replays reasoning
+local transcript by default. Set `"keep_reasoning_items": false` to omit
+reasoning from new assistant turns on Responses, Chat Completions and
+Anthropic. This leaves existing history and separate request traces intact.
+The default `"send_reasoning": "auto"` replays reasoning
 for compatible providers and models such as DeepSeek, and for histories
 with structured reasoning details. Set `send_reasoning` to `true` or `false`
 to override automatic replay. Mistral requests use matching nine-character
@@ -293,7 +472,10 @@ signature, Coder removes the prior thinking blocks and retries once. It keeps
 tool results. The default output limit is 128,000 tokens for adaptive thinking
 models and 64,000 for older Claude models. Set `max_output_tokens` to override
 it. Coder requests ephemeral prompt caching and marks up to three previous
-request boundaries within the provider's four-breakpoint limit.
+request boundaries within the provider's four-breakpoint limit. On adaptive
+Claude models, `reasoning_summary` requests summarized thinking.
+`"parallel_tool_calls": false` disables parallel tool use on Claude and
+Responses.
 
 When sending an edited transcript, Coder converts compatible text and image
 blocks to Chat Completions format. For Anthropic, it also reads local
@@ -331,9 +513,29 @@ Resource links stay as links. Each session runs one prompt at a time.
 Separate projects can run concurrently. Frames are limited to 16 MiB and
 prompts to eight images.
 
+After cancellation the editor receives `stopReason: cancelled`. The
+saved session returns to `idle` and keeps the interruption in its journal.
+Google and Copilot clients stay with the open editor session across prompts.
+Concurrent editor sessions use separate SDK clients.
+
+On reload, Coder restores the messages, images, streamed summaries and
+tool results that survived any rewinds. Every tool gets its own editor ID,
+including calls imported from older journals. The editor receives command
+output separately from the completion status. Long output keeps the first
+and last 10,000 characters. Full logs stay in the session.
+
+The editor holds the session's `.state/acp.lock` until disconnect, even
+when it supplies no MCP servers. An editor can reopen a session after the
+previous client disconnects. Coder and Freehand use the same lock when
+pointed at the same home. The saved `max_turns` applies to each prompt,
+with an explicit `coder --max-turns N acp` taking precedence. Reaching
+that limit returns `max_turn_requests`. A new prompt gets a fresh budget.
+
 Editor-supplied stdio and Streamable HTTP MCP servers are scoped to their
 session. The same connection serves successive prompts, so stateful tools
-can retain their state. A second editor cannot take over a live binding.
+can retain their state. A busy server rejects overlapping requests while
+other servers in the same session remain available. Both CLIs can use the
+same active session broker. A second editor cannot take over a live binding.
 Cancellation closes the session broker before the cancellation reply.
 A later prompt can reconnect. The client resupplies its configuration on load. Coder passes connection details privately to a local
 broker and saves only server names and a temporary socket address. Tool
@@ -343,8 +545,20 @@ results can contain sensitive data and enter the transcript like Bash output.
 
 `make agent` enables Bash and uses the [original Freehand prompt](src/prompt.md).
 Interactive agent sessions add the reference interactive note and default to
-[progress instructions](src/progress.md). Set `"progress_updates": false`
-before starting a new session to disable the latter.
+[progress instructions](src/progress.md). After five silent responses, or
+after a minute with at least one silent response, Coder adds a reminder
+to the next model request. It sends at most three reminders until the
+assistant writes a visible update or the user sends another message.
+Reminders never trigger extra requests. Set `"progress_updates": false` in
+`config.json` before starting a new session to disable both the instructions
+and reminders. Print mode defaults to off.
+
+To customize an agent session, edit its `prompt.md` between turns.
+Coder expands `{transcript_path}` and `{image_part}` for the active provider
+and adds progress instructions in memory when enabled. You can change
+`progress_updates` in the session's own `config.json` while the terminal
+is idle. The next submission picks up both files and preserves the template.
+
 `make hello`, `make run`, and `make run-openai` send direct questions without
 tools or automatic project instructions. Both modes save a local transcript.
 
@@ -353,11 +567,21 @@ make trust
 make agent PROMPT="Run cargo test and summarize the results."
 ```
 
+In a new folder, full-screen `coder --allow-bash` asks whether to load
+project instructions and skills. The answer is saved per project. Bash
+access is a separate decision made by passing `--allow-bash`.
+
 Run `make trust` once to include project instructions automatically, or
 `make untrust` to exclude them. Both update the current repository's entry
 in the shared Coder settings. Outside a repository they apply to the
 current folder. The CLI equivalents are `coder trust`, `coder untrust`,
 and `coder --allow-bash -p "Your task"`.
+
+A session that excluded project instructions keeps project skills and
+commands out too. That choice follows the session through resume, fork
+and `/new`. After granting trust, start a fresh Coder process to use the
+project files. Revoking trust stops future project loads. Earlier turns
+can still contain project context.
 
 The first agent message includes the working environment and your personal
 `$CODER_HOME/AGENTS.md`, if present. In trusted projects the agent also
@@ -370,6 +594,11 @@ confirmation. Each gets a fresh shell and inherits the environment by default. C
 output goes back to the provider. Use a trusted directory and provider.
 The read-only rule for `external/` appears in the Bash tool description and
 [AGENTS.md](AGENTS.md). The shell has no filesystem isolation.
+
+`tool_output_max_chars` controls the amount of a Bash result sent to the
+model. The default is 40,000 Unicode characters. Coder keeps the beginning
+and end, reports how much it omitted and gives the file path to the full
+output. For very large results, it first bounds the read to 4 MB.
 
 ```text
 prompt → model ── final reply ──→ stdout
@@ -413,21 +642,47 @@ reason. `post_bash` receives the command, exit code and duration.
 Observer failures do not stop a task. Hooks default to 15 seconds each,
 with a supported range of 1–120 seconds.
 
-A task has 20 model turns by default. Change this with `--max-turns`. Bash
+A fresh `-p` task defaults to 1,000 model turns. Interactive and ACP tasks
+have no default cap. Use `--max-turns` to limit a task. A resumed task gets
+a fresh turn budget and honors the saved limit unless overridden. Bash
 calls default to 120 seconds and can specify `timeout_s` from 1 through 86400.
 The loop pairs results by call ID and only executes completed tool requests.
+If the provider reports an output limit, Coder saves the partial answer and
+usage, adds a note explaining the cutoff, and asks for the next turn within
+the same budget. A partial answer cannot replace the context during
+compaction. A tool that finished before the cutoff can still run. Coder
+skips incomplete calls and Claude tool blocks marked by a `max_tokens` stop.
+A stream that disconnects without a final event follows the retry policy.
+
+Session metadata counts all requested tools in `tool_calls` and executed
+Bash commands in `bash_calls`. Rejected arguments and blocked commands
+do not count as Bash executions. Each saved Bash log starts with the command,
+followed by its output. Only the output and status go back to the model.
+
 Use `--timeout-s 300` to bound a task's inference, backoff and Bash time.
 `--max-cost-usd 1.50` checks cumulative session cost before each request.
 A single response can cross the limit. Missing usage or pricing blocks the
-next request when a limit is set. Credential refresh and the optional Copilot
-adapter use separate blocking calls.
+next request when a limit is set. The deadline also covers the Vertex AI
+token exchange and Copilot requests. ChatGPT token rotation can finish
+before cancellation takes effect.
 
-Transient HTTP and network errors retry with backoff. Interrupted streams
-retry from the last complete turn. Text already displayed may repeat.
+Transient HTTP and network errors retry with backoff. Explicit quota
+errors such as `insufficient_quota` and `quota_exceeded` end the request
+immediately, even on HTTP 429 or 503. Provider errors include the host,
+status and a short service message when available. Coder filters the
+request token, common credential patterns and URLs from this message.
+A retry replaces the interrupted draft reply in the full-screen UI.
+Plain text and streamed clients may see the repeated prefix. Coder honors
+`Retry-After` seconds and dates. A heartbeat keeps a connection alive for
+at most four idle intervals without progress.
+
 `config.json` accepts `request_max_retries` (4), `stream_max_retries` (5),
 `retry_budget_s` (total retry delay per request), `stream_idle_timeout_ms`
-(300000), `bash_timeout_s` (120) and `max_cost_usd`. Set retry counts to zero
-to disable retries.
+(300000), `bash_timeout_s` (120) and `max_cost_usd`. By default, a lost
+network connection can restart the request cycle with increasing waits
+up to 60 seconds. Set `unbounded_connection_retries` to `false` to bound
+reconnection attempts. Set both retry counts to zero as well to disable
+transient retries. A failed WebSocket can still fall back to HTTP.
 
 ## Context compaction
 
@@ -468,13 +723,16 @@ attempt before the error is returned.
 
 Plain and headless agent modes print the transcript path and turn summaries to stderr.
 With `-p` the final answer goes to stdout. Add `--json` for newline-delimited
-events. Each session has a private directory. Treat transcripts, journals,
+events. A successful new task ends with a `result` event with status `done`,
+and a successful continuation reports `replied`. Setup failures such as
+missing credentials also produce a final error result after argument parsing.
+Each session has a private directory. Treat transcripts, journals,
 command output and snapshots as sensitive. They can contain file contents
 or secrets printed during a task.
 
 ```text
 $CODER_HOME/sessions/<id>/
-├── prompt.md          System template rendered for this session
+├── prompt.md          Editable system template for this session
 ├── task.md            Initial environment, instructions and task
 ├── transcript.json    Editable provider messages and tool results
 ├── session.json       ID, title, directory and mode
@@ -511,6 +769,11 @@ Edits replace earlier history while the current tool calls and results stay
 paired. Invalid JSON leaves the previous context intact. If the provider
 rejects an edit during validation, Coder restores the prior context and
 keeps the latest tool results. The system prompt stays fixed for the run.
+The recovery file stores the last accepted input in `items` and any newer
+tool calls, results and follow-ups in `tail`. A schema error in the edited
+input can trigger recovery. An unrelated HTTP 422 error leaves the edit
+intact. A rejected image added in a pending edit can be rolled back without
+losing previously accepted images.
 
 Each agent turn adds a usage line to the conversation. Set `"status_line": false`
 in `config.json` to omit it. Context is the most recent request's input size.
@@ -525,7 +788,12 @@ supports `name`, `description` and `disable-model-invocation: true`. Manual
 skills remain available by typing `/NAME arguments`. Use agent mode so the
 model can read the file. For prompt templates, put a Markdown file in
 `$CODER_HOME/commands` or a trusted `.coder/commands`. Its filename
-becomes a slash command, and `$ARGUMENTS` expands to the user's text.
+becomes a lowercase slash command, and `$ARGUMENTS` expands to the user's text.
+For example, `Fix-Issue.md` supplies `/fix-issue`. Use up to 40 ASCII
+letters, digits, hyphens or underscores, starting with a letter or digit.
+The menu shows the Markdown file's `description` or its first nonempty
+line. Commands from files take precedence over skills of the same name.
+Terminal commands such as `/quit` keep their usual meaning.
 
 Register a trusted MCP program or HTTP endpoint. For example, replace the
 executable, URL and tool names below with your own.
@@ -538,13 +806,24 @@ coder mcp call docs search '{"query":"rust"}' --json
 coder mcp remove docs
 ```
 
+By default `coder mcp call` prints text and saves image and audio results
+in a private `coder-mcp-*` directory under the system temporary directory.
+The printed paths remain usable after exit. Remove the files when you
+finish with them. Use `--json` to get the original result with inline
+media and skip file creation.
+
 `make mcp` lists configured servers. Coder stores server definitions in
 `config.json` under `mcp_servers`. Use literal `${VARIABLE}` references with
 `--env NAME=VALUE` or `--header NAME=VALUE` to avoid storing credentials.
 By default each operation opens a fresh stdio or HTTP session. The optional
 `--persistent` flag keeps a stdio program running behind a private Unix
 socket until it is idle for five minutes or the server definition changes.
-It inherits the launching process's working directory and environment.
+Stdio servers inherit the launching process's working directory unless the
+server definition sets `cwd`. The `env` map overrides inherited variables.
+Coder follows paginated tool lists. A persistent server can keep its state
+across Coder and Freehand calls when both explicitly use the same home and
+the socket fits under `mcp/`. For long paths Coder isolates sockets by home
+in a private directory under `/tmp`.
 Use `--timeout SECONDS` on `mcp tools` and `mcp call` to change the default
 120-second response timeout. Pass `-` as the argument to `mcp call` to read
 JSON from stdin. Agent mode advertises server names and uses the same CLI
@@ -570,17 +849,45 @@ the branch currently checked out in the clean main checkout. From outside
 the linked checkout, `coder worktree remove PATH` removes it and retains
 the branch.
 
-Agent tasks in Git repositories share a private Git store per working directory under
-`$CODER_HOME/snapshots`. Older per-session stores remain readable.
-Coder takes best-effort snapshots of the working
-directory, including untracked, non-ignored files. Snapshots exclude
-`external/`, the Coder home beneath the working directory and Git metadata.
-They are disabled when running directly in your home or Coder home.
-`/diff` shows the latest recorded change. `/diff all` compares the first and
-last snapshots. `/undo` previews the latest change. Press `y` in full-screen
-mode to reverse it, or run `/undo --yes` for explicit confirmation in scripts.
-Git checks for conflicts before applying changes. Review the diff first,
-since concurrent edits made during a turn may be included. Undo leaves the project index and commits alone.
+Agent tasks share a private Git store per working directory under
+`$CODER_HOME/snapshots`. This also works in ordinary folders without a
+Git repository. Older per-session stores remain readable. New stores can
+read committed objects from the project’s Git repository to avoid copying
+them. A checkpoint that uses those objects depends on their availability.
+
+Coder begins the checkpoint alongside the first model request. Tool calls
+wait for that initial capture attempt to finish. Coder takes best-effort
+snapshots, including untracked, non-ignored files. It skips
+`external/`, the Coder home beneath the working directory, Git metadata,
+common build caches and newly encountered files larger than 1 MiB.
+Checkpoints are disabled in the filesystem root, your home and Coder home.
+
+Coder clears a stale snapshot index lock only while holding the private
+repository lock. A checkpoint command has 30 seconds to finish. After two
+consecutive timeouts Coder stops taking checkpoints for the rest of the
+running session.
+
+`/diff` compares the files on disk with the latest checkpoint, including
+edits made after the agent finished. `/diff all` starts at the earliest
+remaining checkpoint. Add a file or folder to either command, such as
+`/diff all src`. The summary counts every matching file and the first
+400 lines of changes appear below it.
+
+`/undo` previews the latest change. Choose **Yes, restore
+these files** in full-screen chat or run `/undo --yes` in a script.
+
+Both `/undo` and `/rewind` reverse the agent’s edits one turn at a time.
+Coder merges independent edits in the same text file. When changes overlap,
+full-screen chat lists the conflicts and asks separately before replacing
+your work. The default keeps all files. After choosing to overwrite, use
+`/undo` to put back just the replaced files. Scripts cannot approve an
+overwrite with `--yes`. Coder tells the model about an undo or recovery
+with your next message.
+
+A nested Git repository or an overlapping checkpoint from another session
+in the same folder blocks the restore and keeps the checkpoints. Review
+the diff first, since other edits made during a turn may still be included.
+Undo leaves the project index and commits alone.
 
 ## Cost estimates
 
@@ -588,7 +895,12 @@ Coder uses a provider-reported cost when present. Otherwise it estimates
 the API equivalent from token usage and rates in `config.json` (`pricing_per_token`),
 the local `models.json` cache, or the [bundled table](src/models.json), in
 that order. Missing rates or incomplete usage can leave the cost unknown.
-ChatGPT plan estimates do not indicate a separate API charge.
+The session retains known charges as a subtotal and marks `cost_known`
+false. A run with a cost cap stops before the next model call when Coder
+cannot establish the full cost.
+For ChatGPT plan sessions, `/usage`, `/status` and exports mark the
+API equivalent with `≈` and “at API prices”. This is an estimate, and
+does not indicate a separate API charge.
 
 GPT-6.3 Astra Standard rates in USD per million tokens, checked December 13,
 2026 against the [OpenAI model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
@@ -605,9 +917,10 @@ bundled model rates come from the Freehand reference snapshot.
 
 ## Sign in
 
-Coder stores credentials, settings and sessions in `~/.coder` for new installs.
-If that directory is absent and `~/.freehand` already exists, Coder reuses
-it in place. Sign-in, sign-out and settings changes then affect both CLIs.
+Coder stores credentials, settings and sessions in `~/.coder` by default.
+It creates that directory even if `~/.freehand` already exists. Existing
+Freehand credentials and sessions stay in their original location. Sign in
+with `coder login` to set up a separate account in the new home.
 To select a specific directory, set `CODER_HOME` before starting Coder.
 
 ```sh
@@ -661,14 +974,104 @@ Use `--model` and `--effort` to override saved settings for one task.
 
 ## Optional providers
 
-- Vertex AI uses Google Application Default Credentials. Build with
-  `cargo build --locked --features vertex`, then use `coder login vertex
-  --project my-project` or `login vertex-claude`. Google retains the credentials.
+- Vertex AI support is included in the default build. Use
+  `coder login vertex --project my-project` for Gemini or
+  `coder login vertex-claude --project my-project` for Claude.
+  You can also supply the project through `GOOGLE_CLOUD_PROJECT`,
+  `CLOUDSDK_CORE_PROJECT` or `GCLOUD_PROJECT`. Coder saves the provider
+  settings and leaves credentials with Google.
+
+  To configure local Application Default Credentials, use
+  `gcloud auth application-default login`. An explicit
+  `GOOGLE_APPLICATION_CREDENTIALS` file takes precedence over
+  `CLOUDSDK_CONFIG/application_default_credentials.json` and the
+  default `~/.config/gcloud/application_default_credentials.json`.
+  `coder status` checks file availability. The first model request verifies
+  the credentials. Enter a model ID directly with `--model` or `/model`.
+  The Vertex routes do not provide model listing here.
+  Use `cargo build --locked --no-default-features` to omit the Google SDK.
 - GitHub Copilot uses the separately installed `freehand-ai[copilot]` SDK
   adapter. Set `CODER_COPILOT_PYTHON` to that environment's Python executable.
   `coder login copilot` asks for permission to store the sign-in under
   `copilot-sdk/` before starting device authorization. For noninteractive use,
-  `--allow-plaintext` supplies that consent.
+  `--allow-plaintext` supplies that consent. Use the official endpoint and
+  automatic authentication. Omit `gateway`, `request_extra` and
+  `max_output_tokens` for this provider.
+
+  During a conversation Coder reuses the SDK process across tool calls
+  and follow-ups. Each call imports the current editable transcript into
+  a fresh SDK session. Coder streams text and reasoning summaries and
+  runs permitted tools only after the adapter returns a result. Changing
+  the saved sign-in, interrupting a call or leaving the process idle for
+  one minute retires the worker. The next request starts a fresh one.
+
+## Run a standalone task directory
+
+`coder run-session` runs a trusted Freehand container task directory in
+place. It accepts the task files directly, without a Python runtime.
+
+```sh
+coder run-session --allow-bash --json /path/to/task
+coder run-session --message "Summarize the result" /path/to/task
+```
+
+The directory supplies `config.json` and the initial `task.md`. Set
+`workdir` in the config to an absolute path or a path relative to the task
+directory. The container default is `/app`. With Bash enabled Coder reads
+`prompt.md` if present and expands the image and transcript placeholders.
+Review the task files and provider settings first. Bash executes directly
+as the current user. Run untrusted tasks in an isolated environment.
+
+On the next invocation Coder resumes `transcript.json` without sending the
+initial task again. Each invocation needs its own `--allow-bash` flag.
+Use `--message` to append one user turn. A successful reply returns the task
+to idle and leaves the last headless result in `log/result.md`. An explicit
+message can start a session without a `task.md` file.
+The task keeps its lock, metadata, logs and tool output beside the
+transcript. Sign-in and user hooks still use the configured Coder home.
+The runner records starts, retries and stops in `log/harness.log`. Bash
+creates the configured work directory on first use. A directory error
+goes back to the model as a tool result.
+The task stays outside the normal session list and call trace.
+
+Check `.state/meta.json` or the last JSON event for the stop reason.
+Like the Freehand container runner, a turn or cost cap is a controlled
+stop. A provider error or exhausted ChatGPT plan returns exit code 1.
+Metadata records model latency separately from completed waits on HTTP
+429 and server errors in `throttle_waits` and `throttle_wait_s`.
+
+## Run a Harbor benchmark
+
+[Harbor's optional Python adapter](coder_harbor.py) stages a Rust executable
+in the task environment. Each trial runs with Bash enabled and a fresh home.
+The adapter downloads events, diagnostics and session files to `agent/harness`.
+Benchmark logs may contain task data. Keep them private.
+
+For the offline test, use a Linux Docker engine with Compose and a Linux
+binary matching the engine's CPU and Debian Bookworm libc. From a compatible
+Linux host, run
+
+```sh
+cargo build --release --locked
+uv venv --python 3.13 target/harbor-env
+uv pip install --python target/harbor-env/bin/python 'harbor==0.28.0'
+PATH="$PWD/target/harbor-env/bin:$PATH" make parity-harbor
+```
+
+On macOS, build the executable in a Linux environment first and set
+`CODER_HARBOR_BINARY` to that file. The fixture uses a non-root Docker
+user, a loopback provider and no external task network. The adapter includes
+the container user and working directory in the instruction. It defaults
+to `/app` and accepts `workdir` or `task_dir` for other images. The first run
+may need to download container images. The verifier checks `answer.txt`,
+the exact task text, provider options, transcript, tool count, cache, token
+usage and cost.
+
+For other tasks, put the repository root on `PYTHONPATH` and pass
+`--agent coder_harbor:CoderAgent` to Harbor. Set the model, endpoint and
+credential environment for the task. Use `pricing_per_token` for the
+benchmark's rates. The default fixture rates are $10 per million input
+tokens, $1 per million cached tokens and $50 per million output tokens.
 
 ## Development
 
@@ -687,15 +1090,70 @@ and is unnecessary for building or running the port.
 `make parity` is an opt-in comparison requiring the reference checkout and
 Python 3. It runs a temporary copy of the Python runtime and the Rust CLI
 against the same scripted Responses server. It compares the prompt, model,
-effort, tool call and result, file side effect, usage, and final answer.
+effort, tool call and result, file side effect, partial answer, cutoff note,
+usage, and final answer.
 The comparison suite also checks alternating Rust and Python turns in one
 session, lock contention, compaction prompts and retained messages, journal
-replay, and sharing Git snapshots across the two implementations.
+replay, and sharing Git snapshots across the two implementations. It also
+compares 1,316 complete request bodies generated by both runtimes for
+Responses, Chat Completions and Anthropic. These comparisons run offline
+with and without tools, including variants with image and tool histories.
+Another 34 cases compare how both runtimes decode provider replies into
+saved messages, visible text, tool calls, and output-limit details.
+
+`make parity-cli` uses `uv` and Python 3.13 to run selected upstream CLI tests
+against both programs. Each run uses isolated homes and local services.
+The Rust bridge invokes the executable, enables Bash for agent tasks, and
+maps the test home and product name. Two additional tests alternate Coder
+and Freehand calls to the same persistent MCP server. They check its process
+ID, state, working directory and paginated tools with each client starting
+the server in turn. An HTML comparison checks legacy clipped replies,
+rewinds, compaction notices and escaped markup on the same saved session.
+Three paired print-mode tests check streamed summary titles, stdout,
+cache writes, long-context pricing and custom rates in a saved session.
+
+`make parity-runtime` runs standalone task tests against Freehand and
+`coder run-session`. The bridge replaces the Python agent entry point with
+the Rust process and checks the recorded version against each program's own
+version. Some tests seed existing sessions with the Python persistence API.
+Each Rust case must invoke the binary. Tests use temporary homes, local
+providers, fake tokens and real Bash processes. The Vertex cases exercise
+the Google Rust SDK against a local token exchange and verify how both
+programs configure Gemini and Claude.
+
+`make parity-copilot` uses `uv`, Python 3.13 and the native Microsoft
+Copilot SDK. The first run downloads the SDK's verified runtime bundle
+under `target/copilot-contract-runtime`. A temporary copy of Freehand's
+adapter connects both runners to a loopback model. Tests cover the
+device-code API, tool execution, usage, transcript replay and a policy
+change during inference. Sign-in and the policy change are simulated.
+No GitHub account or paid inference is required.
+
+`make parity-terminal` uses `uv` and Python 3.13 to run upstream
+full-screen and theme tests against both executables in pseudo-terminals.
+They cover setup, help paging, initial prompts, terminal restoration and
+appearance notifications. Paired editing tests also check clipboard contents,
+merging local edits, overwrite confirmation, recovery and the next model
+request. The same fragmented summary stream runs in each of the three
+`/thinking` modes. All homes are temporary.
 
 `make parity-acp` uses `uv` and Python 3.13 to run Freehand's ACP process
 tests on both programs in a temporary directory. The Coder copy changes
 only the executable invocations and enables Bash for the agent tests.
-Python-only internal unit tests are excluded.
+It also runs [independent ACP SDK checks](tests/acp_client.py) with
+`agent-client-protocol` 1.1.0. These check session handoff in both
+directions, history replay, retries, locks, turn limits, and access to
+stateful MCP servers. The upstream 0.8.1 SDK smoke test runs separately
+against both executables. Python-only internal unit tests are excluded.
+
+`make parity-neovim` runs both agents through CodeCompanion's ACP
+client inside headless Neovim. It creates a temporary project, writes a
+file, calls an editor-supplied MCP tool, cancels a running command,
+restarts the agent, reloads history and continues. The test downloads
+pinned CodeCompanion and plenary revisions and verifies the Neovim 0.12.1
+archive checksum. Set `NVIM_BIN` to the absolute path of a local Neovim
+0.12 or newer to skip the editor download. Your editor profile and
+credentials are excluded from the test environment.
 
 Ported behavior, service presets and the bundled reasoning options in
 `src/efforts.json` come from Microsoft Freehand.

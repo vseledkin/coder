@@ -20,7 +20,7 @@ use unicode_width::UnicodeWidthStr;
 
 type Row = Line<'static>;
 
-const SHORTCUTS: [(&str, &str); 18] = [
+pub(super) const SHORTCUTS: [(&str, &str); 18] = [
     ("/", "commands"),
     ("@", "mention a file"),
     ("!", "shell command"),
@@ -118,6 +118,10 @@ impl Screen {
                 .find(|(k, _)| label.strip_prefix('/') == Some(*k))
                 .map(|(_, s)| *s)
                 .unwrap_or_default();
+            let desc = label
+                .strip_prefix('/')
+                .and_then(|key| self.commands.get(key))
+                .map_or(desc, String::as_str);
             let desc = self
                 .sessions
                 .iter()
@@ -126,6 +130,13 @@ impl Screen {
                 })
                 .unwrap_or(desc);
             let description = !desc.is_empty() && w >= col + 16;
+            let display;
+            let label = if label.starts_with('@') && label.contains(['\n', '\t']) {
+                display = label.replace('\n', "\\n").replace('\t', "\\t");
+                display.as_str()
+            } else {
+                label
+            };
             let s = fit(
                 label.lines().next().unwrap_or_default(),
                 if description { col - 1 } else { w - 3 },
@@ -160,9 +171,9 @@ impl Screen {
     fn composer(&self, w: usize) -> (Vec<Row>, usize, usize) {
         let p = self.theme;
         let shell = self.input.starts_with('!');
-        let prefix = if self.search {
+        let prefix = if self.prompt() == Some(super::Prompt::Find) {
             "⌕ search: "
-        } else if self.history_search {
+        } else if self.prompt() == Some(super::Prompt::History) {
             "⌕ history: "
         } else if shell {
             ""
@@ -200,7 +211,7 @@ impl Screen {
             }
         }
         row.push_span(text.fg(p.text));
-        if self.input.is_empty() && !self.search && !self.history_search {
+        if self.input.is_empty() && self.prompt().is_none() {
             let tip = if self.busy.is_some() {
                 "Write to the model; it reads this before its next step"
             } else if let Some(suggestion) = &self.suggestion {
@@ -216,7 +227,7 @@ impl Screen {
                     row = Row::from("  ");
                 }
                 if row.width() > 2 {
-                    row.push_span(" ");
+                    row.push_span(" ".fg(p.dim));
                 }
                 row.push_span(word.to_owned().fg(p.dim));
             }
@@ -232,13 +243,35 @@ impl Screen {
 
     fn footer(&self, w: usize, found: usize, compact: bool) -> Row {
         let p = self.theme;
-        let hint = if self.search {
+        if self.confirming_escape() {
+            let hint = if self.input.is_empty() {
+                "  Esc again to rewind"
+            } else {
+                "  Esc again to clear the input"
+            };
+            return Row::from(fit(hint, w)).fg(p.accent);
+        }
+        if let Some((_, text)) = &self.flash {
+            return Row::from(fit(text, w)).fg(p.accent);
+        }
+        if self.confirming_ctrl_c() {
+            return Row::from(fit("  Press Ctrl-C again to quit", w)).fg(p.accent);
+        }
+        if self.confirming_quit() {
+            return Row::from(fit(
+                "  Ctrl-D again to stop and quit · Esc stops this turn",
+                w,
+            ))
+            .fg(p.accent)
+            .bold();
+        }
+        let hint = if self.prompt() == Some(super::Prompt::Find) {
             let result = if self.input.is_empty() {
                 "type to search".into()
             } else if found == 0 {
                 "no match".into()
             } else {
-                format!("{} of {found}", 1 + self.match_at % found)
+                format!("{} of {found}", found - self.match_at % found)
             };
             format!("{result} · enter older · ↑↓ navigate · esc close")
         } else if self.normal {
@@ -267,7 +300,7 @@ impl Screen {
         let model = &self.status.model;
         let left = if model.width() + hint.width() + 5 <= room {
             format!("{model}   {hint}")
-        } else if self.search || self.normal {
+        } else if self.prompt() == Some(super::Prompt::Find) || self.normal {
             fit(&hint, room.saturating_sub(1))
         } else {
             fit(model, room.saturating_sub(1))
@@ -283,11 +316,16 @@ impl Screen {
         let mut rows = vec![];
         if let Some((start, before, after)) = self.edit {
             let t = (start.elapsed().as_secs_f64() / 1.6).min(1.);
-            let share = 1. - (t * t * (3. - 2. * t)) * (1. - after as f64 / (before.max(1) as f64));
+            let share = before + (t * t * (3. - 2. * t)) * (after - before);
             let n = w.saturating_sub(12).min(48);
             let filled = ((n as f64 * share).round() as usize).min(n);
             rows.push(
-                Row::from(format!(" ◆ Context compacted · {before} → {after} tokens")).fg(p.text),
+                Row::from(format!(
+                    " ◆ Context window · {:.1}% → {:.1}%",
+                    before * 100.,
+                    after * 100.
+                ))
+                .fg(p.text),
             );
             rows.push(Row::from(vec![
                 "   ".into(),
@@ -300,16 +338,22 @@ impl Screen {
             return rows;
         };
         let elapsed = start.elapsed();
-        let phase = if self.log.running.is_some() {
+        let countdown;
+        let phase = if let Some((at, delay, reason)) = &self.retry_wait {
+            let seconds = delay.saturating_sub(at.elapsed()).as_secs_f64().ceil() as u64;
+            countdown = if seconds == 0 {
+                format!("Retrying now · {reason}")
+            } else {
+                format!("Retrying in {seconds}s · {reason}")
+            };
+            countdown.as_str()
+        } else if self.log.running().is_some() {
             "Running"
         } else if !self.log.partial.is_empty() {
             "Writing"
         } else if self.thinking != "off" && !self.thought.is_empty() {
-            self.thought
-                .lines()
-                .next()
-                .unwrap_or("Thinking")
-                .trim_matches('*')
+            crate::reasoning::split(&self.thought, self.thought_ready)
+                .map_or("Thinking", |(title, _)| title)
         } else {
             "Thinking"
         };
@@ -336,27 +380,33 @@ impl Screen {
         }
         rows.push(Row::from(" ┆".fg(p.rule)));
         rows.push(line);
-        if let Some((cmd, output, at)) = &self.log.running {
-            let clock = duration(at.elapsed().as_secs());
+        if let Some(step) = self.log.running() {
+            let clock = duration(step.started.unwrap_or(start).elapsed().as_secs());
+            let label = if step.description.is_empty() {
+                step.command.trim().lines().next().unwrap_or_default()
+            } else {
+                &step.description
+            };
             rows.push(Row::from(vec![
                 " │  ".fg(p.rule),
                 "$ ".fg(p.shell),
-                fit(
-                    cmd.lines().next().unwrap_or_default(),
-                    w.saturating_sub(11 + clock.len()),
-                )
-                .fg(p.text),
+                fit(label, w.saturating_sub(11 + clock.len())).fg(p.text),
                 format!(" · {clock}").fg(p.dim),
             ]));
-            for line in output
-                .lines()
-                .rev()
-                .take(if self.expanded { 12 } else { 4 })
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-            {
-                rows.push(Row::from(format!(" │    {}", fit(line, w.saturating_sub(6)))).fg(p.dim));
+            if !self.expanded {
+                for line in step
+                    .output
+                    .lines()
+                    .rev()
+                    .take(4)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                {
+                    rows.push(
+                        Row::from(format!(" │    {}", fit(line, w.saturating_sub(6)))).fg(p.dim),
+                    );
+                }
             }
         }
         for text in self.queued.lines().iter() {
@@ -380,23 +430,52 @@ impl Screen {
         self.height = h;
         let s = &self.status;
         let banner = p.banner(w, &s.model, &s.provider, &s.auth, &s.cwd);
-        let mut partial = vec![];
-        if !self.log.partial.is_empty() {
+        let mut partial = transcript::Rows::default();
+        // Accumulate streamed text during the edit animation. A completed
+        // response is immediately visible, even on a very fast connection.
+        if self.edit.is_none() && !self.log.partial.is_empty() {
             transcript::reply(&self.log.partial, w, p, true, &mut partial);
         }
-        let cached = self.log.rows(w, self.expanded, p);
-        let total = banner.len() + cached.len() + partial.len();
+        self.log
+            .layout(w, usize::from(f.area().height), self.expanded, p);
+        let cached = &self.log.rows.lines;
+        let total = banner.len() + cached.len() + partial.lines.len();
+        if self.scroll > 0
+            && let Some((old_width, old_height, entry, offset)) = self.scroll_anchor
+            && (old_width != w || old_height != h)
+            && let Some(start) = self.log.starts.get(entry)
+        {
+            let end = self
+                .log
+                .starts
+                .get(entry + 1)
+                .copied()
+                .unwrap_or(cached.len());
+            self.scroll = total
+                .saturating_sub(banner.len() + (start + offset).min(end.saturating_sub(1)) + h);
+        }
+        if let Some(forward) = self.jump.take() {
+            let top = total.saturating_sub(self.scroll + h);
+            let mut marks = self.log.marks.iter().map(|at| at + banner.len());
+            if forward {
+                self.scroll = marks
+                    .find(|at| *at > top)
+                    .map_or(0, |at| total.saturating_sub(at + h));
+            } else if let Some(at) = marks.rev().find(|at| *at < top) {
+                self.scroll = total.saturating_sub(at + h);
+            }
+        }
         let row = |i: usize| {
             if i < banner.len() {
                 &banner[i]
             } else if i < banner.len() + cached.len() {
                 &cached[i - banner.len()]
             } else {
-                &partial[i - banner.len() - cached.len()]
+                &partial.lines[i - banner.len() - cached.len()]
             }
         };
         let mut found = vec![];
-        if self.search && !self.input.is_empty() {
+        if self.prompt() == Some(super::Prompt::Find) && !self.input.is_empty() {
             let needle = self.input.to_lowercase();
             found = (0..total)
                 .rev()
@@ -408,8 +487,27 @@ impl Screen {
         }
         self.scroll = self.scroll.min(total.saturating_sub(h));
         let end = total - self.scroll;
-        let visible: Vec<_> = (end.saturating_sub(h)..end)
+        let top = end.saturating_sub(h);
+        self.scroll_anchor = top.checked_sub(banner.len()).and_then(|n| {
+            let entry = self
+                .log
+                .starts
+                .partition_point(|&start| start <= n)
+                .checked_sub(1)?;
+            Some((w, h, entry, n - self.log.starts[entry]))
+        });
+        self.matches = found.len();
+        self.copy_rows.clear();
+        let visible: Vec<_> = (top..end)
             .map(|i| {
+                let info = if i < banner.len() {
+                    transcript::CopyText::default()
+                } else if i < banner.len() + cached.len() {
+                    self.log.rows.copy[i - banner.len()]
+                } else {
+                    partial.copy[i - banner.len() - cached.len()]
+                };
+                self.copy_rows.push(info);
                 let l = row(i).clone();
                 if found.contains(&i) {
                     l.bg(p.band).underlined()
@@ -426,11 +524,20 @@ impl Screen {
         let area = f.area();
         let (w, h) = (area.width as usize, area.height as usize);
         if w < 12 || h < 6 {
-            f.render_widget(self.theme.wordmark(), area);
+            f.render_widget(Paragraph::new("Coder"), area);
             return;
         }
-        let mut menu = self.menu(w, h.saturating_sub(6));
-        menu.truncate(h.saturating_sub(6));
+        if self.models.waiting.is_some() {
+            f.render_widget(Paragraph::new("  Listing models…  Esc to cancel"), area);
+            return;
+        }
+        if let Some(dialog) = &self.dialog {
+            dialog.render(f, self.theme);
+            return;
+        }
+        let menu_height = h.saturating_sub(if self.help { 5 } else { 6 });
+        let mut menu = self.menu(w, menu_height);
+        menu.truncate(menu_height);
         let (draft, cx, cy) = self.composer(w);
         // Keep the draft and activity visible on short terminals.
         let ruler = if menu.is_empty() && h >= 12 && draft.len().min(12) + 10 <= h {
@@ -483,36 +590,8 @@ impl Screen {
         } else {
             f.render_widget(Paragraph::new(menu), panel);
         }
-        if let Some((a, b)) = self.drag {
-            self.selection.clear();
-            if a != b {
-                let ((y1, x1), (y2, x2)) = (a.min(b), a.max(b));
-                let buf = f.buffer_mut();
-                for y in y1..=y2.min(area.height - 1) {
-                    let start = if y == y1 { x1 } else { 0 };
-                    let end = if y == y2 {
-                        x2.min(area.width - 1)
-                    } else {
-                        area.width - 1
-                    };
-                    let mut line = String::new();
-                    let mut skip = 0;
-                    for x in start..=end {
-                        let cell = &mut buf[(x, y)];
-                        cell.set_style(ratatui::style::Style::new().reversed());
-                        if skip > 0 {
-                            skip -= 1;
-                        } else {
-                            line.push_str(cell.symbol());
-                            skip = cell.symbol().width().saturating_sub(1);
-                        }
-                    }
-                    if y > y1 {
-                        self.selection.push('\n');
-                    }
-                    self.selection.push_str(line.trim_end());
-                }
-            }
+        if self.drag.is_some() {
+            self.highlight_selection(f);
         }
         f.set_cursor_position(Position::new(
             input.x + cx as u16,

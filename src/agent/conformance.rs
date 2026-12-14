@@ -1,0 +1,131 @@
+//! Compare provider requests and decoded replies with the isolated reference runtime.
+
+// Rust guideline compliant 2026-08-12
+
+use super::*;
+use std::{collections::BTreeMap, process::Command};
+
+fn fixtures(kind: &str) -> Vec<Value> {
+    let temp = tempfile::tempdir().unwrap();
+    let fixtures = Command::new("python3")
+        .args(["-I", "-B", "tests/provider_requests.py", kind])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", temp.path())
+        .env("TMPDIR", temp.path())
+        .output()
+        .unwrap();
+    assert!(
+        fixtures.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fixtures.stderr)
+    );
+    fixtures
+        .stdout
+        .split(|b| *b == b'\n')
+        .filter(|row| !row.is_empty())
+        .map(|row| serde_json::from_slice(row).unwrap())
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the reference checkout and Python 3"]
+fn reference_parity_provider_requests() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store(temp.path().to_owned());
+    let client = reqwest::blocking::Client::new();
+    let oauth = OpenAi::new(&client);
+    let mut mismatches = BTreeMap::new();
+    let mut count = 0;
+    let mut failed = 0;
+    for case in fixtures("requests") {
+        let cfg = &case["cfg"];
+        let route = Route {
+            provider: cfg["provider"].as_str().unwrap().into(),
+            model: cfg["model"].as_str().unwrap().into(),
+            base: cfg["api_base"].as_str().unwrap().into(),
+            effort: cfg["reasoning_effort"].as_str().unwrap().into(),
+            mode: "none".into(),
+            key: None,
+            gateway: Value::Null,
+        };
+        let mut http = Transport::new(&store, &route, &oauth, None).unwrap();
+        http.configure_request(cfg);
+        http.session_id = uuid::Uuid::parse_str(case["id"].as_str().unwrap()).unwrap();
+        let history = case["items"].as_array().unwrap();
+        let prompt = case["prompt"].as_str().unwrap();
+        let tools = case["tools"].as_array().unwrap();
+        let actual = match route.provider.as_str() {
+            CHAT => chat_body(&http, history, prompt, tools),
+            ANTHROPIC => anthropic_body(&http, history, prompt, tools, temp.path(), &[]).0,
+            RESPONSES => responses_body(&http, history, prompt, tools, case["plan"] == true),
+            _ => unreachable!(),
+        };
+        count += 1;
+        let expected = &case["expected"];
+        if actual != *expected {
+            failed += 1;
+            for key in expected
+                .as_object()
+                .unwrap()
+                .keys()
+                .chain(actual.as_object().unwrap().keys())
+            {
+                if actual.get(key) != expected.get(key) {
+                    mismatches
+                        .entry(format!("{} {key}", route.provider))
+                        .or_insert_with(|| {
+                            format!(
+                                "{} {} {} expected {} got {}",
+                                route.base, route.model, route.effort, expected[key], actual[key]
+                            )
+                        });
+                }
+            }
+        }
+    }
+    assert!(count >= 1316, "only {count} requests compared");
+    assert_eq!(
+        failed, 0,
+        "{failed}/{count} request mismatches. First per field: {mismatches:#?}"
+    );
+    println!("{count} request bodies matched");
+}
+
+#[test]
+#[ignore = "requires the reference checkout and Python 3"]
+fn reference_parity_provider_replies() {
+    let cases = fixtures("replies");
+    let mut mismatches = Vec::new();
+    for case in &cases {
+        let provider = case["provider"].as_str().unwrap();
+        let data = case["wire"].clone();
+        let mut turn = match provider {
+            RESPONSES => decode_response(data),
+            CHAT => decode_chat(data, &[]),
+            ANTHROPIC => decode_anthropic(data),
+            _ => unreachable!(),
+        }
+        .unwrap();
+        if case["keep"] == false {
+            omit_reasoning(&mut turn.items, provider);
+        }
+        let calls: Vec<_> = turn.calls.into_iter().map(|call| json!({
+            "id":call.id, "name":call.name, "args":serde_json::from_str::<Value>(&call.args).unwrap(),
+            "incomplete":call.incomplete
+        })).collect();
+        let actual =
+            json!({"items":turn.items,"text":turn.text,"calls":calls,"cutoff":turn.cutoff});
+        for key in ["items", "text", "calls", "cutoff"] {
+            if actual[key] != case["expected"][key] {
+                mismatches.push(format!(
+                    "{provider} {} keep={} {key}: {} expected {}",
+                    case["index"], case["keep"], actual[key], case["expected"][key]
+                ));
+            }
+        }
+    }
+    assert!(cases.len() >= 34);
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    println!("{} provider replies matched", cases.len());
+}

@@ -1,10 +1,10 @@
-//! Coder's terminal palettes and responsive wordmark.
+//! Coder's terminal palettes and session header.
 
 // Rust guideline compliant 2026-08-12
 
 use ratatui::{
     style::{Color, Stylize},
-    text::{Line, Span},
+    text::Line,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -24,7 +24,6 @@ pub(super) struct Theme {
     pub critical: Color,
     pub num: Color,
     pub string: Color,
-    evergreen: [u32; 3],
 }
 fn rgb(v: u32) -> Color {
     Color::Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
@@ -65,7 +64,6 @@ impl Theme {
                 critical: rgb(0xCF222E),
                 num: rgb(0x8A5300),
                 string: rgb(0x22723F),
-                evergreen: [0x087D40, 0x066738, 0x064F2A],
             }
         } else {
             Self {
@@ -82,30 +80,8 @@ impl Theme {
                 critical: rgb(0xFF4B50),
                 num: rgb(0xEDC27A),
                 string: rgb(0x9AD9AE),
-                evergreen: [0x72E597, 0x3DC979, 0x22A75C],
             }
         }
-    }
-    fn gradient(self, text: &str, width: usize) -> Line<'static> {
-        let last = self.evergreen.len() - 1;
-        Line::from(
-            text.chars()
-                .enumerate()
-                .map(|(i, ch)| {
-                    let pos = i as f64 * last as f64 / (width - 1) as f64;
-                    let j = (pos as usize).min(last - 1);
-                    Span::raw(ch.to_string()).fg(blend(
-                        rgb(self.evergreen[j]),
-                        rgb(self.evergreen[j + 1]),
-                        pos - j as f64,
-                    ))
-                })
-                .collect::<Vec<_>>(),
-        )
-    }
-
-    pub(super) fn wordmark(self) -> Line<'static> {
-        self.gradient("Coder", 5).bold()
     }
 
     pub fn banner(
@@ -116,15 +92,7 @@ impl Theme {
         auth: &str,
         path: &str,
     ) -> Vec<Line<'static>> {
-        const MARK: [&str; 4] = [
-            " ▄███▄          ██",
-            "██  ▀▀ ▄███▄ ▄████ ▄███▄ ██▄██",
-            "██  ▄▄ ██ ██ ██ ██ ██▄▄█ ██▀",
-            " ▀███▀ ▀███▀ ▀████ ▀██▄▄ ██",
-        ];
-        let logo_width = MARK.iter().map(|s| s.width()).max().unwrap_or_default();
-        let wide = width >= logo_width + 30;
-        let room = width.saturating_sub(if wide { logo_width + 6 } else { 3 });
+        let room = width.saturating_sub(3);
         let mut about = model.to_owned();
         if !provider.is_empty() && about.width() + provider.width() + 3 <= room {
             about.push_str(" · ");
@@ -143,37 +111,21 @@ impl Theme {
             }
             folder = format!("…{}", &path[at..]);
         }
-        let mut title = self.wordmark();
+        let mut title = Line::from("Coder").fg(self.text);
         let version = concat!("  v", env!("CARGO_PKG_VERSION"));
         if room >= title.width() + version.width() {
-            title.push_span(version.fg(self.dim).not_bold());
+            title.push_span(version.fg(self.dim));
         }
         let mut details = vec![title];
-        if !wide || auth.is_empty() {
-            details.push(Line::default());
-        }
         details.push(Line::from(fit(&about, room)).fg(self.text));
         if !auth.is_empty() {
             details.push(Line::from(fit(auth, room)).fg(self.dim));
         }
         details.push(Line::from(folder).fg(self.dim));
-        if wide {
-            details.resize(MARK.len(), Line::default());
-        }
         details
             .into_iter()
-            .enumerate()
-            .map(|(i, detail)| {
-                let mut row = Line::from("  ");
-                if wide {
-                    let mark = self.gradient(MARK[i], logo_width);
-                    row.spans.extend(mark.spans);
-                    row.push_span(" ".repeat(logo_width + 3 - MARK[i].width()));
-                }
-                for span in detail.spans {
-                    let style = detail.style.patch(span.style);
-                    row.push_span(span.style(style));
-                }
+            .map(|mut row| {
+                row.spans.insert(0, "  ".into());
                 row
             })
             .collect()
@@ -198,4 +150,78 @@ pub(super) fn fit(s: &str, width: usize) -> String {
     }
     out.push('…');
     out
+}
+
+/// Only undo mode changes made by this process. A terminal can start with
+/// notifications already enabled, permanently set, or unsupported.
+#[derive(Default)]
+pub(super) struct Appearance {
+    pub attached: bool,
+    pub auto: bool,
+    mode: Option<u8>,
+    owns: bool,
+}
+
+impl Appearance {
+    fn write(&self, bytes: &[u8]) {
+        use std::io::Write;
+        if self.attached {
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(bytes).and_then(|()| out.flush());
+        }
+    }
+
+    pub fn configure(&mut self, auto: bool) {
+        if self.auto != auto {
+            self.auto = auto;
+            if !auto {
+                self.close();
+            } else if self.mode.is_none() {
+                self.write(b"\x1b[?2031$p");
+            } else {
+                self.subscribe();
+            }
+        }
+        if auto {
+            self.write(b"\x1b]11;?\x1b\\");
+        }
+    }
+
+    fn subscribe(&mut self) {
+        if self.auto && matches!(self.mode, Some(1..=3)) {
+            if self.mode == Some(2) && !self.owns {
+                self.owns = true;
+                self.write(b"\x1b[?2031h");
+            }
+            self.write(b"\x1b[?996n");
+        }
+    }
+
+    pub fn report(&mut self, report: super::vt::Report) -> Option<Theme> {
+        use super::vt::Report;
+        match report {
+            Report::Mode(mode) if self.mode.is_none() => {
+                self.mode = Some(mode);
+                self.subscribe();
+            }
+            Report::Light(light) if self.auto => {
+                return Some(Theme::new(if light { "light" } else { "dark" }));
+            }
+            _ => {}
+        }
+        None
+    }
+
+    pub fn close(&mut self) {
+        if self.owns {
+            self.write(b"\x1b[?2031l");
+            self.owns = false;
+        }
+    }
+}
+
+impl Drop for Appearance {
+    fn drop(&mut self) {
+        self.close();
+    }
 }

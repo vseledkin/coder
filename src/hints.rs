@@ -117,11 +117,10 @@ impl Hints {
                         && s.record.title == *fallback
                     {
                         let title = clean_title(&answer);
-                        if !title.is_empty() {
-                            s.record.title = title;
-                            if let Err(e) = s.record.save(&s.dir) {
-                                ui_eprintln!("Could not save session title: {e}");
-                            }
+                        if !title.is_empty()
+                            && let Err(e) = s.suggest_title(fallback, &title)
+                        {
+                            ui_eprintln!("Could not save session title: {e}");
                         }
                     }
                     self.title = None;

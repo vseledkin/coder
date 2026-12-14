@@ -2,15 +2,15 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{
-    markdown,
-    theme::{Theme, fit},
-};
+mod commands;
+pub(super) use commands::Step;
+
+use super::{markdown, theme::Theme};
 use ratatui::{
     style::{Style, Stylize},
     text::{Line, Span},
 };
-use std::{collections::VecDeque, time::Instant};
+use std::collections::VecDeque;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -30,7 +30,7 @@ pub(super) enum Entry {
     User(String),
     Reply(String),
     Note(String, bool),
-    Tool(String, String),
+    Commands(Vec<Step>),
     Done(String, bool),
 }
 impl Entry {
@@ -50,22 +50,66 @@ impl Entry {
     }
 }
 
+/// Metadata for copying text independently of decorations and soft wraps.
+#[derive(Clone, Copy)]
+pub(super) struct CopyText {
+    pub prefix: u16,
+    pub before: &'static str,
+}
+
+impl Default for CopyText {
+    fn default() -> Self {
+        Self {
+            prefix: 0,
+            before: "\n",
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Rows {
+    pub lines: Vec<Row>,
+    pub copy: Vec<CopyText>,
+}
+
+impl Rows {
+    fn push(&mut self, row: Row) {
+        self.part(row, 0, "\n");
+    }
+
+    fn part(&mut self, row: Row, prefix: u16, before: &'static str) {
+        self.lines.push(row);
+        self.copy.push(CopyText { prefix, before });
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Log {
     pub entries: VecDeque<Entry>,
     pub partial: String,
-    pub running: Option<(String, String, Instant)>,
-    rows: Vec<Row>,
+    active_step: Option<usize>,
+    height: usize,
+    pub rows: Rows,
+    pub starts: Vec<usize>,
+    pub marks: Vec<usize>,
     rendered: usize,
     width: usize,
     expanded: bool,
 }
 impl From<Vec<Entry>> for Log {
     fn from(entries: Vec<Entry>) -> Self {
-        Self {
-            entries: entries.into(),
-            ..Self::default()
+        let mut log = Self::default();
+        for item in entries {
+            match item {
+                Entry::Commands(steps) => {
+                    for step in steps {
+                        log.add_step(step);
+                    }
+                }
+                item => log.push(item),
+            }
         }
+        log
     }
 }
 impl Log {
@@ -73,6 +117,7 @@ impl Log {
         self.entries.push_back(e);
         if self.entries.len() > 10000 {
             self.entries.pop_front();
+            self.active_step = self.active_step.and_then(|i| i.checked_sub(1));
             self.invalidate();
         }
     }
@@ -83,27 +128,35 @@ impl Log {
         }
     }
     pub fn invalidate(&mut self) {
-        self.rows.clear();
+        self.rows.lines.clear();
+        self.rows.copy.clear();
+        self.starts.clear();
+        self.marks.clear();
         self.rendered = 0;
     }
-    pub fn rows(&mut self, width: usize, expanded: bool, p: Theme) -> &[Row] {
-        if self.width != width || self.expanded != expanded {
+    pub fn layout(&mut self, width: usize, height: usize, expanded: bool, p: Theme) {
+        if self.width != width || self.height != height || self.expanded != expanded {
+            self.height = height;
             self.invalidate();
             self.width = width;
             self.expanded = expanded;
         }
         for e in self.entries.iter().skip(self.rendered) {
-            render(e, width, expanded, p, &mut self.rows);
+            self.starts.push(self.rows.lines.len());
+            if matches!(e, Entry::User(_)) {
+                self.marks.push(self.rows.lines.len() + 1);
+            }
+            render(e, width, height, expanded, p, &mut self.rows);
         }
         self.rendered = self.entries.len();
-        &self.rows
     }
 }
 
 // Wrap at word boundaries when possible, splitting long tokens only between grapheme clusters.
-fn wrap(line: Row, limit: usize) -> Vec<Row> {
+fn wrap(line: Row, limit: usize) -> Vec<(Row, &'static str)> {
+    let mut before = "\n";
     if line.width() <= limit {
-        return vec![line];
+        return vec![(line, before)];
     }
     let mut out = vec![];
     let mut row = Row::default();
@@ -113,7 +166,13 @@ fn wrap(line: Row, limit: usize) -> Vec<Row> {
         for word in span.content.split_word_bounds() {
             let w = word.width();
             if cells > 0 && cells + w > limit && w <= limit {
-                out.push(std::mem::take(&mut row));
+                let space = word.trim().is_empty()
+                    || row
+                        .spans
+                        .last()
+                        .is_some_and(|s| s.content.ends_with(char::is_whitespace));
+                out.push((std::mem::take(&mut row), before));
+                before = if space { " " } else { "" };
                 cells = 0;
                 if word.trim().is_empty() {
                     continue;
@@ -125,7 +184,12 @@ fn wrap(line: Row, limit: usize) -> Vec<Row> {
             } else {
                 for ch in word.graphemes(true) {
                     if cells + ch.width() > limit {
-                        out.push(std::mem::take(&mut row));
+                        let space = row
+                            .spans
+                            .last()
+                            .is_some_and(|s| s.content.ends_with(char::is_whitespace));
+                        out.push((std::mem::take(&mut row), before));
+                        before = if space { " " } else { "" };
                         cells = 0;
                     }
                     row.push_span(Span::styled(ch.to_owned(), style));
@@ -135,17 +199,17 @@ fn wrap(line: Row, limit: usize) -> Vec<Row> {
         }
     }
     if !row.spans.is_empty() {
-        out.push(row);
+        out.push((row, before));
     }
     out
 }
 
-pub fn reply(s: &str, width: usize, p: Theme, streaming: bool, out: &mut Vec<Row>) {
+pub fn reply(s: &str, width: usize, p: Theme, streaming: bool, out: &mut Rows) {
     let w = width.saturating_sub(4).max(1);
     let mut first = true;
-    out.push(Row::from(" │".fg(p.rule)));
+    out.part(Row::from(" │".fg(p.rule)), 2, "\n");
     for line in markdown::render(s, p, w, streaming) {
-        for mut row in wrap(line, w) {
+        for (mut row, before) in wrap(line, w) {
             let lead = if first {
                 " ├─ "
             } else if row.spans.is_empty() {
@@ -154,12 +218,12 @@ pub fn reply(s: &str, width: usize, p: Theme, streaming: bool, out: &mut Vec<Row
                 " │  "
             };
             row.spans.insert(0, lead.fg(p.rule));
-            out.push(row);
+            out.part(row, 4, before);
             first = false;
         }
     }
 }
-fn render(e: &Entry, width: usize, expanded: bool, p: Theme, out: &mut Vec<Row>) {
+fn render(e: &Entry, width: usize, height: usize, expanded: bool, p: Theme, out: &mut Rows) {
     match e {
         Entry::Reply(s) => reply(s, width, p, false, out),
         Entry::User(s) => {
@@ -184,7 +248,7 @@ fn render(e: &Entry, width: usize, expanded: bool, p: Theme, out: &mut Vec<Row>)
                     }
                     body = format!("… {} more lines", lines.len() - 9);
                 }
-                for mut row in wrap(
+                for (mut row, before) in wrap(
                     Row::from(body).bold().fg(p.text),
                     width.saturating_sub(3).max(1),
                 ) {
@@ -198,64 +262,14 @@ fn render(e: &Entry, width: usize, expanded: bool, p: Theme, out: &mut Vec<Row>)
                     );
                     row.push_span(" ".repeat(width.saturating_sub(row.width())));
                     row.style = row.style.bg(p.band);
-                    out.push(row);
+                    out.part(row, 3, before);
                     first = false;
                 }
             }
         }
-        Entry::Tool(cmd, output) => {
-            out.push(Row::from(" │".fg(p.rule)));
-            let (text, status) = output
-                .rsplit_once('\n')
-                .filter(|(_, tail)| tail.starts_with("[exit ") || tail.starts_with("[killed "))
-                .unwrap_or_else(|| {
-                    if output.starts_with("[exit ") {
-                        ("", output)
-                    } else {
-                        (output, "")
-                    }
-                });
-            let ok = status.starts_with("[exit 0,");
-            let badge = if status.is_empty() {
-                String::new()
-            } else {
-                status.trim_matches(['[', ']']).replace(", ", " · ")
-            };
-            let space = width.min(110).saturating_sub(7);
-            let first = fit(
-                cmd.lines().next().unwrap_or_default(),
-                space.saturating_sub(badge.width() + 2),
-            );
-            let pad = space.saturating_sub(first.width() + badge.width());
-            out.push(Row::from(vec![
-                " ├─ ".fg(p.rule),
-                "$ ".fg(p.shell),
-                first.fg(p.text),
-                " ".repeat(pad).into(),
-                badge.fg(if ok { p.dim } else { p.err }),
-            ]));
-            let lines: Vec<_> = text.lines().collect();
-            for (i, line) in lines.iter().enumerate() {
-                if !expanded && lines.len() > 6 && i >= 3 && i < lines.len() - 3 {
-                    if i == 3 {
-                        out.push(
-                            Row::from(format!(" │    … {} more lines · ctrl+o", lines.len() - 6))
-                                .fg(p.dim),
-                        );
-                    }
-                    continue;
-                }
-                for mut row in wrap(
-                    Row::from((*line).to_owned().fg(p.dim)),
-                    width.saturating_sub(6).max(1),
-                ) {
-                    row.spans.insert(0, " │    ".fg(p.rule));
-                    out.push(row);
-                }
-            }
-        }
+        Entry::Commands(steps) => commands::render(steps, width, height, expanded, p, out),
         Entry::Done(text, ok) => {
-            out.push(Row::from(" │".fg(p.rule)));
+            out.part(Row::from(" │".fg(p.rule)), 2, "\n");
             out.push(Row::from(vec![
                 " ╰─ ".fg(p.rule),
                 if *ok {
@@ -277,10 +291,12 @@ fn render(e: &Entry, width: usize, expanded: bool, p: Theme, out: &mut Vec<Row>)
                 } else {
                     p.text
                 };
-                out.extend(wrap(
+                for (row, before) in wrap(
                     Line::styled(line.to_owned(), Style::default().fg(style)),
                     width,
-                ));
+                ) {
+                    out.part(row, 0, before);
+                }
             }
         }
     }

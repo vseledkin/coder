@@ -14,6 +14,7 @@ mod compaction;
 mod config;
 mod console;
 mod control;
+mod conversion;
 mod git;
 mod hints;
 mod history;
@@ -23,12 +24,16 @@ mod images;
 mod maintenance;
 mod mcp;
 mod oauth;
+mod progress;
 mod project;
+mod reasoning;
 mod sdk;
 mod session;
+mod setup;
 mod shell;
 mod skills;
 mod snapshots;
+mod stats;
 mod stream;
 mod trace;
 mod transport;
@@ -106,9 +111,9 @@ struct Cli {
     /// Reasoning effort (default high)
     #[arg(long, value_parser=["none","low","medium","high","xhigh","max"])]
     effort: Option<String>,
-    /// Maximum number of model turns
-    #[arg(long, default_value = "20")]
-    max_turns: NonZeroU32,
+    /// Maximum model turns per task (default 1000 for -p, unlimited interactively)
+    #[arg(long)]
+    max_turns: Option<NonZeroU32>,
     /// Let the model execute unsandboxed Bash commands as you
     #[arg(long)]
     allow_bash: bool,
@@ -122,7 +127,7 @@ struct Cli {
     auth: Option<String>,
 }
 
-#[derive(Args)]
+#[derive(Args, Default)]
 struct Login {
     /// chatgpt, openai, anthropic, copilot, or a service preset
     #[arg(default_value = "chatgpt")]
@@ -152,6 +157,20 @@ struct Login {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Run or resume a trusted container task directory in place
+    RunSession {
+        /// Directory containing config.json, prompt.md and task.md
+        directory: std::path::PathBuf,
+        /// Submit a new turn in this directory instead of continuing the saved task
+        #[arg(long, allow_hyphen_values = true)]
+        message: Option<String>,
+        /// Allow the task to run unsandboxed Bash commands in its configured workdir
+        #[arg(long)]
+        allow_bash: bool,
+        /// Emit newline-delimited session events
+        #[arg(long)]
+        json: bool,
+    },
     /// Serve the Agent Client Protocol over standard input and output
     Acp {
         /// Enable unsandboxed shell commands for this editor connection
@@ -170,10 +189,10 @@ enum Action {
     },
     /// List, export, rename or trash saved conversations
     Sessions(history::Options),
-    /// Summarize recorded token usage and costs
+    /// Compare Coder, Codex and Claude Code usage from local logs
     Stats {
-        #[arg(long, default_value_t = 7)]
-        days: u32,
+        #[arg(long, default_value_t = 7.0)]
+        days: f64,
         #[arg(long)]
         by_model: bool,
     },
@@ -233,14 +252,37 @@ enum Action {
     },
 }
 
+fn startup_error(cli: &Cli, message: impl std::fmt::Display) -> ExitCode {
+    report_startup_error(cli.json && cli.prompt.is_some(), message)
+}
+
+fn report_startup_error(json_task: bool, message: impl std::fmt::Display) -> ExitCode {
+    ui_eprintln!("{message}");
+    if json_task {
+        ui_println!(
+            "{}",
+            json!({"type":"result","status":"error","summary":message.to_string()})
+        );
+    }
+    ExitCode::from(2)
+}
+
 fn main() -> Result<ExitCode> {
-    let mut cli = Cli::parse();
+    let cli = Cli::parse();
+    let json_task = cli.json && cli.prompt.is_some()
+        || matches!(cli.command, Some(Action::RunSession { json: true, .. }));
+    match dispatch(cli) {
+        Err(error) if json_task => Ok(report_startup_error(true, format!("{error:#}"))),
+        result => result,
+    }
+}
+
+fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     let store = Store::new()?;
     let settings = match config::settings(&store) {
         Ok(settings) => settings,
         Err(error) => {
-            ui_eprintln!("{error}");
-            return Ok(ExitCode::from(2));
+            return Ok(startup_error(&cli, error));
         }
     };
     let client = Client::builder()
@@ -250,6 +292,16 @@ fn main() -> Result<ExitCode> {
         .build()?;
     let oauth = oauth::OpenAi::new(&client);
     match cli.command.take() {
+        Some(Action::RunSession {
+            directory,
+            message,
+            allow_bash,
+            json,
+        }) => {
+            cli.allow_bash |= allow_bash;
+            cli.json |= json;
+            return session::task::run(&cli, &store, &oauth, &directory, message.as_deref());
+        }
         Some(Action::Acp {
             allow_bash,
             model,
@@ -267,7 +319,7 @@ fn main() -> Result<ExitCode> {
             acp::serve(cli, store, client)?;
         }
         Some(Action::Sessions(args)) => history::command(&store, args)?,
-        Some(Action::Stats { days, by_model }) => history::stats(&store, days, by_model)?,
+        Some(Action::Stats { days, by_model }) => stats::report(&store, days, by_model)?,
         Some(Action::Trace(args)) => trace::show(&store, args)?,
         Some(Action::Doctor) => maintenance::doctor(&store, &settings, &cli)?,
         Some(Action::Gc { days, dry_run }) => maintenance::gc(&store, days, dry_run)?,
@@ -279,8 +331,10 @@ fn main() -> Result<ExitCode> {
             ..
         }) => catalog::sync(&store, &settings, &client, catalog_url)?,
 
-        Some(Action::Skills) => skills::list(&store, &settings)?,
-        Some(Action::Mcp(args)) => mcp::command(&store, &client, args)?,
+        Some(Action::Skills) => {
+            skills::list(&store, project::Project::permitted(&store, true)?.as_ref())?
+        }
+        Some(Action::Mcp(args)) => return mcp::command(&store, &client, args),
         Some(Action::Worktree { action }) => git::worktree(&store, action)?,
         Some(Action::Git { action }) => git::run(action)?,
         Some(Action::Trust) => project::set_trust(&store, true)?,
@@ -297,7 +351,10 @@ fn main() -> Result<ExitCode> {
         Some(Action::Models { provider, .. }) => {
             cli.provider = provider.or(cli.provider);
             let route = Route::new(&cli, &settings)?;
-            agent::models(&store, &route, &oauth)?;
+            if let Err(error) = agent::models(&store, &route, &oauth) {
+                ui_eprintln!("{error}");
+                return Ok(ExitCode::FAILURE);
+            }
         }
         None => return console::run(cli, &store, &settings, &client, &oauth),
     }
@@ -370,7 +427,8 @@ fn login(store: &Store, api: &oauth::OpenAi, settings: &Value, args: &Login) -> 
                     .any(|p| std::path::Path::new(p).exists());
             if remote {
                 ui_eprintln!(
-                    "Forward the callback port on 127.0.0.1 to this host before opening the link."
+                    "Forward the callback port on 127.0.0.1 to this host before opening the link.\nFor SSH, use ssh -L {0}:127.0.0.1:{0} user@host",
+                    args.port
                 );
             }
             let (account, first) = store.login(api, args.new_account, args.port, |url| {
@@ -427,6 +485,76 @@ fn identity(account: &Value) -> &str {
         .unwrap_or("your account")
 }
 
+fn key_sources<'a>(
+    data: &'a auth::Data,
+    settings: &'a Value,
+    current: Option<&'a str>,
+) -> Vec<(&'a str, &'static str)> {
+    let mut names: BTreeSet<&str> = config::names().collect();
+    names.extend(data.api_keys.keys().map(String::as_str));
+    names.extend(field(settings, "api_key_env"));
+    names.extend(current);
+    if let Some(key) = field(&settings["gateway"], "api_key_env") {
+        names.insert(key);
+    }
+    names
+        .into_iter()
+        .filter_map(|name| {
+            if env::var(name).is_ok_and(|s| !s.is_empty()) {
+                Some((name, "environment"))
+            } else if data.api_keys.get(name).is_some_and(|s| !s.is_empty()) {
+                Some((name, "saved"))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn credentials(store: &Store, settings: &Value, route: &config::Route) -> Result<()> {
+    let data = store.load()?;
+    let mut found = Vec::new();
+    let marker = |used| if used { " (in use)" } else { "" };
+    if let Some(a) = data
+        .account()
+        .filter(|a| field(a, "refresh_token").is_some())
+    {
+        let plan = if data.signed_in() {
+            ""
+        } else {
+            ", plan usage not enabled"
+        };
+        found.push(format!(
+            "ChatGPT sign-in ({}){plan}{}",
+            identity(a),
+            marker(transport::uses_plan(store, route))
+        ));
+    }
+    if sdk::ready(store) {
+        found.push(format!(
+            "GitHub Copilot (official runtime){}",
+            marker(route.provider == "copilot")
+        ));
+    }
+    if route.mode == "google" && sdk::google_ready().is_ok() {
+        found.push("Google Cloud Application Default Credentials (in use)".into());
+    }
+    let current = transport::key_in_use(store, route);
+    for (name, source) in key_sources(&data, settings, current) {
+        let label = if source == "environment" {
+            "in the environment"
+        } else {
+            source
+        };
+        found.push(format!("{name} {label}{}", marker(current == Some(name))));
+    }
+    if found.is_empty() {
+        found.push("none · /login".into());
+    }
+    ui_println!("Credentials  {}", found.join(" · "));
+    Ok(())
+}
+
 fn status(store: &Store, settings: &Value) -> Result<bool> {
     let data = store.load()?;
     let mut found = false;
@@ -451,31 +579,38 @@ fn status(store: &Store, settings: &Value) -> Result<bool> {
     } else {
         ui_println!("Not signed in with ChatGPT (coder login).");
     }
-    let mut names: BTreeSet<&str> = config::names().collect();
-    names.extend(data.api_keys.keys().map(String::as_str));
-    let mut keys = false;
-    for name in names {
-        if data.key(name).is_some() {
-            keys = true;
-            let source = if env::var(name).is_ok_and(|s| !s.is_empty()) {
-                "environment"
-            } else {
-                "saved"
-            };
-            ui_println!("API key {name}: {source}");
-        }
+    let sources = key_sources(&data, settings, None);
+    let keys = !sources.is_empty();
+    for (name, source) in sources {
+        ui_println!("API key {name}: {source}");
     }
     if !keys {
         ui_println!("No API keys. Use coder login openai or coder login anthropic.");
+    }
+    if settings["auth"] == "google" {
+        match sdk::google_ready() {
+            Ok(()) => {
+                found = true;
+                ui_println!("Google Cloud: Application Default Credentials configured");
+            }
+            Err(error) => ui_println!("Google Cloud: {error}"),
+        }
     }
     if sdk::ready(store) {
         found = true;
         ui_println!("GitHub Copilot: configured");
     }
-    ui_println!(
-        "Provider of new sessions: {}",
-        field(settings, "provider").unwrap_or(RESPONSES)
-    );
+    if let Some((provider, _)) = config::gateway_target(
+        &settings["gateway"],
+        field(settings, "model").unwrap_or(config::MODEL),
+    ) {
+        ui_println!("Provider of new sessions: {provider} (through the gateway in config.json)");
+    } else {
+        ui_println!(
+            "Provider of new sessions: {}",
+            field(settings, "provider").unwrap_or(RESPONSES)
+        );
+    }
     ui_println!("Credentials: {}", store.0.join("auth.json").display());
     Ok(found || keys)
 }

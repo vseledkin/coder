@@ -34,11 +34,10 @@ impl Drop for Peer {
 }
 impl Peer {
     fn new(f: &Fixture) -> Self {
-        let mut child = f
-            .cmd(&["acp", "--allow-bash", "--api-base", &f.base])
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
+        Self::start(f.cmd(&["acp", "--allow-bash", "--api-base", &f.base]))
+    }
+    fn start(mut command: std::process::Command) -> Self {
+        let mut child = command.stdin(Stdio::piped()).spawn().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -72,6 +71,74 @@ impl Peer {
             self.events.push(msg["params"]["update"].clone());
         }
     }
+}
+#[test]
+fn cancelled_stream_survives_reload_and_export_once() {
+    let f = Fixture::new();
+    let mut p = Peer::new(&f);
+    p.send(
+        2,
+        "session/new",
+        json!({"cwd":f.home.path(),"mcpServers":[]}),
+    );
+    let sid = p.until(2)["result"]["sessionId"].clone();
+    let prompt = |text: &str| json!({"sessionId":sid,"prompt":[{"type":"text","text":text}]});
+    p.send(3, "session/prompt", prompt("start"));
+    let mut req = f.request("/responses");
+    let _ = body(&mut req);
+    let mut stream = req.into_writer();
+    let chunk = json!({"type":"response.output_text.delta","delta":"visible fragment\n"});
+    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {chunk}\n\n").unwrap();
+    stream.flush().unwrap();
+    loop {
+        let msg = p.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        if msg["params"]["update"]["content"]["text"] == "visible fragment\n" {
+            break;
+        }
+    }
+    p.send(0, "session/cancel", json!({"sessionId":sid}));
+    assert_eq!(p.until(3)["result"]["stopReason"], "cancelled");
+    drop(stream);
+    drop(p);
+
+    let mut p = Peer::new(&f);
+    p.send(
+        4,
+        "session/load",
+        json!({"sessionId":sid,"cwd":f.home.path(),"mcpServers":[]}),
+    );
+    assert_eq!(p.until(4)["result"], json!({}));
+    assert_eq!(
+        p.events
+            .iter()
+            .filter(|e| e["content"]["text"] == "visible fragment")
+            .count(),
+        1
+    );
+    let meta = f.read(&format!(
+        "sessions/{}/.state/meta.json",
+        sid.as_str().unwrap()
+    ));
+    assert_eq!(meta["status"], "idle");
+    assert!(meta["finish_summary"].is_null());
+    p.send(5, "session/prompt", prompt("go on"));
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert_eq!(input.matches("visible fragment").count(), 1);
+    assert!(input.contains("the user interrupted your previous turn"));
+    reply(req, 200, text("continued"));
+    assert_eq!(p.until(5)["result"]["stopReason"], "end_turn");
+    drop(p);
+    let md = super::success(
+        f.cmd(&["sessions", "export", sid.as_str().unwrap()])
+            .spawn()
+            .unwrap(),
+    );
+    assert_eq!(md.matches("visible fragment").count(), 1);
+    assert!(
+        md.contains("visible fragment\n\n> Interrupted\n\n## You\n\ngo on"),
+        "{md}"
+    );
 }
 #[test]
 fn editor_image_tool_replay_and_cancellation() {
@@ -303,4 +370,266 @@ fn editor_reports_refusal_and_can_continue() {
     peer.send(4, "session/prompt", prompt);
     reply(f.request("/responses"), 200, text("ok"));
     assert_eq!(peer.until(4)["result"]["stopReason"], "end_turn");
+}
+
+#[test]
+fn editor_replays_provider_summaries_without_signatures_or_failed_attempts() {
+    for (provider, path) in [
+        ("anthropic", "/v1/messages"),
+        ("openai-chat", "/chat/completions"),
+    ] {
+        let f = Fixture::new();
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({"provider":provider,"model":"local","stream":true}).to_string(),
+        )
+        .unwrap();
+        let mut p = Peer::new(&f);
+        let cwd = f.home.path();
+        p.send(2, "session/new", json!({"cwd":cwd,"mcpServers":[]}));
+        let sid = p.until(2)["result"]["sessionId"].clone();
+        p.send(
+            3,
+            "session/prompt",
+            json!({"sessionId":sid,"prompt":[{"type":"text","text":"reason"}]}),
+        );
+        let packets = if provider == "anthropic" {
+            vec![
+                json!({"type":"message_start","message":{"content":[]}}),
+                json!({"type":"content_block_start","content_block":{"type":"thinking","thinking":""}}),
+                json!({"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Checking "}}),
+                json!({"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"outputs."}}),
+                json!({"type":"content_block_delta","delta":{"type":"signature_delta","signature":"secret-signature"}}),
+                json!({"type":"content_block_stop"}),
+                json!({"type":"content_block_start","content_block":{"type":"text","text":""}}),
+                json!({"type":"content_block_delta","delta":{"text":"done"}}),
+                json!({"type":"content_block_stop"}),
+                json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+                json!({"type":"message_stop"}),
+            ]
+        } else {
+            vec![
+                json!({"choices":[{"delta":{"reasoning":"Checking "}}]}),
+                json!({"choices":[{"delta":{"reasoning_content":"outputs.","reasoning_details":[{"type":"reasoning.encrypted","data":"secret-signature"}]}}]}),
+                json!({"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}),
+            ]
+        };
+        let wire: String = packets.iter().map(|p| format!("data: {p}\n\n")).collect();
+        f.request(path)
+            .respond(tiny_http::Response::from_string(wire).with_header(
+                tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+            ))
+            .unwrap();
+        assert_eq!(p.until(3)["result"]["stopReason"], "end_turn");
+        let check = |events: &[Value]| {
+            let summary: String = events
+                .iter()
+                .filter(|e| e["sessionUpdate"] == "agent_thought_chunk")
+                .map(|e| e["content"]["text"].as_str().unwrap())
+                .collect();
+            assert_eq!(summary, "Checking outputs.", "{provider}");
+            assert!(!json!(events).to_string().contains("secret-signature"));
+        };
+        check(&p.events);
+        p.events.clear();
+        p.send(
+            4,
+            "session/load",
+            json!({"sessionId":sid,"cwd":cwd,"mcpServers":[]}),
+        );
+        assert_eq!(p.until(4)["result"], json!({}));
+        check(&p.events);
+    }
+}
+
+#[test]
+fn editor_rewind_keeps_queued_messages_and_associates_legacy_images_before_trimming() {
+    use base64::Engine;
+    let f = Fixture::new();
+    let mut p = Peer::new(&f);
+    let cwd = f.home.path();
+    p.send(2, "session/new", json!({"cwd":cwd,"mcpServers":[]}));
+    let sid = p.until(2)["result"]["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let dir = cwd.join("sessions").join(&sid);
+    fs::create_dir_all(dir.join("images")).unwrap();
+    for n in 1..=3 {
+        fs::write(
+            dir.join(format!("images/{n:04}.png")),
+            [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat(),
+        )
+        .unwrap();
+    }
+    let events = [
+        json!({"kind":"user","text":"<context>private setup</context>\n\nfirst","images":1}),
+        json!({"kind":"user","text":"queued","queued":true}),
+        json!({"kind":"user","text":"hidden shell","context_only":true}),
+        json!({"kind":"user","text":"removed","images":1}),
+        json!({"kind":"assistant","text":"removed too"}),
+        json!({"kind":"rewind","users":1}),
+        json!({"kind":"user","text":"last","images":1}),
+        json!({"kind":"tool_call","tool":"bash","args":"{}"}),
+        json!({"kind":"interrupt"}),
+    ];
+    fs::write(
+        dir.join("log/journal.jsonl"),
+        events.map(|e| e.to_string()).join("\n") + "\n",
+    )
+    .unwrap();
+    p.send(
+        3,
+        "session/load",
+        json!({"cwd":cwd,"sessionId":sid,"mcpServers":[]}),
+    );
+    assert_eq!(p.until(3)["result"], json!({}));
+    let texts: Vec<_> = p
+        .events
+        .iter()
+        .filter_map(|e| e["content"]["text"].as_str())
+        .collect();
+    assert_eq!(texts, ["first", "queued", "last"]);
+    let images: Vec<_> = p
+        .events
+        .iter()
+        .filter_map(|e| e["content"]["data"].as_str())
+        .map(|s| base64::engine::general_purpose::STANDARD.decode(s).unwrap()[8])
+        .collect();
+    assert_eq!(images, [1, 3]);
+    assert_eq!(p.events.last().unwrap()["status"], "failed");
+    drop(p);
+    let md = super::success(f.cmd(&["sessions", "export", &sid]).spawn().unwrap());
+    let html = super::success(
+        f.cmd(&["sessions", "export", &sid, "--html"])
+            .spawn()
+            .unwrap(),
+    );
+    for output in [&md, &html] {
+        assert!(output.contains("first") && output.contains("queued") && output.contains("last"));
+        assert!(!output.contains("removed") && !output.contains("private setup"));
+    }
+    for n in 1..=3 {
+        let data = base64::engine::general_purpose::STANDARD
+            .encode(fs::read(dir.join(format!("images/{n:04}.png"))).unwrap());
+        assert_eq!(html.contains(&data), n != 2);
+    }
+}
+
+#[test]
+fn editor_rejects_nul_resource_labels_before_recording_or_sending() {
+    let f = Fixture::new();
+    let mut p = Peer::new(&f);
+    p.send(
+        2,
+        "session/new",
+        json!({"cwd":f.home.path(),"mcpServers":[]}),
+    );
+    let sid = p.until(2)["result"]["sessionId"].clone();
+    for block in [
+        json!({"type":"resource_link","name":"bad\0name","uri":"file:///a"}),
+        json!({"type":"resource_link","name":"file","uri":"file:///b\0c"}),
+        json!({"type":"resource","resource":{"uri":"file:///d\0e","text":"hidden"}}),
+    ] {
+        p.send(
+            3,
+            "session/prompt",
+            json!({"sessionId":sid,"prompt":[block]}),
+        );
+        assert_eq!(p.until(3)["error"]["code"], -32602);
+    }
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[cfg(feature = "vertex")]
+#[test]
+fn google_credentials_are_reused_within_an_acp_session_and_isolated_between_sessions() {
+    let f = Fixture::new();
+    let setup = super::vertex::vertex(&f, false);
+    let mut cmd = f.cmd(&["acp"]);
+    cmd.envs(setup.get_envs().filter_map(|(k, v)| v.map(|v| (k, v))));
+    let mut p = Peer::start(cmd);
+    let new = json!({"cwd":f.home.path(),"mcpServers":[]});
+    p.send(2, "session/new", new.clone());
+    let first = p.until(2)["result"]["sessionId"].clone();
+    p.send(3, "session/new", new);
+    let second = p.until(3)["result"]["sessionId"].clone();
+    for (id, sid, token, refresh) in [
+        (4, &first, "A", true),
+        (5, &first, "A", false),
+        (6, &second, "B", true),
+        (7, &first, "A", false),
+    ] {
+        p.send(
+            id,
+            "session/prompt",
+            json!({"sessionId":sid,"prompt":[{"type":"text","text":"hello"}]}),
+        );
+        if refresh {
+            super::vertex::token(&f, token);
+        }
+        let req = f
+            .request("/v1/projects/my-project/locations/global/endpoints/openapi/chat/completions");
+        assert_eq!(
+            super::header(&req, "authorization"),
+            Some(format!("Bearer {token}").as_str())
+        );
+        super::reply(
+            req,
+            200,
+            json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}),
+        );
+        let response = p.until(id);
+        assert_eq!(response["result"]["stopReason"], "end_turn", "{response}");
+    }
+}
+
+#[test]
+fn copilot_keeps_its_worker_between_editor_prompts_and_releases_it_on_disconnect() {
+    let f = Fixture::new();
+    let setup = super::copilot::adapter(
+        &f,
+        r#"
+while IFS= read -r request; do
+    echo '{"event":"response.output_text.delta","data":{"delta":"Hello"}}'
+    echo '{"result":{"status":"completed","output":{"role":"assistant","content":"Hello"}}}'
+done
+"#,
+        json!({}),
+    );
+    let mut cmd = f.cmd(&["acp"]);
+    cmd.envs(setup.get_envs().filter_map(|(k, v)| v.map(|v| (k, v))));
+    let mut p = Peer::start(cmd);
+    p.send(
+        2,
+        "session/new",
+        json!({"cwd":f.home.path(),"mcpServers":[]}),
+    );
+    let sid = p.until(2)["result"]["sessionId"].clone();
+    for id in 3..=4 {
+        p.send(
+            id,
+            "session/prompt",
+            json!({"sessionId":sid,"prompt":[{"type":"text","text":"hi"}]}),
+        );
+        assert_eq!(p.until(id)["result"]["stopReason"], "end_turn");
+    }
+    assert_eq!(
+        p.events
+            .iter()
+            .filter(
+                |e| e["sessionUpdate"] == "agent_message_chunk" && e["content"]["text"] == "Hello"
+            )
+            .count(),
+        2
+    );
+    let pids = super::copilot::pids(&f);
+    assert_eq!(pids.lines().count(), 1);
+    let pid = nix::unistd::Pid::from_raw(pids.trim().parse().unwrap());
+    assert!(nix::sys::signal::kill(pid, None).is_ok());
+    drop(p);
+    assert_eq!(
+        nix::sys::signal::kill(pid, None),
+        Err(nix::errno::Errno::ESRCH)
+    );
 }

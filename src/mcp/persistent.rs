@@ -12,17 +12,21 @@ use std::{
     env, fs,
     io::{BufRead, BufReader, ErrorKind, Write},
     os::unix::{
-        fs::PermissionsExt,
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
         net::{UnixListener, UnixStream},
         process::CommandExt,
     },
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
-pub(super) struct Proxy(BufReader<UnixStream>);
+pub(super) enum Proxy {
+    Editor { path: PathBuf, name: String },
+    Server(PathBuf),
+}
 
-fn read_line(socket: &mut BufReader<UnixStream>) -> Result<Value> {
+fn read_line(socket: &mut impl BufRead) -> Result<Value> {
     let mut line = String::new();
     ensure!(
         socket.read_line(&mut line)? != 0,
@@ -38,53 +42,200 @@ impl Proxy {
         params: Value,
         timeout: Duration,
     ) -> Result<Value> {
-        let req = json!({"method":method,"params":params,"timeout":timeout.as_secs_f64()});
-        writeln!(self.0.get_mut(), "{req}")?;
-        let result = read_line(&mut self.0)?;
-        if let Some(message) = result["error"].as_str() {
-            bail!("{message}");
+        let seconds = timeout.as_secs_f64();
+        let response = match self {
+            Self::Editor { path, name } => {
+                // The editor broker resolves pagination and keeps the server process alive.
+                let req = match method {
+                    "tools/list" => json!({"name":name, "method":"tools", "timeout":seconds}),
+                    "tools/call" => json!({"name":name,"method":"call","tool":params["name"],
+                        "arguments":params["arguments"],"timeout":seconds}),
+                    _ => bail!("Unsupported editor MCP operation"),
+                };
+                let stream =
+                    UnixStream::connect(path).context("Please reconnect the ACP client")?;
+                let mut response = exchange(stream, &req, timeout + Duration::from_secs(2))?;
+                ensure!(
+                    response.get("error").is_none(),
+                    "Session MCP request failed. Reconnect the ACP client."
+                );
+                if method == "tools/list" {
+                    ensure!(response["result"].is_array(), "Missing editor tool list");
+                    return Ok(json!({"tools":response["result"].take()}));
+                }
+                response
+            }
+            Self::Server(path) => {
+                // The persistent protocol uses one connection per operation,
+                // and the server collects all pages before returning "tools".
+                let req = match method {
+                    "tools/list" => json!({"op":"tools","timeout":seconds}),
+                    "tools/call" => json!({"op":"call","tool":params["name"],
+                        "arguments":params["arguments"],"timeout":seconds}),
+                    _ => bail!("Unsupported persistent MCP operation"),
+                };
+                let stream = UnixStream::connect(path)?;
+                let response = exchange(stream, &req, timeout)?;
+                if method == "tools/list" && response["tools"].is_array() {
+                    return Ok(response);
+                }
+                response
+            }
+        };
+        if let Some(message) = response["error"].as_str() {
+            bail!("{}", crate::terminal::clean(message));
         }
-        result
+        response
             .get("result")
             .cloned()
             .context("Missing persistent MCP result")
     }
 }
 
-fn key(name: &str, spec: &Value) -> String {
-    let mut digest = Sha256::new()
-        .chain_update(name)
-        .chain_update(spec.to_string());
-    for value in spec["env"]
+fn exchange(mut stream: UnixStream, request: &Value, timeout: Duration) -> Result<Value> {
+    // Allow the worker's deadline to deliver a diagnostic before ours fires.
+    stream.set_read_timeout(Some(timeout + Duration::from_millis(500)))?;
+    stream.set_write_timeout(Some(timeout))?;
+    writeln!(stream, "{request}")?;
+    stream.shutdown(std::net::Shutdown::Write)?;
+    read_line(&mut BufReader::new(stream))
+}
+
+fn signature(spec: &Value) -> Result<String> {
+    // The shared socket name hashes Python's sorted, ASCII-escaped JSON.
+    let vars = spec["env"]
         .as_object()
         .into_iter()
-        .flat_map(|m| m.values())
-        .filter_map(Value::as_str)
-    {
-        digest.update(expand(value));
-        digest.update([0]);
+        .flatten()
+        .map(|(k, v)| (k, expand(v.as_str().unwrap_or_default())))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let mut fields = json!({"args":spec["args"].as_array().cloned().unwrap_or_default(),
+        "command":spec["command"],"cwd":spec["cwd"],"env":vars});
+    fields.sort_all_objects();
+    let bytes = crate::trace::wire::bytes(&fields)?;
+    Ok(crate::session::hex(&Sha256::digest(bytes))[..12].to_string())
+}
+
+fn endpoint(store: &Store, name: &str, sig: &str) -> Result<PathBuf> {
+    let short: String = name
+        .chars()
+        .take(20)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let file = format!("{short}-{sig}.sock");
+    let mut dir = store.0.join("mcp");
+    // Leave room for sockaddr_un's terminator, including on macOS. Long
+    // homes stay isolated even when they have identical server definitions.
+    if dir.join(&file).as_os_str().len() > 96 {
+        let digest = crate::session::hex(&Sha256::digest(store.0.as_os_str().as_encoded_bytes()));
+        dir = PathBuf::from(format!("/tmp/coder-mcp-{}", &digest[..24]));
     }
-    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-    format!("mcp-{}", URL_SAFE_NO_PAD.encode(digest.finalize()))
+    match fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.into()),
+    }
+    let meta = fs::symlink_metadata(&dir)?;
+    ensure!(
+        meta.is_dir()
+            && meta.uid() == nix::unistd::Uid::effective().as_raw()
+            && meta.mode() & 0o077 == 0,
+        "MCP socket directory must be private: {}",
+        dir.display()
+    );
+    Ok(dir.join(file))
+}
+
+fn identity(path: &Path) -> Result<Option<(u64, u64)>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            ensure!(
+                meta.file_type().is_socket()
+                    && meta.uid() == nix::unistd::Uid::effective().as_raw(),
+                "Refusing to replace a non-MCP socket path"
+            );
+            Ok(Some((meta.dev(), meta.ino())))
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+struct Bound {
+    listener: UnixListener,
+    path: PathBuf,
+    original: (u64, u64),
+}
+
+impl Bound {
+    fn bind(path: PathBuf) -> Result<Self> {
+        let listener = UnixListener::bind(&path)?;
+        let original = identity(&path)?.context("Missing MCP socket")?;
+        let bound = Self {
+            listener,
+            path,
+            original,
+        };
+        fs::set_permissions(&bound.path, fs::Permissions::from_mode(0o600))?;
+        bound.listener.set_nonblocking(true)?;
+        Ok(bound)
+    }
+
+    fn release(&self) {
+        if matches!(identity(&self.path),Ok(Some(id)) if id == self.original) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+impl Drop for Bound {
+    fn drop(&mut self) {
+        self.release();
+        if let Some(dir) = self.path.parent()
+            && dir.parent() == Some(Path::new("/tmp"))
+            && dir
+                .file_name()
+                .is_some_and(|s| s.as_encoded_bytes().starts_with(b"coder-mcp-"))
+        {
+            // Only remove an empty private fallback directory.
+            let _ = fs::remove_dir(dir);
+        }
+    }
 }
 
 pub(super) fn connect(name: &str, spec: &Value, timeout: Duration) -> Result<Proxy> {
     let store = Store::new()?;
-    let key = key(name, spec);
-    let _guard = store.lock(&format!("{key}.lock"))?;
-    let address = store.0.join(format!("{key}.socket"));
-    let open = || -> std::io::Result<Proxy> {
-        let path = fs::read_to_string(&address)?;
-        let socket = UnixStream::connect(path.trim_end())?;
-        socket.set_read_timeout(Some(timeout))?;
-        socket.set_write_timeout(Some(timeout))?;
-        Ok(Proxy(BufReader::new(socket)))
-    };
-    if let Ok(conn) = open() {
-        return Ok(conn);
+    let sig = signature(spec)?;
+    let path = endpoint(&store, name, &sig)?;
+    let _guard = store.lock(&format!("mcp-{sig}.lock"))?;
+    if let Some(original) = identity(&path)? {
+        match UnixStream::connect(&path) {
+            Ok(stream) => match exchange(stream, &json!({"op":"ping"}), timeout) {
+                Ok(reply) if reply["ok"] == true => return Ok(Proxy::Server(path)),
+                Ok(reply) => ensure!(
+                    reply["error"] == "the server stopped",
+                    "Invalid persistent MCP health reply"
+                ),
+                // An idle worker can retire between connect and ping. Restart
+                // only if its socket is gone. Never replay a dispatched call.
+                Err(_) if identity(&path)?.is_none() => {}
+                Err(error) => return Err(error),
+            },
+            Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::NotFound) => {}
+            Err(e) => return Err(e.into()),
+        }
+        if identity(&path)? == Some(original) {
+            fs::remove_file(&path)?;
+        }
     }
     let mut daemon = Command::new(env::current_exe()?)
-        .args(["mcp", "_daemon", name, &key])
+        .args(["mcp", "_daemon", name, &sig])
         .env("CODER_HOME", &store.0)
         .process_group(0)
         .stdin(Stdio::null())
@@ -93,8 +244,12 @@ pub(super) fn connect(name: &str, spec: &Value, timeout: Duration) -> Result<Pro
         .spawn()?;
     let start = Instant::now();
     loop {
-        if let Ok(conn) = open() {
-            return Ok(conn);
+        if identity(&path)?.is_some()
+            && let Ok(stream) = UnixStream::connect(&path)
+        {
+            let reply = exchange(stream, &json!({"op":"ping"}), timeout)?;
+            ensure!(reply["ok"] == true, "Persistent MCP server failed to start");
+            return Ok(Proxy::Server(path));
         }
         ensure!(
             daemon.try_wait()?.is_none(),
@@ -109,35 +264,31 @@ pub(super) fn connect(name: &str, spec: &Value, timeout: Duration) -> Result<Pro
     }
 }
 
-pub(super) fn editor(address: &str, name: &str, timeout: Duration) -> Result<Proxy> {
-    let mut socket = UnixStream::connect(address).context("Please reconnect the ACP client")?;
-    socket.set_read_timeout(Some(timeout))?;
-    socket.set_write_timeout(Some(timeout))?;
-    writeln!(socket, "{name}")?;
-    Ok(Proxy(BufReader::new(socket)))
+fn live(rpc: &mut Rpc<'_>) -> Result<bool> {
+    match rpc.process.as_mut() {
+        Some(process) => process.alive(),
+        None => Ok(false),
+    }
 }
 
-pub(super) fn handle(mut stream: UnixStream, rpc: &mut Rpc<'_>) -> Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    while let Ok(mut req) = read_line(&mut reader) {
-        let method = req["method"].as_str().context("Missing method")?;
-        ensure!(
-            matches!(method, "tools/list" | "tools/call"),
-            "Unsupported method"
-        );
-        rpc.timeout =
-            super::parse_timeout(&req["timeout"].to_string()).map_err(anyhow::Error::msg)?;
-        let method = method.to_owned();
-        let result = match rpc.request(&method, req["params"].take()) {
-            Ok(value) => json!({"result":value}),
-            Err(_) if rpc.spec["_literal"] == true => json!({"error":"Editor MCP request failed"}),
-            Err(error) => json!({"error":error.to_string()}),
-        };
-        writeln!(stream, "{result}")?;
+fn dispatch(req: &mut Value, rpc: &mut Rpc<'_>) -> Result<Value> {
+    rpc.timeout = req["timeout"]
+        .as_f64()
+        .and_then(|t| super::parse_timeout(&t.to_string()).ok())
+        .unwrap_or(TIMEOUT);
+    match req["op"].as_str() {
+        Some("ping") => {
+            ensure!(live(rpc)?, "the server stopped");
+            Ok(json!({"ok":true}))
+        }
+        Some("stop") => Ok(json!({"ok":true})),
+        Some("tools") => Ok(json!({"tools":rpc.tools()?})),
+        Some("call") => {
+            let args = json!({"name":req["tool"],"arguments":req["arguments"].take()});
+            Ok(json!({"result":rpc.request("tools/call",args)?}))
+        }
+        _ => bail!("Unknown persistent MCP operation"),
     }
-    Ok(())
 }
 
 pub(super) fn serve(
@@ -145,58 +296,86 @@ pub(super) fn serve(
     client: &Client,
     cfg: &Value,
     name: &str,
-    id: &str,
+    expected: Option<&str>,
 ) -> Result<()> {
     let spec = &cfg["mcp_servers"][name];
+    let sig = signature(spec)?;
     ensure!(
-        spec["persistent"] == true && spec["command"].is_string() && key(name, spec) == id,
+        spec["persistent"] == true
+            && spec["command"].is_string()
+            && expected.is_none_or(|s| s == sig),
         "Invalid persistent server"
     );
     let mut local = cfg.clone();
     local["mcp_servers"][name]["persistent"] = json!(false);
-    // A short, private directory fits macOS's Unix socket path limit even with a long home.
-    let dir = tempfile::Builder::new()
-        .prefix("coder-")
-        .tempdir_in("/tmp")?;
-    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700))?;
-    let path = dir.path().join("rpc");
-    let listener = UnixListener::bind(&path)?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-    listener.set_nonblocking(true)?;
-    let address = format!("{id}.socket");
-    store.write(&address, path.as_os_str().as_encoded_bytes())?;
-    let result = (|| -> Result<()> {
-        let mut rpc = Rpc::open(&local, client, name, TIMEOUT)?;
-        let mut last = Instant::now();
-        let mut checked = last;
-        while last.elapsed() < Duration::from_secs(300) {
-            if checked.elapsed() > Duration::from_millis(400) {
-                if config::settings(store)?["mcp_servers"][name] != *spec
-                    || rpc
-                        .process
-                        .as_mut()
-                        .context("Missing MCP process")?
-                        .child
-                        .try_wait()?
-                        .is_some()
-                {
+    let socket = Bound::bind(endpoint(store, name, &sig)?)?;
+    let mut rpc = Rpc::open(&local, client, name, TIMEOUT)?;
+    let mut last = Instant::now();
+    let mut checked = last;
+    // Retire idle workers after five minutes, and changed registrations promptly.
+    while last.elapsed() < Duration::from_secs(300) && live(&mut rpc)? {
+        if checked.elapsed() > Duration::from_millis(400) {
+            if config::settings(store)?["mcp_servers"][name] != *spec {
+                break;
+            }
+            checked = Instant::now();
+        }
+        match socket.listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+                let Ok(mut req) = read_line(&mut BufReader::new(&stream)) else {
+                    continue;
+                };
+                let result =
+                    dispatch(&mut req, &mut rpc).unwrap_or_else(|e| json!({"error":e.to_string()}));
+                let done = req["op"] == "stop" || !live(&mut rpc)?;
+                if done {
+                    socket.release();
+                }
+                let _ = writeln!(stream, "{result}");
+                if done {
                     break;
                 }
-                checked = Instant::now();
+                last = Instant::now();
             }
-            match listener.accept() {
-                Ok((socket, _)) => {
-                    let _ = handle(socket, &mut rpc);
-                    last = Instant::now();
-                }
-                Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(40))
-                }
-                Err(e) => return Err(e.into()),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(40))
             }
+            Err(e) => return Err(e.into()),
         }
-        Ok(())
-    })();
-    let _ = fs::remove_file(store.0.join(address));
-    result
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_unicode_homes_have_distinct_short_endpoints_and_keep_replacement_files() {
+        let root = tempfile::tempdir().unwrap();
+        let mut sockets = Vec::new();
+        for prefix in ["a", "b"] {
+            let home = Store(root.path().join(format!("{prefix}{}", "用".repeat(32))));
+            let path = endpoint(&home, "server", "123456789abc").unwrap();
+            assert!(path.as_os_str().len() <= 96);
+            let bound = Bound::bind(path.clone()).unwrap();
+            assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+            sockets.push(bound);
+        }
+        assert_ne!(sockets[0].path, sockets[1].path);
+        let first = sockets.remove(0);
+        let replacement = first.path.clone();
+        fs::remove_file(&replacement).unwrap();
+        fs::write(&replacement, b"new owner").unwrap();
+        drop(first);
+        assert_eq!(fs::read(&replacement).unwrap(), b"new owner");
+        fs::remove_file(&replacement).unwrap();
+        fs::remove_dir(replacement.parent().unwrap()).unwrap();
+        let second = sockets.pop().unwrap();
+        let path = second.path.clone();
+        drop(second);
+        assert!(!path.exists());
+    }
 }

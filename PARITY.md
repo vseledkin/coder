@@ -1,0 +1,97 @@
+# Coder compatibility with Freehand
+
+The reference is the checkout under `external/FreeHand-main`. The Browser
+and Desktop interfaces are excluded. Browser-based OAuth callbacks and
+standalone HTML session exports remain part of the CLI.
+
+## Reproduce the checks
+
+Run the commands from the Rust project root. Each comparison that needs
+Freehand runs a temporary copy. The Coder executable has no dependency on
+that checkout.
+
+| Command | Evidence | Limits |
+|---|---|---|
+| `make check` | Formatting, Clippy and all-feature Rust tests, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Nine reference-dependent tests run separately. |
+| `make parity` | 1,316 request bodies and 34 decoded replies across three APIs, streamed output limits, tool effects, shared locks, alternating turns with a live Freehand agent, custom prompt reloads, both directions of session handoff, compaction, snapshots, replay and trace verification | Uses scripted replies and a local Python runtime. |
+| `make parity-cli` | 54 selected upstream cases per executable, two cross-client persistent MCP tests, one HTML export comparison and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
+| `make parity-runtime` | 175 upstream cases per implementation covering Vertex AI setup and inference, standalone tasks, follow-ups, resume, tool effects, rejected edits, images, service tiers, WebSockets, token refresh, limits and retries | Local providers and temporary homes. The [bridge](tests/task_bridge.py) seeds some sessions using Python, checks each program's own version and requires a Rust process invocation for every Coder case. One case sends the Rust event stream to Freehand's retry renderer. |
+| `make parity-terminal` | Eight upstream process cases and fourteen [editing, clipboard, diff, undo and summary cases](tests/terminal_editing.py) per executable, plus one [long-turn comparison](tests/terminal_notifications.py) with four concurrent sessions | Uses pseudo-terminals, simulated appearance reports, captured OSC 52 writes and a loopback model. The notification test waits 30 seconds and checks the bell and off settings. It does not display a macOS notification. |
+| `make parity-acp` | 14 upstream process cases per executable, 13 ACP SDK 1.1.0 cases across the two programs and one 0.8.1 smoke test per executable. Covers cancellation, disconnects, simultaneous clients, loaded messages, images, retries, and stateful MCP tools. | The SDK validates real stdio traffic. Tests of private Python objects are omitted. |
+| `make parity-neovim` | Each executable runs in the CodeCompanion ACP client on headless Neovim. Checks a file edit, a client-supplied MCP tool, running output, cancellation, idle state, process restart, history replay and a follow-up. | The plugin uses a local model. Graphical editor controls are outside this check. |
+| `make parity-copilot` | Two upstream SDK contract tests and four native SDK process cases. Each runner returns a Bash result to a loopback model and withholds tool calls when a managed setting arrives during inference. | Uses the pinned SDK with simulated authentication and policy input. Requires a supported platform and a runtime download on first use. |
+| `make parity-harbor` | Harbor runs the Rust agent as a non-root Docker user. A separate verifier checks a file, and the test inspects the exported transcript, tokens, cost and Bash count. | Requires a target-native binary. The fixture uses a local model service. See [Harbor setup](README.md#run-a-harbor-benchmark). |
+
+## Coverage by feature
+
+| Area | Examples of behavior checked | Test files |
+|---|---|---|
+| Home and sign-in | Private home beside a Freehand installation, explicit overrides, trust, masked key entry, canceled sign-in, provider changes, selective logout, OAuth callback and refresh | [Setup](tests/cli/setup.rs), [CLI](tests/cli.rs), [gateway](tests/cli/gateway.rs) |
+| Terminal | Drop capture with escaped filenames, image previews, folded paste edits, undo, queue recovery, missing credentials, model confirmation, theme reports, scrollback, wrapped text selection, suspend and resume, interrupt and terminal restoration | [UI](src/terminal/tests.rs), [Input](src/terminal/vt.rs), [Comparison](tests/parity-terminal.sh), [Job control](tests/cli/terminal.rs), [runtime](tests/cli/runtime.rs) |
+| Provider summaries | Fragmented titles, multiple steps, three display modes, interrupted titles, replay and print mode. Plain chat and print-mode resume check OpenAI and Anthropic request fields. | [Process tests](tests/cli/summaries.rs) and [paired terminals](tests/terminal_editing.py) |
+| Cost display | ChatGPT plan estimates retain the API-equivalent label through resume, status, usage and export. Charges for direct API sessions use the regular dollar label. | [Cost tests](tests/cli/summaries.rs) and [paired price checks](tests/summary_interop.py) |
+| Context edits | A real terminal displays a viewed PNG before the next response, chains edits, keeps manual command results after rejection and distinguishes estimated context from measured usage. The 85% warning and Anthropic cache counts have regression tests. | [Terminal sessions](tests/cli/terminal.rs) and [provider checks](tests/cli.rs) |
+| Agent templates | Edits between submissions preserve whitespace, expand provider placeholders and enable or disable progress instructions. A shared session compares the rendered prompt with Freehand on three successive loads. | [Live reload](tests/cli/terminal.rs) and [reference comparison](tests/cli/runtime.rs) |
+| Commands during a turn | A held request allows usage and theme changes, leaves a session switch in the draft and returns pending messages after an error. A queued custom command keeps the prompt captured on submission even if its file changes. | [Terminal process tests](tests/cli/terminal.rs), [Commands](src/console/live.rs) |
+| Command output | Group summaries, failure tails, live scrollback, full multiline scripts, stopped commands and replay after restart | [Command rendering](src/terminal/transcript/commands.rs), [Terminal process tests](tests/cli/terminal.rs) |
+| Interactive rewind | Turn selection, cancel, conversation only, files only, combined restore, conflicting local edits and the next model request | [Rewind](src/console/rewind.rs), [Terminal process tests](tests/cli/terminal.rs) |
+| Interrupted replies | A loopback provider ends a stream after the first paragraph appears. The native terminal must display that paragraph once after retry and send it once in the next request. | [Terminal process test](tests/cli/terminal.rs) |
+| Vertex AI | Project selection, sign-in guidance, workload credentials, retrying a stalled exchange, token reuse, refreshing a rejected token, Claude streaming and separate editor sessions | [Google SDK](tests/cli/vertex.rs), [ACP](tests/cli/acp.rs), [reference bridge](tests/task_bridge.py) |
+| Copilot | Streaming, cancellation during pipe writes and reads, session reuse, account changes, retry limits, tool handoff, policy checks and refusal handling | [Adapter process](tests/cli/copilot.rs), [native SDK](tests/copilot_native.py) |
+| Providers | Gateway routing and model switches, metadata refresh, tool pairing, cached usage, quota failures, stream recovery, proxy tunneling, plan diagnostics | [Request comparison](src/agent/conformance.rs), [Freehand fixtures](tests/provider_requests.py), [provider settings](tests/cli/options.rs), [gateway](tests/cli/gateway.rs), [runtime](tests/cli/runtime.rs) |
+| Turn limits | Output cutoffs across three APIs, continuation, incomplete streams, skipped tools, empty replies, usage accounting and timeout validation | [Limits](tests/cli/limits.rs), [streamed task](tests/cli/runtime.rs) |
+| Sessions | Two idle terminals, busy draft recovery, editor locking, delayed titles, external removal, resume, fork, locks, damaged metadata, untitled sessions, interrupted tools, transcript edits, context limits, compaction, rewind, export, trace and cleanup | [History](tests/cli/history.rs), [terminal processes](tests/cli/terminal.rs), [runtime](tests/cli/runtime.rs) |
+| Progress | Silent tool calls, elapsed time, reminder limits, native message roles, saved preferences and model request counts | [Scheduling](src/progress.rs), [provider requests](tests/cli/progress.rs) |
+| File recovery | Checkpoint timing, Git object sharing, live comparisons with path filters, plain folders, nested repositories, stale locks, timeouts, oversized files, multi-turn merges, conflict recovery, concurrent sessions and undo after a legacy fork | [Snapshots](tests/cli/snapshots.rs), [runtime](tests/cli/runtime.rs), [timeout tests](src/snapshots.rs) |
+| Agent tools | Shell policies and hooks, saved project opt-outs, trusted skills, MCP stdio and HTTP, persistence, media, worktrees and file restoration | [Runtime](tests/cli/runtime.rs), [MCP](tests/cli/mcp.rs), [shared MCP server](tests/mcp_interop.py), [CLI comparison](tests/parity-cli.sh) |
+| Editor | Protocol negotiation, concurrent projects, cancellation, history, images, shared locks, and private MCP tools with separate workers | [ACP](tests/cli/acp.rs), [ACP comparison](tests/parity-acp.sh), [SDK client](tests/acp_client.py) |
+| Benchmarks | Harbor setup, task delivery, execution and usage reporting | [Adapter](coder_harbor.py), [trial](tests/parity-harbor.sh) |
+
+## Intentional differences
+
+- Coder uses `~/.coder` by default. It leaves the previous Freehand home alone.
+  Explicit `CODER_HOME` takes priority over `FREEHAND_HOME`.
+- When the Unix socket path would exceed 96 bytes, Coder uses a private
+  `/tmp/coder-mcp-…` directory keyed by home. Freehand uses a per-user
+  temporary path. The two programs can share a running worker through a
+  home-local socket. Long-path fallback workers stay separate.
+- The welcome screen uses the product name without a logo. Coder uses
+  Ratatui for the terminal. Layout, status messages and statistics formatting
+  can differ, including exact token counts in place of rounded millions.
+- Readable exports omit rewound turns. HTML keeps the original screenshot
+  association across rewinds and only embeds saved local attachments. A
+  journal entry cannot point the exporter at an arbitrary image on disk.
+- Bash requires `--allow-bash` on each run, including ACP and resumed sessions.
+  The Harbor adapter enables it in the task environment.
+- The rewind confirmation starts on “Never mind”. Only interactive confirmation
+  permits overwriting conflicts. Coder saves the recovery checkpoint across
+  restarts and offers to restore only the replaced files on the next undo.
+- Coder bounds live command previews to the first and last 64 KiB and
+  preserves the full output in the session log.
+- An idle terminal refreshes the conversation on submission. It requires a
+  restart if the connection has changed to a different service. If another
+  process removed the session, the terminal preserves the draft in a new one.
+  Project files require both current folder trust and session permission.
+- Coder skips calls individually marked incomplete, in progress, or failed
+  even if their arguments parse successfully. Each receives a paired result.
+- Coder moves a removed session and its trace into private trash for recovery
+  until garbage collection. It refuses to overwrite exports and redacts
+  provider diagnostics. Old Coder traces remain readable by Coder.
+- Coder accepts custom prices in home settings as well as session config.
+  Freehand uses the session config for custom prices. Coder gives a provider's
+  reported cost priority over a calculated estimate, including for cost caps.
+- Coder records known charges as a subtotal if any calls lack prices or
+  usage. It keeps the total marked unknown and stops capped runs before
+  another call. This avoids treating missing usage as zero cost.
+- Installation and updates use Cargo. Harbor uses a Python adapter on the
+  host and a compiled Rust binary inside the task. The optional Copilot
+  bridge uses its separately installed SDK.
+
+## Verification boundaries
+
+A passing comparison covers the selected behavior. Live subscription
+billing, production cloud credentials, provider-specific deployment
+settings, other editors, and arbitrary Harbor task images require
+separate checks. The repository tests use local fixtures for these services.
+Neither a passing Rust suite nor a count of upstream tests certifies every
+upstream behavior.

@@ -2,6 +2,11 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod edits;
+mod rewind;
+mod shared;
+pub(crate) mod task;
+
 use crate::history::{self, Record};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -16,6 +21,8 @@ use crate::{
     usage::Meter,
 };
 
+const CHAT_PROMPT: &str =
+    "You are Coder. No tools are available. Answer the user's request directly.";
 const PROMPT: &str = include_str!("prompt.md");
 const TRANSCRIPT: &str = "transcript.json";
 
@@ -48,21 +55,43 @@ struct Pending {
     usage: Value,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenMode<'a> {
+    New,
+    Resume,
+    Fork,
+    Task(&'a Path),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Delivery {
+    Turn,
+    Queued,
+    Steered,
+}
+
 pub struct Session {
     pub record: Record,
+    pub resumed: bool,
+    trace: std::sync::OnceLock<Option<std::sync::Arc<crate::trace::Trace>>>,
     pub instructions: String,
     pub items: Vec<Value>,
     pub dir: Store,
     pub meter: Meter,
-    _lock: fs::File,
+    pub(crate) checkpoints: crate::snapshots::Checkpoints,
+    lock: fs::File,
     generation: u64,
     pub extra: Value,
     template: String,
+    saved_bytes: usize,
+    /// Only for display until the next provider reply reports actual usage.
+    pub(crate) context_estimate: Option<u64>,
     hash: [u8; 32],
     edits: u64,
     status_line: bool,
     needs_context: bool,
     pub(crate) mcp_refresh: Option<String>,
+    pub(crate) clients: crate::sdk::Clients,
     pub(crate) anthropic_ends: Vec<usize>,
     rollback: Option<Vec<Value>>,
     json: bool,
@@ -78,20 +107,35 @@ pub fn message(provider: &str, role: &str, text: &str) -> Value {
     }
 }
 
-fn note(items: &mut Vec<Value>, route: &Route, text: &str) {
+/// Append a provider-native harness note, keeping tool results together.
+pub(crate) fn note(items: &mut Vec<Value>, route: &Route, text: &str) {
     if route.provider == ANTHROPIC
+        && crate::anthropic::takes_system(&crate::anthropic::model_name(&route.model))
         && let Some(last) = items.last_mut()
-        && last["role"] == "user"
-        && let Some(blocks) = last["content"].as_array_mut()
     {
-        // Preserve the leading tool results required in an Anthropic user turn.
-        blocks.push(json!({"type":"text","text":text}));
-        return;
+        if last["role"] == "system"
+            && let Some(prior) = last["content"].as_str()
+        {
+            last["content"] = json!(format!("{prior}\n{text}"));
+            return;
+        }
+        if last["role"] == "user" {
+            items.push(json!({"role":"system","content":text}));
+            return;
+        }
     }
     items.push(message(&route.provider, "developer", text));
 }
 
 const GOOD: &str = ".state/transcript.last_good.json";
+
+fn rejection_reason(status: u16) -> String {
+    if status == 200 {
+        "stream validation".into()
+    } else {
+        format!("HTTP {status}")
+    }
+}
 pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut out = String::new();
@@ -116,9 +160,7 @@ fn instructions(
     progress: bool,
 ) -> Result<String> {
     if !agent {
-        return Ok(
-            "You are Coder. No tools are available. Answer the user's request directly.".into(),
-        );
+        return Ok(CHAT_PROMPT.into());
     }
     let image = match route.provider.as_str() {
         RESPONSES => "an input_image part",
@@ -157,7 +199,57 @@ fn apply_model(config: &mut Value, model: &str) {
 }
 
 impl Session {
-    pub fn change_model(&mut self, store: &Store, route: &mut Route, explicit_effort: bool) {
+    pub fn change_model(
+        &mut self,
+        store: &Store,
+        route: &mut Route,
+        explicit_effort: bool,
+    ) -> Result<()> {
+        let old = self.record.route.clone();
+        let switching = old.provider != route.provider;
+        if switching {
+            self.prepare(&old)?;
+            let prompt = instructions(
+                route,
+                &self.dir.0,
+                self.record.agent,
+                &self.template,
+                self.record.config["progress_updates"] == true,
+            )?;
+            let mut messages: Vec<Value> = self.dir.read("messages.json", vec![])?;
+            let mut items = crate::conversion::convert(
+                &self.items,
+                &old.provider,
+                &route.provider,
+                &mut messages,
+            );
+            if !self.items.is_empty() {
+                let format = match route.provider.as_str() {
+                    ANTHROPIC => "Anthropic Messages",
+                    RESPONSES => "OpenAI Responses",
+                    _ => "Chat Completions",
+                };
+                note(
+                    &mut items,
+                    route,
+                    &format!(
+                        "[harness] The user switched from {} to {}. The transcript was converted to the {format} API format. Earlier reasoning was omitted.",
+                        old.model, route.model
+                    ),
+                );
+                self.log(json!({"type":"api_switch","model":route.model,"before":old.provider,"after":route.provider,"items_before":self.items.len(),"items_after":items.len()}))?;
+            }
+            if !messages.is_empty() {
+                self.dir
+                    .write("messages.json", &serde_json::to_vec_pretty(&messages)?)?;
+            }
+            self.items = items;
+            self.instructions = prompt;
+            self.anthropic_ends.clear();
+            self.rollback = None;
+            self.extra["compaction_usage"] = Value::Null;
+            self.context_estimate = None;
+        }
         let cfg = &mut self.record.config;
         apply_model(cfg, &route.model);
         if !explicit_effort {
@@ -173,47 +265,142 @@ impl Session {
         self.meter = Meter::new(store, &route.model, cfg);
         self.meter.resume(&totals);
         cfg["context_window"] = self.meter.meta()["context_window"].clone();
+        self.record.route = route.clone();
+        self.record.save(&self.dir)?;
+        if switching {
+            self.save("idle")?;
+        }
+        Ok(())
     }
 
-    pub fn partial(&mut self, route: &Route, text: &str) -> Result<()> {
-        let mut item = json!({"role":"assistant","content":text});
-        if route.provider == RESPONSES {
-            item = json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":text,"annotations":[]}]});
+    /// Keep the visible part of a stopped stream in both replay and model history.
+    pub(crate) fn stopped(
+        &mut self,
+        route: &Route,
+        control: &crate::control::Control,
+        status: &str,
+    ) -> Result<()> {
+        self.record_summaries(control)?;
+        let partial = control.partial();
+        crate::terminal::finish_thought(false);
+        control.reset_stream();
+        let text = partial.trim();
+        if !text.is_empty() {
+            let item = if route.provider == RESPONSES {
+                json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":text,"annotations":[]}]})
+            } else {
+                json!({"role":"assistant","content":text})
+            };
+            self.log(json!({"type":"assistant","text":text,"partial":true}))?;
+            self.items.push(item);
         }
-        self.items.push(item);
-        self.save("interrupted")
+        if status == "interrupted" {
+            self.log(json!({"type":"interrupt"}))?;
+            note(
+                &mut self.items,
+                route,
+                "[harness] the user interrupted your previous turn.",
+            );
+        }
+        if !text.is_empty() || status == "interrupted" {
+            self.save(status)?;
+        }
+        Ok(())
     }
     pub fn open(
         store: &Store,
         settings: &Value,
-        mut record: Record,
-        resume: bool,
+        record: Record,
+        mode: OpenMode<'_>,
         json: bool,
     ) -> Result<Self> {
-        let dir = Store(store.0.canonicalize()?.join("sessions").join(&record.id));
-        if !resume {
+        Self::open_locked(store, settings, record, mode, json, None)
+    }
+
+    fn open_locked(
+        store: &Store,
+        settings: &Value,
+        mut record: Record,
+        mode: OpenMode<'_>,
+        json: bool,
+        held: Option<fs::File>,
+    ) -> Result<Self> {
+        let refreshing = held.is_some();
+        let new = mode == OpenMode::New;
+        let fork = mode == OpenMode::Fork;
+        // Old sessions without this setting predate the interactive default.
+        if new && record.config.get("progress_updates").is_none() {
+            if let Some(value) = settings.get("progress_updates") {
+                record.config["progress_updates"] = value.clone();
+            } else if record.info["interactive"] == true {
+                record.config["progress_updates"] = json!(true);
+            }
+        }
+        ensure!(
+            record
+                .config
+                .get("progress_updates")
+                .is_none_or(Value::is_boolean),
+            "progress_updates must be true or false"
+        );
+        let dir = match mode {
+            OpenMode::Task(path) => Store(path.to_owned()),
+            _ => Store(store.0.canonicalize()?.join("sessions").join(&record.id)),
+        };
+        let task = matches!(mode, OpenMode::Task(_));
+        if new || task {
             fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o700)
                 .create(dir.0.join(".state"))?;
         }
-        let lock = history::lock(&dir)?;
-        fs::create_dir_all(dir.0.join("log/outputs"))?;
+        let lock = match held {
+            Some(file) => file,
+            None => history::lock(&dir)?,
+        };
+        let resume = !new
+            && (!task
+                || dir.0.join(TRANSCRIPT).try_exists()?
+                || dir.0.join(STATE).try_exists()?
+                || dir.0.join(".state/meta.json").try_exists()?);
+        if !fork {
+            fs::create_dir_all(dir.0.join("log/outputs"))?;
+        }
+        if !resume && record.config.get("connection_id").is_none() {
+            record.config["connection_id"] = settings["active_connection"].clone();
+        }
         let route = &record.route;
         let interactive = record.info["interactive"] == true;
+        // Summary requests belong to the session. The renderer can change on
+        // resume, and switching providers must preserve an explicit opt-out.
+        if new && interactive && record.config.get("reasoning_summary").is_none() {
+            record.config["reasoning_summary"] = settings
+                .get("reasoning_summary")
+                .cloned()
+                .unwrap_or_else(|| json!("auto"));
+        }
         for key in [
             "compaction",
             "pricing_per_token",
             "shell_environment_policy",
             "bash_timeout_s",
+            "tool_output_max_chars",
+            "image_max_bytes",
+            "keep_reasoning_items",
+            "accounts",
             "request_max_retries",
+            "stream",
+            "prompt_cache_key",
+            "parallel_tool_calls",
+            "reasoning_summary",
+            "benchmark",
             "stream_max_retries",
             "stream_idle_timeout_ms",
+            "unbounded_connection_retries",
             "send_reasoning",
             "mid_turn_steering",
             "retry_budget_s",
             "status_line",
-            "progress_updates",
             "max_cost_usd",
         ] {
             if record.config.get(key).is_none() && !settings[key].is_null() {
@@ -249,19 +436,23 @@ impl Session {
                 );
             }
             cfg["model_defaults"] = defaults;
-            if !resume {
-                apply_model(cfg, &route.model);
-            }
         }
-        if record.config.get("progress_updates").is_none() {
-            record.config["progress_updates"] = json!(interactive);
+        if !resume && record.config.get("context_window").is_none() {
+            apply_model(&mut record.config, &route.model);
         }
         if record.config.get("project_instructions").is_none() {
             record.config["project_instructions"] =
                 json!(project::Project::at(&record.cwd)?.trusted(settings));
         }
-        let template = if resume && record.agent && dir.0.join("prompt.md").is_file() {
-            fs::read_to_string(dir.0.join("prompt.md"))?
+        let stored = (resume || task)
+            .then(|| dir.0.join("prompt.md"))
+            .filter(|path| path.is_file())
+            .map(fs::read_to_string)
+            .transpose()?;
+        let template = if let Some(template) =
+            stored.filter(|s| task || s.trim_end() != CHAT_PROMPT)
+        {
+            template
         } else if interactive {
             format!(
                 "{PROMPT}\nThis is an interactive session with a person. A reply without a tool call ends your turn and is shown to them; their next message continues the session.\n"
@@ -278,17 +469,24 @@ impl Session {
         )?;
         let meter = Meter::new(store, &route.model, &record.config);
         let status_line = record.config["status_line"] != false;
-        let extra =
-            json!({"t0":crate::auth::now(),"session_id":record.id,"tool_calls":0,"bash_calls":0});
+        let extra = json!({"t0":crate::auth::now(),"session_id":uuid::Uuid::new_v4().simple().to_string(),"tool_calls":0,"bash_calls":0,
+            "images":0,"patches":0,"restarts":0,"crashes":0,"config_reloads":0,"prompt_reloads":0});
         if record.config["context_window"].is_null() {
             record.config["context_window"] = meter.meta()["context_window"].clone();
         }
         let mut s = Self {
             record,
+            resumed: resume,
+            trace: if task {
+                std::sync::OnceLock::from(None)
+            } else {
+                Default::default()
+            },
             dir,
-            _lock: lock,
+            lock,
             instructions,
             meter,
+            checkpoints: Default::default(),
             items: Vec::new(),
             hash: [0; 32],
             edits: 0,
@@ -296,34 +494,53 @@ impl Session {
             status_line,
             extra,
             template,
+            saved_bytes: 0,
+            context_estimate: None,
             needs_context: false,
             mcp_refresh: None,
+            clients: Default::default(),
             anthropic_ends: Vec::new(),
             rollback: None,
             json,
         };
         if resume {
-            s.load_shared()?;
-        } else {
+            s.load_shared(fork)?;
+            // Older Coder releases used the local directory name. Freehand
+            // and the provider session header both require a UUID.
+            let id = s.extra["session_id"]
+                .as_str()
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                .unwrap_or_else(uuid::Uuid::new_v4);
+            s.extra["session_id"] = json!(id.simple().to_string());
+        } else if !task {
             s.write_prompt()?;
             s.save("ready")?;
             s.record.save(&s.dir)?;
         }
-        s.log(json!({"type":"session","schema":1,"id":s.record.id,"path":s.dir.0,"version":env!("CARGO_PKG_VERSION"),"resumed":resume}))?;
-        if resume && s.dir.0.join(PENDING).exists() {
-            let pending: Pending = read(&s.dir, PENDING)?;
-            if pending.generation == s.generation {
+        let pending = (resume && s.dir.0.join(PENDING).try_exists()?)
+            .then(|| read::<Pending>(&s.dir, PENDING))
+            .transpose()?;
+        let generation = s.generation;
+        if fork {
+            // Recover interrupted work only in the branch. The original journal,
+            // checkpoints and any pending result belong to the source session.
+            s = s.fork(store, settings, json)?;
+        } else if !refreshing {
+            s.log(json!({"type":"session","schema":1,"id":s.record.id,"path":s.dir.0,"version":env!("CARGO_PKG_VERSION"),"resumed":resume}))?;
+        }
+        if let Some(pending) = pending {
+            if pending.generation == generation {
                 s.finish_turn(&s.record.route.clone(), pending.tail, &pending.usage, false)?;
                 s.log(json!({"type":"recovery","reason":"interrupted tool call"}))?;
                 ui_eprintln!("Recovered interrupted tool calls without running them again.");
-            } else {
+            } else if !fork {
                 fs::remove_file(s.dir.0.join(PENDING))?;
             }
         }
         if resume {
             s.repair_pairs()?;
         }
-        if s.record.agent && !crate::terminal::enabled() {
+        if !fork && !refreshing && s.record.agent && !crate::terminal::enabled() {
             ui_eprintln!("Transcript: {}", s.dir.0.join(TRANSCRIPT).display());
         }
         Ok(s)
@@ -354,6 +571,9 @@ impl Session {
         )?;
         record.cwd = self.record.cwd.clone();
         record.config = self.record.config.clone();
+        if record.title.is_empty() {
+            record.title = "Untitled".into();
+        }
         if !record.title.ends_with("(branch)") {
             record.title.push_str(" (branch)");
         }
@@ -361,10 +581,12 @@ impl Session {
         if let Some(tree) = self.record.info.get("worktree") {
             record.info["worktree"] = tree.clone();
         }
-        let mut copy = Self::open(store, settings, record, false, json)?;
+        record.config["progress_updates"] = json!(self.record.config["progress_updates"] == true);
+        let mut copy = Self::open(store, settings, record, OpenMode::New, json)?;
         copy.needs_context = self.needs_context;
+        let provider_id = copy.extra["session_id"].take();
         copy.extra = self.extra.clone();
-        copy.extra["session_id"] = json!(copy.record.id);
+        copy.extra["session_id"] = provider_id;
         copy.extra["finish_summary"] = Value::Null;
         copy.edits = self.edits;
         copy.meter.resume(&self.meter.meta());
@@ -387,10 +609,9 @@ impl Session {
             &copy.dir.0.to_string_lossy(),
         );
         copy.write_prompt()?;
+        crate::snapshots::fork(&self.dir, &copy.dir)?;
         for path in ["messages.json", "log/journal.jsonl", "snapshots.json"] {
-            if self.dir.0.join(path).is_file()
-                && !(path == "snapshots.json" && self.dir.0.join("snapshots.git/HEAD").exists())
-            {
+            if self.dir.0.join(path).is_file() {
                 fs::copy(self.dir.0.join(path), copy.dir.0.join(path))?;
             }
         }
@@ -408,6 +629,28 @@ impl Session {
     pub fn path(&self) -> Option<&Path> {
         self.record.agent.then_some(&self.dir.0)
     }
+    pub(crate) fn record_summaries(&self, control: &crate::control::Control) -> Result<()> {
+        let summaries = control
+            .summaries
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or_default();
+        for text in summaries {
+            if let Some(note) = control.print_summaries.render(&text) {
+                ui_eprintln!("{note}");
+            }
+            if let Some(trace) = self.trace()
+                && let Err(e) = trace.summary(&text)
+            {
+                ui_eprintln!("Could not record summary: {e}");
+            }
+            self.log(
+                json!({"type":"reasoning","text":text.chars().take(20_000).collect::<String>()}),
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn log(&self, mut event: Value) -> Result<()> {
         event["time"] = json!(chrono::Utc::now().timestamp());
         event["ts"] = json!(crate::auth::now());
@@ -419,6 +662,9 @@ impl Session {
             "usage" => "model_call",
             "tool_start" => "tool_call",
             "tool_end" => "tool_result",
+            "context_edit" => "transcript_edit",
+            "image_recovery" => "image_strip",
+            "reasoning_recovery" => "reasoning_strip",
             "result" => "finish",
             other => other,
         };
@@ -428,10 +674,15 @@ impl Session {
             event["args"] = json!(event["args"].to_string());
         }
         history::journal(&self.dir, &event)?;
-        if self.json {
+        // The JSON stream already delivered the summary deltas.
+        if self.json && event["kind"] != "reasoning" {
             ui_println!("{event}");
         }
         Ok(())
+    }
+
+    pub(crate) fn project_sources(&self, store: &Store) -> Result<Option<project::Project>> {
+        project::Project::permitted(store, self.record.config["project_instructions"] == true)
     }
 
     pub fn user(
@@ -441,11 +692,14 @@ impl Session {
         route: &Route,
         text: &str,
         attachments: Option<&crate::images::Drops>,
+        delivery: Delivery,
     ) -> Result<()> {
         let mut images = Vec::new();
+        let limit = crate::images::limit(&self.record.config);
         if let Some(drops) = attachments {
             let mut seen = std::collections::HashSet::new();
             for (span, path) in crate::images::references(text) {
+                let path = path.as_path();
                 let raw = path.to_str().context("Expected a UTF-8 image path")?;
                 if let Some(bytes) = drops.get(raw) {
                     if seen.insert(path.canonicalize().unwrap_or_else(|_| path.to_owned())) {
@@ -460,7 +714,7 @@ impl Session {
                     .map(std::path::Path::new)
                     .unwrap_or(path);
                 if seen.insert(path.canonicalize().unwrap_or_else(|_| path.to_owned())) {
-                    let bytes = crate::images::read(path)
+                    let bytes = crate::images::read(path, limit)
                         .with_context(|| format!("Cannot attach {}", path.display()))?;
                     ensure!(
                         crate::images::format(&bytes).is_some(),
@@ -473,13 +727,13 @@ impl Session {
                 if !seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone())) {
                     continue;
                 }
-                match crate::images::read(&path) {
+                match crate::images::read(&path, limit) {
                     Ok(bytes) if crate::images::format(&bytes).is_some() => images.push(bytes),
                     _ => ui_eprintln!("Could not attach {} (invalid or too large)", path.display()),
                 }
             }
         }
-        self.submit(store, settings, route, text, &images)
+        self.record_input(store, settings, route, text, &images, delivery)
     }
 
     pub(crate) fn submit(
@@ -490,7 +744,7 @@ impl Session {
         text: &str,
         images: &[Vec<u8>],
     ) -> Result<()> {
-        self.record_input(store, settings, route, text, images, false)
+        self.record_input(store, settings, route, text, images, Delivery::Turn)
     }
     pub fn submit_steered(
         &mut self,
@@ -499,7 +753,7 @@ impl Session {
         route: &Route,
         text: &str,
     ) -> Result<()> {
-        self.record_input(store, settings, route, text, &[], true)
+        self.record_input(store, settings, route, text, &[], Delivery::Steered)
     }
     fn record_input(
         &mut self,
@@ -508,11 +762,25 @@ impl Session {
         route: &Route,
         text: &str,
         images: &[Vec<u8>],
-        steered: bool,
+        delivery: Delivery,
     ) -> Result<()> {
         self.prepare(route)?;
-        let task = if (self.items.is_empty() || self.needs_context) && self.record.agent {
-            project::task(store, settings, &self.record.cwd, text)?
+        let task = if self.items.is_empty() && self.record.config["benchmark"] == true {
+            // The benchmark adapter already supplies the task environment.
+            format!("{text}\n")
+        } else if (self.items.is_empty() || self.needs_context) && self.record.agent {
+            let mut prompt = project::task(
+                store,
+                settings,
+                &self.record.cwd,
+                self.record.config["project_instructions"] == true,
+                text,
+            )?;
+            if !self.resumed && self.record.info["interactive"] == false && !prompt.ends_with('\n')
+            {
+                prompt.push('\n');
+            }
+            prompt
         } else if let Some(note) = self.mcp_refresh.take() {
             format!("{note}\n\n{text}")
         } else {
@@ -525,79 +793,98 @@ impl Session {
             }
         }
         let mut item = message(&route.provider, "user", &task);
+        let limit = crate::images::limit(&self.record.config);
         let pictures = images
             .iter()
-            .map(|bytes| crate::images::attach(&self.dir, bytes, &route.provider, &mut item))
+            .map(|bytes| crate::images::attach(&self.dir, bytes, &route.provider, &mut item, limit))
             .collect::<Result<Vec<_>>>()?;
         let count = pictures.len() as u64;
         if count > 0 {
             self.extra["images"] = json!(self.extra["images"].as_u64().unwrap_or_default() + count);
         }
+        // A custom template belongs to the session. Only replace a chat
+        // placeholder on the first turn that actually has tools.
+        if self.record.agent {
+            let path = self.dir.0.join("prompt.md");
+            if !path.try_exists()?
+                || self.needs_context && fs::read_to_string(path)?.trim_end() == CHAT_PROMPT
+            {
+                self.write_prompt()?;
+            }
+        }
+        let queued = delivery != Delivery::Turn;
+        let steered = delivery == Delivery::Steered;
+        if !queued {
+            let mut messages: Vec<Value> = self.dir.read("messages.json", vec![])?;
+            messages.push(json!({
+                "items": self.items.len(), "commit": null, "text":text,"time": crate::auth::now()
+            }));
+            self.dir
+                .write("messages.json", &serde_json::to_vec_pretty(&messages)?)?;
+        }
+        if let Some(Value::String(notice)) = self
+            .extra
+            .as_object_mut()
+            .and_then(|extra| extra.remove("rewind_notice"))
+        {
+            let text = match notice.as_str() {
+                "put_back" => Some(
+                    "[harness] the user put back their own changes after a file restore. Check the current files.",
+                ),
+                "undo" => {
+                    Some("[harness] the user undid the file changes. Check the current files.")
+                }
+                "chat" => Some(
+                    "[harness] The user rewound the conversation and kept the files. Check their current contents.",
+                ),
+                "files" => Some(
+                    "[harness] The user restored files and kept the conversation. Check their current contents.",
+                ),
+                _ => None,
+            };
+            if let Some(text) = text {
+                let mut text = text.to_owned();
+                if let Some(Value::Array(paths)) = self
+                    .extra
+                    .as_object_mut()
+                    .and_then(|e| e.remove("restored_paths"))
+                {
+                    let names: Vec<_> = paths
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .take(20)
+                        .map(|s| s.chars().take(256).collect::<String>())
+                        .collect();
+                    text.push_str(&format!(" Paths {}.", json!(names)));
+                }
+                note(&mut self.items, route, &text);
+                if let Some(previous) = &mut self.rollback {
+                    note(previous, route, &text);
+                }
+            }
+        }
         if let Some(previous) = &mut self.rollback {
             previous.push(item.clone());
         }
-        if self.record.agent {
-            self.write_prompt()?;
-        }
-        let mut messages: Vec<Value> = self.dir.read("messages.json", vec![])?;
-        messages.push(
-            json!({"items":self.items.len(),"commit":null,"text":text,"time":crate::auth::now()}),
-        );
-        self.dir
-            .write("messages.json", &serde_json::to_vec_pretty(&messages)?)?;
         self.record.route = route.clone();
         self.needs_context = false;
         self.items.push(item);
         self.record.updated = chrono::Utc::now().timestamp_millis();
         self.record.save(&self.dir)?;
         self.log(
-            json!({"type":"user","text":text,"images":count,"pictures":pictures,"steered":steered}),
+            json!({"type":"user","text":text,"images":count,"pictures":pictures,"steered":steered,"queued":queued}),
         )?;
         self.save("running")
-    }
-
-    pub fn rewind_target(&self, index: usize) -> Result<(usize, String)> {
-        let records: Vec<Value> = self.dir.read("messages.json", vec![])?;
-        let record = records.get(index).context("No such message")?;
-        let at = record["items"].as_u64().context("No message position")? as usize;
-        let text = record["text"]
-            .as_str()
-            .context("No recorded text")?
-            .to_owned();
-        let snippet: String = text.chars().take(200).collect();
-        ensure!(
-            self.items.get(at).is_some_and(|item| item["role"] == "user"
-                && item["content"]
-                    .as_str()
-                    .or_else(|| item["content"][0]["text"].as_str())
-                    .is_some_and(|t| t.contains(&snippet))),
-            "That message is no longer in the transcript"
-        );
-        Ok((at, text))
-    }
-    pub fn rewind(&mut self, index: usize) -> Result<String> {
-        let (at, text) = self.rewind_target(index)?;
-        let mut records: Vec<Value> = self.dir.read("messages.json", vec![])?;
-        self.dir.write(
-            &format!("log/outputs/rewind-{}.json", uuid::Uuid::new_v4()),
-            &serde_json::to_vec(&Snapshot { items: &self.items })?,
-        )?;
-        records.truncate(index);
-        self.items.truncate(at);
-        self.anthropic_ends.clear();
-        self.rollback = None;
-        self.extra["compaction_usage"] = Value::Null;
-        self.save("idle")?;
-        self.dir
-            .write("messages.json", &serde_json::to_vec_pretty(&records)?)?;
-        self.log(json!({"type":"rewind","users":index}))?;
-        Ok(text)
     }
 
     pub fn shell_context(&mut self, r: &Route, command: &str, result: &str) -> Result<()> {
         self.prepare(r)?;
         let text = format!("$ {command}\n{result}");
-        self.items.push(message(&r.provider, "user", &text));
+        let item = message(&r.provider, "user", &text);
+        if let Some(previous) = &mut self.rollback {
+            previous.push(item.clone());
+        }
+        self.items.push(item);
         self.log(json!({"type":"user","context_only":true,"text":text}))?;
         self.save("idle")
     }
@@ -619,10 +906,19 @@ impl Session {
             .write("prompt.md", prompt.trim_end_matches('\n').as_bytes())
     }
 
-    fn load_shared(&mut self) -> Result<()> {
-        let mut meta: Value = self.dir.read(".state/meta.json", json!({}))?;
-        ensure!(meta.is_object(), "Invalid session metadata");
-        let raw = fs::read(self.dir.0.join(TRANSCRIPT)).ok();
+    fn load_shared(&mut self, fork: bool) -> Result<()> {
+        let mut meta: Value = match self.dir.read(".state/meta.json", json!({})) {
+            Ok(value) if value.is_object() => value,
+            Err(e) if !fork || e.is::<std::io::Error>() => return Err(e),
+            _ if fork => json!({}),
+            _ => anyhow::bail!("Invalid session metadata"),
+        };
+        let raw = match fs::read(self.dir.0.join(TRANSCRIPT)) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        self.saved_bytes = raw.as_ref().map_or(0, Vec::len);
         let hash = raw.as_deref().map(|r| <[u8; 32]>::from(Sha256::digest(r)));
         // The extra transaction is present only during an interrupted write or on older Rust sessions.
         if self.dir.0.join(STATE).exists() {
@@ -635,28 +931,43 @@ impl Session {
                 self.generation = state.generation;
                 self.hash = state.hash;
                 self.extra = state.meta;
+                if fork {
+                    return Ok(());
+                }
                 self.write_transcript()?;
+                self.saved_bytes = fs::metadata(self.dir.0.join(TRANSCRIPT))?.len() as usize;
                 self.write_good()?;
                 self.save_meta("idle")?;
                 fs::remove_file(self.dir.0.join(STATE))?;
                 return Ok(());
             }
-            fs::remove_file(self.dir.0.join(STATE))?;
+            if !fork {
+                fs::remove_file(self.dir.0.join(STATE))?;
+            }
         }
         let good = || -> Result<Vec<Value>> {
-            let Edit::Snapshot { items } = read(&self.dir, GOOD)? else {
-                anyhow::bail!("Invalid last good transcript")
-            };
-            Ok(items)
+            #[derive(Deserialize)]
+            struct Good {
+                items: Vec<Value>,
+                #[serde(default)]
+                tail: Vec<Value>,
+            }
+            let mut saved: Good = read(&self.dir, GOOD)?;
+            saved.items.extend(saved.tail);
+            Ok(saved.items)
         };
         let parsed = raw
             .as_ref()
             .and_then(|r| serde_json::from_slice::<Edit>(r).ok());
         self.items = match parsed {
             Some(Edit::Snapshot { items } | Edit::List(items)) => items,
+            None if fork => Vec::new(),
             None if raw.is_none() && meta["turn"].as_u64().unwrap_or(0) == 0 => vec![],
             None => good().context("Cannot recover malformed session transcript")?,
         };
+        if fork {
+            self.items.retain(Value::is_object);
+        }
         self.hash = hash.unwrap_or_default();
         if meta["transcript_edit_pending"] == true
             || meta["transcript_sha"]
@@ -674,7 +985,7 @@ impl Session {
             .as_object_mut()
             .context("Invalid session state")?
             .append(meta.as_object_mut().context("Invalid session metadata")?);
-        if raw.is_none() {
+        if !fork && raw.is_none() {
             self.save("idle")?;
         }
         Ok(())
@@ -739,17 +1050,34 @@ impl Session {
     }
 
     fn write_good(&self) -> Result<()> {
+        // Freehand reads only the exact accepted request from items. Keep
+        // later calls and their results alongside it for crash recovery.
+        #[derive(Serialize)]
+        struct Good<'a> {
+            items: &'a [Value],
+            #[serde(skip_serializing_if = "<[Value]>::is_empty")]
+            tail: &'a [Value],
+        }
         let items = self.rollback.as_ref().unwrap_or(&self.items);
+        let accepted = self
+            .rollback
+            .as_ref()
+            .and_then(|_| self.extra["accepted_items"].as_u64())
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(items.len())
+            .min(items.len());
+        let (items, tail) = items.split_at(accepted);
         self.dir
-            .write(GOOD, &serde_json::to_vec_pretty(&Snapshot { items })?)
+            .write(GOOD, &serde_json::to_vec_pretty(&Good { items, tail })?)
     }
 
     pub fn result(&mut self, status: &str, summary: &str, interactive: bool) -> Result<()> {
-        let status = if interactive && status == "done" {
-            "idle"
-        } else {
-            status
-        };
+        let status =
+            if (interactive && matches!(status, "done" | "interrupted")) || status == "replied" {
+                "idle"
+            } else {
+                status
+            };
         self.extra["finish_summary"] = if status == "idle" {
             Value::Null
         } else {
@@ -799,19 +1127,21 @@ impl Session {
         };
         self.dir.write(STATE, &serde_json::to_vec(&state)?)?;
         self.dir.write(TRANSCRIPT, &raw)?;
+        self.saved_bytes = raw.len() + 1;
         self.write_good()?;
         self.save_meta(status)?;
         fs::remove_file(self.dir.0.join(STATE))?;
         Ok(())
     }
 
-    fn meta(&self, status: &str) -> Value {
+    pub(crate) fn transcript_edits(&self) -> u64 {
+        self.edits
+    }
+
+    pub(crate) fn meta(&self, status: &str) -> Value {
         let mut meta = self.extra.clone();
         if let (Some(map), Some(totals)) = (meta.as_object_mut(), self.meter.meta().as_object()) {
             map.extend(totals.clone());
-        }
-        if meta["cost_usd"].is_null() {
-            meta["cost_usd"] = json!(0.0);
         }
         if meta["last_context_tokens"].is_null() {
             meta["last_context_tokens"] = json!(0);
@@ -822,8 +1152,14 @@ impl Session {
         meta["generation"] = json!(self.generation);
         meta["transcript_sha"] = json!(hex(&self.hash));
         meta["status"] = json!(status);
+        meta["version"] = json!(env!("CARGO_PKG_VERSION"));
         meta["transcript_edits"] = json!(self.edits);
         meta["transcript_edit_pending"] = json!(self.rollback.is_some());
+        if self.rollback.is_none()
+            && let Some(fields) = meta.as_object_mut()
+        {
+            fields.remove("accepted_items");
+        }
         meta
     }
 
@@ -833,7 +1169,26 @@ impl Session {
             &serde_json::to_vec_pretty(&self.meta(status))?,
         )
     }
-    fn edit(&mut self) -> Result<Option<String>> {
+    pub(crate) fn trace(&self) -> Option<&std::sync::Arc<crate::trace::Trace>> {
+        self.trace
+            .get_or_init(|| {
+                let home = self.dir.0.parent()?.parent()?;
+                let turn = self.meter.meta()["turn"]
+                    .as_u64()
+                    .unwrap_or_default()
+                    .saturating_add(1);
+                match crate::trace::Trace::open(&Store(home.to_owned()), &self.record.id, turn) {
+                    Ok(trace) => Some(std::sync::Arc::new(trace)),
+                    Err(error) => {
+                        ui_eprintln!("Call trace unavailable: {error}");
+                        None
+                    }
+                }
+            })
+            .as_ref()
+    }
+
+    fn edit(&mut self, when: &str, tail: usize) -> Result<Option<String>> {
         let raw = match fs::read(self.dir.0.join(TRANSCRIPT)) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == ErrorKind::NotFound => {
@@ -854,19 +1209,56 @@ impl Session {
             )),
         };
         let old = std::mem::replace(&mut self.items, items);
+        if let Some(trace) = self.trace()
+            && let Err(error) = trace.edit(when, &old, &self.items)
+        {
+            ui_eprintln!("Could not trace context edit: {error}");
+        }
         let before = old.len();
-        self.rollback.get_or_insert(old);
+        let tokens = self
+            .context_estimate
+            .or(self.meter.context())
+            .unwrap_or_default();
+        let mut event = edits::event(&old, &self.items, when, tokens);
+        event["bytes_before"] = json!(self.saved_bytes);
+        event["bytes_after"] = json!(raw.len());
+        event["tail"] = json!(tail);
+        self.context_estimate = event["tokens_after_est"].as_u64();
+        if self.rollback.is_none() {
+            self.extra["accepted_items"] = json!(before);
+            self.rollback = Some(old);
+        }
         self.anthropic_ends.clear();
         self.edits += 1;
-        self.log(json!({"type":"context_edit","before":before,"after":self.items.len()}))?;
+        self.log(event.clone())?;
+        crate::terminal::transcript_edit(self, &event);
+        let kept = if tail == 0 {
+            String::new()
+        } else {
+            format!(". Appended the {tail} items from the current turn")
+        };
         Ok(Some(format!(
-            "[harness] loaded your edited transcript.json ({before} -> {} items).",
+            "[harness] loaded your edited transcript.json ({before} -> {} items){kept}.",
             self.items.len()
         )))
     }
 
+    /// Save a provider-native note without recording an extra user turn.
+    pub(crate) fn progress_reminder(&mut self, route: &Route, count: u8) -> Result<()> {
+        note(&mut self.items, route, crate::progress::REMINDER);
+        if let Some(previous) = &mut self.rollback {
+            note(previous, route, crate::progress::REMINDER);
+        }
+        self.log(json!({"type":"progress_reminder","count":count}))?;
+        self.save("running")
+    }
+
     pub fn prepare(&mut self, route: &Route) -> Result<()> {
-        if let Some(text) = self.edit()? {
+        self.prepare_edit(route, "between turns")
+    }
+
+    pub(crate) fn prepare_edit(&mut self, route: &Route, when: &str) -> Result<()> {
+        if let Some(text) = self.edit(when, 0)? {
             note(&mut self.items, route, &text);
             self.save("running")?;
         }
@@ -909,13 +1301,13 @@ impl Session {
         Ok(true)
     }
 
-    pub fn remove_images(&mut self, route: &Route) -> Result<bool> {
+    pub fn remove_images(&mut self, route: &Route, status: u16) -> Result<bool> {
         fn strip(parts: &mut Value, provider: &str) -> usize {
             let mut removed = 0;
             for part in parts.as_array_mut().into_iter().flatten() {
                 match crate::auth::field(part, "type") {
                     Some("image" | "input_image" | "image_url") => {
-                        *part = json!({"type":if provider==RESPONSES{"input_text"}else{"text"},"text":"[Image removed because the API rejected it as invalid image data. Ask for a replacement if needed.]"});
+                        *part = json!({"type":if provider==RESPONSES{"input_text"}else{"text"},"text":"[harness] an attached image was removed because the API rejected it as invalid image data]"});
                         removed += 1;
                     }
                     Some("tool_result") if provider == ANTHROPIC => {
@@ -935,29 +1327,43 @@ impl Session {
         if removed == 0 {
             return Ok(false);
         }
-        self.log(json!({"type":"image_recovery","count":removed}))?;
+        let reason = rejection_reason(status);
+        note(
+            &mut self.items,
+            route,
+            &format!(
+                "[harness] Image removed after the API rejected an attachment ({reason}). Inspect the file before viewing it again."
+            ),
+        );
+        self.log(json!({"type":"image_recovery","count":removed,"error":reason}))?;
         self.save("running")?;
         ui_eprintln!("The provider rejected image data. Retrying without {removed} image(s).");
         Ok(true)
     }
 
-    pub fn restore(&mut self, route: &Route) -> Result<bool> {
+    pub fn restore(&mut self, route: &Route, status: u16) -> Result<bool> {
         let Some(previous) = self.rollback.take() else {
             return Ok(false);
         };
         self.items = previous;
+        self.context_estimate = None;
+        let reason = rejection_reason(status);
         note(
             &mut self.items,
             route,
-            "[harness] The API rejected your edited transcript. The last accepted transcript was restored with the current tool results.",
+            &format!(
+                "[harness] The API rejected your edited transcript ({reason}). The last accepted transcript was restored with the current tool results."
+            ),
         );
+        self.log(json!({"type":"transcript_revert","error":reason}))?;
         self.save("running")?;
         Ok(true)
     }
 
     pub fn account(&mut self, route: &Route, usage: &Value, summary: bool) -> Result<()> {
         let before = self.meter.meta();
-        self.meter.record(usage, summary);
+        let cost = self.meter.record(usage, summary);
+        let latency = self.meter.account_latency();
         let after = self.meter.meta();
         let delta = |k: &str| {
             after[k]
@@ -965,12 +1371,13 @@ impl Session {
                 .unwrap_or_default()
                 .saturating_sub(before[k].as_u64().unwrap_or_default())
         };
-        let cost = after["cost_usd"]
-            .as_f64()
-            .zip(before["cost_usd"].as_f64())
-            .map(|(a, b)| a - b);
 
-        let mut event = json!({"type":"usage","request_model":route.model,"model":route.model,"input_tokens":delta("input_tokens"),"cached_tokens":delta("cached_tokens"),"output_tokens":delta("output_tokens"),"input":delta("input_tokens"),"output":delta("output_tokens"),"cost_usd":cost,"turn":after["turn"]});
+        let mut event = json!({"type":"usage","request_model":route.model,"model":route.model,"input_tokens":delta("input_tokens"),"cached_tokens":delta("cached_tokens"),"cache_write_tokens":delta("cache_write_tokens"),"output_tokens":delta("output_tokens"),"input":delta("input_tokens"),"output":delta("output_tokens"),"cost_known":cost.is_some(),"cost_usd":cost,"turn":after["turn"]});
+        event["latency_s"] = json!(latency);
+        event["reasoning_tokens"] = json!(delta("reasoning_tokens"));
+        if let Some(Some(trace)) = self.trace.get() {
+            event["request"] = json!(trace.account(after["turn"].as_u64().unwrap_or_default()));
+        }
         if summary {
             event["purpose"] = json!("compaction");
         }
@@ -994,7 +1401,10 @@ impl Session {
             &serde_json::to_vec_pretty(&Snapshot { items: &self.items })?,
         )?;
         let old = std::mem::replace(&mut self.items, items);
-        self.rollback.get_or_insert(old);
+        if self.rollback.is_none() {
+            self.extra["accepted_items"] = json!(old.len());
+            self.rollback = Some(old);
+        }
         self.anthropic_ends.clear();
         self.extra["compaction_usage"] = Value::Null;
         self.save("running")?;
@@ -1009,17 +1419,19 @@ impl Session {
         done: bool,
     ) -> Result<()> {
         self.rollback = None;
-        let notice = self.edit()?;
+        self.account(route, usage, false)?;
+        self.context_estimate = None;
+        let notice = self.edit("mid-turn", tail.len())?;
         if let Some(previous) = &mut self.rollback {
             previous.extend_from_slice(&tail);
         }
+        let has_output = !tail.is_empty();
         self.items.extend(tail);
         if let Some(text) = notice {
             note(&mut self.items, route, &text);
         }
-        self.account(route, usage, false)?;
         let line = self.meter.line();
-        if self.record.agent && self.status_line {
+        if has_output && self.record.agent && self.status_line {
             note(&mut self.items, route, &line);
             if let Some(previous) = &mut self.rollback {
                 note(previous, route, &line);

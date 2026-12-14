@@ -100,6 +100,8 @@ pub(crate) fn budget(s: &Session, r: &Route) -> Option<Budget> {
     let window = policy.window.filter(|&w| w > 0)?;
     let used = if s.items.is_empty() {
         0
+    } else if let Some(estimate) = s.context_estimate {
+        estimate
     } else if s.extra.get("compaction_usage").is_some_and(Value::is_null) {
         // Compaction and rewind invalidate the last input count until the next request.
         let tools = s.record.agent.then(crate::shell::spec);
@@ -446,8 +448,10 @@ pub fn compact(
         );
         let old = s.items.len();
         let path = s.replace_history(replacement)?;
-        crate::terminal::context_edit(before, context(s, r, tools));
-        s.log(json!({"type":"compaction","reason":reason,"archive":path,"tokens_before":before,"estimated_tokens_after":context(s,r,tools),"old_items":old,"new_items":s.items.len(),"fallback":!policy.enabled}))?;
+        let after = context(s, r, tools);
+        s.context_estimate = Some(after);
+        crate::terminal::context_edit(s, before, after);
+        s.log(json!({"type":"compaction","reason":reason,"archive":path,"tokens_before":before,"estimated_tokens_after":after,"old_items":old,"new_items":s.items.len(),"fallback":!policy.enabled}))?;
         Ok(())
     })();
     crate::terminal::compacting(false);

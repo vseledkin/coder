@@ -16,7 +16,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     env,
     io::{BufRead, BufReader, Write},
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitCode, Stdio},
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -54,7 +54,7 @@ enum Action {
     #[command(name = "_daemon", hide = true)]
     Daemon {
         server: String,
-        key: String,
+        key: Option<String>,
     },
     Tools {
         server: String,
@@ -104,7 +104,7 @@ fn expand(text: &str) -> String {
     .into_owned()
 }
 
-fn servers(settings: &Value) -> BTreeMap<&str, &Value> {
+pub(crate) fn servers(settings: &Value) -> BTreeMap<&str, &Value> {
     settings["mcp_servers"]
         .as_object()
         .into_iter()
@@ -138,17 +138,47 @@ pub fn list(settings: &Value) {
         ui_println!("No MCP servers configured.");
     }
     for (name, spec) in names {
-        ui_println!(
-            "{name}  {}",
-            if spec["url"].is_string() {
-                "HTTP"
-            } else if spec["persistent"] == true {
-                "stdio (persistent)"
-            } else {
-                "stdio"
-            }
-        );
+        ui_println!("{name}  {}", describe(spec));
     }
+}
+
+pub(crate) fn describe(spec: &Value) -> String {
+    let label = if spec.get("_editor").is_some() {
+        "ACP session server".into()
+    } else if let Some(url) = field(spec, "url") {
+        // Queries and user information can contain a credential.
+        reqwest::Url::parse(url)
+            .map(|mut u| {
+                let _ = u.set_username("");
+                let _ = u.set_password(None);
+                u.set_query(None);
+                u.set_fragment(None);
+                u.to_string()
+            })
+            .unwrap_or_else(|_| "HTTP".into())
+    } else {
+        let mut label = field(spec, "command").unwrap_or_default().to_owned();
+        for arg in spec["args"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if !arg.starts_with(['/', '.']) || arg.contains(['=', '\n']) {
+                label.push_str(" …");
+                break;
+            }
+            label.push(' ');
+            label.push_str(arg);
+        }
+        label
+    };
+    let tag = if spec["persistent"] == true {
+        " (persistent)"
+    } else {
+        ""
+    };
+    format!("{}{tag}", crate::terminal::clean(&label))
 }
 
 fn update(store: &Store, name: String, spec: Option<Value>) -> Result<()> {
@@ -177,7 +207,36 @@ fn update(store: &Store, name: String, spec: Option<Value>) -> Result<()> {
     store.write("config.json", &serde_json::to_vec_pretty(&settings)?)
 }
 
-pub fn command(store: &Store, client: &Client, options: Options) -> Result<()> {
+pub fn command(store: &Store, client: &Client, options: Options) -> Result<ExitCode> {
+    let server = match &options.action {
+        Some(Action::Tools { server, .. } | Action::Call { server, .. }) => Some(server.clone()),
+        _ => None,
+    };
+    let add = matches!(options.action, Some(Action::Add { .. }));
+    match execute(store, client, options) {
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(e) if add || e.is::<InvalidArguments>() => {
+            ui_eprintln!("{e}");
+            Ok(ExitCode::from(2))
+        }
+        Err(e) if let Some(server) = server => {
+            ui_eprintln!("{server}: {e}");
+            Ok(ExitCode::FAILURE)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[derive(Debug)]
+struct InvalidArguments(String);
+impl std::fmt::Display for InvalidArguments {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for InvalidArguments {}
+
+fn execute(store: &Store, client: &Client, options: Options) -> Result<()> {
     let mut cfg = config::settings(store)?;
     let action = options.action.unwrap_or(Action::List);
     if matches!(
@@ -190,7 +249,7 @@ pub fn command(store: &Store, client: &Client, options: Options) -> Result<()> {
         Action::Editor => return editor::serve(client),
         Action::List => list(&cfg),
         Action::Daemon { server, key } => {
-            return persistent::serve(store, client, &cfg, &server, &key);
+            return persistent::serve(store, client, &cfg, &server, key.as_deref());
         }
         Action::Add {
             server,
@@ -241,30 +300,108 @@ pub fn command(store: &Store, client: &Client, options: Options) -> Result<()> {
             timeout,
             json,
         } => {
-            let args: Value = if arguments == "-" {
-                serde_json::from_reader(std::io::stdin().lock())?
+            let args = if arguments == "-" {
+                std::io::read_to_string(std::io::stdin().lock())?
             } else {
-                serde_json::from_str(&arguments)?
+                arguments
             };
-            ensure!(args.is_object(), "Tool arguments must be a JSON object");
+            let args: Value = serde_json::from_str(if args.is_empty() { "{}" } else { &args })
+                .map_err(|e| InvalidArguments(format!("Invalid JSON tool arguments ({e})")))?;
+            if !args.is_object() {
+                return Err(InvalidArguments("Tool arguments must be a JSON object".into()).into());
+            }
             let mut rpc = Rpc::open(&cfg, client, &server, timeout)?;
             let result = rpc.request("tools/call", json!({"name":tool,"arguments":args}))?;
             if json {
                 ui_println!("{result}");
             } else {
-                for part in result["content"].as_array().into_iter().flatten() {
-                    if let Some(text) = field(part, "text") {
-                        ui_println!("{text}");
-                    } else {
-                        ui_println!("{part}");
-                    }
-                }
-                if let Some(obj) = result.get("structuredContent") {
-                    ui_println!("{obj}");
-                }
+                show_result(&result)?;
             }
             ensure!(result["isError"] != true, "MCP tool returned an error");
         }
+    }
+    Ok(())
+}
+
+fn save_media(
+    folder: &mut Option<std::path::PathBuf>,
+    kind: &str,
+    mime: &str,
+    part: &Value,
+    number: usize,
+) -> Result<std::path::PathBuf> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+
+    let bytes = STANDARD.decode(field(part, "data").context("missing media data")?)?;
+    let ext = mime
+        .split_once('/')
+        .map_or(mime, |(_, s)| s)
+        .split(['+', ';'])
+        .next()
+        .map(str::trim)
+        .filter(|v| (1..=10).contains(&v.len()) && v.bytes().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or("bin")
+        .to_ascii_lowercase();
+    // Keep only completed files, so the caller can open them after the tool exits.
+    let mut file = tempfile::Builder::new().tempfile_in(match folder {
+        Some(path) => path,
+        None => folder.insert(
+            tempfile::Builder::new()
+                .prefix("coder-mcp-")
+                .permissions(Permissions::from_mode(0o700))
+                .tempdir()?
+                .keep(),
+        ),
+    })?;
+    file.write_all(&bytes)?;
+    let path = file.path().with_file_name(format!("{kind}-{number}.{ext}"));
+    file.persist_noclobber(&path)?;
+    Ok(path)
+}
+
+fn show_result(result: &Value) -> Result<()> {
+    let mut folder = None;
+    let mut count = 0;
+    for part in result["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p.is_object())
+    {
+        count += 1;
+        match field(part, "type") {
+            Some(kind @ ("image" | "audio")) => {
+                let mime = field(part, "mimeType")
+                    .filter(|s| s.len() <= 128 && !s.chars().any(char::is_control))
+                    .unwrap_or("application/octet-stream");
+                match save_media(&mut folder, kind, mime, part, count) {
+                    Ok(path) => ui_println!("[{kind} ({mime}) saved to {}]", path.display()),
+                    Err(e) => ui_println!("[{kind} ({mime}) could not be saved: {e}]"),
+                }
+            }
+            Some("resource" | "resource_link") => {
+                let res = part.get("resource").unwrap_or(part);
+                if let Some(text) = res["text"].as_str() {
+                    ui_println!("{text}");
+                } else {
+                    ui_println!("[resource {}]", field(res, "uri").unwrap_or("unknown"));
+                }
+            }
+            _ => {
+                if let Some(text) = part["text"].as_str() {
+                    ui_println!("{text}");
+                } else {
+                    ui_println!("{part}");
+                }
+            }
+        }
+    }
+    if count == 0 && !result["structuredContent"].is_null() {
+        ui_println!(
+            "{}",
+            serde_json::to_string_pretty(&result["structuredContent"])?
+        );
     }
     Ok(())
 }
@@ -278,41 +415,45 @@ pub fn tools(
     timeout: Duration,
 ) -> Result<()> {
     let mut rpc = Rpc::open(cfg, client, name, timeout)?;
-    let mut found = Vec::new();
-    let mut cursors = HashSet::new();
-    let mut params = json!({});
-    loop {
-        let result = rpc.request("tools/list", params)?;
-        found.extend(
-            result["tools"]
-                .as_array()
-                .context("Invalid tools list")?
-                .iter()
-                .cloned(),
-        );
-        let Some(next) = field(&result, "nextCursor") else {
-            break;
-        };
-        ensure!(
-            cursors.len() < 49 && cursors.insert(next.to_owned()),
-            "Invalid tools pagination"
-        );
-        params = json!({"cursor":next});
-    }
-    if let Some(tool) = tool {
-        let value = found
-            .iter()
-            .find(|v| v["name"] == tool)
-            .context("Unknown tool")?;
-        ui_println!("{}", serde_json::to_string_pretty(value)?);
-    } else if json {
+    let found = rpc.tools()?;
+    if json {
         ui_println!("{}", json!(found));
+    } else if let Some(tool) = tool {
+        let value = found.iter().find(|v| v["name"] == tool).with_context(|| {
+            let names = found
+                .iter()
+                .filter_map(|v| field(v, "name"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{name} has no tool '{tool}', it has: {names}.")
+        })?;
+        let schema = value
+            .get("inputSchema")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let mut buf = Vec::new();
+        let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");
+        serde::Serialize::serialize(
+            &schema,
+            &mut serde_json::Serializer::with_formatter(&mut buf, formatter),
+        )?;
+        ui_println!(
+            "{tool}\n{}\n\nInput schema:\n{}",
+            field(value, "description").unwrap_or_default().trim(),
+            String::from_utf8(buf)?
+        );
     } else {
+        if found.is_empty() {
+            ui_println!("{name} offers no tools.");
+        }
         for v in found {
+            let first = field(&v, "description")
+                .and_then(|s| s.trim().lines().next())
+                .unwrap_or_default();
             ui_println!(
                 "{}  {}",
                 field(&v, "name").unwrap_or_default(),
-                field(&v, "description").unwrap_or_default()
+                first.chars().take(160).collect::<String>()
             );
         }
     }
@@ -321,8 +462,19 @@ pub fn tools(
 
 struct Process {
     child: Child,
-    rx: mpsc::Receiver<String>,
+    rx: mpsc::Receiver<Value>,
+    output_closed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    errors: mpsc::Receiver<String>,
 }
+impl Process {
+    fn alive(&mut self) -> Result<bool> {
+        Ok(!self
+            .output_closed
+            .load(std::sync::atomic::Ordering::Acquire)
+            && self.child.try_wait()?.is_none())
+    }
+}
+
 impl Drop for Process {
     fn drop(&mut self) {
         self.child.stdin.take();
@@ -347,7 +499,7 @@ impl<'a> Rpc<'a> {
         let spec = servers(cfg)
             .get(name)
             .copied()
-            .context("Unknown MCP server")?;
+            .ok_or_else(|| InvalidArguments(format!("No MCP server is called '{name}'.")))?;
         let mut rpc = Self {
             client,
             spec,
@@ -359,7 +511,10 @@ impl<'a> Rpc<'a> {
             proxy: None,
         };
         if let Some(address) = field(spec, "_editor") {
-            rpc.proxy = Some(persistent::editor(address, name, timeout)?);
+            rpc.proxy = Some(persistent::Proxy::Editor {
+                path: address.into(),
+                name: name.to_owned(),
+            });
             return Ok(rpc);
         }
         if spec["persistent"] == true && spec["command"].is_string() {
@@ -368,6 +523,9 @@ impl<'a> Rpc<'a> {
         }
         if let Some(cmd) = field(spec, "command") {
             let mut command = Command::new(cmd);
+            if let Some(cwd) = field(spec, "cwd") {
+                command.current_dir(cwd);
+            }
             for arg in spec["args"].as_array().into_iter().flatten() {
                 command.arg(arg.as_str().context("Invalid MCP argument")?);
             }
@@ -385,18 +543,48 @@ impl<'a> Rpc<'a> {
             let mut child = command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()?;
+                .stderr(Stdio::piped())
+                .spawn()
+                .with_context(|| format!("could not start {cmd}"))?;
+            let stderr = child.stderr.take().context("No server diagnostics")?;
+            let (errors_tx, errors) = mpsc::channel();
+            // Drain concurrently and retain a bounded tail, even if the server never prints a newline.
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut tail = Vec::new();
+                let mut buf = [0; 2048];
+                let mut stderr = stderr;
+                while let Ok(n) = stderr.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    tail.extend_from_slice(&buf[..n]);
+                    tail.drain(..tail.len().saturating_sub(2048));
+                }
+                let _ = errors_tx.send(String::from_utf8_lossy(&tail).into_owned());
+            });
             let output = child.stdout.take().context("No server output")?;
             let (tx, rx) = mpsc::sync_channel(16);
+            let output_closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let closed = output_closed.clone();
             std::thread::spawn(move || {
-                for line in BufReader::new(output).lines().map_while(Result::ok) {
-                    if tx.send(line).is_err() {
+                // Some servers print a banner or JSON diagnostics before JSON-RPC.
+                // Only objects are messages. In particular, null is not EOF.
+                for raw in BufReader::new(output).split(b'\n').map_while(Result::ok) {
+                    if let Ok(message @ Value::Object(_)) = serde_json::from_slice(&raw)
+                        && tx.send(message).is_err()
+                    {
                         break;
                     }
                 }
+                closed.store(true, std::sync::atomic::Ordering::Release);
             });
-            rpc.process = Some(Process { child, rx });
+            rpc.process = Some(Process {
+                child,
+                rx,
+                errors,
+                output_closed,
+            });
         }
         let hello = rpc.request(
             "initialize",
@@ -418,8 +606,13 @@ impl<'a> Rpc<'a> {
                 .stdin
                 .as_mut()
                 .context("Server closed input")?;
-            writeln!(stdin, "{packet}")?;
-            stdin.flush()?;
+            if writeln!(stdin, "{packet}")
+                .and_then(|()| stdin.flush())
+                .is_err()
+            {
+                self.process.take();
+                bail!("the server stopped before replying");
+            }
             return Ok(None);
         }
         let mut request = self
@@ -448,7 +641,7 @@ impl<'a> Rpc<'a> {
         let response = request.send().map_err(|e| e.without_url())?;
         ensure!(
             response.status().is_success(),
-            "MCP returned HTTP {}",
+            "the server answered HTTP {}",
             response.status()
         );
         if let Some(id) = response.headers().get("mcp-session-id") {
@@ -474,16 +667,47 @@ impl<'a> Rpc<'a> {
                 }
                 self.send(&answer)?;
             }
-        } else if message["id"] == self.id {
-            if let Some(error) = message.get("error") {
+        } else if message["id"] == self.id
+            && (message.get("result").is_some() || !message["error"].is_null())
+        {
+            if let Some(error) = message.get("error").filter(|e| !e.is_null()) {
                 bail!(
-                    "MCP failed: {}",
-                    field(error, "message").unwrap_or("unknown error")
+                    "{}",
+                    crate::terminal::clean(
+                        field(error, "message")
+                            .or_else(|| error.as_str())
+                            .unwrap_or("unknown error")
+                    )
                 );
             }
             return Ok(Some(message["result"].clone()));
         }
         Ok(None)
+    }
+
+    fn tools(&mut self) -> Result<Vec<Value>> {
+        // Match the upstream ceiling while allowing the final page to finish.
+        const MAX_PAGES: usize = 50;
+        let mut found = Vec::new();
+        let mut cursors = HashSet::new();
+        let mut params = json!({});
+        for _ in 0..MAX_PAGES {
+            let mut result = self.request("tools/list", params)?;
+            if let Some(Value::Array(items)) = result.get_mut("tools").map(Value::take) {
+                found.extend(items.into_iter().filter(|t| field(t, "name").is_some()));
+            }
+            let next = &result["nextCursor"];
+            if next.is_null() || next == "" {
+                return Ok(found);
+            }
+            let next = next.as_str().context("Invalid tools/list cursor")?;
+            ensure!(
+                cursors.insert(next.to_owned()),
+                "Repeated tools/list cursor"
+            );
+            params = json!({"cursor":next});
+        }
+        bail!("Incomplete tools list after {MAX_PAGES} pages")
     }
 
     fn request(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -497,7 +721,11 @@ impl<'a> Rpc<'a> {
                 .headers()
                 .get("content-type")
                 .and_then(|v| v.to_str().ok())
-                .is_some_and(|s| s.starts_with("text/event-stream"))
+                .is_some_and(|s| {
+                    s.split(';')
+                        .next()
+                        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("text/event-stream"))
+                })
             {
                 let mut data = String::new();
                 for line in BufReader::new(response)
@@ -510,7 +738,9 @@ impl<'a> Rpc<'a> {
                         data.push('\n');
                     }
                     if line.is_empty() && !data.is_empty() {
-                        if let Some(value) = self.take(serde_json::from_str(&data)?)? {
+                        if let Ok(message) = serde_json::from_str(&data)
+                            && let Some(value) = self.take(message)?
+                        {
                             return Ok(value);
                         }
                         data.clear();
@@ -523,14 +753,59 @@ impl<'a> Rpc<'a> {
         }
         let deadline = Instant::now() + self.timeout;
         loop {
-            let line = self
-                .process
-                .as_ref()
-                .context("No MCP process")?
+            let process = self.process.as_ref().context("No MCP process")?;
+            ensure!(
+                Instant::now() < deadline,
+                "no answer from the server in {} seconds",
+                self.timeout.as_secs_f64()
+            );
+            let line = match process
                 .rx
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .context("MCP server stopped or timed out")?;
-            if let Some(value) = self.take(serde_json::from_str(&line)?)? {
+            {
+                Ok(line) => line,
+                Err(mpsc::RecvTimeoutError::Timeout) => bail!(
+                    "no answer from the server in {} seconds",
+                    self.timeout.as_secs_f64()
+                ),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    let mut process = self.process.take().context("Missing MCP process")?;
+                    let mut reason = match process.errors.recv_timeout(Duration::from_millis(100)) {
+                        Ok(stderr) => stderr,
+                        Err(_) if process.child.try_wait()?.is_none() => {
+                            bail!("the server closed its output before replying");
+                        }
+                        Err(_) => String::new(),
+                    };
+                    for raw in self.spec["env"]
+                        .as_object()
+                        .into_iter()
+                        .flat_map(|m| m.values())
+                        .filter_map(Value::as_str)
+                    {
+                        let value = expand(raw);
+                        if !value.is_empty() {
+                            reason = reason.replace(&value, "[redacted]");
+                        }
+                    }
+                    for (key, value) in std::env::vars_os() {
+                        let key = key.to_string_lossy().to_ascii_uppercase();
+                        if ["KEY", "SECRET", "TOKEN", "PASSWORD"]
+                            .iter()
+                            .any(|s| key.contains(s))
+                            && let Some(value) = value.to_str().filter(|v| !v.is_empty())
+                        {
+                            reason = reason.replace(value, "[redacted]");
+                        }
+                    }
+                    let reason = crate::transport::safe_message(&reason, None);
+                    if reason.is_empty() {
+                        bail!("the server stopped before replying");
+                    }
+                    bail!("the server stopped before replying: {reason}");
+                }
+            };
+            if let Some(value) = self.take(line)? {
                 return Ok(value);
             }
         }

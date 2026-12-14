@@ -1,0 +1,1056 @@
+//! Drive the full-screen CLI and reconstruct incremental updates on a virtual screen.
+
+// Rust guideline compliant 2026-08-12
+
+use super::*;
+use nix::pty::{Winsize, openpty};
+use nix::sys::termios::{LocalFlags, tcgetattr};
+use std::{io::Read, os::unix::process::CommandExt, sync::mpsc, time::Instant};
+use wait_timeout::ChildExt;
+
+pub(super) struct Terminal {
+    child: Child,
+    keys: fs::File,
+    output: mpsc::Receiver<Vec<u8>>,
+    raw: Vec<u8>,
+    screen: vt100::Parser,
+    changed: bool,
+    slave: Option<fs::File>,
+    flags: LocalFlags,
+}
+
+impl Terminal {
+    pub(super) fn open(f: &Fixture, args: &[&str]) -> Self {
+        Self::sized(f, args, 22, 98)
+    }
+
+    pub(super) fn sized(f: &Fixture, args: &[&str], rows: u16, cols: u16) -> Self {
+        Self::in_folder(f, args, rows, cols, f.home.path())
+    }
+
+    fn in_folder(f: &Fixture, args: &[&str], rows: u16, cols: u16, cwd: &std::path::Path) -> Self {
+        Self::run(f.cmd(args).current_dir(cwd), rows, cols)
+    }
+
+    fn run(command: &mut std::process::Command, rows: u16, cols: u16) -> Self {
+        let pty = openpty(
+            Some(&Winsize {
+                ws_row: rows,
+                ws_col: cols,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            }),
+            None,
+        )
+        .unwrap();
+        let slave = fs::File::from(pty.slave);
+        let keys = fs::File::from(pty.master);
+        let flags = tcgetattr(&slave).unwrap().local_flags;
+        let child = command
+            .process_group(0)
+            .env("TERM", "xterm-256color")
+            .stdin(slave.try_clone().unwrap())
+            .stdout(slave.try_clone().unwrap())
+            .stderr(slave.try_clone().unwrap())
+            .spawn()
+            .unwrap();
+        let mut reader = keys.try_clone().unwrap();
+        let (tx, output) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = [0; 4096];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            child,
+            keys,
+            output,
+            raw: Vec::new(),
+            screen: vt100::Parser::new(rows, cols, 0),
+            changed: false,
+            slave: Some(slave),
+            flags,
+        }
+    }
+
+    pub(super) fn send(&mut self, keys: &str) {
+        self.changed = false;
+        self.keys.write_all(keys.as_bytes()).unwrap();
+    }
+
+    #[track_caller]
+    pub(super) fn wait(&mut self, needle: &str) {
+        self.wait_for(needle, "");
+    }
+
+    #[track_caller]
+    pub(super) fn wait_for(&mut self, needle: &str, absent: &str) {
+        let start = Instant::now();
+        loop {
+            let visible = self.screen.screen().contents();
+            if self.changed
+                && visible.contains(needle)
+                && (absent.is_empty() || !visible.contains(absent))
+            {
+                return;
+            }
+            let left = Duration::from_secs(6).saturating_sub(start.elapsed());
+            let chunk = self.output.recv_timeout(left).unwrap_or_else(|_| {
+                panic!("missing {needle} or still showing {absent} in {visible}")
+            });
+            self.screen.process(&chunk);
+            self.raw.extend(chunk);
+            self.changed = true;
+        }
+    }
+
+    pub(super) fn finish(mut self) -> String {
+        self.send("/quit\r");
+        assert!(
+            self.child
+                .wait_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap()
+                .success()
+        );
+        let slave = self.slave.take().unwrap();
+        assert_eq!(self.flags, tcgetattr(&slave).unwrap().local_flags);
+        drop(slave);
+        for chunk in &self.output {
+            self.raw.extend(chunk);
+        }
+        String::from_utf8_lossy(&self.raw).into_owned()
+    }
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn interrupted_reply_appears_once_on_screen_and_in_the_next_request() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("gpt-6.3-astra");
+    t.send("say hello\r");
+    let mut first = f.request("/responses");
+    let original = body(&mut first);
+    let mut stream = first.into_writer();
+    let delta = json!({"type":"response.output_text.delta","delta":"Hello there.\n\n"});
+    let chunk = format!("data: {delta}\n\n");
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{chunk}\r\n",
+        chunk.len()
+    )
+    .unwrap();
+    stream.flush().unwrap();
+    // End the stream without response.completed after the paragraph is visible.
+    t.wait("Hello there.");
+    stream.write_all(b"0\r\n\r\n").unwrap();
+    stream.flush().unwrap();
+    drop(stream);
+
+    let mut retry = f.request("/responses");
+    assert_eq!(body(&mut retry)["input"], original["input"]);
+    reply(retry, 200, text("Hello there.\n\nSecond paragraph."));
+    t.wait("Second paragraph.");
+    assert_eq!(
+        t.screen.screen().contents().matches("Hello there.").count(),
+        1
+    );
+    t.send("continue\r");
+    let mut next = f.request("/responses");
+    let input = body(&mut next)["input"].to_string();
+    assert_eq!(input.matches("Hello there.").count(), 1);
+    assert!(input.contains("Second paragraph."));
+    reply(next, 200, text("Finished."));
+    t.wait("Finished.");
+    t.finish();
+}
+
+#[test]
+fn suspend_restores_terminal_modes_and_resume_repaints_the_draft() {
+    use nix::{
+        sys::{
+            signal::{Signal, kill},
+            wait::{WaitPidFlag, WaitStatus, waitpid},
+        },
+        unistd::Pid,
+    };
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("draft before suspend");
+    t.wait("draft before suspend");
+    let pid = Pid::from_raw(t.child.id() as i32);
+    t.send("\x1a");
+    let started = Instant::now();
+    loop {
+        let status = waitpid(pid, Some(WaitPidFlag::WUNTRACED | WaitPidFlag::WNOHANG)).unwrap();
+        if status == WaitStatus::Stopped(pid, Signal::SIGTSTP) {
+            break;
+        }
+        assert_eq!(status, WaitStatus::StillAlive);
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "suspend timed out"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let slave = t.slave.as_ref().unwrap();
+    let flags = tcgetattr(slave).unwrap().local_flags;
+    // macOS marks pending input for reprocessing when canonical mode returns.
+    #[cfg(target_os = "macos")]
+    let flags = flags - LocalFlags::PENDIN;
+    assert_eq!(flags, t.flags);
+    kill(pid, Signal::SIGCONT).unwrap();
+    t.wait("draft before suspend");
+    t.send("\x03");
+    t.wait("Cleared");
+    t.finish();
+}
+
+#[test]
+fn busy_commands_and_failed_turn_never_leak_into_the_next_model_request() {
+    let f = Fixture::new();
+    let config = f.home.path().join("config.json");
+    fs::write(
+        &config,
+        r#"{"session_titles":"off","request_max_retries":0,"stream_max_retries":0}"#,
+    )
+    .unwrap();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("initial\r");
+    let held = f.request("/responses");
+    t.wait("esc to interrupt");
+    t.send("/usage\r");
+    t.wait("This session");
+    t.send("/theme light\r");
+    t.wait("theme · light");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(config).unwrap()).unwrap()["theme"],
+        "light"
+    );
+    t.send("/new\r");
+    t.wait("Run this command once");
+    t.send("\x7f\x7f\x7f\x7ffirst followup\rsecond followup\r");
+    t.wait("second followup");
+    t.send("/theme\r");
+    t.wait("/theme dark");
+    reply(held, 400, json!({"error":{"message":"fixture failure"}}));
+    t.wait_for("back in the input", "/theme dark");
+    let screen = t.screen.screen().contents();
+    assert!(
+        screen.contains("first followup") && screen.contains("second followup"),
+        "{screen}"
+    );
+    assert!(
+        !screen.contains("take back") && !screen.contains("/theme dark"),
+        "{screen}"
+    );
+    t.send("\x03");
+    t.wait("Cleared");
+    t.send("recover\r");
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert!(input.contains("recover"), "{input}");
+    for private in ["followup", "/new", "/usage", "/theme"] {
+        assert!(!input.contains(private), "{input}");
+    }
+    reply(req, 200, text("recovered"));
+    t.wait("recovered");
+    t.finish();
+}
+
+#[test]
+fn busy_user_command_keeps_the_submitted_prompt_and_can_be_withdrawn() {
+    let f = Fixture::new();
+    let root = f.home.path().join("commands");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("examine.md");
+    fs::write(&file, "Look into $ARGUMENTS").unwrap();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("begin\r");
+    let held = f.request("/responses");
+    t.wait("esc to interrupt");
+    t.send("/examine this\r");
+    t.wait("take back");
+    t.send("\x1b[A");
+    t.wait_for("/examine this", "take back");
+    t.send(" log\r");
+    t.wait("take back");
+    fs::write(file, "This is a different command").unwrap();
+    reply(held, 200, text("ready"));
+    let mut request = f.request("/responses");
+    let input = body(&mut request)["input"].clone();
+    assert_eq!(
+        input.as_array().unwrap().last().unwrap()["content"][0]["text"],
+        "Look into this log"
+    );
+    reply(request, 200, text("examined"));
+    t.wait("examined");
+    t.wait("shortcuts");
+    t.finish();
+}
+
+#[test]
+fn running_shell_output_scrolls_and_the_group_survives_replay() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base, "session_titles":"off","mid_turn_steering":false,
+            "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 26, 112);
+    t.wait("Ask anything");
+    t.send("check the project\r");
+    let script = "cat > notes.txt <<'EOF'\nfirst heredoc line\nsecond heredoc line\nEOF\nfor n in {1..38}; do echo sample-$n-end; done\nwhile [ ! -f release ]; do sleep 0.05; done";
+    let mut calls = bash(script);
+    calls["output"][0]["arguments"] =
+        json!({"description":"Checking sample files","command":script, "timeout_s":25})
+            .to_string()
+            .into();
+    calls["output"].as_array_mut().unwrap().push(
+        json!({"type":"function_call","name":"bash","call_id":"second",
+        "arguments":json!({"command":"head notes.txt; echo diagnostic; exit 3"}).to_string()}),
+    );
+    reply(f.request("/responses"), 200, calls);
+    t.wait("sample-38-end");
+    let visible = t.screen.screen().contents();
+    assert!(
+        visible.contains("sample-35-end")
+            && !visible.contains("sample-34-end")
+            && visible.contains("Checking sample files"),
+        "{visible}"
+    );
+    t.send("\x0f");
+    t.wait("sample-27-end");
+    t.send("\x1b[5~");
+    t.wait("sample-13-end");
+    t.send("\x1b[5~");
+    t.wait("second heredoc line");
+    t.send("\x1b[F\x0f");
+    t.wait("Running 1 shell command");
+    fs::write(f.home.path().join("release"), "").unwrap();
+    let next = f.request("/responses");
+    t.wait("diagnostic");
+    reply(next, 200, text("verified"));
+    t.wait("shortcuts");
+    t.wait("Read 1 file, ran 1 shell command · 1 failed");
+    t.finish();
+
+    let mut resumed = Terminal::sized(&f, &["--allow-bash", "-c"], 26, 112);
+    resumed.wait("Read 1 file, ran 1 shell command · 1 failed");
+    resumed.wait("diagnostic");
+    resumed.send("\x0f");
+    resumed.wait("sample-38-end");
+    resumed.send("\x1b[5~\x1b[5~");
+    resumed.wait("first heredoc line");
+    resumed.finish();
+}
+
+#[test]
+fn rewind_picker_only_offers_turn_boundaries_and_restores_the_selected_draft() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off","mid_turn_steering":false}"#,
+    )
+    .unwrap();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("first turn\r");
+    let started = f.request("/responses");
+    t.wait("esc to interrupt");
+    t.send("queued text\r");
+    t.wait("take back");
+    reply(started, 200, text("first reply"));
+    reply(f.request("/responses"), 200, text("followup reply"));
+    t.wait("followup reply");
+    t.wait("shortcuts");
+    t.send("second turn\r");
+    reply(f.request("/responses"), 200, text("second reply"));
+    t.wait("second reply");
+    t.wait("shortcuts");
+    t.send("\x1b\x1b");
+    t.wait("❯ 2  second turn");
+    assert!(!t.screen.screen().contents().contains("queued text"));
+    t.send("\r");
+    t.wait("Restore conversation");
+    t.send("\r");
+    t.wait("second reply");
+    t.send("/rewind\r");
+    t.wait("❯ 2  second turn");
+    t.send("\r");
+    t.wait("Restore conversation");
+    t.send("\x1b[B\r");
+    t.wait("Rewound to before");
+    t.wait("› second turn");
+    t.send(" revised\r");
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert!(
+        input.contains("queued text") && input.contains("followup reply"),
+        "{input}"
+    );
+    assert_eq!(input.matches("second turn").count(), 1, "{input}");
+    assert!(
+        input.contains("second turn revised") && !input.contains("second reply"),
+        "{input}"
+    );
+    reply(req, 200, text("revised reply"));
+    t.wait("revised reply");
+    t.wait("shortcuts");
+    t.finish();
+}
+
+#[test]
+fn rewind_files_only_or_together_and_keep_conversation_available_on_conflict() {
+    for action in ["both", "files", "conflict", "overwrite", "late", "undo"] {
+        let f = Fixture::new();
+        let root = f.home.path().join("work");
+        fs::create_dir(&root).unwrap();
+        let path = root.join("story.txt");
+        fs::write(&path, "original\n").unwrap();
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({
+                "api_base": f.base,"session_titles":"off","mid_turn_steering":false,
+                "projects":{(root.canonicalize().unwrap().to_str().unwrap()):"trusted"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut t = Terminal::in_folder(&f, &["--allow-bash"], 25, 110, &root);
+        t.wait("Ask anything");
+        t.send("edit story\r");
+        reply(
+            f.request("/responses"),
+            200,
+            bash("echo revised > story.txt; echo unrelated > added.txt"),
+        );
+        reply(f.request("/responses"), 200, text("changed story"));
+        t.wait("changed story");
+        t.wait("shortcuts");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "revised\n");
+        let conflict = !matches!(action, "both" | "files");
+        if conflict {
+            fs::write(&path, "my later edit\n").unwrap();
+        }
+        if action == "undo" {
+            t.send("/undo\r");
+            t.wait("Undo these changes?");
+        } else {
+            t.send("/rewind\r");
+            t.wait("❯ 1  edit story");
+            t.send("\r");
+            t.wait("Restore conversation");
+            if conflict {
+                t.wait("Conflicting changes in story.txt");
+            } else {
+                t.wait("story.txt");
+                t.wait("Restore code and conversation");
+                assert_eq!(fs::read_to_string(&path).unwrap(), "revised\n");
+            }
+        }
+        if conflict {
+            t.send("\x1b[B\r");
+            t.wait("Overwrite those changes too?");
+            t.wait("❯ No, keep my changes");
+            if action == "conflict" {
+                t.send("\r");
+                t.wait("shortcuts");
+                assert!(root.join("added.txt").exists());
+                assert_eq!(fs::read_to_string(&path).unwrap(), "my later edit\n");
+                t.send("/rewind 1\r");
+                t.wait("Restore conversation");
+            } else {
+                if action == "late" {
+                    fs::write(&path, "changed after preview\n").unwrap();
+                }
+                t.send("\x1b[B\r");
+                if action == "late" {
+                    t.wait("changed after the preview");
+                    assert!(root.join("added.txt").exists());
+                    assert_eq!(
+                        fs::read_to_string(&path).unwrap(),
+                        "changed after preview\n"
+                    );
+                    t.finish();
+                    continue;
+                }
+                if action == "undo" {
+                    t.wait("2 files restored");
+                } else {
+                    t.wait("Rewound to before");
+                    t.wait("› edit story");
+                    t.send("\x03");
+                    t.wait("Cleared");
+                }
+                assert_eq!(fs::read_to_string(&path).unwrap(), "original\n");
+                assert!(!root.join("added.txt").exists());
+                t.send("/undo\r");
+                t.wait("Yes, put them back");
+                t.send("\x1b[B\r");
+                t.wait("Put back 1 file.");
+                assert_eq!(fs::read_to_string(&path).unwrap(), "my later edit\n");
+                assert!(!root.join("added.txt").exists());
+                t.finish();
+                continue;
+            }
+        }
+        if action == "files" {
+            t.send("\x1b[B\x1b[B\x1b[B\r");
+            t.wait("conversation kept");
+        } else {
+            t.send(if conflict {
+                "\x1b[B\x1b[B\r"
+            } else {
+                "\x1b[B\r"
+            });
+            t.wait("Rewound to before");
+            t.wait("› edit story");
+            t.send("\x03");
+            t.wait("Cleared");
+        }
+        let transcript =
+            fs::read_to_string(super::runtime::session(&f).join("transcript.json")).unwrap();
+        assert_eq!(
+            transcript.contains("changed story"),
+            action == "files",
+            "{transcript}"
+        );
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            if action == "conflict" {
+                "my later edit\n"
+            } else {
+                "original\n"
+            }
+        );
+        t.send("what changed?\r");
+        let mut req = f.request("/responses");
+        let input = body(&mut req)["input"].to_string();
+        assert_eq!(
+            input.contains("restored files and kept the conversation"),
+            action == "files",
+            "{input}"
+        );
+        assert_eq!(
+            input.contains("rewound the conversation and kept the files"),
+            action == "conflict",
+            "{input}"
+        );
+        reply(req, 200, text("checked again"));
+        t.wait("checked again");
+        t.wait("shortcuts");
+        t.finish();
+    }
+}
+
+#[test]
+fn two_idle_terminals_share_turns_but_restore_a_busy_draft_without_sending_it() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
+    let mut first = Terminal::open(&f, &["--api-base", &f.base]);
+    first.wait("Ask anything");
+    let answer = |msg: &str| {
+        let mut v = text(msg);
+        v["usage"] = json!({"input_tokens":100,"output_tokens":30,"cost_usd":0.01});
+        v
+    };
+    first.send("one\r");
+    reply(f.request("/responses"), 200, answer("first reply"));
+    first.wait("first reply");
+    first.wait("shortcuts");
+    let session = super::runtime::session(&f);
+    let id = session.file_name().unwrap().to_str().unwrap();
+    let mut other = Terminal::open(&f, &["--resume", id, "--allow-bash"]);
+    other.wait("first reply");
+    other.send("remember orange\r");
+    let mut req = f.request("/responses");
+    assert!(body(&mut req)["input"].to_string().contains("first reply"));
+    first.send("which fruit?\r");
+    first.wait("Session already in use");
+    first.wait("› which fruit?");
+    assert!(
+        f.server
+            .recv_timeout(Duration::from_millis(100))
+            .unwrap()
+            .is_none()
+    );
+    reply(req, 200, answer("fruit saved"));
+    other.wait("fruit saved");
+    other.wait("shortcuts");
+    first.send("\r");
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    let input = b["input"].to_string();
+    assert!(
+        input.contains("remember orange") && input.contains("fruit saved"),
+        "{input}"
+    );
+    assert_eq!(input.matches("which fruit?").count(), 1);
+    assert!(!input.contains("edited transcript.json"));
+    assert!(!b["tools"].to_string().contains("bash"), "{b}");
+    reply(req, 200, answer("it was orange"));
+    first.wait("it was orange");
+    first.wait("fruit saved");
+    first.wait("shortcuts");
+    other.send("once more\r");
+    let mut req = f.request("/responses");
+    let b = body(&mut req);
+    assert!(b["input"].to_string().contains("it was orange"));
+    assert!(b["tools"].to_string().contains("bash"));
+    reply(req, 200, answer("orange again"));
+    other.wait("orange again");
+    other.wait("shortcuts");
+    other.finish();
+    first.finish();
+    let meta: Value =
+        serde_json::from_slice(&fs::read(session.join(".state/meta.json")).unwrap()).unwrap();
+    assert_eq!(meta["model_calls"], 4);
+    assert_eq!(meta["input_tokens"], 400);
+    assert_eq!(meta["transcript_edits"], 0);
+    let trace = success(f.cmd(&["trace", id, "--verify"]).spawn().unwrap());
+    assert!(trace.contains("4 of 4"), "{trace}");
+    let journal = fs::read_to_string(session.join("log/journal.jsonl")).unwrap();
+    assert!(!journal.contains("\"kind\":\"transcript_edit\""));
+    let messages: Vec<Value> =
+        serde_json::from_slice(&fs::read(session.join("messages.json")).unwrap()).unwrap();
+    assert_eq!(
+        messages
+            .iter()
+            .map(|m| m["text"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["one", "remember orange", "which fruit?", "once more"]
+    );
+}
+
+#[test]
+fn late_title_cannot_overwrite_a_rename_and_deleted_sessions_do_not_resurrect() {
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("name this\r");
+    reply(f.request("/responses"), 200, text("first exchange"));
+    let title = f.request("/responses");
+    t.wait("shortcuts");
+    let dir = super::runtime::session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let config = fs::read(dir.join("config.json")).unwrap();
+    success(
+        f.cmd(&["sessions", "rename", id, "Explicit title"])
+            .spawn()
+            .unwrap(),
+    );
+    reply(title, 200, text("ignored suggestion"));
+    std::thread::sleep(Duration::from_millis(230));
+    assert_eq!(fs::read(dir.join("config.json")).unwrap(), config);
+    t.send("continue here\r");
+    reply(f.request("/responses"), 200, text("new response"));
+    t.wait("new response");
+    t.wait("shortcuts");
+    let info: Value = serde_json::from_slice(&fs::read(dir.join("session.json")).unwrap()).unwrap();
+    assert_eq!(info["title"], "Explicit title");
+    success(f.cmd(&["sessions", "rm", id, "--yes"]).spawn().unwrap());
+    t.send("unsent question\r");
+    t.wait("previous session was removed");
+    t.wait("› unsent question");
+    assert!(!dir.exists());
+    assert!(
+        f.home
+            .path()
+            .join("trash")
+            .join(id)
+            .join("transcript.json")
+            .is_file()
+    );
+    assert!(
+        f.server
+            .recv_timeout(Duration::from_millis(100))
+            .unwrap()
+            .is_none()
+    );
+    t.send("\x03");
+    t.wait("Cleared");
+    t.finish();
+}
+
+#[test]
+fn resume_and_new_keep_project_opt_out_even_when_global_trust_changes() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir_all(root.join(".coder/commands")).unwrap();
+    fs::create_dir_all(root.join(".agents/skills/private")).unwrap();
+    fs::write(root.join("AGENTS.md"), "excluded instructions").unwrap();
+    fs::write(
+        root.join(".coder/commands/privatecommand.md"),
+        "excluded command",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".agents/skills/private/SKILL.md"),
+        "---\nname: private\ndescription: excluded skill\n---\nbody",
+    )
+    .unwrap();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"session_titles":"off","api_base":f.base,"mid_turn_steering":false}).to_string(),
+    )
+    .unwrap();
+    success(f.cmd(&["untrust"]).current_dir(&root).spawn().unwrap());
+    let child = f.cmd(&["-p", "hello"]).current_dir(&root).spawn().unwrap();
+    reply(f.request("/responses"), 200, text("first reply"));
+    success(child);
+    success(f.cmd(&["trust"]).current_dir(&root).spawn().unwrap());
+    assert!(
+        success(f.cmd(&["skills"]).current_dir(&root).spawn().unwrap()).contains("excluded skill")
+    );
+    let mut t = Terminal::in_folder(&f, &["-c", "--allow-bash"], 26, 110, &root);
+    t.wait("first reply");
+    t.send("/skills\r");
+    t.wait("No skills found.");
+    t.send("continue\r");
+    let mut req = f.request("/responses");
+    let request = body(&mut req);
+    assert!(!request.to_string().contains("excluded"), "{request}");
+    t.wait("esc to interrupt");
+    t.send("/privatecommand\r");
+    t.wait("Unknown command /privatecommand");
+    t.send("\x15");
+    reply(req, 200, text("second reply"));
+    t.wait("second reply");
+    t.wait("shortcuts");
+    t.send("/new\r");
+    t.wait("New session");
+    t.send("fresh\r");
+    let mut req = f.request("/responses");
+    let request = body(&mut req);
+    assert!(
+        !request.to_string().contains("excluded") && !request.to_string().contains("second reply"),
+        "{request}"
+    );
+    reply(req, 200, text("fresh reply"));
+    t.wait("fresh reply");
+    t.finish();
+    let configs = fs::read_dir(f.home.path().join("sessions"))
+        .unwrap()
+        .map(|e| {
+            serde_json::from_slice::<Value>(
+                &fs::read(e.unwrap().path().join("config.json")).unwrap(),
+            )
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(configs.len(), 2);
+    assert!(configs.iter().all(|c| c["project_instructions"] == false));
+}
+
+#[test]
+fn model_and_effort_selections_replace_launch_overrides_for_the_next_session() {
+    let f = Fixture::new();
+    let mut child = f
+        .cmd(&[
+            "--plain",
+            "--api-base",
+            &f.base,
+            "--model",
+            "launch-model",
+            "--effort",
+            "low",
+        ])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    writeln!(input, "/model picked-model\n/effort high\n/new\nhello").unwrap();
+    let mut req = f.request("/responses");
+    let request = body(&mut req);
+    assert_eq!(request["model"], "picked-model");
+    assert_eq!(request["reasoning"]["effort"], "high");
+    reply(req, 200, text("reply"));
+    writeln!(input, "/quit").unwrap();
+    success(child);
+}
+
+#[test]
+fn context_editor_keeps_the_session_locked_and_records_the_manual_edit_once() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
+    fs::write(
+        f.home.path().join("editor.sh"),
+        r#"set -eu
+echo 'Editing in progress'
+read -r reply
+sed 's/original phrase/manual revision/g' "$1" > "$1.new"
+mv "$1.new" "$1"
+"#,
+    )
+    .unwrap();
+    let mut t = Terminal::run(
+        f.cmd(&["--api-base", &f.base])
+            .env("EDITOR", "/bin/sh editor.sh"),
+        25,
+        110,
+    );
+    t.wait("Ask anything");
+    t.send("original phrase\r");
+    reply(f.request("/responses"), 200, text("noted"));
+    t.wait("noted");
+    t.wait("shortcuts");
+    let session = super::runtime::session(&f);
+    let id = session.file_name().unwrap().to_str().unwrap();
+    t.send("/context\r");
+    t.wait("Editing in progress");
+    let rename = || {
+        f.cmd(&["sessions", "rename", id, "new title"])
+            .output()
+            .unwrap()
+    };
+    let blocked = rename();
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("already in use"));
+    t.send("save\r");
+    t.wait("Your edits are sent");
+    t.send("what changed?\r");
+    let mut req = f.request("/responses");
+    let input = body(&mut req)["input"].to_string();
+    assert!(
+        input.contains("manual revision") && !input.contains("original phrase"),
+        "{input}"
+    );
+    t.wait("Context edited · 2 → 2 items");
+    reply(req, 200, text("verified"));
+    t.wait("verified");
+    t.wait("shortcuts");
+    assert!(rename().status.success());
+    let meta: Value =
+        serde_json::from_slice(&fs::read(session.join(".state/meta.json")).unwrap()).unwrap();
+    assert_eq!(meta["transcript_edits"], 1);
+    t.finish();
+}
+
+#[test]
+fn live_image_edit_updates_context_before_the_reply_without_billing_the_estimate() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base, "session_titles":"off", "context_window":100000,
+            "mid_turn_steering":false,
+            "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 32, 126);
+    t.wait("Ask anything");
+    t.send("inspect the screenshot\r");
+    let req = f.request("/responses");
+    let dir = super::runtime::session(&f);
+    let old = fs::read(dir.join("transcript.json")).unwrap();
+    let mut edited: Value = serde_json::from_slice(&old).unwrap();
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    edited["items"].as_array_mut().unwrap().push(json!({"role":"user","content":[{"type":"input_image","image_url":format!("data:image/png;base64,{png}")}]}));
+    let new = serde_json::to_vec(&edited).unwrap();
+    fs::write(f.home.path().join("edit.json"), &new).unwrap();
+    let mut tool = bash(r#"cat edit.json > "$CODER_SESSION/transcript.json""#);
+    tool["usage"] = json!({"input_tokens":10000,"output_tokens":12});
+    reply(req, 200, tool);
+    let mut held = f.request("/responses");
+    let input = body(&mut held)["input"].to_string();
+    assert!(
+        input.contains(png)
+            && input.contains("function_call_output")
+            && input.contains("edited transcript.json")
+    );
+    t.wait("Viewed 1 image · 1×1 · ≈+");
+    let journal = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
+    let edit = journal
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|e| e["kind"] == "transcript_edit")
+        .unwrap();
+    assert_eq!(edit["when"], "mid-turn");
+    assert_eq!(edit["tail"], 2);
+    assert_eq!(edit["tokens_before"], 10000);
+    assert!(edit["tokens_after_est"].as_u64().unwrap() >= 11500);
+    assert_eq!(edit["bytes_before"], old.len());
+    assert_eq!(edit["bytes_after"], new.len());
+    assert!(!edit.to_string().contains(png));
+    t.send("/status\r");
+    t.wait("Context  ~");
+    t.wait("in 10,000 (0% cached) · out 12");
+    t.wait("context edits 1");
+    let mut end = text("image inspected");
+    end["usage"] = json!({"input_tokens":85000,"output_tokens":50,"input_tokens_details":{"cached_tokens":47500}});
+    reply(held, 200, end);
+    t.wait("context is 85% full");
+    t.wait("shortcuts");
+    t.send("/status\r");
+    t.wait("85,000 tokens of 100,000 (85%)");
+    t.wait("in 95,000 (50% cached) · out 62");
+    t.finish();
+}
+
+#[test]
+fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base, "session_titles":"off",
+            "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 26, 110);
+    t.wait("Ask anything");
+    t.send("start\r");
+    reply(f.request("/responses"), 200, text("started"));
+    t.wait("started");
+    t.wait("shortcuts");
+    let dir = super::runtime::session(&f).canonicalize().unwrap();
+    let path = dir.join("prompt.md");
+    let config = dir.join("config.json");
+    let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    for (i, enabled) in [true, true, false].into_iter().enumerate() {
+        let custom = format!("Template {i} {{transcript_path}} · {{image_part}}  ");
+        fs::write(&path, &custom).unwrap();
+        cfg["progress_updates"] = json!(enabled);
+        fs::write(&config, cfg.to_string()).unwrap();
+        t.send("continue\r");
+        let mut req = f.request("/responses");
+        let data = body(&mut req);
+        let prompt = data["instructions"].as_str().unwrap();
+        let expected = format!(
+            "Template {i} {} · an input_image part  ",
+            dir.join("transcript.json").display()
+        );
+        assert!(prompt.starts_with(&expected), "{prompt}");
+        assert_eq!(
+            prompt.matches("## Progress updates").count(),
+            usize::from(enabled)
+        );
+        if !enabled {
+            assert_eq!(prompt, expected);
+        }
+        let response = format!("reply number {i}");
+        reply(req, 200, text(&response));
+        t.wait(&response);
+        t.wait("shortcuts");
+        assert_eq!(fs::read_to_string(&path).unwrap(), custom);
+    }
+    t.finish();
+}
+
+#[test]
+fn consecutive_edits_chain_estimates_and_rejection_keeps_manual_shell_results() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base, "session_titles":"off", "context_window":100000,
+            "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 32, 126);
+    t.wait("Ask anything");
+    t.send("start\r");
+    let mut response = text("accepted answer");
+    response["usage"] = json!({"input_tokens":10000,"output_tokens":10});
+    reply(f.request("/responses"), 200, response);
+    t.wait("accepted answer");
+    t.wait("shortcuts");
+    let dir = super::runtime::session(&f);
+    let file = dir.join("transcript.json");
+    let mut previous = 10000;
+    for i in 1..=2 {
+        let mut edited: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        edited["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"role":"user","content":"unaccepted edit"}));
+        fs::write(&file, edited.to_string()).unwrap();
+        t.send(&format!("!echo manual-{i}\r"));
+        let before = format!("{:.1}K", previous as f64 / 1000.);
+        t.wait(&format!("Context edited · {before} →"));
+        t.wait("shortcuts");
+        t.send("/status\r");
+        t.wait(&format!("context edits {i}"));
+        let journal = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
+        let edits: Vec<Value> = journal
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|e| e["kind"] == "transcript_edit")
+            .collect();
+        assert_eq!(edits.len(), i);
+        let edit = &edits[i - 1];
+        assert_eq!(edit["when"], "between turns");
+        assert_eq!(edit["tokens_before"], previous);
+        previous = edit["tokens_after_est"].as_u64().unwrap();
+        assert!(previous > 10000);
+    }
+    t.send("continue\r");
+    let mut req = f.request("/responses");
+    assert!(
+        body(&mut req)["input"]
+            .to_string()
+            .contains("unaccepted edit")
+    );
+    reply(req, 400, json!({}));
+    let mut retry = f.request("/responses");
+    let recovered = body(&mut retry)["input"].to_string();
+    for part in [
+        "accepted answer",
+        "manual-1",
+        "manual-2",
+        "continue",
+        "transcript was restored",
+    ] {
+        assert!(recovered.contains(part), "{recovered}");
+    }
+    assert!(!recovered.contains("unaccepted edit"));
+    t.send("/status\r");
+    t.wait("Context  10,000 tokens of 100,000 (10%)");
+    t.wait("in 10,000 (0% cached) · out 10");
+    reply(retry, 200, text("recovered"));
+    t.wait("recovered");
+    t.wait("shortcuts");
+    t.finish();
+}

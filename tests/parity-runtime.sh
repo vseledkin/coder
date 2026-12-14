@@ -1,0 +1,61 @@
+#!/bin/sh
+# Compare standalone task directories, with the same provider fixtures and assertions.
+set -eu
+work=$(mktemp -d /tmp/coder-runtime.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/home"
+cp -R external/FreeHand-main/src external/FreeHand-main/tests "$work/"
+cp tests/task_bridge.py "$work/tests/"
+binary=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/coder
+test -x "$binary"
+export UV_CACHE_DIR="$PWD/target/uv-cache"
+cd "$work"
+uv venv -q --python 3.13 venv
+uv pip install -q --python venv/bin/python pytest rich prompt_toolkit 'anthropic[vertex]>=1.13,<2'
+suites="transport runtime providers azure bedrock empty_replies context_window chat_images anthropic_images upstream_faults stream_stall service_tier trust failures vertex"
+for suite in $suites; do
+    if [ "$suite" = vertex ]; then
+        sed -E -e 's/rt[.]Agent[(]h[)]/__import__("task_bridge").Agent(h)/g' \
+            -e 's/return cli[.]main[(].*$/return __import__("task_bridge").login(*args)/' \
+            -e '/^def test_(gemini|claude)_on_vertex/s/tmp_path, monkeypatch/tmp_path, monkeypatch, request/' \
+            -e 's/run_with_tokens[(]rt, monkeypatch, \[/__import__("task_bridge").vertex_fixture(tmp_path, monkeypatch, request, srv, [/' \
+            "tests/test_vertex.py" > "tests/test_coder_vertex.py"
+        continue
+    fi
+    sed -E -e 's/(load_runtime\(h2?\)|mod|fast\(h\)|quick\(load_runtime\(h\)\))\.Agent\(/__import__("task_bridge").Agent(/g' \
+        -e 's/monkeypatch.setattr\(mod\._auth\.Store, "access_token", lambda self, force=False: "fixture-plan-token"\)/__import__("task_bridge").plan_fixture()/g' \
+        -e 's/run_runner\(h\)/__import__("task_bridge").run_runner(h)/g' \
+        -e 's/freehand login/coder login/g' \
+        -e 's/freehand\.__version__/__import__("task_bridge").VERSION/g' \
+        "tests/test_$suite.py" > "tests/test_coder_$suite.py"
+done
+for prefix in '' coder_; do
+    set --
+    if [ -n "$prefix" ]; then set -- -p task_bridge; fi
+    for suite in $suites; do set -- "$@" "tests/test_${prefix}$suite.py"; done
+    env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
+        CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
+        venv/bin/python -m pytest --tb=short -q "$@" \
+        -k "login_vertex or gemini_on_vertex or claude_on_vertex or \
+            tier_reaches_the_wire or rejected_tier_does_not_retry or a_websocket_that_only_pings or \
+            commands_run_with_the_persons_permissions or without_a_wait_budget_http_errors or \
+            strict_gateway_accepts or rejected_image_data or 422_content_schema or 422_missing_tool_call or \
+            422_recovery or schema_error_naming or image_rejection_is_stripped or recovery_does_not_loop or \
+            context_suffix_edit or invalid_transcript_json or api_rejected_transcript_edit or \
+            max_turns_resets_for_each or a_tool_that_raises or image_rejected_by_the_api or \
+            anthropic_session_stuck or anthropic_result_added or a_refusal_ends or anthropic_without_a_key or \
+            the_model_sees_the_window or benchmark_sessions_without_a_window or an_overflow_ends or apple_fm_overflow or \
+            empty_reply_after_a_tool or three_empty_replies or another_tool_resets or explicit_refusals or \
+            a_claude_stream_cut or responses_200_bodies or chat_json_replies_that_are_not or \
+            azure_openai_gets or claude_in_foundry_gets or claude_on_bedrock_gets or gpt_oss_on_bedrock_gets or \
+            chatgpt_sign_in_forces or api_key_is_used_when_auto or 401_refreshes or signed_out_run_stops or \
+            a_stream_of_only_keepalives or a_slow_reply_between_keepalives or \
+            loop_runs_bash or max_turns_limits_each or prompt_names_the_real or gateway_model_names_get or \
+            accounts_pin_the_gateway or api_key_is_sent_only or unknown_model_shows or bash_timeout_kills or \
+            the_model_views_an_image or a_reply_without_a_tool or a_reply_cut_off or view_image_is_no_longer or \
+            anthropic_loop_sends or rejected_effort_preserves or a_rejected_thinking or overloaded_and_rate_limited or \
+            a_tool_call_cut_off or a_refusal_stops or anthropic_parallel_tool_results or chat_loop_streams or \
+            chat_service_that_ignores or fills_missing_field or gemini_thought_signature or openrouter_reasoning_details or \
+            requests_stream_and_share or stream_off_and_cache or usage_limit_stops or failure_inside_the_stream or \
+            a_stream_that_ends_early or a_stream_without_content_type or an_unreadable_response"
+done

@@ -2,14 +2,16 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod timeline;
+pub(crate) use timeline::{kind, pictures, timeline};
+
 use crate::{auth::Store, config::Route};
 use anyhow::{Context, Result, ensure};
-use chrono::Utc;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 use std::{
     env, fs,
-    io::{BufRead, BufReader, Write},
+    io::Write,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
@@ -63,6 +65,7 @@ pub struct Record {
     pub info: Value,
     pub config: Value,
     pub updated: i64,
+    active: bool,
     pub agent: bool,
     pub route: Route,
 }
@@ -99,6 +102,22 @@ fn first_title(dir: &Store) -> Option<String> {
 }
 
 impl Record {
+    /// Read the saved per-prompt limit. Missing and null limits use the caller's default.
+    pub(crate) fn turn_limit(&self) -> Option<u32> {
+        self.config["max_turns"]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n > 0)
+    }
+
+    pub(crate) fn display_title(&self) -> &str {
+        if self.title.is_empty() {
+            "(untitled)"
+        } else {
+            &self.title
+        }
+    }
+
     pub fn new(route: &Route, agent: bool, project: PathBuf, title: &str) -> Result<Self> {
         let now = chrono::Local::now();
         Ok(Self {
@@ -119,6 +138,7 @@ impl Record {
             info: json!({"created":now.format("%Y-%m-%dT%H:%M:%S%z").to_string()}),
             config: json!({}),
             updated: now.timestamp_millis(),
+            active: false,
             agent,
             route: route.clone(),
         })
@@ -142,6 +162,7 @@ impl Record {
                 .unwrap_or(crate::config::RESPONSES);
             let (default_base, _, _) = crate::config::defaults(provider);
             Route {
+                gateway: config["gateway"].clone(),
                 model: model.into(),
                 provider: provider.into(),
                 base: config["api_base"]
@@ -157,13 +178,27 @@ impl Record {
             serde_json::from_value(info["route"].take())?
         };
         let messages: Vec<Value> = dir.read("messages.json", vec![]).unwrap_or_default();
-        let updated = messages
-            .last()
-            .and_then(|v| v["time"].as_f64())
+        let asked = messages.last().and_then(|v| {
+            v["time"]
+                .as_f64()
+                .or_else(|| v["time"].as_str()?.parse().ok())
+                .filter(|t| t.is_finite())
+        });
+        let meta: Value = dir
+            .read(".state/meta.json", Value::Null)
+            .unwrap_or_default();
+        let active = asked.is_some() || meta["turn"].as_u64().unwrap_or_default() > 0;
+        let updated = asked
+            .filter(|t| *t != 0.0)
             .map(|v| (v * 1000.0) as i64)
             .or_else(|| info["updated"].as_i64())
             .or_else(|| {
-                fs::metadata(dir.0.join(".state/meta.json"))
+                let file = if meta.as_object().is_some_and(|v| !v.is_empty()) {
+                    ".state/meta.json"
+                } else {
+                    "session.json"
+                };
+                fs::metadata(dir.0.join(file))
                     .ok()?
                     .modified()
                     .ok()?
@@ -184,7 +219,6 @@ impl Record {
                     .collect()
             })
             .or_else(|| first_title(dir))
-            .or_else(|| messages.first()?["text"].as_str().map(clip_title))
             .unwrap_or_default();
         let agent = info["agent"].as_bool().unwrap_or(true);
         Ok(Self {
@@ -196,6 +230,7 @@ impl Record {
             project,
             title,
             updated,
+            active,
             agent,
         })
     }
@@ -224,6 +259,7 @@ impl Record {
         let r = &self.route;
         cfg["provider"] = json!(r.provider);
         cfg["model"] = json!(r.model);
+        cfg["gateway"] = r.gateway.clone();
         cfg["auth"] = json!(r.mode);
         cfg["api_base"] = json!(r.base);
         cfg["api_key_env"] = json!(r.key);
@@ -235,7 +271,11 @@ impl Record {
 }
 
 pub fn lock(dir: &Store) -> Result<fs::File> {
-    fs::create_dir_all(dir.0.join(".state"))?;
+    // A session selected before another process removed it must stay removed.
+    match fs::create_dir(dir.0.join(".state")) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        result => result?,
+    }
     let file = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -259,6 +299,11 @@ pub fn journal(dir: &Store, event: &Value) -> Result<()> {
 }
 
 pub fn entries(store: &Store, all: bool) -> Result<Vec<Record>> {
+    records(store, all, false)
+}
+
+// An explicit ID can still address an unused session, e.g. for deletion.
+fn records(store: &Store, all: bool, include_empty: bool) -> Result<Vec<Record>> {
     let cwd = env::current_dir()?.canonicalize()?;
     let root = store.0.join("sessions");
     let mut found = Vec::new();
@@ -273,7 +318,8 @@ pub fn entries(store: &Store, all: bool) -> Result<Vec<Record>> {
         let Ok(record) = Record::load(&Store(entry.path())) else {
             continue;
         };
-        if entry.file_name() == record.id.as_str()
+        if (record.active || include_empty)
+            && entry.file_name() == record.id.as_str()
             && (all || record.cwd == cwd || record.project == cwd)
         {
             found.push(record);
@@ -309,15 +355,10 @@ pub(crate) fn inputs(store: &Store, current: &Record) -> Vec<String> {
 }
 
 pub fn find(store: &Store, prefix: Option<&str>) -> Result<Option<Record>> {
-    let records = entries(store, prefix.is_some())?;
     let Some(id) = prefix else {
-        return Ok(records.into_iter().find(|r| {
-            let dir = store.0.join("sessions").join(&r.id);
-            dir.join("task.md").is_file()
-                || dir.join("messages.json").is_file()
-                || fs::metadata(dir.join("transcript.json")).is_ok_and(|m| m.len() > 32)
-        }));
+        return Ok(entries(store, false)?.into_iter().next());
     };
+    let records = records(store, true, true)?;
     let mut matches = records.into_iter().filter(|r| r.id.starts_with(id));
     let first = matches.next().context("No session with that ID")?;
     ensure!(
@@ -345,33 +386,59 @@ fn list_limit(store: &Store, all: bool, limit: usize) -> Result<()> {
             date.format("%Y-%m-%d %H:%M"),
             r.route.model,
             r.cwd.display(),
-            r.title.escape_default()
+            crate::terminal::clean(r.display_title())
         );
     }
     Ok(())
 }
 
-fn trash(store: &Store, record: &Record, dir: &Store) -> Result<()> {
+pub(crate) fn trash(store: &Store, record: &Record, dir: &Store) -> Result<()> {
     let trash = store.0.join("trash");
     fs::create_dir_all(&trash)?;
     ensure!(!trash.is_symlink(), "Invalid trash folder");
     let target = trash.join(&record.id);
     ensure!(!target.try_exists()?, "Session already in trash");
     dir.write(".trashed-at", b"")?;
-    fs::rename(&dir.0, target)?;
+    let traces = store.0.join("trace");
+    let trace = traces.join(&record.id);
+    ensure!(
+        !traces.is_symlink() && !trace.is_symlink(),
+        "Invalid trace directory"
+    );
+    fs::rename(&dir.0, &target)?;
+    if trace.is_dir() {
+        // Keep the private trace outside the editable transcript, even in trash.
+        let saved = target.join(".archived-trace");
+        if saved.exists() || fs::rename(trace, &saved).is_err() {
+            ui_eprintln!("The session moved to trash but its trace stayed in the trace directory.");
+        }
+    }
     Ok(())
+}
+
+/// Change only the title under the session lock. Another process may have
+/// switched models between listing the sessions and choosing the entry.
+pub(crate) fn rename(dir: &Store, title: &str, expected: Option<&str>) -> Result<bool> {
+    ensure!(!title.trim().is_empty(), "Enter a title");
+    let mut info: Value = dir.read("session.json", Value::Null)?;
+    ensure!(info.is_object(), "Missing session");
+    if expected.is_some() && info["title"].as_str() != expected {
+        return Ok(false);
+    }
+    info["title"] = json!(title.trim());
+    dir.write("session.json", &serde_json::to_vec_pretty(&info)?)?;
+    Ok(true)
 }
 
 /// Change a picker entry under its session lock after explicit confirmation.
 pub(crate) fn manage(store: &Store, id: &str, title: Option<&str>) -> Result<()> {
-    let mut record = find(store, Some(id))?.context("Missing session")?;
+    let record = find(store, Some(id))?.context("Missing session")?;
     ensure!(record.id == id, "Session changed");
     let dir = Store(store.0.join("sessions").join(id));
     let _lock = lock(&dir)?;
     if let Some(title) = title {
-        ensure!(!title.trim().is_empty(), "Enter a title");
-        record.title = title.trim().to_owned();
-        record.save(&dir)
+        rename(&dir, title, None)?;
+        Ok(())
     } else {
         trash(store, &record, &dir)
     }
@@ -385,7 +452,7 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
         Action::List { all } => return list_limit(store, *all || options.all, options.limit),
         Action::Export { id, .. } | Action::Rename { id, .. } | Action::Rm { id, .. } => id,
     };
-    let mut record = find(store, Some(id))?.context("No session")?;
+    let record = find(store, Some(id))?.context("No session")?;
     let dir = Store(store.0.join("sessions").join(&record.id));
     let _lock = lock(&dir)?;
     match action {
@@ -402,8 +469,7 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
             export_format(&dir, output.as_deref(), format)?;
         }
         Action::Rename { name, .. } => {
-            record.title = name;
-            record.save(&dir)?;
+            rename(&dir, &name, None)?;
         }
         Action::Rm { yes, .. } => {
             if !yes {
@@ -425,8 +491,24 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
     Ok(())
 }
 
+/// Remove the generated project preamble from Freehand's first journal entry.
+pub(crate) fn user_text(event: &Value) -> &str {
+    let text = event["text"].as_str().unwrap_or_default();
+    // Coder records the user's exact text, including literal context tags.
+    if event.get("type").is_none() && text.starts_with("<context>") {
+        text.split_once("</context>")
+            .map_or("", |(_, rest)| rest.trim())
+    } else {
+        text
+    }
+}
+
 /// Resolve journal output from Coder or a Freehand session's own outputs directory.
-pub(crate) fn tool_result<'a>(dir: &Store, event: &'a Value) -> std::borrow::Cow<'a, str> {
+pub(crate) fn tool_result<'a>(
+    dir: &Store,
+    event: &'a Value,
+    command: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
     use std::{borrow::Cow, io::Read};
     if let Some(result) = event["result"].as_str() {
         return Cow::Borrowed(result);
@@ -449,7 +531,11 @@ pub(crate) fn tool_result<'a>(dir: &Store, event: &'a Value) -> std::borrow::Cow
             .read_to_end(&mut bytes)
             .ok()?;
         let text = String::from_utf8_lossy(&bytes);
-        let body = if text.starts_with("$ ") {
+        let body = if let Some(content) =
+            command.and_then(|cmd| text.strip_prefix(&format!("$ {cmd}\n")))
+        {
+            content
+        } else if text.starts_with("$ ") {
             text.split_once('\n').map_or("", |(_, s)| s)
         } else {
             &text
@@ -487,18 +573,11 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
         record.route.provider,
         record.route.model
     )?;
-    let file = match fs::File::open(dir.0.join("log/journal.jsonl")) {
-        Ok(file) => Some(file),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
-    };
     let mut console = false;
-    for raw in file.into_iter().flat_map(|f| BufReader::new(f).lines()) {
-        let Ok(event) = serde_json::from_str::<Value>(&raw?) else {
-            continue;
-        };
+    let mut command = None;
+    for event in timeline(dir)? {
         let text = event["text"].as_str().unwrap_or_default();
-        let kind = event["kind"].as_str().or_else(|| event["type"].as_str());
+        let kind = kind(&event);
         if console
             && matches!(
                 kind,
@@ -518,6 +597,7 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
         }
         match kind {
             Some("user") => {
+                let text = user_text(&event);
                 let label = if event["context_only"] == true {
                     " (shared)"
                 } else if event["queued"] == true {
@@ -533,7 +613,8 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
                     .as_str()
                     .and_then(|s| serde_json::from_str::<Value>(s).ok())
                     .unwrap_or_else(|| event["args"].clone());
-                if let Some(cmd) = args["command"].as_str() {
+                command = args["command"].as_str().map(str::to_owned);
+                if let Some(cmd) = &command {
                     writeln!(output, "````console\n$ {cmd}")?;
                     console = true;
                 } else {
@@ -541,7 +622,7 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
                 }
             }
             Some("tool_result" | "tool_end") => {
-                let result = tool_result(dir, &event);
+                let result = tool_result(dir, &event, command.take().as_deref());
                 if !console {
                     writeln!(output, "````console")?;
                 }
@@ -562,7 +643,7 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
                 }
                 writeln!(output, "````\n")?;
             }
-            Some("transcript_edit") => writeln!(output, "*Context edited*\n")?,
+            Some("transcript_edit") => writeln!(output, "*{}*\n", edit_note(&event))?,
             Some("interrupt") => writeln!(output, "> Interrupted\n")?,
             _ => {}
         }
@@ -570,28 +651,120 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
     if console {
         writeln!(output, "````\n")?;
     }
+    if let Some(summary) = usage_summary(dir)? {
+        writeln!(output, "---\n\n{summary}")?;
+    }
+    Ok(())
+}
+
+pub(crate) fn usage_summary(dir: &Store) -> Result<Option<String>> {
     let meta = dir.read(".state/meta.json", Value::Null)?;
     if meta.is_object() {
         let n = |k: &str| meta[k].as_u64().unwrap_or_default();
         let input = n("input_tokens");
         let cached = 100.0 * n("cached_tokens") as f64 / input.max(1) as f64;
         let price = match meta["cost_usd"].as_f64() {
-            Some(cost) if meta["cost_known"] != false => format!("${cost:.2} at API prices"),
+            Some(cost) if meta["cost_known"] != false => {
+                crate::usage::display_cost(cost, meta["auth"] == "chatgpt")
+            }
             _ => "cost unknown".into(),
         };
-        writeln!(
-            output,
-            "---\n\n{} model calls · {} tool calls · input {} tokens ({cached:.0}% cached) · output {} · {price}",
+        Ok(Some(format!(
+            "{} model calls · {} tool calls · input {} tokens ({cached:.0}% cached) · output {} · {price}",
             n("model_calls"),
             n("tool_calls"),
             grouped(input),
             grouped(n("output_tokens"))
-        )?;
+        )))
+    } else {
+        Ok(None)
     }
-    Ok(())
 }
 
-fn grouped(n: u64) -> String {
+fn short_tokens(count: u64) -> String {
+    match count {
+        0..1000 => count.to_string(),
+        1000..1_000_000 => format!("{:.1}K", count as f64 / 1000.),
+        _ => format!("{:.1}M", count as f64 / 1_000_000.),
+    }
+}
+
+pub(crate) fn edit_note(event: &Value) -> String {
+    let tokens = event["tokens_before"]
+        .as_u64()
+        .filter(|&n| n > 0)
+        .zip(event["tokens_after_est"].as_u64());
+    if let Some(images) = event["viewed"].as_array().filter(|a| !a.is_empty()) {
+        let mut sizes = images
+            .iter()
+            .take(3)
+            .map(|image| {
+                let kb = image["kb"].as_u64().unwrap_or_default();
+                match (image["w"].as_u64(), image["h"].as_u64()) {
+                    (Some(w), Some(h)) if w > 0 && h > 0 => format!("{w}×{h}"),
+                    _ => format!("{kb} KB"),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        if images.len() > 3 {
+            sizes.push_str(&format!(", +{}", images.len() - 3));
+        }
+        let plural = if images.len() == 1 { "" } else { "s" };
+        let mut note = format!("Viewed {} image{plural} · {sizes}", images.len());
+        if let Some((before, after)) = tokens {
+            let sign = if after >= before { '+' } else { '-' };
+            let delta = short_tokens(before.abs_diff(after));
+            note.push_str(&format!(" · ≈{sign}{delta} tokens"));
+        }
+        return note;
+    }
+    let counts = match tokens {
+        Some((before, after)) => format!(
+            "{} → ≈{} tokens ({:+.0}%)",
+            short_tokens(before),
+            short_tokens(after),
+            100. * (after as f64 - before as f64) / before as f64
+        ),
+        _ => {
+            let (Some(before), Some(after)) = (
+                event["items_before"]
+                    .as_u64()
+                    .or_else(|| event["before"].as_u64()),
+                event["items_after"]
+                    .as_u64()
+                    .or_else(|| event["after"].as_u64()),
+            ) else {
+                return "Context edited".into();
+            };
+            format!("{} → {} items", grouped(before), grouped(after))
+        }
+    };
+    let images = event["images_after"]
+        .as_i64()
+        .unwrap_or_default()
+        .saturating_sub(event["images_before"].as_i64().unwrap_or_default());
+    let delta = match images {
+        0 => String::new(),
+        1 | -1 => format!(" · {images:+} image"),
+        _ => format!(" · {images:+} images"),
+    };
+    format!("Context edited · {counts}{delta}")
+}
+
+pub(crate) fn compaction_note(event: &Value) -> String {
+    if let Some(error) = event["error"].as_str() {
+        return format!("Context compaction skipped — {error}");
+    }
+    let tokens = |key: &str| grouped(event[key].as_u64().unwrap_or_default());
+    format!(
+        "Context compacted: {} → ~{} tokens · original transcript archived",
+        tokens("tokens_before"),
+        tokens("estimated_tokens_after")
+    )
+}
+
+pub(crate) fn grouped(n: u64) -> String {
     let mut text = n.to_string();
     for i in (1..text.len()).rev().skip(2).step_by(3) {
         text.insert(i, ',');
@@ -635,10 +808,7 @@ fn export_format(dir: &Store, path: Option<&Path>, format: Format) -> Result<()>
     };
     match format {
         Format::Markdown => export_markdown(dir, &mut output)?,
-        Format::Html => crate::html::export(
-            &mut output,
-            &serde_json::from_slice(&fs::read(dir.0.join("transcript.json"))?)?,
-        )?,
+        Format::Html => crate::html::export(&mut output, dir)?,
         Format::Json => {
             std::io::copy(
                 &mut fs::File::open(dir.0.join("transcript.json"))?,
@@ -650,113 +820,39 @@ fn export_format(dir: &Store, path: Option<&Path>, format: Format) -> Result<()>
     Ok(())
 }
 
-pub fn stats(store: &Store, days: u32, by_model: bool) -> Result<()> {
-    let since = Utc::now().timestamp() - i64::from(days) * 86400;
-    #[derive(Default)]
-    struct Total {
-        calls: u64,
-        input: u64,
-        output: u64,
-        cost: f64,
-        unknown: u64,
-    }
-    let mut totals = std::collections::BTreeMap::<String, Total>::new();
-    for record in entries(store, true)? {
-        let Ok(file) = fs::File::open(
-            store
-                .0
-                .join("sessions")
-                .join(record.id)
-                .join("log/journal.jsonl"),
-        ) else {
-            continue;
-        };
-        let mut local = std::collections::BTreeMap::<String, Total>::new();
-        for line in BufReader::new(file).lines() {
-            let Ok(v) = serde_json::from_str::<Value>(&line?) else {
-                continue;
-            };
-            if v["type"] == "fork_origin" {
-                local.clear();
-                continue;
-            }
-            if (v["type"] != "usage" && v["kind"] != "model_call")
-                || v["time"]
-                    .as_i64()
-                    .or_else(|| v["ts"].as_f64().map(|n| n as i64))
-                    .unwrap_or_default()
-                    < since
-            {
-                continue;
-            }
-            let model = if by_model {
-                v["request_model"]
-                    .as_str()
-                    .or_else(|| v["model"].as_str())
-                    .unwrap_or(&record.route.model)
-            } else {
-                ""
-            };
-            let total = local.entry(model.to_owned()).or_default();
-            total.calls += 1;
-            total.input += v["input"]
-                .as_u64()
-                .or_else(|| v["input_tokens"].as_u64())
-                .unwrap_or_default();
-            total.output += v["output"]
-                .as_u64()
-                .or_else(|| v["output_tokens"].as_u64())
-                .unwrap_or_default();
-            if let Some(n) = v["cost_usd"].as_f64() {
-                total.cost += n;
-            } else {
-                total.unknown += 1;
-            }
-        }
-        for (model, row) in local {
-            let sum = totals.entry(model).or_default();
-            sum.calls += row.calls;
-            sum.input += row.input;
-            sum.output += row.output;
-            sum.cost += row.cost;
-            sum.unknown += row.unknown;
-        }
-    }
-    if totals.is_empty() {
-        totals.insert(String::new(), Total::default());
-    }
-    for (
-        model,
-        Total {
-            calls,
-            input,
-            output,
-            cost,
-            unknown,
-        },
-    ) in totals
-    {
-        let name = if model.is_empty() {
-            "Coder".into()
-        } else {
-            format!("Coder · {}", crate::terminal::clean(&model))
-        };
-        ui_println!(
-            "{name} · {days} days · {calls} calls · {input} input · {output} output · ${cost:.6} known cost · {unknown} unpriced"
-        );
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edit_notes_bound_image_lists_and_keep_the_token_delta() {
+        let image = serde_json::json!({"w":1400,"h":954,"kb":420});
+        let mut edit = serde_json::json!({"viewed":[image,image], "tokens_before":5232,"tokens_after_est":22000});
+        assert_eq!(
+            edit_note(&edit),
+            "Viewed 2 images · 1400×954, 1400×954 · ≈+16.8K tokens"
+        );
+        edit["viewed"] = serde_json::json!([image,image,{"kb":10},image,image]);
+        edit["tokens_after_est"] = serde_json::json!(4232);
+        assert_eq!(
+            edit_note(&edit),
+            "Viewed 5 images · 1400×954, 1400×954, 10 KB, +2 · ≈-1.0K tokens"
+        );
+        edit["viewed"] = Value::Null;
+        edit["tokens_before"] = serde_json::json!(7800);
+        edit["tokens_after_est"] = serde_json::json!(1560);
+        assert_eq!(
+            edit_note(&edit),
+            "Context edited · 7.8K → ≈1.6K tokens (-80%)"
+        );
+    }
 
     #[test]
     fn history_prefers_the_active_folder_and_keeps_complete_pastes() {
         let temp = tempfile::tempdir().unwrap();
         let store = Store(temp.path().to_owned());
         let route = Route {
+            gateway: Value::Null,
             provider: crate::config::RESPONSES.into(),
             base: String::new(),
             model: "fixture".into(),

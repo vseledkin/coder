@@ -1,0 +1,403 @@
+//! Check output limits, interrupted streams, and tool safety across model APIs.
+
+// Rust guideline compliant 2026-08-12
+
+use super::{Fixture, body, reply, runtime::session, success, text};
+use serde_json::{Value, json};
+use std::fs;
+use tiny_http::{Header, Request, Response};
+
+fn stream(req: Request, packets: &[Value]) {
+    let wire: String = packets.iter().map(|p| format!("data: {p}\n\n")).collect();
+    req.respond(
+        Response::from_string(wire)
+            .with_header(Header::from_bytes("Content-Type", "text/event-stream").unwrap()),
+    )
+    .unwrap();
+}
+
+fn meta(f: &Fixture) -> Value {
+    serde_json::from_slice(&fs::read(session(f).join(".state/meta.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn output_limits_preserve_partial_text_and_usage_and_continue() {
+    for (provider, path, reason) in [
+        ("openai-responses", "/responses", "max_output_tokens"),
+        ("openai-chat", "/chat/completions", "length"),
+        ("anthropic", "/v1/messages", "max_tokens"),
+        ("anthropic", "/v1/messages", "model_context_window_exceeded"),
+    ] {
+        for streaming in [false, true] {
+            let f = Fixture::new();
+            let child = f.task(&[
+                "--provider",
+                provider,
+                "--model",
+                "local",
+                "--max-turns",
+                "2",
+            ]);
+            let req = f.request(path);
+            let usage = json!({"input_tokens":10,"output_tokens":1});
+            let chat_usage = json!({"prompt_tokens":10,"completion_tokens":1});
+            let item = &text("half a")["output"][0];
+            let details = json!({"reason":reason});
+            match (provider, streaming) {
+                ("openai-responses", false) => reply(
+                    req,
+                    200,
+                    json!({"status":"incomplete","incomplete_details":details,"output":[item],"usage":usage}),
+                ),
+                ("openai-responses", true) => stream(
+                    req,
+                    &[
+                        json!({"type":"response.output_item.done","item":item}),
+                        json!({"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":details,"usage":usage}}),
+                    ],
+                ),
+                ("openai-chat", false) => reply(
+                    req,
+                    200,
+                    json!({"choices":[{"finish_reason":reason,"message":{"role":"assistant","content":"half a"}}],"usage":chat_usage}),
+                ),
+                ("openai-chat", true) => stream(
+                    req,
+                    &[
+                        json!({"choices":[{"delta":{"content":"half a"},"finish_reason":reason}]}),
+                        json!({"choices":[],"usage":chat_usage}),
+                    ],
+                ),
+                (_, false) => reply(
+                    req,
+                    200,
+                    json!({"stop_reason":reason,"content":[{"type":"text","text":"half a"}],"usage":usage}),
+                ),
+                (_, true) => stream(
+                    req,
+                    &[
+                        json!({"type":"message_start","message":{"content":[{"type":"text","text":"half a"}],"usage":{"input_tokens":10}}}),
+                        json!({"type":"message_delta","delta":{"stop_reason":reason},"usage":{"output_tokens":1}}),
+                        json!({"type":"message_stop"}),
+                    ],
+                ),
+            }
+            let mut req = f.request(path);
+            let next = body(&mut req);
+            let history = next.get("input").unwrap_or(&next["messages"]).to_string();
+            assert_eq!(history.matches("half a").count(), 1, "{provider}");
+            assert!(
+                history.contains("the model response was cut off") && history.contains(reason),
+                "{provider}"
+            );
+            let mut last = match provider {
+                "openai-responses" => text("whole answer"),
+                "openai-chat" => {
+                    json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"whole answer"}}]})
+                }
+                _ => {
+                    json!({"stop_reason":"end_turn","content":[{"type":"text","text":"whole answer"}]})
+                }
+            };
+            last["usage"] = if provider == "openai-chat" {
+                chat_usage
+            } else {
+                usage
+            };
+            reply(req, 200, last);
+            assert_eq!(success(child), "whole answer\n");
+            let saved = meta(&f);
+            assert_eq!(saved["turn"], 2);
+            assert_eq!(saved["input_tokens"], 20);
+            assert_eq!(saved["output_tokens"], 2);
+            assert_eq!(saved["finish_summary"], "whole answer");
+        }
+    }
+}
+
+#[test]
+fn cut_off_tools_are_answered_without_running() {
+    for (provider, path) in [
+        ("anthropic", "/v1/messages"),
+        ("openai-chat", "/chat/completions"),
+        ("openai-responses", "/responses"),
+    ] {
+        let f = Fixture::new();
+        let child = f.task(&[
+            "--provider",
+            provider,
+            "--model",
+            "claude-opus-5-5",
+            "--allow-bash",
+            "--max-turns",
+            "2",
+        ]);
+        let args = json!({"command":"touch unexpected"});
+        let partial = match provider {
+            "anthropic" => {
+                json!({"stop_reason":"max_tokens","content":[{"type":"tool_use","id":"one","name":"bash","input":args}]})
+            }
+            "openai-chat" => {
+                json!({"choices":[{"finish_reason":"length","message":{"role":"assistant","tool_calls":[{"id":"one","function":{"name":"bash","arguments":r#"{"command":"touch unexpected"#}}]}}]})
+            }
+            _ => {
+                json!({"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"function_call","status":"incomplete","name":"bash","call_id":"one","arguments":args.to_string()}]})
+            }
+        };
+        reply(f.request(path), 200, partial);
+        let mut req = f.request(path);
+        let next = body(&mut req);
+        let (id, output, answer) = match provider {
+            "anthropic" => {
+                let result = &next["messages"][2]["content"][0];
+                assert_eq!(next["messages"][3]["role"], "system");
+                (
+                    &result["tool_use_id"],
+                    &result["content"],
+                    json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]}),
+                )
+            }
+            "openai-chat" => {
+                let result = &next["messages"][3];
+                (
+                    &result["tool_call_id"],
+                    &result["content"],
+                    json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}),
+                )
+            }
+            _ => {
+                let result = &next["input"][2];
+                (&result["call_id"], &result["output"], text("ok"))
+            }
+        };
+        assert_eq!(id, "one");
+        let output = output.as_str().unwrap();
+        assert!(output.contains("cut off") && output.contains("not run"));
+        reply(req, 200, answer);
+        assert_eq!(success(child), "ok\n");
+        assert!(!f.home.path().join("unexpected").exists());
+        assert_eq!(meta(&f)["bash_calls"], 0);
+    }
+}
+
+#[test]
+fn incomplete_turn_respects_budget_and_keeps_the_partial_reply() {
+    let f = Fixture::new();
+    let child = f.task(&["--max-turns", "1"]);
+    reply(
+        f.request("/responses"),
+        200,
+        json!({"status":"incomplete","output":text("first fragment")["output"],"incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":12,"output_tokens":7}}),
+    );
+    let out = child.wait_with_output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--max-turns"));
+    assert_eq!(meta(&f)["output_tokens"], 7);
+    assert!(
+        fs::read_to_string(session(&f).join("transcript.json"))
+            .unwrap()
+            .contains("first fragment")
+    );
+}
+
+#[test]
+fn malformed_claude_tool_input_is_never_executed_on_cutoff() {
+    let f = Fixture::new();
+    let child = f.task(&[
+        "--provider",
+        "anthropic",
+        "--allow-bash",
+        "--max-turns",
+        "2",
+    ]);
+    let path = "/v1/messages";
+    stream(
+        f.request(path),
+        &[
+            json!({"type":"message_start","message":{"content":[],"usage":{"input_tokens":33}}}),
+            json!({"type":"content_block_start","content_block":{"type":"tool_use","name":"bash","id":"a","input":{"command":"touch unexpected"}}}),
+            json!({"type":"content_block_delta","delta":{"partial_json":r#"{"command": "touch unexpected"#}}),
+            json!({"type":"content_block_stop"}),
+            json!({"type":"message_delta","delta":{"stop_reason":"max_tokens","stop_details":{"limit":27}},"usage":{"output_tokens":27}}),
+            json!({"type":"message_stop"}),
+        ],
+    );
+    let mut req = f.request(path);
+    let next = body(&mut req);
+    assert_eq!(next["messages"][1]["content"][0]["input"], json!({}));
+    let result = &next["messages"][2]["content"][0];
+    assert_eq!(result["tool_use_id"], "a");
+    assert!(result["content"].as_str().unwrap().contains("not run"));
+    assert!(next["messages"].to_string().contains("stop_details"));
+    reply(
+        req,
+        200,
+        json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]}),
+    );
+    assert_eq!(success(child), "ok\n");
+    assert_eq!(meta(&f)["output_tokens"], 27);
+    assert!(!f.home.path().join("unexpected").exists());
+}
+
+#[test]
+fn missing_claude_stop_reason_retries_the_same_request_without_running_tools() {
+    let f = Fixture::new();
+    let child = f.task(&[
+        "--provider",
+        "anthropic",
+        "--allow-bash",
+        "--max-turns",
+        "1",
+    ]);
+    let path = "/v1/messages";
+    let mut req = f.request(path);
+    let initial = body(&mut req);
+    stream(
+        req,
+        &[
+            json!({"type":"message_start","message":{"content":[{"type":"tool_use","name":"bash","input":{"command":"touch unexpected"},"id":"bad"}]}}),
+            json!({"type":"message_stop"}),
+        ],
+    );
+    let mut req = f.request(path);
+    assert_eq!(body(&mut req), initial);
+    reply(
+        req,
+        200,
+        json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]}),
+    );
+    assert_eq!(success(child), "ok\n");
+    assert_eq!(meta(&f)["turn"], 1);
+    assert!(!f.home.path().join("unexpected").exists());
+}
+
+#[test]
+fn empty_replies_keep_the_same_input_and_account_for_each_attempt() {
+    let f = Fixture::new();
+    let child = f.task(&["--allow-bash", "--max-turns", "3"]);
+    let path = "/responses";
+    let mut req = f.request(path);
+    let initial = body(&mut req);
+    for _ in 0..2 {
+        reply(
+            req,
+            200,
+            json!({"status":"completed","output":[],"usage":{"input_tokens":8,"output_tokens":1}}),
+        );
+        req = f.request(path);
+        assert_eq!(body(&mut req)["input"], initial["input"]);
+    }
+    reply(req, 200, text("ok"));
+    assert_eq!(success(child), "ok\n");
+    let saved = meta(&f);
+    assert_eq!(saved["model_calls"], 3);
+    assert_eq!(saved["input_tokens"], 16);
+}
+
+#[test]
+fn shell_counts_executions_separately_from_rejected_tool_requests() {
+    let f = Fixture::new();
+    let child = f.task(&["--allow-bash", "--max-turns", "2"]);
+    let path = "/responses";
+    let call = |name: &str, id: &str, command: &str, timeout: Value| {
+        json!({"type":"function_call","name":name,"call_id":id,
+            "arguments":json!({"command":command,"timeout_s":timeout}).to_string()})
+    };
+    reply(
+        f.request(path),
+        200,
+        json!({"status":"completed","output":[
+            call("bash","str","printf ready",json!(" 2 ")),
+            call("bash","float","printf '五字'; exit 3",json!(2.5)),
+            call("bash","negative","touch unexpected",json!(-1)),
+            call("bash","too-long","touch unexpected",json!(86401)),
+            call("bash","bad-type","touch unexpected",json!({"seconds":2})),
+            call("missing","unknown","touch unexpected",Value::Null),
+        ]}),
+    );
+    let mut req = f.request(path);
+    let next = body(&mut req);
+    let outputs: Vec<_> = next["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["output"].as_str())
+        .collect();
+    assert_eq!(outputs.len(), 6);
+    assert!(outputs[0].starts_with("ready\n[exit 0,"), "{outputs:?}");
+    assert!(outputs[1].starts_with("五字\n[exit 3,"));
+    assert!(
+        outputs[2..4]
+            .iter()
+            .all(|s| s.contains("between 1 and 86400"))
+    );
+    assert!(outputs[4].contains("number of seconds"));
+    assert!(outputs[5].contains("unknown tool missing"));
+    reply(req, 200, text("ok"));
+    assert_eq!(success(child), "ok\n");
+    assert!(!f.home.path().join("unexpected").exists());
+    let saved = meta(&f);
+    assert_eq!(saved["tool_calls"], 6);
+    assert_eq!(saved["bash_calls"], 2);
+    let events = fs::read_to_string(session(&f).join("log/journal.jsonl")).unwrap();
+    let results: Vec<Value> = events
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .filter(|e| e["kind"] == "tool_result")
+        .collect();
+    assert_eq!(results.len(), 6);
+    assert_eq!(results[1]["exit_code"], 3);
+    assert_eq!(results[1]["chars"], 2);
+    assert_eq!(
+        fs::read_to_string(results[1]["output"].as_str().unwrap()).unwrap(),
+        "$ printf '五字'; exit 3\n五字"
+    );
+    for skipped in &results[2..] {
+        assert_eq!(skipped["killed"], false);
+        assert!(skipped["output"].is_null());
+        assert!(skipped["exit_code"].is_null());
+    }
+}
+
+#[test]
+fn chat_cutoff_keeps_the_finished_call_and_skips_the_truncated_one() {
+    let f = Fixture::new();
+    let child = f.task(&[
+        "--provider",
+        "openai-chat",
+        "--model",
+        "local",
+        "--allow-bash",
+        "--max-turns",
+        "2",
+    ]);
+    let path = "/chat/completions";
+    stream(
+        f.request(path),
+        &[
+            json!({"choices":[{"delta":{"tool_calls":[{"id":"one","index":0,"function":{"name":"bash","arguments":r#"{"command":"printf complete"}"#}}]}}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"id":"two","index":1,"function":{"name":"bash","arguments":r#"{"command":"touch unexpected"#}}]},"finish_reason":"length"}]}),
+        ],
+    );
+    let mut req = f.request(path);
+    let next = body(&mut req);
+    let messages = &next["messages"];
+    assert_eq!(messages[3]["tool_call_id"], "one");
+    assert!(
+        messages[3]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("complete\n[exit 0,")
+    );
+    assert_eq!(messages[4]["tool_call_id"], "two");
+    assert!(messages[4]["content"].as_str().unwrap().contains("not run"));
+    assert!(messages[5]["content"].as_str().unwrap().contains("length"));
+    reply(
+        req,
+        200,
+        json!({"choices":[{"finish_reason":"stop","message":{"content":"done"}}]}),
+    );
+    assert_eq!(success(child), "done\n");
+    assert_eq!(meta(&f)["bash_calls"], 1);
+    assert!(!f.home.path().join("unexpected").exists());
+}

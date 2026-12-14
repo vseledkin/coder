@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Rpc, TIMEOUT, persistent};
+use super::{Rpc, TIMEOUT};
 use crate::{
     auth::{Store, field},
     session::Session,
@@ -19,10 +19,19 @@ use reqwest::{
 };
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     fs,
-    io::{BufRead, BufReader, Write},
-    os::unix::{fs::PermissionsExt, net::UnixListener, process::CommandExt},
+    io::{BufRead, BufReader, Read, Write},
+    os::unix::{
+        fs::PermissionsExt,
+        net::{UnixListener, UnixStream},
+        process::CommandExt,
+    },
     process::{Child, Command, Stdio},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -148,9 +157,20 @@ impl Broker {
             .context("Invalid servers")?
             .keys()
             .collect();
+        let binding = |socket: &std::path::Path, active: &[&String]| {
+            let removed: Vec<_> = session.record.info["acp_mcp_names"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|name| !active.iter().any(|s| s.as_str() == *name))
+                .collect();
+            json!({"names":active,"socket":socket,"removed":removed})
+        };
         if names.is_empty() || !session.record.agent {
-            session.dir.write(MARKER, b"{}")?;
-            apply(cfg, &session.record.info, &Value::Null)?;
+            let inactive = binding(std::path::Path::new(""), &[]);
+            session.dir.write(MARKER, &serde_json::to_vec(&inactive)?)?;
+            apply(cfg, &session.record.info, &inactive)?;
             return Ok(None);
         }
         let temp = tempfile::Builder::new()
@@ -189,31 +209,90 @@ impl Broker {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
-        let binding = json!({"names":names,"socket":socket});
+        let binding = binding(&socket, &names);
         session.dir.write(MARKER, &serde_json::to_vec(&binding)?)?;
         apply(cfg, &session.record.info, &binding)?;
         Ok(Some(broker))
     }
 }
+// One initialized worker per editor-supplied name. Never queue an operation
+// behind a busy worker, since its caller may have already timed out by then.
+type Workers<'a> = HashMap<&'a str, Mutex<Option<Rpc<'a>>>>;
+
+fn request<'a>(
+    socket: &UnixStream,
+    cfg: &'a Value,
+    client: &'a Client,
+    workers: &Workers<'a>,
+) -> Result<Value> {
+    const MAX_BYTES: u64 = 16 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    BufReader::new(socket)
+        .take(MAX_BYTES + 1)
+        .read_until(b'\n', &mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= MAX_BYTES,
+        "Editor MCP request too large"
+    );
+    let mut req: Value = serde_json::from_slice(&bytes)?;
+    let name = field(&req, "name").context("Missing server")?;
+    let worker = workers.get(name).context("Unknown server")?;
+    let mut active = worker
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("Server busy"))?;
+    let timeout = super::parse_timeout(&req["timeout"].to_string())
+        .map_err(anyhow::Error::msg)?
+        .min(TIMEOUT);
+    let method = field(&req, "method").context("Missing operation")?;
+    ensure!(
+        method == "tools"
+            || (method == "call" && field(&req, "tool").is_some() && req["arguments"].is_object()),
+        "Invalid operation"
+    );
+    let mut rpc = match active.take() {
+        Some(rpc) => rpc,
+        None => Rpc::open(cfg, client, name, timeout)?,
+    };
+    rpc.timeout = timeout;
+    let result = if method == "tools" {
+        Value::Array(rpc.tools()?)
+    } else {
+        let args = json!({"name":req["tool"],"arguments":req["arguments"].take()});
+        rpc.request("tools/call", args)?
+    };
+    *active = Some(rpc);
+    Ok(result)
+}
+
 pub(super) fn serve(client: &Client) -> Result<()> {
+    const CAPACITY: usize = 32;
     let cfg: Value = serde_json::from_reader(std::io::stdin().lock())?;
     let listener = UnixListener::bind(field(&cfg, "socket").context("Missing socket")?)?;
-    let mut connections = std::collections::HashMap::new();
-    for stream in listener.incoming() {
-        let socket = stream?;
-        socket.set_read_timeout(Some(Duration::from_secs(5)))?;
-        let mut name = String::new();
-        BufReader::with_capacity(1, &socket).read_line(&mut name)?;
-        let name = name.trim();
-        if !connections.contains_key(name) {
-            let Ok(rpc) = Rpc::open(&cfg, client, name, TIMEOUT) else {
+    let workers: Workers<'_> = super::servers(&cfg)
+        .into_keys()
+        .map(|name| (name, Mutex::new(None)))
+        .collect();
+    let active = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for stream in listener.incoming() {
+            let mut socket = stream?;
+            socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+            socket.set_write_timeout(Some(Duration::from_secs(5)))?;
+            if active.fetch_add(1, Ordering::Relaxed) >= CAPACITY {
+                active.fetch_sub(1, Ordering::Relaxed);
                 continue;
-            };
-            connections.insert(name.to_owned(), rpc);
+            }
+            let (cfg, workers, active) = (&cfg, &workers, &active);
+            scope.spawn(move || {
+                let reply = match request(&socket, cfg, client, workers) {
+                    Ok(value) => json!({"result":value}),
+                    // A server error can contain private headers and environment values.
+                    Err(_) => json!({"error":"Session MCP request failed."}),
+                };
+                let _ = writeln!(socket, "{reply}");
+                active.fetch_sub(1, Ordering::Relaxed);
+            });
         }
-        if let Some(rpc) = connections.get_mut(name) {
-            let _ = persistent::handle(socket, rpc);
-        }
-    }
-    Ok(())
+        Ok(())
+    })
 }

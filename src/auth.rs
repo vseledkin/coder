@@ -71,16 +71,7 @@ impl Store {
     pub fn new() -> Result<Self> {
         let root = match crate::app_env("HOME") {
             Some(path) => PathBuf::from(path),
-            None => {
-                let home = env::home_dir().context("Set CODER_HOME")?;
-                let coder = home.join(".coder");
-                let legacy = home.join(".freehand");
-                if !coder.try_exists()? && legacy.is_dir() {
-                    legacy
-                } else {
-                    coder
-                }
-            }
+            None => env::home_dir().context("Set CODER_HOME")?.join(".coder"),
         };
         fs::DirBuilder::new()
             .mode(0o700)
@@ -95,8 +86,13 @@ impl Store {
 
     pub fn read<T: serde::de::DeserializeOwned>(&self, name: &str, missing: T) -> Result<T> {
         match fs::read(self.0.join(name)) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|_| anyhow::anyhow!("Invalid {name}. Fix it before continuing.")),
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+                anyhow::anyhow!(
+                    "{name} is not valid JSON (line {}, column {}). Fix it before continuing.",
+                    error.line(),
+                    error.column()
+                )
+            }),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(missing),
             Err(e) => Err(e.into()),
         }
@@ -198,7 +194,7 @@ impl Store {
             .active
             .as_ref()
             .and_then(|id| data.accounts.get_mut(id))
-            .context("Not signed in. Run coder login.")?;
+            .context("To sign in with ChatGPT, run `coder login`.")?;
         let refresh = field(account, "refresh_token").context("Run coder login.")?;
         let client =
             field(account, "client_id").context("Missing registration. Run coder login.")?;

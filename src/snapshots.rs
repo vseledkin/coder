@@ -2,12 +2,31 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod diff;
+mod guard;
+mod restore;
+
+pub(crate) use diff::diff;
+pub(crate) use restore::{Plan, rewind, undo};
+
 use crate::{auth::Store, project::Project};
 use anyhow::{Context, Result, ensure};
+use nix::{
+    sys::signal::{Signal, killpg},
+    unistd::Pid,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{env, io::Write, path::Path, process::Command};
+use std::{
+    env, fs,
+    io::{Read, Seek},
+    os::unix::{ffi::OsStrExt, process::CommandExt},
+    path::Path,
+    process::{Command, Output, Stdio},
+    time::Duration,
+};
+use wait_timeout::ChildExt;
 
 #[derive(Serialize, Deserialize)]
 struct Change {
@@ -20,6 +39,33 @@ struct Change {
 }
 
 const INDEX: &str = "snapshots.json";
+
+/// Shared snapshots already live under the home. Earlier sessions instead
+/// kept a private Git repository beside their snapshot index.
+pub(crate) fn fork(source: &Store, branch: &Store) -> Result<()> {
+    fn copy_files(from: &Path, to: &Path) -> Result<()> {
+        std::fs::create_dir(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let dest = to.join(entry.file_name());
+            if kind.is_dir() {
+                copy_files(&entry.path(), &dest)?;
+            } else if kind.is_file() {
+                std::fs::copy(entry.path(), dest)?;
+            } else {
+                anyhow::bail!("Unexpected file in snapshot repository");
+            }
+        }
+        Ok(())
+    }
+    let own = source.0.join("snapshots.git");
+    if own.join("HEAD").try_exists()? {
+        ensure!(!own.is_symlink(), "Invalid snapshot directory");
+        copy_files(&own, &branch.0.join("snapshots.git"))?;
+    }
+    Ok(())
+}
 
 fn repository(dir: &Store) -> Result<Store> {
     let own = dir.0.join("snapshots.git");
@@ -50,20 +96,108 @@ fn shadow(dir: &Store) -> Result<Command> {
         .arg(repository(dir)?.0)
         .arg("--work-tree")
         .arg(cwd)
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
         .args([
             "-c",
             "core.fsmonitor=false",
+            "-c",
+            "core.quotePath=false",
             "-c",
             "core.hooksPath=/dev/null",
         ]);
     Ok(git)
 }
 
+// Only the holder of Freehand's shared repository lock may clear an
+// interrupted index write. Never touch ref locks or the project index.
+struct Locked {
+    _lock: fs::File,
+    index_lock: std::path::PathBuf,
+}
+
+impl Locked {
+    fn acquire(repo: &Store) -> Result<Self> {
+        ensure!(
+            !repo.0.is_symlink() && repo.0.parent().is_some_and(|d| !d.is_symlink()),
+            "Invalid snapshot directory"
+        );
+        let guard = Self {
+            _lock: repo.lock("freehand.lock")?,
+            index_lock: repo.0.join("index.lock"),
+        };
+        guard.clean();
+        Ok(guard)
+    }
+    fn clean(&self) {
+        if fs::symlink_metadata(&self.index_lock).is_ok_and(|m| m.is_file()) {
+            let _ = fs::remove_file(&self.index_lock);
+        }
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        self.clean();
+    }
+}
+
+fn isolated(cmd: &mut Command) -> &mut Command {
+    for (name, _) in env::vars_os() {
+        if name.as_bytes().starts_with(b"GIT_") && cmd.get_envs().all(|(key, _)| key != name) {
+            cmd.env_remove(name);
+        }
+    }
+    cmd
+}
+
+fn output(cmd: &mut Command) -> Result<Output> {
+    timed(cmd, Duration::from_secs(30))
+}
+
+fn timed(cmd: &mut Command, timeout: Duration) -> Result<Output> {
+    timed_input(cmd, timeout, Stdio::null())
+}
+
+fn timed_input(cmd: &mut Command, timeout: Duration, input: Stdio) -> Result<Output> {
+    // A pipe can fill before the timed wait completes, especially for binary diffs.
+    let mut stdout = tempfile::tempfile()?;
+    let mut stderr = tempfile::tempfile()?;
+    let mut child = isolated(cmd)
+        .stdin(input)
+        .process_group(0)
+        .stdout(stdout.try_clone()?)
+        .stderr(stderr.try_clone()?)
+        .spawn()?;
+    let status = match child.wait_timeout(timeout) {
+        Ok(Some(status)) => status,
+        other => {
+            let _ = killpg(Pid::from_raw(i32::try_from(child.id())?), Signal::SIGKILL);
+            let _ = child.wait();
+            other?;
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "snapshot command timed out",
+            )
+            .into());
+        }
+    };
+    let mut out = Output {
+        status,
+        stdout: vec![],
+        stderr: vec![],
+    };
+    stdout.rewind()?;
+    stderr.rewind()?;
+    stdout.read_to_end(&mut out.stdout)?;
+    stderr.read_to_end(&mut out.stderr)?;
+    Ok(out)
+}
+
 fn run(cmd: &mut Command) -> Result<Vec<u8>> {
-    let out = cmd.output()?;
+    let out = output(cmd)?;
+    checked(out)
+}
+
+fn checked(out: Output) -> Result<Vec<u8>> {
     ensure!(
         out.status.success(),
         "Snapshot failed. {}",
@@ -72,45 +206,147 @@ fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
-pub fn begin(dir: &Store) -> Result<Option<String>> {
+#[derive(Default)]
+pub(crate) struct Checkpoints {
+    timeouts: u8,
+    pending: Option<std::thread::JoinHandle<Result<Option<String>>>>,
+    before: Option<String>,
+}
+
+impl Checkpoints {
+    fn attempt<T>(&mut self, operation: impl FnOnce() -> Result<T>) -> Result<T> {
+        let result = operation();
+        if let Err(e) = &result
+            && e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut)
+        {
+            self.timeouts += 1;
+        } else {
+            self.timeouts = 0;
+        }
+        result.context(if self.timeouts >= 2 {
+            "Undo is off for this session"
+        } else {
+            "Undo is off until the next checkpoint succeeds"
+        })
+    }
+
+    /// The provider can work while Git reads the folder. All command execution
+    /// must pass through wait(), including the first tool in a streamed reply.
+    pub(crate) fn begin(&mut self, dir: &Store) -> Result<()> {
+        if self.timeouts < 2 {
+            let dir = Store(dir.0.clone());
+            self.pending = Some(
+                std::thread::Builder::new()
+                    .name("checkpoint".into())
+                    .spawn(move || capture(&dir))?,
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) fn wait(&mut self) {
+        if let Some(worker) = self.pending.take() {
+            self.before = self
+                .attempt(|| {
+                    worker
+                        .join()
+                        .map_err(|_| anyhow::anyhow!("Checkpoint worker stopped"))?
+                })
+                .unwrap_or_else(|error| {
+                    ui_eprintln!("Snapshots unavailable: {error:#}");
+                    None
+                });
+        }
+    }
+
+    pub(crate) fn end(&mut self, dir: &Store, position: usize) -> Result<()> {
+        self.wait();
+        if let Some(before) = self.before.take() {
+            self.attempt(|| finish(dir, before, position))?;
+        }
+        Ok(())
+    }
+}
+
+/// Let the private repo read committed blobs in a compatible project repository.
+/// The project's index, refs and object store are never output destinations.
+fn borrow_objects(repo: &Store) -> Result<()> {
+    let project = output(Command::new("git").args([
+        "rev-parse",
+        "--show-object-format",
+        "--git-common-dir",
+    ]))?;
+    if !project.status.success() {
+        return Ok(());
+    }
+    let Some((format, common)) = project.stdout.strip_suffix(b"\n").and_then(|s| {
+        s.iter()
+            .position(|b| *b == b'\n')
+            .map(|i| (&s[..i], &s[i + 1..]))
+    }) else {
+        return Ok(());
+    };
+    if common.contains(&b'\n') || common.is_empty() {
+        return Ok(());
+    }
+    let private = run(Command::new("git")
+        .arg("--git-dir")
+        .arg(&repo.0)
+        .args(["rev-parse", "--show-object-format"]))?;
+    if private.strip_suffix(b"\n") != Some(format) {
+        return Ok(());
+    }
+    let Ok(objects) = Path::new(std::ffi::OsStr::from_bytes(common))
+        .join("objects")
+        .canonicalize()
+    else {
+        return Ok(());
+    };
+    let bytes = objects.as_os_str().as_bytes();
+    if objects.is_dir()
+        && objects != repo.0.join("objects")
+        && !bytes.contains(&b'\n')
+        && !bytes.contains(&b'\r')
+    {
+        repo.write("objects/info/alternates", bytes)?;
+    }
+    Ok(())
+}
+
+fn capture(dir: &Store) -> Result<Option<String>> {
     let project = Project::current()?;
     let home = dir
         .0
         .parent()
         .and_then(Path::parent)
         .context("Missing session home")?;
-    if !project.root.join(".git").exists()
-        || project.cwd == home
+    if project.cwd == home
         || project.cwd == Path::new("/")
         || project.cwd.starts_with(project.root.join("external"))
-        || env::home_dir().is_some_and(|h| h == project.cwd)
+        || env::home_dir()
+            .and_then(|h| h.canonicalize().ok())
+            .is_some_and(|h| h == project.cwd)
     {
         return Ok(None);
     }
     let repo = repository(dir)?;
     std::fs::create_dir_all(&repo.0)?;
     // Both implementations can access the same snapshot repository.
-    let _lock = repo.lock("freehand.lock")?;
+    let _lock = Locked::acquire(&repo)?;
     if !repo.0.join("HEAD").exists() {
         run(Command::new("git")
             .args(["init", "--quiet", "--bare"])
             .arg(&repo.0))?;
+        if project.root.join(".git").exists() {
+            // Deduplication is optional. An unavailable object store should
+            // still allow a self-contained checkpoint.
+            let _ = borrow_objects(&repo);
+        }
         repo.write("workdir", project.cwd.as_os_str().as_encoded_bytes())?;
         repo.write("info/exclude",b"node_modules/\n.venv/\nvenv/\n__pycache__/\n*.pyc\n.mypy_cache/\n.pytest_cache/\n.ruff_cache/\n.tox/\n.DS_Store")?;
     }
-    let mut command = shadow(dir)?;
-    command.args([
-        "add",
-        "-A",
-        "--",
-        ".",
-        ":(exclude)external",
-        ":(exclude).git",
-    ]);
-    if let Ok(path) = home.strip_prefix(&project.cwd) {
-        command.arg(format!(":(exclude,literal){}", path.display()));
-    }
-    run(&mut command)?;
+    guard::stage(dir, &repo, home.strip_prefix(&project.cwd).ok())?;
     run(shadow(dir)?.args([
         "-c",
         "user.name=coder",
@@ -132,8 +368,9 @@ pub fn begin(dir: &Store) -> Result<Option<String>> {
     ))
 }
 
-pub fn end(dir: &Store, before: String, position: usize) -> Result<()> {
-    let after = begin(dir)?.context("Snapshot directory changed")?;
+fn finish(dir: &Store, before: String, position: usize) -> Result<()> {
+    let after = capture(dir)?.context("Snapshot directory changed")?;
+    let _lock = Locked::acquire(&repository(dir)?)?;
     if run(shadow(dir)?.args([
         "diff",
         "--name-only",
@@ -178,170 +415,57 @@ pub fn end(dir: &Store, before: String, position: usize) -> Result<()> {
     dir.write(INDEX, &serde_json::to_vec(&changes)?)
 }
 
-fn patch(dir: &Store, changes: &[Change], filter: &str) -> Result<Vec<u8>> {
-    let last = changes.last().context("No recorded file changes")?;
-    let before = if filter == "all" {
-        &changes[0].before
-    } else {
-        &last.before
-    };
-    for id in [before, &last.after] {
-        ensure!(
-            matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit()),
-            "Invalid snapshot"
-        );
-    }
-    let mut cmd = shadow(dir)?;
-    cmd.args([
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--binary",
-        before,
-        &last.after,
-        "--",
-    ]);
-    if !matches!(filter, "" | "all") {
-        cmd.arg(format!(":(literal){filter}"));
-    }
-    run(&mut cmd)
-}
-
-pub fn diff(dir: &Store, filter: &str) -> Result<()> {
-    let changes: Vec<Change> = dir.read(INDEX, Vec::new())?;
-    if changes.is_empty() {
-        ui_println!("No recorded changes.");
-        return Ok(());
-    }
-    let data = patch(dir, &changes, filter)?;
-    ui_println!("{}", String::from_utf8_lossy(&data));
-    Ok(())
-}
-
-/// A reverse patch checked against the working directory before confirmation.
-pub(crate) struct Plan {
-    changes: Vec<Change>,
-    patch: tempfile::NamedTempFile,
-}
-fn patch_file(bytes: &[u8]) -> Result<tempfile::NamedTempFile> {
-    let mut file = tempfile::NamedTempFile::new()?;
-    file.write_all(bytes)?;
-    Ok(file)
-}
-fn apply(dir: &Store, file: &Path, mode: &[&str], index: Option<&Path>) -> Result<()> {
-    let mut git = shadow(dir)?;
-    if let Some(path) = index {
-        git.env("GIT_INDEX_FILE", path);
-    }
-    let out = git
-        .args(["apply", "--binary", "--whitespace=nowarn"])
-        .args(mode)
-        .arg(file)
-        .output()?;
+fn validate(id: &str) -> Result<()> {
     ensure!(
-        out.status.success(),
-        "Undo refused. Files changed since the snapshot. {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    Ok(())
-}
-impl Plan {
-    fn check(dir: &Store, changes: Vec<Change>, data: Vec<u8>) -> Result<Self> {
-        let patch = patch_file(&data)?;
-        let stat = run(shadow(dir)?.args(["apply", "--stat"]).arg(patch.path()))?;
-        ui_println!(
-            "{}",
-            crate::terminal::clean(&String::from_utf8_lossy(&stat))
-        );
-        apply(dir, patch.path(), &["--check"], None)?;
-        Ok(Self { changes, patch })
-    }
-    pub fn commit(self, dir: &Store) -> Result<()> {
-        // Git rechecks every hunk. Do not use --reject or overwrite later edits.
-        apply(dir, self.patch.path(), &[], None)?;
-        if let Err(e) = dir.write(INDEX, &serde_json::to_vec(&self.changes)?) {
-            apply(dir, self.patch.path(), &["--reverse"], None)?;
-            return Err(e);
-        }
-        Ok(())
-    }
-}
-
-fn reverse(dir: &Store, change: &Change) -> Result<Vec<u8>> {
-    let mut cmd = shadow(dir)?;
-    for id in [&change.before, &change.after] {
-        ensure!(
-            matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit()),
-            "Invalid snapshot"
-        );
-    }
-    run(cmd.args([
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--binary",
-        &change.after,
-        &change.before,
-        "--",
-        ".",
-        ":(exclude)external",
-    ]))
-}
-pub fn undo(dir: &Store) -> Result<Plan> {
-    let mut changes: Vec<Change> = dir.read(INDEX, vec![])?;
-    let last = changes.pop().context("No recorded file changes")?;
-    Plan::check(dir, changes, reverse(dir, &last)?)
-}
-
-pub fn rewind(dir: &Store, index: usize) -> Result<Option<Plan>> {
-    let mut changes: Vec<Change> = dir.read(INDEX, vec![])?;
-    let records: Vec<Value> = dir.read("messages.json", vec![])?;
-    let commits: std::collections::HashSet<_> = records
-        .iter()
-        .skip(index)
-        .filter_map(|m| m["commit"].as_str())
-        .collect();
-    let Some(start) = changes
-        .iter()
-        .position(|c| commits.contains(c.before.as_str()))
-    else {
-        return Ok(None);
-    };
-    let after = changes.last().context("No snapshot")?.after.clone();
-    ensure!(
-        matches!(after.len(), 40 | 64) && after.bytes().all(|b| b.is_ascii_hexdigit()),
+        matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit()),
         "Invalid snapshot"
     );
-    // Combine only this session's patches in a temporary index. A direct tree-to-tree
-    // diff would also roll back other people's work between separate turns.
-    let tmp = tempfile::tempdir()?;
-    let idx = tmp.path().join("index");
-    run(shadow(dir)?
-        .env("GIT_INDEX_FILE", &idx)
-        .args(["read-tree", &after]))?;
-    for change in changes[start..]
-        .iter()
-        .rev()
-        .filter(|c| commits.contains(c.before.as_str()))
-    {
-        let patch = patch_file(&reverse(dir, change)?)?;
-        apply(dir, patch.path(), &["--cached"], Some(&idx))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeouts_release_only_the_shadow_index_and_stop_after_two_in_a_row() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = Store(tmp.path().to_owned());
+        let index = repo.0.join("index.lock");
+        let other = repo.0.join("other.lock");
+        fs::write(&other, "keep").unwrap();
+        let slow = || {
+            let _guard = Locked::acquire(&repo)?;
+            fs::write(&index, "partial")?;
+            timed(Command::new("sleep").arg("3"), Duration::from_millis(40))
+        };
+        let mut checkpoints = Checkpoints::default();
+        assert!(
+            checkpoints
+                .attempt(slow)
+                .unwrap_err()
+                .to_string()
+                .contains("until the next checkpoint")
+        );
+        assert!(!index.exists());
+        checkpoints.attempt(|| Ok(())).unwrap();
+        assert!(
+            checkpoints
+                .attempt(slow)
+                .unwrap_err()
+                .to_string()
+                .contains("until the next checkpoint")
+        );
+        assert!(
+            checkpoints
+                .attempt(slow)
+                .unwrap_err()
+                .to_string()
+                .contains("for this session")
+        );
+        assert!(!index.exists());
+        assert_eq!(fs::read(other).unwrap(), b"keep");
+        checkpoints.begin(&Store("missing".into())).unwrap();
+        assert!(checkpoints.pending.is_none());
     }
-    let tree = String::from_utf8(run(shadow(dir)?
-        .env("GIT_INDEX_FILE", &idx)
-        .arg("write-tree"))?)?
-    .trim()
-    .to_owned();
-    let change = Change {
-        before: after,
-        after: tree,
-        fields: serde_json::Map::new(),
-    };
-    let data = patch(dir, std::slice::from_ref(&change), "")?;
-    if data.is_empty() {
-        return Ok(None);
-    }
-    changes.retain(|c| !commits.contains(c.before.as_str()));
-    changes.push(change);
-    Plan::check(dir, changes, data).map(Some)
 }

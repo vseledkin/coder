@@ -9,7 +9,7 @@ use crate::{
     control::Control,
     history::{self, Record},
     oauth::OpenAi,
-    session::Session,
+    session::{OpenMode, Session},
     transport,
 };
 use anyhow::{Context, Result, ensure};
@@ -385,9 +385,10 @@ pub(crate) fn check(
     fs::write(work.join("check_token.txt"), "ok\n")?;
     let mut record = Record::new(&route, true, work.clone(), "Check")?;
     record.cwd = work.clone();
-    let local = json!({"mid_turn_steering":false,"request_max_retries":0,"stream_max_retries":0});
-    let mut session = Session::open(&scratch, &local, record, false, false)?;
+    let local = json!({"mid_turn_steering":false,"request_max_retries":0,"stream_max_retries":0,"unbounded_connection_retries":false});
+    let mut session = Session::open(&scratch, &local, record, OpenMode::New, false)?;
     let mut control = Control::new(&cli)?;
+    control.configure(&cli, &local)?;
     control.check_dir = Some(work);
     control.begin();
     session.user(
@@ -396,6 +397,7 @@ pub(crate) fn check(
         &route,
         cli.prompt.as_deref().context("Missing check task")?,
         None,
+        crate::session::Delivery::Turn,
     )?;
     let answer = agent::run(store, &local, &route, oauth, &mut session, 6, &control)?;
     ui_println!("Streaming · {} events", control.check_stream.get());
@@ -411,10 +413,59 @@ pub(crate) fn check(
             && !answer.is_empty(),
         "Provider did not complete the tool round trip"
     );
+    if transport::uses_plan(store, &route) {
+        ensure!(
+            session.items.iter().any(|item| item["role"] == "developer"),
+            "Missing developer status message"
+        );
+        let http = transport::Transport::new(store, &route, oauth, Some(&control))?;
+        check_reasoning(&http)?;
+        ui_println!("Encrypted reasoning and developer status messages accepted.");
+    }
     ui_println!(
         "{} · Bash tool round trip passed · {}",
         route.model,
         session.meter.line()
+    );
+    Ok(())
+}
+
+/// Verify that a plan accepts its own encrypted reasoning on a follow-up request.
+fn check_reasoning(http: &transport::Transport<'_>) -> Result<()> {
+    let user = |text| crate::session::message(config::RESPONSES, "user", text);
+    let ask = |items: &[Value]| {
+        let body = json!({"model":http.deployment,"instructions":"You are a careful assistant.",
+            "store":false,"stream":true,"reasoning":{"effort":"high"},
+            "include":["reasoning.encrypted_content"],"input":items});
+        http.request("/responses", Some(&body), None)
+    };
+    let mut items = vec![user(
+        "A train arrives at 14:12. After 38 minutes, the next leg takes 2 hours 55 minutes. What time does the trip end? Give the time only.",
+    )];
+    let first = ask(&items)?;
+    let output = first["output"]
+        .as_array()
+        .context("Missing diagnostic response")?;
+    for item in output
+        .iter()
+        .filter(|i| i["type"] == "reasoning" && field(i, "encrypted_content").is_some())
+    {
+        let mut kept = item.clone();
+        if let Some(fields) = kept.as_object_mut() {
+            fields.retain(|k, _| {
+                matches!(k.as_str(), "type" | "id" | "summary" | "encrypted_content")
+            });
+        }
+        items.push(kept);
+    }
+    ensure!(items.len() > 1, "No encrypted reasoning item returned");
+    for item in output.iter().filter(|i| i["type"] == "message") {
+        items.push(json!({"type":"message","role":"assistant","content":item["content"]}));
+    }
+    items.push(user("Add 1 hour and 5 minutes. Give the time only."));
+    ensure!(
+        ask(&items)?["status"] == "completed",
+        "Encrypted reasoning check failed"
     );
     Ok(())
 }
