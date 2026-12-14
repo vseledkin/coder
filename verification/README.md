@@ -20,6 +20,7 @@ User prompt and connection settings
 ├── Startup            lock the task before loading saved state
 ├── Discovery          choose the model list endpoint and credential header
 ├── Binding            resolve an MCP name against the editor's saved history
+├── ToolResult         distinguish a valid tool failure from a malformed reply
 ├── Pagination         publish an MCP tool list only at a valid final page
 ├── Framing            read one request across delayed writes on a persistent MCP socket
 ├── Steering           accept, withdraw, deliver or recover queued follow-ups
@@ -67,6 +68,7 @@ equals the number of executions of the corresponding journal slot.
 | [Spending](Coder/Spending.lean) characterizes admission and proves that a blocked session stays unchanged under a fixed cap. A charge can cross the limit once. Missing usage stops further submissions. | [Process tests](../tests/cli/spending.rs) compare 21 ACP, task and print cases plus ten cases with invalid settings, damaged totals or missing counters. They check requests, results, model call counts, the transcript, the journal, saved messages and image files. |
 | [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check thirteen histories covering all eight acknowledgement patterns for three messages, a tool call, failed HTTP fallback, two continuations, Escape and refusal. They compare visible replies with the journal and check resubmission of restored drafts. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
 | [Transcript](Coder/Transcript.lean) proves the ordered deletion algorithm keeps exactly the durable rows, preserves command positions after reindexing and shifts pending indices correctly when the oldest entry expires. | The [retry test](../src/terminal/tests.rs) records 32 outcomes at the 10,000-entry limit. Each case updates both running commands after committing or discarding a mix of provisional and durable rows. |
+| [ToolResult](Coder/ToolResult.lean) proves the success conditions, suppresses all output for an invalid block or flag, and rules out file writes in JSON mode. | [CLI tests](../tests/cli/runtime.rs) exercise 106 combinations of content, flags and output mode. The test also reads saved image and audio bytes and checks private permissions. |
 | [Pagination](Coder/Pagination.lean) bounds the request count and proves that a successful list contains exactly the named tools in page order, through a valid final page with no repeated cursor. | [CLI tests](../tests/cli/mcp.rs) run 17 sequences against real stdio workers, including four outcomes on page 50. [Shared workers](../tests/mcp_interop.py) check the first request omits parameters and the next echoes the opaque cursor. |
 | [Framing](Coder/Framing.lean) proves that splitting one line into timely chunks preserves its contents and identifies waits that expire. | [Persistent worker tests](../tests/cli/runtime.rs) send a real ping at once, after 120 ms, partly before a delay and with just the newline delayed. They verify that the same worker handles two tool calls across these probes. |
 | [Followup](Coder/Followup.lean) preserves pending message order and gives a new budget only after a completed answer with pending input. A blocked session restores all pending input. | [Terminal budget tests](../tests/cli/limits.rs) compare model calls, saved checkpoints, restored drafts, answers and the number of user messages per request across twelve histories. They exercise three turn limits, tools, cutoffs, final answers and capped sessions at, above or without a known total. |
@@ -111,7 +113,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Forty-seven negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Forty-nine negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -135,7 +137,9 @@ a long summary missing its ending, a reversed private paste guard, an
 expanded paste becoming a command, a partial deletion of a folded block,
 a private command reaching the provider after resume, a write shutdown
 before the reply read, a queued reply lost on peer close, a malformed
-MCP page treated as final and a partial list published on failure.
+MCP page treated as final, a partial list published on failure, a
+malformed tool result accepted as successful and a media file written
+before rejecting an invalid content block.
 
 [Paste](Coder/Paste.lean) uses the same ordered checks for its prefix
 decision and the Rust it renders in [paste.rs](../src/terminal/paste.rs).
@@ -308,6 +312,13 @@ provisional positions and the Rust operations on indices implement the
 modeled arithmetic. The tests exercise tagging, terminal rendering, queue
 recovery and persistence. The proof does not cover those effects or
 retract text already written to plain stdout.
+
+The tool outcome model starts with decoded content and flag categories.
+It renders the [result check](../src/mcp/outcome.rs) and models whether
+valid, printable or media-bearing results produce output. The block check
+requires a type and checks the string in text blocks. Other typed blocks
+remain extensible. Media decoding, file I/O, permissions, terminal formatting
+and process exit codes are exercised by the Rust test.
 
 The pagination model starts with decoded pages, named items and opaque
 cursor identities. Its cursor rules and limit render the matching Rust

@@ -45,6 +45,7 @@ if lake env lean --run "$PWD/Suite.lean" "$dir/missing" "$mode" > "$dir/missing.
 fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
+cp ../src/mcp/outcome.rs "$dir/outcome.rs"
 cp ../src/mcp/pagination.rs "$dir/pagination.rs"
 cp ../src/mcp/persistent/framing.rs "$dir/framing.rs"
 cp ../src/terminal/paste.rs "$dir/paste.rs"
@@ -60,6 +61,11 @@ cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
 cat >> "$dir/Replay.lean" <<'EOF'
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedToolResultSource : (include_str "outcome.rs") = Coder.ToolResult.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedToolResultSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -169,6 +175,7 @@ reject_changed_source() {
     fi
     echo "Lean rejected $label as expected."
 }
+reject_changed_source ToolResult outcome 's/_ => bail!(.*),/_ => Ok(false),/' 'a malformed tool result accepted as success'
 reject_changed_source Pagination pagination 's/bail!("Invalid tools.*array");/return Ok(found);/' 'a malformed MCP page treated as the end of a list'
 reject_changed_source Framing framing 's/    read_line(/    stream.shutdown(std::net::Shutdown::Write)?; read_line(/' 'a write shutdown before reading a queued reply'
 reject_changed_source Paste paste 's/!text.starts_with("!!")/text.starts_with("!!")/' 'a reversed private paste guard'
@@ -246,6 +253,8 @@ reject_changed_observation attachmentLabels 'a file reusing the clipboard number
     's/\[40,2,0,52,48,/[40,2,1,52,48,/'
 reject_changed_observation summaryText 'a long summary losing its ending in full mode' \
     's/\[2,100,1,1\]/[2,100,0,1]/'
+reject_changed_observation toolOutcomes 'media written before rejecting an invalid block' \
+    's/\[9,0,0,0,0,0\]/[9,0,0,0,0,1]/'
 reject_changed_observation toolPages 'a partial tool list published after a broken page' \
     's/\[10,2,1\]/[10,2,0,1]/'
 reject_changed_observation earlyReply 'a queued reply lost on peer close' \

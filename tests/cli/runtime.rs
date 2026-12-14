@@ -3237,28 +3237,30 @@ fn mcp_text_output_saves_private_media_and_json_remains_lossless() {
         {"type":"resource","resource":{"text":"embedded"}},
         {"type":"resource_link","uri":"file:///ref"}
     ],"structuredContent":{"extra":true}});
-    let script = format!(
-        r#"read -r init
-echo '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":"2025-06-18"}}}}'
+    let script = r#"read -r init
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}'
 read -r ready
 read -r call
-echo '{{"jsonrpc":"2.0","id":2,"result":{result}}}'"#
-    );
+printf '{"jsonrpc":"2.0","id":2,"result":%s}\n' "$REPLY""#;
     success(
-        f.cmd(&["mcp", "add", "fixture", "--", "/bin/sh", "-c", &script])
+        f.cmd(&["mcp", "add", "fixture", "--", "/bin/sh", "-c", script])
             .spawn()
             .unwrap(),
     );
-    let run = |args: &[&str]| {
-        success(
-            f.cmd(&["mcp", "call", "fixture", "draw", "{}"])
-                .args(args)
-                .env("TMPDIR", f.home.path())
-                .spawn()
-                .unwrap(),
-        )
+    let invoke = |reply: &Value, raw: bool, tmp: &Path| {
+        let mut command = f.cmd(&["mcp", "call", "fixture", "draw", "{}"]);
+        if raw {
+            command.arg("--json");
+        }
+        command
+            .env("TMPDIR", tmp)
+            .env("REPLY", reply.to_string())
+            .output()
+            .unwrap()
     };
-    let text = run(&[]);
+    let rendered = invoke(&result, false, f.home.path());
+    assert!(rendered.status.success(), "{rendered:?}");
+    let text = String::from_utf8(rendered.stdout).unwrap();
     let lines: Vec<_> = text.lines().collect();
     assert_eq!(lines[0], "chart");
     assert_eq!(lines.len(), 6);
@@ -3287,10 +3289,93 @@ echo '{{"jsonrpc":"2.0","id":2,"result":{result}}}'"#
     assert!(lines[3].contains("could not be saved"));
     assert_eq!(lines[4], "embedded");
     assert_eq!(lines[5], "[resource file:///ref]");
+    let raw = invoke(&result, true, f.home.path());
+    assert!(raw.status.success(), "{raw:?}");
     assert_eq!(
-        serde_json::from_str::<Value>(&run(&["--json"])).unwrap(),
+        serde_json::from_slice::<Value>(&raw.stdout).unwrap(),
         result
     );
+    check_tool_outcomes(invoke);
+}
+
+fn check_tool_outcomes(invoke: impl Fn(&Value, bool, &Path) -> std::process::Output) {
+    let media = json!({"type":"image","mimeType":"image/png","data":"QUJD"});
+    let parts = json!([{"type":"text","text":"receipt"},media]);
+    let cases = [
+        (json!({"content":parts}), true),
+        (json!({"content":[]}), true),
+        (json!({"structuredContent":{"n":1}}), true),
+        (json!({"content":[{"type":"extension","value":42}]}), true),
+        (json!({}), false),
+        (Value::Null, false),
+        (json!([]), false),
+        (json!("not an object"), false),
+        (json!({"content":"wrong"}), false),
+        (json!({"content":[media,null]}), false),
+        (json!({"content":[media,{}]}), false),
+        (
+            json!({"content":[media,{"type":"text","text":false}]}),
+            false,
+        ),
+        (json!({"content":null,"structuredContent":{"n":1}}), false),
+    ];
+    let mut rows = vec![];
+    let captures = tempfile::tempdir().unwrap();
+    for (case, (payload, valid)) in cases.into_iter().enumerate() {
+        for (flag, value) in [
+            None,
+            Some(json!(false)),
+            Some(json!(true)),
+            Some(json!("true")),
+            Some(Value::Null),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if !payload.is_object() && value.is_some() {
+                continue;
+            }
+            let mut body = payload.clone();
+            if let Some(v) = value {
+                body["isError"] = v;
+            }
+            let accepted = valid && flag <= 2;
+            for raw in [false, true] {
+                let dir = tempfile::tempdir_in(captures.path()).unwrap();
+                let out = invoke(&body, raw, dir.path());
+                assert_eq!(
+                    out.status.code(),
+                    Some(i32::from(!accepted || flag == 2)),
+                    "case {case}, flag {flag}: {out:?}"
+                );
+                if !accepted {
+                    assert!(out.stdout.is_empty());
+                    assert!(
+                        String::from_utf8_lossy(&out.stderr).contains("Invalid tools/call result")
+                    );
+                } else if raw {
+                    assert_eq!(serde_json::from_slice::<Value>(&out.stdout).unwrap(), body);
+                }
+                let saved = fs::read_dir(dir.path()).unwrap().any(|entry| {
+                    entry
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("coder-mcp-")
+                });
+                assert_eq!(saved, accepted && !raw && case == 0);
+                rows.push(vec![
+                    case as u64,
+                    flag as u64,
+                    raw as u64,
+                    u64::from(out.status.success()),
+                    u64::from(!out.stdout.is_empty()),
+                    u64::from(saved),
+                ]);
+            }
+        }
+    }
+    super::design::observe("toolOutcomes.json", &rows);
 }
 
 #[test]

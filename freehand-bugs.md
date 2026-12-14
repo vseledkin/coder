@@ -553,3 +553,21 @@ Malformed pages, cycles and unfinished pagination at the limit leave stdout
 empty and return a failure. The [process test](tests/cli/mcp.rs) checks the
 exit status, request parameters and output against the [pagination
 model](verification/Coder/Pagination.lean).
+
+## FH-026 · Invalid MCP call results can look successful
+
+**Impact** · A command or agent can mistake a broken tool response for
+a successful call with no output.
+
+Run `mcp call test echo` against a local stdio worker that replies to
+initialization normally, then returns the matching JSON-RPC ID with a
+result of `null`, `[]`, `"wrong"`, `{}` or `{"content":"oops"}`. Freehand
+exited successfully with blank output for all five, as did Coder at
+`3494032`. Freehand coerces a non-object result to an empty dictionary.
+
+Coder also had a separate error with `"isError":"true"`. It returned
+success even when the tool's message said `declined`. Freehand returned
+failure in that case. Coder now checks the result shape and the boolean
+flag before printing content or saving media. Its [process
+test](tests/cli/runtime.rs) checks invalid flags, malformed content,
+private media, extension blocks and valid empty and structured replies.

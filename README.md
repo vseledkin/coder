@@ -962,7 +962,10 @@ By default `coder mcp call` prints text and saves image and audio results
 in a private `coder-mcp-*` directory under the system temporary directory.
 The printed paths remain usable after exit. Remove the files when you
 finish with them. Use `--json` to get the original result with inline
-media and skip file creation.
+media and skip file creation. A valid `isError: true` result still prints
+its diagnostic and exits with status 1. Coder rejects malformed results
+before printing the payload or saving files. It accepts an empty content
+array and results that provide only a `structuredContent` object.
 
 `make mcp` lists configured servers. Coder stores server definitions in
 `config.json` under `mcp_servers`. Use literal `${VARIABLE}` references with

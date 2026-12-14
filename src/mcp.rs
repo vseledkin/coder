@@ -11,6 +11,7 @@ use clap::{Args, Subcommand};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 pub(crate) mod editor;
+mod outcome;
 mod pagination;
 mod persistent;
 use std::{
@@ -313,12 +314,13 @@ fn execute(store: &Store, client: &Client, options: Options) -> Result<()> {
             }
             let mut rpc = Rpc::open(&cfg, client, &server, timeout)?;
             let result = rpc.request("tools/call", json!({"name":tool,"arguments":args}))?;
+            let failed = outcome::failed(&result)?;
             if json {
                 ui_println!("{result}");
             } else {
                 show_result(&result)?;
             }
-            ensure!(result["isError"] != true, "MCP tool returned an error");
+            ensure!(!failed, "MCP tool returned an error");
         }
     }
     Ok(())
