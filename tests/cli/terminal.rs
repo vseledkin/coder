@@ -1182,14 +1182,23 @@ fn gateway_picker_survives_protocol_switches_and_refreshes_saved_models() {
 #[test]
 fn foreground_shell_during_inference() {
     let mut rows = Vec::new();
-    for (allow, private, stop, late) in [
-        (false, false, false, false),
-        (false, true, false, false),
-        (true, true, false, false),
-        (true, false, false, false),
-        (true, false, true, false),
-        (true, false, false, true),
+    #[derive(Clone, Copy, PartialEq)]
+    enum Boundary {
+        Answer,
+        Tool,
+        Idle,
+    }
+    use Boundary::*;
+    for (allow, private, stop, boundary) in [
+        (false, false, false, Answer),
+        (false, true, false, Answer),
+        (true, true, false, Tool),
+        (true, false, false, Tool),
+        (true, false, true, Tool),
+        (true, false, false, Idle),
+        (true, false, false, Answer),
     ] {
+        let late = boundary == Idle;
         let f = Fixture::new();
         fs::write(
             f.home.path().join("config.json"),
@@ -1228,11 +1237,15 @@ fn foreground_shell_during_inference() {
             }
         }
         let before = fs::read(f.home.path().join("count")).unwrap_or_default();
-        if allow && !late {
+        if boundary == Tool {
             reply(first, 200, bash("printf agent-output"));
         } else {
             reply(first, 200, text("initial finished"));
-            t.wait("initial finished");
+        }
+        if late || !allow {
+            // Text can already be visible while the agent is still consuming
+            // its inbox. Only the receipt signals the idle session boundary.
+            t.wait("Worked for");
             if late {
                 fs::write(f.home.path().join("release"), "").unwrap();
                 t.wait("with your next message");
@@ -1263,8 +1276,10 @@ fn foreground_shell_during_inference() {
         }
         if late || !allow {
             assert!(input.contains("follow up"), "{input}");
-        } else {
+        } else if boundary == Tool {
             assert!(input.contains("agent-output"), "{input}");
+        } else {
+            assert!(input.contains("initial finished"), "{input}");
         }
         reply(req, 200, text("completed next request"));
         t.wait("completed next request");
@@ -1285,11 +1300,13 @@ fn foreground_shell_during_inference() {
             allow.into(),
             private.into(),
             stop.into(),
-            late.into(),
+            boundary as u64,
             before.len() as u64,
             copies as u64,
             transcript.matches("foreground-ready").count() as u64,
             images as u64,
+            input.contains("follow up").into(),
+            input.contains("agent-output").into(),
         ]);
     }
     super::design::observe("manual.json", &rows);

@@ -171,14 +171,17 @@ def Coder.navigation : List (List Nat) :=
 
 open Coder.Manual in
 def Coder.manual : List (List Nat) :=
-  [(false, false, false, false), (false, true, false, false),
-   (true, true, false, false), (true, false, false, false),
-   (true, false, true, false), (true, false, false, true)].map fun (grant, hidden, stop, late) =>
+  -- The first reply is an answer (0), a tool call (1), or already committed (2).
+  [(false, false, false, 0), (false, true, false, 0),
+   (true, true, false, 1), (true, false, false, 1),
+   (true, false, true, 1), (true, false, false, 2),
+   (true, false, false, 0)].map fun (grant, hidden, stop, boundary) =>
     let env : Field → Bool := fun
       | .granted => grant
       | .available => true
       | .privateMode => hidden
       | .killed | .cancelled => stop
-    let visible := (deliver ⟨env, !stop, !late⟩).isSome.toNat
-    [grant.toNat, hidden.toNat, stop.toNat, late.toNat, (allows env runGuard).toNat,
-     visible, visible, 0]
+    let result := deliver ⟨env, !stop, boundary != 2⟩
+    let followUp := boundary != 1 && result != some Destination.queue
+    [grant.toNat, hidden.toNat, stop.toNat, boundary, (allows env runGuard).toNat,
+     result.isSome.toNat, result.isSome.toNat, 0, followUp.toNat, (boundary == 1).toNat]
