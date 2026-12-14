@@ -55,6 +55,7 @@ fn complete(socket: &mut Socket, mut reply: Value) {
 }
 
 const PROMPTS: [&str; 3] = ["first note", "Inspect second", "last note"];
+const TYPED: [&str; 3] = ["first note", "/inspect second", "last note"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum End {
@@ -62,6 +63,32 @@ enum End {
     Tool,
     Disconnect,
     Split,
+    Cancel,
+    Refusal,
+}
+
+fn recover(terminal: &mut Terminal) {
+    terminal.wait_for("back in the input", "enter queues a message");
+    let screen = terminal.visible();
+    assert!(screen.contains("independent-marker"), "{screen}");
+    for line in TYPED {
+        assert_eq!(screen.matches(line).count(), 1, "{screen}");
+    }
+    terminal.send("\r");
+}
+
+fn draft(req: &Value) -> Vec<u64> {
+    let input = &req["input"];
+    for fragment in ["initial reply", "temporary fragment", "independent-marker"] {
+        assert!(!input.to_string().contains(fragment), "{input}");
+    }
+    let last = input.as_array().unwrap().last().unwrap();
+    last["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .split("\n\n")
+        .flat_map(|line| [TYPED.iter().position(|&p| p == line).unwrap() as u64, 2])
+        .collect()
 }
 
 fn run(mask: u64, end: End) -> Vec<u64> {
@@ -82,7 +109,7 @@ fn run(mask: u64, end: End) -> Vec<u64> {
         .to_string(),
     )
     .unwrap();
-    let mut terminal = Terminal::sized(&f, &["--allow-bash"], 32, 124);
+    let mut terminal = Terminal::sized(&f, &["--allow-bash"], 50, 124);
     terminal.wait("Ask anything");
     terminal.send("begin\r");
     let (mut ws, _) = open(&server);
@@ -95,6 +122,12 @@ fn run(mask: u64, end: End) -> Vec<u64> {
         );
     }
     fs::write(home.join("commands/inspect.md"), "Changed after submission").unwrap();
+    if matches!(end, End::Disconnect | End::Cancel) {
+        send(
+            &mut ws,
+            json!({"type":"response.output_text.delta","delta":"initial reply"}),
+        );
+    }
     for i in 0..3 {
         if i == 2 && end != End::Tool {
             // A final acknowledgement can arrive after the response has ended.
@@ -123,6 +156,26 @@ fn run(mask: u64, end: End) -> Vec<u64> {
         );
         if matches!(end, End::Answer | End::Split) {
             complete(&mut ws, text("continued reply"));
+        } else if end == End::Refusal {
+            complete(
+                &mut ws,
+                json!({"status":"completed","output":[
+                    {"type":"message","content":[{"type":"refusal","refusal":"Declined."}]}
+                ]}),
+            );
+        } else {
+            send(
+                &mut ws,
+                json!({"type":"response.output_text.delta","delta":"temporary fragment"}),
+            );
+            terminal.wait("temporary fragment");
+            assert!(terminal.visible().contains("initial reply"));
+            terminal.send("!!printf independent-$(printf marker)\r");
+            terminal.wait("exit 0");
+            if end == End::Cancel {
+                terminal.send("\x1b");
+                terminal.wait("Interrupted");
+            }
         }
     }
     drop(ws);
@@ -142,17 +195,38 @@ fn run(mask: u64, end: End) -> Vec<u64> {
                 .contains("first note")
         );
         reply(fallback, 400, json!({"error":{"message":"test failure"}}));
-        terminal.wait("back in the input");
-        terminal.send("\r");
+        recover(&mut terminal);
         let mut retry = request();
-        let req = body(&mut retry);
-        let last = req["input"].as_array().unwrap().last().unwrap();
-        for line in last["content"][0]["text"].as_str().unwrap().split("\n\n") {
-            let original = ["first note", "/inspect second", "last note"];
-            restored.extend([original.iter().position(|&p| p == line).unwrap() as u64, 2]);
-        }
-        assert_eq!(restored, [0, 2, 1, 2, 2, 2]);
+        restored = draft(&body(&mut retry));
         reply(retry, 200, text("recovered"));
+    } else if end == End::Cancel {
+        recover(&mut terminal);
+        let (mut next, req) = open(&server);
+        restored = draft(&req);
+        complete(&mut next, text("recovered"));
+    } else if end == End::Refusal {
+        // Only the middle steer was rejected. It must still be editable
+        // by its original spelling after the final response refuses.
+        terminal.wait_for("1 back in the input", "enter queues a message");
+        let screen = terminal.visible();
+        let returned = screen
+            .lines()
+            .rev()
+            .find_map(|line| line.trim().strip_prefix("› "))
+            .unwrap();
+        let id = TYPED
+            .iter()
+            .position(|&p| p == returned)
+            .unwrap_or_else(|| panic!("{screen}"));
+        terminal.send("\r");
+        let (mut next, req) = open(&server);
+        let last = req["input"].as_array().unwrap().last().unwrap();
+        assert_eq!(
+            last["content"][0]["text"],
+            "Changed after submission\n\nsecond"
+        );
+        restored.extend([id as u64, 2]);
+        complete(&mut next, text("recovered"));
     } else if mask != 7 || end == End::Tool {
         let (mut next, req) = open(&server);
         let users: Vec<_> = req["input"]
@@ -175,17 +249,36 @@ fn run(mask: u64, end: End) -> Vec<u64> {
         complete(&mut next, text("next reply"));
     }
     terminal.wait("Worked for");
+    let screen = terminal.visible();
     terminal.finish();
     let dir = session(&f);
     let meta: Value =
         serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap();
     let mut row = vec![mask, end as u64, meta["model_calls"].as_u64().unwrap()];
-    let mut batch = 0;
-    for line in fs::read_to_string(dir.join("log/journal.jsonl"))
+    let journal: Vec<Value> = fs::read_to_string(dir.join("log/journal.jsonl"))
         .unwrap()
         .lines()
-    {
-        let event: Value = serde_json::from_str(line).unwrap();
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    for reply in [
+        "initial reply",
+        "middle reply",
+        "continued reply",
+        "temporary fragment",
+    ] {
+        let copies = screen.matches(reply).count();
+        assert_eq!(
+            copies,
+            journal
+                .iter()
+                .filter(|e| e["kind"] == "assistant" && e["text"] == reply)
+                .count(),
+            "{screen}\n{journal:?}"
+        );
+        row.push(copies as u64);
+    }
+    let mut batch = 0;
+    for event in journal {
         if event["kind"] == "assistant" {
             batch += 1;
         }
@@ -207,5 +300,7 @@ fn batch_delivery_and_recovery() {
     rows.push(run(7, End::Tool));
     rows.push(run(5, End::Disconnect));
     rows.push(run(7, End::Split));
+    rows.push(run(7, End::Cancel));
+    rows.push(run(5, End::Refusal));
     observe("steering.json", &rows);
 }

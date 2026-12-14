@@ -664,19 +664,83 @@ fn busy_image_drafts_require_resubmission_and_keep_original_bytes_through_recall
 
 #[test]
 fn retry_discards_the_interrupted_reply_only() {
-    let mut s = Screen::default();
+    use super::{Entry, Step};
+    let mut s = Screen {
+        thinking: "full".into(),
+        ..Default::default()
+    };
     s.update(Update::Delta("previous answer".into()));
     s.update(Update::End);
+    s.update(Update::Thought("temporary summary".into()));
+    s.update(Update::ThoughtEnd(true));
+    s.update(Update::Delta("partial answer".into()));
+    s.update(Update::Continuation(vec!["provisional".into()]));
     s.update(Update::Delta("Hello there".into()));
     s.update(Update::Thought("discarded".into()));
+    let before = lines(&draw(&mut s, 100, 24)).join("\n");
+    assert!(
+        before.contains("temporary summary") && before.contains("provisional"),
+        "{before}"
+    );
     s.update(Update::Retry);
     assert!(s.thought.is_empty());
+    assert_eq!(s.streamed, "previous answer".len());
     s.update(Update::Delta("Hello there, completed".into()));
     s.update(Update::End);
     let view = lines(&draw(&mut s, 100, 24)).join("\n");
     assert!(view.contains("previous answer"));
     assert_eq!(view.matches("Hello there").count(), 1);
     assert!(view.contains("completed"));
+    assert!(!view.contains("temporary") && !view.contains("provisional"));
+
+    // Exercise both command slots while the log reaches its retention
+    // limit. The oldest provisional entry is evicted before settlement.
+    let mut rows = Vec::new();
+    for mask in 0..16u64 {
+        for success in [false, true] {
+            let mut log = super::Log::default();
+            log.stream_entry(Entry::User("evicted".into()));
+            for _ in 0..9994 {
+                log.push(Entry::Note(String::new(), true));
+            }
+            for i in 0..4 {
+                let entry = Entry::Note((i + 1).to_string(), true);
+                if mask & (1 << i) != 0 {
+                    log.stream_entry(entry);
+                } else {
+                    log.push(entry);
+                }
+                if i == 0 {
+                    log.foreground(Step::new("manual".into(), String::new(), true));
+                } else if i == 2 {
+                    log.add_step(Step::new("agent".into(), String::new(), false));
+                }
+            }
+            if success {
+                log.commit();
+            }
+            log.rollback();
+            log.update_foreground("5".into(), true);
+            log.update_step("6".into(), true);
+            let mut row = vec![mask, success.into()];
+            for entry in log.entries.iter().skip(9994) {
+                let value = match entry {
+                    Entry::Note(text, _) => text,
+                    Entry::Commands(group) => &group[0].output,
+                    _ => panic!("unexpected transcript entry"),
+                };
+                row.push(value.parse().unwrap());
+            }
+            rows.push(row);
+        }
+    }
+    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+        std::fs::write(
+            std::path::PathBuf::from(dir).join("transcript.json"),
+            serde_json::to_vec(&rows).unwrap(),
+        )
+        .unwrap();
+    }
 }
 
 #[test]

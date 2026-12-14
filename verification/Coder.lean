@@ -1,4 +1,5 @@
 import Coder.Framing
+import Coder.Transcript
 import Coder.Steering
 import Coder.Manual
 import Coder.Draft
@@ -190,18 +191,32 @@ def Coder.manual : List (List Nat) :=
 
 open Coder.Steering in
 def Coder.steering : List (List Nat) :=
-  -- Endings are ordinary answer, tool, failed exchange, or two continuations.
-  let cases : List (Nat × Nat) := (List.range 8).map (fun i => (i, 0)) ++ [(7, 1), (5, 2), (7, 3)]
+  -- Ordinary answer, tool, disconnect, two continuations, Escape or refusal.
+  let cases : List (Nat × Nat) := (List.range 8).map (fun i => (i, 0)) ++
+    [(7, 1), (5, 2), (7, 3), (7, 4), (5, 5)]
   cases.map fun (mask, ending) =>
     let acks := (List.range 3).flatMap fun i =>
       (if ending == 3 && i == 2 then [Event.next] else []) ++ [Event.ack (mask.testBit i)]
     let s := run ([Event.send, Event.send, Event.send] ++ acks ++ (if ending == 1 then [] else [Event.next]))
-    let success := ending != 2
+    let success := ending != 2 && ending != 4
     let batches := if success then s.prior else []
     let queued := returned s success
     let calls := 1 + batches.length + (success && !queued.isEmpty).toNat
     let delivered := batches.zipIdx.flatMap fun (ids, k) => ids.flatMap fun i => [i, k + 1]
-    [mask, ending, calls] ++ delivered ++ queued.flatMap fun i => [i, if success then 0 else 2]
+    -- Refusal ends a completed exchange, restoring only the unconsumed messages.
+    let automatic := success && ending != 5
+    let replies := [(success && ending != 1).toNat, (batches.length == 2).toNat,
+                    (automatic && !batches.isEmpty).toNat, 0]
+    [mask, ending, calls] ++ replies ++ delivered ++ queued.flatMap fun i => [i, if automatic then 0 else 2]
+
+open Coder.Transcript in
+def Coder.transcript : List (List Nat) :=
+  (List.range 16).flatMap fun mask =>
+    let rows : List Row := [(1, mask.testBit 0), (5, false), (2, mask.testBit 1),
+                            (3, mask.testBit 2), (6, false), (4, mask.testBit 3)]
+    [false, true].map fun success =>
+      let marked := if success then [] else pending 0 rows
+      [mask, success.toNat] ++ scan 0 marked (rows.map Prod.fst)
 
 open Coder.Steering in
 def Coder.withdrawal : List (List Nat) :=

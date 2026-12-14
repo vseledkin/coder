@@ -286,7 +286,7 @@ pub(crate) struct Timing {
 }
 
 /// Each completed response is followed by the messages its continuation consumed.
-type Continuations = std::cell::RefCell<Vec<(Value, Vec<String>)>>;
+type Continuations = std::cell::RefCell<Vec<(crate::agent::Turn, Vec<String>)>>;
 
 pub struct Transport<'a> {
     pub(crate) timing: std::cell::Cell<Timing>,

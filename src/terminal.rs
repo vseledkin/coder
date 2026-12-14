@@ -89,6 +89,7 @@ enum Update {
     Suggestion(Option<String>),
     Delta(String),
     End,
+    Continuation(Vec<String>),
     Retry,
     RetryWait(Option<(Instant, Duration, String)>),
     Tool(Step),
@@ -186,6 +187,9 @@ pub fn retry() {
 }
 pub fn end() {
     send(Update::End);
+}
+pub(crate) fn continuation<'a>(messages: impl Iterator<Item = &'a str>) {
+    send(Update::Continuation(messages.map(clean).collect()));
 }
 pub fn tool(cmd: &str, description: &str, manual: bool) {
     if enabled() {
@@ -670,7 +674,7 @@ impl Screen {
             && let Some(note) = crate::reasoning::note(&self.thought, finished, true)
         {
             self.log.close();
-            self.log.push(Entry::Note(note, true));
+            self.log.stream_entry(Entry::Note(note, true));
         }
         self.thought.clear();
         self.thought_ready = false;
@@ -723,19 +727,23 @@ impl Screen {
             Update::ThoughtEnd(finished) => self.finish_thought(finished),
             Update::RetryWait(wait) => self.retry_wait = wait,
             Update::Retry => {
-                self.streamed = self
-                    .streamed
-                    .saturating_sub(self.log.partial.chars().count());
-                self.log.partial.clear();
+                self.streamed = self.streamed.saturating_sub(self.log.rollback());
                 self.thought.clear();
                 self.thought_ready = false;
             }
-            Update::End => {
+            Update::End | Update::Continuation(_) => {
                 if !self.log.partial.is_empty() {
                     self.edit = None;
                 }
                 self.finish_thought(true);
                 self.log.close();
+                if let Update::Continuation(messages) = u {
+                    for line in messages {
+                        self.log.stream_entry(Entry::User(line));
+                    }
+                } else {
+                    self.log.commit();
+                }
             }
             Update::Receipt(status) => {
                 self.edit = None;

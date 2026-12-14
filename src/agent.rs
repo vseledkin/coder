@@ -124,12 +124,12 @@ pub(crate) fn stop_status(error: &anyhow::Error) -> &'static str {
     }
 }
 
-struct Turn {
+pub(crate) struct Turn {
     usage: Value,
     cutoff: Option<Value>,
     items: Vec<Value>,
     calls: Vec<Call>,
-    text: String,
+    pub(crate) text: String,
 }
 
 impl Turn {
@@ -234,7 +234,7 @@ fn reply_text(content: &Value) -> String {
         .collect()
 }
 
-fn decode_response(mut data: Value) -> Result<Turn> {
+pub(crate) fn decode_response(mut data: Value) -> Result<Turn> {
     ensure!(
         matches!(field(&data, "status"), Some("completed" | "incomplete")),
         "Model response failed"
@@ -744,8 +744,7 @@ pub fn run(
             }
             result => result,
         };
-        for (prior, messages) in http.continued.take() {
-            let mut first = decode_response(prior)?;
+        for (mut first, messages) in http.continued.take() {
             if session.record.config["keep_reasoning_items"] == false {
                 omit_reasoning(&mut first.items, &route.provider);
             }

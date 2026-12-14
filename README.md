@@ -126,10 +126,13 @@ proxies use CONNECT. An unavailable WebSocket falls back to HTTP.
 
 You can send several follow-ups before the service acknowledges the first.
 Coder tracks them by submission order, so identical messages stay separate.
-When a continuation starts, Coder records the accepted messages together.
+When a continuation starts, Coder shows the accepted messages together.
 Refused messages and those still waiting at a tool call keep their order
-for the next step. If the connection fails before the exchange finishes,
-Coder returns the outstanding batch to the queue.
+for the next step. Until the exchange finishes, the replies and follow-ups
+on screen are provisional. If the continuation disconnects or you press
+Escape, the full-screen terminal removes those entries and returns the
+messages to the queue. Output from commands you ran stays visible. If the
+turn stops, the editor restores unsent messages as you typed them.
 
 If Coder needs credentials before it can send a message, the full-screen
 editor offers sign-in and restores your draft, including any dropped

@@ -81,6 +81,10 @@ impl Terminal {
         self.keys.write_all(keys.as_bytes()).unwrap();
     }
 
+    pub(super) fn visible(&self) -> String {
+        self.screen.screen().contents()
+    }
+
     #[track_caller]
     pub(super) fn wait(&mut self, needle: &str) {
         self.wait_for(needle, "");
@@ -90,7 +94,7 @@ impl Terminal {
     pub(super) fn wait_for(&mut self, needle: &str, absent: &str) {
         let start = Instant::now();
         loop {
-            let visible = self.screen.screen().contents();
+            let visible = self.visible();
             if self.changed
                 && visible.contains(needle)
                 && (absent.is_empty() || !visible.contains(absent))

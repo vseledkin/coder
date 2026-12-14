@@ -119,3 +119,17 @@ if lake env lean -s65536 "$dir/DraftMutation.lean" > "$dir/draft-mutation.log" 2
     exit 1
 fi
 echo 'Lean rejected the changed clipboard recall as expected.'
+
+# Reintroduce the first provisional reply after a disconnected continuation.
+{
+    echo 'import Coder'
+    sed -n '/^theorem steeringAgrees /s/\[5,2,1,0,0,0,0,/[5,2,1,1,0,0,0,/p' "$dir/Replay.lean"
+} > "$dir/RollbackMutation.lean"
+if lake env lean -s65536 "$dir/RollbackMutation.lean" > "$dir/rollback-mutation.log" 2>&1 ||
+    ! grep -Fq 'Coder.steering =' "$dir/rollback-mutation.log" ||
+    ! grep -q 'is false' "$dir/rollback-mutation.log"; then
+    cat "$dir/rollback-mutation.log"
+    echo 'Expected Lean to reject the stale reply after disconnect' >&2
+    exit 1
+fi
+echo 'Lean rejected the stale reply after disconnect as expected.'

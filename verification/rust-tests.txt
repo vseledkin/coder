@@ -251,7 +251,7 @@ core terminal::tests::queue_withdrawal_preserves_duplicates_and_restores_draft w
 core terminal::tests::reasoning_picker_shows_on_only_for_a_toggle
 core terminal::tests::resize_keeps_long_multiline_drafts_and_status
 core terminal::tests::retries_show_the_remaining_wait_and_expanded_commands_keep_heredocs
-core terminal::tests::retry_discards_the_interrupted_reply_only
+core terminal::tests::retry_discards_the_interrupted_reply_only transcript
 core terminal::tests::ruler_adapts_to_tiny_terminals_menus_and_empty_sessions
 core terminal::tests::ruler_distinguishes_early_compaction_from_reserved_space
 core terminal::tests::ruler_shows_context_counts_and_theme_colors_at_each_boundary

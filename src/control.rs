@@ -384,11 +384,27 @@ impl Control {
         }
         self.text.borrow_mut().clear();
     }
-    pub fn complete(&self, text: &str) {
+    fn finish_text(&self, text: &str) {
         let suffix = text.strip_prefix(self.text.borrow().as_str());
         if let Some(rest) = suffix.filter(|s| !s.is_empty()) {
             self.delta(rest);
         }
+    }
+    pub(crate) fn continue_response<'a>(
+        &self,
+        text: &str,
+        messages: impl Iterator<Item = &'a str>,
+    ) {
+        self.finish_text(text);
+        if crate::terminal::enabled() {
+            crate::terminal::continuation(messages);
+            self.text.borrow_mut().clear();
+        } else {
+            self.reset_stream();
+        }
+    }
+    pub fn complete(&self, text: &str) {
+        self.finish_text(text);
         self.reset_stream();
     }
     pub fn partial(&self) -> String {

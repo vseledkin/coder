@@ -83,3 +83,32 @@ Coder keeps the original and expanded text together for each submission.
 The [terminal regression](tests/cli/terminal.rs) changes the template
 between identical submissions, injects an HTTP 400 and checks that both
 original commands return to the editor.
+
+## FH-004 · Accepting a later message removes the wrong draft
+
+**Impact** · The terminal can show an already delivered message as pending
+and lose the spelling of a different command. This needs no duplicate
+commands or template changes.
+
+In a temporary copy, with an `inspect.md` template of `Inspect $ARGUMENTS`,
+I ran these calls on an isolated `Interactive` session.
+
+```python
+ui.busy = True
+ui.handle("/inspect first")
+ui.handle("last")
+ui.agent.steered(["last"])
+print(ui.queued, ui.agent._inbox)
+ui.return_pending()
+print(ui.prefill)
+```
+
+The UI queue contained `['last']` while the agent inbox held
+`[('Inspect first', [])]`. The draft became `Inspect first`.
+`Agent.steered` removes the accepted text from the inbox, but
+`Interactive.observe` always removes the first displayed message.
+
+Coder tracks each send by position. The [WebSocket regression](tests/cli/steering.rs)
+accepts the first and last sends and rejects the middle command. After
+the continuation refuses, the editor shows only `/inspect second`. Pressing
+Enter expands it again using the current template.

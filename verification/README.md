@@ -19,6 +19,7 @@ User prompt and connection settings
 ├── Binding            resolve an MCP name against the editor's saved history
 ├── Framing            read one request across delayed writes on a persistent MCP socket
 ├── Steering           accept, withdraw, deliver or recover queued follow-ups
+├── Transcript         keep a completed exchange or remove provisional entries on retry
 ├── Effort.fit         choose an offered reasoning level
 └── Design.step        handle one provider exchange
     ├── Transport      submit → WebSocket → optional HTTP fallback
@@ -43,7 +44,8 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
-| [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check eleven histories including all eight acknowledgement patterns for three messages, a tool call, a disconnect with failed HTTP fallback and two consecutive continuations. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
+| [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check thirteen histories covering all eight acknowledgement patterns for three messages, a tool call, failed HTTP fallback, two continuations, Escape and refusal. They compare visible replies with the journal and check resubmission of restored drafts. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
+| [Transcript](Coder/Transcript.lean) proves the ordered deletion algorithm keeps exactly the durable rows, preserves command positions after reindexing and shifts pending indices correctly when the oldest entry expires. | The [retry test](../src/terminal/tests.rs) records 32 outcomes at the 10,000-entry limit. Each case updates both running commands after committing or discarding a mix of provisional and durable rows. |
 | [Framing](Coder/Framing.lean) proves that splitting one line into timely chunks preserves its contents and identifies waits that expire. | [Persistent worker tests](../tests/cli/runtime.rs) send a real ping at once, after 120 ms, partly before a delay and with just the newline delayed. They verify that the same worker handles two tool calls across these probes. |
 | [Manual](Coder/Manual.lean) requires a grant and an available session. Only an exited, shared command that escaped cancellation and timeout contributes context. Any history of private commands contributes none. | [Shell policy](../src/shell/policy.rs) is checked against the Lean rendering. [Terminal tests](../tests/cli/terminal.rs) hold a real request open across seven combinations of permission, private mode, interruption and late completion. They record execution, copies of output in requests and transcripts, and attached image counts. |
 | [Switch](Coder/Switch.lean) handles empty and populated forks, a fresh chat and the next prompt's turn budget. It composes the preference history and agent bounds. | [Branch tests](../tests/cli/options.rs) drive eight combinations of command, history and launch flags. They observe session creation, prior input, active settings and saved settings. [Budget tests](../tests/cli/limits.rs) count calls and stops across nine switches with a cutoff followed by a possible answer. |
@@ -86,10 +88,10 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Five negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Six negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
-after TLS failure, continuation of the wrong session and a clipboard marker
-leaking into recall after recovery.
+after TLS failure, continuation of the wrong session, a clipboard marker
+leaking into recall and a discarded reply remaining visible after disconnect.
 
 For the two pure shell predicates, [Manual.lean](Coder/Manual.lean) defines
 the semantics of conjunctions over immutable Boolean parameters and renders
@@ -108,6 +110,13 @@ attachments only for a fresh draft. This assumes the Rust enum and
 acknowledgements, one per send, with no consumption until a continuation
 starts. The model counts positions even when two prompts have the same
 text. The terminal comparisons exercise that case independently.
+
+The transcript proof starts with an ordered log tagged by ownership. It
+assumes commands are durable, the removal list contains exactly the
+provisional positions and the Rust operations on indices implement the
+modeled arithmetic. The tests exercise tagging, terminal rendering, queue
+recovery and persistence. The proof does not cover those effects or
+retract text already written to plain stdout.
 
 The framing proof starts with chunks of a valid request through its first
 newline and a per-read timeout. The kernel does not model socket flags,

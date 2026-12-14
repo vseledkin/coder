@@ -39,7 +39,7 @@ struct Chain<'a> {
     sent: Vec<Option<crate::terminal::Input>>,
     acknowledged: usize,
     accepted: Vec<usize>,
-    prior: Vec<(Value, Vec<usize>)>,
+    prior: Vec<(crate::agent::Turn, Vec<usize>)>,
 }
 
 impl Chain<'_> {
@@ -58,12 +58,10 @@ impl Chain<'_> {
 
     fn begin_continuation(&mut self, previous: Value) -> Result<()> {
         ensure!(!self.accepted.is_empty(), "Unexpected model continuation");
-        self.control.reset_stream();
-        for &index in &self.accepted {
-            if let Some(line) = &self.sent[index] {
-                crate::terminal::delivered(&line.text);
-            }
-        }
+        let previous = crate::agent::decode_response(previous)?;
+        let messages = self.accepted.iter().filter_map(|&i| self.sent[i].as_ref());
+        self.control
+            .continue_response(&previous.text, messages.map(|line| line.text.as_str()));
         self.prior
             .push((previous, std::mem::take(&mut self.accepted)));
         Ok(())
@@ -84,6 +82,11 @@ impl Chain<'_> {
 
 impl Drop for Chain<'_> {
     fn drop(&mut self) {
+        // A fragment after a continuation depends on messages that are going
+        // back to the editor. It must not enter the interrupted session either.
+        if !self.prior.is_empty() {
+            self.control.discard_stream();
+        }
         // Unconsumed entries include refused messages and steers sent at a tool call.
         self.control.unreserve(self.sent.drain(..).flatten());
     }

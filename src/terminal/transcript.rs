@@ -87,6 +87,9 @@ impl Rows {
 pub(super) struct Log {
     pub entries: VecDeque<Entry>,
     pub partial: String,
+    // Sorted positions owned by the current attempt. Notices and manual
+    // commands can arrive between two responses and survive a retry.
+    pending: Vec<usize>,
     active_step: Option<usize>,
     foreground_step: Option<usize>,
     height: usize,
@@ -118,6 +121,11 @@ impl Log {
         self.entries.push_back(e);
         if self.entries.len() > 10000 {
             self.entries.pop_front();
+            self.pending.retain_mut(|i| {
+                let keep = *i != 0;
+                *i = i.saturating_sub(1);
+                keep
+            });
             self.active_step = self.active_step.and_then(|i| i.checked_sub(1));
             self.foreground_step = self.foreground_step.and_then(|i| i.checked_sub(1));
             self.invalidate();
@@ -126,8 +134,41 @@ impl Log {
     pub fn close(&mut self) {
         if !self.partial.is_empty() {
             let reply = std::mem::take(&mut self.partial);
-            self.push(Entry::Reply(reply));
+            self.stream_entry(Entry::Reply(reply));
         }
+    }
+    pub fn stream_entry(&mut self, entry: Entry) {
+        self.push(entry);
+        self.pending.push(self.entries.len() - 1);
+    }
+    pub fn commit(&mut self) {
+        self.pending.clear();
+    }
+    pub fn rollback(&mut self) -> usize {
+        let mut chars = self.partial.chars().count();
+        self.partial.clear();
+        if self.pending.is_empty() {
+            return chars;
+        }
+        for i in [&mut self.active_step, &mut self.foreground_step]
+            .into_iter()
+            .flatten()
+        {
+            *i -= self.pending.partition_point(|&p| p < *i);
+        }
+        let mut removed = self.pending.iter().copied().peekable();
+        let mut index = 0;
+        self.entries.retain(|entry| {
+            let discard = removed.next_if_eq(&index).is_some();
+            index += 1;
+            if discard && let Entry::Reply(text) = entry {
+                chars += text.chars().count();
+            }
+            !discard
+        });
+        self.commit();
+        self.invalidate();
+        chars
     }
     pub fn invalidate(&mut self) {
         self.rows.lines.clear();
