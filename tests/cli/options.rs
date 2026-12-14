@@ -219,3 +219,70 @@ fn structured_replies_display_only_assistant_text_and_filter_connection_ids_on_r
         assert_eq!(success(p), "one two\n");
     }
 }
+
+#[test]
+fn session_totals_follow_model_prices_and_limits_keep_higher_quotes_after_resume() {
+    for (reported, cap) in [(0.04, "0.03"), (0.001, "0.014")] {
+        let f = Fixture::new();
+        let child = f.task(&["--model", "gpt-6-astra", "--json"]);
+        let mut response = text("done");
+        response["usage"] = json!({"input_tokens":1000,"output_tokens":100,"cost_usd":reported});
+        reply(f.request("/responses"), 200, response);
+        let output = success(child);
+        let events: Vec<Value> = output
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let usage = events
+            .iter()
+            .find(|event| event["type"] == "usage")
+            .unwrap();
+        assert_eq!(usage["cost_usd"], 0.015);
+        assert_eq!(usage["provider_cost_usd"], reported);
+        assert_eq!(events.last().unwrap()["usage"]["cost_usd"], 0.015);
+        let meta: Value =
+            serde_json::from_slice(&fs::read(session(&f).join(".state/meta.json")).unwrap())
+                .unwrap();
+        assert_eq!(meta["cost_usd"], 0.015);
+        assert!(
+            (meta["cost_limit_extra_usd"].as_f64().unwrap() - (reported - 0.015_f64).max(0.)).abs()
+                < 1e-12
+        );
+        let report = success(f.cmd(&["stats", "--by-model"]).spawn().unwrap());
+        assert!(report.contains("$0.015000 known cost"), "{report}");
+        assert_resume_stops_at_limit(&f, cap);
+    }
+}
+
+#[test]
+fn rounding_a_sub_microdollar_request_to_zero_does_not_disable_the_cap() {
+    let f = Fixture::new();
+    let child = f.task(&["--model", "gpt-6-luna"]);
+    let mut response = text("small call");
+    response["usage"] = json!({"input_tokens":3,"output_tokens":0});
+    reply(f.request("/responses"), 200, response);
+    success(child);
+    let meta: Value =
+        serde_json::from_slice(&fs::read(session(&f).join(".state/meta.json")).unwrap()).unwrap();
+    assert_eq!(meta["cost_usd"], 0.0);
+    assert!(meta["cost_limit_extra_usd"].as_f64().unwrap() > 0.0000002);
+    assert_resume_stops_at_limit(&f, "0.0000002");
+}
+
+fn assert_resume_stops_at_limit(f: &Fixture, cap: &str) {
+    let result = f
+        .cmd(&[
+            "-c",
+            "-p",
+            "continue",
+            "--max-cost-usd",
+            cap,
+            "--timeout-s",
+            "3",
+        ])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("cost limit"));
+    assert!(f.server.try_recv().unwrap().is_none());
+}

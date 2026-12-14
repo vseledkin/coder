@@ -1,6 +1,7 @@
-"""Generate requests and decode replies with the copied Freehand runtime. No network calls."""
+"""Compare requests, replies and prices with the copied runtime, entirely offline."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -156,13 +157,53 @@ def compare(provider, api, index, wire, decoded):
         print(json.dumps(dict(provider=provider, index=index, keep=keep, wire=wire, expected=expected)))
 
 
+def pricing(agent, root):
+    """Calculate expected totals and individual journal amounts in the real runtime."""
+    cache = {"models": {
+        "gpt-6-astra": {"pricing": {"input": 4.0, "output": 9.0}},
+        "unlisted": {"pricing": {"input": 0.0005, "output": 0.0008}},
+        "claude-custom": {"pricing": {"input": 0.0004, "output": 0.0001}},
+    }}
+    (agent._auth.home() / "models.json").write_text(json.dumps(cache))
+
+    def compare_steps(name, inputs, rates=None, quote=None):
+        instance = agent.Agent(root / "session")
+        instance.cfg.update(model=name, pricing_per_token=rates)
+        entries = []
+        instance.journal = lambda kind, **fields: entries.append(fields)
+        steps = []
+        for count in inputs:
+            usage = {"input_tokens": count, "output_tokens": 19,
+                     "input_tokens_details": {"cached_tokens": 61, "cache_write_tokens": 11}}
+            if quote is not None:
+                usage["cost_usd"] = quote
+            instance.account({"usage": usage})
+            steps.append(dict(usage=usage, charge=entries[-1]["cost_usd"], total=instance.meta["cost_usd"],
+                              known=instance.meta["cost_known"]))
+        print(json.dumps(dict(model=name, pricing_per_token=rates, steps=steps, cache=cache)))
+
+    for name, rate in agent.PRICING.items():
+        threshold = rate.get("long_above", agent.LONG_CONTEXT_ABOVE)
+        compare_steps(name, [100, threshold, threshold + 1])
+        compare_steps("gateway/team-" + name + ":latest@pool", [3456], quote=1.45)
+    compare_steps("gpt-6-astra", [3821], rates={"input": 0.004, "output": 0.001}, quote=1.1)
+    compare_steps("org/Unlisted:trial@pool", [123], quote=0.67)
+    compare_steps("global.anthropic.claude-custom:0", [234], quote=0.67)
+    compare_steps("unknown", [123], quote=0.01234567)
+    compare_steps("unknown", [123])
+
+
 with tempfile.TemporaryDirectory() as temp:
+    os.environ["FREEHAND_HOME"] = str(Path(temp) / "home")
     runtime = Path(temp) / "runtime"
     shutil.copytree("external/FreeHand-main/src/freehand/runtime", runtime,
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     sys.path.insert(0, str(runtime))
     import providers
-    if sys.argv[1:] == ["replies"]:
+    if sys.argv[1:] == ["pricing"]:
+        import agent
+        pricing(agent, Path(temp))
+    elif sys.argv[1:] == ["replies"]:
         replies(providers)
     else:
         cases(providers)

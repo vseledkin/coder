@@ -1373,6 +1373,9 @@ impl Session {
         };
 
         let mut event = json!({"type":"usage","request_model":route.model,"model":route.model,"input_tokens":delta("input_tokens"),"cached_tokens":delta("cached_tokens"),"cache_write_tokens":delta("cache_write_tokens"),"output_tokens":delta("output_tokens"),"input":delta("input_tokens"),"output":delta("output_tokens"),"cost_known":cost.is_some(),"cost_usd":cost,"turn":after["turn"]});
+        if let Some(reported) = Meter::reported_cost(usage) {
+            event["provider_cost_usd"] = json!(reported);
+        }
         event["latency_s"] = json!(latency);
         event["reasoning_tokens"] = json!(delta("reasoning_tokens"));
         if let Some(Some(trace)) = self.trace.get() {

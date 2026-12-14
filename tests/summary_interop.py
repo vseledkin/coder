@@ -21,7 +21,8 @@ def test_summary_titles_and_cache_prices(tmp_path, monkeypatch, model, counts, f
 
     def stream(resp):
         resp["usage"] = {
-            "input_tokens": inp, "output_tokens": out,
+            # A gateway quote must not overwrite the model or session rates.
+            "input_tokens": inp, "output_tokens": out, "cost_usd": 1.23,
             "input_tokens_details": {"cached_tokens": cached, "cache_write_tokens": written},
         }
         for event in normal(resp):

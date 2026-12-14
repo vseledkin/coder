@@ -94,7 +94,7 @@ struct Cli {
     /// Print newline-delimited events for a headless task
     #[arg(long, requires = "prompt")]
     json: bool,
-    /// Stop at the session's estimated API cost in USD
+    /// Stop at the session's estimated API cost in USD, counting higher provider quotes
     #[arg(long)]
     max_cost_usd: Option<f64>,
     /// Bound the duration of one user task, including Bash and retries

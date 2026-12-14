@@ -43,7 +43,7 @@
   "gpt-6.1-terra": {"context_window":1050000,"per_million":[1,0.05,1.25,5],"long":[2,0.1,2.5,7.5],"long_above":272000},
   "gpt-6.2-astra": {"context_window":1050000,"per_million":[8,0.4,10,40],"long":[16,0.8,20,60],"long_above":272000},
   "gpt-6.2-sol": {"context_window":1050000,"per_million":[2,0.1,2.5,10],"long":[4,0.2,5,15],"long_above":272000},
-  "gpt-6.3-astra": {"context_window":1050000,"per_million":[8,0.4,10,40],"long":[16,0.8,20,60],"long_above":272000},
+  "gpt-6.3-astra": {"context_window":1050000,"fallback_pricing":true,"per_million":[8,0.4,10,40],"long":[16,0.8,20,60],"long_above":272000},
   "gpt-oss-120b": {"context_window":131072,"per_million":[0.15,0.075,0.15,0.6]},
   "grok-4": {"context_window":256000,"per_million":[3,0.75,3,15]},
   "grok-4.5": {"context_window":500000},

@@ -12,8 +12,8 @@ that checkout.
 
 | Command | Evidence | Limits |
 |---|---|---|
-| `make check` | Formatting, Clippy and all-feature Rust tests, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Nine reference-dependent tests run separately. |
-| `make parity` | 1,316 request bodies and 34 decoded replies across three APIs, streamed output limits, tool effects, shared locks, alternating turns with a live Freehand agent, custom prompt reloads, both directions of session handoff, compaction, snapshots, replay and trace verification | Uses scripted replies and a local Python runtime. |
+| `make check` | Formatting, Clippy and all-feature Rust tests, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Ten reference-dependent tests run separately. |
+| `make parity` | 1,316 request bodies and 34 decoded replies across three APIs, 213 pricing checks, streamed output limits, tool effects, shared locks, alternating turns with a live Freehand agent, custom prompt reloads, both directions of session handoff, compaction, snapshots, replay and trace verification | Uses scripted replies and a local Python runtime. |
 | `make parity-cli` | 54 selected upstream cases per executable, two cross-client persistent MCP tests, one HTML export comparison and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
 | `make parity-runtime` | 175 upstream cases per implementation covering Vertex AI setup and inference, standalone tasks, follow-ups, resume, tool effects, rejected edits, images, service tiers, WebSockets, token refresh, limits and retries | Local providers and temporary homes. The [bridge](tests/task_bridge.py) seeds some sessions using Python, checks each program's own version and requires a Rust process invocation for every Coder case. One case sends the Rust event stream to Freehand's retry renderer. |
 | `make parity-terminal` | Eight upstream process cases and fourteen [editing, clipboard, diff, undo and summary cases](tests/terminal_editing.py) per executable, plus one [long-turn comparison](tests/terminal_notifications.py) with four concurrent sessions | Uses pseudo-terminals, simulated appearance reports, captured OSC 52 writes and a loopback model. The notification test waits 30 seconds and checks the bell and off settings. It does not display a macOS notification. |
@@ -29,6 +29,7 @@ that checkout.
 | Home and sign-in | Private home beside a Freehand installation, explicit overrides, trust, masked key entry, canceled sign-in, provider changes, selective logout, OAuth callback and refresh | [Setup](tests/cli/setup.rs), [CLI](tests/cli.rs), [gateway](tests/cli/gateway.rs) |
 | Terminal | Drop capture with escaped filenames, image previews, folded paste edits, undo, queue recovery, missing credentials, model confirmation, theme reports, scrollback, wrapped text selection, suspend and resume, interrupt and terminal restoration | [UI](src/terminal/tests.rs), [Input](src/terminal/vt.rs), [Comparison](tests/parity-terminal.sh), [Job control](tests/cli/terminal.rs), [runtime](tests/cli/runtime.rs) |
 | Provider summaries | Fragmented titles, multiple steps, three display modes, interrupted titles, replay and print mode. Plain chat and print-mode resume check OpenAI and Anthropic request fields. | [Process tests](tests/cli/summaries.rs) and [paired terminals](tests/terminal_editing.py) |
+| Pricing | Compare per-call and accumulated amounts for all 52 Freehand models at and above their thresholds, including gateway aliases, conflicting quotes, custom rates, synced rates and unknown models. Spending limits retain higher quotes across resume. | [Runtime fixtures](tests/provider_requests.py), [accounting comparison](src/agent/conformance.rs) and [limit tests](tests/cli/options.rs) |
 | Cost display | ChatGPT plan estimates retain the API-equivalent label through resume, status, usage and export. Charges for direct API sessions use the regular dollar label. | [Cost tests](tests/cli/summaries.rs) and [paired price checks](tests/summary_interop.py) |
 | Context edits | A real terminal displays a viewed PNG before the next response, chains edits, keeps manual command results after rejection and distinguishes estimated context from measured usage. The 85% warning and Anthropic cache counts have regression tests. | [Terminal sessions](tests/cli/terminal.rs) and [provider checks](tests/cli.rs) |
 | Agent templates | Edits between submissions preserve whitespace, expand provider placeholders and enable or disable progress instructions. A shared session compares the rendered prompt with Freehand on three successive loads. | [Live reload](tests/cli/terminal.rs) and [reference comparison](tests/cli/runtime.rs) |
@@ -78,8 +79,10 @@ that checkout.
   until garbage collection. It refuses to overwrite exports and redacts
   provider diagnostics. Old Coder traces remain readable by Coder.
 - Coder accepts custom prices in home settings as well as session config.
-  Freehand uses the session config for custom prices. Coder gives a provider's
-  reported cost priority over a calculated estimate, including for cost caps.
+  Freehand uses the session config for custom prices. Coder retains its
+  extra GPT-6.3 Astra estimate when neither synced rates nor a provider
+  quote are available. A higher quote counts against a spending limit
+  separately from the displayed total.
 - Coder records known charges as a subtotal if any calls lack prices or
   usage. It keeps the total marked unknown and stops capped runs before
   another call. This avoids treating missing usage as zero cost.

@@ -129,3 +129,50 @@ fn reference_parity_provider_replies() {
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
     println!("{} provider replies matched", cases.len());
 }
+
+#[test]
+#[ignore = "requires the reference checkout and Python 3"]
+fn reference_parity_pricing_and_rounding() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store(temp.path().to_owned());
+    let cases = fixtures("pricing");
+    assert!(cases.len() >= 109, "incomplete pricing fixtures");
+    store
+        .write(
+            "models.json",
+            &serde_json::to_vec(&cases[0]["cache"]).unwrap(),
+        )
+        .unwrap();
+    let mut failures = Vec::new();
+    let mut n = 0;
+    for case in cases {
+        let model = case["model"].as_str().unwrap();
+        let mut meter = crate::usage::Meter::new(&store, model, &case);
+        for step in case["steps"].as_array().unwrap() {
+            n += 1;
+            let cost = meter.record(&step["usage"], false);
+            let meta = meter.meta();
+            let same = |a: Option<f64>, b: Option<f64>| match (a, b) {
+                (Some(x), Some(y)) => (x - y).abs() < 1e-12,
+                (None, None) => true,
+                _ => false,
+            };
+            if !same(cost, step["charge"].as_f64())
+                || !same(meta["cost_usd"].as_f64(), step["total"].as_f64())
+                || meta["cost_known"] != step["known"]
+            {
+                failures.push(format!(
+                    "{model} input {} · expected {} total {} · got {cost:?} total {}",
+                    step["usage"]["input_tokens"], step["charge"], step["total"], meta["cost_usd"]
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {n} price checks differed\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    println!("{n} price checks matched");
+}

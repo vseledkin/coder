@@ -4,7 +4,7 @@
 
 use crate::{auth::Store, history::grouped};
 use serde_json::{Value, json};
-use std::time::Instant;
+use std::{sync::LazyLock, time::Instant};
 
 pub struct Meter {
     timing: crate::transport::Timing,
@@ -13,6 +13,7 @@ pub struct Meter {
     elapsed: f64,
     window: Option<u64>,
     pricing: Value,
+    fallback_pricing: bool,
     turn: u32,
     calls: u64,
     context: Option<u64>,
@@ -22,6 +23,7 @@ pub struct Meter {
     output: u64,
     reasoning: u64,
     cost: f64,
+    limit_extra: f64,
     cost_known: bool,
     complete: bool,
 }
@@ -69,7 +71,7 @@ pub(crate) fn estimate(
     // OpenAI reports 12-hour writes as a subset of writes, at twice the 30-minute rate.
     let extended_rate = rates["cache_write_12h"].as_f64().unwrap_or(2.0 * write);
     Some(
-        input.checked_sub(cached)?.checked_sub(written)? as f64 * plain
+        input.saturating_sub(cached).saturating_sub(written) as f64 * plain
             + cached as f64 * read
             + written.checked_sub(extended)? as f64 * write
             + extended as f64 * extended_rate
@@ -92,31 +94,75 @@ pub(crate) fn context_input(u: &Value) -> Option<u64> {
         })
 }
 
+// Match Python round(value, 6) at decimal halfway points. Scaling the
+// binary float by a million before rounding can change which side it is on.
+fn rounded_usd(value: f64) -> f64 {
+    format!("{value:.6}").parse().expect("formatted USD value")
+}
+
+static CATALOG: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("models.json")).expect("valid bundled model metadata")
+});
+
+/// A deployment can name a gateway, a version and an account as well as its
+/// underlying model. Only the underlying name belongs in the bundled lookup.
+fn base_model(model: &str) -> String {
+    let name = model.split('@').next().unwrap_or_default();
+    let slug = name
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .split(':')
+        .next()
+        .unwrap_or_default();
+    let lower = slug.to_ascii_lowercase();
+    if CATALOG.get(&lower).is_some() {
+        return lower;
+    }
+    for family in [
+        "claude-",
+        "gemini-",
+        "deepseek-",
+        "kimi-",
+        "qwen",
+        "glm-",
+        "minimax-",
+        "grok-",
+    ] {
+        if let Some(index) = lower.find(family) {
+            return lower[index..].to_owned();
+        }
+    }
+    CATALOG
+        .as_object()
+        .expect("model catalog is an object")
+        .keys()
+        .filter(|key| {
+            lower
+                .strip_suffix(key.as_str())
+                .is_some_and(|prefix| prefix.ends_with('-'))
+        })
+        .max_by_key(|key| key.len())
+        .cloned()
+        .unwrap_or_else(|| slug.to_owned())
+}
+
 impl Meter {
     pub fn new(store: &Store, model: &str, settings: &Value) -> Self {
-        let catalog: Value = serde_json::from_str(include_str!("models.json"))
-            .expect("bundled model metadata must be JSON");
-        let cache: Value = store.read("models.json", Value::Null).unwrap_or_default();
-        let slug = model
-            .rsplit('/')
-            .next()
-            .unwrap_or(model)
-            .split('@')
-            .next()
-            .unwrap_or(model)
-            .to_ascii_lowercase();
-        let base = catalog
-            .as_object()
-            .expect("model catalog must be an object")
-            .keys()
-            .filter(|name| slug == **name || slug.ends_with(&format!("-{name}")))
-            .max_by_key(|s| s.len())
-            .unwrap_or(&slug);
-        let cached = cache["models"].get(model).unwrap_or(&cache["models"][base]);
+        let cache = store.read("models.json", Value::Null).unwrap_or_default();
+        let base = base_model(model);
+        let lower = base.to_ascii_lowercase();
+        let bundled = &CATALOG[&lower];
+        let cached = |key: &str| {
+            [model, &base, &lower]
+                .into_iter()
+                .find_map(|id| cache["models"].get(id)?.get(key).filter(|v| !v.is_null()))
+                .unwrap_or(&Value::Null)
+        };
         let window = [
             &settings["context_window"],
-            &cached["context_window"],
-            &catalog[base]["context_window"],
+            cached("context_window"),
+            &bundled["context_window"],
         ]
         .into_iter()
         .find_map(Value::as_u64)
@@ -126,22 +172,26 @@ impl Meter {
         } else {
             window
         };
-        let pricing = [
-            &settings["pricing_per_token"],
-            &cached["pricing"],
-            &catalog[base],
-        ]
-        .into_iter()
-        .find(|v| v.is_object())
-        .cloned()
-        .unwrap_or_default();
+        let configured = &settings["pricing_per_token"];
+        let synced = cached("pricing");
+        let (pricing, fallback_pricing) = if configured.as_object().is_some_and(|m| !m.is_empty()) {
+            (configured, false)
+        } else if bundled["per_million"].is_array() && bundled["fallback_pricing"] != true {
+            (bundled, false)
+        } else if synced.is_object() {
+            (synced, false)
+        } else {
+            // Rates for additional models can estimate missing provider quotes.
+            (bundled, true)
+        };
         Self {
             timing: Default::default(),
             last_latency_s: 0.0,
             start: Instant::now(),
             elapsed: 0.0,
             window,
-            pricing,
+            pricing: pricing.clone(),
+            fallback_pricing,
             turn: 0,
             calls: 0,
             context: None,
@@ -151,6 +201,7 @@ impl Meter {
             output: 0,
             reasoning: 0,
             cost: 0.0,
+            limit_extra: 0.0,
             cost_known: true,
             complete: true,
         }
@@ -182,6 +233,10 @@ impl Meter {
         self.written = count("cache_write_tokens");
         self.reasoning = count("reasoning_tokens");
         self.cost = meta["cost_usd"].as_f64().unwrap_or_default();
+        self.limit_extra = meta["cost_limit_extra_usd"]
+            .as_f64()
+            .unwrap_or_default()
+            .max(0.0);
         self.cost_known =
             meta["cost_known"] != false && (self.calls == 0 || meta["cost_usd"].is_number());
         self.complete = meta["usage_complete"] != false;
@@ -202,6 +257,13 @@ impl Meter {
         let latency = std::mem::take(&mut self.last_latency_s);
         self.timing.latency_s += latency;
         latency
+    }
+
+    pub(crate) fn reported_cost(u: &Value) -> Option<f64> {
+        [&u["cost_usd"], &u["cost"]]
+            .into_iter()
+            .filter_map(Value::as_f64)
+            .find(|cost| *cost >= 0.0 && cost.is_finite())
     }
 
     pub fn record(&mut self, u: &Value, summary: bool) -> Option<f64> {
@@ -249,15 +311,33 @@ impl Meter {
         let extended = details["cache_write_tokens_details"]["ttl_12h_tokens"]
             .as_u64()
             .unwrap_or_default();
-        let cost = u["cost_usd"]
-            .as_f64()
-            .or_else(|| u["cost"].as_f64())
-            .or_else(|| estimate(&self.pricing, input?, cached, written, extended, output?));
-        // An unpriced call prevents enforcing a cap but must not erase the
-        // amounts reported for earlier or later calls, including after resume.
-        self.cost_known &= cost.is_some();
-        self.cost += cost.unwrap_or_default();
-        cost
+        let reported = Self::reported_cost(u);
+        let estimate = input
+            .zip(output)
+            .and_then(|(input, output)| {
+                estimate(&self.pricing, input, cached, written, extended, output)
+            })
+            .filter(|cost| *cost >= 0.0 && cost.is_finite());
+        let cost = if self.fallback_pricing {
+            reported.or(estimate)
+        } else {
+            estimate.or(reported)
+        };
+        // Unknown usage makes a cap unenforceable, but retain any known subtotal.
+        let Some(cost) = cost else {
+            self.cost_known = false;
+            return None;
+        };
+        // Preserve larger provider quotes for the spending limit only. Keeping
+        // the difference lets other clients update the shared session total.
+        let protected = self.cost + self.limit_extra + cost.max(reported.unwrap_or_default());
+        self.cost = rounded_usd(self.cost + cost);
+        self.limit_extra = (protected - self.cost).max(0.0);
+        Some(rounded_usd(cost))
+    }
+
+    pub(crate) fn limit_cost(&self) -> Option<f64> {
+        self.known_cost().map(|cost| cost + self.limit_extra)
     }
 
     pub(crate) fn known_cost(&self) -> Option<f64> {
@@ -374,6 +454,7 @@ impl Meter {
             "input_tokens":self.input,"output_tokens":self.output,"cached_tokens":self.cached,"cache_write_tokens":self.written,
             "reasoning_tokens":self.reasoning,"cost_known":self.cost_known,"cost_usd":self.cost,
             "usage_complete":self.complete,"elapsed_s":self.elapsed+self.start.elapsed().as_secs_f64()});
+        meta["cost_limit_extra_usd"] = json!(self.limit_extra);
         if let Some(auth) = self.timing.auth {
             meta["auth"] = json!(auth);
         }

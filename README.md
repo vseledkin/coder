@@ -891,13 +891,27 @@ Undo leaves the project index and commits alone.
 
 ## Cost estimates
 
-Coder uses a provider-reported cost when present. Otherwise it estimates
-the API equivalent from token usage and rates in `config.json` (`pricing_per_token`),
-the local `models.json` cache, or the [bundled table](src/models.json), in
-that order. Missing rates or incomplete usage can leave the cost unknown.
-The session retains known charges as a subtotal and marks `cost_known`
-false. A run with a cost cap stops before the next model call when Coder
-cannot establish the full cost.
+Coder calculates the session total using the first available source in
+this order.
+
+1. Custom `pricing_per_token` rates in the session's `config.json`.
+2. The [bundled rates](src/models.json) for models priced by Freehand.
+3. Synced rates in the local `models.json` cache.
+4. The cost reported by the provider.
+5. Additional Coder estimates, including GPT-6.3 Astra.
+
+Gateway prefixes, account suffixes and deployment versions are stripped
+for price lookup. The journal records per-call amounts and session totals
+round to six decimal places after each call. A provider quote is retained
+separately as `provider_cost_usd` in the usage event.
+
+For `--max-cost-usd`, Coder counts a higher provider quote against the limit
+and carries amounts smaller than the displayed precision across requests.
+The additional amount used by the limit is saved as `cost_limit_extra_usd`
+so reopening a session keeps the same protection. If a call cannot be priced,
+the session retains its known subtotal and sets `cost_known` to false.
+A capped run then stops before the next request.
+
 For ChatGPT plan sessions, `/usage`, `/status` and exports mark the
 API equivalent with `≈` and “at API prices”. This is an estimate, and
 does not indicate a separate API charge.
@@ -1110,7 +1124,8 @@ ID, state, working directory and paginated tools with each client starting
 the server in turn. An HTML comparison checks legacy clipped replies,
 rewinds, compaction notices and escaped markup on the same saved session.
 Three paired print-mode tests check streamed summary titles, stdout,
-cache writes, long-context pricing and custom rates in a saved session.
+cache writes, long-context pricing and custom rates in a saved session
+with a conflicting provider quote.
 
 `make parity-runtime` runs standalone task tests against Freehand and
 `coder run-session`. The bridge replaces the Python agent entry point with

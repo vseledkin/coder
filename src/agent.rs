@@ -544,7 +544,7 @@ pub fn check_cost(session: &Session, control: &Control) -> Result<()> {
     if let Some(cap) = control.cost_limit {
         let cost = session
             .meter
-            .known_cost()
+            .limit_cost()
             .context("Cannot enforce a cost limit without pricing and usage")?;
         ensure!(cost < cap, Limit::Cost(cap));
     }
