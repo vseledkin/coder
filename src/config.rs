@@ -58,7 +58,7 @@ const RESOURCE_NAME: &str = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 
 pub fn preset(args: &Login) -> Result<Value> {
     let spec = &SERVICES[&args.service];
-    let prompt = |place: &str, offered: &str| -> Result<String> {
+    resolve_preset(args, |place, offered| {
         if !crate::terminal::enabled() {
             return read_line(place, offered);
         }
@@ -71,7 +71,15 @@ pub fn preset(args: &Login) -> Result<Value> {
         let label = field(spec, "label").unwrap_or(&args.service);
         crate::terminal::dialog::text(&format!("{label} {}", place.to_lowercase()), hint, offered)
             .context("Setup canceled. Nothing was saved.")
-    };
+    })
+}
+
+/// Resolve and validate service addresses using the same defaults for login and check.
+pub(crate) fn resolve_preset(
+    args: &Login,
+    prompt: impl Fn(&str, &str) -> Result<String>,
+) -> Result<Value> {
+    let spec = &SERVICES[&args.service];
     let mut cfg = json!({"provider":spec["provider"]});
     let Some(template) = field(spec, "api_base") else {
         return Ok(cfg);

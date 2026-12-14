@@ -22,10 +22,14 @@ mod history;
 mod hook_parity;
 #[path = "cli/image_parity.rs"]
 mod image_parity;
+#[path = "cli/invocation.rs"]
+mod invocation;
 #[path = "cli/limits.rs"]
 mod limits;
 #[path = "cli/listing.rs"]
 mod listing;
+#[path = "cli/maintenance.rs"]
+mod maintenance;
 #[path = "cli/mcp.rs"]
 mod mcp;
 #[path = "cli/options.rs"]

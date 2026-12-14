@@ -9,6 +9,7 @@ reference suite. The runner lists those omissions in a standalone build.
 
 ```text
 User prompt and connection settings
+├── Invocation         reject conflicting tasks and commands before startup
 ├── Launch             pick a previous session or start a new one
 ├── Preferences        separate launch options from saved choices
 ├── Switch             branch, start fresh or change the turn budget
@@ -93,6 +94,7 @@ equals the number of executions of the corresponding journal slot.
 | [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
 | [Attachments](Coder/Attachments.lean) proves that legacy image ranges are disjoint and earlier numbers stay reserved after a rewind. | [ACP session replay](../tests/cli/image_parity.rs) records `imageOwners` across a missing file, a rewind, a named attachment and a legacy handoff. The model assumes decoded numbers and excludes ambiguous files. Filesystem operations remain outside the proof. |
+| [Invocation](Coder/Invocation.lean) proves that rejected launches leave the modeled home unchanged, ordinary chats stay available and both positions of the runner JSON flag agree. | Lean renders the [Rust dispatch decision](../src/invocation.rs). `launchConflicts` measures ten [process invocations](../tests/cli/invocation.rs), including the exit code, unchanged home and presence of a result line. Clap and the filesystem remain outside the proof. |
 | [Choice](Coder/Choice.lean) proves that a valid indexed packet selects a position exactly when it contains a unique primary, and that a missing index is allowed only in a singleton. | Lean renders the [Rust selector](../src/chat/choice.rs). `choicePackets` compares 85 arrays of zero to three choices. `primaryChoice` captures [real commands and replies](../tests/cli/limits.rs) from JSON and streamed alternatives, including billing and saved history. JSON decoding and the HTTP stack remain outside the proof. |
 | [Progress](Coder/Progress.lean) proves when a note is due, the budget bound, rearming, visible reset and saturation. | Lean renders the [Rust scheduler](../src/progress/reminder.rs). `timedNotes` captures clock boundaries. `progressNotes` measures notes on twelve requests and their journal indexes in a [CLI run](../tests/cli/progress.rs). The model takes visibility as an input. Rust tests exercise ANSI stripping and Unicode widths. |
 | [Vim](Coder/Vim.lean) proves bounds, multiplication before saturation and invariance under swapping counts. | [Composer tests](../src/terminal/tests.rs) capture remaining and restored word counts in `vimCounts`. Lean renders the [count functions](../src/terminal/vi/count.rs). The deletion examples start at the first word. Grapheme segmentation, folded content and input decoding are tested separately. |
@@ -138,8 +140,9 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Seventy-seven negative controls require
-Lean to reject selecting an alternate choice, accepting two primary choices,
+`propext`, `Classical.choice` and `Quot.sound`. Seventy-nine negative controls require
+Lean to reject a subcommand overriding a task, a changed home on rejection,
+selecting an alternate choice, accepting two primary choices,
 executing an alternate tool, a fourth reminder, an early reminder, suppression by invisible text,
 reassignment of a missing image, addition of Vim counts,
 deletion of too many words, an incomplete record replacing complete counts, a duplicated

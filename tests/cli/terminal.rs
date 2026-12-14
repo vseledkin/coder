@@ -32,7 +32,12 @@ impl Terminal {
         Self::run(f.cmd(args).current_dir(cwd), rows, cols)
     }
 
-    fn run(command: &mut std::process::Command, rows: u16, cols: u16) -> Self {
+    fn launch(
+        command: &mut Command,
+        rows: u16,
+        cols: u16,
+    ) -> (Child, fs::File, fs::File, LocalFlags) {
+        use nix::fcntl::{FcntlArg, FdFlag, fcntl};
         let pty = openpty(
             Some(&Winsize {
                 ws_row: rows,
@@ -45,6 +50,10 @@ impl Terminal {
         .unwrap();
         let slave = fs::File::from(pty.slave);
         let keys = fs::File::from(pty.master);
+        // The child must not keep its own master alive after a hangup.
+        for fd in [&keys, &slave] {
+            fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC)).unwrap();
+        }
         let flags = tcgetattr(&slave).unwrap().local_flags;
         let child = command
             .process_group(0)
@@ -54,6 +63,11 @@ impl Terminal {
             .stderr(slave.try_clone().unwrap())
             .spawn()
             .unwrap();
+        (child, keys, slave, flags)
+    }
+
+    fn run(command: &mut Command, rows: u16, cols: u16) -> Self {
+        let (child, keys, slave, flags) = Self::launch(command, rows, cols);
         let mut reader = keys.try_clone().unwrap();
         let (tx, output) = mpsc::channel();
         std::thread::spawn(move || {
@@ -139,6 +153,160 @@ impl Drop for Terminal {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+// A normal Terminal owns a second master descriptor on its output reader.
+// Hangup tests read synchronously so dropping the master really closes it.
+fn read_until(master: &mut fs::File, prompt: &str) {
+    use nix::poll::{PollFd, PollFlags, poll};
+    use std::os::fd::AsFd;
+    let mut output = Vec::new();
+    let until = Instant::now() + Duration::from_secs(5);
+    while !String::from_utf8_lossy(&output).contains(prompt) {
+        assert!(Instant::now() < until, "missing {prompt}");
+        let ready = poll(
+            &mut [PollFd::new(master.as_fd(), PollFlags::POLLIN)],
+            100u16,
+        )
+        .unwrap();
+        if ready > 0 {
+            let mut buf = [0; 4096];
+            let n = master.read(&mut buf).unwrap();
+            assert_ne!(n, 0);
+            output.extend_from_slice(&buf[..n]);
+        }
+    }
+}
+
+fn hang_up(master: fs::File, mut child: Child) {
+    drop(master);
+    let status = child.wait_timeout(Duration::from_secs(5)).unwrap();
+    if status.is_none() {
+        use nix::{
+            sys::signal::{Signal, killpg},
+            unistd::Pid,
+        };
+        let _ = killpg(Pid::from_raw(child.id() as i32), Signal::SIGKILL);
+        child.wait().unwrap();
+    }
+    assert!(status.is_some_and(|s| s.success()), "{status:?}");
+}
+
+#[test]
+fn terminal_hangup_reaps_the_editor_before_the_first_request() {
+    use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
+    let f = Fixture::new();
+    let (child, mut master, _, _) = Terminal::launch(
+        f.cmd(&["--api-base", &f.base]).env(
+            "VISUAL",
+            "/bin/sh -c 'echo $$ > editor-pid; echo editor-ready; exec sleep 12'",
+        ),
+        22,
+        98,
+    );
+    read_until(&mut master, "Ask anything");
+    master.write_all(b"draft\x07").unwrap();
+    read_until(&mut master, "editor-ready");
+    let pid = fs::read_to_string(f.home.path().join("editor-pid")).unwrap();
+    hang_up(master, child);
+    assert_eq!(
+        kill(Pid::from_raw(pid.trim().parse().unwrap()), None),
+        Err(Errno::ESRCH)
+    );
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn terminal_hangup_cancels_the_first_request_and_leaves_a_resumable_session() {
+    for plain in [false, true] {
+        let f = Fixture::new();
+        let mut command = f.cmd(&["--api-base", &f.base]);
+        if plain {
+            command.arg("--plain");
+        }
+        let (child, mut master, _, _) = Terminal::launch(&mut command, 22, 98);
+        read_until(&mut master, if plain { "coder> " } else { "Ask anything" });
+        master.write_all(b"hey\r").unwrap();
+        let held = f.request("/responses");
+        hang_up(master, child);
+        drop(held);
+        let saved = super::runtime::session(&f);
+        let journal = fs::read_to_string(saved.join("log/journal.jsonl")).unwrap();
+        assert!(journal.contains(r#""status":"interrupted""#), "{journal}");
+        let meta: Value =
+            serde_json::from_slice(&fs::read(saved.join(".state/meta.json")).unwrap()).unwrap();
+        assert_eq!(meta["status"], "idle");
+        let resumed = f.cmd(&["-c", "-p", "follow up"]).spawn().unwrap();
+        let mut req = f.request("/responses");
+        assert!(body(&mut req)["input"].to_string().contains("follow up"));
+        reply(req, 200, text("resumed successfully"));
+        assert!(success(resumed).contains("resumed successfully"));
+        assert_eq!(super::runtime::session(&f), saved);
+        assert!(f.server.try_recv().unwrap().is_none());
+    }
+}
+
+#[test]
+fn ordinary_eof_finishes_the_submitted_prompt_in_plain_mode() {
+    for tty in [false, true] {
+        let f = Fixture::new();
+        let mut command = f.cmd(&["--plain", "--api-base", &f.base]);
+        let mut terminal = if tty {
+            let pty = openpty(None, None).unwrap();
+            command.stdin(pty.slave);
+            Some(fs::File::from(pty.master))
+        } else {
+            command.stdin(Stdio::piped());
+            None
+        };
+        let mut child = command.spawn().unwrap();
+        if let Some(keys) = terminal.as_mut() {
+            keys.write_all(b"hey\n\x04").unwrap();
+        } else {
+            writeln!(child.stdin.take().unwrap(), "hey").unwrap();
+        }
+        reply(f.request("/responses"), 200, text("normal completion"));
+        assert!(success(child).contains("normal completion"));
+    }
+}
+
+#[test]
+fn closed_pipes_exit_cleanly_but_a_full_output_stream_reports_failure() {
+    use nix::{
+        fcntl::{FcntlArg, OFlag, fcntl},
+        unistd::pipe,
+    };
+    let f = Fixture::new();
+    let (reader, writer) = pipe().unwrap();
+    drop(reader);
+    let closed = f
+        .cmd(&["sessions", "list"])
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert!(
+        closed.status.success() && closed.stderr.is_empty(),
+        "{closed:?}"
+    );
+
+    // Keep the reader open but fill a nonblocking pipe. This is a real
+    // write failure even on systems without a /dev/full device.
+    let (_reader, writer) = pipe().unwrap();
+    fcntl(&writer, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).unwrap();
+    let mut writer = fs::File::from(writer);
+    loop {
+        if let Err(error) = writer.write_all(&[b'x'; 4096]) {
+            assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+            break;
+        }
+    }
+    let full = f
+        .cmd(&["sessions", "list"])
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert_eq!(full.status.code(), Some(1), "{full:?}");
+    assert!(String::from_utf8_lossy(&full.stderr).contains("Could not write output"));
 }
 
 #[test]
@@ -1409,7 +1577,9 @@ fn gateway_picker_survives_protocol_switches_and_refreshes_saved_models() {
     );
     t.wait("gw-gemini-test");
     t.send("\r");
-    t.wait("shortcuts");
+    // The menu closes before the main thread finishes saving the model.
+    // Wait for the actual confirmation before changing that same profile.
+    t.wait("gw-gemini-test ·");
     t.send("\x1bp");
     t.wait("gw-claude-test");
     assert!(f.server.try_recv().unwrap().is_none());

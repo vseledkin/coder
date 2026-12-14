@@ -905,7 +905,7 @@ fn model_discovery_keeps_gateway_credentials_and_inference_routes_separate() {
                 let request = f.request(if gateway {
                     "/shared/v1/models"
                 } else if messages {
-                    "/direct/v1/models"
+                    "/direct/v1/models?limit=1000"
                 } else {
                     "/direct/models"
                 });

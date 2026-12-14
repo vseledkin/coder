@@ -448,7 +448,12 @@ impl<'a> Transport<'a> {
         body: Option<&Value>,
         session: Option<&str>,
     ) -> Result<Value> {
-        self.with_retries(path, body, || self.attempt(path, body, session))
+        self.with_retries(path, body, || self.attempt(path, body, session, None))
+    }
+
+    /// Limit every page to the time left for the entire model list.
+    pub(crate) fn model_page(&self, path: &str, deadline: std::time::Instant) -> Result<Value> {
+        self.attempt(path, None, None, Some(deadline))
     }
 
     fn with_retries(
@@ -500,7 +505,13 @@ impl<'a> Transport<'a> {
         }
     }
 
-    fn attempt(&self, path: &str, body: Option<&Value>, session: Option<&str>) -> Result<Value> {
+    fn attempt(
+        &self,
+        path: &str,
+        body: Option<&Value>,
+        session: Option<&str>,
+        list_deadline: Option<std::time::Instant>,
+    ) -> Result<Value> {
         let r = self.route;
         let source = select(self.store, r)?;
         self.timing.set(Timing {
@@ -521,7 +532,16 @@ impl<'a> Transport<'a> {
                     .post(&url)
                     .header("Content-Type", "application/json")
                     .body(crate::trace::wire::bytes(body)?),
-                None => self.client.get(&url).timeout(Duration::from_secs(5)),
+                None => {
+                    let remaining = list_deadline.map_or(Duration::from_secs(5), |end| {
+                        end.saturating_duration_since(std::time::Instant::now())
+                    });
+                    ensure!(
+                        !remaining.is_zero(),
+                        "Connection check timed out. Try again later."
+                    );
+                    self.client.get(&url).timeout(remaining)
+                }
             };
             if self.control.is_none() && body.is_some() {
                 req = req.timeout(Duration::from_secs(15));
@@ -727,9 +747,9 @@ async fn discovery(req: reqwest::RequestBuilder, refresh: bool) -> Result<Option
         200..=299 => Ok(Some(response.json().await.map_err(network)?)),
         401 if refresh => Ok(None),
         401 => bail!("Authentication failed (HTTP 401). Check the API key or sign in again."),
-        403 => bail!("Access denied (HTTP 403). Check the permissions for this credential."),
+        403 => bail!("Access denied (HTTP 403). Check this credential's permissions."),
         status @ (404 | 405) => bail!(
-            "The service does not support this model list address (HTTP {status}). Enter a model ID manually."
+            "Model list endpoint not found or unsupported (HTTP {status}). Check the address; a model ID can still be entered manually."
         ),
         408 | 504 => bail!("Connection check timed out. Try again later."),
         status => bail!("The service could not list models (HTTP {status}). Try again later."),

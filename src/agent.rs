@@ -44,21 +44,21 @@ pub(crate) fn discover_models(
         );
     }
     let http = Transport::new(store, &route, oauth, None)?;
-    let result = match route.provider.as_str() {
-        "copilot" => sdk::invoke(store, json!({"operation":"models"}), false)?,
-        ANTHROPIC => http.request("/v1/models", None, None)?,
-        _ => http.request("/models", None, None)?,
+    let items = if route.provider == ANTHROPIC {
+        crate::catalog::anthropic_models(&http)?
+    } else {
+        let mut result = if route.provider == "copilot" {
+            sdk::invoke(store, json!({"operation":"models"}), false)?
+        } else {
+            http.request("/models", None, None)?
+        };
+        crate::catalog::take_models(&mut result)?
     };
-    let items = result["models"]
-        .as_array()
-        .filter(|v| !v.is_empty() || result.get("data").is_none())
-        .or_else(|| result["data"].as_array())
-        .context("Missing model list")?;
-    if let Err(error) = crate::catalog::discovered(store, items) {
+    if let Err(error) = crate::catalog::discovered(store, &items) {
         ui_eprintln!("Could not save model metadata: {error}");
     }
     let mut names = vec![];
-    for item in items {
+    for item in &items {
         if item.get("visibility").is_some_and(|v| v != "list") {
             continue;
         }

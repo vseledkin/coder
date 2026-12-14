@@ -15,9 +15,9 @@ that checkout.
 | Command | Evidence | Limits |
 |---|---|---|
 | `make check` | Formatting, Clippy and `make prove`, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Eleven reference tests run when the checkout is present. |
-| `make prove` | [Lean design](verification/README.md), every Rust test result against the checked-in plan, TLS with and without Vertex, 83 observation comparisons, shell, input, spending, request and compaction policies, and 77 negative controls | The kernel checks model proofs, observation equality and 25 complete rendered Rust files. The Lean test runner checks test identities and outcomes. |
+| `make prove` | [Lean design](verification/README.md), every Rust test result against the checked-in plan, TLS with and without Vertex, 84 observation comparisons, shell, input, spending, request and compaction policies, and 79 negative controls | The kernel checks model proofs, observation equality and 26 complete rendered Rust files. The Lean test runner checks test identities and outcomes. |
 | `make parity` | 1,656 request bodies and 34 decoded replies across three APIs, 215 pricing checks, 5,148 context windows, 7,853 effort lookups, streamed output limits, tool effects, shared locks, alternating turns with a live Freehand agent, custom prompt reloads, both directions of session handoff, compaction, snapshots, replay and trace verification | Uses scripted replies and a local Python runtime. |
-| `make parity-cli` | 63 selected upstream cases per executable, two cross-client persistent MCP tests, one HTML export comparison, ten [print continuation, preference, skill and retry comparisons](tests/launch_interop.py) and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
+| `make parity-cli` | 71 selected upstream cases per executable including eight discovery errors and timeouts, two cross-client persistent MCP tests, one HTML export comparison, ten [print continuation, preference, skill and retry comparisons](tests/launch_interop.py) and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
 | `make parity-runtime` | 193 upstream cases per implementation covering byte-exact standalone request replay, Vertex AI setup and inference, standalone tasks, locks, damaged metadata, HTTP headers, follow-ups, resume, hooks, tool effects, rejected edits, images, service tiers, WebSockets, token refresh, limits and retries | Local providers and temporary homes. The [bridge](tests/task_bridge.py) seeds some sessions using Python, checks each program's own version and requires a Rust process invocation for every Coder case. One case sends the Rust event stream to Freehand's retry renderer. Another uses Python to simulate a crash and verifies the recovering runner's next request. |
 | `make parity-terminal` | Eight upstream process cases, thirty-four [editing and session cases](tests/terminal_editing.py) and five [queue comparisons](tests/terminal_queue.py) per executable, plus one [long-turn comparison](tests/terminal_notifications.py) with four concurrent sessions | Uses pseudo-terminals, simulated appearance reports, captured OSC 52 writes and loopback HTTP and WebSocket models. The notification test waits 30 seconds and checks the bell and off settings. It does not display a macOS notification. |
 | `make parity-acp` | 14 upstream process cases and four [HTTP MCP cases](tests/acp_http.py) per executable, 17 ACP SDK 1.1.0 cases across the two programs and one 0.8.1 smoke test per executable. Covers cancellation, disconnects, simultaneous clients, loaded messages, interrupted and rewound tools, images, retries, stateful MCP tools and removed server names. | The SDK validates real stdio traffic. Tests of private Python objects are omitted. |
@@ -191,6 +191,15 @@ that checkout.
 - Slash commands support multiline arguments. Only images chosen in the
   draft can be attached. An explicit null project stays personal on fork.
   See [FH-091 through FH-093](freehand-bugs.md#fh-091--slash-commands-fail-on-multiline-arguments).
+
+- Coder rejects a mixed print task and subcommand before either can run.
+  Cleanup refuses to infer that every trace is orphaned when an archive
+  directory is damaged. Provider checks accept only the fixed shell probe.
+  See [FH-094 through FH-096](freehand-bugs.md#fh-094--a-subcommand-silently-replaces-a-print-task).
+- Model discovery handles pagination and catalog collisions. Markdown
+  exports adapt code fences to the enclosed data. A closed terminal
+  cancels a pending turn cleanly.
+  See [FH-097 through FH-101](freehand-bugs.md#fh-097--a-catalog-alias-replaces-an-exact-models-price).
 
 ## Verification boundaries
 

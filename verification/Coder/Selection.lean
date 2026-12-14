@@ -123,7 +123,11 @@ use super::{Record, Store};
 use anyhow::{Context, Result, ensure};
 use std::fs;
 
-pub(super) fn select(store: &Store, prefix: &str) -> Result<Record> {
+pub(super) fn select(
+    store: &Store,
+    prefix: &str,
+    load: fn(&Store) -> Result<Record>,
+) -> Result<Record> {
     ensure!(!prefix.trim().is_empty(), "Supply a nonempty session ID");
     let root = store.sessions()?;
     ensure!(root.is_dir(), "No session with that ID");
@@ -141,7 +145,7 @@ pub(super) fn select(store: &Store, prefix: &str) -> Result<Record> {
         }
     }
     let entry = selected.context("No session with that ID")?;
-    let record = Record::load(&Store(entry.path()))?;
+    let record = load(&Store(entry.path()))?;
     ensure!(
         entry.file_name() == record.id.as_str(),
         "Session ID mismatch"

@@ -319,3 +319,39 @@ fn compaction_edit_is_listed_between_summary_and_continuation() {
         .contains("2 of 2")
     );
 }
+
+#[test]
+fn local_listing_and_trace_select_the_actual_working_folder() {
+    let f = Fixture::new();
+    let root = f.home.path().canonicalize().unwrap();
+    for (id, cwd, time) in [("here", root.clone(), 1), ("away", root.join("linked"), 2)] {
+        let dir = root.join("sessions").join(id);
+        fs::create_dir_all(&dir).unwrap();
+        for (name, data) in [
+            (
+                "session.json",
+                json!({"id":id,"cwd":cwd,"project":root,"interactive":false}),
+            ),
+            ("config.json", json!({"model":"sample"})),
+            ("messages.json", json!([{"time":time}])),
+        ] {
+            fs::write(dir.join(name), data.to_string()).unwrap();
+        }
+        let trace = root.join("trace").join(id);
+        fs::create_dir_all(&trace).unwrap();
+        fs::write(
+            trace.join("requests.jsonl"),
+            json!({"kind":"request","n":1,"turn":1,"items":0,"keep":0,"add":[]}).to_string(),
+        )
+        .unwrap();
+    }
+    let run = |args: &[&str]| success(f.cmd(args).spawn().unwrap());
+    assert!(run(&["trace"]).starts_with("here ·"));
+    let listing = run(&["sessions"]);
+    assert!(listing.starts_with("here ") && !listing.contains("away "));
+    assert!(run(&["sessions", "--all"]).starts_with("away "));
+    fs::remove_file(root.join("sessions/here/config.json")).unwrap();
+    fs::write(root.join("sessions/away/config.json"), "not JSON").unwrap();
+    assert!(run(&["trace"]).starts_with("here ·"));
+    assert!(run(&["trace", "aw"]).starts_with("away ·"));
+}

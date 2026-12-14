@@ -43,8 +43,9 @@ use std::{
     cell::RefCell,
     env, fs,
     io::{self, IsTerminal, Write},
+    os::fd::AsFd,
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
@@ -131,6 +132,42 @@ fn send(update: Update) {
 pub fn enabled() -> bool {
     UPDATES.with_borrow(Option::is_some)
 }
+
+/// A closed terminal reports hangup even when the last read returned EOF.
+pub(crate) fn hung_up(fd: impl AsFd) -> bool {
+    use nix::poll::{PollFd, PollFlags, poll};
+    let mut fds = [PollFd::new(fd.as_fd(), PollFlags::POLLIN)];
+    poll(&mut fds, 0u16).is_ok()
+        && fds[0]
+            .revents()
+            .is_some_and(|e| e.intersects(PollFlags::POLLHUP | PollFlags::POLLERR))
+}
+
+// Keep a write failure until dispatch has reaped tools and saved the turn.
+// A consumer that stopped reading (for example, head) needs no diagnostic.
+static OUTPUT_ERROR: OnceLock<io::Error> = OnceLock::new();
+
+fn record_write(fd: impl AsFd, result: io::Result<()>) {
+    if let Err(error) = result
+        && error.kind() != io::ErrorKind::BrokenPipe
+        && !(error.raw_os_error() == Some(nix::libc::EIO) && hung_up(fd))
+    {
+        let _ = OUTPUT_ERROR.set(error);
+    }
+}
+
+pub(crate) fn check_output() -> io::Result<()> {
+    let stdout = io::stdout();
+    record_write(&stdout, stdout.lock().flush());
+    match OUTPUT_ERROR.get() {
+        Some(error) => Err(io::Error::new(
+            error.kind(),
+            format!("Could not write output: {error}"),
+        )),
+        None => Ok(()),
+    }
+}
+
 pub fn output(args: std::fmt::Arguments<'_>, err: bool, newline: bool) {
     if enabled() {
         let mut s = args.to_string();
@@ -154,10 +191,14 @@ pub fn output(args: std::fmt::Arguments<'_>, err: bool, newline: bool) {
         } else {
             &args
         };
+        // A terminal can disappear between a cancellation check and a
+        // final status message. Reporting it must not panic during cleanup.
         if err {
-            eprint!("{output}{tail}")
+            let stderr = io::stderr();
+            record_write(&stderr, write!(stderr.lock(), "{output}{tail}"));
         } else {
-            print!("{output}{tail}")
+            let stdout = io::stdout();
+            record_write(&stdout, write!(stdout.lock(), "{output}{tail}"));
         }
     }
 }
@@ -537,7 +578,11 @@ impl Guard {
         self.2.signal.load(Ordering::Relaxed) != 0
     }
 
-    pub fn start(tx: mpsc::Sender<Input>, cancel: Arc<AtomicBool>) -> io::Result<Self> {
+    pub fn start(
+        tx: mpsc::Sender<Input>,
+        cancel: Arc<AtomicBool>,
+        disconnected: Arc<AtomicBool>,
+    ) -> io::Result<Self> {
         // Signal handlers only set a flag. The renderer restores terminal
         // modes and the main thread can cancel and reap outstanding tools.
         let mut termination = Termination::default();
@@ -565,13 +610,20 @@ impl Guard {
         };
         let worker = thread::Builder::new().spawn(move || {
             let result = screen.run(rx, tx, cancel.clone());
+            if result.is_err() {
+                // A turn can still be starting on the main thread. Unlike
+                // Ctrl+C, a disconnect must survive the next Control::begin.
+                disconnected.store(true, Ordering::Relaxed);
+                cancel.store(true, Ordering::Relaxed);
+            }
             screen.appearance.close();
             drop(scope);
             if screen.exit_signal.load(Ordering::Relaxed) != 0 {
                 cancel.store(true, Ordering::Relaxed);
             } else if let Err(e) = result {
-                cancel.store(true, Ordering::Relaxed);
-                eprintln!("Terminal error: {e}. Try --plain.");
+                if e.kind() != io::ErrorKind::UnexpectedEof && !hung_up(io::stdin()) {
+                    let _ = writeln!(io::stderr().lock(), "Terminal error: {e}. Try --plain.");
+                }
             } else {
                 let (w, size_height) = terminal::size().unwrap_or((80, 24));
                 let width = usize::from(w).max(8);
@@ -626,7 +678,6 @@ impl Drop for Restore {
             // Restoring canonical mode sets PENDIN on Darwin. Let the line
             // discipline reprocess pending bytes without consuming them.
             use nix::poll::{PollFd, PollFlags, poll};
-            use std::os::fd::AsFd;
             let stdin = io::stdin();
             let _ = poll(&mut [PollFd::new(stdin.as_fd(), PollFlags::POLLIN)], 0u16);
         }
@@ -1050,6 +1101,9 @@ impl Screen {
                     && !self.session_picker.active)
             {
                 // The composer must not receive input before replay or between sign-in fields.
+                if hung_up(io::stdin()) {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
                 match rx.recv_timeout(Duration::from_millis(50)) {
                     Ok(update) => {
                         if !self.update(update) {

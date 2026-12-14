@@ -3,9 +3,11 @@
 // Rust guideline compliant 2026-08-12
 
 mod capabilities;
+mod discovery;
 #[cfg(test)]
 mod tests;
 pub(crate) use capabilities::window;
+pub(crate) use discovery::{anthropic_models, take_models};
 
 use crate::{
     auth::{Store, field},
@@ -137,19 +139,25 @@ fn levels(options: &Value) -> Option<String> {
     })
 }
 
-fn add_details(entry: &mut Value, info: &Value) {
+fn add_details(entry: &mut serde_json::Map<String, Value>, info: &Value) {
     if let Some(name) = field(info, "name") {
-        entry["display_name"] = json!(crate::history::single_line(name));
+        entry.insert(
+            "display_name".into(),
+            json!(crate::history::single_line(name)),
+        );
     }
     let cost = &info["cost"];
     if let (Some(input), Some(output)) = (amount(&cost["input"]), amount(&cost["output"]))
         && let Some(read) = cost.get("cache_read").map_or(Some(0.0), amount)
         && let Some(write) = cost.get("cache_write").map_or(Some(input), amount)
     {
-        entry["pricing"] = json!({
-            "input":input/1e6, "output":output/1e6,
-            "cached_input":read/1e6, "cache_write":write/1e6
-        });
+        entry.insert(
+            "pricing".into(),
+            json!({
+                "input":input/1e6, "output":output/1e6,
+                "cached_input":read/1e6, "cache_write":write/1e6
+            }),
+        );
     }
 }
 
@@ -188,7 +196,7 @@ pub(crate) fn sync(
     ensure!(data.len() as u64 <= MAX_BYTES, "Catalog too large");
     let raw: Value = serde_json::from_slice(&data)?;
     let providers = raw.as_object().context("Expected provider catalog")?;
-    let mut updates = capabilities::build(providers);
+    let updates = capabilities::build(providers);
     let mut efforts = json!({});
     for (name, p) in providers {
         let Some(models) = p["models"].as_object() else {
@@ -209,26 +217,6 @@ pub(crate) fn sync(
                         .join(" ");
                 }
                 efforts[service][slug] = json!(offered);
-            }
-            let mut details = json!({});
-            add_details(&mut details, info);
-            let details = details.as_object().expect("model details are an object");
-            if !details.is_empty() {
-                for id in [
-                    Some(slug.as_str()),
-                    slug.rsplit_once('/').map(|(_, bare)| bare),
-                ]
-                .into_iter()
-                .flatten()
-                .filter(|id| !id.is_empty())
-                {
-                    updates
-                        .entry(id)
-                        .or_insert(json!({}))
-                        .as_object_mut()
-                        .expect("catalog entries are objects")
-                        .extend(details.clone());
-                }
             }
         }
     }
@@ -258,7 +246,7 @@ pub(crate) fn discovered(store: &Store, items: &[Value]) -> Result<()> {
         else {
             continue;
         };
-        let mut entry = json!({});
+        let entry = updates.entry(id).or_insert_with(|| json!({}));
         if let Some(name) = discovered_name(item) {
             entry["display_name"] = json!(name);
         }
@@ -282,7 +270,6 @@ pub(crate) fn discovered(store: &Store, items: &[Value]) -> Result<()> {
         if let Some(inputs) = capabilities::modalities(&item["input_modalities"]) {
             entry["input_modalities"] = json!(inputs);
         }
-        updates.insert(id.to_owned(), entry);
     }
     if !updates.is_empty() {
         save_models(store, updates, None)?;
@@ -303,10 +290,20 @@ fn save_models(
     }
     for (slug, entry) in updates {
         let dest = &mut cache["models"][slug];
-        if let (Some(prev), Value::Object(m)) = (dest.as_object_mut(), &entry) {
-            prev.extend(m.clone());
-        } else {
-            *dest = entry;
+        if !dest.is_object() {
+            *dest = json!({});
+        }
+        let prev = dest.as_object_mut().context("Invalid model cache")?;
+        let Value::Object(fields) = entry else {
+            anyhow::bail!("Invalid model metadata");
+        };
+        for (name, value) in fields {
+            // Missing means unreported. An explicit null marks a conflict.
+            if value.is_null() {
+                prev.remove(&name);
+            } else {
+                prev.insert(name, value);
+            }
         }
     }
     cache["fetched"] = json!(crate::auth::now());

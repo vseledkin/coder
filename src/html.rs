@@ -63,7 +63,7 @@ img{display:block;max-width:100%;height:auto;margin:1rem 0}
 summary{cursor:pointer;font-weight:600}header p,footer,.note{color:#52637c;font-size:.9rem}
 h1{line-height:1.2;overflow-wrap:anywhere;margin-bottom:.4rem}
 </style><main>"#)?;
-    let record = history::Record::load(dir)?;
+    let record = history::Record::archive(dir)?;
     write!(
         out,
         "<header><h1>{}</h1><p>{} · {} · {}</p>",

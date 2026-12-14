@@ -462,8 +462,8 @@ pub fn run(
     }
     drop(driver);
     if !session.items.is_empty() {
-        eprintln!("Session saved · {}", session.meter.session_usage());
-        eprintln!("Resume with coder --resume {}", session.record.id);
+        ui_eprintln!("Session saved · {}", session.meter.session_usage());
+        ui_eprintln!("Resume with coder --resume {}", session.record.id);
     }
     Ok(ExitCode::SUCCESS)
 }

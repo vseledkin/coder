@@ -138,6 +138,12 @@ fn check_file(dir: &Store, name: &str) -> Result<()> {
 
 /// Read regular session settings or metadata without following replacement links.
 pub(crate) fn session_json(dir: &Store, name: &str, missing: Value) -> Result<Value> {
+    read_json(dir, name, missing, false)
+}
+
+// Only optional display data can fall back on a malformed JSON document.
+// File safety checks and I/O errors are enforced for every reader.
+fn read_json(dir: &Store, name: &str, missing: Value, optional: bool) -> Result<Value> {
     // A replacement can race the directory scan. Check the descriptor we
     // actually opened, and never wait for a writer if the file became a pipe.
     let file = match fs::OpenOptions::new()
@@ -156,13 +162,21 @@ pub(crate) fn session_json(dir: &Store, name: &str, missing: Value) -> Result<Va
         file.metadata()?.is_file(),
         "Expected a regular session file at {name}"
     );
-    serde_json::from_reader(std::io::BufReader::new(file)).map_err(|error| {
-        anyhow::anyhow!(
+    match serde_json::from_reader(std::io::BufReader::new(file)) {
+        Ok(value) => Ok(value),
+        Err(error) if optional && !error.is_io() => Ok(missing),
+        Err(error) => Err(anyhow::anyhow!(
             "{name} is not valid JSON (line {}, column {}). Fix it before continuing.",
             error.line(),
             error.column()
-        )
-    })
+        )),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Purpose {
+    Resume,
+    Archive,
 }
 
 impl Record {
@@ -211,6 +225,16 @@ impl Record {
     }
 
     pub(crate) fn load(dir: &Store) -> Result<Self> {
+        Self::read(dir, Purpose::Resume)
+    }
+
+    /// Inspect a saved conversation without requiring a usable provider.
+    /// Never pass its display-only route to a model session.
+    pub(crate) fn archive(dir: &Store) -> Result<Self> {
+        Self::read(dir, Purpose::Archive)
+    }
+
+    fn read(dir: &Store, purpose: Purpose) -> Result<Self> {
         ensure!(
             !dir.0.is_symlink() && !dir.0.join(".state").is_symlink(),
             "Invalid session directory"
@@ -234,7 +258,7 @@ impl Record {
             .as_str()
             .map(PathBuf::from)
             .unwrap_or_else(|| cwd.clone());
-        let config = session_json(dir, "config.json", json!({}))?;
+        let config = read_json(dir, "config.json", json!({}), purpose == Purpose::Archive)?;
         let route = if let Some(model) = config["model"].as_str() {
             let provider = config["provider"]
                 .as_str()
@@ -254,7 +278,21 @@ impl Record {
                 mode: config["auth"].as_str().unwrap_or("auto").into(),
             }
         } else {
-            serde_json::from_value(info["route"].take())?
+            match serde_json::from_value(info["route"].take()) {
+                Ok(route) => route,
+                Err(_) if purpose == Purpose::Archive => Route {
+                    model: "?".into(),
+                    provider: "?".into(),
+                    effort: "?".into(),
+                    base: String::new(),
+                    mode: String::new(),
+                    key: None,
+                    gateway: Value::Null,
+                },
+                Err(error) => {
+                    return Err(error).context("Missing or invalid session model settings");
+                }
+            }
         };
         let messages: Vec<Value> = dir.read("messages.json", vec![]).unwrap_or_default();
         let asked = messages.last().and_then(|v| {
@@ -419,6 +457,10 @@ pub fn journal(dir: &Store, event: &Value) -> Result<()> {
 }
 
 pub fn entries(store: &Store, all: bool) -> Result<Vec<Record>> {
+    entries_for(store, all, Purpose::Resume)
+}
+
+fn entries_for(store: &Store, all: bool, purpose: Purpose) -> Result<Vec<Record>> {
     let cwd = env::current_dir()?.canonicalize()?;
     let root = store.sessions()?;
     let mut found = Vec::new();
@@ -430,12 +472,14 @@ pub fn entries(store: &Store, all: bool) -> Result<Vec<Record>> {
         if !entry.file_type()?.is_dir() {
             continue;
         }
-        let Ok(record) = Record::load(&Store(entry.path())) else {
+        let Ok(record) = Record::read(&Store(entry.path()), purpose) else {
             continue;
         };
         if record.active
             && entry.file_name() == record.id.as_str()
-            && (all || record.cwd == cwd || record.project == cwd)
+            // Continuing from a parent checkout also accepts its linked
+            // worktrees. Local listings and traces use the actual cwd.
+            && (all || record.cwd == cwd || purpose == Purpose::Resume && record.project == cwd)
         {
             found.push(record);
         }
@@ -490,7 +534,17 @@ pub fn find(store: &Store, prefix: Option<&str>) -> Result<Option<Record>> {
         return Ok(entries(store, false)?.into_iter().next());
     };
     // Explicit IDs can still address unused sessions, including for removal.
-    selection::select(store, id).map(Some)
+    selection::select(store, id, Record::load).map(Some)
+}
+
+pub(crate) fn archive(store: &Store, prefix: Option<&str>) -> Result<Record> {
+    if let Some(id) = prefix {
+        return selection::select(store, id, Record::archive);
+    }
+    entries_for(store, false, Purpose::Archive)?
+        .into_iter()
+        .next()
+        .context("No session here")
 }
 
 pub fn list(store: &Store, all: bool) -> Result<()> {
@@ -503,7 +557,7 @@ pub(crate) fn single_line(text: &str) -> String {
 }
 
 fn list_limit(store: &Store, all: bool, limit: usize) -> Result<()> {
-    let entries = entries(store, all)?;
+    let entries = entries_for(store, all, Purpose::Archive)?;
     if entries.is_empty() {
         ui_println!("No saved sessions.");
     }
@@ -564,7 +618,7 @@ pub(crate) fn trash(store: &Store, record: &Record, dir: &Store) -> Result<()> {
 /// switched models between listing the sessions and choosing the entry.
 pub(crate) fn rename(dir: &Store, title: &str, expected: Option<&str>) -> Result<bool> {
     ensure!(!title.trim().is_empty(), "Enter a title");
-    let mut info: Value = dir.read("session.json", Value::Null)?;
+    let mut info = session_json(dir, "session.json", Value::Null)?;
     ensure!(info.is_object(), "Missing session");
     if expected.is_some() && info["title"].as_str() != expected {
         return Ok(false);
@@ -576,7 +630,7 @@ pub(crate) fn rename(dir: &Store, title: &str, expected: Option<&str>) -> Result
 
 /// Change a picker entry under its session lock after explicit confirmation.
 pub(crate) fn manage(store: &Store, id: &str, title: Option<&str>) -> Result<()> {
-    let record = find(store, Some(id))?.context("Missing session")?;
+    let record = archive(store, Some(id))?;
     ensure!(record.id == id, "Session changed");
     let dir = Store(store.sessions()?.join(id));
     let _lock = lock(&dir)?;
@@ -596,7 +650,7 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
         Action::List => return list_limit(store, options.all, options.limit.unwrap_or(30)),
         Action::Export { id } | Action::Rename { id, .. } | Action::Rm { id } => id,
     };
-    let record = find(store, Some(id))?.context("No session")?;
+    let record = archive(store, Some(id))?;
     let dir = Store(store.sessions()?.join(&record.id));
     let _lock = lock(&dir)?;
     match action {
@@ -718,8 +772,46 @@ pub(crate) fn tool_result<'a>(
     Cow::Owned(text)
 }
 
+/// A file printed by a command can contain Markdown fences of its own.
+/// Keep those lines inside the code block and the next reply outside it.
+fn code_block(
+    output: &mut impl Write,
+    language: &str,
+    command: Option<&str>,
+    body: &str,
+) -> Result<()> {
+    let width = command
+        .into_iter()
+        .chain([body])
+        .flat_map(str::lines)
+        .map(|line| line.trim_start().bytes().take_while(|&c| c == b'`').count())
+        .max()
+        .unwrap_or_default();
+    let fence = "`".repeat((width + 1).max(4));
+    writeln!(output, "{fence}{language}")?;
+    if let Some(cmd) = command {
+        writeln!(output, "$ {cmd}")?;
+    }
+    let count = body.lines().count();
+    if language == "console" && count > 60 {
+        for line in body.lines().take(30) {
+            writeln!(output, "{line}")?;
+        }
+        writeln!(output, "… {} lines …", count - 60)?;
+        for line in body.lines().skip(count - 30) {
+            writeln!(output, "{line}")?;
+        }
+    } else {
+        for line in body.lines() {
+            writeln!(output, "{line}")?;
+        }
+    }
+    writeln!(output, "{fence}\n")?;
+    Ok(())
+}
+
 fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
-    let record = Record::load(dir)?;
+    let record = Record::archive(dir)?;
     let title = if record.title.is_empty() {
         &record.id
     } else {
@@ -733,34 +825,33 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
         record.route.provider,
         record.route.model
     )?;
-    let mut console = false;
-    let mut command = None;
+    let mut command: Option<String> = None;
     for event in timeline(dir)? {
         let text = event["text"].as_str().unwrap_or_default();
         let kind = kind(&event);
-        if console
-            && matches!(
-                kind,
-                Some(
-                    "user"
-                        | "assistant"
-                        | "tool_call"
-                        | "tool_start"
-                        | "transcript_edit"
-                        | "interrupt"
-                        | "finish"
-                )
+        if matches!(
+            kind,
+            Some(
+                "user"
+                    | "assistant"
+                    | "tool_call"
+                    | "tool_start"
+                    | "transcript_edit"
+                    | "interrupt"
+                    | "finish"
             )
+        ) && let Some(cmd) = command.take()
         {
-            writeln!(output, "````\n")?;
-            console = false;
+            code_block(output, "console", Some(&cmd), "")?;
         }
         match kind {
+            Some("user") if event["context_only"] == true => {
+                writeln!(output, "## You (shared)\n")?;
+                code_block(output, "text", None, text)?;
+            }
             Some("user") => {
                 let text = user_text(&event);
-                let label = if event["context_only"] == true {
-                    " (shared)"
-                } else if event["queued"] == true {
+                let label = if event["queued"] == true {
                     " (queued while the model worked)"
                 } else {
                     ""
@@ -773,43 +864,33 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
                     .as_str()
                     .and_then(|s| serde_json::from_str::<Value>(s).ok())
                     .unwrap_or_else(|| event["args"].clone());
-                command = args["command"].as_str().map(str::to_owned);
-                if let Some(cmd) = &command {
-                    writeln!(output, "````console\n$ {cmd}")?;
-                    console = true;
+                let name = event["tool"].as_str().or_else(|| event["name"].as_str());
+                if let Some(cmd) = args["command"].as_str() {
+                    command = Some(cmd.to_owned());
+                } else if name == Some("apply_patch")
+                    && let Some(patch) = args["patch"].as_str()
+                {
+                    code_block(output, "diff", None, patch)?;
+                } else if name == Some("finish")
+                    && let Some(summary) = args["summary"].as_str()
+                {
+                    writeln!(output, "**Finished:** {summary}\n")?;
                 } else {
-                    writeln!(output, "````json\n{args}\n````\n")?;
+                    code_block(output, "json", None, &args.to_string())?;
                 }
             }
             Some("tool_result" | "tool_end") => {
-                let result = tool_result(dir, &event, command.take().as_deref());
-                if !console {
-                    writeln!(output, "````console")?;
-                }
-                console = false;
-                let count = result.lines().count();
-                if count > 60 {
-                    for line in result.lines().take(30) {
-                        writeln!(output, "{line}")?;
-                    }
-                    writeln!(output, "… {} lines …", count - 60)?;
-                    for line in result.lines().skip(count - 30) {
-                        writeln!(output, "{line}")?;
-                    }
-                } else {
-                    for line in result.lines() {
-                        writeln!(output, "{line}")?;
-                    }
-                }
-                writeln!(output, "````\n")?;
+                let cmd = command.take();
+                let result = tool_result(dir, &event, cmd.as_deref());
+                code_block(output, "console", cmd.as_deref(), &result)?;
             }
             Some("transcript_edit") => writeln!(output, "*{}*\n", edit_note(&event))?,
             Some("interrupt") => writeln!(output, "> Interrupted\n")?,
             _ => {}
         }
     }
-    if console {
-        writeln!(output, "````\n")?;
+    if let Some(cmd) = command {
+        code_block(output, "console", Some(&cmd), "")?;
     }
     if let Some(summary) = usage_summary(dir)? {
         writeln!(output, "---\n\n{summary}")?;
@@ -818,7 +899,7 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
 }
 
 pub(crate) fn usage_summary(dir: &Store) -> Result<Option<String>> {
-    let meta = dir.read(".state/meta.json", Value::Null)?;
+    let meta = read_json(dir, ".state/meta.json", Value::Null, true)?;
     if meta.is_object() {
         let n = |k: &str| meta[k].as_u64().unwrap_or_default();
         let tokens = if evidence::complete(&meta, false) {

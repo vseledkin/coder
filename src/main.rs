@@ -21,6 +21,7 @@ mod history;
 mod hooks;
 mod html;
 mod images;
+mod invocation;
 mod maintenance;
 mod mcp;
 mod oauth;
@@ -269,6 +270,32 @@ fn report_startup_error(json_task: bool, message: impl std::fmt::Display) {
     }
 }
 
+// A failed parse has no Cli. Ask clap for the partial command so that
+// subcommand options, server arguments and literal prompt text stay scoped.
+fn json_argument_failure() -> bool {
+    let Ok(args) = Cli::command().ignore_errors(true).try_get_matches() else {
+        return false;
+    };
+    if let Some(task) = args.subcommand_matches("run-session") {
+        return args.get_flag("json") || task.get_flag("json");
+    }
+    if args.subcommand_name().is_some() {
+        return args.get_flag("json") && args.contains_id("prompt");
+    }
+    // An invalid value may precede either task flag. Inspect only options
+    // before the literal separator, never the contents of a value.
+    let mut json = args.get_flag("json");
+    let mut print = args.contains_id("prompt");
+    for arg in env::args_os().skip(1).take_while(|s| s != "--") {
+        let Some(flag) = arg.to_str() else { continue };
+        json |= flag == "--json";
+        print |= flag.starts_with("-p")
+            || flag.starts_with("-cp")
+            || matches!(flag.split('=').next(), Some("--print" | "--prompt"));
+    }
+    json && print
+}
+
 fn main() -> Result<ExitCode> {
     // Vertex enables aws-lc alongside reqwest's ring. Rustls cannot infer a
     // default in that build, and the first wss:// handshake would panic.
@@ -277,7 +304,27 @@ fn main() -> Result<ExitCode> {
         reason = "Match the ring backend used for HTTP and HTTPS proxies"
     )]
     let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) if error.use_stderr() && json_argument_failure() => {
+            error.print()?;
+            // Keep argument values (including the task) out of the JSON result.
+            ui_println!(
+                "{}",
+                json!({"type":"result","status":"error","summary":"Invalid task arguments. See stderr for details."})
+            );
+            return Ok(ExitCode::from(2));
+        }
+        Err(error) => error.exit(),
+    };
+    let decision = invocation::decide(&cli);
+    if decision.conflict {
+        report_startup_error(
+            decision.json_task,
+            "Use a task or session selection separately from a subcommand.",
+        );
+        return Ok(ExitCode::from(2));
+    }
     if let Some(Action::Sessions(options)) = &cli.command
         && let Some(problem) = options.conflict()
     {
@@ -285,12 +332,14 @@ fn main() -> Result<ExitCode> {
             .error(clap::error::ErrorKind::ArgumentConflict, problem)
             .exit();
     }
-    let json_task = cli.json && cli.prompt.is_some()
-        || matches!(cli.command, Some(Action::RunSession { json: true, .. }));
     match dispatch(cli) {
-        Err(error) if json_task => {
+        Err(error) if decision.json_task => {
             report_startup_error(true, format!("{error:#}"));
             Ok(ExitCode::from(2))
+        }
+        Ok(status) if status == ExitCode::SUCCESS => {
+            terminal::check_output()?;
+            Ok(status)
         }
         result => result,
     }

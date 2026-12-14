@@ -81,8 +81,9 @@ pub(crate) fn doctor(store: &Store, settings: &Value, cli: &Cli) -> Result<()> {
     );
     let proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
         .into_iter()
+        .flat_map(|key| [key.to_owned(), key.to_ascii_lowercase()])
         .filter_map(|k| {
-            let value = env::var(k).ok()?;
+            let value = env::var(&k).ok().filter(|v| !v.trim().is_empty())?;
             let value = if let Some((before, host)) = value.rsplit_once('@') {
                 let scheme = before.split_once("://").map(|(s, _)| s).filter(|s| {
                     s.bytes()
@@ -134,8 +135,14 @@ pub(crate) fn doctor(store: &Store, settings: &Value, cli: &Cli) -> Result<()> {
         }
     }
     ui_println!("Local disk usage");
-    for name in ["sessions", "trash", "snapshots", "trace"] {
-        ui_println!("{name} · {} bytes", size(&store.0.join(name))?);
+    let mut total = 0;
+    for name in ["sessions", "trash", "snapshots", "trace", "web.log"] {
+        let bytes = size(&store.0.join(name))?;
+        ui_println!("{name} · {bytes} bytes");
+        total += bytes;
+    }
+    if total > 1_000_000_000 {
+        ui_println!("{total} bytes in use. Run `coder gc --dry-run` to preview cleanup.");
     }
     ensure!(ok, "Review the checks above");
     Ok(())
@@ -167,10 +174,15 @@ pub(crate) fn gc(store: &Store, days: f64, dry: bool) -> Result<()> {
     );
     let home = &store.0;
     let sessions = home.join("sessions");
-    ensure!(
-        !sessions.is_symlink() && !home.join("trash").is_symlink(),
-        "Refusing linked session or trash roots"
-    );
+    // A missing root is normal. A damaged or inaccessible one is not evidence
+    // that every trace belongs to an orphaned session.
+    for name in ["sessions", "trash"] {
+        match fs::symlink_metadata(home.join(name)) {
+            Ok(meta) => ensure!(meta.is_dir(), "Invalid {name} directory"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
     let mut keep = HashSet::new();
     let mut freed = 0;
     let mut remove = |path: &Path| -> Result<()> {
@@ -305,13 +317,21 @@ pub(crate) fn update() -> Result<()> {
         .and_then(Path::parent)
         .context("Missing executable directory")?;
     let manifest = root.join(".crates2.json");
-    if manifest.is_file() {
+    // A copied executable can share a grandparent with a Cargo installation.
+    // Only the installed binary may rebuild that checkout.
+    if exe == root.join("bin/coder") && manifest.is_file() {
         let db: Value = serde_json::from_slice(&fs::read(manifest)?)?;
         if let Some(source) = db["installs"]
             .as_object()
             .and_then(|m| {
-                m.keys()
-                    .find(|name| name.starts_with("coder ") && name.contains("(path+file:"))
+                m.iter().find_map(|(name, entry)| {
+                    let installed = entry.get("bins").is_none_or(|bins| {
+                        bins.as_array()
+                            .is_some_and(|v| v.iter().any(|bin| bin == "coder"))
+                    });
+                    (installed && name.starts_with("coder ") && name.contains("(path+file:"))
+                        .then_some(name)
+                })
             })
             .and_then(|name| name.split_once("(path+"))
             .and_then(|(_, s)| s.strip_suffix(')'))
@@ -343,8 +363,9 @@ pub(crate) fn update() -> Result<()> {
 
 #[derive(clap::Args)]
 pub(crate) struct Check {
+    #[arg(value_parser = check_service)]
     service: Option<String>,
-    #[arg(long)]
+    #[arg(long, value_parser = [config::RESPONSES, config::CHAT, config::ANTHROPIC, "copilot"])]
     provider: Option<String>,
     #[arg(long)]
     api_base: Option<String>,
@@ -352,8 +373,15 @@ pub(crate) struct Check {
     api_key_env: Option<String>,
     #[arg(long)]
     model: Option<String>,
-    #[arg(long,default_value="low",value_parser=["low","medium","high"])]
-    effort: String,
+    #[arg(long, value_parser = ["low", "medium", "high"], help = "Reasoning effort (default low)")]
+    effort: Option<String>,
+}
+
+fn check_service(name: &str) -> Result<String, String> {
+    config::SERVICES[name]
+        .is_object()
+        .then(|| name.to_owned())
+        .ok_or_else(|| format!("Unknown service {name}"))
 }
 
 pub(crate) const CHECK_COMMAND: &str = "echo freehand-check && cat check_token.txt";
@@ -365,31 +393,33 @@ pub(crate) fn check(
     oauth: &OpenAi,
     args: Check,
 ) -> Result<()> {
-    let mut cfg = settings.clone();
-    if let Some(service) = args.service {
-        let preset = &config::SERVICES[&service];
-        ensure!(preset.is_object(), "Unknown service");
-        cfg = preset.clone();
-        if args.api_base.is_none() && field(preset, "api_base").is_some_and(|s| s.contains('{')) {
-            anyhow::bail!("Pass the service address with --api-base");
-        }
-    }
-    if (args.api_base.is_some() || cli.api_base.is_some())
-        && (args.api_key_env.is_none() && cli.api_key_env.is_none())
-    {
-        // A check of a custom endpoint must opt into using a stored key.
-        cfg.as_object_mut()
-            .context("Expected provider settings")?
-            .remove("api_key_env");
-        cfg.as_object_mut()
-            .context("Expected provider settings")?
-            .remove("gateway");
-    }
     cli.model = args.model.or(cli.model);
     cli.provider = args.provider.or(cli.provider);
     cli.api_base = args.api_base.or(cli.api_base);
     cli.api_key_env = args.api_key_env.or(cli.api_key_env);
-    cli.effort = Some(args.effort);
+    if cli.api_key_env.is_some() && cli.auth.is_none() {
+        cli.auth = Some("api_key".into());
+    }
+    // Resolve both positions of --api-base before validating template fields.
+    // Route::new clears inherited credentials when the address changes.
+    let cfg = match args.service {
+        Some(service) if cli.api_base.is_none() => config::resolve_preset(
+            &crate::Login {
+                service,
+                ..Default::default()
+            },
+            |_, default| Ok(default.to_owned()),
+        )
+        .context("Pass the service address with --api-base")?,
+        Some(service) => config::SERVICES[service].clone(),
+        None => settings.clone(),
+    };
+    let effort = args.effort.or(cli.effort).unwrap_or_else(|| "low".into());
+    ensure!(
+        matches!(effort.as_str(), "low" | "medium" | "high"),
+        "check accepts low, medium or high effort"
+    );
+    cli.effort = Some(effort);
     cli.prompt = Some(format!(
         "Call the bash tool with exactly this command and reply with its output: {CHECK_COMMAND}"
     ));
@@ -397,6 +427,13 @@ pub(crate) fn check(
     cli.timeout_s = Some(90);
     let mut route = Route::new(&cli, &cfg)?;
     transport::check_credentials(store, &route)?;
+    if cli.api_key_env.is_some() && route.mode == "api_key" {
+        ensure!(
+            transport::key_in_use(store, &route).is_some(),
+            "Missing the key named by --api-key-env"
+        );
+    }
+    let plan = transport::uses_plan(store, &route);
     if let Ok(url) = reqwest::Url::parse(&route.base) {
         ui_println!(
             "Checking {} at {}",
@@ -408,12 +445,24 @@ pub(crate) fn check(
         Ok(models) => {
             ensure!(!models.is_empty(), "No visible models");
             ui_println!("{} models listed", models.len());
-            if route.model.is_empty() {
+            if plan && cli.model.is_none() {
+                route.model = models
+                    .iter()
+                    .find(|(id, _)| id == "gpt-6.1-sol")
+                    .unwrap_or(&models[0])
+                    .0
+                    .clone();
+            } else if route.model.is_empty() {
                 route.model = models[0].0.clone();
             }
         }
+        Err(_) if plan => anyhow::bail!("ChatGPT model listing failed"),
         Err(_) => ui_println!("Model listing unavailable. Trying the configured model."),
     }
+    ensure!(
+        !route.model.trim().is_empty(),
+        "Pass --model MODEL when no model is configured or listed"
+    );
     let temp = tempfile::tempdir()?;
     let scratch = Store(temp.path().canonicalize()?);
     let work = scratch.0.join("work");
@@ -421,7 +470,27 @@ pub(crate) fn check(
     fs::write(work.join("check_token.txt"), "ok\n")?;
     let mut record = Record::new(&route, true, work.clone(), "Check")?;
     record.cwd = work.clone();
-    let local = json!({"mid_turn_steering":false,"request_max_retries":0,"stream_max_retries":0,"unbounded_connection_retries":false});
+    let mut local = json!({"mid_turn_steering":false,"request_max_retries":0,"stream_max_retries":0,"unbounded_connection_retries":false});
+    // Exercise the configured deployment and model options without forwarding
+    // them to an unrelated endpoint or enabling hooks in the scratch session.
+    if !plan && route.matches_connection(&cfg) {
+        for key in [
+            "provider",
+            "gateway",
+            "accounts",
+            "model_options",
+            "max_output_tokens",
+            "request_extra",
+            "send_reasoning",
+            "service_tier",
+            "prompt_cache_key",
+            "parallel_tool_calls",
+        ] {
+            if let Some(value) = cfg.get(key) {
+                local[key] = value.clone();
+            }
+        }
+    }
     let mut session = Session::open(&scratch, &local, record, OpenMode::New, false)?;
     let mut control = Control::new(&cli)?;
     control.configure(&cli, &local)?;
@@ -449,7 +518,7 @@ pub(crate) fn check(
             && !answer.is_empty(),
         "Provider did not complete the tool round trip"
     );
-    if transport::uses_plan(store, &route) {
+    if plan {
         ensure!(
             session.items.iter().any(|item| item["role"] == "developer"),
             "Missing developer status message"

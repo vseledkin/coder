@@ -108,7 +108,7 @@ pub(crate) fn show(store: &Store, args: Options) -> Result<()> {
         ensure!(root.is_dir(), "Expected a task directory");
         (run_folder(&root)?, root.display().to_string(), "--task DIR")
     } else {
-        let record = history::find(store, args.id.as_deref())?.context("No session here")?;
+        let record = history::archive(store, args.id.as_deref())?;
         (folder(store, &record.id)?, record.id, "ID")
     };
     let mut calls = Vec::new();

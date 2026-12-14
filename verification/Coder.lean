@@ -29,6 +29,7 @@ import Coder.Draft
 import Coder.Switch
 import Coder.Preferences
 import Coder.Launch
+import Coder.Invocation
 import Coder.Binding
 import Coder.Startup
 import Coder.Discovery
@@ -44,6 +45,7 @@ private def codes (s : String) : List Nat := s.toList.map Char.toNat
 def imageOwners := Attachments.runs
 def vimCounts := Vim.runs
 def progressNotes := Progress.requests
+def launchConflicts := Invocation.runs
 def choicePackets := Choice.packets
 def primaryChoice := Choice.runs
 def timedNotes := Progress.timed

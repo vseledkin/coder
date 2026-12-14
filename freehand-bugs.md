@@ -1318,3 +1318,89 @@ Create an interactive Freehand session with `project=None`, set
 both the null project and the stale true flag. Coder [keeps the personal
 scope on resume, fork and new chat](tests/cli/skill_parity.rs). Older
 sessions without the project field continue to use their working folder.
+
+## FH-094 · A subcommand silently replaces a print task
+
+**Impact** · A script can run a management command when it expects a model reply.
+
+In an empty temporary home, `freehand --json -p hello sessions list`
+returned plain text saying there were no sessions and exited successfully.
+Coder had the same behavior. With Coder's `trust` command, the same
+combination even changed the project setting. Coder now [rejects mixed
+launch modes](tests/cli/invocation.rs) before touching the home or contacting
+a provider.
+
+## FH-095 · An invalid sessions directory can cause trace deletion
+
+**Impact** · Cleanup can delete the only copy of a model request log.
+
+In a temporary Freehand home, create a regular file named `sessions` and
+a fixture under `trace/saved/events`. Running `freehand gc` reported the
+trace as orphaned and removed it. Coder [stops cleanup](tests/cli/maintenance.rs)
+if it cannot establish the state of the sessions or trash directories.
+
+## FH-096 · A connection check can execute a different command
+
+**Impact** · The diagnostic can run a model-selected shell command outside
+the advertised probe and report success.
+
+A local provider replied to `freehand check --api-base URL --model local`
+with a tool call for `printf freehand-check-other-command`. The next request
+contained that output and Freehand reported that all checks passed.
+Coder [allows only the fixed probe](tests/cli/runtime.rs) inside the
+temporary check directory.
+
+## FH-097 · A catalog alias replaces an exact model's price
+
+**Impact** · Cost estimates depend on catalog order and can materially
+understate spending.
+
+Sync `demo` at $10 per million input and output tokens, followed by
+`team/demo` at $1 and $2. Freehand kept the exact context size but
+assigned the alias name and rates to `demo`. Reversing the order restored
+the correct rates. Coder [gives exact IDs priority](tests/cli/catalog.rs)
+and checks the resulting charge after a real inference request to a fixture.
+
+## FH-098 · Catalog conflicts leave stale input capabilities
+
+**Impact** · The model picker can continue advertising image support after
+a refresh finds no agreement between providers.
+
+Sync a provider advertising image input for `demo`, then add a second
+provider advertising only audio for the same ID. Freehand computed an
+empty intersection but retained image input in the saved cache. Coder
+[clears conflicting metadata](src/catalog/capabilities.rs) while preserving
+fields absent from a later partial discovery row.
+
+## FH-099 · Model discovery discards additional Anthropic pages
+
+**Impact** · Some available models never appear in the picker.
+
+A loopback Anthropic endpoint returned `has_more: true` and a `last_id`
+cursor. Freehand fetched only the initial 1,000-row page. Coder
+[follows explicit cursors](src/catalog/discovery.rs) on the original
+endpoint within a single time limit. A malformed or repeated cursor
+fails the discovery without publishing partial results.
+
+## FH-100 · A tool result can escape its Markdown fence
+
+**Impact** · Tool output can become a heading and the next answer can
+disappear into a code block.
+
+Return a line of four backticks between `body` and `# literal output`
+from a shell command. Parsing Freehand's Markdown export showed the
+literal output as a heading and the next answer and usage footer as code.
+Coder [chooses a fence longer than the enclosed runs](tests/cli/listing.rs)
+and preserves the original tool text.
+
+## FH-101 · Terminal disconnect raises an error during shutdown
+
+**Impact** · Closing a terminal during the first request can produce an
+abnormal exit and leave an incomplete session.
+
+Open an isolated PTY without shell-delivered SIGHUP. Send `hey` and close
+the master while a loopback server holds the first request. Freehand
+exited 120 after a write to the closed terminal failed in `ui.py`.
+Coder previously exited 101 in full-screen mode. The [terminal tests](tests/cli/terminal.rs)
+exercise cancellation and immediate resume, editor shutdown and ordinary
+pipe EOF separately.

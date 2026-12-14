@@ -379,13 +379,27 @@ coder sessions rm 20261213-104215-abc
 coder stats --days 30
 ```
 
+Use a separate invocation for a management command. Combining one with
+`-p`, `--continue`, `--resume`, `--fork` or worktree selection fails before
+Coder opens its home. A command name is still valid as a prompt value,
+for example `coder -p status`. With `--json`, print tasks and standalone
+runs report startup failures as a single result event.
+
+When a terminal disappears during a request, Coder cancels the turn
+and leaves the conversation available for resume. The end of a pipe
+in plain mode still lets the submitted prompt finish.
+
 The session list and `-c` skip empty chats and include untitled conversations.
 Each row includes model calls and input tokens. A question mark indicates a
 missing count, and partial usage is labeled. A newline in a folder name
 cannot split one entry into two.
 The latest user message determines the order, so a background model call
 doesn't move an older conversation to the top. You can still address an
-empty session by ID. In the full-screen terminal, `-c` continues the latest
+empty session by ID. The local list and default trace use the actual working
+directory. Continuation also considers linked worktrees. A damaged model
+configuration need not prevent inspecting, exporting, renaming or trashing
+a session. Resuming it still requires a usable configuration.
+In the full-screen terminal, `-c` continues the latest
 interactive chat here. Use `--resume ID` to open a scripted task in the
 terminal. Both `-c -p` and `--resume -p` continue the latest local session
 of either kind. With no eligible history these commands start a new session.
@@ -513,6 +527,18 @@ when a rate for the current model is available.
 | `coder gc --dry-run --days 30` | Preview removal of expired trash, old tool outputs, orphan traces, stale snapshots and rotated logs. Omit `--dry-run` to apply it. Orphan traces and rotated logs have no grace period. |
 | `coder update` | Reinstall from the recorded local Cargo checkout, or print source build instructions. Pull source changes separately. |
 
+`coder check` accepts the model, endpoint, provider, key variable and
+effort before or after `check`. An explicit value after the command takes
+precedence. A ChatGPT plan check requires a successful model listing.
+A custom address needs an explicit key variable to use credentials
+from another connection.
+
+Anthropic discovery follows explicit cursors for up to 16 pages of
+1,000 models within five seconds. A failed page leaves the previous
+cache intact. Exact catalog IDs take precedence over aliases when
+selecting prices, display names and context sizes.
+
+Cleanup stops if `sessions` or `trash` exists but is not a directory.
 Cleanup skips busy sessions, trash entries and snapshot repositories.
 The preview checks existing locks without creating lock files. A later
 cleanup checks again because locks and files can change between runs.
@@ -1472,6 +1498,7 @@ lookups and 7,853 service and model effort lookups.
 
 `make parity-cli` uses `uv` and Python 3.13 to run selected upstream CLI tests
 against both programs. Each run uses isolated homes and local services.
+Eight model-discovery cases check gateway errors and timeouts.
 Nine regional login cases check saved Azure deployments, Foundry defaults,
 Bedrock region selection and rejection of invalid address components.
 Print continuation checks cover stdin, saved connections, missing IDs and

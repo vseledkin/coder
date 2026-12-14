@@ -48,24 +48,17 @@ pub(crate) fn window(model: &str, base: &str, cache: &Value, fixed: &Value) -> O
 }
 
 impl Capabilities {
-    fn read(info: &Value) -> Option<Self> {
+    fn read(info: &Value) -> Self {
         let context_window = limit(&info["limit"]["context"]);
         let max_output_tokens = limit(&info["limit"]["output"]);
         let reasoning = info["reasoning"].as_bool();
         let input_modalities = modalities(&info["modalities"]["input"]);
-        if context_window.is_none()
-            && max_output_tokens.is_none()
-            && reasoning.is_none()
-            && input_modalities.is_none()
-        {
-            return None;
-        }
-        Some(Self {
+        Self {
             context_window,
             max_output_tokens,
             reasoning,
             input_modalities,
-        })
+        }
     }
 
     fn merge(&mut self, other: &Self) {
@@ -87,20 +80,62 @@ impl Capabilities {
     }
 }
 
+// Pick exact IDs before generating any aliases. Otherwise a later
+// "vendor/model" can silently replace the pricing of "model".
+#[derive(Default, Serialize)]
+struct Entry {
+    #[serde(flatten)]
+    capabilities: Capabilities,
+    #[serde(flatten)]
+    details: serde_json::Map<String, Value>,
+}
+
+impl Entry {
+    fn read(info: &Value) -> Option<Self> {
+        let capabilities = Capabilities::read(info);
+        let mut details = serde_json::Map::new();
+        super::add_details(&mut details, info);
+        if details.is_empty()
+            && capabilities.context_window.is_none()
+            && capabilities.max_output_tokens.is_none()
+            && capabilities.reasoning.is_none()
+            && capabilities.input_modalities.is_none()
+        {
+            return None;
+        }
+        Some(Self {
+            capabilities,
+            details,
+        })
+    }
+
+    fn merge(&mut self, other: &Self) {
+        self.capabilities.merge(&other.capabilities);
+        // A shared identifier has no reliable price or name if its
+        // sources disagree. Clear any stale value from earlier syncs.
+        for (key, value) in &other.details {
+            let current = self.details.entry(key).or_insert_with(|| value.clone());
+            if current != value {
+                *current = Value::Null;
+            }
+        }
+    }
+}
+
 /// Keep the intersection across hosts, including when the intersection
 /// becomes empty. Only a real capability entry can shadow a bare alias.
 pub(super) fn build(providers: &serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
-    let mut exact: BTreeMap<&str, Capabilities> = BTreeMap::new();
+    let mut exact: BTreeMap<&str, Entry> = BTreeMap::new();
     for models in providers.values().filter_map(|p| p["models"].as_object()) {
         for (name, info) in models {
             if !name.is_empty()
-                && let Some(entry) = Capabilities::read(info)
+                && let Some(entry) = Entry::read(info)
             {
                 exact.entry(name).or_default().merge(&entry);
             }
         }
     }
-    let mut aliases: BTreeMap<&str, Capabilities> = BTreeMap::new();
+    let mut aliases: BTreeMap<&str, Entry> = BTreeMap::new();
     for (name, entry) in &exact {
         if let Some((_, bare)) = name.rsplit_once('/')
             && !bare.is_empty()
@@ -112,15 +147,18 @@ pub(super) fn build(providers: &serde_json::Map<String, Value>) -> serde_json::M
     exact
         .into_iter()
         .chain(aliases)
-        .map(|(name, mut entry)| {
+        .map(|(name, entry)| {
+            let mut value = json!(entry);
             if entry
+                .capabilities
                 .input_modalities
                 .as_ref()
                 .is_some_and(BTreeSet::is_empty)
             {
-                entry.input_modalities = None;
+                // A newly empty intersection invalidates a previous suggestion.
+                value["input_modalities"] = Value::Null;
             }
-            (name.to_owned(), json!(entry))
+            (name.to_owned(), value)
         })
         .collect()
 }

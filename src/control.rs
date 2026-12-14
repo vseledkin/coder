@@ -29,6 +29,7 @@ pub struct Control {
     pub allow_bash: bool,
     pub json: bool,
     pub cancelled: Arc<AtomicBool>,
+    disconnected: Arc<AtomicBool>,
     pub cost_limit: Option<f64>,
     pub retries: u64,
     pub stream_retries: u64,
@@ -79,6 +80,7 @@ impl Manual {
 impl Control {
     pub fn new(cli: &Cli) -> Result<Self> {
         let cancelled = Arc::new(AtomicBool::new(false));
+        let disconnected = Arc::new(AtomicBool::new(false));
         signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&cancelled))?;
         let interactive = cli.prompt.is_none();
         let mut screen = None;
@@ -90,13 +92,26 @@ impl Control {
                 && io::stderr().is_terminal()
                 && std::env::var("TERM").as_deref() != Ok("dumb")
             {
-                screen = Some(crate::terminal::Guard::start(tx, cancelled.clone())?);
+                screen = Some(crate::terminal::Guard::start(
+                    tx,
+                    cancelled.clone(),
+                    disconnected.clone(),
+                )?);
             } else {
+                let tty = io::stdin().is_terminal();
+                let closed = disconnected.clone();
+                let cancel = cancelled.clone();
                 std::thread::spawn(move || {
                     for line in io::stdin().lock().lines().map_while(Result::ok) {
                         if tx.send(line.into()).is_err() {
-                            break;
+                            return;
                         }
+                    }
+                    // Pipe EOF and an explicit Ctrl+D still permit already
+                    // submitted work to finish. A vanished PTY must stop it.
+                    if tty && crate::terminal::hung_up(io::stdin()) {
+                        closed.store(true, Ordering::Relaxed);
+                        cancel.store(true, Ordering::Relaxed);
                     }
                 });
             }
@@ -104,7 +119,9 @@ impl Control {
         } else {
             None
         };
-        Self::build(cli, cancelled, screen, input, interactive)
+        let mut control = Self::build(cli, cancelled, screen, input, interactive)?;
+        control.disconnected = disconnected;
+        Ok(control)
     }
 
     pub fn detached(cli: &Cli, sink: crate::acp::Sink, cancelled: Arc<AtomicBool>) -> Result<Self> {
@@ -149,6 +166,7 @@ impl Control {
             allow_bash: false,
             json: false,
             cancelled,
+            disconnected: Arc::default(),
             cost_limit: None,
             retries: 4,
             stream_retries: 5,
@@ -206,9 +224,11 @@ impl Control {
     }
 
     fn stopping(&self) -> bool {
-        self._screen
-            .as_ref()
-            .is_some_and(crate::terminal::Guard::stopping)
+        self.disconnected.load(Ordering::Relaxed)
+            || self
+                ._screen
+                .as_ref()
+                .is_some_and(crate::terminal::Guard::stopping)
     }
 
     pub fn begin(&self) {

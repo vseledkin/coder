@@ -609,7 +609,9 @@ impl Screen {
                         Err(io::Error::other("Command did not complete successfully"))
                     };
                 }
-                if exit_signal.load(Ordering::Relaxed) != 0 {
+                // The editor owns stdin here, so the usual key reader cannot
+                // observe a PTY disconnect. Check without consuming input.
+                if exit_signal.load(Ordering::Relaxed) != 0 || super::hung_up(io::stdin()) {
                     let _ = child.kill();
                     child.wait()?;
                     return Err(io::ErrorKind::Interrupted.into());

@@ -63,3 +63,125 @@ fn saved_sessions_show_safe_single_line_usage_and_literal_titles() {
     assert!(rows[1].ends_with("Why </context> here?"));
     assert!(rows[2].contains("? calls  ? input tokens"));
 }
+
+#[test]
+fn archived_sessions_remain_manageable_without_usable_model_settings() {
+    for config in [None, Some("{}"), Some("not JSON")] {
+        let f = Fixture::new();
+        let root = f.home.path();
+        let dir = root.join("sessions/archived");
+        fs::create_dir_all(dir.join("log")).unwrap();
+        fs::create_dir_all(dir.join(".state")).unwrap();
+        let transcript = json!({"items":[{"role":"user","content":"saved question"}]});
+        for (name, value) in [
+            (
+                "session.json",
+                json!({"id":"archived","cwd":root.canonicalize().unwrap(),"title":"Original"}),
+            ),
+            ("messages.json", json!([{"time":123}])),
+            ("transcript.json", transcript.clone()),
+            (
+                "log/journal.jsonl",
+                json!({"kind":"user","text":"saved question"}),
+            ),
+        ] {
+            fs::write(dir.join(name), value.to_string()).unwrap();
+        }
+        if let Some(raw) = config {
+            fs::write(dir.join("config.json"), raw).unwrap();
+        }
+        fs::write(dir.join(".state/meta.json"), "{").unwrap();
+        let run = |args: &[&str]| success(f.cmd(args).spawn().unwrap());
+        assert!(run(&["sessions", "list"]).contains("archived "));
+        run(&["sessions", "rename", "arch", "Recovered"]);
+        for ext in ["md", "html", "json"] {
+            let out = format!("copy.{ext}");
+            run(&["sessions", "export", "arch", "-o", &out]);
+            let data = fs::read_to_string(root.join(out)).unwrap();
+            assert!(data.contains("saved question"));
+            if ext == "json" {
+                assert_eq!(serde_json::from_str::<Value>(&data).unwrap(), transcript);
+            } else {
+                assert!(data.contains("Recovered"));
+            }
+        }
+        // Restore valid accounting metadata to isolate the route check.
+        fs::write(dir.join(".state/meta.json"), "{}").unwrap();
+        let failed = f
+            .cmd(&["--resume", "arch", "-p", "must not run"])
+            .output()
+            .unwrap();
+        assert!(!failed.status.success());
+        assert!(f.server.try_recv().unwrap().is_none());
+        assert_eq!(
+            fs::read_to_string(dir.join("config.json")).ok().as_deref(),
+            config
+        );
+        run(&["sessions", "rm", "arch", "--yes"]);
+        assert!(!dir.exists());
+        assert_eq!(f.read("trash/archived/session.json")["title"], "Recovered");
+    }
+}
+
+#[test]
+fn markdown_keeps_shared_commands_and_fence_lines_literal() {
+    use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+    let f = Fixture::new();
+    let dir = f.home.path().join("sessions/saved");
+    fs::create_dir_all(dir.join("log")).unwrap();
+    fs::create_dir_all(dir.join(".state")).unwrap();
+    fs::write(
+        dir.join("session.json"),
+        json!({"id":"saved","cwd":f.home.path()}).to_string(),
+    )
+    .unwrap();
+    fs::write(dir.join("config.json"), r#"{"model":"custom"}"#).unwrap();
+    fs::write(dir.join(".state/meta.json"), r#"{"model_calls":1}"#).unwrap();
+    let ticks = "`".repeat(4);
+    let shared = format!("shared text\n{ticks}\n# shared heading");
+    let result = format!("tool output\n{ticks}\n# output heading");
+    let journal = [
+        json!({"kind":"user","context_only":true,"text":shared}),
+        json!({"kind":"tool_call","tool":"bash","args":{"command":"cat sample"}}),
+        json!({"kind":"tool_result","tool":"bash","result":result}),
+        json!({"kind":"tool_call","tool":"apply_patch","args":{"patch":"+ patch line\n- old"}}),
+        json!({"kind":"tool_call","tool":"finish","args":{"summary":"Legacy summary"}}),
+        json!({"kind":"assistant","text":"A real reply"}),
+    ];
+    fs::write(
+        dir.join("log/journal.jsonl"),
+        journal
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+    let exported = success(f.cmd(&["sessions", "export", "saved"]).spawn().unwrap());
+    let mut blocks = Vec::<String>::new();
+    let mut code = false;
+    let mut prose = String::new();
+    for event in Parser::new(&exported) {
+        match event {
+            Event::Start(Tag::CodeBlock(_)) => {
+                code = true;
+                blocks.push(String::new());
+            }
+            Event::End(TagEnd::CodeBlock) => code = false,
+            Event::Text(value) if code => blocks.last_mut().unwrap().push_str(&value),
+            Event::Text(value) => prose.push_str(&value),
+            _ => (),
+        }
+    }
+    assert_eq!(
+        blocks,
+        [
+            format!("{shared}\n"),
+            format!("$ cat sample\n{result}\n"),
+            "+ patch line\n- old\n".into()
+        ]
+    );
+    for value in ["Legacy summary", "A real reply", "1 model calls"] {
+        assert!(prose.contains(value), "{prose}");
+    }
+}

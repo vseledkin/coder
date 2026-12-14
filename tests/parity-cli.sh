@@ -48,6 +48,11 @@ for suite in azure bedrock setup trust mcp failures calltrace hardening ux_matri
         -e 's/session.export_markdown(saved)/__import__("cli_bridge").export_markdown(saved)/g' \
         "tests/test_$suite.py" > "tests/test_coder_$suite.py"
 done
+# Freehand's fixture prepares saved credentials and calculates the expected
+# diagnostic. Replace just the subprocess launched by its command() helper.
+sed 's/\[sys.executable, "-m", "freehand", "models"\]/[os.environ["CODER_BIN"], "models"]/' \
+    tests/test_model_discovery.py > tests/test_coder_model_discovery.py
+grep -Fq 'subprocess.run([os.environ["CODER_BIN"], "models"]' tests/test_coder_model_discovery.py
 for prefix in '' coder_; do
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
@@ -57,8 +62,10 @@ for prefix in '' coder_; do
         "tests/test_${prefix}hardening.py" "tests/test_${prefix}ux_matrix.py" \
         "tests/test_${prefix}interactive.py" "tests/test_${prefix}model_efforts.py" \
         "tests/test_${prefix}mcp_persistent_crash.py" \
+        "tests/test_${prefix}model_discovery.py" \
         "tests/test_${prefix}providers.py" "tests/test_${prefix}interrupted_markdown_export.py" \
-        -k "login_azure_names or claude_in_foundry_offers or login_bedrock_saves or the_region_comes_from or \
+        -k "api_and_cli_use_settings_safe_errors or cli_times_out_without_retrying_a_silent_service or \
+            login_azure_names or claude_in_foundry_offers or login_bedrock_saves or the_region_comes_from or \
             no_key_is_saved_without_a_resource_name or markdown_export_closes_a_command or \
             models_catalog_sync_updates or service_presets_configure_chat_sessions or \
             skills_are_named_with_their_description or the_sandbox_flags_are_gone or \
