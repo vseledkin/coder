@@ -8,6 +8,7 @@ without Lean. No provider account or Freehand checkout is needed.
 ```text
 User prompt and connection settings
 ├── Launch             pick a previous session or start a new one
+├── Preferences        separate launch options from saved choices
 ├── Startup            lock the task before loading saved state
 ├── Discovery          choose the model list endpoint and credential header
 ├── Binding            resolve an MCP name against the editor's saved history
@@ -35,6 +36,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Preferences](Coder/Preferences.lean) projects any sequence of resumed runs, messages, explicit selections and external updates onto the saved settings. An unflagged resume sees exactly those settings. | [Options](../tests/cli/options.rs) compares provider requests, saved JSON and the next unflagged request for eight combinations of mode, model and effort. Two command cases check independent changes. A terminal case adds a concurrent writer and checks the refreshed transcript and route. |
 | [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
 | [Startup](Coder/Startup.lean) preserves saved contents across any sequence of busy and failed loads. A busy session retains its previous diagnostic. | [Standalone CLI](../tests/cli/history.rs) checks eight combinations of lock ownership, valid or malformed metadata, and text or JSON reporting. It checks exit codes, diagnostic creation and byte-for-byte preservation on failure. |
@@ -62,6 +64,11 @@ The launch model starts with decoded records in recency order. It assumes
 valid IDs, stable storage and a fixed project during selection. It covers
 implicit continuation and accepting the first picker entry. Explicit IDs,
 picker edits, forks and the plain line prompt have separate Rust coverage.
+
+The preferences model assumes a stable API protocol and supported choices
+that require no change to the other setting. Model-specific defaults,
+catalog fitting, transcript conversion and authentication are separate
+operations. The concurrent test uses one completed turn between prompts.
 
 The Rust harness, fixture setup, observation encoding, compiler and OS are
 trusted. The TLS fixture observes ClientHello bytes before encryption. HTTP

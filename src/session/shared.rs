@@ -99,6 +99,15 @@ impl Session {
             Some(self.lock.try_clone()?),
         )?;
         next.set_bash(self.record.agent)?;
+        // A different transcript protocol requires an explicit conversion.
+        // Do not silently convert another terminal's work on a refresh.
+        if self.run_options.model.is_some() {
+            ensure!(
+                self.record.route.provider == next.record.route.provider,
+                "The session protocol changed. Reopen the session to apply --model."
+            );
+        }
+        next.apply_run_options(store, self.run_options.clone())?;
         next.checkpoints = std::mem::take(&mut self.checkpoints);
         *self = next;
         Ok(true)

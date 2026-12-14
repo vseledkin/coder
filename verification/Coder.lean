@@ -1,3 +1,4 @@
+import Coder.Preferences
 import Coder.Launch
 import Coder.Binding
 import Coder.Startup
@@ -84,3 +85,32 @@ def Coder.launch : List (List Nat) :=
       | some m => latest m xs
       | none => (picker xs).head?
     [((mode.map Mode.ctorIdx).getD 3), chat.toNat, task.toNat, (selected.map Session.id).getD 0]
+
+open Coder.Preferences in
+def Coder.preferences : List (List Nat) :=
+  [false, true].flatMap fun interactive =>
+  [false, true].flatMap fun model =>
+  [false, true].map fun effort =>
+    let flags : Flags := ⟨if model then some 1 else none, if effort then some 1 else none⟩
+    let initial : State := {saved := ⟨0, 0⟩}
+    let first := step (step initial (.resume flags)) .submit
+    let last := if interactive then step first .submit else first
+    let next := active (step last (.resume {}))
+    [interactive.toNat, model.toNat, effort.toNat, (active last).model, (active last).effort,
+     last.saved.model, last.saved.effort, next.model, next.effort]
+
+open Coder.Preferences in
+def Coder.choices : List (List Nat) :=
+  let initial : State := {saved := ⟨0, 0⟩}
+  let cases : List (Flags × Event) :=
+    [(⟨some 1, none⟩, .chooseEffort 1), (⟨none, some 1⟩, .chooseModel 1)]
+  cases.map fun (flags, pick) =>
+    let final := [Event.resume flags, pick, .submit].foldl step initial
+    [(active final).model, (active final).effort, final.saved.model, final.saved.effort]
+
+open Coder.Preferences in
+def Coder.refresh : List (List Nat) :=
+  let initial : State := {saved := ⟨0, 0⟩}
+  let events := [Event.resume ⟨some 1, some 1⟩, .refresh initial.saved, .submit]
+  let final := events.foldl step initial
+  [[(active final).model, (active final).effort], [final.saved.model, final.saved.effort]]

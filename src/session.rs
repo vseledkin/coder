@@ -63,6 +63,18 @@ pub(crate) enum OpenMode<'a> {
     Task(&'a Path),
 }
 
+/// A slash command commits a selection. A launch argument belongs to this run.
+enum ModelSelection {
+    Preference,
+    ForRun,
+}
+
+#[derive(Default, Clone)]
+pub(crate) struct RunOptions {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Delivery {
     Turn,
@@ -73,6 +85,7 @@ pub(crate) enum Delivery {
 pub struct Session {
     pub record: Record,
     pub resumed: bool,
+    run_options: RunOptions,
     trace: std::sync::OnceLock<Option<std::sync::Arc<crate::trace::Trace>>>,
     pub instructions: String,
     pub items: Vec<Value>,
@@ -199,11 +212,43 @@ fn apply_model(config: &mut Value, model: &str) {
 }
 
 impl Session {
-    pub fn change_model(
+    /// Persist just the selected effort, even while using a temporary model.
+    pub(crate) fn change_effort(&mut self, effort: &str) -> Result<()> {
+        let mut saved: Value = read(&self.dir, "config.json")?;
+        ensure!(saved.is_object(), "Expected a session configuration object");
+        saved["reasoning_effort"] = json!(effort);
+        self.dir
+            .write("config.json", &serde_json::to_vec_pretty(&saved)?)?;
+        self.run_options.effort = None;
+        self.record.config["reasoning_effort"] = json!(effort);
+        self.record.route.effort = effort.into();
+        Ok(())
+    }
+
+    /// Reapply launch flags after an idle terminal reloads another writer's turn.
+    pub(crate) fn apply_run_options(&mut self, store: &Store, options: RunOptions) -> Result<()> {
+        let mut route = self.record.route.clone();
+        if let Some(model) = &options.model {
+            route.select_model(model);
+        }
+        self.run_options = options;
+        if self.record.route.model != route.model {
+            self.select_model(store, &mut route, ModelSelection::ForRun)?;
+        } else if let Some(effort) = &self.run_options.effort {
+            self.record.route.effort.clone_from(effort);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn change_model(&mut self, store: &Store, route: &mut Route) -> Result<()> {
+        self.select_model(store, route, ModelSelection::Preference)
+    }
+
+    fn select_model(
         &mut self,
         store: &Store,
         route: &mut Route,
-        explicit_effort: bool,
+        selection: ModelSelection,
     ) -> Result<()> {
         let old = self.record.route.clone();
         let switching = old.provider != route.provider;
@@ -252,24 +297,38 @@ impl Session {
         }
         let cfg = &mut self.record.config;
         apply_model(cfg, &route.model);
-        if !explicit_effort {
-            if cfg["model_options"]
-                .as_object()
-                .is_some_and(|options| !options.is_empty())
-                && let Some(effort) = cfg["model_options"][&route.model]["reasoning_effort"]
-                    .as_str()
-                    .or_else(|| cfg["model_defaults"]["reasoning_effort"].as_str())
-            {
-                route.effort = effort.into();
-            }
-            crate::catalog::fit(store, route);
+        // Fit the durable effort independently so /model cannot pin --effort.
+        if self.run_options.effort.is_some()
+            && let Some(saved) = cfg["reasoning_effort"].as_str()
+        {
+            route.effort = saved.into();
         }
+        if cfg["model_options"]
+            .as_object()
+            .is_some_and(|options| !options.is_empty())
+            && let Some(effort) = cfg["model_options"][&route.model]["reasoning_effort"]
+                .as_str()
+                .or_else(|| cfg["model_defaults"]["reasoning_effort"].as_str())
+        {
+            route.effort = effort.into();
+        }
+        crate::catalog::fit(store, route);
         let totals = self.meter.meta();
         self.meter = Meter::new(store, &route.model, cfg);
         self.meter.resume(&totals);
         cfg["context_window"] = self.meter.meta()["context_window"].clone();
         self.record.route = route.clone();
-        self.record.save(&self.dir)?;
+        // Converted transcripts must reopen with the matching protocol.
+        if switching || matches!(selection, ModelSelection::Preference) {
+            self.record.save(&self.dir)?;
+            self.run_options.model = None;
+            self.record.config["reasoning_effort"] = json!(route.effort);
+        }
+        if let Some(effort) = &self.run_options.effort {
+            route.effort.clone_from(effort);
+            crate::catalog::fit(store, route);
+            self.record.route.effort.clone_from(&route.effort);
+        }
         if switching {
             self.save("idle")?;
         }
@@ -480,6 +539,7 @@ impl Session {
         let mut s = Self {
             record,
             resumed: resume,
+            run_options: RunOptions::default(),
             trace: if task {
                 std::sync::OnceLock::from(None)
             } else {
@@ -529,6 +589,10 @@ impl Session {
         } else if !task {
             s.write_prompt()?;
             s.save("ready")?;
+            s.record.save(&s.dir)?;
+        }
+        // Migrate the embedded route before a metadata-only save removes it.
+        if mode == OpenMode::Resume && !s.record.config["model"].is_string() {
             s.record.save(&s.dir)?;
         }
         let pending = (resume && s.dir.0.join(PENDING).try_exists()?)
@@ -884,7 +948,7 @@ impl Session {
         self.needs_context = false;
         self.items.push(item);
         self.record.updated = chrono::Utc::now().timestamp_millis();
-        self.record.save(&self.dir)?;
+        self.record.save_info(&self.dir)?;
         self.log(
             json!({"type":"user","text":text,"images":count,"pictures":pictures,"steered":steered,"queued":queued}),
         )?;

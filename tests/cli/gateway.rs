@@ -106,6 +106,9 @@ fn gateway_switches_preserve_calls_images_and_positions_across_resume() {
         .path();
     let read =
         |name: &str| serde_json::from_slice::<Value>(&fs::read(dir.join(name)).unwrap()).unwrap();
+    let saved = read("config.json");
+    assert_eq!(saved["provider"], "openai-responses");
+    assert_eq!(saved["model"], "gw-gpt-6-astra");
     let items = read("transcript.json");
     let positions = read("messages.json");
     assert_eq!(positions.as_array().unwrap().len(), 4);

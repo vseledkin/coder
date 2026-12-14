@@ -15,7 +15,7 @@ use crate::{
     history::{self, Record},
     mcp,
     oauth::OpenAi,
-    session::{OpenMode, Session},
+    session::{OpenMode, RunOptions, Session},
     skills, transport,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -232,8 +232,15 @@ pub fn run(
         .control
         .configure(&driver.cli, &session.record.config)?;
     session.set_bash(driver.cli.allow_bash)?;
-    if session.record.route.model != route.model {
-        session.change_model(store, &mut route, driver.cli.effort.is_some())?;
+    if resumed {
+        session.apply_run_options(
+            store,
+            RunOptions {
+                model: driver.cli.model.clone(),
+                effort: driver.cli.effort.clone(),
+            },
+        )?;
+        route = session.record.route.clone();
     }
     if let Some(prompt) = prompt {
         crate::hooks::start(&session);
@@ -672,9 +679,8 @@ impl Console<'_> {
                                     .join(", ");
                                 format!("Unsupported reasoning effort. Available levels: {choices}")
                             })?;
+                        s.change_effort(level)?;
                         route.effort = (*level).into();
-                        s.record.route = route.clone();
-                        s.record.save(&s.dir)?;
                     } else {
                         let mut next = route.clone();
                         let name = if crate::terminal::enabled() {
@@ -687,7 +693,7 @@ impl Console<'_> {
                             args.to_owned()
                         };
                         next.select_model(&name);
-                        s.change_model(self.store, &mut next, false)?;
+                        s.change_model(self.store, &mut next)?;
                         *route = next;
                     }
                     if cmd == "/model" && self.cli.model.is_some() {

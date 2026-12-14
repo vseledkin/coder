@@ -47,3 +47,39 @@ def test_print_continuation(tmp_path, flag):
         assert len(srv.requests) == 4
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize("flags,expected", [
+    (["--model", "gpt-6-astra"], ("gpt-6-astra", "high")),
+    (["--effort", "low"], ("gpt-6.3-astra", "low")),
+    (["--model", "gpt-6-astra", "--effort", "low"], ("gpt-6-astra", "low")),
+])
+def test_resumed_flags_apply_to_one_run(tmp_path, flags, expected):
+    defaults = ("gpt-6.3-astra", "high")
+    srv = FakeResponses([[say("done")] for _ in range(6)])
+    try:
+        for name, command in [("freehand", [sys.executable, "-m", "freehand"]),
+                              ("coder", [os.environ["CODER_BIN"], "--allow-bash"])]:
+            home = tmp_path / name
+            home.mkdir()
+            cfg = {"api_base": srv.url, "model": defaults[0], "reasoning_effort": defaults[1],
+                   "session_titles": "off"}
+            (home / "config.json").write_text(json.dumps(cfg))
+            env = dict(os.environ, FREEHAND_HOME=str(home), CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
+            routes = []
+            for args in [[], ["-c", *flags], ["--resume"]]:
+                task = f"step {len(routes)}"
+                result = subprocess.run([*command, *args, "-p", task], cwd=tmp_path, env=env, text=True,
+                                        capture_output=True, timeout=15)
+                assert result.returncode == 0 and result.stdout == "done\n", (name, result)
+                req = srv.requests[-1]
+                routes.append((req["model"], req["reasoning"]["effort"]))
+            assert routes == [defaults, expected, defaults], (name, routes)
+            assert "step 1" in json.dumps(srv.requests[-1]["input"])
+            saved, = (home / "sessions").iterdir()
+            for folder in [home, saved]:
+                config = json.loads((folder / "config.json").read_text())
+                assert (config["model"], config["reasoning_effort"]) == defaults, (name, folder)
+        assert len(srv.requests) == 6
+    finally:
+        srv.close()

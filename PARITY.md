@@ -13,9 +13,9 @@ that checkout.
 | Command | Evidence | Limits |
 |---|---|---|
 | `make check` | Formatting, Clippy and `make prove`, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Eleven reference-dependent tests run separately. |
-| `make prove` | [Lean design](verification/README.md), all-feature Rust tests, TLS with and without Vertex, nine observation comparisons and two negative controls | Proofs apply to the model. Implementation evidence covers the replayed cases. |
+| `make prove` | [Lean design](verification/README.md), all-feature Rust tests, TLS with and without Vertex, twelve observation comparisons and two negative controls | Proofs apply to the model. Implementation evidence covers the replayed cases. |
 | `make parity` | 1,316 request bodies and 34 decoded replies across three APIs, 213 pricing checks, 5,148 context windows, 7,853 effort lookups, streamed output limits, tool effects, shared locks, alternating turns with a live Freehand agent, custom prompt reloads, both directions of session handoff, compaction, snapshots, replay and trace verification | Uses scripted replies and a local Python runtime. |
-| `make parity-cli` | 54 selected upstream cases per executable, two cross-client persistent MCP tests, one HTML export comparison, two [print continuation comparisons](tests/launch_interop.py) and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
+| `make parity-cli` | 54 selected upstream cases per executable, two cross-client persistent MCP tests, one HTML export comparison, five [print continuation and preference comparisons](tests/launch_interop.py) and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
 | `make parity-runtime` | 190 upstream cases per implementation covering Vertex AI setup and inference, standalone tasks, locks, damaged metadata, HTTP headers, follow-ups, resume, hooks, tool effects, rejected edits, images, service tiers, WebSockets, token refresh, limits and retries | Local providers and temporary homes. The [bridge](tests/task_bridge.py) seeds some sessions using Python, checks each program's own version and requires a Rust process invocation for every Coder case. One case sends the Rust event stream to Freehand's retry renderer. |
 | `make parity-terminal` | Eight upstream process cases and fourteen [editing, clipboard, diff, undo and summary cases](tests/terminal_editing.py) per executable, plus one [long-turn comparison](tests/terminal_notifications.py) with four concurrent sessions | Uses pseudo-terminals, simulated appearance reports, captured OSC 52 writes and a loopback model. The notification test waits 30 seconds and checks the bell and off settings. It does not display a macOS notification. |
 | `make parity-acp` | 14 upstream process cases and four [HTTP MCP cases](tests/acp_http.py) per executable, 15 ACP SDK 1.1.0 cases across the two programs and one 0.8.1 smoke test per executable. Covers cancellation, disconnects, simultaneous clients, loaded messages, images, retries, stateful MCP tools and removed server names. | The SDK validates real stdio traffic. Tests of private Python objects are omitted. |
@@ -67,6 +67,9 @@ that checkout.
   The plain line prompt can continue scripted tasks. An invalid explicit
   resume ID stops startup even in the terminal. Coder rejects its own
   `--auth` override on resume to avoid silently changing authentication.
+- A gateway model change that switches API protocols converts the transcript.
+  Coder saves the new model with that conversion, including on a command-line
+  resume. Within a protocol the launch flags on resume are temporary.
 - Bash requires `--allow-bash` on each run, including ACP and resumed sessions.
   The Harbor adapter enables it in the task environment.
 - The rewind confirmation starts on “Never mind”. Only interactive confirmation

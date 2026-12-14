@@ -241,6 +241,22 @@ impl Record {
     }
 
     pub fn save(&self, dir: &Store) -> Result<()> {
+        let mut cfg = self.config.clone();
+        let r = &self.route;
+        cfg["provider"] = json!(r.provider);
+        cfg["model"] = json!(r.model);
+        cfg["gateway"] = r.gateway.clone();
+        cfg["auth"] = json!(r.mode);
+        cfg["api_base"] = json!(r.base);
+        cfg["api_key_env"] = json!(r.key);
+        cfg["reasoning_effort"] = json!(r.effort);
+        cfg["workdir"] = json!(self.cwd);
+        dir.write("config.json", &serde_json::to_vec_pretty(&cfg)?)?;
+        self.save_info(dir)
+    }
+
+    /// A message changes activity and title, never the user's saved preferences.
+    pub(crate) fn save_info(&self, dir: &Store) -> Result<()> {
         let mut info = self.info.clone();
         if info["created"].is_number() {
             let dt = chrono::DateTime::from_timestamp_millis(
@@ -260,17 +276,6 @@ impl Record {
         info.as_object_mut()
             .context("Invalid session info")?
             .remove("route");
-        let mut cfg = self.config.clone();
-        let r = &self.route;
-        cfg["provider"] = json!(r.provider);
-        cfg["model"] = json!(r.model);
-        cfg["gateway"] = r.gateway.clone();
-        cfg["auth"] = json!(r.mode);
-        cfg["api_base"] = json!(r.base);
-        cfg["api_key_env"] = json!(r.key);
-        cfg["reasoning_effort"] = json!(r.effort);
-        cfg["workdir"] = json!(self.cwd);
-        dir.write("config.json", &serde_json::to_vec_pretty(&cfg)?)?;
         dir.write("session.json", &serde_json::to_vec_pretty(&info)?)
     }
 }

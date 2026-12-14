@@ -306,6 +306,14 @@ using the saved service settings. Coder warns and ignores `--provider`,
 override stops the resume. Use `--allow-bash` on each invocation that
 should run commands, even on resume. Earlier messages and tool output
 remain in the conversation.
+
+Use `coder -c --effort low -p "Summarize the patch"` for a single low-effort
+turn. On resume, `--model` and `--effort` apply for the current invocation,
+including follow-up messages in the terminal. Another process can continue
+the same conversation with its saved preferences. Use `/model` or `/effort`
+to save a choice. A gateway change that converts the transcript to a
+different API also saves the new model so the next run can read it.
+
 `--fork-session` is an alias for `--fork`. A fork gets a new ID and inherits
 the conversation, attachments, file snapshots and usage totals. Recovery
 runs in the branch, leaving the original journal and transcript intact.
@@ -410,8 +418,8 @@ Names containing `claude-` use Anthropic Messages at `anthropic_api_base`
 or the gateway base without its trailing `/v1`. Names containing `gemini-`
 use Chat Completions. Other names use Responses. The optional `accounts`
 map sends `gw-gpt-6-astra` as `gw/gpt-6-astra@team-a`. The UI and usage
-records keep the configured name. Explicit `--provider` or `--api-base`
-bypasses gateway routing. The runtime also accepts a top-level `accounts`
+records keep the configured name. For a new session, explicit `--provider`
+or `--api-base` bypasses gateway routing. The runtime also accepts a top-level `accounts`
 map for deployment names on a single provider. A gateway's own `accounts`
 map takes priority.
 
@@ -1007,7 +1015,8 @@ coder --provider openai-chat --api-base http://127.0.0.1:8080/v1 \
 The [service catalog](src/services.json) lists the supported key presets,
 regional templates and model defaults. For example, use `login azure --resource
 my-resource --deployment my-deployment` or `login bedrock --region us-east-1`.
-Use `--model` and `--effort` to override saved settings for one task.
+Use `--model` and `--effort` to set the initial session preferences without
+changing your home defaults.
 
 ## Optional providers
 
@@ -1155,7 +1164,8 @@ lookups and 7,853 service and model effort lookups.
 `make parity-cli` uses `uv` and Python 3.13 to run selected upstream CLI tests
 against both programs. Each run uses isolated homes and local services.
 Print continuation checks cover stdin, saved connections, missing IDs and
-empty prompts with both `-c` and `--resume`.
+empty prompts with both `-c` and `--resume`. Three-turn comparisons check
+the request settings before, during and after temporary overrides.
 The Rust bridge invokes the executable, enables Bash for agent tasks, and
 maps the test home and product name. Two additional tests alternate Coder
 and Freehand calls to the same persistent MCP server. They check its process

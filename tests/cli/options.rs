@@ -286,3 +286,219 @@ fn assert_resume_stops_at_limit(f: &Fixture, cap: &str) {
     assert!(String::from_utf8_lossy(&result.stderr).contains("cost limit"));
     assert!(f.server.try_recv().unwrap().is_none());
 }
+
+/// Encode the actual model and effort from either a Responses request or
+/// a session file. Reject unexpected values instead of treating them as defaults.
+fn observed_options(data: &Value) -> [u64; 2] {
+    let model = match data["model"].as_str() {
+        Some("gpt-6.3-astra") => 0,
+        Some("gpt-6-astra") => 1,
+        other => panic!("unexpected model {other:?}"),
+    };
+    let effort = match data["reasoning"]["effort"]
+        .as_str()
+        .or_else(|| data["reasoning_effort"].as_str())
+    {
+        Some("high") => 0,
+        Some("low") => 1,
+        other => panic!("unexpected effort {other:?}"),
+    };
+    [model, effort]
+}
+
+#[test]
+fn resumed_preferences_are_scoped_to_the_invocation() {
+    let mut rows = vec![];
+    for interactive in [false, true] {
+        for model in [false, true] {
+            for effort in [false, true] {
+                let f = Fixture::new();
+                let file = f.home.path().join("config.json");
+                let config = json!({"api_base":f.base,"model":"gpt-6.3-astra","reasoning_effort":"high","session_titles":"off"});
+                fs::write(&file, config.to_string()).unwrap();
+                let answer = || {
+                    let mut req = f.request("/responses");
+                    let actual = observed_options(&body(&mut req));
+                    reply(req, 200, text("done"));
+                    actual
+                };
+                let seed = f.cmd(&["-p", "original"]).spawn().unwrap();
+                assert_eq!(answer(), [0, 0]);
+                success(seed);
+                let saved = session(&f).join("config.json");
+                let before = fs::read(&saved).unwrap();
+                let mut args = vec!["-c"];
+                if model {
+                    args.extend(["--model", "gpt-6-astra"]);
+                }
+                if effort {
+                    args.extend(["--effort", "low"]);
+                }
+                if interactive {
+                    args.push("--plain");
+                } else {
+                    args.extend(["-p", "temporary"]);
+                }
+                let mut child = f.cmd(&args).stdin(Stdio::piped()).spawn().unwrap();
+                if interactive {
+                    writeln!(child.stdin.take().unwrap(), "temporary\nfollow up\n/quit").unwrap();
+                }
+                let current = answer();
+                if interactive {
+                    assert_eq!(answer(), current);
+                }
+                success(child);
+                let after = fs::read(&saved).unwrap();
+                let disk = observed_options(&serde_json::from_slice(&after).unwrap());
+                let next = f.cmd(&["--resume", "-p", "next run"]).spawn().unwrap();
+                let resumed = answer();
+                success(next);
+                assert_eq!(current, [u64::from(model), u64::from(effort)]);
+                assert_eq!(disk, [0, 0]);
+                assert_eq!(resumed, [0, 0]);
+                assert_eq!(before, after);
+                assert_eq!(f.read("config.json"), config);
+                let mut row = vec![interactive.into(), model.into(), effort.into()];
+                row.extend(current);
+                row.extend(disk);
+                row.extend(resumed);
+                rows.push(row);
+            }
+        }
+    }
+    super::design::observe("preferences.json", &rows);
+}
+
+#[test]
+fn slash_commands_save_only_the_selected_preference_during_an_override() {
+    let mut rows = vec![];
+    for (flags, command, expected, limit) in [
+        (["--model", "gpt-6-astra"], "/effort low", [0, 1], 121),
+        (["--effort", "low"], "/model gpt-6-astra", [1, 0], 42),
+    ] {
+        let f = Fixture::new();
+        let mut config = json!({"api_base":f.base,"model":"gpt-6.3-astra",
+            "reasoning_effort":"high","session_titles":"off","max_output_tokens":121});
+        if flags[0] == "--model" {
+            config["model_options"] = json!({"gpt-6-astra":{"max_output_tokens":42}});
+        } else {
+            config["max_output_tokens"] = json!(42);
+        }
+        fs::write(f.home.path().join("config.json"), config.to_string()).unwrap();
+        let seed = f.cmd(&["-p", "original"]).spawn().unwrap();
+        reply(f.request("/responses"), 200, text("ok"));
+        success(seed);
+        let mut child = f
+            .cmd(&["-c", "--plain"])
+            .args(flags)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{command}\nhello\n/quit").unwrap();
+        let mut req = f.request("/responses");
+        let sent = body(&mut req);
+        assert_eq!(observed_options(&sent), [1, 1]);
+        assert_eq!(sent["max_output_tokens"], 42);
+        reply(req, 200, text("ok"));
+        success(child);
+        let saved: Value =
+            serde_json::from_slice(&fs::read(session(&f).join("config.json")).unwrap()).unwrap();
+        assert_eq!(observed_options(&saved), expected);
+        assert_eq!(observed_options(&f.read("config.json")), expected);
+        assert_eq!(saved["max_output_tokens"], limit);
+        let mut row = observed_options(&sent).to_vec();
+        row.extend(observed_options(&saved));
+        rows.push(row);
+    }
+    super::design::observe("choices.json", &rows);
+}
+
+#[test]
+fn idle_terminal_keeps_launch_options_when_another_process_adds_a_turn() {
+    use super::terminal::Terminal;
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"api_base":f.base,"model":"gpt-6.3-astra",
+        "reasoning_effort":"high","session_titles":"off"})
+        .to_string(),
+    )
+    .unwrap();
+    let seed = f.cmd(&["-p", "original"]).spawn().unwrap();
+    reply(f.request("/responses"), 200, text("original response"));
+    success(seed);
+    let dir = session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let mut t = Terminal::open(
+        &f,
+        &["--resume", id, "--model", "gpt-6-astra", "--effort", "low"],
+    );
+    t.wait("original response");
+    t.wait("shortcuts");
+    let other = f.cmd(&["-c", "-p", "another process"]).spawn().unwrap();
+    let mut req = f.request("/responses");
+    assert_eq!(observed_options(&body(&mut req)), [0, 0]);
+    reply(req, 200, text("other answer"));
+    success(other);
+    t.send("my next turn\r");
+    let mut req = f.request("/responses");
+    let sent = body(&mut req);
+    assert!(sent["input"].to_string().contains("other answer"));
+    assert_eq!(observed_options(&sent), [1, 1]);
+    reply(req, 200, text("my answer"));
+    t.wait("my answer");
+    t.finish();
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("config.json")).unwrap()).unwrap();
+    assert_eq!(observed_options(&saved), [0, 0]);
+    super::design::observe(
+        "refresh.json",
+        &[
+            observed_options(&sent).to_vec(),
+            observed_options(&saved).to_vec(),
+        ],
+    );
+}
+
+#[test]
+fn rejected_temporary_model_leaves_the_session_resumable() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"api_base":f.base,"model":"gpt-6.3-astra",
+        "reasoning_effort":"high","session_titles":"off"})
+        .to_string(),
+    )
+    .unwrap();
+    let seed = f.cmd(&["-p", "original"]).spawn().unwrap();
+    reply(f.request("/responses"), 200, text("original response"));
+    success(seed);
+    let saved = session(&f).join("config.json");
+    let before = fs::read(&saved).unwrap();
+    let failed = f
+        .cmd(&[
+            "-c",
+            "--model",
+            "gpt-6-astra",
+            "--effort",
+            "low",
+            "-p",
+            "temporary",
+        ])
+        .spawn()
+        .unwrap();
+    let mut req = f.request("/responses");
+    assert_eq!(observed_options(&body(&mut req)), [1, 1]);
+    assert_eq!(fs::read(&saved).unwrap(), before);
+    reply(
+        req,
+        400,
+        json!({"error":{"message":"Model unavailable","code":"model_not_found"}}),
+    );
+    assert!(!failed.wait_with_output().unwrap().status.success());
+    assert_eq!(fs::read(&saved).unwrap(), before);
+    let next = f.cmd(&["-c", "-p", "retry"]).spawn().unwrap();
+    let mut req = f.request("/responses");
+    assert_eq!(observed_options(&body(&mut req)), [0, 0]);
+    reply(req, 200, text("ok"));
+    success(next);
+}
