@@ -75,7 +75,7 @@ enum Update {
     QuestionsDone,
     Output(String, bool),
     Status(Status),
-    Session(Vec<Entry>, Vec<String>, crate::skills::Menu),
+    Session(String, Vec<Entry>, Vec<String>, crate::skills::Menu),
     Editor(std::path::PathBuf, mpsc::Sender<()>),
     Picker(picker::Sessions),
     Active(bool),
@@ -355,7 +355,10 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
                 Some("user") if v["context_only"] != true => {
                     let text = clean(crate::history::user_text(&v));
                     began = ts;
-                    history.push(text.clone());
+                    let recalled = crate::history::recall(&v, &text);
+                    if !recalled.trim().is_empty() {
+                        history.push(recalled);
+                    }
                     log.push(Entry::User(text));
                 }
                 Some("assistant") => log.push(Entry::Reply(text)),
@@ -413,7 +416,7 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
         saved.append(&mut history);
         history = saved;
     }
-    send(Update::Session(log, history, commands));
+    send(Update::Session(s.record.id.clone(), log, history, commands));
 }
 
 /// Keep dropped files with their draft through queuing, withdrawal and submission.
@@ -528,9 +531,10 @@ struct Screen {
     waiting_for_question: bool,
     log: Log,
     history: Vec<String>,
-    images: Vec<tempfile::NamedTempFile>,
+    session_id: Option<String>,
+    next_clipboard: usize,
     drops: crate::images::Drops,
-    draft: String,
+    draft: Input,
     suggestion: Option<String>,
     index: Option<usize>,
     input: String,
@@ -768,7 +772,22 @@ impl Screen {
                 self.appearance.configure(theme == "auto");
                 self.log.invalidate();
             }
-            Update::Session(log, h, c) => {
+            Update::Session(id, log, h, c) => {
+                if self
+                    .session_id
+                    .as_ref()
+                    .is_some_and(|previous| previous != &id)
+                {
+                    // A login or deleted-session recovery can already have
+                    // restored the pending input. Keep only what it references.
+                    self.pastes
+                        .retain(|body| self.input.contains(body.as_str()));
+                    crate::images::retain_referenced(&mut self.drops, &self.input);
+                    self.next_clipboard = 0;
+                    self.suggestion = None;
+                }
+                self.draft = Input::default();
+                self.session_id = Some(id);
                 self.log = Log::from(log);
                 self.history = h;
                 self.cleared_drops = None;

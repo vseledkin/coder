@@ -21,7 +21,7 @@ CODER_TEST_RECEIPTS="$dir/minimal" "${CARGO:-cargo}" test --locked --no-default-
 cmp "$dir/tls.json" "$dir/minimal/tls.json"
 cd verification
 cp Audit.lean "$dir/Replay.lean"
-for name in agent tls fallback recovery effort startup discovery bindings launch preferences choices refresh branch budgets; do
+for name in agent tls fallback recovery effort startup discovery bindings launch preferences choices refresh branch budgets drafts navigation; do
     file="$dir/$name.json"
     # Only arrays of unsigned decimal numbers may enter the proof source.
     test -s "$file" || { echo "Missing $name observations" >&2; exit 1; }
@@ -57,3 +57,14 @@ if lake env lean "$dir/LaunchMutation.lean" > "$dir/launch-mutation.log" 2>&1 ||
     exit 1
 fi
 echo 'Lean rejected the changed session selection as expected.'
+
+# A busy draft survives recovery, but clipboard captures cannot enter recall.
+sed '/^theorem draftsAgrees /s/0,1,1,1,0,1,1,1,0,0/0,1,1,1,0,1,1,1,0,1/' "$dir/Replay.lean" > "$dir/DraftMutation.lean"
+if lake env lean "$dir/DraftMutation.lean" > "$dir/draft-mutation.log" 2>&1 ||
+    ! grep -Fq 'Coder.drafts =' "$dir/draft-mutation.log" ||
+    ! grep -q 'is false' "$dir/draft-mutation.log"; then
+    cat "$dir/draft-mutation.log"
+    echo 'Expected Lean to reject a clipboard marker in recall' >&2
+    exit 1
+fi
+echo 'Lean rejected the changed clipboard recall as expected.'

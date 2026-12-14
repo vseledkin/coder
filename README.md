@@ -191,9 +191,15 @@ parts in the current conversation with explanatory text and retries.
 The original files stay in the session.
 
 Ctrl+V reads a clipboard PNG. On macOS, Coder also converts TIFF using
-`sips`. Linux uses wl-paste or xclip. Text pastes over 1,500 characters or
-20 lines collapse into a numbered label. Ctrl+O expands them, and Ctrl+G
-opens the full draft. The model receives the full text.
+`sips`. Linux uses wl-paste or xclip. Coder removes the temporary file
+after capture and keeps the image with the draft. When you send it, the
+session stores the image and its `[Image #1]` marker. Up and Ctrl+R omit
+clipboard markers from submitted prompts and keep dropped file paths.
+Press Down to return to a draft with its pending images.
+
+Text pastes over 1,500 characters or 20 lines collapse into a numbered
+label. Numbering restarts when you switch conversations. Ctrl+O expands
+the labels, and Ctrl+G opens the full draft. The model receives the full text.
 
 Up and Ctrl+R recall the current conversation, then earlier inputs from
 this folder, then other folders. The history includes up to 1,000 messages
@@ -1211,7 +1217,7 @@ full-screen and theme tests against both executables in pseudo-terminals.
 They cover setup, help paging, initial prompts, terminal restoration and
 appearance notifications. Paired editing tests also check clipboard contents,
 merging local edits, overwrite confirmation, recovery and the next model
-request. Session switches check empty forks, parent preservation and
+request. Session switches check paste numbering, empty forks, parent preservation and
 the model and effort sent after `/branch` and `/new`. The same fragmented
 summary stream runs in each of the three
 `/thinking` modes. All homes are temporary.

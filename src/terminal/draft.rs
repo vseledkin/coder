@@ -6,6 +6,23 @@ use super::Screen;
 use std::{borrow::Cow, ops::Range};
 
 impl Screen {
+    pub(super) fn paste_clipboard(&mut self, bytes: Vec<u8>) {
+        self.checkpoint(false);
+        self.next_clipboard = self
+            .next_clipboard
+            .max(crate::images::references(&self.input).count());
+        let marker = loop {
+            self.next_clipboard += 1;
+            let candidate = format!("[Image #{}]", self.next_clipboard);
+            if !self.input.contains(&candidate) && !self.drops.contains_key(&candidate) {
+                break candidate;
+            }
+        };
+        self.insert(&marker);
+        self.insert(" ");
+        self.drops.insert(marker, bytes);
+    }
+
     pub(super) fn folds(&self) -> Vec<(Range<usize>, String)> {
         if self.prompt().is_some()
             || self.expanded
@@ -26,9 +43,21 @@ impl Screen {
                 ))
             }
         }
+        if !self.drops.is_empty() {
+            for m in crate::images::markers(&self.input) {
+                if self.drops.contains_key(m.as_str()) {
+                    spans.push((m.range(), m.as_str().to_owned()));
+                }
+            }
+        }
         if self.input.contains('@') {
-            for (n, (range, _)) in crate::images::references(&self.input).enumerate() {
-                spans.push((range, format!("@[Image #{}]", n + 1)))
+            let mut n = 0;
+            for (range, _) in crate::images::references(&self.input) {
+                n += 1;
+                while self.drops.contains_key(&format!("[Image #{n}]")) {
+                    n += 1;
+                }
+                spans.push((range, format!("@[Image #{n}]")))
             }
         }
         spans.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));

@@ -1,3 +1,4 @@
+import Coder.Draft
 import Coder.Switch
 import Coder.Preferences
 import Coder.Launch
@@ -135,3 +136,34 @@ def Coder.budgets : List (List Nat) :=
     let budget := select ⟨cli, some prior⟩ target
     let turn := run (limit budget) false [.cutoff, .answer]
     [prior, target.getD 0, cli.getD 0, turn.calls, (turn.status == .exhausted).toNat]
+
+open Coder.Draft in
+def Coder.drafts : List (List Nat) :=
+  [false, true].flatMap fun file =>
+  [false, true].flatMap fun clip =>
+  [false, true].flatMap fun busy =>
+  [false, true].map fun recover =>
+    let xs := [Part.text 0] ++ (if file then [.file 1] else []) ++
+              (if clip then [.clipboard 2] else []) ++ [.text 3]
+    let first := enter busy xs
+    let sent := if busy then enter false (restore first) else first
+    let final := if recover then enter false (restore sent) else sent
+    let history := historyText final.outbound
+    [file.toNat, clip.toNat, busy.toNat, recover.toNat, (!first.queued.isEmpty).toNat,
+     (!first.draft.isEmpty).toNat, (final.outbound.filter image).length,
+     (final.outbound.contains (.clipboard 2)).toNat, (history.contains (.file 1)).toNat,
+     (history.contains (.clipboard 2)).toNat]
+
+open Coder.Draft in
+def Coder.navigation : List (List Nat) :=
+  let rows := [[Part.text 1], [Part.text 2]]
+  [false, true].flatMap fun hasClip =>
+  (List.range 16).map fun bits =>
+    let initial : HistoryView :=
+      {visible := [.text 0] ++ if hasClip then [.clipboard 1] else []}
+    let (_, result) := (List.range 4).foldl (fun (atRow, view) i =>
+      let next := if bits.testBit i then min rows.length (atRow + 1) else atRow - 1
+      let row := if next == 0 then none else rows[next - 1]?
+      (next, browse view row)) (0, initial)
+    [hasClip.toNat, bits, (result.visible.contains (.text 1)).toNat,
+     (result.visible.contains (.text 2)).toNat, (result.visible.contains (.clipboard 1)).toNat]

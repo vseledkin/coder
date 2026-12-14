@@ -1111,3 +1111,22 @@ fn reasoning_picker_shows_on_only_for_a_toggle() {
     screen.status.efforts = Some(vec![]);
     assert!(screen.choices().is_empty());
 }
+
+#[test]
+fn switching_chats_restarts_paste_numbers_without_resetting_on_refresh() {
+    let mut s = Screen::default();
+    let session = |id: &str| Update::Session(id.into(), vec![], vec![], Default::default());
+    s.update(session("first"));
+    s.paste(&"a".repeat(1501));
+    assert!(s.display_draft().0.contains("Pasted text #1"));
+    press(&mut s, K::Enter, M::NONE);
+    s.update(session("first"));
+    s.paste(&"b".repeat(1501));
+    assert!(s.display_draft().0.contains("Pasted text #2"));
+    press(&mut s, K::Enter, M::NONE);
+    s.update(session("second"));
+    s.paste(&"c".repeat(1501));
+    assert!(s.display_draft().0.contains("Pasted text #1"));
+}
+
+mod attachments;

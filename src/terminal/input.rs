@@ -154,6 +154,7 @@ impl Screen {
         }
         let prompt = expanded.as_deref().unwrap_or(&self.input);
         if crate::images::references(prompt).next().is_some()
+            || crate::images::markers(prompt).any(|m| self.drops.contains_key(m.as_str()))
             || crate::images::mentioned(prompt).next().is_some()
         {
             bail!("Send images once the turn finishes · Esc stops it");
@@ -399,9 +400,11 @@ impl Screen {
     pub(super) fn accept(&mut self, value: &str) {
         if self.prompt() == Some(Prompt::History) {
             self.close_prompt();
-            if !self.input.trim().is_empty() && self.input != value {
+            if !self.input.trim().is_empty() && (self.input != value || !self.drops.is_empty()) {
                 self.clear_draft();
             }
+            self.drops.clear();
+            self.draft = Default::default();
             self.set_input(value.into());
             self.index = None;
         } else if let Some(path) = value.strip_prefix('@') {
@@ -430,9 +433,6 @@ impl Screen {
     }
     pub(super) fn history(&mut self, previous: bool) {
         let n = self.history.len();
-        if self.index.is_none() {
-            self.draft = self.input.clone();
-        }
         let index = self.index.unwrap_or(n);
         if (previous && index == 0) || (!previous && index == n) {
             return;
@@ -442,16 +442,32 @@ impl Screen {
         } else {
             (index + 1).min(n)
         };
-        self.index = (next < n).then_some(next);
-        if self
-            .cleared_drops
-            .as_ref()
-            .is_some_and(|(at, _)| *at == next)
-            && let Some((_, drops)) = self.cleared_drops.take()
+        // An identical path or placeholder in another row does not give
+        // that row access to the bytes captured for this draft.
+        if self.index.is_none() {
+            self.draft.text = std::mem::take(&mut self.input);
+            self.draft.drops = std::mem::take(&mut self.drops);
+        } else if let Some((at, drops)) = &mut self.cleared_drops
+            && *at == index
         {
-            self.drops.extend(drops);
+            *drops = std::mem::take(&mut self.drops);
+            crate::images::retain_referenced(drops, &self.history[index]);
+        } else {
+            self.drops.clear();
         }
-        self.set_input(self.history.get(next).unwrap_or(&self.draft).clone());
+        self.index = (next < n).then_some(next);
+        if next == n {
+            let draft = std::mem::take(&mut self.draft);
+            self.drops = draft.drops;
+            self.set_input(draft.text);
+            return;
+        }
+        if let Some((at, drops)) = &mut self.cleared_drops
+            && *at == next
+        {
+            self.drops = std::mem::take(drops);
+        }
+        self.set_input(self.history[next].clone());
     }
     fn forward_word(&self) -> usize {
         let tail = &self.input[self.cursor..];
@@ -512,6 +528,16 @@ impl Screen {
         k: KeyEvent,
         tx: &mpsc::Sender<super::Input>,
         cancel: &AtomicBool,
+    ) -> bool {
+        self.key_with_clipboard(k, tx, cancel, crate::images::clipboard)
+    }
+
+    pub(super) fn key_with_clipboard(
+        &mut self,
+        k: KeyEvent,
+        tx: &mpsc::Sender<super::Input>,
+        cancel: &AtomicBool,
+        clipboard: fn(u64) -> anyhow::Result<Vec<u8>>,
     ) -> bool {
         self.flash = None;
         if k.code != K::Esc {
@@ -708,15 +734,19 @@ impl Screen {
                     self.last_escape = Some(Instant::now());
                 }
             }
-            K::Char('v') if ctrl => match crate::images::clipboard(
-                self.status.image_limit.unwrap_or(crate::images::LIMIT),
-            ) {
-                Ok(file) => {
-                    self.paste(&file.path().to_string_lossy());
-                    self.images.push(file);
+            K::Char('v') if ctrl => {
+                if self.prompt().is_some() || self.input.trim_start().starts_with(['!', '/']) {
+                    self.log.push(Entry::Note(
+                        "Paste an image into a chat message.".into(),
+                        true,
+                    ));
+                } else {
+                    match clipboard(self.status.image_limit.unwrap_or(crate::images::LIMIT)) {
+                        Ok(bytes) => self.paste_clipboard(bytes),
+                        Err(e) => self.log.push(Entry::Note(e.to_string(), true)),
+                    }
                 }
-                Err(e) => self.log.push(Entry::Note(e.to_string(), true)),
-            },
+            }
             K::Char('g') if ctrl => {
                 if let Err(e) = self.editor() {
                     self.log.push(Entry::Note(e.to_string(), true));
@@ -853,20 +883,19 @@ impl Screen {
                         }
                     };
                     let text = std::mem::take(&mut self.input);
+                    self.draft = Default::default();
                     self.edits = Default::default();
                     self.index = None;
                     self.selected = 0;
                     self.cursor = 0;
                     self.scroll = 0;
                     self.session_picker.active = false;
-                    self.history.push(text.clone());
                     self.menu_closed = false;
                     let mut drops = std::mem::take(&mut self.drops);
-                    if !drops.is_empty() {
-                        let paths = crate::images::references(&text)
-                            .map(|(_, path)| path)
-                            .collect::<std::collections::HashSet<_>>();
-                        drops.retain(|path, _| paths.contains(std::path::Path::new(path)));
+                    crate::images::retain_referenced(&mut drops, &text);
+                    let recall = crate::images::recall(&text, |tag| drops.contains_key(tag));
+                    if !recall.trim().is_empty() {
+                        self.history.push(recall);
                     }
                     if self.local(&text) {
                         return true;

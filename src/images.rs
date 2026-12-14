@@ -167,6 +167,49 @@ pub(crate) fn references(text: &str) -> impl Iterator<Item = (std::ops::Range<us
     })
 }
 
+/// Only markers bound to captured clipboard bytes are attachments. A marker
+/// inside a quoted file name belongs to the file reference.
+pub(crate) fn markers(text: &str) -> impl Iterator<Item = regex::Match<'_>> {
+    static MARKER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\[Image #[0-9]+\]").expect("valid clipboard marker")
+    });
+    let mut paths = references(text).peekable();
+    MARKER.find_iter(text).filter(move |m| {
+        while paths.peek().is_some_and(|(span, _)| span.end <= m.start()) {
+            paths.next();
+        }
+        paths.peek().is_none_or(|(span, _)| span.start >= m.end())
+    })
+}
+
+/// Keep paths for later reattachment, but omit clipboard-only tokens from recall.
+pub(crate) fn recall(text: &str, captured: impl Fn(&str) -> bool) -> String {
+    if !text.contains("[Image #") {
+        return text.to_owned();
+    }
+    let mut result = String::new();
+    let mut start = 0;
+    for m in markers(text).filter(|m| captured(m.as_str())) {
+        result.push_str(&text[start..m.start()]);
+        start = m.end() + usize::from(text[m.end()..].starts_with(' '));
+    }
+    result.push_str(&text[start..]);
+    result
+}
+
+pub(crate) fn retain_referenced(drops: &mut Drops, text: &str) {
+    if drops.is_empty() {
+        return;
+    }
+    let paths = references(text)
+        .map(|(_, path)| path)
+        .collect::<std::collections::HashSet<_>>();
+    let tags = markers(text)
+        .map(|m| m.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    drops.retain(|key, _| paths.contains(Path::new(key)) || tags.contains(key.as_str()));
+}
+
 pub(crate) fn format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(("image/png", "png"))
@@ -237,10 +280,12 @@ pub fn attach(
 
 fn run(mut command: Command, seconds: u64) -> Result<()> {
     let mut child = command.stdin(Stdio::null()).stderr(Stdio::null()).spawn()?;
-    if child.wait_timeout(Duration::from_secs(seconds))?.is_none() {
+    let Some(status) = child.wait_timeout(Duration::from_secs(seconds))? else {
         let _ = child.kill();
         child.wait()?;
-    }
+        anyhow::bail!("Clipboard command timed out");
+    };
+    ensure!(status.success(), "Clipboard command failed with {status}");
     Ok(())
 }
 
@@ -277,41 +322,80 @@ fn convert_tiff(source: &Path, path: &Path) -> Result<()> {
     run(command, 10)
 }
 
-pub fn clipboard(limit: u64) -> Result<tempfile::NamedTempFile> {
+#[cfg(target_os = "macos")]
+fn capture(file: &tempfile::NamedTempFile) -> Result<()> {
+    mac_clipboard("PNGf", file.path())?;
+    if fs::metadata(file.path())?.len() == 0 {
+        let tiff = tempfile::Builder::new().suffix(".tiff").tempfile()?;
+        mac_clipboard("TIFF", tiff.path())?;
+        if fs::metadata(tiff.path())?.len() > 0 {
+            convert_tiff(tiff.path(), file.path())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn capture(file: &tempfile::NamedTempFile) -> Result<()> {
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty());
+    linux_clipboard(file, wayland, |name| Command::new(name))
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+fn linux_clipboard(
+    file: &tempfile::NamedTempFile,
+    wayland: bool,
+    command: impl Fn(&str) -> Command,
+) -> Result<()> {
+    for name in ["wl-paste", "xclip"] {
+        if name == "wl-paste" && !wayland {
+            continue;
+        }
+        let mut list = command(name);
+        let mut paste = command(name);
+        if name == "wl-paste" {
+            list.arg("--list-types");
+            paste.args(["--type", "image/png"]);
+        } else {
+            list.args(["-selection", "clipboard", "-t", "TARGETS", "-o"]);
+            paste.args(["-selection", "clipboard", "-t", "image/png", "-o"]);
+        }
+        let types = tempfile::NamedTempFile::new()?;
+        list.stdout(types.reopen()?);
+        if run(list, 5).is_err() {
+            continue;
+        }
+        let offered = read(types.path(), 65536)?;
+        if String::from_utf8_lossy(&offered)
+            .split_whitespace()
+            .any(|t| t == "image/png")
+        {
+            paste.stdout(file.reopen()?);
+            return run(paste, 5);
+        }
+    }
+    anyhow::bail!("No PNG image available through wl-paste or xclip")
+}
+
+pub fn clipboard(limit: u64) -> Result<Vec<u8>> {
+    capture_png(limit, capture)
+}
+
+fn capture_png(
+    limit: u64,
+    write: impl FnOnce(&tempfile::NamedTempFile) -> Result<()>,
+) -> Result<Vec<u8>> {
     let file = tempfile::Builder::new()
         .prefix("coder-")
         .suffix(".png")
         .tempfile()?;
-    #[cfg(target_os = "macos")]
-    {
-        mac_clipboard("PNGf", file.path())?;
-        if fs::metadata(file.path())?.len() == 0 {
-            let tiff = tempfile::Builder::new().suffix(".tiff").tempfile()?;
-            mac_clipboard("TIFF", tiff.path())?;
-            if fs::metadata(tiff.path())?.len() > 0 {
-                convert_tiff(tiff.path(), file.path())?;
-            }
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let mut command = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-            let mut c = Command::new("wl-paste");
-            c.args(["--type", "image/png"]);
-            c
-        } else {
-            let mut c = Command::new("xclip");
-            c.args(["-selection", "clipboard", "-t", "image/png", "-o"]);
-            c
-        };
-        command.stdout(file.reopen()?);
-        run(command, 5)?;
-    }
+    write(&file)?;
+    let bytes = read(file.path(), limit)?;
     ensure!(
-        format(&read(file.path(), limit)?).is_some_and(|(_, ext)| ext == "png"),
-        "No PNG image under 4 MB on clipboard"
+        format(&bytes).is_some_and(|(_, ext)| ext == "png"),
+        "No PNG image on the clipboard"
     );
-    Ok(file)
+    Ok(bytes)
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -386,6 +470,62 @@ pub(crate) fn mentioned(text: &str) -> impl Iterator<Item = std::path::PathBuf> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_capture_removes_staging_files_on_success_and_failure() {
+        let png = b"\x89PNG\r\n\x1a\nexample";
+        for (data, limit, valid) in [
+            (png.as_slice(), 128, true),
+            (png.as_slice(), 4, false),
+            (b"plain text".as_slice(), 128, false),
+        ] {
+            let mut path = PathBuf::new();
+            let capture = capture_png(limit, |file| {
+                path = file.path().to_owned();
+                fs::write(&path, data)?;
+                Ok(())
+            });
+            assert!(!path.exists());
+            assert_eq!(capture.is_ok(), valid);
+            if valid {
+                assert_eq!(capture.unwrap(), png);
+            }
+        }
+    }
+
+    #[test]
+    fn png_offers_select_wayland_or_fall_back_to_x11() {
+        for (wayland, offer, expected) in [
+            (true, "image/png", "wl-paste"),
+            (true, "text/plain", "xclip"),
+            (true, "missing", "xclip"),
+            (false, "image/png", "xclip"),
+        ] {
+            let bytes = capture_png(256, |file| {
+                linux_clipboard(file, wayland, |name| {
+                    if name == "wl-paste" && offer == "missing" {
+                        return Command::new("/nonexistent/coder/fixture/wl-paste");
+                    }
+                    let mut cmd = Command::new("/bin/sh");
+                    cmd.arg("-c")
+                        .arg(
+                            r#"case "$*" in
+                    '--list-types') echo "$OFFER" ;;
+                    '-selection clipboard -t TARGETS -o') echo 'text/plain image/png' ;;
+                    '--type image/png'|'-selection clipboard -t image/png -o')
+                        printf '\211PNG\r\n\032\n%s' "$0" ;;
+                    *) exit 9 ;;
+                esac"#,
+                        )
+                        .arg(name)
+                        .env("OFFER", offer);
+                    cmd
+                })
+            })
+            .unwrap();
+            assert_eq!(&bytes[8..], expected.as_bytes());
+        }
+    }
 
     #[test]
     fn wsl_preserves_drive_and_unc_spelling_and_checks_converter_output() {

@@ -10,6 +10,7 @@ User prompt and connection settings
 ├── Launch             pick a previous session or start a new one
 ├── Preferences        separate launch options from saved choices
 ├── Switch             branch, start fresh or change the turn budget
+├── Draft              keep attachments with the current prompt during recall and retries
 ├── Startup            lock the task before loading saved state
 ├── Discovery          choose the model list endpoint and credential header
 ├── Binding            resolve an MCP name against the editor's saved history
@@ -38,6 +39,7 @@ equals the number of executions of the corresponding journal slot.
 | Model and contract | Rust evidence required by the replay |
 |---|---|
 | [Switch](Coder/Switch.lean) handles empty and populated forks, a fresh chat and the next prompt's turn budget. It composes the preference history and agent bounds. | [Branch tests](../tests/cli/options.rs) drive eight combinations of command, history and launch flags. They observe session creation, prior input, active settings and saved settings. [Budget tests](../tests/cli/limits.rs) count calls and stops across nine switches with a cutoff followed by a possible answer. |
+| [Draft](Coder/Draft.lean) keeps images out of the busy queue, preserves drafts across retries and history navigation, and removes clipboard captures from submitted input recall while retaining file order. | [Terminal tests](../src/terminal/tests/attachments.rs) drive 16 combinations of drops, clipboard images, busy turns and recovery through the editor, session writer and replay. Another 32 cases submit after four Up or Down keys, starting with or without a capture. |
 | [Preferences](Coder/Preferences.lean) projects any sequence of resumed runs, messages, explicit selections and external updates onto the saved settings. An unflagged resume sees exactly those settings. | [Options](../tests/cli/options.rs) compares provider requests, saved JSON and the next unflagged request for eight combinations of mode, model and effort. Two command cases check independent changes. A terminal case adds a concurrent writer and checks the refreshed transcript and route. |
 | [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
@@ -58,9 +60,16 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Two negative controls require Lean to reject
-a dead composer after TLS failure and a terminal continuation that writes
-to a newer scripted task instead of the local chat.
+`propext`, `Classical.choice` and `Quot.sound`. Three negative controls require
+Lean to reject a dead composer after TLS failure, continuation of the wrong
+session, and a clipboard marker leaking into recall after recovery.
+
+The draft model starts with resolved text, file and clipboard parts. It
+models one submission at a time and navigation through submitted rows.
+The editor tests inject PNG fixture bytes at the clipboard boundary and
+simulate recovery with a restore event. They check persisted image bytes
+and both session and cross-session recall. Native clipboard access, parsing
+and recovery of a draft cleared with Ctrl+C lie outside these proofs.
 
 The launch model starts with decoded records in recency order. It assumes
 valid IDs, stable storage and a fixed project during selection. It covers

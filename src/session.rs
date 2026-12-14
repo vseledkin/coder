@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod attachments;
 mod edits;
 mod rewind;
 mod shared;
@@ -778,46 +779,9 @@ impl Session {
         attachments: Option<&crate::images::Drops>,
         delivery: Delivery,
     ) -> Result<()> {
-        let mut images = Vec::new();
-        let limit = crate::images::limit(&self.record.config);
-        if let Some(drops) = attachments {
-            let mut seen = std::collections::HashSet::new();
-            for (span, path) in crate::images::references(text) {
-                let path = path.as_path();
-                let raw = path.to_str().context("Expected a UTF-8 image path")?;
-                if let Some(bytes) = drops.get(raw) {
-                    if seen.insert(path.canonicalize().unwrap_or_else(|_| path.to_owned())) {
-                        images.push(bytes.clone());
-                    }
-                    continue;
-                }
-                let escaped = !text[span][1..].starts_with(['"', '\'']);
-                let resolved = crate::images::resolve(raw, escaped);
-                let path = resolved
-                    .as_deref()
-                    .map(std::path::Path::new)
-                    .unwrap_or(path);
-                if seen.insert(path.canonicalize().unwrap_or_else(|_| path.to_owned())) {
-                    let bytes = crate::images::read(path, limit)
-                        .with_context(|| format!("Cannot attach {}", path.display()))?;
-                    ensure!(
-                        crate::images::format(&bytes).is_some(),
-                        "Expected a PNG, JPEG, GIF or WebP image"
-                    );
-                    images.push(bytes);
-                }
-            }
-            for path in crate::images::mentioned(text) {
-                if !seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone())) {
-                    continue;
-                }
-                match crate::images::read(&path, limit) {
-                    Ok(bytes) if crate::images::format(&bytes).is_some() => images.push(bytes),
-                    _ => ui_eprintln!("Could not attach {} (invalid or too large)", path.display()),
-                }
-            }
-        }
-        self.record_input(store, settings, route, text, &images, delivery)
+        let images =
+            attachments::collect(text, attachments, crate::images::limit(&self.record.config))?;
+        self.record_input(store, settings, route, text, images, delivery)
     }
 
     pub(crate) fn submit(
@@ -828,7 +792,7 @@ impl Session {
         text: &str,
         images: &[Vec<u8>],
     ) -> Result<()> {
-        self.record_input(store, settings, route, text, images, Delivery::Turn)
+        self.record_input(store, settings, route, text, images.into(), Delivery::Turn)
     }
     pub fn submit_steered(
         &mut self,
@@ -837,7 +801,14 @@ impl Session {
         route: &Route,
         text: &str,
     ) -> Result<()> {
-        self.record_input(store, settings, route, text, &[], Delivery::Steered)
+        self.record_input(
+            store,
+            settings,
+            route,
+            text,
+            Default::default(),
+            Delivery::Steered,
+        )
     }
     fn record_input(
         &mut self,
@@ -845,7 +816,7 @@ impl Session {
         settings: &Value,
         route: &Route,
         text: &str,
-        images: &[Vec<u8>],
+        images: attachments::Images<'_>,
         delivery: Delivery,
     ) -> Result<()> {
         self.prepare(route)?;
@@ -879,6 +850,7 @@ impl Session {
         let mut item = message(&route.provider, "user", &task);
         let limit = crate::images::limit(&self.record.config);
         let pictures = images
+            .bytes
             .iter()
             .map(|bytes| crate::images::attach(&self.dir, bytes, &route.provider, &mut item, limit))
             .collect::<Result<Vec<_>>>()?;
@@ -900,9 +872,11 @@ impl Session {
         let steered = delivery == Delivery::Steered;
         if !queued {
             let mut messages: Vec<Value> = self.dir.read("messages.json", vec![])?;
-            messages.push(json!({
+            let mut entry = json!({
                 "items": self.items.len(), "commit": null, "text":text,"time": crate::auth::now()
-            }));
+            });
+            images.annotate(&mut entry);
+            messages.push(entry);
             self.dir
                 .write("messages.json", &serde_json::to_vec_pretty(&messages)?)?;
         }
@@ -955,9 +929,9 @@ impl Session {
         self.items.push(item);
         self.record.updated = chrono::Utc::now().timestamp_millis();
         self.record.save_info(&self.dir)?;
-        self.log(
-            json!({"type":"user","text":text,"images":count,"pictures":pictures,"steered":steered,"queued":queued}),
-        )?;
+        let mut event = json!({"type":"user","text":text,"images":count,"pictures":pictures,"steered":steered,"queued":queued});
+        images.annotate(&mut event);
+        self.log(event)?;
         self.save("running")
     }
 

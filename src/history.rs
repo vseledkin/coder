@@ -328,6 +328,15 @@ fn records(store: &Store, all: bool, include_empty: bool) -> Result<Vec<Record>>
     Ok(found)
 }
 
+/// Strip only clipboard markers that actually carried an image in this message.
+pub(crate) fn recall(event: &Value, text: &str) -> String {
+    if let Some(tags) = event["clipboard_images"].as_array() {
+        crate::images::recall(text, |marker| tags.iter().any(|tag| tag == marker))
+    } else {
+        text.to_owned()
+    }
+}
+
 /// Load prior inputs, with this directory most recent in the recall order.
 pub(crate) fn inputs(store: &Store, current: &Record) -> Vec<String> {
     let mut old = entries(store, true).unwrap_or_default();
@@ -339,7 +348,11 @@ pub(crate) fn inputs(store: &Store, current: &Record) -> Vec<String> {
         let messages: Vec<Value> = dir.read("messages.json", vec![]).unwrap_or_default();
         for m in messages.iter().rev() {
             if let Some(text) = m["text"].as_str().filter(|s| !s.is_empty()) {
-                lines.push(crate::terminal::clean(text));
+                let recalled = crate::terminal::clean(&recall(m, text));
+                if recalled.trim().is_empty() {
+                    continue;
+                }
+                lines.push(recalled);
                 if lines.len() >= 1000 {
                     break;
                 }

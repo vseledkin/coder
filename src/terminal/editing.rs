@@ -109,6 +109,7 @@ impl Screen {
     }
 
     pub(super) fn clear_draft(&mut self) {
+        self.draft = Default::default();
         if !self.input.is_empty() {
             self.cleared_drops = Some((self.history.len(), mem::take(&mut self.drops)));
             self.history.push(mem::take(&mut self.input));

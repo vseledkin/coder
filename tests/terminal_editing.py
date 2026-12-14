@@ -312,3 +312,32 @@ def test_switch_from_a_temporary_model(tmp_path, isolated_home, command):
         assert (saved["model"], saved["reasoning_effort"]) == expected
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize("command", ["/new", "/branch"])
+def test_paste_numbers_restart_when_switching_sessions(tmp_path, isolated_home, command):
+    work = tmp_path / "work"
+    work.mkdir()
+    session.set_trust(work, True)
+    srv = FakeResponses([[say("seed reply")]])
+    session.save_setting("api_base", srv.url)
+    session.save_setting("session_titles", "off")
+    term = Pty([], work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test"))
+    try:
+        term.wait_for("Ask anything", 8)
+        term.send("\x1b[200~" + "a" * 1501 + "\x1b[201~")
+        term.wait_for("[Pasted text #1 +1 lines]", 5)
+        term.send("\r")
+        term.wait_for("Worked for", 8)
+        term.send(command + "\r")
+        term.wait_for("New session" if command == "/new" else "Forked into", 6)
+        term.send("\x1b[200~" + "b" * 1501 + "\nsecond line\x1b[201~")
+        term.wait_for("[Pasted text #1 +2 lines]", 5)
+        term.send("\x03")
+        term.wait_for("Cleared", 5)
+        term.send("/quit\r")
+        assert term.wait_exit(6) == 0
+        assert len(srv.requests) == 1
+    finally:
+        term.close()
+        srv.close()
