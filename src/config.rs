@@ -50,6 +50,12 @@ pub fn read_line(prompt: &str, offered: &str) -> Result<String> {
     Ok(offered.into())
 }
 
+// Validate the same substitutions when prompting and recognizing a saved address.
+const REGION: &str = r"[a-z]{2}(?:-[a-z]+)+-[0-9]{1,2}";
+const PROJECT: &str = r"[a-z][a-z0-9-]{4,28}[a-z0-9]";
+// An Azure resource fills a single DNS label (63 bytes at most).
+const RESOURCE_NAME: &str = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+
 pub fn preset(args: &Login) -> Result<Value> {
     let spec = &SERVICES[&args.service];
     let prompt = |place: &str, offered: &str| -> Result<String> {
@@ -75,25 +81,20 @@ pub fn preset(args: &Login) -> Result<Value> {
         (
             "region",
             &args.region,
-            r"[a-z]{2}(?:-[a-z]+)+-[0-9]{1,2}",
+            REGION,
             &["AWS_REGION", "AWS_DEFAULT_REGION"][..],
         ),
         (
             "project",
             &args.project,
-            r"[a-z][a-z0-9-]{4,28}[a-z0-9]",
+            PROJECT,
             &[
                 "GOOGLE_CLOUD_PROJECT",
                 "CLOUDSDK_CORE_PROJECT",
                 "GCLOUD_PROJECT",
             ][..],
         ),
-        (
-            "resource",
-            &args.resource,
-            r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?",
-            &[][..],
-        ),
+        ("resource", &args.resource, RESOURCE_NAME, &[][..]),
     ] {
         let marker = format!("{{{place}}}");
         if !base.contains(&marker) {
@@ -109,13 +110,12 @@ pub fn preset(args: &Login) -> Result<Value> {
             Some(v) => v.clone(),
             None => prompt(place, offered.trim())?,
         };
-        if place == "project" {
-            ensure!(
-                re.is_match(value.trim()),
-                "Pass a valid Google Cloud project ID with --project."
-            );
-        } else {
-            ensure!(re.is_match(value.trim()), "Pass a valid --{place}.");
+        if !re.is_match(value.trim()) {
+            anyhow::bail!(match place {
+                "resource" => "Pass a resource name like my-resource with --resource.",
+                "region" => "Pass a region name like us-east-1 with --region.",
+                _ => "Pass a valid Google Cloud project ID with --project.",
+            });
         }
         base = base.replace(&marker, value.trim());
     }
@@ -127,10 +127,15 @@ pub fn preset(args: &Login) -> Result<Value> {
     }
     if spec["deployment"] == true {
         let offered = field(spec, "model").unwrap_or(MODEL);
-        cfg["model"] = json!(match &args.deployment {
+        let deployment = match &args.deployment {
             Some(v) => v.trim().to_owned(),
             None => prompt("Deployment name", offered)?,
-        });
+        };
+        ensure!(
+            !deployment.is_empty() && !deployment.contains(char::is_control),
+            "Enter a nonempty, single-line Azure deployment name."
+        );
+        cfg["model"] = json!(deployment);
     }
     Ok(cfg)
 }
@@ -169,7 +174,54 @@ pub(crate) fn same_connection(a: &Value, b: &Value) -> bool {
     identity(a) == identity(b)
 }
 
+fn connection_label(cfg: &Value) -> Result<&'static str> {
+    if !cfg["gateway"].is_null() {
+        return Ok("Gateway");
+    }
+    let provider = field(cfg, "provider").unwrap_or(RESPONSES);
+    if provider == "copilot" {
+        return Ok("GitHub Copilot");
+    }
+    let (own, key, _) = defaults(provider);
+    let base = field(cfg, "api_base").unwrap_or(own).trim_end_matches('/');
+    let key = field(cfg, "api_key_env").or_else(|| (base == own && !own.is_empty()).then_some(key));
+    Ok(service(provider, base, key)?
+        .and_then(|id| field(&SERVICES[id], "label"))
+        .unwrap_or("Current connection"))
+}
+
+fn service(provider: &str, base: &str, key: Option<&str>) -> Result<Option<&'static str>> {
+    for (id, spec) in SERVICES.as_object().into_iter().flatten() {
+        if spec["provider"] != provider || field(spec, "api_key_env") != key {
+            continue;
+        }
+        let template = field(spec, "api_base").unwrap_or(defaults(provider).0);
+        let matches = if template.contains('{') {
+            let pattern = regex::escape(template)
+                .replace(r"\{region\}", REGION)
+                .replace(r"\{project\}", PROJECT)
+                .replace(r"\{resource\}", RESOURCE_NAME);
+            Regex::new(&format!("^{pattern}$"))?.is_match(base)
+        } else {
+            base == template
+        };
+        if matches {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
 pub fn switch(store: &Store, cfg: Value, label: &str) -> Result<()> {
+    switch_profile(store, &cfg, label, None)
+}
+
+pub(crate) fn switch_profile(
+    store: &Store,
+    cfg: &Value,
+    label: &str,
+    deployment: Option<&str>,
+) -> Result<()> {
     let _lock = store.lock("config.lock")?;
     let mut data = settings(store)?;
     let mut old = json!({});
@@ -220,28 +272,31 @@ pub fn switch(store: &Store, cfg: Value, label: &str) -> Result<()> {
                 "current".into()
             }
         });
-    let old_label = if !old["gateway"].is_null() {
-        "Gateway"
-    } else if identity(&old) == identity(&json!({})) {
-        "OpenAI"
+    let old_label = connection_label(&old)?;
+    let target = identity(cfg);
+    let id = if identity(&old) == target {
+        active.clone()
     } else {
-        "Current connection"
+        profiles
+            .iter()
+            .find(|(id, v)| **id != active && identity(&v["config"]) == target)
+            .map(|(id, _)| id.clone())
+            .unwrap_or_else(new_id)
     };
     profiles
         .entry(active)
         .or_insert_with(|| json!({"name":old_label}))["config"] = old;
-    let target = identity(&cfg);
-    let id = profiles
-        .iter()
-        .find(|(_, v)| identity(&v["config"]) == target)
-        .map(|(id, _)| id.clone())
-        .unwrap_or_else(new_id);
-    let next = profiles
+    let next = &mut profiles
         .entry(id.clone())
-        .or_insert_with(|| json!({"name":label,"config":cfg}))["config"]
-        .clone();
+        .or_insert_with(|| json!({"name":label,"config":cfg}))["config"];
+    // Key rotation preserves the saved model. An explicitly selected Azure
+    // deployment should update the profile even when its endpoint is unchanged.
+    if let Some(name) = deployment {
+        next["model"] = json!(name);
+    }
+    let next = next.as_object().context("Invalid profile")?.clone();
     let map = data.as_object_mut().context("Invalid settings")?;
-    map.extend(next.as_object().context("Invalid profile")?.clone());
+    map.extend(next);
     map.entry("provider").or_insert(json!(RESPONSES));
     data["active_connection"] = json!(id);
     store.write("config.json", &serde_json::to_vec_pretty(&data)?)
@@ -499,6 +554,16 @@ impl Route {
         }
         data[key] = json!(value);
         store.write("config.json", &serde_json::to_vec_pretty(&data)?)
+    }
+
+    // A custom endpoint may allow anonymous requests even if its key name
+    // matches a cloud preset. Require the exact service address and key.
+    pub(crate) fn regional_service(&self) -> Result<Option<&'static str>> {
+        if !self.gateway.is_null() || !matches!(self.mode.as_str(), "auto" | "api_key") {
+            return Ok(None);
+        }
+        Ok(service(&self.provider, &self.base, self.key.as_deref())?
+            .filter(|id| matches!(*id, "azure" | "azure-claude" | "bedrock" | "bedrock-openai")))
     }
 
     pub fn own(&self) -> bool {

@@ -8,13 +8,33 @@ use super::*;
 #[test]
 fn first_run_respects_folder_choice_and_uses_azure_deployment_immediately() {
     let f = Fixture::new();
+    // The previous endpoint becomes usable when the new Azure key is saved.
+    // Setup must select the newly entered resource before the first prompt.
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "provider":"openai-responses","api_base":"https://stale.openai.azure.com/openai/v1",
+            "api_key_env":"AZURE_OPENAI_API_KEY","model":"old-deployment"
+        })
+        .to_string(),
+    )
+    .unwrap();
     let mut t = Terminal::open(&f, &["--allow-bash"]);
     t.wait("Do you trust");
     t.send("\x1b[B\r");
+    t.wait("Set up Coder");
     // Submit several fields together. A pasted key must never reach the composer.
     t.send("\x1b[B\x1b[B\x1b[B\razure openai\rcontoso-ai\r\x15prod-gpt\r\x1b[200~ /fake-private-key\n\x1b[201~\r");
     t.wait("Ask anything");
-    assert!(!t.finish().contains("fake-private-key"));
+    assert_eq!(
+        f.read("auth.json")["api_keys"]["AZURE_OPENAI_API_KEY"],
+        "/fake-private-key"
+    );
+    t.send("/login azure\rcontoso-ai\r\x15replacement\r\x1b[200~fake-new-key\x1b[201~\r");
+    t.wait("New sessions use Azure OpenAI");
+    let output = t.finish();
+    assert!(!output.contains("fake-private-key") && !output.contains("fake-new-key"));
+    assert_eq!(f.read("config.json")["model"], "replacement");
     let dir = f.home.path();
     let root = fs::canonicalize(dir).unwrap();
     assert_eq!(
@@ -23,7 +43,7 @@ fn first_run_respects_folder_choice_and_uses_azure_deployment_immediately() {
     );
     assert_eq!(
         f.read("auth.json")["api_keys"]["AZURE_OPENAI_API_KEY"],
-        "/fake-private-key"
+        "fake-new-key"
     );
     assert_eq!(
         fs::metadata(dir.join("auth.json"))
@@ -383,4 +403,207 @@ fn folder_decisions_repair_malformed_settings_and_preserve_other_roots() {
         }
     }
     design::observe("folderTrust.json", &rows);
+}
+
+#[test]
+fn azure_relogin_updates_only_the_requested_deployment() {
+    for service in ["azure", "azure-claude"] {
+        let f = Fixture::new();
+        let login = |extra: &[&str]| {
+            let mut args = vec!["login", service, "--resource", "demo"];
+            args.extend_from_slice(extra);
+            f.save(&args, "fake-azure-key");
+        };
+        login(&["--deployment", "blue"]);
+        let mut config = f.read("config.json");
+        let id = config["active_connection"].as_str().unwrap().to_owned();
+        config["max_output_tokens"] = json!(3210);
+        fs::write(f.home.path().join("config.json"), config.to_string()).unwrap();
+        login(&["--default", "--deployment", "green"]);
+        let updated = f.read("config.json");
+        assert_eq!(updated["active_connection"], id);
+        assert_eq!(updated["model"], "green");
+        assert_eq!(updated["connections"][&id]["config"]["model"], "green");
+        assert_eq!(updated["max_output_tokens"], 3210);
+        login(&["--default"]);
+        assert_eq!(f.read("config.json")["model"], "green");
+        f.save(&["login", "bedrock", "--default"], "fake-aws-key");
+        login(&["--default", "--deployment", "blue"]);
+        let restored = f.read("config.json");
+        assert_eq!(restored["active_connection"], id);
+        assert_eq!(restored["model"], "blue");
+        assert_eq!(restored["max_output_tokens"], 3210);
+        assert_eq!(restored["connections"].as_object().unwrap().len(), 3);
+    }
+}
+
+#[test]
+fn first_direct_key_replaces_an_uncredentialed_regional_endpoint() {
+    for (service, provider, base, key, label) in [
+        (
+            "anthropic",
+            "anthropic",
+            "https://bedrock-runtime.eu-west-1.amazonaws.com.example.com/anthropic",
+            "AWS_BEARER_TOKEN_BEDROCK",
+            "Current connection",
+        ),
+        (
+            "anthropic",
+            "anthropic",
+            "https://bedrock-runtime.eu-west-1.amazonaws.com/anthropic",
+            "AWS_BEARER_TOKEN_BEDROCK",
+            "Amazon Bedrock",
+        ),
+        (
+            "openai",
+            "openai-responses",
+            "https://demo.openai.azure.com/openai/v1",
+            "AZURE_OPENAI_API_KEY",
+            "Azure OpenAI",
+        ),
+    ] {
+        let f = Fixture::new();
+        let old = json!({"provider":provider,"api_base":base,"api_key_env":key,"model":"regional"});
+        fs::write(f.home.path().join("config.json"), old.to_string()).unwrap();
+        f.save(&["login", service], "direct-fake-key");
+        let cfg = f.read("config.json");
+        assert_eq!(cfg["provider"], provider);
+        assert!(cfg.get("api_base").is_none() && cfg.get("api_key_env").is_none());
+        assert_eq!(cfg["connections"]["current"]["config"], old);
+        assert_eq!(cfg["connections"]["current"]["name"], label);
+        assert!(!cfg.to_string().contains("direct-fake-key"));
+    }
+}
+
+#[test]
+fn regional_inputs_are_validated_before_secret_storage() {
+    let f = Fixture::new();
+    let long = "a".repeat(64);
+    for args in [
+        vec!["azure", "--resource", &long],
+        vec!["azure", "--resource", "demo", "--deployment", " "],
+        vec![
+            "azure-claude",
+            "--resource",
+            "demo",
+            "--deployment",
+            "prod\nother",
+        ],
+        vec!["bedrock", "--region", "us-east-1.example.com"],
+    ] {
+        let mut child = f
+            .cmd(&["login"])
+            .args(&args)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "fake-key").unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(!out.status.success(), "{args:?}");
+        assert!(!f.home.path().join("auth.json").exists());
+        assert!(!f.home.path().join("config.json").exists());
+    }
+}
+
+#[test]
+fn regional_presets_send_the_selected_model_and_service_key() {
+    for (service, host, suffix, model, path) in [
+        (
+            "azure",
+            "demo.openai.azure.com",
+            "/openai/v1",
+            "prod",
+            "/responses",
+        ),
+        (
+            "azure-claude",
+            "demo.services.ai.azure.com",
+            "/anthropic",
+            "claude-opus-5-5",
+            "/v1/messages",
+        ),
+        (
+            "bedrock",
+            "bedrock-runtime.eu-west-1.amazonaws.com",
+            "/anthropic",
+            "global.anthropic.claude-opus-5-5",
+            "/v1/messages",
+        ),
+        (
+            "bedrock-openai",
+            "bedrock-runtime.eu-west-1.amazonaws.com",
+            "/openai/v1",
+            "openai.gpt-oss-120b-1:0",
+            "/chat/completions",
+        ),
+    ] {
+        let f = Fixture::new();
+        let mut command = f.cmd(&["login", service]);
+        if service.starts_with("azure") {
+            command.args(["--resource", "demo"]);
+            if service == "azure" {
+                command.args(["--deployment", "prod"]);
+            }
+        }
+        let mut child = command
+            .env("AWS_REGION", "bad region")
+            .env("AWS_DEFAULT_REGION", "eu-west-1")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "fake-regional-key").unwrap();
+        assert!(!success(child).contains("fake-regional-key"));
+        let mut cfg = f.read("config.json");
+        assert_eq!(cfg["api_base"], format!("https://{host}{suffix}"));
+        // A missing preset key should reopen setup before accepting a prompt.
+        let auth = f.home.path().join("auth.json");
+        let backup = f.home.path().join("old-auth.json");
+        fs::rename(&auth, &backup).unwrap();
+        let mut t = Terminal::open(&f, &[]);
+        t.wait("Set up Coder");
+        t.send("\x1b");
+        t.wait("Ask anything");
+        t.finish();
+
+        // Substitute the loopback host while keeping the preset path and key name.
+        cfg["api_base"] = json!(format!("{}{suffix}", f.base));
+        fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+        if service == "azure" {
+            let child = f.cmd(&["-p", "anonymous"]).spawn().unwrap();
+            let req = f.request(&format!("{suffix}{path}"));
+            assert!(header(&req, "Authorization").is_none());
+            reply(req, 200, text("ok"));
+            success(child);
+        }
+        fs::rename(&backup, &auth).unwrap();
+        let child = f.cmd(&["-p", "check"]).spawn().unwrap();
+        let mut req = f.request(&format!("{suffix}{path}"));
+        let sent = body(&mut req);
+        assert_eq!(sent["model"], model);
+        if path == "/v1/messages" {
+            assert_eq!(header(&req, "x-api-key"), Some("fake-regional-key"));
+            assert!(header(&req, "Authorization").is_none());
+            reply(
+                req,
+                200,
+                json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]}),
+            );
+        } else {
+            assert_eq!(
+                header(&req, "Authorization"),
+                Some("Bearer fake-regional-key")
+            );
+            if path == "/responses" {
+                assert_eq!(sent["store"], false);
+                reply(req, 200, text("ok"));
+            } else {
+                reply(
+                    req,
+                    200,
+                    json!({"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}),
+                );
+            }
+        }
+        assert_eq!(success(child), "ok\n");
+    }
 }

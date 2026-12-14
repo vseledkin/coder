@@ -13,7 +13,10 @@ def audit (names : List Name) : CoreM Unit := do
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``TraceDelta.same_prefix, ``TraceDelta.bounded, ``TraceDelta.retry, ``TraceDelta.exact_replay,
+  ``TraceDelta.unmatched_count, ``TraceDelta.edit_balance,
   ``TraceDelta.no_duplicates_on_retry, ``TraceDelta.valid_iff, ``TraceDelta.accepted, ``TraceDelta.verified_size,
+  ``Imports.duplicate_iff, ``Imports.latest, ``Imports.last_complete,
+  ``Imports.idempotent, ``Imports.conserved,
   ``Worktree.truncated, ``Worktree.stale, ``Worktree.symmetric,
   ``Worktree.protects, ``Worktree.protects_subtree, ``Worktree.retain,
   ``Retry.local_bound, ``Retry.no_unadvised_batch, ``Retry.only_lost_network,

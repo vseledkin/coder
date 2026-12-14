@@ -418,12 +418,13 @@ fn login(store: &Store, api: &oauth::OpenAi, settings: &Value, args: &Login) -> 
             store.0.join("auth.json").display()
         );
         if let Some(cfg) = preset {
-            let same = field(settings, "provider").unwrap_or(RESPONSES) == cfg["provider"]
-                && ["api_base", "api_key_env", "auth"]
-                    .iter()
-                    .all(|k| cfg[*k].is_null() || cfg[*k] == settings[*k]);
-            if args.default || (!same && !others) {
-                config::switch(store, cfg, label)?;
+            let same = config::same_connection(settings, &cfg);
+            let deployment = field(&cfg, "model").filter(|_| {
+                spec["deployment"] == true
+                    && (args.deployment.is_some() || io::stdin().is_terminal())
+            });
+            if args.default || (!same && !others) || (same && deployment.is_some()) {
+                config::switch_profile(store, &cfg, label, deployment)?;
                 ui_println!("New sessions use {label}.");
             } else if !same {
                 ui_println!(

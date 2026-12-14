@@ -700,7 +700,11 @@ In a separate skill, put `disable-model-invocation: true` after a header
 field containing 8,200 letters. `session.skills` reads only the first
 8,000 characters for metadata. Both skills appeared in `session.context_block`.
 
-Coder's [skill tests](tests/cli/skill_parity.rs) check that both remain
+Two more reproductions use a UTF-8 byte order mark before the opening
+fence or an indented `---` inside a literal YAML description before the
+flag. Freehand included the manual skill in both cases.
+
+Coder's [skill tests](tests/cli/skill_parity.rs) check that these skills remain
 available to the user and absent from the automatic model context.
 
 ## FH-035 · Session titles lose literal closing tags
@@ -1011,3 +1015,85 @@ Freehand requested a summary and retried the turn after it succeeded.
 With `rate limit: maximum context window exceeded` the overflow helper
 returned false but the agent reported a full context. Coder [preserves
 the provider error and history](tests/cli/compaction.rs) in both cases.
+
+## FH-063 · Changing an Azure deployment can preserve the old model
+
+**Impact** · A newly opened session can send prompts to the prior deployment.
+
+Run `login azure --resource demo --deployment old --default`, then repeat
+with `--deployment new`. Freehand confirmed activation but kept `old` in
+the profile. Coder [updates an explicit deployment](tests/cli/setup.rs)
+while retaining other preferences and existing sessions.
+
+## FH-064 · A direct service login can leave a regional endpoint active
+
+**Impact** · A successful login can leave the user without a usable connection.
+
+Configure the Anthropic provider with the Bedrock endpoint for
+`eu-west-1` and `AWS_BEARER_TOKEN_BEDROCK` in a home with no credentials.
+After `login anthropic`, Freehand kept the Bedrock address. Coder [distinguishes
+the endpoint and credential](tests/cli/setup.rs) when selecting the first
+usable connection.
+
+## FH-065 · Regional services can pass the credential check without a key
+
+**Impact** · Setup can proceed even though a preset needs credentials.
+
+Run `session.credentials_problem` in an empty home with the standard
+addresses and key names for Azure, Azure Claude, Bedrock or Bedrock OpenAI.
+Freehand reported no problem for all four configurations. Coder
+[opens setup](tests/cli/setup.rs) for these missing keys. The tests also
+check that an anonymous custom server with a similar path still works.
+
+## FH-066 · Invalid Azure inputs can be saved with a key
+
+**Impact** · Login can persist an unusable address or a multiline deployment.
+
+In separate homes use a resource of 64 ASCII letters and a deployment
+containing a newline between `green` and `blue`. Freehand wrote both
+authentication and configuration files in both cases. Coder [rejects these
+inputs before storing the key](tests/cli/setup.rs).
+
+## FH-067 · Skill argument substitution can change a filename
+
+**Impact** · A manual request can direct the agent to the wrong file.
+
+Register a skill named `user` under `arg-$ARGUMENTS/SKILL.md` and enter
+`/user 123`. Freehand sent the path `arg-123/SKILL.md`. Coder [keeps
+the literal path](tests/cli/skill_parity.rs) and supplies arguments separately.
+
+## FH-068 · Trace edits lose repeated occurrences
+
+**Impact** · The trace can say an edit removed or added nothing.
+
+Call `Trace.edit` on two identical messages reduced to one, then on one
+copy expanded to two. Freehand reported no additions or removals for either
+edit. Coder [matches each occurrence once](tests/cli/trace_listing.rs),
+including edits between calls in the same turn.
+
+## FH-069 · A damaged Claude cache block crashes trace verification
+
+**Impact** · A damaged request can prevent a useful verification report.
+
+For a request with `cache_points=[0]`, replace the marked item's blob
+value with a string. Freehand's `Reader.check` raised a `TypeError`
+while restoring the cache marker. Coder [reports failed request IDs](tests/cli/trace_listing.rs)
+and refuses to export a damaged request.
+
+## FH-070 · Repeated cumulative snapshots inflate call counts
+
+**Impact** · An unchanged snapshot counts as another call.
+
+Record Codex cumulative input and output of (20, 2), repeat the snapshot
+under a different model and finish at (30, 3). Freehand counted three calls.
+Coder [counts two increments](tests/cli/stats_parity.rs), keeping the model
+that produced each. A counter reset still marks the result partial.
+
+## FH-071 · Later usage for the same Claude message is discarded
+
+**Impact** · An early streaming record can understate the final output.
+
+Write three Claude Code assistant records with the same request and
+message IDs, 20 input tokens and successively 1, 7 and 7 output tokens.
+Freehand counted one output token. Coder [retains the last complete
+record](tests/cli/stats_parity.rs) and reports one call with seven output tokens.

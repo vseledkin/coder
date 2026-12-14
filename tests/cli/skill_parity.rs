@@ -6,8 +6,13 @@ use super::{Fixture, body, reply, success, text};
 use std::fs;
 
 fn submitted(f: &Fixture, prompt: &str) -> String {
+    submitted_at(f, f.home.path(), prompt)
+}
+
+fn submitted_at(f: &Fixture, cwd: &std::path::Path, prompt: &str) -> String {
     let child = f
         .cmd(&["--api-base", &f.base, "--allow-bash", "-p", prompt])
+        .current_dir(cwd)
         .spawn()
         .unwrap();
     let mut req = f.request("/responses");
@@ -18,6 +23,111 @@ fn submitted(f: &Fixture, prompt: &str) -> String {
     reply(req, 200, text("ok"));
     success(child);
     message
+}
+
+#[test]
+fn manual_flags_and_command_headers_survive_bom_and_legacy_newlines() {
+    let f = Fixture::new();
+    for (folder, body) in [
+        (
+            "bom",
+            "\u{feff}---\nname: ' manual-bom '\ndisable-model-invocation: true\n---",
+        ),
+        (
+            "carriage",
+            "---\rname: manual-cr\rdisable-model-invocation: YES\r---\r",
+        ),
+        (
+            "folded",
+            "---\ndescription: legacy: syntax\ndisable-model-invocation: >\n  yes\n---\n",
+        ),
+        (
+            "divider",
+            "---\ndescription: | # example\n  text\n  ---\n  more\ndisable-model-invocation: true\n---\n",
+        ),
+    ] {
+        let dir = f.home.path().join("skills").join(folder);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), body).unwrap();
+    }
+    let commands = f.home.path().join("commands");
+    fs::create_dir_all(&commands).unwrap();
+    fs::write(
+        commands.join("greet.md"),
+        "\u{feff}---\rdescription: local menu text\r---\rHello $ARGUMENTS!\rEnjoy.\r",
+    )
+    .unwrap();
+    let listing = success(f.cmd(&["skills"]).spawn().unwrap());
+    assert_eq!(listing.matches("(manual only)").count(), 4, "{listing}");
+    assert!(listing.contains("/divider  text --- more"));
+    assert!(listing.contains("/manual-cr") && listing.contains("/manual-bom"));
+    let request = submitted(&f, "/greet world");
+    assert!(request.ends_with("Hello world!\nEnjoy.\n"));
+    assert!(!request.contains("local menu text") && !request.contains("<skills>"));
+    let manual = submitted(&f, "/manual-bom now");
+    assert!(manual.ends_with("bom/SKILL.md first and follow it.\n\nnow\n"));
+}
+
+#[test]
+fn project_skills_override_case_aliases_and_keep_literal_paths() {
+    let f = Fixture::new();
+    let repo = f.home.path().join("repo");
+    let personal = f.home.path().join("skills/personal");
+    let local = repo.join(".agents/skills/arg-$ARGUMENTS");
+    fs::create_dir_all(&personal).unwrap();
+    fs::create_dir_all(&local).unwrap();
+    fs::write(
+        personal.join("SKILL.md"),
+        "---\nname: deploy\ndescription: personal version\n---",
+    )
+    .unwrap();
+    fs::write(
+        local.join("SKILL.md"),
+        "---\nname: Deploy\ndescription: local version\ndisable-model-invocation: true\n---",
+    )
+    .unwrap();
+    let before = submitted_at(&f, &repo, "/Deploy 123");
+    assert!(before.contains("personal version"));
+    assert!(before.ends_with("personal/SKILL.md first and follow it.\n\n123\n"));
+    success(f.cmd(&["trust"]).current_dir(&repo).spawn().unwrap());
+    let after = submitted_at(&f, &repo, "/DEPLOY 123");
+    assert!(!after.contains("<skills>"));
+    assert!(after.ends_with("arg-$ARGUMENTS/SKILL.md first and follow it.\n\n123\n"));
+    let listing = success(f.cmd(&["skills"]).current_dir(&repo).spawn().unwrap());
+    assert!(listing.contains("local version") && !listing.contains("personal version"));
+
+    // A command file with the same name has priority over the skill.
+    for folder in [".freehand", ".coder"] {
+        let commands = repo.join(folder).join("commands");
+        fs::create_dir_all(&commands).unwrap();
+        fs::write(commands.join("Deploy.md"), format!("From {folder}")).unwrap();
+    }
+    let from_file = submitted_at(&f, &repo, "/deploy 456");
+    assert!(from_file.ends_with("From .coder\n\n456\n"));
+}
+
+#[test]
+fn trusted_instructions_count_normalized_characters_in_directory_order() {
+    let f = Fixture::new();
+    let repo = f.home.path().join("repo");
+    let cwd = repo.join("middle/inside");
+    fs::create_dir_all(&cwd).unwrap();
+    super::runtime::git(&repo, &["init", "-q"]);
+    fs::write(f.home.path().join("AGENTS.md"), "personal rules").unwrap();
+    fs::write(repo.join("CLAUDE.md"), "unused fallback").unwrap();
+    fs::write(repo.join("AGENTS.md"), "root rules").unwrap();
+    let exact = format!("{}OK", "a\r\n".repeat(19_999));
+    fs::write(repo.join("middle/CLAUDE.md"), exact).unwrap();
+    let full = "🌲".repeat(40_000);
+    fs::write(cwd.join("AGENTS.md"), format!("\u{feff}{full}omitted")).unwrap();
+    success(f.cmd(&["trust"]).current_dir(&repo).spawn().unwrap());
+    let request = submitted_at(&f, &cwd, "hello");
+    let (_, rules) = request.split_once("personal rules").unwrap();
+    let (_, rules) = rules.split_once("root rules").unwrap();
+    let (_, rules) = rules.split_once("OK\n</project_instructions>").unwrap();
+    assert!(rules.contains(&format!("{full}\n…[truncated")));
+    assert!(!request.contains("unused fallback") && !request.contains("omitted"));
+    assert_eq!(request.matches("…[truncated").count(), 1);
 }
 
 #[test]

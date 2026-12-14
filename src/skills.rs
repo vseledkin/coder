@@ -2,15 +2,29 @@
 
 // Rust guideline compliant 2026-08-12
 
-use crate::{auth::Store, project::Project};
+use crate::{
+    auth::Store,
+    project::{Project, markdown},
+};
 use anyhow::Result;
 use serde::Deserialize;
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 struct Skill {
+    name: String,
     path: PathBuf,
     description: String,
     hidden: bool,
+}
+
+fn block_scalar(raw: &str) -> bool {
+    let Some(header) = raw.split_whitespace().next() else {
+        return false;
+    };
+    header.starts_with(['|', '>'])
+        && header[1..]
+            .bytes()
+            .all(|ch| matches!(ch, b'1'..=b'9' | b'-' | b'+'))
 }
 
 fn split(text: &str) -> (&str, &str) {
@@ -21,9 +35,19 @@ fn split(text: &str) -> (&str, &str) {
         return ("", text);
     }
     let mut end = 0;
+    let mut scalar = None;
     for line in rest.split_inclusive('\n') {
-        if line.trim() == "---" {
-            return (&rest[..end], &rest[end + line.len()..]);
+        // An indented divider inside a YAML block is part of the value.
+        // Stopping there would miss a later manual-only flag.
+        let indent = line.len() - line.trim_start().len();
+        if indent < line.len() && scalar.is_none_or(|level| indent <= level) {
+            if line.trim() == "---" {
+                return (&rest[..end], &rest[end + line.len()..]);
+            }
+            scalar = line
+                .split_once(':')
+                .filter(|(_, value)| block_scalar(value))
+                .map(|_| indent);
         }
         end += line.len();
     }
@@ -55,7 +79,8 @@ fn metadata(front: &str) -> Metadata {
     // containing an unquoted colon. A bad description must not erase a
     // separate manual-only flag.
     let mut meta = Metadata::default();
-    for line in front.lines() {
+    let mut lines = front.lines().peekable();
+    while let Some(line) = lines.next() {
         let Some((key, raw)) = line.split_once(':') else {
             continue;
         };
@@ -67,8 +92,24 @@ fn metadata(front: &str) -> Metadata {
             }
             _ => continue,
         };
-        *field = serde_yaml::from_str(raw.trim())
-            .unwrap_or_else(|_| raw.trim().trim_matches(['\'', '"']).to_owned());
+        let raw = raw.trim();
+        if block_scalar(raw) {
+            // Keep indented scalars even when a different field prevented
+            // YAML decoding, in particular a folded manual-only flag.
+            let mut value = String::new();
+            while let Some(line) =
+                lines.next_if(|s| s.trim().is_empty() || s.starts_with([' ', '\t']))
+            {
+                if !value.is_empty() {
+                    value.push(' ');
+                }
+                value.push_str(line.trim());
+            }
+            *field = value;
+        } else {
+            *field = serde_yaml::from_str(raw)
+                .unwrap_or_else(|_| raw.trim_matches(['\'', '"']).to_owned());
+        }
     }
     meta
 }
@@ -123,13 +164,13 @@ fn discover(store: &Store, project: Option<&Project>) -> Result<BTreeMap<String,
             let Ok(bytes) = fs::read(&path) else {
                 continue;
             };
-            let text = String::from_utf8_lossy(&bytes);
+            let text = markdown(&bytes);
             let (front, _) = split(&text);
             let meta = metadata(front);
             let name = if meta.name.trim().is_empty() {
                 dir.file_name().to_string_lossy().into_owned()
             } else {
-                meta.name
+                meta.name.trim().to_owned()
             };
             let description = meta
                 .description
@@ -140,9 +181,12 @@ fn discover(store: &Store, project: Option<&Project>) -> Result<BTreeMap<String,
                 .take(500)
                 .collect();
             let hidden = manual(&meta.disable_model_invocation);
+            // Slash commands ignore ASCII case. Resolve collisions here,
+            // in source order, before sorting the menu and model context.
             found.insert(
-                name,
+                name.to_ascii_lowercase(),
                 Skill {
+                    name,
                     path,
                     description,
                     hidden,
@@ -165,10 +209,10 @@ pub fn list(store: &Store, project: Option<&Project>) -> Result<()> {
             ui_println!("  {}", crate::history::single_line(&dir.to_string_lossy()));
         }
     }
-    for (name, s) in found {
+    for s in found.values() {
         ui_println!(
             "/{}  {}  {}{}",
-            crate::history::single_line(&name),
+            crate::history::single_line(&s.name),
             crate::history::single_line(&s.description),
             crate::history::single_line(&s.path.to_string_lossy()),
             if s.hidden { " (manual only)" } else { "" }
@@ -182,10 +226,11 @@ pub fn list(store: &Store, project: Option<&Project>) -> Result<()> {
 
 pub fn context(store: &Store, project: Option<&Project>) -> Result<String> {
     let mut text = String::new();
-    for (name, s) in discover(store, project)? {
+    for s in discover(store, project)?.values() {
         if !s.hidden {
             text.push_str(&format!(
-                "- {name}: {} ({})\n",
+                "- {}: {} ({})\n",
+                s.name,
                 s.description,
                 s.path.display()
             ));
@@ -275,7 +320,7 @@ fn description(path: &std::path::Path) -> Option<String> {
         .take(80_000)
         .read_to_end(&mut bytes)
         .ok()?;
-    let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
+    let text = markdown(&bytes);
     let (front, body) = split(&text);
     let meta = metadata(front);
     let about = if meta.description.trim().is_empty() {
@@ -321,13 +366,21 @@ pub fn expand(store: &Store, project: Option<&Project>, line: &str) -> Result<Op
     };
     let body = match commands(store, project)?.remove(&key) {
         Some(Command::Builtin(prompt)) => prompt.to_owned(),
-        Some(Command::Skill(skill)) => format!(
-            "Use the `{key}` skill: read {} first and follow it.\n\n$ARGUMENTS",
-            skill.path.display()
-        ),
+        Some(Command::Skill(skill)) => {
+            // A filename is literal, even when it contains $ARGUMENTS.
+            let prompt = format!(
+                "Use the `{key}` skill: read {} first and follow it.",
+                skill.path.display()
+            );
+            return Ok(Some(if args.is_empty() {
+                prompt
+            } else {
+                format!("{prompt}\n\n{args}")
+            }));
+        }
         Some(Command::Markdown(path)) => {
             let bytes = fs::read(path)?;
-            let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
+            let text = markdown(&bytes);
             split(&text).1.to_owned()
         }
         None => return Ok(None),

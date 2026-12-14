@@ -477,7 +477,9 @@ selected by file modification time and counted for the whole session.
 For Codex, each increase in cumulative usage counts toward the model active
 at that snapshot. If counters decrease, Coder keeps the latest totals and
 marks them partial and unpriced. For Claude Code, it deduplicates entries by
-message and request ID and counts anonymous calls individually.
+message and request ID and counts anonymous calls individually. If several
+records describe the same message, the latest complete usage wins.
+Repeated identical Codex counters count once, including across model switches.
 Coder labels partial counts and
 omits their cache percentage. It sums recorded charges and counts unpriced
 records separately. It leaves missing historical charges unpriced even
@@ -508,6 +510,9 @@ Coder records model request JSON before transport framing, excluding HTTP
 headers, under `$CODER_HOME/trace/ID`. Each distinct input item is stored
 once. Coder and Freehand share `requests.jsonl` and `blobs.jsonl`.
 The trace records retries, response usage, refusals and context edits.
+Edits appear between the calls they separate, including compaction and
+mid-turn changes. Each occurrence of a repeated message counts separately.
+Claude cache markers are restored when rebuilding the original request.
 The listing shows each request number, turn, item count and number of new
 items. Missing token counts appear as unknown. Verification reports every
 request that failed its hash check. Coder refuses to export those requests.
@@ -1002,10 +1007,13 @@ Totals include earlier turns even after the model shortens its history.
 also supply `.agents/skills` and `.coder/skills` at the repository root and
 current directory. When the list is empty, `coder skills` shows where it
 looked. Headless agent tasks also warn when an untrusted folder contains
-only project skills. Project entries override personal ones. YAML front matter
+only project skills. Project entries override personal ones even when only
+the capitalization differs. YAML front matter
 supports `name`, `description` and `disable-model-invocation: true`. Manual
 skills stay out of the model's skill list even if the flag has an inline
-YAML comment or follows a long description. They remain available by typing `/NAME arguments`. Use agent mode so the
+YAML comment or follows a long description. Coder recognizes UTF-8 byte
+order marks, legacy line endings and indented dividers in YAML descriptions.
+Manual skills remain available by typing `/NAME arguments`. Use agent mode so the
 model can read the file. For prompt templates, put a Markdown file in
 `$CODER_HOME/commands` or a trusted `.coder/commands`. Its filename
 becomes a lowercase slash command, and `$ARGUMENTS` expands to the user's text.
@@ -1232,6 +1240,10 @@ coder --provider openai-chat --api-base http://127.0.0.1:8080/v1 \
 The [service catalog](src/services.json) lists the supported key presets,
 regional templates and model defaults. For example, use `login azure --resource
 my-resource --deployment my-deployment` or `login bedrock --region us-east-1`.
+An explicit deployment change updates the selected Azure profile for new
+sessions. Rotating just the key keeps its model. Coder checks for the
+configured service key before sending a prompt to an Azure or Bedrock
+preset. Custom endpoints can still accept anonymous requests.
 Use `--model` and `--effort` to set the initial session preferences without
 changing your home defaults.
 

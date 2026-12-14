@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod duplicates;
+
 use crate::{
     auth::{Store, field},
     history,
@@ -100,6 +102,10 @@ impl Usage {
             unpriced: partial,
             partial,
         }
+    }
+
+    fn counters(&self) -> Option<[u64; 4]> {
+        (!self.partial).then_some([self.input, self.cached, self.written, self.output])
     }
 
     fn delta(&self, previous: &Self) -> Option<Self> {
@@ -253,6 +259,10 @@ impl Report<'_> {
                 && p["info"]["total_token_usage"].is_object()
             {
                 let total = Usage::imported(&p["info"]["total_token_usage"], true);
+                if !snapshots.is_empty() && duplicates::repeated(last.counters(), total.counters())
+                {
+                    continue;
+                }
                 snapshots.push((model.clone(), total.delta(&last)));
                 last = total;
             }
@@ -284,25 +294,44 @@ impl Report<'_> {
 
     fn claude(&mut self, path: &Path) {
         let mut seen = HashSet::new();
-        let mut ids = HashSet::new();
+        let mut identified = BTreeMap::<_, (String, Usage)>::new();
         for event in lines(path) {
             let msg = &event["message"];
             let u = &msg["usage"];
             if event["type"] != "assistant" || !u.is_object() {
                 continue;
             }
-            let key = (field(msg, "id"), field(&event, "requestId"));
-            if key != (None, None)
-                && !ids.insert((key.0.map(str::to_owned), key.1.map(str::to_owned)))
-            {
+            let key = |value: &Value, name| {
+                field(value, name)
+                    .filter(|id| !id.trim().is_empty())
+                    .map(str::to_owned)
+            };
+            let id = (key(msg, "id"), key(&event, "requestId"));
+            let usage = Usage::imported(u, false);
+            let model = field(msg, "model");
+            if id == (None, None) {
+                self.add("Claude Code", model.unwrap_or_default(), usage, &mut seen);
                 continue;
             }
-            self.add(
-                "Claude Code",
-                field(msg, "model").unwrap_or_default(),
-                Usage::imported(u, false),
-                &mut seen,
-            );
+            // A stream can repeat an ID with revised token counts. Keep only
+            // the counters and model, never the text of an imported message.
+            match identified.entry(id) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert((model.unwrap_or_default().to_owned(), usage));
+                }
+                std::collections::btree_map::Entry::Occupied(mut slot) => {
+                    let (name, saved) = slot.get_mut();
+                    if duplicates::replace(!saved.partial, !usage.partial) {
+                        *saved = usage;
+                        if let Some(model) = model {
+                            model.clone_into(name);
+                        }
+                    }
+                }
+            }
+        }
+        for (model, usage) in identified.into_values() {
+            self.add("Claude Code", &model, usage, &mut seen);
         }
     }
 

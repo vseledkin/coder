@@ -8,6 +8,7 @@ use crate::{auth::Store, config};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::{
+    borrow::Cow,
     env, fs,
     io::Read,
     path::{Path, PathBuf},
@@ -87,14 +88,27 @@ pub fn set_trust(store: &Store, trusted: bool) -> Result<()> {
     Ok(())
 }
 
+/// Decode Markdown before parsing front matter or counting characters.
+pub(crate) fn markdown(bytes: &[u8]) -> Cow<'_, str> {
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let text = String::from_utf8_lossy(bytes);
+    if text.contains('\r') {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        text
+    }
+}
+
 fn append(text: &mut String, path: &Path, tag: &str) -> Result<()> {
     // Match Freehand's per-file character limit, bounding reads even for oversized files.
     const LIMIT: usize = 40_000;
     let mut bytes = Vec::new();
+    // Allow four bytes per character, an optional UTF-8 BOM, and one
+    // additional byte to detect truncation.
     fs::File::open(path)?
-        .take((4 * LIMIT + 1) as u64)
+        .take((4 * LIMIT + 4) as u64)
         .read_to_end(&mut bytes)?;
-    let raw = String::from_utf8_lossy(&bytes);
+    let raw = markdown(&bytes);
     let mut content: String = raw.chars().take(LIMIT).collect();
     if raw.len() > content.len() {
         content.push_str(&format!("\n…[truncated; full file: {}]", path.display()));

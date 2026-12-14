@@ -46,6 +46,8 @@ fn trace_lists_turns_outcomes_and_edits_in_order() {
         json!({"kind":"response","n":5,"ok":true,"usage":{"input_tokens":0}}),
         json!({"kind":"request","n":6,"turn":2,"items":2,"keep":2,"add":[]}),
         json!({"kind":"edit","turn":2,"when":"compaction","removed":["a","c"],"added":["d"],"after":["d"]}),
+        json!({"kind":"edit","turn":2,"when":"between turns","removed":["d"],"added":["e"],"after":["e"]}),
+        json!({"kind":"edit","turn":2,"when":"before the call","removed":["e"],"added":["f"],"after":["f"]}),
     ])).unwrap();
     fs::File::create(dir.join("blobs.jsonl"))
         .unwrap()
@@ -60,7 +62,7 @@ fn trace_lists_turns_outcomes_and_edits_in_order() {
         .collect::<Vec<_>>();
     assert_eq!(
         lines[0],
-        "saved · 6 requests (3 failed) · 2 context edits · trace 1.0 MB"
+        "saved · 6 requests (3 failed) · 4 context edits · trace 1.0 MB"
     );
     assert_eq!(lines[1], "# turn items new outcome");
     assert_eq!(lines[2], "1 1 2 2 ok · 1,234 in, 25 out");
@@ -77,6 +79,8 @@ fn trace_lists_turns_outcomes_and_edits_in_order() {
         lines[9],
         "edit (compaction): 2 items removed, 1 written, 1 in the transcript after it"
     );
+    assert!(lines[10].starts_with("edit (between turns):"));
+    assert!(lines[11].starts_with("edit (before the call):"));
 }
 
 #[test]
@@ -86,24 +90,34 @@ fn verification_reports_every_bad_request_without_exporting_it() {
     // SHA-256 of the wire bytes `{"input": []}`.
     let sha = "d46412d3cfe21632ea442879b4017d07d4358bade6c9fccec77528e15ae8bbc8";
     let request = |n, hash: &str| json!({"kind":"request","n":n,"turn":1,"items":0,"keep":0,"add":[],"frame":"template","key":"input","sha":hash});
+    let damaged = json!({"kind":"request","n":6,"turn":2,"items":1,"keep":0,"add":["bad"],
+        "frame":"template","key":"input","sha":"wrong","cache_points":[0]});
     fs::write(
         dir.join("requests.jsonl"),
-        records(&[request(2, "wrong"), request(4, sha), request(5, "wrong")]),
+        records(&[
+            request(2, "wrong"),
+            request(4, sha),
+            request(5, "wrong"),
+            damaged,
+        ]),
     )
     .unwrap();
     fs::write(
         dir.join("blobs.jsonl"),
-        r#"{"h":"template","v":{"input":"<items>"}}"#,
+        records(&[
+            json!({"h":"template","v":{"input":"<items>"}}),
+            json!({"h":"bad","v":"invalid block"}),
+        ]),
     )
     .unwrap();
     let outcome = f.cmd(&["trace", "saved", "--verify"]).output().unwrap();
     assert_eq!(outcome.status.code(), Some(1));
     let summary = String::from_utf8(outcome.stdout).unwrap();
     assert!(
-        summary.contains("1 of 3 requests rebuild exactly as sent"),
+        summary.contains("1 of 4 requests rebuild exactly as sent"),
         "{summary}"
     );
-    assert!(summary.contains("Failed requests: 2, 5"), "{summary}");
+    assert!(summary.contains("Failed requests: 2, 5, 6"), "{summary}");
     let valid = success(
         f.cmd(&["trace", "saved", "--request", "4"])
             .spawn()
@@ -113,7 +127,7 @@ fn verification_reports_every_bad_request_without_exporting_it() {
         serde_json::from_str::<Value>(&valid).unwrap(),
         json!({"input":[]})
     );
-    for n in ["1", "2", "5"] {
+    for n in ["1", "2", "5", "6"] {
         let invalid = f
             .cmd(&["trace", "saved", "--request", n, "-o", "output"])
             .output()
@@ -121,4 +135,187 @@ fn verification_reports_every_bad_request_without_exporting_it() {
         assert!(!invalid.status.success());
         assert!(!f.home.path().join("output").exists());
     }
+}
+
+fn events(dir: &std::path::Path) -> Vec<Value> {
+    fs::read_to_string(dir.join("requests.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn claude_cache_points_replay_without_changing_item_hashes() {
+    let f = Fixture::new();
+    let child = f.task(&[
+        "--allow-bash",
+        "--provider",
+        "anthropic",
+        "--model",
+        "claude-opus-5-5",
+        "--max-turns",
+        "2",
+    ]);
+    let mut req = f.request("/v1/messages");
+    let start = super::body(&mut req);
+    assert!(
+        start["messages"][0]["content"][0]
+            .get("cache_control")
+            .is_none()
+    );
+    super::reply(
+        req,
+        200,
+        json!({"stop_reason":"tool_use","content":[
+            {"type":"tool_use","id":"one","name":"bash","input":{"command":"printf done"}}
+        ]}),
+    );
+    let mut req = f.request("/v1/messages");
+    let sent = super::body(&mut req);
+    assert_eq!(
+        sent["messages"][0]["content"][0]["cache_control"],
+        json!({"type":"ephemeral"})
+    );
+    super::reply(
+        req,
+        200,
+        json!({"stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}),
+    );
+    success(child);
+    let root = fs::read_dir(f.home.path().join("trace"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let log = events(&root);
+    assert_eq!(log[2]["keep"], 1);
+    assert_eq!(log[2]["cache_points"], json!([0]));
+    assert_eq!(
+        log[2]["add"].as_array().unwrap().len(),
+        sent["messages"].as_array().unwrap().len() - 1
+    );
+    for (n, expected) in [("1", start), ("2", sent)] {
+        let out = success(f.cmd(&["trace", "--request", n]).spawn().unwrap());
+        assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), expected);
+    }
+}
+
+fn task(f: &Fixture, items: &[Value], compact: bool) -> PathBuf {
+    let root = f.home.path().join("batch");
+    fs::create_dir_all(root.join(".state")).unwrap();
+    fs::write(
+        root.join("config.json"),
+        json!({"api_base":f.base,"model":"custom","workdir":".",
+        "compaction":{"enabled":compact,"threshold_tokens":1000,"keep_recent_tokens":1}})
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        root.join(".state/meta.json"),
+        r#"{"turn":1,"model_calls":1}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("transcript.json"),
+        json!({"items":items}).to_string(),
+    )
+    .unwrap();
+    f.home.path().join(".batch.trace")
+}
+
+#[test]
+fn mid_turn_edits_count_repeated_items_and_precede_the_next_request() {
+    let f = Fixture::new();
+    let a = json!({"role":"user","content":"first"});
+    let b = json!({"role":"user","content":"second"});
+    let root = task(&f, &[a.clone(), a.clone(), b.clone()], false);
+    let child = f
+        .cmd(&["--allow-bash", "run-session", "batch"])
+        .spawn()
+        .unwrap();
+    let req = f.request("/responses");
+    fs::write(
+        f.home.path().join("batch/transcript.json"),
+        json!({"items":[a,b,b]}).to_string(),
+    )
+    .unwrap();
+    super::reply(
+        req,
+        200,
+        json!({"status":"completed","output":[
+            {"type":"function_call","call_id":"one","name":"bash","arguments":r#"{"command":"printf done"}"#}
+        ]}),
+    );
+    super::reply(f.request("/responses"), 200, super::text("ok"));
+    success(child);
+    let log = events(&root);
+    let edit = log.iter().find(|row| row["kind"] == "edit").unwrap();
+    assert_eq!(edit["when"], "mid-turn");
+    assert_eq!(edit["turn"], log[0]["turn"]);
+    assert_eq!(edit["removed"], json!([log[0]["add"][0]]));
+    assert_eq!(edit["added"], json!([log[0]["add"][2]]));
+    assert_eq!(
+        edit["after"],
+        json!([log[0]["add"][0], log[0]["add"][2], log[0]["add"][2]])
+    );
+    let ids = ["removed", "added", "after"].map(|field| {
+        edit[field]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| if id == &log[0]["add"][0] { 1 } else { 2 })
+            .collect::<Vec<_>>()
+    });
+    super::design::observe("traceEdits.json", &ids);
+    let out = success(f.cmd(&["trace", "--task", "batch"]).spawn().unwrap());
+    assert!(
+        out.lines()
+            .nth(3)
+            .unwrap()
+            .contains("edit (mid-turn): 1 items removed, 1 written"),
+        "{out}"
+    );
+}
+
+#[test]
+fn compaction_edit_is_listed_between_summary_and_continuation() {
+    let f = Fixture::new();
+    let root = task(
+        &f,
+        &[
+            json!({"role":"user","content":"old request"}),
+            json!({"role":"assistant","content":"x".repeat(8200)}),
+            json!({"role":"user","content":"latest request"}),
+        ],
+        true,
+    );
+    let child = f
+        .cmd(&["--allow-bash", "run-session", "batch"])
+        .spawn()
+        .unwrap();
+    super::reply(f.request("/responses"), 200, super::text("checkpoint"));
+    super::reply(f.request("/responses"), 200, super::text("ok"));
+    success(child);
+    let log = events(&root);
+    let edit = log.iter().find(|row| row["kind"] == "edit").unwrap();
+    assert_eq!(edit["when"], "compaction");
+    assert_eq!(edit["turn"], log[0]["turn"]);
+    assert_eq!(edit["after"], log[3]["add"]);
+    assert_eq!(edit["removed"].as_array().unwrap().len(), 2);
+    assert_eq!(edit["added"].as_array().unwrap().len(), 1);
+    let out = success(f.cmd(&["trace", "--task", "batch"]).spawn().unwrap());
+    assert!(
+        out.lines().nth(3).unwrap().contains("edit (compaction)"),
+        "{out}"
+    );
+    assert!(
+        success(
+            f.cmd(&["trace", "--task", "batch", "--verify"])
+                .spawn()
+                .unwrap()
+        )
+        .contains("2 of 2")
+    );
 }

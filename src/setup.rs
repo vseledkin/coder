@@ -109,7 +109,9 @@ pub(crate) fn sign_in(
     let _questions = Questions;
     let missing = transport::preflight(store, route).is_err();
     let signed_in = |mut message: String| -> Result<SignIn> {
-        if empty && transport::preflight(store, route).is_err() {
+        // Saving one key can make the old resource usable as well as the
+        // selected one. Rebuild the initial route from the user's choice.
+        if empty && missing {
             let settings = config::settings(store)?;
             let mut next = Route::new(cli, &settings)?;
             if transport::preflight(store, &next).is_ok() {
@@ -200,7 +202,9 @@ pub(crate) fn sign_in(
         message.push_str(&format!(" The environment variable {name} takes priority."));
     }
     let settings = config::settings(store)?;
-    if !config::same_connection(&settings, &preset)
+    let deployment = field(&preset, "model").filter(|_| spec["deployment"] == true);
+    if (!config::same_connection(&settings, &preset)
+        || deployment.is_some_and(|model| settings["model"] != model))
         && (!others
             || !matches!(service, "openai" | "anthropic")
             || dialog::select(
@@ -215,7 +219,7 @@ pub(crate) fn sign_in(
             .as_deref()
                 == Some("yes"))
     {
-        config::switch(store, preset, label)?;
+        config::switch_profile(store, &preset, label, deployment)?;
         message.push_str(&format!(" New sessions use {label}."));
     }
     signed_in(message)

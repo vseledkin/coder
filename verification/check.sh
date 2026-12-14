@@ -46,6 +46,7 @@ fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
+cp ../src/stats/duplicates.rs "$dir/duplicates.rs"
 cp ../src/git/registration.rs "$dir/registration.rs"
 cp ../src/transport/retry/plan.rs "$dir/plan.rs"
 cp ../src/project/trust.rs "$dir/trust.rs"
@@ -72,6 +73,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedTraceDeltaSource : (include_str "delta.rs") = Coder.TraceDelta.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTraceDeltaSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedImportsSource : (include_str "duplicates.rs") = Coder.Imports.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedImportsSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -212,6 +218,7 @@ reject_changed_source() {
     echo "Lean rejected $label as expected."
 }
 reject_changed_source TraceDelta delta 's/keep <= len/keep >= len/' 'a prefix longer than the previous request'
+reject_changed_source Imports duplicates 's/!previous_complete/previous_complete/' 'partial usage replacing a complete record'
 reject_changed_source Worktree registration 's/"prunable"/"unused"/' 'a stale checkout accepted as live'
 reject_changed_source Retry plan 's/if !advised/if advised/' 'a server retry without backoff advice after request exhaustion'
 reject_changed_source Trust trust 's/_ => None,/_ => Some(true),/' 'an unknown trust setting granting project access'
@@ -253,6 +260,10 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation traceEdits 'a duplicate edit lost during replay' \
+    's/\[\[1\],\[2\],\[1,2,2\]\]/[[],[],[1,2,2]]/'
+reject_changed_observation uniqueUsage 'a repeated snapshot billed as another call' \
+    's/\[1,20,1,1,1\]/[2,20,1,2,1]/'
 reject_changed_observation ignoredPaths 'an ignored file overwritten during merge' \
     's/\[0,0,0,1,0\]/[0,1,1,0,0]/'
 reject_changed_observation retryLayers 'a second request after a zero wait budget' \

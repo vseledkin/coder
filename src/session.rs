@@ -1471,6 +1471,11 @@ impl Session {
             &serde_json::to_vec_pretty(&Snapshot { items: &self.items })?,
         )?;
         let old = std::mem::replace(&mut self.items, items);
+        if let Some(trace) = self.trace()
+            && let Err(error) = trace.edit("compaction", &old, &self.items)
+        {
+            ui_eprintln!("Could not trace context edit: {error}");
+        }
         if self.rollback.is_none() {
             self.extra["accepted_items"] = json!(old.len());
             self.rollback = Some(old);

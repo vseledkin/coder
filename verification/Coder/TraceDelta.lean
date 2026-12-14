@@ -2,6 +2,37 @@
    items follow that prefix verbatim, even when a transcript shrinks. -/
 namespace Coder.TraceDelta
 
+-- The available multiplicities come from the opposite side of the edit.
+def unmatched (available : Nat → Nat) : List Nat → List Nat
+  | [] => []
+  | key :: tail =>
+    if available key = 0 then key :: unmatched available tail
+    else unmatched (fun k => if k = key then available k - 1 else available k) tail
+
+theorem unmatched_count (available : Nat → Nat) (keys : List Nat) (k : Nat) :
+    (unmatched available keys).count k = keys.count k - available k := by
+  induction keys generalizing available with
+  | nil => simp [unmatched]
+  | cons x xs ih =>
+    rw [unmatched]
+    by_cases eq : k = x
+    · subst x
+      split <;> simp [ih] <;> omega
+    · split <;> simp [eq, Ne.symm eq, ih]
+
+def missing (a b : List Nat) := unmatched (fun k => b.count k) a
+
+theorem edit_balance (before after : List Nat) (k : Nat) :
+    before.count k + (missing after before).count k =
+      after.count k + (missing before after).count k := by
+  simp only [missing, unmatched_count]
+  omega
+
+def edits : List (List Nat) :=
+  let before := [1,1,2]
+  let after := [1,2,2]
+  [missing before after, missing after before, after]
+
 variable {α : Type} [DecidableEq α]
 
 def common : List α → List α → Nat

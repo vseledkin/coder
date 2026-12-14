@@ -213,33 +213,27 @@ pub(crate) fn show(store: &Store, args: Options) -> Result<()> {
                 })
                 .map(str::to_owned)
         };
-        let mut edits = reader
-            .edits
-            .iter()
-            .map(|edit| {
-                let turn = edit["turn"].as_u64().context("Invalid edit turn")?;
-                Ok((turn, edit))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        edits.sort_by_key(|&(turn, _)| turn);
-        let mut edits = edits.into_iter().peekable();
+        let mut edits = reader.edits.iter().peekable();
         let print_edit = |edit: &Value| {
+            let when = &edit["when"];
+            let name = match when.as_str() {
+                Some(known @ ("between turns" | "before the call")) => known.to_owned(),
+                _ => label(when).unwrap_or_else(|| "unknown".into()),
+            };
             ui_println!(
                 "      edit ({}): {} items removed, {} written, {} in the transcript after it",
-                label(&edit["when"]).as_deref().unwrap_or("unknown"),
+                name,
                 edit["removed"].as_array().map_or(0, Vec::len),
                 edit["added"].as_array().map_or(0, Vec::len),
                 edit["after"].as_array().map_or(0, Vec::len)
             );
         };
-        for (n, request, out) in numbered() {
+        for (index, (n, request, out)) in numbered().enumerate() {
             let turn = request["turn"].as_u64();
-            // An edit in turn t first affects requests after t. Keep edits
-            // with no subsequent request visible at the end of the trace.
-            if let Some(t) = turn {
-                while let Some((_, edit)) = edits.next_if(|&(key, _)| key < t) {
-                    print_edit(edit);
-                }
+            // A summary, an edit, and the continuation can all share a
+            // turn. The append order identifies which call saw the edit.
+            while let Some((_, edit)) = edits.next_if(|(position, _)| *position == index) {
+                print_edit(edit);
             }
             let status = match out {
                 Some(response) if response["ok"] == true => {

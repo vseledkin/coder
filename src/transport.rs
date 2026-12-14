@@ -126,7 +126,7 @@ pub fn preflight(store: &Store, route: &Route) -> Result<()> {
     }
     if route.provider == "copilot" {
         ensure!(sdk::ready(store), "Run coder login copilot.");
-    } else if route.own() {
+    } else if route.own() || route.regional_service()?.is_some() {
         if route.mode == "chatgpt" {
             ensure!(store.load()?.signed_in(), "Run coder login.");
         }
@@ -220,6 +220,11 @@ fn select(store: &Store, route: &Route) -> Result<Credential> {
     );
     if let Some(key) = key {
         return Ok(Credential::Key(key));
+    }
+    if let Some(name) = route.key.as_deref()
+        && let Some(service) = route.regional_service()?
+    {
+        bail!("Missing {name}. Run coder login {service} or set {name}.");
     }
     if route.provider == ANTHROPIC
         && let Some(name) = route.key.as_deref()

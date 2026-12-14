@@ -1,6 +1,7 @@
 import Coder.TraceDelta
 import Coder.Selection
 import Coder.Trust
+import Coder.Imports
 import Coder.Worktree
 import Coder.Retry
 import Coder.Retention
@@ -36,11 +37,13 @@ namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
+def uniqueUsage := Imports.runs
 def ignoredPaths := Worktree.runs
 def retryLayers := Retry.runs
 def folderTrust := Trust.runs
 def taskStart := Startup.taskRuns
 def traceResume := TraceDelta.resume
+def traceEdits := TraceDelta.edits
 def sessionSelection := Selection.removals
 def sessionExports := Selection.exports
 def gcLocks := Retention.locks

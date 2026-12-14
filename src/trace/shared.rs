@@ -124,6 +124,47 @@ struct Writer {
     turn: u64,
 }
 
+// Claude's automatic breakpoints move between calls. Only detach markers
+// that replay can put back byte for byte, including their object key order.
+fn detach_cache_points(items: &mut [Value]) -> Vec<usize> {
+    let mut points = Vec::new();
+    let marker = json!({"type":"ephemeral"});
+    for (index, item) in items.iter_mut().enumerate() {
+        if let Some(block) = item
+            .get_mut("content")
+            .and_then(Value::as_array_mut)
+            .and_then(|blocks| blocks.last_mut())
+            .and_then(Value::as_object_mut)
+            && block
+                .keys()
+                .next_back()
+                .is_some_and(|k| k == "cache_control")
+            && block.get("cache_control") == Some(&marker)
+        {
+            block.shift_remove("cache_control");
+            points.push(index);
+        }
+    }
+    points
+}
+
+// Match each occurrence once. Identical messages can appear multiple times.
+fn difference<'a>(a: &'a [String], b: &[String]) -> Vec<&'a str> {
+    let mut remaining = HashMap::<&str, usize>::new();
+    for key in b {
+        *remaining.entry(key).or_default() += 1;
+    }
+    let mut unmatched = Vec::new();
+    for key in a {
+        if let Some(count) = remaining.get_mut(key.as_str()).filter(|n| **n > 0) {
+            *count -= 1;
+        } else {
+            unmatched.push(key.as_str());
+        }
+    }
+    unmatched
+}
+
 impl Writer {
     fn put(&mut self, value: &Value) -> Result<String> {
         let h = hex(&Sha256::digest(serde_json::to_vec(value)?));
@@ -144,19 +185,26 @@ impl Writer {
             .find(|k| body[*k].is_array())
             .context("Missing trace input")?;
         let mut frame = body.clone();
-        let input = frame[key].take();
+        let mut input = frame[key].take();
         frame[key] = json!("<items>");
-        let ids = self.items(input.as_array().context("Invalid trace input")?)?;
+        let items = input.as_array_mut().context("Invalid trace input")?;
+        let points = if key == "messages" && body.get("cache_control").is_some() {
+            detach_cache_points(items)
+        } else {
+            Vec::new()
+        };
+        let ids = self.items(items)?;
         let keep = super::delta::common(&self.last.items, &ids);
         let raw = wire::bytes(body)?;
         let n = self.last.n.checked_add(1).context("Too many requests")?;
         let frame = self.put(&frame)?;
-        append(
-            &self.requests,
-            json!({"n":n,"kind":"request","ts":crate::auth::now(),"turn":self.turn,
+        let mut event = json!({"n":n,"kind":"request","ts":crate::auth::now(),"turn":self.turn,
             "frame":frame,"key":key,"keep":keep,"add":&ids[keep..],"items":ids.len(),
-            "sha":hex(&Sha256::digest(&raw)),"bytes":raw.len()}),
-        )?;
+            "sha":hex(&Sha256::digest(&raw)),"bytes":raw.len()});
+        if !points.is_empty() {
+            event["cache_points"] = json!(points);
+        }
+        append(&self.requests, event)?;
         self.last = Prefix { n, items: ids };
         Ok(n)
     }
@@ -250,14 +298,9 @@ impl Trace {
         let mut writer = self.writer();
         let before = writer.items(old)?;
         let after = writer.items(new)?;
-        let difference = |a: &[String], b: &[String]| {
-            let seen: HashSet<_> = b.iter().collect();
-            a.iter()
-                .filter(|k| !seen.contains(k))
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        let turn = writer.turn.saturating_sub(u64::from(when != "mid-turn"));
+        // account() has already advanced past the completed turn. A summary
+        // request and the following model call share the same turn.
+        let turn = writer.turn.saturating_sub(u64::from(when != "compaction"));
         append(
             &writer.requests,
             json!({"kind":"edit","ts":crate::auth::now(),"turn":turn,"when":when,
@@ -284,7 +327,7 @@ impl Trace {
 pub(super) struct Reader {
     blobs: HashMap<String, Value>,
     last: Prefix,
-    pub edits: Vec<Value>,
+    pub edits: Vec<(usize, Value)>,
 }
 
 impl Reader {
@@ -318,7 +361,10 @@ impl Reader {
                         calls[*index].1 = Some(event);
                     }
                 }
-                Some("edit") => self.edits.push(event),
+                Some("edit") => {
+                    event["turn"].as_u64().context("Invalid edit turn")?;
+                    self.edits.push((calls.len(), event));
+                }
                 _ => {}
             }
         }
@@ -341,11 +387,16 @@ impl Reader {
             .iter()
             .map(read)
             .collect::<Result<Vec<_>>>()?;
-        for pos in event["cache_points"].as_array().into_iter().flatten() {
-            let index = pos.as_u64().context("Invalid cache point")? as usize;
+        let points = event
+            .get("cache_points")
+            .map(|v| v.as_array().context("Invalid cache points"))
+            .transpose()?;
+        for pos in points.into_iter().flatten() {
+            let index = usize::try_from(pos.as_u64().context("Invalid cache point")?)?;
             let block = items
                 .get_mut(index)
-                .and_then(|item| item["content"].as_array_mut())
+                .and_then(|item| item.get_mut("content"))
+                .and_then(Value::as_array_mut)
                 .and_then(|v| v.last_mut())
                 .context("Missing cache block")?;
             ensure!(block.is_object(), "Invalid cache block");
