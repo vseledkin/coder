@@ -178,10 +178,17 @@ fn rejects_non_sdk_routes_before_starting_the_adapter() {
 #[test]
 fn timeout_interrupts_a_blocked_transcript_write_and_reaps_the_worker() {
     let f = Fixture::new();
+    // Confirm that the worker actually received the start of the request.
+    // A cold shell can otherwise time out before even writing its PID.
+    // The delta restarts Coder's idle timer with the pipe still undrained.
     let cmd = adapter(
         &f,
-        "exec sleep 12",
-        json!({"stream_idle_timeout_ms":300,"stream_max_retries":0}),
+        r#"
+dd bs=1 count=1 of=first-byte 2>/dev/null
+echo '{"event":"response.output_text.delta","data":{"delta":"in flight"}}'
+exec sleep 12
+"#,
+        json!({"stream_idle_timeout_ms":2000,"stream_max_retries":0}),
     );
     let dir = f.home.path().join("batch");
     fs::create_dir(&dir).unwrap();
@@ -194,7 +201,7 @@ fn timeout_interrupts_a_blocked_transcript_write_and_reaps_the_worker() {
         .spawn()
         .unwrap();
     let status = child
-        .wait_timeout(Duration::from_secs(5))
+        .wait_timeout(Duration::from_secs(8))
         .unwrap()
         .expect("blocked on SDK pipe");
     assert!(!status.success());
@@ -205,10 +212,11 @@ fn timeout_interrupts_a_blocked_transcript_write_and_reaps_the_worker() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        log.contains("timed out"),
+        log.contains("in flight") && log.contains("timed out"),
         "{}",
         log.chars().take(300).collect::<String>()
     );
+    assert_eq!(fs::read(f.home.path().join("first-byte")).unwrap(), b"{");
     let pid = pids(&f).trim().parse::<i32>().unwrap();
     assert_eq!(
         nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None),
