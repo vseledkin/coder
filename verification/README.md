@@ -109,7 +109,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Forty-three negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Forty-five negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -130,8 +130,9 @@ counter treated as zero, a quote treated as a token count, a negative
 price in an export, overlapping reads accepted as free input, a negative
 rate authorizing a request, a negative rate imported from a catalog,
 a long summary missing its ending, a reversed private paste guard, an
-expanded paste becoming a command, a partial deletion of a folded block
-and a private command reaching the provider after resume.
+expanded paste becoming a command, a partial deletion of a folded block,
+a private command reaching the provider after resume, a write shutdown
+before the reply read and a queued reply lost on peer close.
 
 [Paste](Coder/Paste.lean) uses the same ordered checks for its prefix
 decision and the Rust it renders in [paste.rs](../src/terminal/paste.rs).
@@ -306,9 +307,14 @@ recovery and persistence. The proof does not cover those effects or
 retract text already written to plain stdout.
 
 The framing proof starts with chunks of a valid request through its first
-newline and a per-read timeout. The kernel does not model socket flags,
-OS scheduling or JSON parsing. The worker tests exercise those boundaries
-with a local Unix socket.
+newline and a per-read timeout. The client model renders its send and
+receive operations into [framing.rs](../src/mcp/persistent/framing.rs).
+It proves a queued valid reply survives either peer state, shows how an
+intervening write shutdown can lose it and counts one send in this exchange.
+It assumes successful writes and a classified reply. The [Unix socket
+test](../src/mcp/persistent.rs) forces an early close with a success,
+a server error, empty input and truncated JSON. OS scheduling, socket
+flags and parsing remain outside the proof.
 
 The draft model starts with resolved text, file, clipboard and command
 output parts. It assumes capture identity has already been resolved and

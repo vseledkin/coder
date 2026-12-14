@@ -975,7 +975,8 @@ server definition sets `cwd`. The `env` map overrides inherited variables.
 Coder follows paginated tool lists. A persistent server can keep its state
 across Coder and Freehand calls when both explicitly use the same home and
 the socket fits under `mcp/`. For long paths Coder isolates sockets by home
-in a private directory under `/tmp`.
+in a private directory under `/tmp`. Coder reads a queued reply even if
+the worker closes the connection immediately after answering.
 Use `--timeout SECONDS` on `mcp tools` and `mcp call` to change the default
 120-second response timeout. Pass `-` as the argument to `mcp call` to read
 JSON from stdin. Agent mode advertises server names and uses the same CLI

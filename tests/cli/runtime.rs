@@ -1227,7 +1227,7 @@ done"#;
                     conn.write_all(&ping[..split])?;
                     std::thread::sleep(Duration::from_millis(delay));
                     conn.write_all(&ping[split..])?;
-                    conn.shutdown(std::net::Shutdown::Write)?;
+                    // The newline must suffice while our write side remains open.
                     let mut line = String::new();
                     BufReader::new(conn).read_line(&mut line)?;
                     Ok(serde_json::from_str::<Value>(&line).ok() == Some(json!({"ok":true})))
@@ -1235,7 +1235,11 @@ done"#;
                 rows.push(vec![
                     split as u64,
                     delay,
-                    u64::from(attempt().unwrap_or(false)),
+                    u64::from(
+                        attempt().unwrap_or_else(|e| {
+                            panic!("ping split at {split} after {delay} ms: {e}")
+                        }),
+                    ),
                 ]);
             }
         }

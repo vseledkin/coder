@@ -36,4 +36,62 @@ theorem expiry (limit : Nat) (chunks : List Chunk) :
     · simp [read, h, ih, Nat.not_le.mpr h]
     · simp [read, h, Nat.le_of_not_lt h]
 
+/- One connection carries one request. With newline framing the worker can
+   already have replied and closed when the final write returns. The input
+   buffer remains readable, but a separate write shutdown can fail. -/
+inductive Op | send | shutdown | receive
+def protocol := [Op.send, .receive]
+
+inductive Phase (α : Type) | ready | sent | received (v : α) | failed
+
+def step (reply : Option α) (closed : Bool) : Phase α → Op → Phase α
+  | .ready, .send => .sent
+  | .sent, .shutdown => if closed then .failed else .sent
+  | .sent, .receive => reply.elim .failed .received
+  | _, _ => .failed
+
+def run (ops : List Op) (reply : Option α) (closed : Bool) :=
+  ops.foldl (step reply closed) .ready
+
+theorem queued (v : α) (closed : Bool) :
+    run protocol (some v) closed = .received v := by rfl
+
+theorem invalid_reply (closed : Bool) :
+    run protocol (none : Option α) closed = .failed := by rfl
+
+theorem race (v : α) :
+    run [.send, .shutdown, .receive] (some v) true = .failed ∧
+    run protocol (some v) true = .received v := by exact ⟨rfl,rfl⟩
+
+theorem once : protocol.countP (fun | .send => true | _ => false) = 1 := by rfl
+
+inductive Reply | ok | serverError
+
+def observed :=
+  let cases : List (Option Reply) := [some .ok, some .serverError, none, none]
+  cases.zipIdx.map fun (reply, n) =>
+    match run protocol reply true with
+    | .received .ok => [n,1,0]
+    | .received .serverError => [n,0,1]
+    | _ => [n,0,0]
+
+def Op.rust : Op → String
+  | .send => "    writeln!(stream, \"{request}\")?;\n"
+  | .shutdown => "    stream.shutdown(std::net::Shutdown::Write)?;\n"
+  | .receive => "    read_line(&mut BufReader::new(stream))\n"
+
+def source :=
+  "//! Send one newline-delimited request and read the reply, even if the peer closed.\n\n" ++
+  "// Rust guideline compliant 2026-08-12\n\n" ++
+  "use super::read_line;\nuse anyhow::Result;\nuse serde_json::Value;\n" ++
+  "use std::{\n    io::{BufReader, Read, Write},\n    os::unix::net::UnixStream,\n" ++
+  "    time::Duration,\n};\n\n" ++
+  "pub(super) fn exchange(stream: UnixStream, request: &Value, timeout: Duration) -> Result<Value> {\n" ++
+  "    // Allow the worker's deadline to deliver a diagnostic before ours fires.\n" ++
+  "    stream.set_read_timeout(Some(timeout + Duration::from_millis(500)))?;\n" ++
+  "    stream.set_write_timeout(Some(timeout))?;\n    transfer(stream, request)\n}\n\n" ++
+  "pub(super) fn transfer(mut stream: impl Read + Write, request: &Value) -> Result<Value> {\n" ++
+  "    // A write shutdown can fail on macOS after a fast reply is already queued.\n" ++
+  String.join (protocol.map Op.rust) ++ "}\n"
+
 end Coder.Framing

@@ -515,3 +515,22 @@ normal Bash permission. The [terminal test](tests/cli/terminal.rs)
 checks the local marker and inspects subsequent provider requests,
 including after a restart. Ordinary folded `!` and slash-prefixed
 messages follow the [shared behavior](tests/terminal_editing.py).
+
+## FH-024 · A fast MCP reply can be lost on macOS
+
+**Impact** · A persistent server can finish a call successfully while the
+client reports that it could not reach the proxy. Repeating a tool call
+after this error can repeat its effects.
+
+Reproduced with `freehand/mcp.py` and a local Unix socket on macOS. Call
+`_sock_call` with a ping. Have the peer read through the newline, send
+`{"ok":true}\n`, close and signal a threading event. To force the ordering,
+use a socket subclass whose `shutdown` waits for that event before calling
+the real implementation. The write shutdown raised errno 57. A peek on
+that same socket still returned the entire valid reply. Freehand raised
+`McpError` before trying to read it.
+
+Both workers already read newline-delimited requests. Coder now sends
+one line and reads the reply directly. The [socket regression
+test](src/mcp/persistent.rs) forces peer closure before the final write
+returns and checks success, a server error, empty input and truncated JSON.

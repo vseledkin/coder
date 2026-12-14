@@ -45,6 +45,7 @@ if lake env lean --run "$PWD/Suite.lean" "$dir/missing" "$mode" > "$dir/missing.
 fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
+cp ../src/mcp/persistent/framing.rs "$dir/framing.rs"
 cp ../src/terminal/paste.rs "$dir/paste.rs"
 cp ../src/usage/partition.rs "$dir/partition.rs"
 cp ../src/usage/evidence.rs "$dir/evidence.rs"
@@ -58,6 +59,11 @@ cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
 cat >> "$dir/Replay.lean" <<'EOF'
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedFramingSource : (include_str "framing.rs") = Coder.Framing.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedFramingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -157,6 +163,7 @@ reject_changed_source() {
     fi
     echo "Lean rejected $label as expected."
 }
+reject_changed_source Framing framing 's/    read_line(/    stream.shutdown(std::net::Shutdown::Write)?; read_line(/' 'a write shutdown before reading a queued reply'
 reject_changed_source Paste paste 's/!text.starts_with("!!")/text.starts_with("!!")/' 'a reversed private paste guard'
 reject_changed_source Pricing partition 's/checked_sub(cached)?/saturating_sub(cached)/' 'overlapping cache reads treated as free input'
 reject_changed_source Accounting evidence 's/map_or(empty,/map_or(true,/' 'absent usage treated as zero for a paid call'
@@ -232,6 +239,8 @@ reject_changed_observation attachmentLabels 'a file reusing the clipboard number
     's/\[40,2,0,52,48,/[40,2,1,52,48,/'
 reject_changed_observation summaryText 'a long summary losing its ending in full mode' \
     's/\[2,100,1,1\]/[2,100,0,1]/'
+reject_changed_observation earlyReply 'a queued reply lost on peer close' \
+    's/\[0,1,0\]/[0,0,0]/'
 reject_changed_observation pasteDispatch 'an expanded paste turning into a command' \
     's/\[0,1,0,1,0,0,1,1\]/[0,1,0,1,0,1,0,0]/'
 reject_changed_observation pasteEdits 'a partial deletion of a folded paste' \

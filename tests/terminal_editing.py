@@ -99,6 +99,11 @@ def test_copy_earlier_reply_and_pick_a_fenced_block(tmp_path, isolated_home):
         term.wait_for("Worked for", 8)
         term.send("two\r")
         term.wait_for("second answer", 8)
+        # Copy indexes completed replies. Streaming text can precede the receipt.
+        deadline = time.monotonic() + 8
+        while "Worked for" not in term.text.partition("second answer")[2]:
+            assert time.monotonic() < deadline, term.text[-2000:]
+            time.sleep(0.05)
         term.send("/copy 2\r")
         term.wait_for("Copied the model's reply 2 from the end", 6)
         term.send("/copy code 2\r")

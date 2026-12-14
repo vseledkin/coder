@@ -516,6 +516,8 @@ def Coder.withdrawal : List (List Nat) :=
     let draft := out.toList.map Prod.fst
     [mask, draft.headD 0] ++ pending.reverse.map Prod.fst ++ draft
 
+def Coder.earlyReply := Framing.observed
+
 def Coder.framing : List (List Nat) :=
   let ping := "{\"op\":\"ping\"}\n".toList
   let cases : List (Nat × Nat) := [(0, 0), (0, 120), (6, 120), (ping.length - 1, 120)]

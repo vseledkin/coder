@@ -2,6 +2,9 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod framing;
+
+use self::framing::exchange;
 use super::{Rpc, TIMEOUT, expand};
 use crate::{auth::Store, config};
 use anyhow::{Context, Result, bail, ensure};
@@ -90,15 +93,6 @@ impl Proxy {
             .cloned()
             .context("Missing persistent MCP result")
     }
-}
-
-fn exchange(mut stream: UnixStream, request: &Value, timeout: Duration) -> Result<Value> {
-    // Allow the worker's deadline to deliver a diagnostic before ours fires.
-    stream.set_read_timeout(Some(timeout + Duration::from_millis(500)))?;
-    stream.set_write_timeout(Some(timeout))?;
-    writeln!(stream, "{request}")?;
-    stream.shutdown(std::net::Shutdown::Write)?;
-    read_line(&mut BufReader::new(stream))
 }
 
 fn signature(spec: &Value) -> Result<String> {
@@ -354,6 +348,74 @@ pub(super) fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_reply_survives_peer_close_before_read() {
+        use std::io::{self, Read};
+
+        // Finish the peer's entire operation before the final write returns.
+        // This forces the race without a sleep or a scheduler assumption.
+        struct FastPeer<'a> {
+            client: UnixStream,
+            peer: Option<UnixStream>,
+            reply: &'a [u8],
+        }
+        impl Write for FastPeer<'_> {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.client.write_all(buf)?;
+                if buf.contains(&b'\n') {
+                    let mut peer = self.peer.take().unwrap();
+                    let mut line = String::new();
+                    BufReader::new(&peer).read_line(&mut line)?;
+                    assert_eq!(line, "{\"op\":\"ping\"}\n");
+                    peer.write_all(self.reply)?;
+                }
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                self.client.flush()
+            }
+        }
+        impl Read for FastPeer<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                assert!(self.peer.is_none());
+                self.client.read(buf)
+            }
+        }
+
+        let mut rows = vec![];
+        for (i, reply) in [
+            b"{\"ok\":true}\n".as_slice(),
+            b"{\"error\":\"stopped\"}\n",
+            b"",
+            b"{\"ok\":",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (client, peer) = UnixStream::pair().unwrap();
+            let stream = FastPeer {
+                client,
+                peer: Some(peer),
+                reply,
+            };
+            let result = framing::transfer(stream, &json!({"op":"ping"}));
+            assert_eq!(result.is_ok(), i < 2, "{result:?}");
+            let value = result.unwrap_or_default();
+            rows.push([
+                i,
+                usize::from(value["ok"] == true),
+                usize::from(value["error"] == "stopped"),
+            ]);
+        }
+        if let Some(dir) = env::var_os("CODER_TEST_RECEIPTS") {
+            fs::write(
+                PathBuf::from(dir).join("earlyReply.json"),
+                serde_json::to_vec(&rows).unwrap(),
+            )
+            .unwrap();
+        }
+    }
 
     #[test]
     fn long_unicode_homes_have_distinct_short_endpoints_and_keep_replacement_files() {
