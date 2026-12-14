@@ -51,4 +51,5 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Transport.recover, ``Agent.preserves, ``Agent.valid_history,
   ``Agent.incomplete_never_executes, ``Agent.terminal_stable,
   ``Journal.preserves, ``Journal.at_most_once, ``Journal.no_replay,
-  ``Journal.permission_on_resume]
+  ``Journal.permission_on_resume, ``Journal.completed_prefix, ``Journal.stale_ignored,
+  ``Journal.legacy_counts, ``Journal.recovered_prefix, ``Journal.once, ``Journal.repeated_resume]

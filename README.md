@@ -854,8 +854,10 @@ Rust uses a temporary checkpoint during atomic file replacement and
 keeps pending tool results until the batch is saved. After a hard crash
 during Bash, reopen in Rust first to recover that batch. Coder checkpoints
 a batch of tool calls before execution and after each result. After a crash,
-resume keeps completed results and marks uncertain calls interrupted.
-Check their effects before retrying. Killing the CLI abruptly can leave a
+resume keeps completed results and their tool and Bash counts. Older pending
+files lack these counts, so recovery retains the last committed totals.
+Coder marks uncertain calls interrupted, including an error flag in
+Anthropic Messages. Check their effects before retrying. Killing the CLI abruptly can leave a
 child process running. `log/journal.jsonl` records the sequence of events.
 
 When a saved or edited transcript contains an unanswered tool call, Coder

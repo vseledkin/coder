@@ -47,6 +47,7 @@ echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/shell/policy.rs "$dir/policy.rs"
 cp ../src/agent/options.rs "$dir/options.rs"
+cp ../src/session/recovery.rs "$dir/recovery.rs"
 cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
@@ -76,6 +77,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedPairsSource : (include_str "boundary.rs") = Coder.Pairs.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPairsSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedJournalSource : (include_str "recovery.rs") = Coder.Journal.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedJournalSource]
 EOF
 while IFS= read -r name; do
     file="$dir/$name.json"
@@ -117,6 +123,7 @@ reject_changed_source() {
 }
 reject_changed_source Manual policy 's/!private \&\&/private \&\&/' 'the inverted shell privacy check'
 reject_changed_source Compaction options 's/"tools",/"unused",/' 'a tool override in Chat Completions'
+reject_changed_source Journal recovery 's/current == pending/current != pending/' 'a stale checkpoint replacing newer counters'
 reject_changed_source Pairs boundary 's/!pending/pending/' 'a cut with pending tool calls'
 reject_changed_source Spending admission 's/total < limit/total <= limit/' 'the inclusive cost comparison'
 
@@ -161,3 +168,5 @@ reject_changed_observation discarded 'a stale summary replacing a concurrent edi
     's/\[2,3,0,0\]/[2,3,1,3,2]/'
 reject_changed_observation pairs 'a previous result masking an interrupted call' \
     's/\[0,1,1,2,2,2,1,1,2,2,2,1,1,3,0\]/[0,1,1,2,0,2,1,1,2,0,2,1,1,2,0]/'
+reject_changed_observation recovery 'lost counters after a completed shell command' \
+    's/\[0,2,0,1,1,2,1,3\]/[0,2,0,1,1,1,0,3]/'

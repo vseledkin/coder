@@ -37,10 +37,22 @@ def agent : List (List Nat) := agentCases.map fun (allow, limit, rs) =>
   let t := (exchanges.foldl (Design.step limit allow) (Design.start false)).turn
   [allow.toNat, limit] ++ rs.map (·.ctorIdx) ++ [t.status.ctorIdx, t.calls, t.tools, t.runs]
 
+open Journal in
 def recovery : List (List Nat) :=
-  let events : List Journal.Event := [.reserve, .launch, .resume false]
-  let s := events.foldl Journal.step {permission := true}
-  [[s.permission.toNat, (s.slot == .interrupted).toNat, s.executions]]
+  let events : List Event := [.reserve, .launch, .resume false]
+  let slot := events.foldl step {permission := true}
+  let prior : Ledger := ⟨1, record {} false, 1⟩
+  let pending := checkpoint prior [true]
+  let fork := recover prior pending
+  let parent := recover prior pending
+  let next := {parent with replies := parent.replies + 1, generation := parent.generation + 1}
+  let attempts := [
+    recover prior ⟨prior.generation, none, none⟩, fork, parent,
+    recover next ⟨pending.generation, some 91, some 70⟩]
+  (List.range 3).flatMap fun api =>
+    attempts.zipIdx.map fun (s, i) =>
+      [api, i, slot.permission.toNat, (slot.slot == .interrupted).toNat, slot.executions,
+       s.totals.tools, s.totals.bash, s.replies + 1]
 
 def tls : List (List Nat) :=
   let s := Design.step 1 true (Design.start true) ⟨true, none⟩

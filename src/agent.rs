@@ -900,7 +900,7 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
                 .items
                 .push(json!({"type":"function_call_output","call_id":c.id,"output":missing})),
             // Keep each result editable. The Messages request joins adjacent results.
-            ANTHROPIC => turn.items.push(json!({"role":"user","content":[{"type":"tool_result","tool_use_id":c.id,"content":missing}]})),
+            ANTHROPIC => turn.items.push(json!({"role":"user","content":[{"type":"tool_result","tool_use_id":c.id,"content":missing,"is_error":true}]})),
             _ => turn
                 .items
                 .push(json!({"role":"tool","tool_call_id":c.id,"content":missing})),
@@ -944,7 +944,13 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
         }
         let slot = match route.provider.as_str() {
             RESPONSES => &mut turn.items[start + i]["output"],
-            ANTHROPIC => &mut turn.items[start + i]["content"][0]["content"],
+            ANTHROPIC => {
+                let block = &mut turn.items[start + i]["content"][0];
+                if let Some(fields) = block.as_object_mut() {
+                    fields.remove("is_error");
+                }
+                &mut block["content"]
+            }
             _ => &mut turn.items[start + i]["content"],
         };
         *slot = json!(output);

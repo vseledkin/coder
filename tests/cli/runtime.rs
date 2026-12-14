@@ -335,49 +335,6 @@ fn resume_is_locked_forks_are_independent_and_journal_tracks_usage() {
 }
 
 #[test]
-fn crash_during_bash_recovers_call_without_executing_it_twice() {
-    let f = Fixture::new();
-    let mut child = f.task(&["--allow-bash"]);
-    let req = f.request("/responses");
-    reply(req, 200, bash("printf x >> once; sleep 1"));
-    let start = Instant::now();
-    while !f.home.path().join("once").exists() {
-        assert!(start.elapsed() < Duration::from_secs(4));
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    child.kill().unwrap();
-    child.wait().unwrap();
-    let child = f.cmd(&["-c", "-p", "recover"]).spawn().unwrap();
-    let mut req = f.request("/responses");
-    let b = body(&mut req);
-    assert_eq!(
-        b["tools"],
-        json!([]),
-        "resuming must not silently grant Bash"
-    );
-    let input = b["input"].as_array().unwrap();
-    assert!(input.iter().any(|i| i["type"] == "function_call_output"
-        && i["output"].as_str().unwrap().contains("Interrupted")));
-    reply(req, 200, text("recovered"));
-    success(child);
-    assert_eq!(fs::read(f.home.path().join("once")).unwrap(), b"x");
-    super::design::observe(
-        "recovery.json",
-        &[vec![
-            b["tools"].as_array().unwrap().len() as u64,
-            input
-                .iter()
-                .filter(|i| {
-                    i["type"] == "function_call_output"
-                        && i["output"].as_str().unwrap().contains("Interrupted")
-                })
-                .count() as u64,
-            fs::metadata(f.home.path().join("once")).unwrap().len(),
-        ]],
-    );
-}
-
-#[test]
 fn retries_do_not_execute_incomplete_tools_and_assembled_items_survive() {
     let f = Fixture::new();
     let child = f.task(&["--allow-bash", "--json"]);

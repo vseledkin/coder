@@ -291,3 +291,29 @@ is pending for it. This reproduction inspected the plan only.
 Coder [declines to compact](src/compaction.rs) if a result has no matching
 pending call, two unresolved calls share an ID, or an ID is missing. The
 original items remain available for inspection and correction.
+
+## FH-013 · A hard exit loses completed work from a tool batch
+
+**Impact** · After a restart the model can ask to repeat a command that
+already changed files. The session can also understate usage.
+
+Use Freehand's `FakeResponses` and `make_session` with two Bash calls in
+one reply. In a child process, let the real `Agent.tool_bash` run
+`printf first` for the first call. On entry to the second call, use
+`os._exit(27)` to simulate process loss before any exception handler
+can save the session. Reopen the same directory with a new agent and
+return a text answer to its next request.
+
+In the isolated reproduction, `log/outputs/t001_c1.txt` contained
+`first`. The transcript and the next request contained only the original
+user message. No metadata had been saved before the exit. The final
+metadata reported zero tools and one model call. The reference agent saves
+the transcript and metadata after the loop over all calls. Its separate
+KeyboardInterrupt test explicitly saves both files after the exception.
+
+Coder [checkpoints each result](src/agent.rs) with its counters. The
+[process test](tests/cli/pairs.rs) kills the CLI after the second command
+appends a byte. A fork and the original session both retain the first result
+and report the second as interrupted. Neither command runs again. A process
+can still die between an external effect and its checkpoint, so users must
+check the effects of interrupted commands before retrying.

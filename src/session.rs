@@ -5,10 +5,12 @@
 mod attachments;
 mod edits;
 mod pairs;
+mod recovery;
 mod rewind;
 mod shared;
 pub(crate) mod task;
 
+use self::recovery::Recovery;
 use crate::history::{self, Record};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -55,6 +57,10 @@ struct Pending {
     generation: u64,
     tail: Vec<Value>,
     usage: Value,
+    // Older pending files have only the tail and usage. Their transcript
+    // cannot tell us which calls actually reached a shell.
+    tool_calls: Option<u64>,
+    bash_calls: Option<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -609,7 +615,19 @@ impl Session {
             s.log(json!({"type":"session","schema":1,"id":s.record.id,"path":s.dir.0,"version":env!("CARGO_PKG_VERSION"),"resumed":resume}))?;
         }
         if let Some(pending) = pending {
-            if pending.generation == generation {
+            let decision = recovery::select(
+                generation,
+                pending.generation,
+                pending.tool_calls,
+                pending.bash_calls,
+            );
+            if !matches!(decision, Recovery::Stale) {
+                // Restore absolute totals from the same durable prefix as the
+                // results. Older files leave the last committed totals intact.
+                if let Recovery::Restore(tools, bash) = decision {
+                    s.extra["tool_calls"] = json!(tools);
+                    s.extra["bash_calls"] = json!(bash);
+                }
                 s.finish_turn(&s.record.route.clone(), pending.tail, &pending.usage, false)?;
                 s.log(json!({"type":"recovery","reason":"interrupted tool call"}))?;
                 ui_eprintln!("Recovered interrupted tool calls without running them again.");
@@ -984,7 +1002,11 @@ impl Session {
     pub fn pending(&self, tail: &[Value], usage: &Value) -> Result<()> {
         self.dir.write(
             PENDING,
-            &serde_json::to_vec(&json!({"generation":self.generation,"tail":tail,"usage":usage}))?,
+            &serde_json::to_vec(&json!({
+                "generation":self.generation, "tail":tail, "usage":usage,
+                "tool_calls":self.extra["tool_calls"].as_u64().unwrap_or_default(),
+                "bash_calls":self.extra["bash_calls"].as_u64().unwrap_or_default(),
+            }))?,
         )
     }
 

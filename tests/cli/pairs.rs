@@ -40,6 +40,14 @@ impl Api {
         }
     }
 
+    fn tool_reply(self, items: Vec<Value>) -> Value {
+        match self {
+            Responses => json!({"status":"completed","output":items}),
+            Chat => json!({"choices":[{"finish_reason":"tool_calls","message":items[0]}]}),
+            Messages => json!({"stop_reason":"tool_use","content":items[0]["content"]}),
+        }
+    }
+
     fn batch(self, items: &mut Vec<Value>, batch: u64, mask: u64) {
         let args = json!({"command":"touch replayed"});
         let calls = ["a", "b"].map(|id| match self {
@@ -369,20 +377,12 @@ fn duplicate_calls_are_billed_without_execution() {
         let f = Fixture::new();
         let mut items = Vec::new();
         api.batch(&mut items, 0, 0);
-        let mut data = match api {
-            Responses => {
-                items[1]["call_id"] = json!("a");
-                json!({"status":"completed","output":items})
-            }
-            Chat => {
-                items[0]["tool_calls"][1]["id"] = json!("a");
-                json!({"choices":[{"finish_reason":"tool_calls","message":items[0]}]})
-            }
-            Messages => {
-                items[0]["content"][1]["id"] = json!("a");
-                json!({"stop_reason":"tool_use","content":items[0]["content"]})
-            }
-        };
+        match api {
+            Responses => items[1]["call_id"] = json!("a"),
+            Chat => items[0]["tool_calls"][1]["id"] = json!("a"),
+            Messages => items[0]["content"][1]["id"] = json!("a"),
+        }
+        let mut data = api.tool_reply(items);
         data["usage"] = json!({"input_tokens":18,"output_tokens":2,"cost_usd":0.02});
         let child = f.task(&[
             "--provider",
@@ -427,4 +427,180 @@ fn duplicate_calls_are_billed_without_execution() {
         ]);
     }
     observe("duplicateCalls.json", &rows);
+}
+
+fn interrupt_second_command(api: Api) -> Fixture {
+    use std::time::{Duration, Instant};
+    let f = Fixture::new();
+    let mut child = f.task(&[
+        "--allow-bash",
+        "--provider",
+        api.provider(),
+        "--model",
+        "local",
+    ]);
+    let mut items = Vec::new();
+    api.batch(&mut items, 0, 0);
+    // The previous reply accounts for a non-shell result. This makes
+    // the tool count different from the Bash count.
+    let mut prior = items.clone();
+    match api {
+        Responses => {
+            prior.truncate(1);
+            prior[0]["name"] = json!("unknown");
+            prior[0]["call_id"] = json!("prior");
+        }
+        Chat => {
+            let calls = &mut prior[0]["tool_calls"];
+            calls.as_array_mut().unwrap().truncate(1);
+            calls[0]["function"]["name"] = json!("unknown");
+            calls[0]["id"] = json!("prior");
+        }
+        Messages => {
+            let calls = &mut prior[0]["content"];
+            calls.as_array_mut().unwrap().truncate(1);
+            calls[0]["name"] = json!("unknown");
+            calls[0]["id"] = json!("prior");
+        }
+    }
+    reply(f.request(api.path()), 200, api.tool_reply(prior));
+    for (i, command) in [
+        "printf x >> done; printf saved-first",
+        "printf x >> once; sleep 1",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let args = json!({"command":command});
+        match api {
+            Responses => items[i]["arguments"] = json!(args.to_string()),
+            Chat => items[0]["tool_calls"][i]["function"]["arguments"] = json!(args.to_string()),
+            Messages => items[0]["content"][i]["input"] = args,
+        }
+    }
+    reply(f.request(api.path()), 200, api.tool_reply(items));
+    let start = Instant::now();
+    let once = f.home.path().join("once");
+    while !fs::metadata(&once).is_ok_and(|m| m.len() > 0) {
+        assert!(start.elapsed() < Duration::from_secs(4), "{api:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    f
+}
+
+fn recovered_results(api: Api, b: &Value) -> u64 {
+    let input = b.get("input").unwrap_or(&b["messages"]).as_array().unwrap();
+    let results: Vec<_> = input
+        .iter()
+        .flat_map(|item| match api {
+            Responses if item["type"] == "function_call_output" => vec![&item["output"]],
+            Chat if item["role"] == "tool" => vec![&item["content"]],
+            Messages => item["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|block| block["type"] == "tool_result")
+                .map(|block| {
+                    assert_eq!(block["is_error"] == true, block["tool_use_id"] == "b");
+                    &block["content"]
+                })
+                .collect(),
+            _ => vec![],
+        })
+        .collect();
+    assert_eq!(results.len(), 3);
+    assert!(results[1].to_string().contains("saved-first"));
+    assert!(results[2].to_string().contains("Interrupted"));
+    results
+        .iter()
+        .filter(|r| r.to_string().contains("Interrupted"))
+        .count() as u64
+}
+
+// A process dies inside the second command. Both the fork and its parent
+// must recover the completed prefix, including the counters, exactly once.
+#[test]
+fn crash_during_bash_recovers_call_without_executing_it_twice() {
+    let mut rows = Vec::new();
+    for api in [Responses, Chat, Messages] {
+        let f = interrupt_second_command(api);
+        let once = f.home.path().join("once");
+        let parent = super::runtime::session(&f);
+        let pending = parent.join(".state/pending.json");
+        let snapshot = fs::read(&pending).unwrap();
+        for attempt in 0..4 {
+            let children = || {
+                fs::read_dir(parent.parent().unwrap())
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .collect::<Vec<_>>()
+            };
+            let before = children();
+            if attempt == 0 {
+                let mut checkpoint: Value = serde_json::from_slice(&snapshot).unwrap();
+                // A legacy fork can recover the results, but cannot infer
+                // which ones ran a shell from provider-specific output text.
+                checkpoint.as_object_mut().unwrap().remove("tool_calls");
+                checkpoint.as_object_mut().unwrap().remove("bash_calls");
+                fs::write(&pending, checkpoint.to_string()).unwrap();
+            } else if attempt == 1 {
+                fs::write(&pending, &snapshot).unwrap();
+            }
+            let original = fs::read(&pending).ok();
+            let mut cmd = f.cmd(&[
+                "--resume",
+                parent.file_name().unwrap().to_str().unwrap(),
+                "-p",
+                "recover",
+            ]);
+            if attempt < 2 {
+                cmd.arg("--fork");
+            } else if attempt == 3 {
+                // Simulate a crash between commit and removing a stale checkpoint.
+                let mut stale: Value = serde_json::from_slice(&snapshot).unwrap();
+                stale["tool_calls"] = json!(91);
+                stale["bash_calls"] = json!(70);
+                fs::write(&pending, stale.to_string()).unwrap();
+            }
+            let child = cmd.spawn().unwrap();
+            let mut req = f.request(api.path());
+            let b = body(&mut req);
+            reply(req, 200, api.answer("recovered"));
+            success(child);
+            let dir = if attempt < 2 {
+                assert_eq!(fs::read(&pending).ok(), original);
+                children()
+                    .into_iter()
+                    .find(|p| !before.contains(p))
+                    .unwrap()
+            } else {
+                parent.clone()
+            };
+            assert!(!dir.join(".state/pending.json").exists());
+            let meta: Value =
+                serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap();
+            assert!(b["tools"].is_null() || b["tools"] == json!([]));
+            assert_eq!(fs::read(&once).unwrap(), b"x");
+            assert_eq!(fs::read(f.home.path().join("done")).unwrap(), b"x");
+            assert_eq!(
+                meta["tool_calls"],
+                if attempt == 0 { 1 } else { 2 },
+                "{api:?} attempt {attempt}"
+            );
+            assert_eq!(meta["bash_calls"], u64::from(attempt > 0));
+            rows.push(vec![
+                api as u64,
+                attempt,
+                b["tools"].as_array().map_or(0, Vec::len) as u64,
+                recovered_results(api, &b),
+                fs::metadata(&once).unwrap().len(),
+                meta["tool_calls"].as_u64().unwrap(),
+                meta["bash_calls"].as_u64().unwrap(),
+                meta["model_calls"].as_u64().unwrap(),
+            ]);
+        }
+    }
+    observe("recovery.json", &rows);
 }

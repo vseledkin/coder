@@ -65,7 +65,7 @@ equals the number of executions of the corresponding journal slot.
 | [Discovery](Coder/Discovery.lean) keeps the gateway list route independent of the inference protocol. Only a named credential can produce an authentication header. Only direct Messages discovery uses the native key header. | [Discovery](../tests/cli/gateway.rs) checks the URL and headers at a loopback service for 18 combinations of direct or gateway routing, three protocols and three key settings. The model covers custom endpoints with a fixture key, a missing key name or explicitly disabled authentication. |
 | [Transport](Coder/Transport.lean) preserves an installed TLS backend and excludes the modeled crash over arbitrary event histories. Eligible upgrade rejection disables further upgrades for that connection. | [Terminal](../tests/cli/terminal.rs) launches `coder --allow-bash`, sends `hey`, rejects two TLS ClientHellos, runs `/status`, checks zero model calls and quits normally. [Runtime](../tests/cli/runtime.rs) independently observes GET, POST, POST across two prompts after a rejected upgrade. |
 | [Agent](Coder/Agent.lean) bounds model calls, tool requests and executions for arbitrary reply lists. Incomplete calls cannot increment executions. Terminal states are stable. | [CLI histories](../tests/cli/design.rs) record the scripted inputs, final status, persisted model and tool counts, and bytes appended by Bash. Cases include refused permission, incomplete arguments marked by the provider, a cutoff, empty replies and a reset of the empty-reply count. |
-| [Journal](Coder/Journal.lean) bounds a single reserved slot to one launch over arbitrary histories. Resuming a pending or launched slot prevents replay even if Bash is granted later. | [Crash recovery](../tests/cli/runtime.rs) kills a running process after an append, resumes without a grant, and observes tool availability, interrupted results and the final file length. |
+| [Journal](Coder/Journal.lean) bounds each reserved slot to one launch, preserves completed counts and ignores stale checkpoints. | [Crash recovery](../tests/cli/pairs.rs) kills a real process during its second Bash command on three APIs. Twelve observations cover legacy and current forks, parent recovery and a stale checkpoint. They include tool availability, interrupted results, appended bytes and tool, Bash and model counts. |
 | [Effort](Coder/Effort.lean) minimizes a score encoding distance and upward tie-breaking for ranks 0 through 5. It preserves a supported request and never replaces a positive request with off if any positive level is available. | [Catalog](../src/catalog/tests.rs) runs the production cache lookup and model fit for all 64 subsets and all six requested levels. [Freehand comparison](../src/agent/conformance.rs) checks the source catalog separately with `make parity`. |
 
 ## What each test contributes
@@ -96,7 +96,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Fifteen negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Seventeen negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -104,7 +104,19 @@ an image selected by a recovered command, a follow-up charged to the
 completed turn, an inclusive spending comparison, a rejected ACP prompt
 in the transcript, a tool override, an uncharged refusal followed by a main
 request, a stale summary that replaces a concurrent edit, a cut before
-all results have arrived and a previous result masking an interrupted call.
+all results have arrived, a previous result masking an interrupted call,
+an inverted checkpoint generation check and lost counters after recovery.
+
+[Journal.lean](Coder/Journal.lean) models the saved prefix as a list of
+completed results. A Boolean records whether each result has a shell exit
+code. The model proves the totals for arbitrary prefixes, restoration with
+the matching generation, rejection of stale data, preservation of totals
+for older files and idempotence for repeated recovery. It renders the same
+ordered rules as [recovery.rs](../src/session/recovery.rs). The source check
+trusts the renderer and Rust pattern matching. The model assumes the counts
+fit in 64 bits and each successful commit advances the generation. File
+replacement, process death, serializer correctness, external side effects
+and construction of native result blocks remain outside this proof.
 
 [Pairs.lean](Coder/Pairs.lean) projects the reverse history scan onto a
 single ID. Calls consume later results one at a time. A user prompt clears

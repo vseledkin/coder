@@ -15,7 +15,7 @@ that checkout.
 | Command | Evidence | Limits |
 |---|---|---|
 | `make check` | Formatting, Clippy and `make prove`, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Eleven reference tests run when the checkout is present. |
-| `make prove` | [Lean design](verification/README.md), every Rust test result against the checked-in plan, TLS with and without Vertex, 33 observation comparisons, shell, input, spending, request and compaction policies, and fifteen negative controls | The kernel checks model proofs, observation equality and five complete rendered Rust files. The Lean test runner checks test identities and outcomes. |
+| `make prove` | [Lean design](verification/README.md), every Rust test result against the checked-in plan, TLS with and without Vertex, 33 observation comparisons, shell, input, spending, request and compaction policies, and seventeen negative controls | The kernel checks model proofs, observation equality and six complete rendered Rust files. The Lean test runner checks test identities and outcomes. |
 | `make parity` | 1,316 request bodies and 34 decoded replies across three APIs, 213 pricing checks, 5,148 context windows, 7,853 effort lookups, streamed output limits, tool effects, shared locks, alternating turns with a live Freehand agent, custom prompt reloads, both directions of session handoff, compaction, snapshots, replay and trace verification | Uses scripted replies and a local Python runtime. |
 | `make parity-cli` | 54 selected upstream cases per executable, two cross-client persistent MCP tests, one HTML export comparison, five [print continuation and preference comparisons](tests/launch_interop.py) and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
 | `make parity-runtime` | 191 upstream cases per implementation covering Vertex AI setup and inference, standalone tasks, locks, damaged metadata, HTTP headers, follow-ups, resume, hooks, tool effects, rejected edits, images, service tiers, WebSockets, token refresh, limits and retries | Local providers and temporary homes. The [bridge](tests/task_bridge.py) seeds some sessions using Python, checks each program's own version and requires a Rust process invocation for every Coder case. One case sends the Rust event stream to Freehand's retry renderer. Another uses Python to simulate a crash and verifies the recovering runner's next request. |
@@ -105,6 +105,8 @@ that checkout.
 - Coder matches each saved result to one occurrence, rejects duplicate
   live tool IDs before dispatch and skips compaction of ambiguous tool
   groups. See [FH-010 through FH-012](freehand-bugs.md#fh-010--reused-call-ids-hide-interrupted-work).
+- Coder saves completed results and counts before starting the next tool.
+  See [FH-013](freehand-bugs.md#fh-013--a-hard-exit-loses-completed-work-from-a-tool-batch).
 - Installation and updates use Cargo. Harbor uses a Python adapter on the
   host and a compiled Rust binary inside the task. The optional Copilot
   bridge uses its separately installed SDK.
