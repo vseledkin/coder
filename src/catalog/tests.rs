@@ -3,7 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 use super::*;
-use std::{fs, path::PathBuf};
+use std::fs;
 
 #[test]
 fn effort_selection_matrix() {
@@ -41,11 +41,5 @@ fn effort_selection_matrix() {
         }
         rows.push(row);
     }
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        fs::write(
-            PathBuf::from(dir).join("effort.json"),
-            serde_json::to_vec(&rows).unwrap(),
-        )
-        .unwrap();
-    }
+    crate::receipts::observe("effort.json", &rows);
 }

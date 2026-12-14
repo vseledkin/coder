@@ -239,10 +239,7 @@ mod tests {
             }
             rows.push(row);
         }
-        if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-            let path = std::path::PathBuf::from(dir).join("summaryModes.json");
-            std::fs::write(path, serde_json::to_vec(&rows).unwrap()).unwrap();
-        }
+        crate::receipts::observe("summaryModes.json", &rows);
         assert_eq!(
             note("**Checking files**", false, true).unwrap(),
             "◇ Checking files"

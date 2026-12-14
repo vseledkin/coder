@@ -28,6 +28,8 @@ mod pairs;
 mod playback;
 #[path = "cli/progress.rs"]
 mod progress;
+#[path = "../src/receipts.rs"]
+mod receipts;
 #[path = "cli/runtime.rs"]
 mod runtime;
 #[path = "cli/setup.rs"]

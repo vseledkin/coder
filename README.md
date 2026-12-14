@@ -411,11 +411,19 @@ confirm with `/rewind NUMBER files --yes`. A file rewind can itself be
 reversed with `/undo`. File checkpoints cover a whole agent task, including
 follow-ups delivered while it runs.
 
+For an explicit session ID, supply a nonblank prefix matching exactly one
+session directory. A second match makes the prefix ambiguous even if its
+metadata is damaged. Coder rejects linked session roots and lock files.
+Use `--all` and `--limit` only for listing. Options can precede or follow
+their action, so `coder sessions --yes rm ID` also moves a session to trash.
+
 `coder sessions export ID` writes a Markdown journal to stdout, including
 model calls, tool calls, token totals, cache usage and estimated cost when
 available. Use `--json` to get the editable transcript or `--html` for a
 standalone page. With `-o`, the filename extension selects the format unless
-you specify a flag. Markdown keeps the first and last 30 lines of long tool
+you specify a flag. For example, `coder sessions --html -o page.txt export ID`
+writes HTML. Coder publishes the file only when the export succeeds and
+never replaces an existing destination. Markdown keeps the first and last 30 lines of long tool
 results. HTML keeps up to 400 lines, renders Markdown replies and embeds
 saved screenshots. It never fetches remote images.
 

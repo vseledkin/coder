@@ -84,6 +84,18 @@ impl Store {
         Ok(Self(root.canonicalize()?))
     }
 
+    /// Session data must stay under the configured home. Missing roots
+    /// are valid on first launch and are created by the caller.
+    pub(crate) fn sessions(&self) -> Result<PathBuf> {
+        let root = self.0.join("sessions");
+        match root.symlink_metadata() {
+            Ok(meta) => ensure!(meta.is_dir(), "Invalid sessions folder"),
+            Err(e) if e.kind() == ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+        Ok(root)
+    }
+
     pub fn read<T: serde::de::DeserializeOwned>(&self, name: &str, missing: T) -> Result<T> {
         match fs::read(self.0.join(name)) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {

@@ -415,7 +415,7 @@ impl Session {
         );
         let dir = match mode {
             OpenMode::Task(path) => Store(path.to_owned()),
-            _ => Store(store.0.canonicalize()?.join("sessions").join(&record.id)),
+            _ => Store(store.sessions()?.join(&record.id)),
         };
         let task = matches!(mode, OpenMode::Task(_));
         if new || task {

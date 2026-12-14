@@ -14,7 +14,6 @@ use crossterm::event::KeyEvent;
 use serde_json::json;
 use std::{
     fs,
-    path::PathBuf,
     sync::{atomic::AtomicBool, mpsc},
 };
 
@@ -188,13 +187,7 @@ fn attachment_history_and_recovery_matrix() {
         assert_eq!(row[7..10], [u64::from(clipboard), u64::from(file), 0]);
         rows.push(row);
     }
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        fs::write(
-            PathBuf::from(dir).join("drafts.json"),
-            serde_json::to_vec(&rows).unwrap(),
-        )
-        .unwrap();
-    }
+    crate::receipts::observe("drafts.json", &rows);
 }
 
 #[test]
@@ -348,13 +341,7 @@ fn navigating_submitted_rows_keeps_captures_with_the_pending_draft() {
             ]);
         }
     }
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        fs::write(
-            PathBuf::from(dir).join("navigation.json"),
-            serde_json::to_vec(&rows).unwrap(),
-        )
-        .unwrap();
-    }
+    crate::receipts::observe("navigation.json", &rows);
 }
 
 #[test]
@@ -430,13 +417,7 @@ fn attachment_labels_follow_saved_bytes_and_skip_clipboard_numbers() {
         row.extend(label.bytes().map(u64::from));
         rows.push(row);
     }
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        fs::write(
-            PathBuf::from(dir).join("attachmentLabels.json"),
-            serde_json::to_vec(&rows).unwrap(),
-        )
-        .unwrap();
-    }
+    crate::receipts::observe("attachmentLabels.json", &rows);
 }
 
 #[test]
@@ -487,17 +468,7 @@ fn folded_prefix_dispatch_matrix() {
             }
         }
     }
-    paste_receipt("pasteDispatch", &rows);
-}
-
-fn paste_receipt(name: &str, rows: &[Vec<usize>]) {
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        fs::write(
-            PathBuf::from(dir).join(format!("{name}.json")),
-            serde_json::to_vec(rows).unwrap(),
-        )
-        .unwrap();
-    }
+    crate::receipts::observe("pasteDispatch.json", &rows);
 }
 
 #[test]
@@ -539,5 +510,5 @@ fn folded_edits_preserve_contents_and_session_numbering() {
             rows.push(row);
         }
     }
-    paste_receipt("pasteEdits", &rows);
+    crate::receipts::observe("pasteEdits.json", &rows);
 }

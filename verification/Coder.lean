@@ -1,3 +1,4 @@
+import Coder.Selection
 import Coder.Retention
 import Coder.Paste
 import Coder.Summary
@@ -31,6 +32,8 @@ namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
+def sessionSelection := Selection.removals
+def sessionExports := Selection.exports
 def gcLocks := Retention.locks
 def gcTraces := Retention.traces
 def snapshotPath := Retention.snapshot

@@ -771,3 +771,38 @@ fn failed_binding_load_releases_the_editor_lease_without_changing_history() {
     assert_eq!(second.until(2)["result"], json!({}));
     assert!(marker.is_file());
 }
+
+#[test]
+fn editor_refuses_linked_session_roots_and_lease_files() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    let root = f.home.path();
+    let other = root.join("other");
+    fs::create_dir(&other).unwrap();
+    let sessions = root.join("sessions");
+    symlink(&other, &sessions).unwrap();
+    let params = json!({"cwd":root,"mcpServers":[]});
+    let mut peer = Peer::new(&f);
+    peer.send(2, "session/new", params.clone());
+    assert!(peer.until(2)["error"].is_object());
+    assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
+    fs::remove_file(&sessions).unwrap();
+    peer.send(3, "session/new", params);
+    let sid = peer.until(3)["result"]["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    drop(peer);
+    let lease = sessions.join(&sid).join(".state/acp.lock");
+    let target = other.join("lease");
+    fs::remove_file(&lease).unwrap();
+    symlink(&target, &lease).unwrap();
+    let mut peer = Peer::new(&f);
+    peer.send(
+        2,
+        "session/load",
+        json!({"cwd":root,"sessionId":sid,"mcpServers":[]}),
+    );
+    assert!(peer.until(2)["error"].is_object());
+    assert!(!target.exists());
+}

@@ -323,7 +323,7 @@ mod tests {
                 rows.push(row);
             }
         }
-        observe("splitReports", rows);
+        crate::receipts::observe("splitReports.json", &rows);
     }
 
     fn encode(r: &Report) -> u64 {
@@ -342,16 +342,6 @@ mod tests {
                 _ => panic!("{k:?}"),
             },
             _ => panic!("{e:?}"),
-        }
-    }
-
-    fn observe(name: &str, rows: Vec<Vec<u64>>) {
-        if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-            std::fs::write(
-                std::path::PathBuf::from(dir).join(format!("{name}.json")),
-                serde_json::to_vec(&rows).unwrap(),
-            )
-            .unwrap();
         }
     }
 
@@ -387,7 +377,7 @@ mod tests {
             ]);
             rows.push(row);
         }
-        observe("pastedReports", rows);
+        crate::receipts::observe("pastedReports.json", &rows);
         for bad in [
             b"rgb:/0/0".as_slice(),
             b"rgb:fffff/0/0",
@@ -433,7 +423,7 @@ mod tests {
                 _ => panic!("{e:?}"),
             }
         }
-        observe("terminalKeys", vec![row]);
+        crate::receipts::observe("terminalKeys.json", &[row]);
         assert_eq!(
             events,
             [

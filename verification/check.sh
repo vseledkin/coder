@@ -45,6 +45,7 @@ if lake env lean --run "$PWD/Suite.lean" "$dir/missing" "$mode" > "$dir/missing.
 fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
+cp ../src/history/selection.rs "$dir/selection.rs"
 cp ../src/maintenance/retention.rs "$dir/retention.rs"
 cp ../src/mcp/outcome.rs "$dir/outcome.rs"
 cp ../src/mcp/pagination.rs "$dir/pagination.rs"
@@ -62,6 +63,11 @@ cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
 cat >> "$dir/Replay.lean" <<'EOF'
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedSelectionSource : (include_str "selection.rs") = Coder.Selection.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSelectionSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -181,6 +187,7 @@ reject_changed_source() {
     fi
     echo "Lean rejected $label as expected."
 }
+reject_changed_source Selection selection 's/!prefix.trim().is_empty()/true/' 'a blank session ID bypassing validation'
 reject_changed_source Retention retention 's/marker.strip_suffix.*unwrap_or(marker)/marker.trim()/' 'trimming whitespace from a live snapshot path'
 reject_changed_source ToolResult outcome 's/_ => bail!(.*),/_ => Ok(false),/' 'a malformed tool result accepted as success'
 reject_changed_source Pagination pagination 's/bail!("Invalid tools.*array");/return Ok(found);/' 'a malformed MCP page treated as the end of a list'
@@ -260,6 +267,10 @@ reject_changed_observation attachmentLabels 'a file reusing the clipboard number
     's/\[40,2,0,52,48,/[40,2,1,52,48,/'
 reject_changed_observation summaryText 'a long summary losing its ending in full mode' \
     's/\[2,100,1,1\]/[2,100,0,1]/'
+reject_changed_observation sessionSelection 'a damaged sibling allowing ambiguous deletion' \
+    's/\[6,0,1,0,1\]/[6,1,0,1,0]/'
+reject_changed_observation sessionExports 'a failed export creating a destination' \
+    's/\[6,0\]/[6,1]/'
 reject_changed_observation gcLocks 'a held snapshot lock ignored by cleanup' \
     's/\[0,6,0,0,0\]/[0,6,1,1,1]/'
 reject_changed_observation gcTraces 'a recoverable trace reclaimed before its trash expires' \

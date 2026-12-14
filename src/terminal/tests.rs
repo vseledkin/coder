@@ -292,13 +292,7 @@ fn queue_withdrawal_preserves_duplicates_and_restores_draft() {
         row.extend(prompt.split("\n\n").map(|id| id.parse::<u64>().unwrap()));
         rows.push(row);
     }
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        std::fs::write(
-            std::path::PathBuf::from(dir).join("withdrawal.json"),
-            serde_json::to_vec(&rows).unwrap(),
-        )
-        .unwrap();
-    }
+    crate::receipts::observe("withdrawal.json", &rows);
 }
 #[test]
 fn folder_prefix_beats_fuzzy_and_matches_ignore_case() {
@@ -647,13 +641,7 @@ fn session_picker_manages_other_folders_with_confirmation() {
         }
         drop(held);
     }
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        std::fs::write(
-            std::path::PathBuf::from(dir).join("pickerActions.json"),
-            serde_json::to_vec(&rows).unwrap(),
-        )
-        .unwrap();
-    }
+    crate::receipts::observe("pickerActions.json", &rows);
 }
 
 #[test]
@@ -732,13 +720,7 @@ fn busy_image_drafts_require_resubmission_and_keep_original_bytes_through_recall
             s.drops.images.len() as u64,
         ]);
     }
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        std::fs::write(
-            std::path::PathBuf::from(dir).join("busyDrops.json"),
-            serde_json::to_vec(&rows).unwrap(),
-        )
-        .unwrap();
-    }
+    crate::receipts::observe("busyDrops.json", &rows);
 }
 
 #[test]
@@ -813,13 +795,7 @@ fn retry_discards_the_interrupted_reply_only() {
             rows.push(row);
         }
     }
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        std::fs::write(
-            std::path::PathBuf::from(dir).join("transcript.json"),
-            serde_json::to_vec(&rows).unwrap(),
-        )
-        .unwrap();
-    }
+    crate::receipts::observe("transcript.json", &rows);
 }
 
 #[test]

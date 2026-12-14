@@ -3,6 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 mod playback;
+mod selection;
 mod timeline;
 pub(crate) use timeline::{kind, pictures, timeline};
 
@@ -20,41 +21,55 @@ use uuid::Uuid;
 
 #[derive(Args)]
 pub struct Options {
-    /// Maximum number of rows returned by sessions or sessions list
-    #[arg(long, global = true, default_value_t = 30)]
-    limit: usize,
-    #[arg(long)]
+    /// Maximum number of rows returned by sessions or sessions list (default 30)
+    #[arg(long, global = true)]
+    limit: Option<usize>,
+    /// Include sessions from all folders
+    #[arg(long, global = true)]
     all: bool,
+    /// Export a self-contained HTML page instead of Markdown
+    #[arg(long, global = true)]
+    html: bool,
+    /// Export the editable JSON transcript instead of Markdown
+    #[arg(long = "json", global = true)]
+    export_json: bool,
+    /// Export to a new file instead of stdout
+    #[arg(short, long, global = true)]
+    output: Option<PathBuf>,
+    /// Skip confirmation for rm
+    #[arg(short, long, global = true)]
+    yes: bool,
     #[command(subcommand)]
     action: Option<Action>,
 }
 #[derive(Subcommand)]
 enum Action {
-    List {
-        #[arg(long)]
-        all: bool,
-    },
-    Export {
-        id: String,
-        /// Export a self-contained HTML page instead of Markdown
-        #[arg(long, conflicts_with = "json")]
-        html: bool,
-        /// Export the editable JSON transcript instead of Markdown
-        #[arg(long)]
-        json: bool,
-        #[arg(short, long)]
-        output: Option<PathBuf>,
-    },
-    Rename {
-        id: String,
-        name: String,
-    },
-    Rm {
-        id: String,
-        /// Skip the confirmation prompt
-        #[arg(short, long)]
-        yes: bool,
-    },
+    List,
+    Export { id: String },
+    Rename { id: String, name: String },
+    Rm { id: String },
+}
+
+impl Options {
+    // Global flags may appear on either side of a subcommand. Check the
+    // combination before opening any session, especially for rm --yes.
+    pub(crate) fn conflict(&self) -> Option<&'static str> {
+        if (self.all || self.limit.is_some()) && !matches!(self.action, None | Some(Action::List)) {
+            return Some("--all and --limit require sessions list");
+        }
+        if self.yes && !matches!(self.action, Some(Action::Rm { .. })) {
+            return Some("--yes requires sessions rm");
+        }
+        if (self.html || self.export_json || self.output.is_some())
+            && !matches!(self.action, Some(Action::Export { .. }))
+        {
+            return Some("--html, --json and --output require sessions export");
+        }
+        if self.html && self.export_json {
+            return Some("Choose either --html or --json");
+        }
+        None
+    }
 }
 
 #[derive(Clone)]
@@ -102,6 +117,17 @@ fn first_title(dir: &Store) -> Option<String> {
     ))
 }
 
+// Optional files may be absent from older sessions. Never follow imported
+// links or wait for a writer on a named pipe while listing their contents.
+fn check_file(dir: &Store, name: &str) -> Result<()> {
+    match fs::symlink_metadata(dir.0.join(name)) {
+        Ok(meta) => ensure!(meta.is_file(), "Expected a regular session file at {name}"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
 impl Record {
     /// Only sessions marked as interactive belong in the local terminal picker.
     pub(crate) fn interactive(&self) -> bool {
@@ -145,6 +171,19 @@ impl Record {
     }
 
     pub(crate) fn load(dir: &Store) -> Result<Self> {
+        ensure!(
+            !dir.0.is_symlink() && !dir.0.join(".state").is_symlink(),
+            "Invalid session directory"
+        );
+        for name in [
+            "session.json",
+            "config.json",
+            "messages.json",
+            ".state/meta.json",
+            "transcript.json",
+        ] {
+            check_file(dir, name)?;
+        }
         let mut info: Value = dir.read("session.json", Value::Null)?;
         let id = info["id"]
             .as_str()
@@ -294,17 +333,31 @@ impl Drop for Lease {
     }
 }
 
-pub(crate) fn lock(dir: &Store) -> Result<SessionLock> {
+pub(crate) fn open_lock(dir: &Store, name: &str) -> Result<fs::File> {
+    ensure!(!dir.0.is_symlink(), "Invalid session directory");
     // A session selected before another process removed it must stay removed.
-    match fs::create_dir(dir.0.join(".state")) {
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+    let state = dir.0.join(".state");
+    match fs::create_dir(&state) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            ensure!(
+                fs::symlink_metadata(&state)?.is_dir(),
+                "Invalid session state directory"
+            );
+        }
         result => result?,
     }
     let file = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
-        .open(dir.0.join(".state/session.lock"))?;
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(state.join(name))?;
+    ensure!(file.metadata()?.is_file(), "Invalid session lock");
+    Ok(file)
+}
+
+pub(crate) fn lock(dir: &Store) -> Result<SessionLock> {
+    let file = open_lock(dir, "session.lock")?;
     file.try_lock()
         .context("Session is already in use or cannot be locked")?;
     Ok(SessionLock(std::sync::Arc::new(Lease { file })))
@@ -323,13 +376,8 @@ pub fn journal(dir: &Store, event: &Value) -> Result<()> {
 }
 
 pub fn entries(store: &Store, all: bool) -> Result<Vec<Record>> {
-    records(store, all, false)
-}
-
-// An explicit ID can still address an unused session, e.g. for deletion.
-fn records(store: &Store, all: bool, include_empty: bool) -> Result<Vec<Record>> {
     let cwd = env::current_dir()?.canonicalize()?;
-    let root = store.0.join("sessions");
+    let root = store.sessions()?;
     let mut found = Vec::new();
     if !root.is_dir() {
         return Ok(found);
@@ -342,7 +390,7 @@ fn records(store: &Store, all: bool, include_empty: bool) -> Result<Vec<Record>>
         let Ok(record) = Record::load(&Store(entry.path())) else {
             continue;
         };
-        if (record.active || include_empty)
+        if record.active
             && entry.file_name() == record.id.as_str()
             && (all || record.cwd == cwd || record.project == cwd)
         {
@@ -398,14 +446,8 @@ pub fn find(store: &Store, prefix: Option<&str>) -> Result<Option<Record>> {
     let Some(id) = prefix else {
         return Ok(entries(store, false)?.into_iter().next());
     };
-    let records = records(store, true, true)?;
-    let mut matches = records.into_iter().filter(|r| r.id.starts_with(id));
-    let first = matches.next().context("No session with that ID")?;
-    ensure!(
-        matches.next().is_none(),
-        "Ambiguous session ID. Supply more characters."
-    );
-    Ok(Some(first))
+    // Explicit IDs can still address unused sessions, including for removal.
+    selection::select(store, id).map(Some)
 }
 
 pub fn list(store: &Store, all: bool) -> Result<()> {
@@ -433,23 +475,26 @@ fn list_limit(store: &Store, all: bool, limit: usize) -> Result<()> {
 }
 
 pub(crate) fn trash(store: &Store, record: &Record, dir: &Store) -> Result<()> {
-    let trash = store.0.join("trash");
-    fs::create_dir_all(&trash)?;
-    ensure!(!trash.is_symlink(), "Invalid trash folder");
-    let target = trash.join(&record.id);
-    ensure!(!target.try_exists()?, "Session already in trash");
-    dir.write(".trashed-at", b"")?;
     let traces = store.0.join("trace");
     let trace = traces.join(&record.id);
     ensure!(
         !traces.is_symlink() && !trace.is_symlink(),
         "Invalid trace directory"
     );
+    let trash = store.0.join("trash");
+    fs::create_dir_all(&trash)?;
+    ensure!(!trash.is_symlink(), "Invalid trash folder");
+    let target = trash.join(&record.id);
+    ensure!(
+        !target.is_symlink() && !target.try_exists()?,
+        "Session already in trash"
+    );
+    dir.write(".trashed-at", b"")?;
     fs::rename(&dir.0, &target)?;
     if trace.is_dir() {
         // Keep the private trace outside the editable transcript, even in trash.
         let saved = target.join(".archived-trace");
-        if saved.exists() || fs::rename(trace, &saved).is_err() {
+        if saved.is_symlink() || saved.exists() || fs::rename(trace, &saved).is_err() {
             ui_eprintln!("The session moved to trash but its trace stayed in the trace directory.");
         }
     }
@@ -474,7 +519,7 @@ pub(crate) fn rename(dir: &Store, title: &str, expected: Option<&str>) -> Result
 pub(crate) fn manage(store: &Store, id: &str, title: Option<&str>) -> Result<()> {
     let record = find(store, Some(id))?.context("Missing session")?;
     ensure!(record.id == id, "Session changed");
-    let dir = Store(store.0.join("sessions").join(id));
+    let dir = Store(store.sessions()?.join(id));
     let _lock = lock(&dir)?;
     if let Some(title) = title {
         rename(&dir, title, None)?;
@@ -486,33 +531,32 @@ pub(crate) fn manage(store: &Store, id: &str, title: Option<&str>) -> Result<()>
 
 pub fn command(store: &Store, options: Options) -> Result<()> {
     let Some(action) = options.action else {
-        return list_limit(store, options.all, options.limit);
+        return list_limit(store, options.all, options.limit.unwrap_or(30));
     };
     let id = match &action {
-        Action::List { all } => return list_limit(store, *all || options.all, options.limit),
-        Action::Export { id, .. } | Action::Rename { id, .. } | Action::Rm { id, .. } => id,
+        Action::List => return list_limit(store, options.all, options.limit.unwrap_or(30)),
+        Action::Export { id } | Action::Rename { id, .. } | Action::Rm { id } => id,
     };
     let record = find(store, Some(id))?.context("No session")?;
-    let dir = Store(store.0.join("sessions").join(&record.id));
+    let dir = Store(store.sessions()?.join(&record.id));
     let _lock = lock(&dir)?;
     match action {
-        Action::Export {
-            output, html, json, ..
-        } => {
-            let format = if html {
+        Action::Export { .. } => {
+            let output = options.output.as_deref();
+            let format = if options.html {
                 Format::Html
-            } else if json {
+            } else if options.export_json {
                 Format::Json
             } else {
-                Format::infer(output.as_deref())
+                Format::infer(output)
             };
-            export_format(&dir, output.as_deref(), format)?;
+            export_format(&dir, output, format)?;
         }
         Action::Rename { name, .. } => {
             rename(&dir, &name, None)?;
         }
-        Action::Rm { yes, .. } => {
-            if !yes {
+        Action::Rm { .. } => {
+            if !options.yes {
                 eprint!(
                     "Move {} ({}) to trash? [y/N] ",
                     record.id,
@@ -526,7 +570,7 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
             trash(store, &record, &dir)?;
             ui_println!("Moved {} to trash.", record.id);
         }
-        Action::List { .. } => unreachable!("handled above"),
+        Action::List => unreachable!("handled above"),
     }
     Ok(())
 }
@@ -840,25 +884,42 @@ pub fn export(dir: &Store, path: Option<&Path>) -> Result<()> {
     export_format(dir, path, Format::infer(path))
 }
 fn export_format(dir: &Store, path: Option<&Path>, format: Format) -> Result<()> {
-    let mut output: Box<dyn Write> = if let Some(path) = path {
-        Box::new(
-            fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .mode(0o600)
-                .open(path)?,
-        )
-    } else {
-        Box::new(std::io::stdout().lock())
+    let Some(path) = path else {
+        return render_export(dir, format, &mut std::io::stdout().lock());
     };
+    // Do not leave a partial export at its final name or overwrite a file
+    // that another writer published while rendering.
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    render_export(dir, format, tmp.as_file_mut())?;
+    tmp.persist_noclobber(path).map_err(|e| e.error)?;
+    Ok(())
+}
+
+fn render_export(dir: &Store, format: Format, output: &mut impl Write) -> Result<()> {
+    if !matches!(format, Format::Json) {
+        ensure!(
+            !dir.0.join("log").is_symlink(),
+            "Invalid session log directory"
+        );
+        check_file(dir, "log/journal.jsonl")?;
+    }
     match format {
-        Format::Markdown => export_markdown(dir, &mut output)?,
-        Format::Html => crate::html::export(&mut output, dir)?,
+        Format::Markdown => export_markdown(dir, output)?,
+        Format::Html => crate::html::export(output, dir)?,
         Format::Json => {
-            std::io::copy(
-                &mut fs::File::open(dir.0.join("transcript.json"))?,
-                &mut output,
-            )?;
+            let mut transcript = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+                .open(dir.0.join("transcript.json"))?;
+            ensure!(
+                transcript.metadata()?.is_file(),
+                "Invalid session transcript"
+            );
+            std::io::copy(&mut transcript, output)?;
         }
     }
     output.flush()?;
@@ -913,13 +974,7 @@ mod tests {
                 rows.push(row);
             }
         }
-        if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-            fs::write(
-                PathBuf::from(dir).join("ownership.json"),
-                serde_json::to_vec(&rows).unwrap(),
-            )
-            .unwrap();
-        }
+        crate::receipts::observe("ownership.json", &rows);
     }
 
     #[test]

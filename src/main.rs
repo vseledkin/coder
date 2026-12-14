@@ -27,6 +27,8 @@ mod oauth;
 mod progress;
 mod project;
 mod reasoning;
+#[cfg(test)]
+mod receipts;
 mod sdk;
 mod session;
 mod setup;
@@ -48,7 +50,7 @@ use std::time::Duration;
 
 use anyhow::{Result, ensure};
 use auth::{Store, field};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use config::{RESPONSES, Route, SERVICES};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
@@ -276,6 +278,13 @@ fn main() -> Result<ExitCode> {
     )]
     let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
     let cli = Cli::parse();
+    if let Some(Action::Sessions(options)) = &cli.command
+        && let Some(problem) = options.conflict()
+    {
+        Cli::command()
+            .error(clap::error::ErrorKind::ArgumentConflict, problem)
+            .exit();
+    }
     let json_task = cli.json && cli.prompt.is_some()
         || matches!(cli.command, Some(Action::RunSession { json: true, .. }));
     match dispatch(cli) {

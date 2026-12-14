@@ -607,3 +607,35 @@ Coder now checks the same locks during preview and cleanup. Busy entries
 stay eligible for a later run after release. The [lock
 matrix](tests/cli/snapshots.rs) also covers linked lock files, missing
 locks, recent entries and the trace associated with a trash entry.
+
+## FH-029 · Session management follows linked directories and locks
+
+**Impact** · Removing a saved conversation can delete another folder's
+session or trace. Moving a session to trash can write outside the home.
+
+In isolated homes with a synthetic session, link the sessions root to
+a sibling fixture containing the same ID. Freehand's `sessions --yes rm ID`
+removed the sibling session. Repeating with the trace root removed the
+sibling trace. The CLI uses `cmd_sessions`, `session.find` and
+`runtime.calltrace.trace_dir`. In separate tests of `session.trash`, a
+linked `.state` or `.state/session.lock` created a lock in the sibling.
+A linked trash root redirected the move by `_move_to_trash`.
+
+Coder validates these paths before moving a session. Its CLI and ACP
+use the same lock opener. See the [session tests](tests/cli/history/links.rs)
+and [editor lease regression](tests/cli/acp.rs).
+
+## FH-030 · HTML export includes data from linked files
+
+**Impact** · An exported conversation can include unrelated private text.
+
+Point the journal of an isolated synthetic session to a sibling file
+with a unique message. Freehand's `sessions --html export ID` included
+that message. In a second fixture, link only `transcript.json` and give
+the journal a clipped 4,000-character reply. Freehand restored the
+sibling's longer response into the page. Both paths run through
+`export.py` journal and timeline reconstruction.
+
+Coder rejects linked session records and journals before exporting.
+The [export tests](tests/cli/history/links.rs) verify that the CLI fails
+without publishing a file or printing the linked data.

@@ -408,13 +408,7 @@ mod tests {
                 usize::from(value["error"] == "stopped"),
             ]);
         }
-        if let Some(dir) = env::var_os("CODER_TEST_RECEIPTS") {
-            fs::write(
-                PathBuf::from(dir).join("earlyReply.json"),
-                serde_json::to_vec(&rows).unwrap(),
-            )
-            .unwrap();
-        }
+        crate::receipts::observe("earlyReply.json", &rows);
     }
 
     #[test]

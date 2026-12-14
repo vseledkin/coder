@@ -49,7 +49,7 @@ pub fn run(
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(store.0.join("sessions"))?;
+        .create(store.sessions()?)?;
     let project = env::current_dir()?.canonicalize()?;
     let mut first = (!cli.first.is_empty()).then(|| cli.first.join(" "));
     let control = Control::new(&cli)?;

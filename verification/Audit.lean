@@ -12,6 +12,8 @@ def audit (names : List Name) : CoreM Unit := do
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``Selection.seen_one, ``Selection.unique, ``Selection.select_iff, ``Selection.ambiguous,
+  ``Selection.remove_iff, ``Selection.override_extension, ``Selection.preserve, ``Selection.failed_render, ``Selection.retry,
   ``Retention.exact_path, ``Retention.missing_only, ``Retention.preserve_live,
   ``Retention.preview, ``Retention.protected_data, ``Retention.release,
   ``Retention.protected_trace, ``Retention.busy_trash,

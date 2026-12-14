@@ -2,6 +2,9 @@
 
 // Rust guideline compliant 2026-08-12
 
+#[path = "history/links.rs"]
+mod links;
+
 use super::{Fixture, bash, body, reply, success, text};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
@@ -550,4 +553,155 @@ fn long_named_branches_keep_their_title_across_resume_and_nested_forks() {
         parent = branch;
     }
     assert_eq!(f.read("sessions/original/session.json")["title"], title);
+}
+
+#[test]
+fn explicit_session_ids_require_one_matching_directory() {
+    let mut rows = Vec::new();
+    let id = "shared-first";
+    for (i, (prefix, sibling, confirm, allowed)) in [
+        ("", None, true, false),
+        (" ", None, true, false),
+        ("absent", None, true, false),
+        ("shared", None, false, false),
+        ("shared", None, true, true),
+        ("shared", Some("valid"), true, false),
+        ("shared", Some("damaged"), true, false),
+        ("shared-second", Some("damaged"), true, false),
+        ("shared-second", Some("mismatch"), true, false),
+        (id, Some("damaged"), true, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let f = Fixture::new();
+        let root = f.home.path();
+        let first = saved(&f, id, json!([]), json!({}), json!([]));
+        let trace = root.join("trace").join(id);
+        fs::create_dir_all(&trace).unwrap();
+        let trash = root.join("trash").join(id);
+        if let Some(kind) = sibling {
+            let second = saved(&f, "shared-second", json!([]), json!({}), json!([]));
+            match kind {
+                "damaged" => fs::write(second.join("session.json"), "{").unwrap(),
+                "mismatch" => fs::copy(first.join("session.json"), second.join("session.json"))
+                    .map(|_| ())
+                    .unwrap(),
+                _ => {}
+            }
+        }
+        let args = if !confirm {
+            vec!["sessions", "rm", prefix]
+        } else if i % 2 == 0 {
+            vec!["sessions", "--yes", "rm", prefix]
+        } else {
+            vec!["sessions", "rm", prefix, "-y"]
+        };
+        let result = f.cmd(&args).output().unwrap();
+        assert_eq!(result.status.success(), allowed, "{args:?} {result:?}");
+        assert_eq!(first.exists(), !allowed);
+        assert_eq!(trace.exists(), !allowed);
+        assert_eq!(trash.is_dir(), allowed);
+        assert_eq!(trash.join(".archived-trace").is_dir(), allowed);
+        assert_eq!(
+            root.join("sessions/shared-second").exists(),
+            sibling.is_some()
+        );
+        rows.push(vec![
+            i as u64,
+            result.status.success() as u64,
+            first.exists() as u64,
+            trash.is_dir() as u64,
+            trace.exists() as u64,
+        ]);
+    }
+    super::design::observe("sessionSelection.json", &rows);
+}
+
+#[test]
+fn session_exports_preserve_existing_files_and_allow_retry() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let transcript = json!({"items":[{"role":"user","content":"question"}]});
+    let dir = saved(&f, "saved", json!([]), json!({}), transcript.clone());
+    let mut rows = Vec::new();
+    for (i, (args, name, format)) in [
+        (
+            vec!["--html", "-o", "one.json", "export", "saved"],
+            "one.json",
+            1,
+        ),
+        (
+            vec!["export", "saved", "--json", "--output=two.html"],
+            "two.html",
+            2,
+        ),
+        (
+            vec!["--output", "three.HTM", "export", "saved"],
+            "three.HTM",
+            1,
+        ),
+        (vec!["export", "saved", "-o", "four.md"], "four.md", 0),
+        (vec!["--json", "export", "saved", "-o", "five"], "five", 2),
+        (vec!["export", "--html", "saved", "-o", "six"], "six", 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = f.home.path().join(name);
+        let result = f.cmd(&["sessions"]).args(&args).output().unwrap();
+        assert!(result.status.success(), "{args:?} {result:?}");
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        let actual = if bytes.starts_with(b"<!doctype html>") {
+            1
+        } else if bytes.starts_with(b"# ") {
+            0
+        } else {
+            assert_eq!(bytes, transcript.to_string().as_bytes());
+            2
+        };
+        assert_eq!(actual, format);
+        rows.push(vec![i as u64, actual]);
+    }
+    for args in [
+        vec!["--html", "export", "saved", "--json"],
+        vec!["--yes", "export", "saved"],
+        vec!["--output", "bad", "rm", "saved", "--yes"],
+        vec!["rm", "saved", "--yes", "--all"],
+        vec!["--limit", "30", "rm", "saved", "--yes"],
+    ] {
+        assert_eq!(
+            f.cmd(&["sessions"])
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .code(),
+            Some(2)
+        );
+        assert!(dir.is_dir());
+        assert!(!f.home.path().join("bad").exists());
+    }
+    let path = f.home.path().join("retry.json");
+    let export = || {
+        f.cmd(&["sessions", "export", "saved", "-o", "retry.json"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    fs::remove_file(dir.join("transcript.json")).unwrap();
+    assert!(!export());
+    assert!(!path.exists());
+    rows.push(vec![6, path.exists() as u64]);
+    fs::write(dir.join("transcript.json"), transcript.to_string()).unwrap();
+    assert!(export());
+    assert_eq!(f.read("retry.json"), transcript);
+    rows.push(vec![7, path.exists() as u64]);
+    fs::write(&path, b"keep").unwrap();
+    assert!(!export());
+    assert_eq!(fs::read(&path).unwrap(), b"keep");
+    rows.push(vec![8, (fs::read(path).unwrap() == b"keep") as u64]);
+    super::design::observe("sessionExports.json", &rows);
 }

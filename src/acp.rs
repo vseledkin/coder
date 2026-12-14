@@ -144,27 +144,24 @@ impl Server {
         if self.chats.len() >= 64 && !self.chats.contains_key(&sid) {
             return Err((-32001, "Too many open sessions."));
         }
+        let directory = Store(self.store.sessions().map_err(|_| FAILED)?.join(&sid));
         // Share Freehand's ACP lease even when no MCP servers were supplied.
         // Another client must not replace the binding between prompts.
         let lease = if let Some(chat) = self.chats.get(&sid) {
             chat.lease.try_clone().map_err(|_| BUSY)?
         } else {
-            let state = self.store.0.join("sessions").join(&sid).join(".state");
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&state)
-                .map_err(|_| FAILED)?;
-            let file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(state.join("acp.lock"))
-                .map_err(|_| FAILED)?;
+            if !load {
+                std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(&directory.0)
+                    .map_err(|_| FAILED)?;
+            }
+            let file = history::open_lock(&directory, "acp.lock").map_err(|_| FAILED)?;
             file.try_lock()
                 .map_err(|_| (-32602, "Session is connected to another ACP client."))?;
             file
         };
-        let directory = Store(self.store.0.join("sessions").join(&sid));
         crate::mcp::editor::reserve(&directory, &mut record.info, &servers)
             .map_err(|_| (-32000, crate::mcp::editor::UNREADABLE))?;
         let mut session = Session::open(
@@ -222,12 +219,9 @@ impl Server {
         if chat.job.is_some() {
             return Err(BUSY);
         }
-        let record =
-            Record::load(&Store(self.store.0.join("sessions").join(&sid))).map_err(|_| INVALID)?;
-        if record.id != sid
-            || record.cwd != chat.cwd
-            || self.store.0.join("sessions").join(&sid).is_symlink()
-        {
+        let directory = Store(self.store.sessions().map_err(|_| INVALID)?.join(&sid));
+        let record = Record::load(&directory).map_err(|_| INVALID)?;
+        if record.id != sid || record.cwd != chat.cwd {
             return Err(INVALID);
         }
         let prompt = content::parse(&p["prompt"], crate::images::limit(&record.config))

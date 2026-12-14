@@ -4,14 +4,31 @@
 
 use super::{Fixture, body, reply, runtime::session, text};
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf, time::Duration};
+use std::{fs, time::Duration};
 use wait_timeout::ChildExt;
 
 pub(super) fn observe(name: &str, rows: &[Vec<u64>]) {
-    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
-        let file = PathBuf::from(dir).join(name);
-        fs::write(file, serde_json::to_vec(rows).unwrap()).unwrap();
+    crate::receipts::observe(name, rows);
+}
+
+#[test]
+fn receipt_owner_and_single_write_are_enforced() {
+    use std::io::ErrorKind;
+
+    let dir = tempfile::tempdir().unwrap();
+    let plan =
+        "core design::receipt_owner_and_single_write_are_enforced sample\ncore other foreign";
+    let write = |name, value: u64| crate::receipts::write(dir.path(), plan, name, &[[value]]);
+    for name in ["foreign.json", "unregistered.json"] {
+        assert_eq!(write(name, 1).unwrap_err().kind(), ErrorKind::InvalidInput);
+        assert!(!dir.path().join(name).exists());
     }
+    write("sample.json", 1).unwrap();
+    assert_eq!(
+        write("sample.json", 2).unwrap_err().kind(),
+        ErrorKind::AlreadyExists
+    );
+    assert_eq!(fs::read(dir.path().join("sample.json")).unwrap(), b"[[1]]");
 }
 
 #[derive(Clone, Copy, Debug)]
