@@ -1,0 +1,336 @@
+//! Prepare Chat Completions history without changing the saved transcript.
+
+// Rust guideline compliant 2026-08-12
+
+use crate::{auth::field, config::Route, session::hex};
+use regex::Regex;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
+
+fn slug(route: &Route) -> String {
+    route
+        .model
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .split('@')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+pub(crate) fn cap_key(route: &Route) -> &'static str {
+    let model = slug(route);
+    if ["o1", "o3", "o4", "gpt-5", "gpt-6"]
+        .iter()
+        .any(|p| model.starts_with(p))
+    {
+        "max_completion_tokens"
+    } else {
+        "max_tokens"
+    }
+}
+
+#[derive(Default)]
+struct MistralIds {
+    mapped: HashMap<String, String>,
+    used: HashSet<String>,
+}
+
+impl MistralIds {
+    // Both halves of a call must use the same nine alphanumeric characters.
+    fn replace(&mut self, value: &mut Value) {
+        let Some(raw) = value.as_str() else { return };
+        let mapped = self.mapped.entry(raw.to_owned()).or_insert_with(|| {
+            let mut id: String = raw
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .take(9)
+                .collect();
+            if id.len() < 9 {
+                id.push_str(&hex(&Sha256::digest(raw))[..9 - id.len()]);
+            }
+            while !self.used.insert(id.clone()) {
+                id = hex(&Sha256::digest(format!("{id}x")))[..9].into();
+            }
+            id
+        });
+        *value = json!(mapped);
+    }
+}
+
+fn image_url(block: &Value) -> Option<Value> {
+    if block["type"] == "image" {
+        let source = &block["source"];
+        if !crate::anthropic::valid_source(source) {
+            return None;
+        }
+        if let Some(url) = field(source, "url").filter(|_| source["type"] == "url") {
+            return Some(json!(url));
+        }
+        return Some(json!(format!(
+            "data:{};base64,{}",
+            field(source, "media_type")?,
+            field(source, "data")?
+        )));
+    }
+    let mut raw = &block["image_url"];
+    while raw.is_object() {
+        if let Some(url) = field(raw, "url") {
+            return Some(json!(url));
+        }
+        raw = &raw["image_url"];
+    }
+    raw.as_str().filter(|s| !s.is_empty()).map(|_| raw.clone())
+}
+
+fn normalize(block: &mut Value) {
+    let mut sent = match field(block, "type") {
+        Some("input_text" | "output_text") if block["text"].is_string() => {
+            json!({"type":"text","text":block["text"]})
+        }
+        Some("image_url") if field(&block["image_url"], "url").is_some() => return,
+        Some("image_url" | "input_image" | "image") => {
+            if let Some(url) = image_url(block) {
+                let mut image = json!({"url":url});
+                let mut raw = &*block;
+                while raw.is_object() {
+                    if let Some(detail @ ("auto" | "low" | "high")) = field(raw, "detail") {
+                        image["detail"] = json!(detail);
+                    }
+                    raw = &raw["image_url"];
+                }
+                json!({"type":"image_url","image_url":image})
+            } else {
+                json!({"type":"text","text":"[harness] image not sent: missing or invalid image URL or source."})
+            }
+        }
+        _ => return,
+    };
+    if let Some(cache) = block.get("cache_control") {
+        sent["cache_control"] = cache.clone();
+    }
+    *block = sent;
+}
+
+fn mark_cache(message: &mut Value) {
+    if let Some(text) = field(message, "content") {
+        message["content"] = json!([{"type":"text","text":text}]);
+    }
+    if let Some(block) = message
+        .get_mut("content")
+        .and_then(Value::as_array_mut)
+        .and_then(|a| a.last_mut())
+        && block.is_object()
+        && block.get("cache_control").is_none()
+    {
+        block["cache_control"] = json!({"type":"ephemeral"});
+    }
+}
+
+pub(crate) fn messages(
+    route: &Route,
+    history: &[Value],
+    instructions: &str,
+    setting: &Value,
+) -> Vec<Value> {
+    static REPLAY: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"^(deepseek-(reasoner|r[0-9]|v3\.2|v[4-9]|flash)|kimi-k[2-9]|glm-(4\.[5-9]|[5-9])|minimax-m[2-9]|qwen[3-9]|qwq)"
+    ).expect("valid reasoning model prefixes")
+    });
+    static REQUIRED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(deepseek-(reasoner|r[0-9]|v[4-9])|kimi-k[2-9]|glm-)")
+            .expect("valid tool reasoning prefixes")
+    });
+    let url = reqwest::Url::parse(&route.base).ok();
+    let host = url
+        .as_ref()
+        .and_then(reqwest::Url::host_str)
+        .unwrap_or_default();
+    let at = |domains: &[&str]| {
+        domains
+            .iter()
+            .any(|d| host == *d || host.strip_suffix(d).is_some_and(|p| p.ends_with('.')))
+    };
+    let model = slug(route);
+    let strict = at(&[
+        "deepseek.com",
+        "moonshot.ai",
+        "moonshot.cn",
+        "kimi.ai",
+        "kimi.com",
+        "bigmodel.cn",
+        "z.ai",
+    ]);
+    let replay = match setting {
+        Value::Bool(b) => *b,
+        Value::String(s) if matches!(s.as_str(), "on" | "always" | "true") => true,
+        Value::String(s) if matches!(s.as_str(), "off" | "never" | "false") => false,
+        _ => {
+            strict
+                || at(&[
+                    "openrouter.ai",
+                    "minimax.io",
+                    "minimax.cn",
+                    "minimaxi.com",
+                    "aliyuncs.com",
+                    "qwencloud.com",
+                ])
+                || REPLAY.is_match(&model)
+                || history.iter().any(|m| {
+                    m["reasoning_details"]
+                        .as_array()
+                        .is_some_and(|a| !a.is_empty())
+                })
+        }
+    };
+    let fill = replay && (strict || REQUIRED.is_match(&model));
+    let mistral = at(&["mistral.ai"])
+        || ["mistral", "codestral", "devstral", "ministral", "pixtral"]
+            .iter()
+            .any(|p| model.starts_with(p));
+    let mut ids = MistralIds::default();
+    let mut messages = vec![json!({"role":"system","content":instructions})];
+    for mut m in history.iter().filter(|m| m.is_object()).cloned() {
+        if let Some(blocks) = m["content"].as_array_mut() {
+            blocks.iter_mut().for_each(normalize);
+        }
+        match field(&m, "role") {
+            Some("assistant") => {
+                if !replay && let Some(obj) = m.as_object_mut() {
+                    for k in ["reasoning", "reasoning_content", "reasoning_details"] {
+                        obj.remove(k);
+                    }
+                }
+                if field(&m, "content").is_none()
+                    && m["content"].as_array().is_none_or(Vec::is_empty)
+                    && m["tool_calls"].as_array().is_none_or(Vec::is_empty)
+                    && field(&m, "reasoning_content").is_none()
+                    && field(&m, "reasoning").is_none()
+                    && m["reasoning_details"].as_array().is_none_or(Vec::is_empty)
+                {
+                    continue;
+                }
+                if m["content"].is_null() {
+                    m["content"] = json!("");
+                }
+                if m["tool_calls"].as_array().is_some_and(|a| !a.is_empty()) {
+                    if fill && m["reasoning_content"].is_null() {
+                        m["reasoning_content"] = json!(field(&m, "reasoning").unwrap_or_default());
+                    }
+                    if mistral {
+                        for call in m["tool_calls"]
+                            .as_array_mut()
+                            .into_iter()
+                            .flatten()
+                            .filter(|c| c.is_object())
+                        {
+                            ids.replace(&mut call["id"]);
+                        }
+                    }
+                }
+            }
+            Some("tool") => {
+                if mistral {
+                    ids.replace(&mut m["tool_call_id"]);
+                }
+                if let Some(blocks) = m["content"].as_array() {
+                    let text: String = blocks
+                        .iter()
+                        .filter(|p| p["type"] == "text")
+                        .filter_map(|p| p["text"].as_str())
+                        .collect();
+                    m["content"] = Value::String(text);
+                }
+            }
+            Some("user") if mistral && messages.last().is_some_and(|p| p["role"] == "tool") => {
+                messages.push(json!({"role":"assistant","content":"Done."}));
+            }
+            _ => {}
+        }
+        messages.push(m);
+    }
+    if at(&["openrouter.ai"])
+        && (model.starts_with("claude-") || route.model.contains("anthropic/"))
+    {
+        mark_cache(&mut messages[0]);
+        if let Some(last) = messages.last_mut() {
+            mark_cache(last);
+        }
+    }
+    messages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn route(model: &str) -> Route {
+        Route {
+            provider: crate::config::CHAT.into(),
+            model: model.into(),
+            base: "https://gateway.example/v1".into(),
+            mode: "none".into(),
+            key: None,
+            effort: "high".into(),
+        }
+    }
+
+    #[test]
+    fn mistral_pairs_colliding_ids_and_inserts_the_required_assistant_turn() {
+        let history = [
+            json!({"role":"assistant","tool_calls":[{"id":"123456789-a"},{"id":"123456789-b"},{"id":"call_0_0"}]}),
+            json!({"role":"tool","tool_call_id":"123456789-a","content":"a"}),
+            json!({"role":"tool","tool_call_id":"123456789-b","content":"b"}),
+            json!({"role":"tool","tool_call_id":"call_0_0","content":"c"}),
+            json!({"role":"user","content":"next"}),
+        ];
+        let out = messages(&route("mistral-large-4"), &history, "system", &Value::Null);
+        let mut ids = HashSet::new();
+        for n in 0..3 {
+            let id = out[1]["tool_calls"][n]["id"].as_str().unwrap();
+            assert_eq!(id.len(), 9);
+            assert!(id.bytes().all(|c| c.is_ascii_alphanumeric()) && ids.insert(id));
+            assert_eq!(out[n + 2]["tool_call_id"], id);
+        }
+        assert_eq!(out[4]["tool_call_id"], "call00667");
+        assert_eq!(out[5], json!({"role":"assistant","content":"Done."}));
+        assert_eq!(out[6], history[4]);
+        assert_eq!(history[3]["tool_call_id"], "call_0_0");
+    }
+
+    #[test]
+    fn reasoning_replay_and_output_caps_follow_the_model_and_explicit_settings() {
+        let history = [
+            json!({"role":"assistant","reasoning_content":"part","content":"a"}),
+            json!({"role":"assistant","tool_calls":[{"id":"x"}],"content":null}),
+        ];
+        let deepseek = route("proxy/deepseek-reasoner@stable");
+        let gpt = route("openai/gpt-6.3-astra");
+        assert_eq!(cap_key(&gpt), "max_completion_tokens");
+        assert_eq!(cap_key(&deepseek), "max_tokens");
+        let auto = messages(&deepseek, &history, "system", &Value::Null);
+        assert_eq!(auto[1]["reasoning_content"], "part");
+        assert_eq!(auto[2]["reasoning_content"], "");
+        assert_eq!(auto[2]["content"], "");
+        assert!(
+            messages(&gpt, &history, "system", &Value::Null)[1]
+                .get("reasoning_content")
+                .is_none()
+        );
+        assert!(
+            messages(&deepseek, &history, "system", &json!(false))[1]
+                .get("reasoning_content")
+                .is_none()
+        );
+        assert_eq!(
+            messages(&gpt, &history, "system", &json!("always"))[1]["reasoning_content"],
+            "part"
+        );
+    }
+}

@@ -63,7 +63,11 @@ impl Screen {
     }
 
     pub(super) fn restore_queue(&mut self) {
-        let mut restored = self.queued.lines().drain(..).collect::<Vec<_>>();
+        let mut restored = Vec::new();
+        for input in self.queued.lines().drain(..) {
+            self.drops.extend(input.drops);
+            restored.push(input.text);
+        }
         if restored.is_empty() {
             return;
         }

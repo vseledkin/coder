@@ -262,7 +262,7 @@ impl Server {
                     Err(e) if e.to_string().starts_with("Reached --max-turns") => {
                         Ok("max_turn_requests")
                     }
-                    Err(e) if e.to_string() == "Model declined the task" => Ok("refusal"),
+                    Err(e) if e.is::<agent::Refusal>() => Ok("refusal"),
                     Err(_) => Err(FAILED),
                 }
             };
@@ -376,6 +376,8 @@ impl Turn {
         );
         let status = if control.cancelled.load(Ordering::Relaxed) {
             "interrupted"
+        } else if answer.as_ref().is_err_and(|e| e.is::<agent::Refusal>()) {
+            "stopped_refusal"
         } else if answer.is_ok() {
             "done"
         } else {

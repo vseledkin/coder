@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use crate::Cli;
+use crate::{Cli, terminal::Input};
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -35,8 +35,8 @@ pub struct Control {
     pub shell_policy: Value,
     timeout: Option<Duration>,
     deadline: Cell<Option<Instant>>,
-    input: Option<mpsc::Receiver<String>>,
-    pending: RefCell<VecDeque<String>>,
+    input: Option<mpsc::Receiver<Input>>,
+    pending: RefCell<VecDeque<Input>>,
     text: RefCell<String>,
     tty: bool,
     pub ws_off: Cell<bool>,
@@ -61,7 +61,7 @@ impl Control {
             } else {
                 std::thread::spawn(move || {
                     for line in io::stdin().lock().lines().map_while(Result::ok) {
-                        if tx.send(line).is_err() {
+                        if tx.send(line.into()).is_err() {
                             break;
                         }
                     }
@@ -83,7 +83,7 @@ impl Control {
         cli: &Cli,
         cancelled: Arc<AtomicBool>,
         screen: Option<crate::terminal::Guard>,
-        input: Option<mpsc::Receiver<String>>,
+        input: Option<mpsc::Receiver<Input>>,
         interactive: bool,
     ) -> Result<Self> {
         let mut control = Self {
@@ -161,9 +161,9 @@ impl Control {
         Ok(())
     }
     pub fn line(&self) -> Option<String> {
-        self.line_with(|| {})
+        self.line_with(|| {}).map(|line| line.text)
     }
-    pub(crate) fn line_with(&self, mut poll: impl FnMut()) -> Option<String> {
+    pub(crate) fn line_with(&self, mut poll: impl FnMut()) -> Option<Input> {
         crate::terminal::active(false);
         if let Some(line) = self.pending.borrow_mut().pop_front() {
             return Some(line);
@@ -191,7 +191,8 @@ impl Control {
         self.tty && self.interactive && !self.ws_off.get() && self.cost_limit.is_none()
     }
     pub fn reserve(&self) -> Option<String> {
-        let eligible = |s: &String| {
+        let eligible = |line: &Input| {
+            let s = &line.text;
             !s.trim().is_empty()
                 && !s.trim_start().starts_with(['!', '/'])
                 && crate::images::references(s).next().is_none()
@@ -200,7 +201,7 @@ impl Control {
         if let Some(q) = self.queue() {
             let mut q = q.lines();
             return if q.front().is_some_and(eligible) {
-                q.pop_front()
+                q.pop_front().map(|line| line.text)
             } else {
                 None
             };
@@ -210,24 +211,25 @@ impl Control {
             q.push_back(self.input.as_ref()?.try_recv().ok()?);
         }
         if q.front().is_some_and(eligible) {
-            q.pop_front()
+            q.pop_front().map(|line| line.text)
         } else {
             None
         }
     }
-    pub fn unreserve(&self, text: String) {
+    pub fn unreserve(&self, text: impl Into<Input>) {
+        let text = text.into();
         if let Some(q) = self.queue() {
             q.lines().push_front(text)
         } else {
             self.pending.borrow_mut().push_front(text)
         }
     }
-    pub fn steering(&self) -> Vec<String> {
+    pub fn steering(&self) -> Vec<Input> {
         if let Some(queue) = self.queue() {
             let mut q = queue.lines();
             let n = q
                 .iter()
-                .take_while(|s| !s.trim_start().starts_with(['/', '!']))
+                .take_while(|s| !s.text.trim_start().starts_with(['/', '!']))
                 .count();
             return q.drain(..n).collect();
         }
@@ -236,7 +238,7 @@ impl Control {
             .pending
             .borrow()
             .front()
-            .is_some_and(|s| !s.trim_start().starts_with(['!', '/']))
+            .is_some_and(|s| !s.text.trim_start().starts_with(['!', '/']))
         {
             if let Some(s) = self.pending.borrow_mut().pop_front() {
                 lines.push(s)
@@ -246,9 +248,9 @@ impl Control {
             && let Some(input) = &self.input
         {
             for line in input.try_iter() {
-                if line.starts_with(['/', '!']) || !self.pending.borrow().is_empty() {
+                if line.text.starts_with(['/', '!']) || !self.pending.borrow().is_empty() {
                     self.pending.borrow_mut().push_back(line);
-                } else if !line.trim().is_empty() {
+                } else if !line.text.trim().is_empty() {
                     lines.push(line);
                 }
             }

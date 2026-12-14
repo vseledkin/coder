@@ -168,23 +168,36 @@ impl Screen {
         if !self.search
             && !self.history_search
             && !self.input.trim_start().starts_with(['!', '/'])
-            && let Some(path) = crate::images::pasted_path(text)
+            && let Some(paths) = crate::images::pasted_paths(text)
         {
-            let left = &self.input[..self.cursor];
-            let boundary = |s: &str| s.is_empty() || s.ends_with(char::is_whitespace);
-            let prefix = if left.strip_suffix('@').is_some_and(boundary) {
-                ""
-            } else if boundary(left) {
-                "@"
-            } else {
-                " @"
-            };
-            let suffix = if self.input[self.cursor..].starts_with(char::is_whitespace) {
-                ""
-            } else {
-                " "
-            };
-            self.insert(&format!("{prefix}\"{path}\"{suffix}"));
+            for path in paths {
+                let bytes = match crate::images::read(std::path::Path::new(&path)) {
+                    Ok(bytes) if crate::images::format(&bytes).is_some() => bytes,
+                    _ => {
+                        self.log.push(Entry::Note(
+                            format!("Could not attach {path} (invalid or too large)"),
+                            true,
+                        ));
+                        continue;
+                    }
+                };
+                self.drops.insert(path.clone(), bytes);
+                let left = &self.input[..self.cursor];
+                let boundary = |s: &str| s.is_empty() || s.ends_with(char::is_whitespace);
+                let prefix = if left.strip_suffix('@').is_some_and(boundary) {
+                    ""
+                } else if boundary(left) {
+                    "@"
+                } else {
+                    " @"
+                };
+                let suffix = if self.input[self.cursor..].starts_with(char::is_whitespace) {
+                    ""
+                } else {
+                    " "
+                };
+                self.insert(&format!("{prefix}\"{path}\"{suffix}"));
+            }
             return true;
         }
         false
@@ -422,7 +435,7 @@ impl Screen {
     pub(super) fn key(
         &mut self,
         k: KeyEvent,
-        tx: &mpsc::Sender<String>,
+        tx: &mpsc::Sender<super::Input>,
         cancel: &AtomicBool,
     ) -> bool {
         if let Some(answer) = self.question.take() {
@@ -577,13 +590,14 @@ impl Screen {
             }
             K::Char('d') if ctrl && self.input.is_empty() => {
                 cancel.store(true, Ordering::Relaxed);
-                let _ = tx.send("/quit".into());
+                let _ = tx.send("/quit".to_owned().into());
             }
             K::Char('c') if ctrl => {
                 if self.busy.is_some() {
                     cancel.store(true, Ordering::Relaxed);
                     return true;
                 }
+                self.drops.clear();
                 self.set_input(String::new());
                 self.history_search = false;
                 self.search = false;
@@ -597,10 +611,11 @@ impl Screen {
                         .last_escape
                         .is_some_and(|t| t.elapsed() < Duration::from_millis(500))
                 {
-                    let _ = tx.send("/rewind".into());
+                    let _ = tx.send("/rewind".to_owned().into());
                     self.last_escape = None;
                 } else {
                     self.last_escape = Some(Instant::now());
+                    self.drops.clear();
                     self.set_input(String::new());
                     self.scroll = 0;
                     self.search = false;
@@ -720,18 +735,25 @@ impl Screen {
                     self.session_picker.active = false;
                     self.history.push(text.clone());
                     self.menu_closed = false;
+                    let mut drops = std::mem::take(&mut self.drops);
+                    if !drops.is_empty() {
+                        let paths = crate::images::references(&text)
+                            .map(|(_, path)| path)
+                            .collect::<std::collections::HashSet<_>>();
+                        drops.retain(|path, _| paths.contains(std::path::Path::new(path)));
+                    }
                     if self.local(&text) {
                         return true;
                     }
                     if self.busy.is_some() {
-                        self.queued.lines().push_back(text);
+                        self.queued.lines().push_back(super::Input { text, drops });
                         return true;
                     } else if text.starts_with('!') || crate::console::is_command(&text) {
                         self.log.push(Entry::Note(format!(" › {text}"), false));
                     } else {
                         self.log.push(Entry::User(text.clone()));
                     }
-                    return tx.send(text).is_ok();
+                    return tx.send(super::Input { text, drops }).is_ok();
                 }
             }
             K::Char(c) if !ctrl && !alt => self.insert(&c.to_string()),
@@ -756,8 +778,9 @@ impl Screen {
                     && !alt =>
             {
                 let withdrawn = self.queued.lines().pop_back();
-                if let Some(text) = withdrawn {
-                    self.set_input(text)
+                if let Some(input) = withdrawn {
+                    self.drops = input.drops;
+                    self.set_input(input.text)
                 } else {
                     self.history(true)
                 }

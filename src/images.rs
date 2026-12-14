@@ -18,6 +18,7 @@ use std::{
 };
 use wait_timeout::ChildExt;
 
+pub(crate) type Drops = std::collections::HashMap<String, Vec<u8>>;
 pub(crate) const LIMIT: u64 = 4_000_000;
 
 /// Resolve a single image path pasted by the terminal without invoking a shell.
@@ -140,12 +141,12 @@ pub(crate) fn resolve(path: &str, escaped: bool) -> Option<String> {
 pub(crate) fn references(text: &str) -> impl Iterator<Item = (std::ops::Range<usize>, &Path)> {
     static IMAGE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         // A closing quote already ends the path, even when more prose follows.
-        regex::Regex::new(r#"(?i)(?:^|\s)(@(?:"([^"\n]+\.(?:png|jpe?g|gif|webp))"|([^\s"]+\.(?:png|jpe?g|gif|webp))\b))"#).expect("valid image pattern")
+        regex::Regex::new(r#"(?i)(?:^|\s)(@(?:"([^"\r\n]+\.(?:png|jpe?g|gif|webp))"|'([^'\r\n]+\.(?:png|jpe?g|gif|webp))'|((?:[^\s"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp))\b))"#).expect("valid image pattern")
     });
     IMAGE.captures_iter(text).filter_map(|m| {
         Some((
             m.get(1)?.range(),
-            Path::new(m.get(2).or_else(|| m.get(3))?.as_str()),
+            Path::new(m.get(2).or_else(|| m.get(3)).or_else(|| m.get(4))?.as_str()),
         ))
     })
 }
@@ -305,11 +306,32 @@ fn clipboard_tiff_conversion_produces_a_png() {
     assert!(fs::read(out).unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
 }
 
+static PATHS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r#"(?i)@?(?:'([^'\r\n]+?\.(?:png|jpe?g|gif|webp))'|"([^"\r\n]+?\.(?:png|jpe?g|gif|webp))"|((?:[^\s'"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp)))"#).expect("valid path pattern")
+});
+
+/// Recognize one literal path or a terminal drop consisting entirely of image paths.
+pub(crate) fn pasted_paths(text: &str) -> Option<Vec<String>> {
+    if let Some(path) = pasted_path(text) {
+        return Some(vec![path]);
+    }
+    if text.contains(['\n', '\r']) || text.len() > 65536 || !text.contains(' ') {
+        return None;
+    }
+    let mut paths = Vec::new();
+    let mut end = 0;
+    for m in PATHS.find_iter(text) {
+        if !text[end..m.start()].trim().is_empty() || (end != 0 && end == m.start()) {
+            return None;
+        }
+        paths.push(pasted_path(m.as_str())?);
+        end = m.end();
+    }
+    (paths.len() > 1 && text[end..].trim().is_empty()).then_some(paths)
+}
+
 /// Resolve paths mentioned by the user, without interpreting shell expressions.
 pub(crate) fn mentioned(text: &str) -> impl Iterator<Item = std::path::PathBuf> + '_ {
-    static PATHS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"(?i)@?(?:'([^'\r\n]+?\.(?:png|jpe?g|gif|webp))'|"([^"\r\n]+?\.(?:png|jpe?g|gif|webp))"|((?:[^\s'"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp)))"#).expect("valid path pattern")
-    });
     PATHS.captures_iter(text).filter_map(|m| {
         let whole = m.get(0)?;
         if whole.as_str().starts_with('@')

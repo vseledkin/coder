@@ -6,8 +6,10 @@
 mod terminal;
 mod acp;
 mod agent;
+mod anthropic;
 mod auth;
 mod catalog;
+mod chat;
 mod compaction;
 mod config;
 mod console;

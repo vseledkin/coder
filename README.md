@@ -119,11 +119,15 @@ references like `@"my picture.jpg"`. PNG, JPEG, WebP and GIF images up to
 4 MB are supported. The files are also stored in the session. Headless
 `-p` and ACP text do not scan local paths. Editors can send ACP image blocks.
 
-In full-screen chat, drop one image into the draft or paste its path by
-itself. The draft shows `explain @[Image #1] here`. Ctrl+O reveals the
-underlying `@"…"` reference. Coder handles quoted paths and shell-escaped
-spaces. A pasted sentence can keep its original spelling even when an
-image is attached. Coder reads the file at send time. It tries a literal
+In full-screen chat, drop an image or a space-separated group of image paths
+into the draft. The draft shows `explain @[Image #1] here`. Ctrl+O reveals the
+underlying `@"…"` reference. Coder captures the bytes at drop time, including
+when a message waits in the queue. Replacing or removing the file before
+pressing Enter leaves the captured image intact.
+
+For paths typed into a message or mentioned in pasted prose, Coder reads
+the file at send time. You can use `@"Screen Shot.png"`, `@'Screen Shot.png'`
+or `@Screen\ Shot.png`. Coder tries a literal
 filename first, then checks for a regular or narrow no-break space before
 AM or PM in macOS screenshot names. On Linux, Coder can use `wslpath`
 to resolve absolute Windows drive and UNC paths. Multiple references
@@ -178,6 +182,8 @@ printf '%s\n' 'Explain the design' | coder -p - --json
 coder -c -p "Give me an example"
 coder --resume 20261213-104215-abc --fork --allow-bash -p "Try a different approach"
 coder sessions --all --limit 50
+coder sessions export 20261213-104215-abc > conversation.md
+coder sessions export 20261213-104215-abc --json > transcript.json
 coder sessions export 20261213-104215-abc --html > conversation.html
 coder sessions export 20261213-104215-abc -o conversation.html
 coder sessions rename 20261213-104215-abc "Design discussion"
@@ -202,6 +208,12 @@ changes only the conversation. Preview with `/rewind NUMBER files` and
 confirm with `/rewind NUMBER files --yes`. A file rewind can itself be
 reversed with `/undo`. File checkpoints cover a whole agent task, including
 follow-ups delivered while it runs.
+
+`coder sessions export ID` writes a Markdown journal to stdout, including
+model calls, tool calls, token totals, cache usage and estimated cost when
+available. Use `--json` to get the editable transcript or `--html` for a
+standalone page. With `-o`, the filename extension selects the format unless
+you specify a flag. A long tool result keeps its first and last 30 lines.
 
 In the full-screen UI, `/export` saves `coder-SESSION_ID.html` in the
 current folder. The HTML includes inline images, messages and tool activity
@@ -262,6 +274,33 @@ You can also set `context_window` and, for Chat Completions, `request_extra`
 at either level. Coder reserves `model`, `messages`, `tools` and `tool_choice`
 so additional request fields cannot change the selected model, replace
 history or enable tools. Auxiliary requests omit these extra fields.
+
+For Chat Completions, Coder picks the output limit field by model and
+retries once without `stream_options` if a gateway rejects that parameter.
+Explicit refusals stop the turn with status `stopped_refusal`. Coder
+discards tool calls from the refused response and reports `refusal` to ACP.
+
+Coder preserves streamed tool signatures and reasoning metadata in the
+local transcript. The default `"send_reasoning": "auto"` replays reasoning
+for compatible providers and models such as DeepSeek, and for histories
+with structured reasoning details. Set `send_reasoning` to `true` or `false`
+to override automatic replay. Mistral requests use matching nine-character
+IDs for tool calls and results. The saved transcript retains the original IDs.
+
+Anthropic requests preserve signed thinking across tool calls. Coder omits
+unsigned thinking from outgoing messages. If the provider rejects a thinking
+signature, Coder removes the prior thinking blocks and retries once. It keeps
+tool results. The default output limit is 128,000 tokens for adaptive thinking
+models and 64,000 for older Claude models. Set `max_output_tokens` to override
+it. Coder requests ephemeral prompt caching and marks up to three previous
+request boundaries within the provider's four-breakpoint limit.
+
+When sending an edited transcript, Coder converts compatible text and image
+blocks to Chat Completions format. For Anthropic, it also reads local
+`{"type":"image","path":"shot.png"}` blocks, including images inside tool
+results. Relative paths use the session working directory. Files must be
+regular PNG, JPEG, GIF or WebP images up to 4 MB. Unavailable files become
+explanatory text. These conversions leave the original transcript intact.
 
 ## Connect an editor with ACP
 

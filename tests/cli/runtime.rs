@@ -273,6 +273,20 @@ fn resume_is_locked_forks_are_independent_and_journal_tracks_usage() {
     assert!(notes.contains("## Model\n\nfirst"));
     assert!(notes.contains("## You\n\nsecond"));
     assert!(!notes.contains("forked"));
+    assert!(notes.contains("2 model calls · 0 tool calls · input 200 tokens"));
+    assert_eq!(
+        success(f.cmd(&["sessions", "export", &id]).spawn().unwrap()),
+        notes
+    );
+    assert_eq!(
+        success(
+            f.cmd(&["sessions", "export", &id, "--json"])
+                .spawn()
+                .unwrap()
+        )
+        .as_bytes(),
+        original
+    );
     assert!(
         !f.cmd(&["sessions", "rm", &id])
             .output()
@@ -1379,6 +1393,8 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
     let escaped = path.to_str().unwrap().replace(' ', "\\ ");
     write!(keys, "explain \x1b[200~{escaped} \x1b[201~").unwrap();
     wait("@[Image #1]");
+    // A screenshot application can overwrite the file while the user is typing.
+    fs::write(&path, b"replacement").unwrap();
     keys.write_all(b"this part of ui\r").unwrap();
     let mut req = f.request("/responses");
     let b = body(&mut req);
@@ -1394,6 +1410,11 @@ fn full_screen_terminal_edits_multiline_streams_and_restores_state() {
     );
     reply(req, 200, measured("got the screenshot"));
     wait("got the screenshot");
+    fs::write(
+        &path,
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG).unwrap(),
+    )
+    .unwrap();
     // Some terminals omit bracketed paste markers for a Finder drop.
     keys.write_all(format!("{escaped} \r").as_bytes()).unwrap();
     let mut req = f.request("/responses");
@@ -1728,6 +1749,9 @@ fn literal_commands_and_image_paths_reach_the_model_in_interactive_mode() {
         "explain shot.png",
         "explain Screen\\ shot.png here",
         "compare 'Screen shot.png' and @shot.png",
+        "explain @'Screen shot.png'",
+        r"explain @Screen\ shot.png",
+        r#"compare @Screen\ shot.png and @"Screen shot.png""#,
     ]
     .iter()
     .enumerate()
@@ -1746,7 +1770,7 @@ fn literal_commands_and_image_paths_reach_the_model_in_interactive_mode() {
             parts.len(),
             match i {
                 6 => 3,
-                4 | 5 => 2,
+                4 | 5 | 7..=9 => 2,
                 _ => 1,
             }
         );
@@ -2315,4 +2339,331 @@ fn fullscreen_title_suggestion_correction_and_scrollback() {
             .unwrap()
             .success()
     );
+}
+
+fn chat_events(req: tiny_http::Request, events: &[Value]) {
+    let mut wire = String::new();
+    for event in events {
+        wire.push_str(&format!("data: {event}\n\n"));
+    }
+    wire.push_str("data: [DONE]\n\n");
+    req.respond(
+        Response::from_string(wire).with_header(
+            tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn chat_refusals_stop_once_and_discard_tool_calls() {
+    for stream in [true, false] {
+        for filter in [true, false] {
+            let f = Fixture::new();
+            let mut child = f.task(&[
+                "--allow-bash",
+                "--provider",
+                "openai-chat",
+                "--model",
+                "local",
+                "--max-turns",
+                "1",
+            ]);
+            let req = f.request("/chat/completions");
+            let mut message = json!({"role":"assistant","tool_calls":[{"index":0,"id":"x","function":{"name":"bash","arguments":r#"{"command":"touch unexpected"}"#}}]});
+            if !filter {
+                message["refusal"] = json!("Declined");
+            }
+            let key = if stream { "delta" } else { "message" };
+            let payload = json!({"choices":[{(key):message,"finish_reason":if filter {"content_filter"} else {"stop"}}],"usage":{"prompt_tokens":123,"completion_tokens":2}});
+            if stream {
+                chat_events(req, &[payload]);
+            } else {
+                reply(req, 200, payload);
+            }
+            use wait_timeout::ChildExt;
+            assert!(
+                child
+                    .wait_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .is_some()
+            );
+            assert!(success(child).contains("declined"));
+            let meta: Value =
+                serde_json::from_slice(&fs::read(session(&f).join(".state/meta.json")).unwrap())
+                    .unwrap();
+            assert_eq!(meta["status"], "stopped_refusal");
+            assert_eq!(meta["input_tokens"], 123);
+            assert!(!f.home.path().join("unexpected").exists());
+            assert!(
+                !fs::read_to_string(session(&f).join("transcript.json"))
+                    .unwrap()
+                    .contains("touch unexpected")
+            );
+        }
+    }
+}
+
+#[test]
+fn chat_gateway_retries_without_stream_options_and_replays_tool_metadata() {
+    let f = Fixture::new();
+    fs::write(f.home.path().join("config.json"),json!({"api_base":f.base,"provider":"openai-chat","model":"deepseek-reasoner","max_output_tokens":321,"request_max_retries":0}).to_string()).unwrap();
+    let child = f
+        .cmd(&["-p", "test", "--allow-bash", "--max-turns", "2"])
+        .spawn()
+        .unwrap();
+    let path = "/chat/completions";
+    let mut req = f.request(path);
+    let mut initial = body(&mut req);
+    assert_eq!(initial["stream_options"]["include_usage"], true);
+    assert_eq!(initial["max_tokens"], 321);
+    assert!(initial.get("max_completion_tokens").is_none());
+    reply(
+        req,
+        400,
+        json!({"error":{"message":"unsupported stream_options"}}),
+    );
+    let mut req = f.request(path);
+    initial.as_object_mut().unwrap().remove("stream_options");
+    assert_eq!(body(&mut req), initial);
+    chat_events(
+        req,
+        &[
+            json!({"choices":[{"delta":{"reasoning_content":"part","reasoning_details":[{"type":"reasoning.encrypted","index":0,"data":"ab"}],"tool_calls":[{"index":0,"id":"one","function":{"name":"bash","arguments":"{"},"extra_content":{"google":{"thought_signature":"signed"}}}]}}]}),
+            json!({"choices":[{"delta":{"reasoning":" two","reasoning_details":[{"type":"reasoning.encrypted","index":0,"data":"cd"}],"tool_calls":[{"index":0,"function":{"arguments":"\"command\":\"printf hi\"}"}}]},"finish_reason":"tool_calls"}]}),
+        ],
+    );
+    let mut req = f.request(path);
+    let next = body(&mut req);
+    assert!(next.get("stream_options").is_none());
+    let msg = &next["messages"][2];
+    assert_eq!(msg["reasoning_content"], "part two");
+    assert_eq!(msg["reasoning_details"][0]["data"], "abcd");
+    assert_eq!(
+        msg["tool_calls"][0]["extra_content"]["google"]["thought_signature"],
+        "signed"
+    );
+    reply(
+        req,
+        200,
+        json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}),
+    );
+    assert_eq!(success(child), "done\n");
+}
+
+#[test]
+fn claude_stream_keeps_signed_thinking_and_recovers_without_rerunning_bash() {
+    let f = Fixture::new();
+    let child = f.task(&[
+        "--allow-bash",
+        "--provider",
+        "anthropic",
+        "--model",
+        "claude-opus-5-5",
+        "--max-turns",
+        "2",
+    ]);
+    let path = "/v1/messages";
+    let mut first = f.request(path);
+    let start = body(&mut first);
+    assert_eq!(start["max_tokens"], 128000);
+    assert_eq!(start["cache_control"]["type"], "ephemeral");
+    let data = [
+        json!({"type":"message_start","message":{"content":[],"usage":{"input_tokens":20}}}),
+        json!({"type":"content_block_start","content_block":{"type":"thinking","thinking":"","signature":""}}),
+        json!({"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"rea"}}),
+        json!({"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"son"}}),
+        json!({"type":"content_block_delta","delta":{"type":"signature_delta","signature":"sig-"}}),
+        json!({"type":"content_block_delta","delta":{"type":"signature_delta","signature":"1"}}),
+        json!({"type":"content_block_stop"}),
+        json!({"type":"content_block_start","content_block":{"type":"tool_use","name":"bash","id":"one","input":{"command":"printf x >> count"}}}),
+        json!({"type":"content_block_stop"}),
+        json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":10}}),
+        json!({"type":"message_stop"}),
+    ];
+    chat_events(first, &data);
+    let mut req = f.request(path);
+    let replay = body(&mut req);
+    assert_eq!(
+        replay["messages"][0]["content"][0]["cache_control"]["type"],
+        "ephemeral"
+    );
+    assert_eq!(
+        replay["messages"][1]["content"][0],
+        json!({"type":"thinking","thinking":"reason","signature":"sig-1"})
+    );
+    reply(
+        req,
+        400,
+        json!({"error":{"message":"Invalid signature in thinking block"}}),
+    );
+    let mut retry = f.request(path);
+    let recovered = body(&mut retry);
+    assert!(!recovered["messages"].to_string().contains("sig-1"));
+    assert_eq!(recovered["messages"][1]["content"][0]["id"], "one");
+    assert_eq!(recovered["messages"][2]["content"][0]["tool_use_id"], "one");
+    reply(
+        retry,
+        200,
+        json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]}),
+    );
+    assert_eq!(success(child), "ok\n");
+    assert_eq!(
+        fs::read_to_string(f.home.path().join("count")).unwrap(),
+        "x"
+    );
+}
+
+#[test]
+fn unfinished_json_and_overload_retry_inside_one_model_turn() {
+    for (provider, path) in [
+        ("anthropic", "/v1/messages"),
+        ("openai-chat", "/chat/completions"),
+        ("openai-responses", "/responses"),
+    ] {
+        let f = Fixture::new();
+        let child = f.task(&[
+            "--provider",
+            provider,
+            "--model",
+            "local",
+            "--max-turns",
+            "1",
+            "--allow-bash",
+        ]);
+        let mut req = f.request(path);
+        let original = body(&mut req);
+        let done = match provider {
+            "anthropic" => {
+                reply(req, 529, json!({"error":{"type":"overloaded_error"}}));
+                json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]})
+            }
+            "openai-chat" => {
+                reply(
+                    req,
+                    200,
+                    json!({"choices":[{"finish_reason":null,"message":{"role":"assistant","content":"partial"}}]}),
+                );
+                json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]})
+            }
+            _ => {
+                let mut unfinished = bash("touch unexpected");
+                unfinished["status"] = json!("in_progress");
+                reply(req, 200, unfinished);
+                text("ok")
+            }
+        };
+        let mut retry = f.request(path);
+        assert_eq!(body(&mut retry), original);
+        reply(retry, 200, done);
+        assert_eq!(success(child), "ok\n");
+        assert!(!f.home.path().join("unexpected").exists());
+        assert!(
+            !fs::read_to_string(session(&f).join("transcript.json"))
+                .unwrap()
+                .contains("partial")
+        );
+    }
+}
+
+#[test]
+fn edited_images_are_converted_for_the_gateway_without_rewriting_history() {
+    for (provider, path) in [
+        ("anthropic", "/v1/messages"),
+        ("openai-chat", "/chat/completions"),
+    ] {
+        let f = Fixture::new();
+        let child = f.task(&["--provider", provider, "--model", "local"]);
+        let anthropic = provider == "anthropic";
+        let done = if anthropic {
+            json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]})
+        } else {
+            json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]})
+        };
+        reply(f.request(path), 200, done.clone());
+        success(child);
+        let transcript = session(&f).join("transcript.json");
+        let mut original: Value = serde_json::from_slice(&fs::read(&transcript).unwrap()).unwrap();
+        let url = format!("data:image/png;base64,{PNG}");
+        let image = if anthropic {
+            fs::write(
+                f.home.path().join("shot.dat"),
+                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG).unwrap(),
+            )
+            .unwrap();
+            json!({"type":"image","path":"shot.dat"})
+        } else {
+            json!({"type":"input_image","image_url":url,"detail":"high"})
+        };
+        original["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"role":"user","content":[image]}));
+        fs::write(&transcript, original.to_string()).unwrap();
+        let child = f.cmd(&["-c", "-p", "next"]).spawn().unwrap();
+        let mut req = f.request(path);
+        let b = body(&mut req);
+        let sent = &b["messages"][if anthropic { 2 } else { 3 }]["content"][0];
+        if anthropic {
+            assert_eq!(
+                sent["source"],
+                json!({"type":"base64","media_type":"image/png","data":PNG})
+            );
+        } else {
+            assert_eq!(
+                sent,
+                &json!({"type":"image_url","image_url":{"url":url,"detail":"high"}})
+            );
+        }
+        reply(req, 200, done);
+        success(child);
+        let saved: Value = serde_json::from_slice(&fs::read(transcript).unwrap()).unwrap();
+        assert_eq!(saved["items"][2]["content"][0], image);
+    }
+}
+
+#[test]
+fn imported_journal_has_tool_output_and_a_title_without_trusting_external_paths() {
+    let f = Fixture::new();
+    let child = f.task(&[]);
+    reply(f.request("/responses"), 200, measured("done"));
+    success(child);
+    let dir = session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let mut info: Value =
+        serde_json::from_slice(&fs::read(dir.join("session.json")).unwrap()).unwrap();
+    info["title"] = Value::Null;
+    fs::write(dir.join("session.json"), info.to_string()).unwrap();
+    fs::write(dir.join("transcript.json"),json!([{"role":"user","content":[{"text":"<context>hidden-context-test</context>\nHello "},{"text":false},{"text":"world\nnext"}]}]).to_string()).unwrap();
+    let log = dir.join("log/outputs");
+    fs::write(log.join("t001_c1.txt"), "$ printf abc\nabc\n").unwrap();
+    let other = f.home.path().join("unrelated.txt");
+    fs::write(&other, "private file").unwrap();
+    std::os::unix::fs::symlink(&other, log.join("bad.txt")).unwrap();
+    let events = [
+        json!({"kind":"tool_call","tool":"bash","args":{"command":"printf abc"}}),
+        json!({"kind":"tool_result","output":"/old/location/log/outputs/t001_c1.txt","exit_code":0,"duration_s":0.1}),
+        json!({"kind":"tool_result","output":log.join("bad.txt")}),
+        json!({"kind":"tool_call","tool":"bash","args":{"command":"sleep 10"}}),
+        json!({"kind":"interrupt"}),
+        json!({"kind":"assistant","text":"Stopped."}),
+    ];
+    fs::write(
+        dir.join("log/journal.jsonl"),
+        events
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+    let out = success(f.cmd(&["sessions", "export", id]).spawn().unwrap());
+    assert!(out.starts_with("# Hello world\n"));
+    assert!(out.contains("$ printf abc\nabc\n[exit 0, 0.1s]"));
+    assert!(
+        !out.contains("private file") && !out.contains("hidden-context-test"),
+        "{out}"
+    );
+    assert!(out.contains("sleep 10\n````\n\n> Interrupted\n\n## Model\n\nStopped."));
+    assert!(out.contains("1 model calls"));
 }

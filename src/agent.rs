@@ -59,6 +59,16 @@ pub(crate) fn discover_models(
     Ok(names)
 }
 
+#[derive(Debug)]
+pub(crate) struct Refusal(Value);
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Model declined the task")
+    }
+}
+impl std::error::Error for Refusal {}
+
 struct Turn {
     usage: Value,
     items: Vec<Value>,
@@ -96,6 +106,22 @@ fn responses(
     let mut body = json!({"model":r.model,"instructions":instructions,"input":history,"tools":tools,
         "parallel_tool_calls":true,"reasoning":{"effort":r.effort},"store":false,
         "include":["reasoning.encrypted_content"],"stream":true,"prompt_cache_key":session});
+    // Edited and resumed histories can contain IDs scoped to an old connection.
+    if let Some(items) = body["input"].as_array_mut() {
+        items.retain_mut(|v| {
+            if v["type"] == "reasoning" && field(v, "encrypted_content").is_none() {
+                return false;
+            }
+            if matches!(
+                field(v, "type"),
+                Some("message" | "reasoning" | "function_call")
+            ) && let Some(obj) = v.as_object_mut()
+            {
+                obj.remove("id");
+            }
+            true
+        });
+    }
     if let Some(tier) = &http.service_tier {
         body["service_tier"] = json!(tier);
     }
@@ -132,7 +158,9 @@ fn decode_response(mut data: Value) -> Result<Turn> {
                     .as_array()
                     .context("Missing message content")?
                 {
-                    ensure!(part["type"] != "refusal", "Model declined the task");
+                    if part["type"] == "refusal" {
+                        return Err(Refusal(turn.usage).into());
+                    }
                     if let Some(s) = field(part, "text") {
                         turn.text.push_str(s);
                     }
@@ -169,14 +197,13 @@ fn chat(http: &Transport, history: &[Value], instructions: &str, tools: &[Value]
         ensure!(result["status"] == "completed", "Incomplete Copilot reply");
         (result["output"].take(), result["usage"].take())
     } else {
-        let mut messages = vec![json!({"role":"system","content":instructions})];
-        messages.extend_from_slice(history);
+        let messages = crate::chat::messages(r, history, instructions, &http.send_reasoning);
         let mut body = json!({"model":r.model,"messages":messages,"stream":true,"stream_options":{"include_usage":true}});
         if let Some(tool) = tools.first() {
             body["tools"] = json!([{"type":"function","function":{"name":"bash","description":tool["description"],"parameters":tool["parameters"]}}]);
         }
         if let Some(cap) = http.summary_cap.or(http.output_cap) {
-            body["max_completion_tokens"] = json!(cap);
+            body[crate::chat::cap_key(r)] = json!(cap);
         }
         crate::catalog::chat_reasoning(r, &mut body);
         if http.summary_cap.is_none()
@@ -188,15 +215,30 @@ fn chat(http: &Transport, history: &[Value], instructions: &str, tools: &[Value]
                 }
             }
         }
-        let mut data = http.request("/chat/completions", Some(&body), None)?;
+        let mut data = http.chat_request(body)?;
         let choice = data["choices"]
             .get_mut(0)
             .context("Missing chat completion")?;
+        if choice["finish_reason"] == "content_filter"
+            || field(&choice["message"], "refusal").is_some()
+        {
+            return Err(Refusal(data["usage"].take()).into());
+        }
         ensure!(
             matches!(field(choice, "finish_reason"), Some("stop" | "tool_calls")),
             "Incomplete chat completion"
         );
-        (choice["message"].take(), data["usage"].take())
+        let mut message = choice["message"].take();
+        ensure!(message.is_object(), "Missing chat message");
+        if let Some(reason) =
+            field(&message, "reasoning").filter(|_| message["reasoning_content"].is_null())
+        {
+            message["reasoning_content"] = json!(reason);
+            if let Some(m) = message.as_object_mut() {
+                m.remove("reasoning");
+            }
+        }
+        (message, data["usage"].take())
     };
     let calls = message["tool_calls"]
         .as_array()
@@ -218,30 +260,26 @@ fn anthropic(
     history: &[Value],
     instructions: &str,
     tools: &[Value],
+    cwd: &std::path::Path,
+    ends: &mut Vec<usize>,
 ) -> Result<Turn> {
     let r = http.route;
-    let mut body = json!({"model":r.model,"system":instructions,"messages":history,"max_tokens":http.summary_cap.or(http.output_cap).unwrap_or(8192),"stream":r.mode!="google"});
+    let model = crate::anthropic::model_name(&r.model);
+    let legacy = crate::anthropic::legacy(&model);
+    let cap = http
+        .summary_cap
+        .or(http.output_cap)
+        .unwrap_or(if legacy { 64000 } else { 128000 });
+    let messages = crate::anthropic::messages(history, &model, cwd);
+    let length = messages.len();
+    let mut body =
+        json!({"model":r.model,"system":instructions,"max_tokens":cap,"stream":r.mode!="google"});
+    body["messages"] = Value::Array(messages);
+    crate::anthropic::cache(&mut body, ends);
     if let Some(tool) = tools.first() {
-        body["tools"] = json!([{"name":"bash","description":tool["description"],"input_schema":tool["parameters"]}]);
+        body["tools"] = json!([{"name":"bash","description":tool["description"],"input_schema":tool["parameters"],"eager_input_streaming":true}]);
     }
-    let model = r
-        .model
-        .rsplit('/')
-        .next()
-        .unwrap_or_default()
-        .replace('.', "-");
-    if ![
-        "claude-haiku-4-5",
-        "claude-sonnet-4-5",
-        "claude-opus-4-5",
-        "claude-opus-4-1",
-        "claude-opus-4-0",
-        "claude-sonnet-4-0",
-        "claude-3",
-    ]
-    .iter()
-    .any(|m| model.starts_with(m))
-    {
+    if !legacy {
         if r.effort == "none" {
             body["thinking"] = json!({"type":"disabled"});
         } else {
@@ -259,6 +297,9 @@ fn anthropic(
         "/v1/messages".to_owned()
     };
     let result = http.request(&path, Some(&body), None)?;
+    if result["stop_reason"] == "refusal" {
+        return Err(Refusal(result["usage"].clone()).into());
+    }
     ensure!(
         matches!(
             field(&result, "stop_reason"),
@@ -266,6 +307,10 @@ fn anthropic(
         ),
         "Incomplete Messages response"
     );
+    ends.push(length);
+    if ends.len() > 3 {
+        ends.remove(0);
+    }
     let mut turn = Turn {
         usage: result["usage"].clone(),
         items: vec![json!({"role":"assistant","content":result["content"]})],
@@ -317,7 +362,14 @@ pub(crate) fn preview(
             &uuid::Uuid::new_v4().to_string(),
         ),
         CHAT | "copilot" => chat(&http, &input, instructions, &[]),
-        ANTHROPIC => anthropic(&http, &input, instructions, &[]),
+        ANTHROPIC => anthropic(
+            &http,
+            &input,
+            instructions,
+            &[],
+            std::path::Path::new("."),
+            &mut Vec::new(),
+        ),
         _ => bail!("Unsupported provider"),
     }?;
     ensure!(result.calls.is_empty(), "Unexpected tool call");
@@ -335,7 +387,14 @@ pub fn summary(
     let result = match http.route.provider.as_str() {
         RESPONSES => responses(http, input, system, &[], &session.record.id),
         CHAT | "copilot" => chat(http, input, system, &[]),
-        ANTHROPIC => anthropic(http, input, system, &[]),
+        ANTHROPIC => anthropic(
+            http,
+            input,
+            system,
+            &[],
+            &session.record.cwd,
+            &mut Vec::new(),
+        ),
         _ => anyhow::bail!("Unsupported provider"),
     };
     http.summary_cap = None;
@@ -356,19 +415,20 @@ fn deliver_queue(
     settings: &Value,
     route: &Route,
 ) -> Result<bool> {
-    let lines = control.steering();
+    let mut lines = control.steering().into_iter();
     let mut sent = false;
-    for (i, line) in lines.iter().enumerate() {
+    while let Some(line) = lines.next() {
         if let Err(error) = control
             .check()
-            .and_then(|()| session.user(store, settings, route, line, true))
+            .and_then(|()| session.user(store, settings, route, &line.text, Some(&line.drops)))
         {
-            for pending in lines[i..].iter().rev() {
-                control.unreserve(pending.clone());
+            for pending in lines.rev() {
+                control.unreserve(pending);
             }
+            control.unreserve(line);
             return Err(error);
         }
-        crate::terminal::delivered(line);
+        crate::terminal::delivered(&line.text);
         sent = true;
     }
     Ok(sent)
@@ -408,25 +468,29 @@ pub fn run(
         }
         let mut baseline = crate::compaction::checkpoint(session, route, &tools);
         session.log(json!({"type":"model_call","turn":session.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
-        let result = match route.provider.as_str() {
-            RESPONSES => {
-                let send =
-                    |s: &Session| responses(&http, &s.items, &s.instructions, &tools, &s.record.id);
-                match send(session) {
-                    Err(e)
-                        if e.is::<crate::transport::InvalidReasoning>()
-                            && session.discard_encrypted_reasoning()? =>
-                    {
-                        control.reset_stream();
-                        baseline = crate::compaction::checkpoint(session, route, &tools);
-                        send(session)
-                    }
-                    result => result,
-                }
-            }
-            CHAT | "copilot" => chat(&http, &session.items, &session.instructions, &tools),
-            ANTHROPIC => anthropic(&http, &session.items, &session.instructions, &tools),
+        let send = |s: &mut Session| match route.provider.as_str() {
+            RESPONSES => responses(&http, &s.items, &s.instructions, &tools, &s.record.id),
+            CHAT | "copilot" => chat(&http, &s.items, &s.instructions, &tools),
+            ANTHROPIC => anthropic(
+                &http,
+                &s.items,
+                &s.instructions,
+                &tools,
+                &s.record.cwd,
+                &mut s.anthropic_ends,
+            ),
             _ => bail!("Unsupported provider"),
+        };
+        let result = match send(session) {
+            Err(e)
+                if e.is::<crate::transport::InvalidReasoning>()
+                    && session.discard_rejected_reasoning(&route.provider)? =>
+            {
+                control.reset_stream();
+                baseline = crate::compaction::checkpoint(session, route, &tools);
+                send(session)
+            }
+            result => result,
         };
         for (prior, text) in http.continued.take() {
             let first = decode_response(prior)?;
@@ -434,6 +498,13 @@ pub fn run(
             session.finish_turn(route, first.items, &first.usage, false)?;
             session.submit_steered(store, settings, route, &text)?;
             session.log(json!({"type":"model_call","steered":true}))?;
+        }
+        if let Err(e) = &result
+            && let Some(refusal) = e.downcast_ref::<Refusal>()
+        {
+            control.reset_stream();
+            session.log(json!({"type":"refusal"}))?;
+            session.finish_turn(route, vec![], &refusal.0, false)?;
         }
         let mut turn = match result {
             Err(e)

@@ -363,7 +363,7 @@ impl Screen {
             rows.push(Row::from(vec![
                 " │  ↳ ".fg(p.accent),
                 fit(
-                    text.lines().next().unwrap_or_default(),
+                    text.text.lines().next().unwrap_or_default(),
                     w.saturating_sub(26),
                 )
                 .fg(p.dim),

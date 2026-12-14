@@ -161,7 +161,7 @@ impl Sink {
                 ),
                 Some("tool_result") => self.tool(
                     id,
-                    field(&e, "result").unwrap_or_default(),
+                    &crate::history::tool_result(dir, &e),
                     if e["exit_code"] == 0 {
                         "completed"
                     } else {

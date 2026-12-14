@@ -24,7 +24,7 @@ pub(super) struct Theme {
     pub critical: Color,
     pub num: Color,
     pub string: Color,
-    spectrum: [u32; 8],
+    evergreen: [u32; 3],
 }
 fn rgb(v: u32) -> Color {
     Color::Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
@@ -65,9 +65,7 @@ impl Theme {
                 critical: rgb(0xCF222E),
                 num: rgb(0x8A5300),
                 string: rgb(0x22723F),
-                spectrum: [
-                    0xD49400, 0xE86A0C, 0xEC3B3B, 0xEC3A7C, 0xC232BE, 0x6B3FF2, 0x2F6BF0, 0x0FA3D6,
-                ],
+                evergreen: [0x087D40, 0x066738, 0x064F2A],
             }
         } else {
             Self {
@@ -84,14 +82,12 @@ impl Theme {
                 critical: rgb(0xFF4B50),
                 num: rgb(0xEDC27A),
                 string: rgb(0x9AD9AE),
-                spectrum: [
-                    0xFFC42E, 0xFF8A2A, 0xFF4A4A, 0xFF4D8D, 0xD43DD0, 0x7A4DFF, 0x3A78FF, 0x22C3F3,
-                ],
+                evergreen: [0x72E597, 0x3DC979, 0x22A75C],
             }
         }
     }
     fn gradient(self, text: &str, width: usize) -> Line<'static> {
-        let last = self.spectrum.len() - 1;
+        let last = self.evergreen.len() - 1;
         Line::from(
             text.chars()
                 .enumerate()
@@ -99,8 +95,8 @@ impl Theme {
                     let pos = i as f64 * last as f64 / (width - 1) as f64;
                     let j = (pos as usize).min(last - 1);
                     Span::raw(ch.to_string()).fg(blend(
-                        rgb(self.spectrum[j]),
-                        rgb(self.spectrum[j + 1]),
+                        rgb(self.evergreen[j]),
+                        rgb(self.evergreen[j + 1]),
                         pos - j as f64,
                     ))
                 })
@@ -120,12 +116,11 @@ impl Theme {
         auth: &str,
         path: &str,
     ) -> Vec<Line<'static>> {
-        const MARK: [&str; 5] = [
-            " ▄████▄            ██",
-            "██▀  ▀▀  ▄██▄   ▄████  ▄██▄  ██▄██",
-            "██      ██  ██ ██  ██ ██▄▄██ ██▀",
-            "██▄  ▄▄ ██  ██ ██  ██ ██▀▀▀▀ ██",
-            " ▀████▀  ▀██▀   ▀████  ▀████ ██",
+        const MARK: [&str; 4] = [
+            " ▄███▄          ██",
+            "██  ▀▀ ▄███▄ ▄████ ▄███▄ ██▄██",
+            "██  ▄▄ ██ ██ ██ ██ ██▄▄█ ██▀",
+            " ▀███▀ ▀███▀ ▀████ ▀██▄▄ ██",
         ];
         let logo_width = MARK.iter().map(|s| s.width()).max().unwrap_or_default();
         let wide = width >= logo_width + 30;
@@ -153,11 +148,11 @@ impl Theme {
         if room >= title.width() + version.width() {
             title.push_span(version.fg(self.dim).not_bold());
         }
-        let mut details = vec![
-            title,
-            Line::default(),
-            Line::from(fit(&about, room)).fg(self.text),
-        ];
+        let mut details = vec![title];
+        if !wide || auth.is_empty() {
+            details.push(Line::default());
+        }
+        details.push(Line::from(fit(&about, room)).fg(self.text));
         if !auth.is_empty() {
             details.push(Line::from(fit(auth, room)).fg(self.dim));
         }

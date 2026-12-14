@@ -33,8 +33,12 @@ enum Action {
     },
     Export {
         id: String,
-        #[arg(long)]
+        /// Export a self-contained HTML page instead of Markdown
+        #[arg(long, conflicts_with = "json")]
         html: bool,
+        /// Export the editable JSON transcript instead of Markdown
+        #[arg(long)]
+        json: bool,
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
@@ -61,6 +65,37 @@ pub struct Record {
     pub updated: i64,
     pub agent: bool,
     pub route: Route,
+}
+
+pub(crate) fn clip_title(text: &str) -> String {
+    let line = text.trim().lines().next().unwrap_or_default();
+    if line.chars().count() <= 80 {
+        return line.to_owned();
+    }
+    let mut cut: String = line.chars().take(79).collect();
+    if let Some(i) = cut.rfind(' ')
+        && cut[..i].chars().count() > 40
+    {
+        cut.truncate(i);
+    }
+    format!("{}…", cut.trim_end_matches([' ', ',', ';', ':', '-']))
+}
+
+fn first_title(dir: &Store) -> Option<String> {
+    let transcript: Value = dir.read("transcript.json", Value::Null).ok()?;
+    let messages = transcript.get("items").unwrap_or(&transcript).as_array()?;
+    let content = &messages.iter().find(|m| m["role"] == "user")?["content"];
+    let text = match content.as_str() {
+        Some(text) => text.to_owned(),
+        None => content
+            .as_array()?
+            .iter()
+            .filter_map(|p| p["text"].as_str())
+            .collect(),
+    };
+    Some(clip_title(
+        text.rsplit("</context>").next().unwrap_or_default(),
+    ))
 }
 
 impl Record {
@@ -139,15 +174,18 @@ impl Record {
             .unwrap_or_default();
         let title = info["title"]
             .as_str()
-            .filter(|s| !s.is_empty())
-            .or_else(|| messages.first()?["text"].as_str())
-            .unwrap_or_default()
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .chars()
-            .take(80)
-            .collect();
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| {
+                s.lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(80)
+                    .collect()
+            })
+            .or_else(|| first_title(dir))
+            .or_else(|| messages.first()?["text"].as_str().map(clip_title))
+            .unwrap_or_default();
         let agent = info["agent"].as_bool().unwrap_or(true);
         Ok(Self {
             id,
@@ -351,7 +389,18 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
     let dir = Store(store.0.join("sessions").join(&record.id));
     let _lock = lock(&dir)?;
     match action {
-        Action::Export { output, html, .. } => export_format(&dir, output.as_deref(), html)?,
+        Action::Export {
+            output, html, json, ..
+        } => {
+            let format = if html {
+                Format::Html
+            } else if json {
+                Format::Json
+            } else {
+                Format::infer(output.as_deref())
+            };
+            export_format(&dir, output.as_deref(), format)?;
+        }
         Action::Rename { name, .. } => {
             record.title = name;
             record.save(&dir)?;
@@ -376,7 +425,54 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
     Ok(())
 }
 
-fn export_markdown(dir: &Store, output: &mut fs::File) -> Result<()> {
+/// Resolve journal output from Coder or a Freehand session's own outputs directory.
+pub(crate) fn tool_result<'a>(dir: &Store, event: &'a Value) -> std::borrow::Cow<'a, str> {
+    use std::{borrow::Cow, io::Read};
+    if let Some(result) = event["result"].as_str() {
+        return Cow::Borrowed(result);
+    }
+    let Some(raw) = event["output"].as_str() else {
+        return Cow::Borrowed("");
+    };
+    // Imported sessions can have stale absolute paths. Never follow them outside the session.
+    let read = || -> Option<String> {
+        let file = Path::new(raw).file_name()?;
+        let root = dir.0.canonicalize().ok()?.join("log/outputs");
+        let path = root.join(file);
+        if path.extension()? != "txt" || path.canonicalize().ok()? != path || !path.is_file() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(path)
+            .ok()?
+            .take(4_000_000)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        let text = String::from_utf8_lossy(&bytes);
+        let body = if text.starts_with("$ ") {
+            text.split_once('\n').map_or("", |(_, s)| s)
+        } else {
+            &text
+        };
+        Some(body.trim_end_matches('\n').to_owned())
+    };
+    let mut text = read().unwrap_or_else(|| "[Tool output unavailable]".into());
+    if let Some(code) = event["exit_code"].as_i64() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        let status = if event["killed"] == true {
+            "killed (timeout)".to_owned()
+        } else {
+            format!("exit {code}")
+        };
+        let seconds = event["duration_s"].as_f64().unwrap_or_default();
+        text.push_str(&format!("[{status}, {seconds:.1}s]"));
+    }
+    Cow::Owned(text)
+}
+
+fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
     let record = Record::load(dir)?;
     let title = if record.title.is_empty() {
         &record.id
@@ -391,13 +487,36 @@ fn export_markdown(dir: &Store, output: &mut fs::File) -> Result<()> {
         record.route.provider,
         record.route.model
     )?;
-    let file = fs::File::open(dir.0.join("log/journal.jsonl"))?;
-    for raw in BufReader::new(file).lines() {
+    let file = match fs::File::open(dir.0.join("log/journal.jsonl")) {
+        Ok(file) => Some(file),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let mut console = false;
+    for raw in file.into_iter().flat_map(|f| BufReader::new(f).lines()) {
         let Ok(event) = serde_json::from_str::<Value>(&raw?) else {
             continue;
         };
         let text = event["text"].as_str().unwrap_or_default();
-        match event["kind"].as_str().or_else(|| event["type"].as_str()) {
+        let kind = event["kind"].as_str().or_else(|| event["type"].as_str());
+        if console
+            && matches!(
+                kind,
+                Some(
+                    "user"
+                        | "assistant"
+                        | "tool_call"
+                        | "tool_start"
+                        | "transcript_edit"
+                        | "interrupt"
+                        | "finish"
+                )
+            )
+        {
+            writeln!(output, "````\n")?;
+            console = false;
+        }
+        match kind {
             Some("user") => {
                 let label = if event["context_only"] == true {
                     " (shared)"
@@ -415,60 +534,119 @@ fn export_markdown(dir: &Store, output: &mut fs::File) -> Result<()> {
                     .and_then(|s| serde_json::from_str::<Value>(s).ok())
                     .unwrap_or_else(|| event["args"].clone());
                 if let Some(cmd) = args["command"].as_str() {
-                    writeln!(output, "````console\n$ {cmd}\n````\n")?;
+                    writeln!(output, "````console\n$ {cmd}")?;
+                    console = true;
                 } else {
                     writeln!(output, "````json\n{args}\n````\n")?;
                 }
             }
             Some("tool_result" | "tool_end") => {
-                let result = event["result"].as_str().unwrap_or_default();
-                writeln!(output, "````text")?;
-                for line in result.lines().take(60) {
-                    writeln!(output, "{line}")?;
+                let result = tool_result(dir, &event);
+                if !console {
+                    writeln!(output, "````console")?;
                 }
-                if result.lines().nth(60).is_some() {
-                    writeln!(output, "…")?;
+                console = false;
+                let count = result.lines().count();
+                if count > 60 {
+                    for line in result.lines().take(30) {
+                        writeln!(output, "{line}")?;
+                    }
+                    writeln!(output, "… {} lines …", count - 60)?;
+                    for line in result.lines().skip(count - 30) {
+                        writeln!(output, "{line}")?;
+                    }
+                } else {
+                    for line in result.lines() {
+                        writeln!(output, "{line}")?;
+                    }
                 }
                 writeln!(output, "````\n")?;
             }
             Some("transcript_edit") => writeln!(output, "*Context edited*\n")?,
+            Some("interrupt") => writeln!(output, "> Interrupted\n")?,
             _ => {}
         }
+    }
+    if console {
+        writeln!(output, "````\n")?;
+    }
+    let meta = dir.read(".state/meta.json", Value::Null)?;
+    if meta.is_object() {
+        let n = |k: &str| meta[k].as_u64().unwrap_or_default();
+        let input = n("input_tokens");
+        let cached = 100.0 * n("cached_tokens") as f64 / input.max(1) as f64;
+        let price = match meta["cost_usd"].as_f64() {
+            Some(cost) if meta["cost_known"] != false => format!("${cost:.2} at API prices"),
+            _ => "cost unknown".into(),
+        };
+        writeln!(
+            output,
+            "---\n\n{} model calls · {} tool calls · input {} tokens ({cached:.0}% cached) · output {} · {price}",
+            n("model_calls"),
+            n("tool_calls"),
+            grouped(input),
+            grouped(n("output_tokens"))
+        )?;
     }
     Ok(())
 }
 
-pub fn export(dir: &Store, path: Option<&Path>) -> Result<()> {
-    export_format(dir, path, false)
-}
-fn export_format(dir: &Store, path: Option<&Path>, html: bool) -> Result<()> {
-    let transcript = fs::read_to_string(dir.0.join("transcript.json"))?;
-    if let Some(path) = path {
-        let mut output = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(path)?;
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if html || matches!(ext.as_str(), "html" | "htm") {
-            crate::html::export(&mut output, &serde_json::from_str(&transcript)?)?;
-        } else if matches!(ext.as_str(), "md" | "markdown") {
-            export_markdown(dir, &mut output)?;
-        } else {
-            output.write_all(transcript.as_bytes())?;
-        }
-    } else if html {
-        crate::html::export(
-            &mut std::io::stdout().lock(),
-            &serde_json::from_str(&transcript)?,
-        )?;
-    } else {
-        ui_print!("{transcript}");
+fn grouped(n: u64) -> String {
+    let mut text = n.to_string();
+    for i in (1..text.len()).rev().skip(2).step_by(3) {
+        text.insert(i, ',');
     }
+    text
+}
+
+enum Format {
+    Markdown,
+    Html,
+    Json,
+}
+impl Format {
+    fn infer(path: Option<&Path>) -> Self {
+        let ext = path
+            .and_then(Path::extension)
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        match ext.to_ascii_lowercase().as_str() {
+            "htm" | "html" => Self::Html,
+            "json" => Self::Json,
+            _ => Self::Markdown,
+        }
+    }
+}
+
+pub fn export(dir: &Store, path: Option<&Path>) -> Result<()> {
+    export_format(dir, path, Format::infer(path))
+}
+fn export_format(dir: &Store, path: Option<&Path>, format: Format) -> Result<()> {
+    let mut output: Box<dyn Write> = if let Some(path) = path {
+        Box::new(
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(path)?,
+        )
+    } else {
+        Box::new(std::io::stdout().lock())
+    };
+    match format {
+        Format::Markdown => export_markdown(dir, &mut output)?,
+        Format::Html => crate::html::export(
+            &mut output,
+            &serde_json::from_slice(&fs::read(dir.0.join("transcript.json"))?)?,
+        )?,
+        Format::Json => {
+            std::io::copy(
+                &mut fs::File::open(dir.0.join("transcript.json"))?,
+                &mut output,
+            )?;
+        }
+    }
+    output.flush()?;
     Ok(())
 }
 

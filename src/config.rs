@@ -157,6 +157,7 @@ pub fn switch(store: &Store, cfg: Value, label: &str) -> Result<()> {
         "auth",
         "api_key_env",
         "request_extra",
+        "send_reasoning",
         "context_window",
         "max_output_tokens",
         "model_options",

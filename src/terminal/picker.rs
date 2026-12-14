@@ -270,7 +270,7 @@ impl super::Screen {
     pub(super) fn session_key(
         &mut self,
         k: crossterm::event::KeyEvent,
-        tx: &mpsc::Sender<String>,
+        tx: &mpsc::Sender<super::Input>,
     ) -> bool {
         use crossterm::event::{KeyCode as K, KeyModifiers as M};
         let ctrl = k.modifiers.contains(M::CONTROL);
@@ -312,7 +312,7 @@ impl super::Screen {
             self.session_picker.active = false;
             self.set_input(String::new());
             if self.session_picker.current.is_empty() {
-                let _ = tx.send(String::new());
+                let _ = tx.send(super::Input::default());
             }
             return true;
         }

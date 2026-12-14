@@ -63,6 +63,7 @@ pub struct Session {
     status_line: bool,
     needs_context: bool,
     pub(crate) mcp_refresh: Option<String>,
+    pub(crate) anthropic_ends: Vec<usize>,
     rollback: Option<Vec<Value>>,
     json: bool,
 }
@@ -208,6 +209,7 @@ impl Session {
             "request_max_retries",
             "stream_max_retries",
             "stream_idle_timeout_ms",
+            "send_reasoning",
             "mid_turn_steering",
             "retry_budget_s",
             "status_line",
@@ -296,6 +298,7 @@ impl Session {
             template,
             needs_context: false,
             mcp_refresh: None,
+            anthropic_ends: Vec::new(),
             rollback: None,
             json,
         };
@@ -437,15 +440,21 @@ impl Session {
         settings: &Value,
         route: &Route,
         text: &str,
-        attachments: bool,
+        attachments: Option<&crate::images::Drops>,
     ) -> Result<()> {
         let mut images = Vec::new();
-        if attachments {
+        if let Some(drops) = attachments {
             let mut seen = std::collections::HashSet::new();
-            for (_, path) in crate::images::references(text) {
-                let resolved = path
-                    .to_str()
-                    .and_then(|raw| crate::images::resolve(raw, false));
+            for (span, path) in crate::images::references(text) {
+                let raw = path.to_str().context("Expected a UTF-8 image path")?;
+                if let Some(bytes) = drops.get(raw) {
+                    if seen.insert(path.canonicalize().unwrap_or_else(|_| path.to_owned())) {
+                        images.push(bytes.clone());
+                    }
+                    continue;
+                }
+                let escaped = !text[span][1..].starts_with(['"', '\'']);
+                let resolved = crate::images::resolve(raw, escaped);
                 let path = resolved
                     .as_deref()
                     .map(std::path::Path::new)
@@ -512,13 +521,7 @@ impl Session {
         if self.items.is_empty() {
             self.dir.write("task.md", task.as_bytes())?;
             if self.record.title.is_empty() {
-                self.record.title = text
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(80)
-                    .collect();
+                self.record.title = history::clip_title(text);
             }
         }
         let mut item = message(&route.provider, "user", &task);
@@ -581,6 +584,7 @@ impl Session {
         )?;
         records.truncate(index);
         self.items.truncate(at);
+        self.anthropic_ends.clear();
         self.rollback = None;
         self.extra["compaction_usage"] = Value::Null;
         self.save("idle")?;
@@ -852,6 +856,7 @@ impl Session {
         let old = std::mem::replace(&mut self.items, items);
         let before = old.len();
         self.rollback.get_or_insert(old);
+        self.anthropic_ends.clear();
         self.edits += 1;
         self.log(json!({"type":"context_edit","before":before,"after":self.items.len()}))?;
         Ok(Some(format!(
@@ -868,38 +873,65 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) fn discard_encrypted_reasoning(&mut self) -> Result<bool> {
-        let keep =
-            |item: &Value| item["type"] != "reasoning" || item["encrypted_content"].is_null();
-        let before = self.items.len();
-        self.items.retain(keep);
-        if before == self.items.len() {
+    pub(crate) fn discard_rejected_reasoning(&mut self, provider: &str) -> Result<bool> {
+        fn strip(items: &mut Vec<Value>, provider: &str) -> usize {
+            if provider == RESPONSES {
+                let before = items.len();
+                items.retain(|v| v["type"] != "reasoning" || v["encrypted_content"].is_null());
+                return before - items.len();
+            }
+            let mut count = 0;
+            if provider == ANTHROPIC {
+                for item in items.iter_mut().filter(|m| m["role"] == "assistant") {
+                    if let Some(blocks) = item["content"].as_array_mut() {
+                        let before = blocks.len();
+                        blocks.retain(|b| {
+                            !matches!(
+                                crate::auth::field(b, "type"),
+                                Some("thinking" | "redacted_thinking")
+                            )
+                        });
+                        count += before - blocks.len();
+                    }
+                }
+            }
+            count
+        }
+        let removed = strip(&mut self.items, provider);
+        if removed == 0 {
             return Ok(false);
         }
         if let Some(previous) = self.rollback.as_mut() {
-            previous.retain(keep);
+            strip(previous, provider);
         }
-        self.log(json!({"type":"reasoning_recovery","count":before-self.items.len()}))?;
+        self.log(json!({"type":"reasoning_recovery","count":removed}))?;
         self.save("running")?;
         Ok(true)
     }
 
     pub fn remove_images(&mut self, route: &Route) -> Result<bool> {
-        let mut removed = 0;
-        for item in &mut self.items {
-            if item["role"] != "user" {
-                continue;
-            }
-            for part in item["content"].as_array_mut().into_iter().flatten() {
-                if matches!(
-                    part["type"].as_str(),
-                    Some("image" | "input_image" | "image_url")
-                ) {
-                    *part = json!({"type":if route.provider==RESPONSES{"input_text"}else{"text"},"text":"[Image removed because the API rejected it as invalid image data. Ask for a replacement if needed.]"});
-                    removed += 1;
+        fn strip(parts: &mut Value, provider: &str) -> usize {
+            let mut removed = 0;
+            for part in parts.as_array_mut().into_iter().flatten() {
+                match crate::auth::field(part, "type") {
+                    Some("image" | "input_image" | "image_url") => {
+                        *part = json!({"type":if provider==RESPONSES{"input_text"}else{"text"},"text":"[Image removed because the API rejected it as invalid image data. Ask for a replacement if needed.]"});
+                        removed += 1;
+                    }
+                    Some("tool_result") if provider == ANTHROPIC => {
+                        removed += strip(&mut part["content"], provider)
+                    }
+                    _ => {}
                 }
             }
+            removed
         }
+        let removed: usize = self
+            .items
+            .iter_mut()
+            .filter(|i| i.is_object() && (i["role"] == "user" || route.provider == ANTHROPIC))
+            .map(|i| strip(&mut i["content"], &route.provider))
+            .sum();
         if removed == 0 {
             return Ok(false);
         }
@@ -963,6 +995,7 @@ impl Session {
         )?;
         let old = std::mem::replace(&mut self.items, items);
         self.rollback.get_or_insert(old);
+        self.anthropic_ends.clear();
         self.extra["compaction_usage"] = Value::Null;
         self.save("running")?;
         Ok(self.dir.0.join(path))

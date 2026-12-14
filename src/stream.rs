@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Decoder {
     text: String,
+    reasoning: String,
+    details: Vec<Value>,
+    refused: bool,
     calls: BTreeMap<u64, Value>,
     usage: Value,
     finish: Option<String>,
@@ -27,6 +30,33 @@ fn append(v: &mut Value, s: &str) {
 }
 
 impl Decoder {
+    fn merge_details(&mut self, delta: &Value) {
+        for part in delta["reasoning_details"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|v| v.is_object())
+        {
+            let Some(current) = part["index"]
+                .as_u64()
+                .and_then(|i| self.details.get_mut(i as usize))
+                .filter(|v| v["type"] == part["type"])
+            else {
+                self.details.push(part.clone());
+                continue;
+            };
+            for (key, value) in part.as_object().into_iter().flatten() {
+                if matches!(key.as_str(), "text" | "summary" | "data" | "signature")
+                    && let Some(s) = value.as_str()
+                {
+                    append(&mut current[key], s);
+                } else if !value.is_null() {
+                    current[key] = value.clone();
+                }
+            }
+        }
+    }
+
     pub fn push(
         &mut self,
         kind: &str,
@@ -72,6 +102,16 @@ impl Decoder {
             }
             "content_block_delta" => {
                 let delta = &p["delta"];
+                for key in ["thinking", "signature"] {
+                    if let Some(piece) = field(delta, key) {
+                        let block = self.message["content"]
+                            .as_array_mut()
+                            .and_then(|a| a.last_mut())
+                            .filter(|b| b["type"] == "thinking")
+                            .context("Missing thinking block")?;
+                        append(&mut block[key], piece);
+                    }
+                }
                 if let Some(s) = field(delta, "partial_json") {
                     self.partial.push_str(s);
                 }
@@ -110,6 +150,13 @@ impl Decoder {
                     self.finish = Some(reason.into());
                 }
                 let delta = &choice["delta"];
+                self.refused |= field(delta, "refusal").is_some();
+                if let Some(piece) =
+                    field(delta, "reasoning_content").or_else(|| field(delta, "reasoning"))
+                {
+                    self.reasoning.push_str(piece);
+                }
+                self.merge_details(delta);
                 text = field(delta, "content");
                 for call in delta["tool_calls"].as_array().into_iter().flatten() {
                     let index = call["index"].as_u64().unwrap_or(0);
@@ -119,6 +166,21 @@ impl Decoder {
                         .or_insert_with(|| json!({"type":"function","function":{}}));
                     if let Some(id) = field(call, "id") {
                         target["id"] = json!(id);
+                    }
+                    // Signatures can arrive on a different chunk from the arguments.
+                    for (key, value) in call.as_object().into_iter().flatten() {
+                        if matches!(key.as_str(), "index" | "id" | "type" | "function")
+                            || value.is_null()
+                        {
+                            continue;
+                        }
+                        if let (Some(dest), Some(src)) =
+                            (target[key].as_object_mut(), value.as_object())
+                        {
+                            dest.extend(src.clone());
+                        } else {
+                            target[key] = value.clone();
+                        }
                     }
                     for k in ["name", "arguments"] {
                         if let Some(piece) = field(&call["function"], k) {
@@ -144,6 +206,15 @@ impl Decoder {
     pub fn finish(&mut self) -> Option<Value> {
         let reason = self.finish.take()?;
         let mut message = json!({"role":"assistant","content":self.text});
+        if self.refused {
+            message["refusal"] = json!("declined");
+        }
+        if !self.reasoning.is_empty() {
+            message["reasoning_content"] = Value::String(std::mem::take(&mut self.reasoning));
+        }
+        if !self.details.is_empty() {
+            message["reasoning_details"] = Value::Array(std::mem::take(&mut self.details));
+        }
         if !self.calls.is_empty() {
             message["tool_calls"] = json!(self.calls.values().collect::<Vec<_>>());
         }

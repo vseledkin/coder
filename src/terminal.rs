@@ -276,15 +276,7 @@ pub fn replay(s: &Session, commands: Vec<String>) {
                 }
                 Some("tool_result" | "tool_end") => {
                     if let Some(Entry::Tool(_, out)) = log.last_mut() {
-                        if let Some(result) = v["result"].as_str() {
-                            *out = clean(result);
-                        } else if let Some(file) = v["output"].as_str()
-                            && let Ok(path) = std::path::Path::new(file).canonicalize()
-                            && path.starts_with(s.dir.0.join("log/outputs"))
-                            && path.metadata().is_ok_and(|m| m.len() < 1_000_000)
-                        {
-                            *out = clean(&fs::read_to_string(path).unwrap_or_default());
-                        }
+                        *out = clean(&crate::history::tool_result(&s.dir, &v));
                     }
                 }
                 Some("finish" | "turn_end") => {
@@ -316,16 +308,31 @@ pub fn replay(s: &Session, commands: Vec<String>) {
     send(Update::Session(log, history, commands));
 }
 
+/// Keep dropped files with their draft through queuing, withdrawal and submission.
 #[derive(Default, Clone)]
-pub(crate) struct Queue(Arc<std::sync::Mutex<std::collections::VecDeque<String>>>);
+pub(crate) struct Input {
+    pub text: String,
+    pub drops: crate::images::Drops,
+}
+impl From<String> for Input {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Default, Clone)]
+pub(crate) struct Queue(Arc<std::sync::Mutex<std::collections::VecDeque<Input>>>);
 impl Queue {
-    pub fn lines(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<String>> {
+    pub fn lines(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<Input>> {
         self.0.lock().expect("terminal queue poisoned")
     }
 }
 pub struct Guard(Option<thread::JoinHandle<()>>, pub(crate) Queue);
 impl Guard {
-    pub fn start(tx: mpsc::Sender<String>, cancel: Arc<AtomicBool>) -> io::Result<Self> {
+    pub fn start(tx: mpsc::Sender<Input>, cancel: Arc<AtomicBool>) -> io::Result<Self> {
         terminal::enable_raw_mode()?;
         let scope = Restore;
         execute!(
@@ -390,6 +397,7 @@ struct Screen {
     log: Log,
     history: Vec<String>,
     images: Vec<tempfile::NamedTempFile>,
+    drops: crate::images::Drops,
     draft: String,
     suggestion: Option<String>,
     index: Option<usize>,
@@ -473,7 +481,7 @@ impl Screen {
                 self.log.close();
             }
             Update::Receipt(status) => {
-                if matches!(status.as_str(), "error" | "interrupted") {
+                if matches!(status.as_str(), "error" | "interrupted" | "stopped_refusal") {
                     self.restore_queue();
                 }
                 self.log.close();
@@ -563,7 +571,7 @@ impl Screen {
     fn run(
         &mut self,
         rx: mpsc::Receiver<Update>,
-        tx: mpsc::Sender<String>,
+        tx: mpsc::Sender<Input>,
         cancel: Arc<AtomicBool>,
     ) -> io::Result<()> {
         let mut term = Terminal::new(CrosstermBackend::new(io::stdout()))?;
@@ -576,7 +584,7 @@ impl Screen {
             for update in rx.try_iter() {
                 if matches!(update, Update::Active(false)) {
                     for line in self.queued.lines().drain(..) {
-                        self.log.push(Entry::User(line.clone()));
+                        self.log.push(Entry::User(line.text.clone()));
                         let _ = tx.send(line);
                     }
                 }

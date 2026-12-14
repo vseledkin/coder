@@ -281,3 +281,26 @@ esac; done"#;
         }
     }
 }
+
+#[test]
+fn editor_reports_refusal_and_can_continue() {
+    let f = Fixture::new();
+    let mut peer = Peer::new(&f);
+    peer.send(
+        2,
+        "session/new",
+        json!({"cwd":f.home.path(),"mcpServers":[]}),
+    );
+    let id = peer.until(2)["result"]["sessionId"].clone();
+    let prompt = json!({"sessionId":id,"prompt":[{"type":"text","text":"hello"}]});
+    peer.send(3, "session/prompt", prompt.clone());
+    reply(
+        f.request("/responses"),
+        200,
+        json!({"status":"completed","output":[{"type":"message","content":[{"type":"refusal","refusal":"Declined."}]}]}),
+    );
+    assert_eq!(peer.until(3)["result"]["stopReason"], "refusal");
+    peer.send(4, "session/prompt", prompt);
+    reply(f.request("/responses"), 200, text("ok"));
+    assert_eq!(peer.until(4)["result"]["stopReason"], "end_turn");
+}

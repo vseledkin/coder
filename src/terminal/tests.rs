@@ -30,7 +30,7 @@ fn lines(buf: &Buffer) -> Vec<String> {
 fn press(s: &mut Screen, code: K, modifiers: M) -> Option<String> {
     let (tx, rx) = mpsc::channel();
     assert!(s.key(KeyEvent::new(code, modifiers), &tx, &AtomicBool::new(false)));
-    rx.try_recv().ok()
+    rx.try_recv().ok().map(|line| line.text)
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn welcome_and_shortcuts_fit_each_terminal_width() {
             assert_eq!(start[21], "  files");
             assert_eq!(start[23], "  gpt-6.3-astra · high");
         } else {
-            assert!(start[0].starts_with("   ▄████▄"));
+            assert!(start[0].starts_with("   ▄███▄"));
             assert!(start[0].contains("Coder  v"));
             assert_eq!(start[21], "› Ask anything · / commands · @ files");
             assert_eq!(start[23], "  gpt-6.3-astra · high   ? for shortcuts");
@@ -470,16 +470,28 @@ fn coder_wordmark_uses_a_gradient_at_both_sizes() {
             theme: super::Theme::new(theme),
             ..Screen::default()
         };
-        for w in [32, 63, 64, 100] {
+        for w in [32, 59, 60, 64, 100] {
             let frame = draw(&mut s, w, 24);
             let title = &lines(&frame)[0];
             let x = title.chars().position(|c| c == 'C').unwrap() as u16;
             assert!(title.contains("Coder  v"));
             assert_ne!(frame[(x, 0)].fg, frame[(x + 4, 0)].fg);
             assert!(frame[(x, 0)].modifier.contains(Modifier::BOLD));
-            if w >= 64 {
+            let green = |color| matches!(color, ratatui::style::Color::Rgb(r,g,b) if g>r && g>b);
+            for col in x..x + 5 {
+                assert!(green(frame[(col, 0)].fg));
+            }
+            if w >= 60 {
                 assert_eq!(frame[(2, 2)].symbol(), "█");
-                assert_ne!(frame[(2, 2)].fg, frame[(30, 2)].fg);
+                assert_ne!(frame[(2, 2)].fg, frame[(26, 2)].fg);
+                for row in 0..4 {
+                    for col in 2..32 {
+                        let cell = &frame[(col, row)];
+                        if cell.symbol() != " " {
+                            assert!(green(cell.fg));
+                        }
+                    }
+                }
             } else {
                 assert_eq!(x, 2);
             }
@@ -536,4 +548,35 @@ fn session_picker_manages_other_folders_with_confirmation() {
     press(&mut s, K::Char('y'), M::NONE);
     assert!(temp.path().join("trash/example/.trashed-at").is_file());
     assert!(s.choices().is_empty());
+}
+
+#[test]
+fn queued_image_drops_preserve_original_bytes_across_withdrawal() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("one.png");
+    let second = root.path().join("two files.png");
+    let png = b"\x89PNG\r\n\x1a\nfirst";
+    std::fs::write(&first, png).unwrap();
+    std::fs::write(&second, b"\x89PNG\r\n\x1a\nsecond").unwrap();
+    let mut s = Screen::default();
+    s.update(Update::Active(true));
+    s.insert("compare ");
+    s.paste(&format!(
+        "{} {} ",
+        first.display(),
+        second.display().to_string().replace(' ', "\\ ")
+    ));
+    assert_eq!(s.display_draft().0, "compare @[Image #1] @[Image #2] ");
+    std::fs::write(&first, b"replacement").unwrap();
+    std::fs::remove_file(&second).unwrap();
+    press(&mut s, K::Enter, M::NONE);
+    press(&mut s, K::Up, M::NONE);
+    press(&mut s, K::Enter, M::NONE);
+    let queued = s.queued.lines().pop_front().unwrap();
+    assert_eq!(queued.drops[first.to_str().unwrap()], png);
+    assert_eq!(
+        queued.drops[second.to_str().unwrap()],
+        b"\x89PNG\r\n\x1a\nsecond"
+    );
+    assert!(s.drops.is_empty());
 }

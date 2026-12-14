@@ -173,10 +173,16 @@ pub fn run(
     if let Some(prompt) = prompt {
         crate::hooks::start(&session);
         let expanded = skills::expand(store, settings, &prompt)?.unwrap_or(prompt);
-        return match driver.turn(&mut session, &route, &expanded, false) {
+        return match driver.turn(&mut session, &route, &expanded, None) {
             Ok(answer) => {
                 if !cli.json {
                     ui_println!("{answer}");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            Err(e) if e.is::<agent::Refusal>() => {
+                if !cli.json {
+                    ui_println!("{e}");
                 }
                 Ok(ExitCode::SUCCESS)
             }
@@ -218,13 +224,14 @@ pub fn run(
             if let Some(text) = first.as_deref() {
                 crate::terminal::delivered(text);
             }
-            let Some(line) = first
+            let Some(input) = first
                 .take()
+                .map(crate::terminal::Input::from)
                 .or_else(|| driver.control.line_with(|| hints.poll(&mut session)))
             else {
                 break 'chat;
             };
-            let line = line.trim_end();
+            let line = input.text.trim_end();
             hints.dismiss(line);
             if line.is_empty() {
                 continue;
@@ -263,7 +270,7 @@ pub fn run(
                 }
             }
             let first_exchange = session.items.is_empty() && session.record.title.is_empty();
-            match driver.turn(&mut session, &route, line, true) {
+            match driver.turn(&mut session, &route, line, Some(&input.drops)) {
                 Err(error) => ui_eprintln!("{error:#}"),
                 Ok(answer) if crate::terminal::enabled() && driver.control.cost_limit.is_none() => {
                     hints.complete(store, client, &session, first_exchange, line, &answer);
@@ -297,7 +304,7 @@ impl Console<'_> {
         s: &mut Session,
         route: &Route,
         prompt: &str,
-        attachments: bool,
+        attachments: Option<&crate::images::Drops>,
     ) -> Result<String> {
         transport::preflight(self.store, route)?;
         let started = std::time::Instant::now();
@@ -335,6 +342,7 @@ impl Console<'_> {
         }
         let (status, summary) = match &result {
             Ok(text) => ("done", text.clone()),
+            Err(e) if e.is::<agent::Refusal>() => ("stopped_refusal", e.to_string()),
             Err(e) => {
                 let status = if self.control.cancelled.load(Ordering::Relaxed) {
                     "interrupted"
@@ -620,7 +628,7 @@ impl Console<'_> {
             }
             _ => {
                 if let Some(task) = skills::expand(self.store, self.settings, line)? {
-                    self.turn(s, route, &task, false)?;
+                    self.turn(s, route, &task, None)?;
                 } else {
                     crate::terminal::correct(line);
                     bail!(

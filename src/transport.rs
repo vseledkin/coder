@@ -32,13 +32,23 @@ impl std::error::Error for InvalidInput {}
 pub(crate) struct InvalidReasoning;
 impl std::fmt::Display for InvalidReasoning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Provider rejected encrypted reasoning")
+        f.write_str("Provider rejected prior reasoning")
     }
 }
 impl std::error::Error for InvalidReasoning {}
 fn check_reasoning(error: &str) -> Result<()> {
     if error.contains("invalid_encrypted_content")
         || error.contains("encrypted content could not be verified")
+        || (error.contains("thinking")
+            && error.contains("signature")
+            && [
+                "invalid",
+                "not valid",
+                "does not match",
+                "verification failed",
+            ]
+            .iter()
+            .any(|s| error.contains(s)))
     {
         return Err(InvalidReasoning.into());
     }
@@ -184,6 +194,15 @@ impl std::fmt::Display for Overflow {
 impl std::error::Error for Overflow {}
 
 #[derive(Debug)]
+struct UnsupportedStreamOptions;
+impl std::fmt::Display for UnsupportedStreamOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Provider rejected stream_options")
+    }
+}
+impl std::error::Error for UnsupportedStreamOptions {}
+
+#[derive(Debug)]
 struct Retry {
     stream: bool,
     delay: Option<u64>,
@@ -213,6 +232,8 @@ pub struct Transport<'a> {
     pub output_cap: Option<u64>,
     pub service_tier: Option<String>,
     pub request_extra: Value,
+    pub send_reasoning: Value,
+    omit_stream_options: std::cell::Cell<bool>,
     pub steering: bool,
     pub trace: Option<crate::trace::Trace>,
     pub continued: std::cell::RefCell<Vec<(Value, String)>>,
@@ -245,6 +266,8 @@ impl<'a> Transport<'a> {
             output_cap: None,
             service_tier: None,
             request_extra: Value::Null,
+            send_reasoning: Value::Null,
+            omit_stream_options: std::cell::Cell::new(false),
             steering: false,
             trace: None,
             continued: Default::default(),
@@ -257,6 +280,7 @@ impl<'a> Transport<'a> {
     pub fn configure_session(&mut self, s: &crate::session::Session) -> Result<()> {
         self.output_cap = s.record.config["max_output_tokens"].as_u64();
         self.request_extra = s.record.config["request_extra"].clone();
+        self.send_reasoning = s.record.config["send_reasoning"].clone();
         self.service_tier = s.record.config["service_tier"].as_str().map(str::to_owned);
         let home = s
             .dir
@@ -282,6 +306,25 @@ impl<'a> Transport<'a> {
 
     pub fn configure_steering(&mut self, setting: &Value) {
         self.steering = live::enabled(self.route, setting);
+    }
+
+    pub(crate) fn chat_request(&self, mut body: Value) -> Result<Value> {
+        let send = |body: &Value| self.request("/chat/completions", Some(body), None);
+        if self.omit_stream_options.get() || body["stream"] == false {
+            body.as_object_mut()
+                .context("Invalid chat request")?
+                .remove("stream_options");
+        }
+        match send(&body) {
+            Err(e) if e.is::<UnsupportedStreamOptions>() && !body["stream_options"].is_null() => {
+                self.omit_stream_options.set(true);
+                body.as_object_mut()
+                    .context("Invalid chat request")?
+                    .remove("stream_options");
+                send(&body)
+            }
+            result => result,
+        }
     }
 
     pub fn request(
@@ -399,6 +442,7 @@ impl<'a> Transport<'a> {
             // Keep blocking token refresh outside Tokio so rotation can finish atomically.
             let result = self.runtime.block_on(self.send(req))?;
             if let Some(value) = result {
+                validate_reply(path, &value)?;
                 return Ok(value);
             }
             ensure!(
@@ -452,7 +496,10 @@ impl<'a> Transport<'a> {
         if status == StatusCode::UNAUTHORIZED {
             return Ok(None);
         }
-        if matches!(status.as_u16(), 408 | 409 | 429 | 500 | 502 | 503 | 504) {
+        if matches!(
+            status.as_u16(),
+            408 | 409 | 429 | 500 | 502 | 503 | 504 | 529
+        ) {
             let delay = response
                 .headers()
                 .get("retry-after")
@@ -465,12 +512,18 @@ impl<'a> Transport<'a> {
             .into());
         }
         if matches!(status.as_u16(), 400 | 413 | 422) {
-            let error: Value = tokio::time::timeout(idle, response.json())
+            let error = tokio::time::timeout(idle, response.text())
                 .await
                 .ok()
                 .and_then(Result::ok)
-                .unwrap_or_default();
-            let error = error.to_string().to_ascii_lowercase();
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if self.route.provider == crate::config::CHAT
+                && status == StatusCode::BAD_REQUEST
+                && error.contains("stream_options")
+            {
+                return Err(UnsupportedStreamOptions.into());
+            }
             check_reasoning(&error)?;
             if invalid_image(&error) {
                 return Err(InvalidImage.into());
@@ -496,6 +549,47 @@ impl<'a> Transport<'a> {
             .await?,
         ))
     }
+}
+
+// Some gateways return HTTP 200 for interrupted JSON bodies and upstream errors.
+fn validate_reply(path: &str, value: &Value) -> Result<()> {
+    if !matches!(path, "/responses" | "/chat/completions") {
+        return Ok(());
+    }
+    if !value["error"].is_null() {
+        let message = value["error"].to_string().to_ascii_lowercase();
+        check_reasoning(&message)?;
+        if invalid_image(&message) {
+            return Err(InvalidImage.into());
+        }
+        if overflow(&message) {
+            return Err(Overflow.into());
+        }
+        if matches!(
+            field(&value["error"], "code").or_else(|| field(&value["error"], "type")),
+            Some(
+                "invalid_request_error"
+                    | "validation_error"
+                    | "invalid_api_key"
+                    | "authentication_error"
+                    | "permission_error"
+            )
+        ) {
+            bail!("Provider rejected the model request");
+        }
+        return Err(interrupted());
+    }
+    let complete = if path == "/responses" {
+        matches!(field(value, "status"), Some("completed" | "incomplete"))
+            && value["output"].is_array()
+    } else {
+        let choice = &value["choices"][0];
+        choice["message"].is_object() && field(choice, "finish_reason").is_some()
+    };
+    if !complete {
+        return Err(interrupted());
+    }
+    Ok(())
 }
 
 fn overflow(message: &str) -> bool {
@@ -537,7 +631,7 @@ async fn decode(mut response: reqwest::Response, control: Option<&Control>) -> R
                 sse = true;
             }
         } else if !sse {
-            return serde_json::from_slice(&bytes).context("Malformed JSON response");
+            return serde_json::from_slice(&bytes).map_err(|_| interrupted());
         } else {
             bytes.extend_from_slice(b"\n\n");
         }

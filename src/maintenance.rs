@@ -395,7 +395,7 @@ pub(crate) fn check(
         &local,
         &route,
         cli.prompt.as_deref().context("Missing check task")?,
-        false,
+        None,
     )?;
     let answer = agent::run(store, &local, &route, oauth, &mut session, 6, &control)?;
     ui_println!("Streaming · {} events", control.check_stream.get());
