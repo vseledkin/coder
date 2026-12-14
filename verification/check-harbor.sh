@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check only data from this invocation's five Docker trials.
+# Check only data from this invocation's seven Docker trials.
 set -eu
 file=$1
 test -s "$file"
@@ -34,4 +34,16 @@ if lake env lean "$dir/Zero.lean" > "$dir/negative.log" 2>&1 ||
     echo 'Expected Lean to reject a zero substituted for an unknown Harbor cost' >&2
     exit 1
 fi
-echo 'Lean verified five Harbor reports and rejected an invented zero cost.'
+# Misclassifying a turn cap as a completed task must also fail.
+{
+    echo 'import Coder.Accounting'
+    sed -n '/^theorem harborAgrees /s/\[5,1,1,100,10,20,/[5,0,1,100,10,20,/p' "$dir/Harbor.lean"
+} > "$dir/Cap.lean"
+if lake env lean "$dir/Cap.lean" > "$dir/cap-negative.log" 2>&1 ||
+    ! grep -Fq 'Coder.Accounting.trials =' "$dir/cap-negative.log" ||
+    ! grep -q 'is false' "$dir/cap-negative.log"; then
+    cat "$dir/cap-negative.log"
+    echo 'Expected Lean to reject a turn cap reported as a completed task' >&2
+    exit 1
+fi
+echo 'Lean verified seven Harbor reports and rejected an invented zero cost and a mislabeled cap.'

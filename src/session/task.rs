@@ -4,7 +4,12 @@
 
 use super::{OpenMode, Session, message};
 use crate::{
-    Cli, agent, auth::Store, config::Route, control::Control, history::Record, oauth::OpenAi,
+    Cli, agent,
+    auth::Store,
+    config::Route,
+    control::Control,
+    history::{self, Record},
+    oauth::OpenAi,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -55,6 +60,50 @@ pub(crate) fn run(
         "run-session reads its task and state from the given directory"
     );
     let dir = Store(path.canonicalize()?);
+    ensure!(
+        prompt.is_none_or(|text| !text.trim().is_empty()),
+        "Provide a nonempty message"
+    );
+    // Keep our copy of the lease through every diagnostic, including errors
+    // before a Session can be constructed. A losing runner never writes.
+    let lock = match history::lock(&dir) {
+        Ok(lock) => lock,
+        Err(error) => {
+            crate::report_startup_error(cli.json, &error);
+            return Ok(
+                if matches!(
+                    error.downcast_ref::<fs::TryLockError>(),
+                    Some(fs::TryLockError::WouldBlock)
+                ) {
+                    ExitCode::from(2)
+                } else {
+                    ExitCode::FAILURE
+                },
+            );
+        }
+    };
+    match start(cli, home, oauth, &dir, prompt, &lock) {
+        Ok(status) => Ok(status),
+        Err(error) => {
+            if let Err(write) = dir.write(".state/last_error.txt", error.to_string().as_bytes()) {
+                ui_eprintln!("Could not save the task diagnostic: {write}");
+            }
+            crate::report_startup_error(cli.json, &error);
+            Ok(ExitCode::FAILURE)
+        }
+    }
+}
+
+fn start(
+    cli: &Cli,
+    home: &Store,
+    oauth: &OpenAi,
+    dir: &Store,
+    prompt: Option<&str>,
+    lock: &history::SessionLock,
+) -> Result<ExitCode> {
+    // Validate home settings for user hooks, but take the route from the task.
+    crate::config::settings(home)?;
     let mut settings: Value = dir.read("config.json", Value::Null)?;
     ensure!(
         settings.is_object(),
@@ -62,14 +111,6 @@ pub(crate) fn run(
     );
     let workdir = dir.0.join(settings["workdir"].as_str().unwrap_or("/app"));
     let route = Route::new(cli, &settings)?;
-    let limit = match (cli.max_turns, settings.get("max_turns")) {
-        (Some(n), _) => n.get(),
-        (_, None) => 1000,
-        (_, Some(Value::Null)) => u32::MAX,
-        (_, Some(v)) => u32::try_from(v.as_u64().context("Invalid max_turns")?)?,
-    };
-    let mut control = Control::task(cli)?;
-    control.configure(cli, &settings)?;
     let mut record = Record::new(&route, cli.allow_bash, workdir.clone(), "")?;
     record.cwd = workdir.clone();
     record.id = dir
@@ -81,23 +122,49 @@ pub(crate) fn run(
     record.info["interactive"] = json!(false);
     settings["project_instructions"] = json!(false);
     record.config = settings;
-    let mut session =
-        match Session::open(home, &Value::Null, record, OpenMode::Task(&dir.0), cli.json) {
-            Ok(session) => session,
-            Err(error) => {
-                crate::report_startup_error(cli.json, &error);
-                return Ok(
-                    if matches!(
-                        error.downcast_ref::<fs::TryLockError>(),
-                        Some(fs::TryLockError::WouldBlock)
-                    ) {
-                        ExitCode::from(2)
-                    } else {
-                        ExitCode::FAILURE
-                    },
-                );
-            }
-        };
+    let mut session = Session::open_locked(
+        home,
+        &Value::Null,
+        record,
+        OpenMode::Task(&dir.0),
+        cli.json,
+        Some(lock.clone()),
+    )?;
+    execute(cli, home, oauth, &mut session, prompt, workdir).inspect_err(|_| {
+        // Only record failure after the prior state has loaded successfully.
+        // Never replace an unreadable transcript or reset usage counters.
+        let crashes = session.extra["crashes"].as_u64().unwrap_or_default();
+        session.extra["crashes"] = json!(crashes.saturating_add(1));
+        session.extra["finish_summary"] = json!("Task failed. See .state/last_error.txt");
+        if let Err(write) = session.save_meta("error") {
+            ui_eprintln!("Could not save failure status: {write}");
+        }
+    })
+}
+
+fn execute(
+    cli: &Cli,
+    home: &Store,
+    oauth: &OpenAi,
+    session: &mut Session,
+    prompt: Option<&str>,
+    workdir: PathBuf,
+) -> Result<ExitCode> {
+    let dir = &session.dir;
+    let route = session.record.route.clone();
+    let settings = &session.record.config;
+    let limit = match (cli.max_turns, settings.get("max_turns")) {
+        (Some(n), _) => n.get(),
+        (_, None) => 1000,
+        (_, Some(Value::Null)) => u32::MAX,
+        (_, Some(v)) => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .or_else(|| v.as_str()?.trim().parse::<u32>().ok())
+            .context("Invalid max_turns. Expected a nonnegative integer or null.")?,
+    };
+    let mut control = Control::task(cli)?;
+    control.configure(cli, settings)?;
     let runtime = Runtime {
         home: home.0.clone(),
         workdir,
@@ -119,11 +186,7 @@ pub(crate) fn run(
         session.meter.meta()["turn"]
     ))?;
     control.task = Some(runtime);
-    ensure!(
-        prompt.is_none_or(|text| !text.trim().is_empty()),
-        "Provide a nonempty message"
-    );
-    let answer = match agent::check_cost(&session, &control) {
+    let answer = match agent::check_cost(session, &control) {
         Err(error) => Err(error),
         Ok(()) => {
             if let Some(text) = prompt {
@@ -141,15 +204,7 @@ pub(crate) fn run(
                 session.save("running")?;
             }
             control.begin();
-            agent::run(
-                home,
-                &Value::Null,
-                &route,
-                oauth,
-                &mut session,
-                limit,
-                &control,
-            )
+            agent::run(home, &Value::Null, &route, oauth, session, limit, &control)
         }
     };
     let (status, summary) = match answer {

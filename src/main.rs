@@ -298,29 +298,31 @@ fn main() -> Result<ExitCode> {
 
 fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     let store = Store::new()?;
-    let settings = match config::settings(&store) {
-        Ok(settings) => settings,
-        Err(error) => {
-            return Ok(startup_error(&cli, error));
-        }
-    };
     let client = Client::builder()
         .user_agent(concat!("coder/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(300))
         .build()?;
     let oauth = oauth::OpenAi::new(&client);
-    match cli.command.take() {
-        Some(Action::RunSession {
-            directory,
-            message,
-            allow_bash,
-            json,
-        }) => {
-            cli.allow_bash |= allow_bash;
-            cli.json |= json;
-            return session::task::run(&cli, &store, &oauth, &directory, message.as_deref());
+    if let Some(Action::RunSession {
+        directory,
+        message,
+        allow_bash,
+        json,
+    }) = &cli.command
+    {
+        cli.allow_bash |= *allow_bash;
+        cli.json |= *json;
+        return session::task::run(&cli, &store, &oauth, directory, message.as_deref());
+    }
+    let settings = match config::settings(&store) {
+        Ok(settings) => settings,
+        Err(error) => {
+            return Ok(startup_error(&cli, error));
         }
+    };
+    match cli.command.take() {
+        Some(Action::RunSession { .. }) => unreachable!("handled above"),
         Some(Action::Acp {
             allow_bash,
             model,

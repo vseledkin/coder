@@ -94,9 +94,26 @@ def encode (value : Option Nat) := (value.map Nat.succ).getD 0
 theorem encoding_exact (a b : Option Nat) : encode a = encode b ↔ a = b := by
   cases a <;> cases b <;> simp [encode]
 
-def harborRow (s : Ledger) (i : Nat) :=
+-- After the fixture's first tool result, either a cap prevents a
+-- follow-up or a second response completes the task.
+inductive Stop | done | turns | cost deriving DecidableEq
+
+def afterTool (s : Ledger) (turns cost : Option Nat) : Stop :=
+  if cost.any (fun cap => !s.priced || decide (cap ≤ s.cost + s.extra)) then .cost
+  else if turns.any (fun cap => decide (cap ≤ s.calls)) then .turns
+  else .done
+
+theorem cost_stop (s : Ledger) (turns : Option Nat) (cap : Nat)
+    (limit : cap ≤ s.cost + s.extra) : afterTool s turns (some cap) = .cost := by
+  simp [afterTool, limit]
+
+theorem turn_stop (s : Ledger) (cap : Nat) (limit : cap ≤ s.calls) :
+    afterTool s (some cap) none = .turns := by
+  simp [afterTool, limit]
+
+def harborRow (s : Ledger) (i : Nat) (stop : Stop) :=
   let micros := s.cost / 1000
-  [i, s.input, s.cached, s.output, micros, s.complete.toNat, s.priced.toNat] ++
+  [i, stop.ctorIdx, s.calls, s.input, s.cached, s.output, micros, s.complete.toNat, s.priced.toNat] ++
     [s.input, s.cached, s.output].map (fun n => encode (publish s.complete n)) ++
     [encode (publish s.priced micros)]
 
@@ -109,8 +126,14 @@ def trials : List (List Nat) :=
   let zero := pricedCall 0 0 0
   let quoted : Call := {charge := some 5000000, quote := 5000000}
   let unpriced := {full with charge := none}
-  [[full,full],[full,{}],[full,quoted],[zero,zero],[unpriced,unpriced]].zipIdx.map fun (calls,i) =>
-    harborRow (calls.foldl record {}) i
+  let cases : List (Call × Call × Option Nat × Option Nat) := [
+    (full,full,none,none), (full,{},none,none), (full,quoted,none,none),
+    (zero,zero,none,none), (unpriced,unpriced,none,none),
+    (full,full,some 1,none), (full,full,none,some 1000000)]
+  cases.zipIdx.map fun ((first,second,turns,cost),i) =>
+    let initial := record {} first
+    let stop := afterTool initial turns cost
+    harborRow (if stop = .done then record initial second else initial) i stop
 
 -- Each field is absent, valid, or present but rejected. For a flag,
 -- only literal true is valid. A missing flag supports older sessions.

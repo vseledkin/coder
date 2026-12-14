@@ -13,6 +13,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     fs,
     io::{BufRead, BufReader},
+    os::unix::fs::OpenOptionsExt,
     path::Path,
     time::UNIX_EPOCH,
 };
@@ -63,6 +64,61 @@ impl Usage {
             partial: !evidence::complete(v, calls == 0),
         }
     }
+
+    // Claude reports uncached input. Codex includes reads and writes in its
+    // cumulative input count. Neither format requires unused cache fields.
+    fn imported(v: &Value, codex: bool) -> Self {
+        let (read, write) = if codex {
+            ("cached_input_tokens", "cache_write_input_tokens")
+        } else {
+            ("cache_read_input_tokens", "cache_creation_input_tokens")
+        };
+        let cached = n(v, read);
+        let written = n(v, write);
+        let plain = n(v, "input_tokens");
+        let input = if codex {
+            Some(plain)
+        } else {
+            plain
+                .checked_add(cached)
+                .and_then(|n| n.checked_add(written))
+        };
+        let partial = !evidence::complete(v, false)
+            || [read, write]
+                .iter()
+                .any(|&key| v.get(key).is_some_and(|v| !v.is_u64()))
+            || input
+                .and_then(|n| Input::new(n, cached, written, 0))
+                .is_none();
+        Self {
+            input: input.unwrap_or(plain),
+            cached,
+            written,
+            output: n(v, "output_tokens"),
+            calls: 1,
+            cost: None,
+            unpriced: partial,
+            partial,
+        }
+    }
+
+    fn delta(&self, previous: &Self) -> Option<Self> {
+        if self.partial || previous.partial {
+            return None;
+        }
+        let input = self.input.checked_sub(previous.input)?;
+        let cached = self.cached.checked_sub(previous.cached)?;
+        let written = self.written.checked_sub(previous.written)?;
+        Input::new(input, cached, written, 0)?;
+        Some(Self {
+            input,
+            cached,
+            written,
+            output: self.output.checked_sub(previous.output)?,
+            calls: 1,
+            ..Self::default()
+        })
+    }
 }
 
 struct Report<'a> {
@@ -74,7 +130,12 @@ struct Report<'a> {
 }
 
 fn lines(path: &Path) -> impl Iterator<Item = Value> {
-    fs::File::open(path)
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(path)
+        .ok()
+        .filter(|file| file.metadata().is_ok_and(|m| m.is_file()))
         .into_iter()
         .flat_map(|file| BufReader::new(file).split(b'\n').map_while(Result::ok))
         .filter_map(|b| serde_json::from_slice(&b).ok())
@@ -83,7 +144,13 @@ fn lines(path: &Path) -> impl Iterator<Item = Value> {
 impl Report<'_> {
     fn add(&mut self, tool: &str, model: &str, usage: Usage, seen: &mut HashSet<String>) {
         let name = if self.by_model {
-            format!("{tool} · {}", crate::terminal::clean(model))
+            let model = history::single_line(model);
+            let model = if model.trim().is_empty() {
+                "unknown"
+            } else {
+                model.trim()
+            };
+            format!("{tool} · {model}")
         } else {
             tool.to_owned()
         };
@@ -94,7 +161,8 @@ impl Report<'_> {
         row.input = row.input.saturating_add(usage.input);
         row.cached = row.cached.saturating_add(usage.cached);
         row.output = row.output.saturating_add(usage.output);
-        row.partial |= usage.partial;
+        row.partial |=
+            usage.partial || Input::new(usage.input, usage.cached, usage.written, 0).is_none();
         if usage.unpriced {
             row.cost += usage.cost.unwrap_or_default();
             row.unknown += 1;
@@ -120,7 +188,10 @@ impl Report<'_> {
             let meta = Store(dir.clone())
                 .read::<Value>(".state/meta.json", Value::Null)
                 .unwrap_or_default();
-            for mut event in lines(&dir.join("log/journal.jsonl")) {
+            let log = dir.join("log");
+            let journal = log.join("journal.jsonl");
+            let events = (!log.is_symlink()).then(|| lines(&journal));
+            for mut event in events.into_iter().flatten() {
                 // A fork copies the parent's journal for replay. Charge the shared prefix once.
                 if event["type"] == "fork_origin" {
                     journal_usage = true;
@@ -169,7 +240,8 @@ impl Report<'_> {
 
     fn codex(&mut self, path: &Path) {
         let mut model = String::new();
-        let mut usage = Usage::default();
+        let mut last = Usage::default();
+        let mut snapshots = Vec::new();
         for event in lines(path) {
             let p = &event["payload"];
             if event["type"] == "turn_context"
@@ -180,17 +252,33 @@ impl Report<'_> {
                 && p["type"] == "token_count"
                 && p["info"]["total_token_usage"].is_object()
             {
-                usage.calls += 1;
-                // Each rollout reports cumulative counts. Only the last snapshot contributes.
-                let total = &p["info"]["total_token_usage"];
-                usage.input = n(total, "input_tokens");
-                usage.cached = n(total, "cached_input_tokens");
-                usage.written = n(total, "cache_write_input_tokens");
-                usage.output = n(total, "output_tokens");
+                let total = Usage::imported(&p["info"]["total_token_usage"], true);
+                snapshots.push((model.clone(), total.delta(&last)));
+                last = total;
             }
         }
-        if usage.calls > 0 {
-            self.add("Codex", &model, usage, &mut HashSet::new());
+        let mut seen = HashSet::new();
+        // Price each increment with the model in effect when it was observed.
+        // A later context alone does not establish any usage for that model.
+        if snapshots.iter().any(|(_, delta)| delta.is_none()) {
+            // Missing or decreasing counters prevent attribution. Retain the
+            // latest cumulative counts once without guessing a price.
+            let first = &snapshots[0].0;
+            let model = if snapshots.iter().all(|(name, _)| name == first) {
+                first.as_str()
+            } else {
+                ""
+            };
+            last.calls = snapshots.len() as u64;
+            last.partial = true;
+            last.unpriced = true;
+            self.add("Codex", model, last, &mut seen);
+        } else {
+            for (model, delta) in snapshots {
+                if let Some(usage) = delta {
+                    self.add("Codex", &model, usage, &mut seen);
+                }
+            }
         }
     }
 
@@ -200,30 +288,19 @@ impl Report<'_> {
         for event in lines(path) {
             let msg = &event["message"];
             let u = &msg["usage"];
-            if event["type"] != "assistant"
-                || !u.is_object()
-                || !ids.insert((msg["id"].clone(), event["requestId"].clone()))
+            if event["type"] != "assistant" || !u.is_object() {
+                continue;
+            }
+            let key = (field(msg, "id"), field(&event, "requestId"));
+            if key != (None, None)
+                && !ids.insert((key.0.map(str::to_owned), key.1.map(str::to_owned)))
             {
                 continue;
             }
-            let cached = n(u, "cache_read_input_tokens");
-            let written = n(u, "cache_creation_input_tokens");
-            let input = n(u, "input_tokens")
-                .saturating_add(cached)
-                .saturating_add(written);
             self.add(
                 "Claude Code",
                 field(msg, "model").unwrap_or_default(),
-                Usage {
-                    input,
-                    cached,
-                    written,
-                    output: n(u, "output_tokens"),
-                    calls: 1,
-                    cost: None,
-                    unpriced: false,
-                    partial: false,
-                },
+                Usage::imported(u, false),
                 &mut seen,
             );
         }

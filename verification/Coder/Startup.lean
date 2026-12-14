@@ -93,4 +93,50 @@ theorem only_confirmed (busy confirmed : Bool) :
     moveToTrash busy confirmed = true ↔ busy = false ∧ confirmed = true := by
   cases busy <;> cases confirmed <;> decide
 
+-- Failure accounting begins only after acquiring the lease and loading
+-- prior state. A diagnostic on its own cannot stand in for the first input.
+structure Task where
+  crashes : Nat := 0
+  diagnostic : Bool := false
+  transcript : Bool := false
+  deriving DecidableEq
+
+inductive Attempt | busy | unreadable | failed | completed deriving DecidableEq
+
+def attempt (s : Task) : Attempt → Task
+  | .busy => s
+  | .unreadable => {s with diagnostic := true}
+  | .failed => {s with diagnostic := true, crashes := s.crashes + 1}
+  | .completed => {s with transcript := true}
+
+theorem only_loaded_failures (s : Task) (xs : List Attempt) :
+    (xs.foldl attempt s).crashes = s.crashes + xs.count .failed := by
+  induction xs generalizing s with
+  | nil => simp
+  | cons x xs ih =>
+    cases x <;> simp [ih, attempt] <;> omega
+
+theorem retry_keeps_input (s : Task) (xs : List Attempt)
+    (h : Attempt.completed ∉ xs) :
+    (xs.foldl attempt s).transcript = s.transcript := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.mem_cons, not_or] at h
+    rw [List.foldl_cons, ih _ h.2]
+    cases x <;> simp_all [attempt]
+
+theorem busy_no_effect (s : Task) : attempt s .busy = s := rfl
+
+def taskRuns : List (List Nat) :=
+  [false,true].flatMap fun structured =>
+    let events := [Attempt.busy, .failed, .failed, .completed, .failed]
+    let states := events.scanl attempt {}
+    (events.zip states.tail).zipIdx.map fun ((event,s),i) =>
+      let code := match event with
+        | .busy => 2
+        | .completed => 0
+        | _ => 1
+      [structured.toNat,i,code,s.crashes,s.diagnostic.toNat,s.transcript.toNat]
+
 end Coder.Startup

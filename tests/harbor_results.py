@@ -28,6 +28,8 @@ cases = [
     ("quoted", (100, 10, 20), 6910, False, True),
     ("zero", (0, 0, 0), 0, True, True),
     ("unpriced", (200, 20, 40), 0, True, False),
+    ("turncap", (100, 10, 20), 1910, True, True),
+    ("costcap", (100, 10, 20), 1910, True, True),
 ]
 rows = []
 for index, (scenario, counts, subtotal, complete, priced) in enumerate(cases):
@@ -54,13 +56,21 @@ for index, (scenario, counts, subtotal, complete, priced) in enumerate(cases):
     assert agent["metadata"]["bash_calls"] == 1
     assert agent["metadata"]["context_window"] is None
     transcript = (session / "transcript.json").read_text()
-    assert "Task completed." in transcript and "do-not-replay" not in transcript
+    status = {"turncap": "stopped_max_turns", "costcap": "stopped_max_cost"}.get(scenario, "done")
+    assert agent["metadata"]["status"] == meta["status"] == status, (scenario, meta["status"])
+    assert meta["model_calls"] == (2 if status == "done" else 1)
+    assert ("Task completed." in transcript) == (status == "done")
+    assert "do-not-replay" not in transcript
+    assert (session / "log/result.md").read_text().startswith(f"# {status}\n")
+    events = (trial / "agent/harness/events.jsonl").read_text().splitlines()
+    assert json.loads(events[-1])["status"] == status
     assert "you are runner" in (session / "task.md").read_text()
     config = json.loads((session / "config.json").read_text())
     assert config["parallel_tool_calls"] is config["keep_reasoning_items"] is False
 
     # Encode none as zero and every known amount as its successor.
-    row = [index, *saved, round(meta["cost_usd"] * 1_000_000),
+    stop = ["done", "stopped_max_turns", "stopped_max_cost"].index(meta["status"])
+    row = [index, stop, meta["model_calls"], *saved, round(meta["cost_usd"] * 1_000_000),
            int(meta["usage_complete"]), int(meta["cost_known"])]
     row.extend(0 if v is None else v + 1 for v in reported)
     row.append(0 if cost is None else round(cost * 1_000_000) + 1)

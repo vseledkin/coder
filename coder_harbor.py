@@ -7,7 +7,7 @@ import json
 import logging
 import math
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shlex
 import shutil
 import tempfile
@@ -17,6 +17,13 @@ from harbor.agents.base import BaseAgent
 from harbor.agents.capabilities import AgentCapabilities
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
+
+_PROTOCOLS = {
+    "openai_responses": "openai-responses",
+    "openai_chat_completions": "openai-chat",
+    "anthropic_messages": "anthropic",
+}
+_SESSION = "home/sessions/harbor"
 
 _FLAGS = {
     "stream", "prompt_cache_key", "parallel_tool_calls", "progress_updates",
@@ -67,6 +74,13 @@ class CoderAgent(BaseAgent):
         # generic BaseAgent rejects options that it does not handle itself.
         base_url = kwargs.pop("base_url", None)
         key_name = kwargs.pop("model_api_key_name", None)
+        protocol = kwargs.pop("model_api_format", None)
+        if protocol is not None:
+            if protocol not in _PROTOCOLS:
+                raise ValueError(f"Unsupported Coder model_api_format {protocol!r}")
+            provider = _PROTOCOLS[protocol]
+            if self._overrides.setdefault("provider", provider) != provider:
+                raise ValueError("Conflicting provider and model_api_format")
         if base_url:
             self._overrides["api_base"] = base_url
         if key_name:
@@ -76,7 +90,7 @@ class CoderAgent(BaseAgent):
         self.binary = Path(binary or os.environ.get("CODER_HARBOR_BINARY")
                            or Path(__file__).parent / "target/release/coder").resolve()
         self.parent = session_root
-        self.task_dir = task_dir or workdir or "/app"
+        self.task_dir = str(task_dir or workdir or "/app")
         self._user = "an unknown user"
         self.root = None
         self._version = None
@@ -93,10 +107,11 @@ class CoderAgent(BaseAgent):
             "model": "gpt-6-astra", "reasoning_effort": "high",
             "auth": "api_key", "stream": False, "prompt_cache_key": False,
             "mid_turn_steering": False, "benchmark": True,
+            "workdir": self.task_dir,
             "pricing_per_token": {"input": 1e-5, "cached_input": 1e-6, "output": 5e-5},
         }
         if self.model_name:
-            cfg["model"] = self.model_name.split("/", 1)[-1]
+            cfg["model"] = self.model_name if self.skip_model_parsing else self.model_name.split("/", 1)[-1]
         cfg.update(self._overrides)
         return cfg
 
@@ -105,15 +120,24 @@ class CoderAgent(BaseAgent):
             raise FileNotFoundError("Set CODER_HARBOR_BINARY to a Coder executable built for the task OS and CPU")
         identity = await environment.exec("id -un 2>/dev/null || id -u")
         self._user = (identity.stdout or "").strip() or "an unknown user"
+        if not PurePosixPath(self.task_dir).is_absolute():
+            result = await environment.exec(f"cd -- {shlex.quote(self.task_dir)} && pwd -P")
+            if result.return_code or not result.stdout:
+                raise RuntimeError("Cannot resolve the task working directory")
+            self.task_dir = result.stdout.strip().splitlines()[-1]
         # Every trial gets a fresh home, including when the task runs as a non-root user.
-        parent = shlex.quote(self.parent) if self.parent else '"$HOME/.coder"'
+        parent = shlex.quote(str(self.parent)) if self.parent else ""
         result = await environment.exec(
-            f'for d in {parent} /tmp /var/tmp; do '
-            'mkdir -p "$d" 2>/dev/null && mktemp -d "$d/coder.XXXXXXXX" && exit 0; done; exit 1'
+            f'for d in {parent} "${{HOME:+$HOME/.coder}}" /tmp /var/tmp; do '
+            '[ -n "$d" ] || continue; '
+            '(umask 077 && mkdir -p -- "$d" && cd -- "$d" && '
+            'mktemp -d "$(pwd -P)/coder.XXXXXXXX") 2>/dev/null && exit 0; done; exit 1'
         )
         if result.return_code or not result.stdout:
             raise RuntimeError("No writable Coder trial directory in the task environment")
         self.root = result.stdout.strip().splitlines()[-1]
+        if not PurePosixPath(self.root).is_absolute():
+            raise RuntimeError("Expected an absolute Coder trial directory")
         q = shlex.quote(self.root)
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)
@@ -121,19 +145,28 @@ class CoderAgent(BaseAgent):
             (src / "coder").chmod(0o755)
             (src / "config.json").write_text(json.dumps(self._config()), encoding="utf-8")
             (src / "config.json").chmod(0o644)
-            for name in ("coder", "config.json"):
+            # Keep the template in the downloaded trial. A standalone adapter
+            # can also use the default embedded in the executable.
+            prompt = Path(__file__).parent / "src/prompt.md"
+            files = ["coder", "config.json"]
+            if prompt.is_file():
+                shutil.copyfile(prompt, src / "prompt.md")
+                (src / "prompt.md").chmod(0o644)
+                files.append("prompt.md")
+            for name in files:
                 await environment.upload_file(src / name, f"{self.root}/{name}.stage")
         # Docker may retain the uploader's UID. Copy as the task user before starting.
+        install = " && ".join(f"cp {name}.stage {_SESSION}/{name}" for name in files[1:])
         result = await environment.exec(
             f"cd {q} && umask 077 && cp coder.stage coder && chmod 700 coder "
-            "&& mkdir home && cp config.json.stage home/config.json && ./coder --version"
+            f"&& mkdir -p {_SESSION} && {install} && ./coder --version"
         )
         if result.return_code:
             raise RuntimeError("Coder failed its in-container version check. Verify the target OS, CPU and libc.")
         self._version = (result.stdout or "").strip().removeprefix("coder ")
 
     async def _refresh(self, environment, context, start):
-        result = await environment.exec(f"cat {shlex.quote(self.root)}/home/sessions/*/.state/meta.json")
+        result = await environment.exec(f"cat {shlex.quote(self.root)}/{_SESSION}/.state/meta.json")
         if result.return_code or not result.stdout:
             return
         meta = json.loads(result.stdout)
@@ -171,7 +204,7 @@ class CoderAgent(BaseAgent):
                     f"you are {self._user})\n</environment>\n\n")
             task.write_text(note + instruction.strip() + "\n", encoding="utf-8")
             task.chmod(0o644)
-            await environment.upload_file(task, f"{self.root}/task.md")
+            await environment.upload_file(task, f"{self.root}/task.md.stage")
 
         async def poll():
             while True:
@@ -183,12 +216,15 @@ class CoderAgent(BaseAgent):
 
         watcher = asyncio.create_task(poll())
         try:
-            turns = int(self._overrides.get("max_turns", 1000) or 1_000_000_000)
-            args = f"--allow-bash --max-turns {turns} --json -p -"
+            # Use the container runner's native task and cap semantics. A
+            # controlled stop still leaves a valid trial for the verifier.
+            args = "--allow-bash --json"
             if self._overrides.get("timeout_s") is not None:
                 args += f' --timeout-s {int(self._overrides["timeout_s"])}'
             result = await environment.exec(
-                f"{q}/coder {args} < {q}/task.md > {q}/home/events.jsonl 2> {q}/home/stderr.log",
+                f"umask 077 && cp {q}/task.md.stage {q}/{_SESSION}/task.md && "
+                f"{q}/coder {args} run-session {q}/{_SESSION} "
+                f"> {q}/home/events.jsonl 2> {q}/home/stderr.log",
                 cwd=self.task_dir, env={**self.extra_env, "CODER_HOME": f"{self.root}/home"}
             )
             if result.return_code:

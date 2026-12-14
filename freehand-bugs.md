@@ -725,3 +725,62 @@ because `cli.cmd_sessions` printed the path verbatim.
 
 Coder [renders each session on one line](tests/cli/listing.rs), including
 paths containing newlines and imported fields with terminal controls.
+
+## FH-037 · An unused Codex model receives the entire rollout's usage
+
+**Impact** · Model comparisons can assign usage and cost to the wrong model.
+
+In one recent `~/.codex/sessions/rollout-test.jsonl`, alternate
+`turn_context` records with cumulative `token_count` events.
+Set model `first` and report 1,000,000 input and 500,000 output tokens.
+Switch to `second` and report totals of 3,000,000 input and 1,000,000
+output. End with a context for `unsent` and no further usage.
+Freehand's `stats --by-model` assigned both calls to `unsent`.
+
+Coder [attributes each increase](tests/cli/stats_parity.rs) to the model
+active at that snapshot. If counters decrease, it keeps the latest totals
+once and marks them partial and unpriced.
+
+## FH-038 · Unidentified Claude Code calls collapse into one
+
+**Impact** · Imported usage can omit distinct calls and their charges.
+
+Write two assistant records to `~/.claude/projects/example/trial.jsonl`.
+Omit both `message.id` and `requestId`. Give the first record 1,000,000
+input and output tokens each, and the second 2,000,000 each. Freehand's
+`stats.claude_code` treated both records as the same `(None, None)` key
+and counted only the first call.
+
+Coder [retains anonymous records](tests/cli/stats_parity.rs) and still
+deduplicates repeated entries with matching identifiers.
+
+## FH-039 · Invalid imported token counters produce misleading statistics
+
+**Impact** · An incomplete log can yield a false cost estimate or stop
+the entire report.
+
+Use `gpt-6-astra` in separate recent files from the two preceding cases.
+Freehand's `stats --by-model` produced these results.
+
+| Imported usage | Freehand result |
+|---|---|
+| Codex with 1,000,000 input, 1,500,000 cached input and no output count | 150% cached and $1.50 estimated |
+| Claude Code with 1,000,000 input and no output count | $10 estimated |
+| Claude Code with `"input_tokens": "bad"` and 100 output | `ValueError` |
+
+Coder [reports partial counts](tests/cli/stats_parity.rs), omits the cache
+percentage and preserves only charges supported by complete evidence.
+
+## FH-040 · Invalid shell policy types restore full inheritance
+
+**Impact** · A configuration typo can expose environment variables to a
+child process the user intended to restrict.
+
+Call `runtime.shellenv.filter_env` with a synthetic environment containing
+only `EXAMPLE_TOKEN=x`. Try `{"ignore_default_excludes": "false"}` and
+`{"inherit": false}` separately. Both returned the token. The first
+policy bypassed the boolean comparison and the second fell back to
+inheriting all variables.
+
+Coder [rejects invalid policy types](tests/cli/hook_parity.rs) before
+starting the shell command.

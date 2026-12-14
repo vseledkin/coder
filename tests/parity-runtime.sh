@@ -47,6 +47,10 @@ for suite in $suites; do
         }' \
         -e 's/(load_runtime\(h2?\)|mod|fast\(h\)|quick\(load_runtime\(h\)\))\.Agent\(/__import__("task_bridge").Agent(/g' \
         -e 's/monkeypatch.setattr\(mod\._auth\.Store, "access_token", lambda self, force=False: "fixture-plan-token"\)/__import__("task_bridge").plan_fixture()/g' \
+        -e '/^def test_unhandled_runtime_error_is_recorded_as_stopped/,/^def / {
+            s/run_runner\(h, timeout=10\)/run_runner(h)/
+            s/"TypeError" in/"Invalid max_turns" in/
+        }' \
         -e 's/run_runner\(h\)/__import__("task_bridge").run_runner(h)/g' \
         -e 's/freehand login/coder login/g' \
         -e 's/freehand\.__version__/__import__("task_bridge").VERSION/g' \
@@ -59,7 +63,7 @@ for prefix in '' coder_; do
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
         venv/bin/python -m pytest --tb=short -q "$@" \
-        -k "requests_are_rebuilt_exactly or streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
+        -k "unhandled_runtime_error_is_recorded or requests_are_rebuilt_exactly or streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
             main_leaves_a_busy_session or main_does_not_truncate or \
             login_vertex or gemini_on_vertex or claude_on_vertex or \
             tier_reaches_the_wire or rejected_tier_does_not_retry or a_websocket_that_only_pings or \

@@ -7,7 +7,7 @@ if test -z "${CODER_HARBOR_BINARY:-}"; then
     mkdir -p target/harbor-linux
     archive=$(mktemp "$PWD/target/harbor-linux/build.XXXXXXXX")
     trap 'rm -f "$archive"' EXIT
-    COPYFILE_DISABLE=1 tar -czf "$archive" Cargo.toml Cargo.lock src tests/harbor-build.Dockerfile
+    COPYFILE_DISABLE=1 tar --exclude='.DS_Store' -czf "$archive" Cargo.toml Cargo.lock src tests/harbor-build.Dockerfile
     docker build -f tests/harbor-build.Dockerfile --output type=local,dest=target/harbor-linux - <"$archive"
     CODER_HARBOR_BINARY="$PWD/target/harbor-linux/coder"
 fi
@@ -27,6 +27,8 @@ for scenario in bench partial quoted zero; do
     run_trial "$scenario" gpt-6-astra
 done
 run_trial unpriced unpriced-local --agent-kwarg 'pricing_per_token={}'
+run_trial turncap gpt-6-astra --agent-kwarg max_turns=1
+run_trial costcap gpt-6-astra --agent-kwarg max_cost_usd=0.001
 python3 tests/harbor_results.py "$trials/$name"
 if test "${1:-}" = --prove; then
     sh verification/check-harbor.sh "$trials/$name.json"

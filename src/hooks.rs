@@ -10,7 +10,7 @@ use std::{
     env,
     fs::File,
     io::{Read, Seek, Write},
-    os::unix::process::CommandExt,
+    os::unix::process::{CommandExt, ExitStatusExt},
     path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -43,6 +43,20 @@ pub(crate) fn environment(command: &mut Command, policy: &Value) -> Result<()> {
         policy.is_object(),
         "Expected an object for shell_environment_policy"
     );
+    // A misspelled type must not quietly restore full inheritance.
+    ensure!(
+        policy["inherit"].is_null() || policy["inherit"].is_string(),
+        "Expected a string for shell_environment_policy.inherit"
+    );
+    ensure!(
+        policy["ignore_default_excludes"].is_null()
+            || policy["ignore_default_excludes"].is_boolean(),
+        "Expected a boolean for shell_environment_policy.ignore_default_excludes"
+    );
+    ensure!(
+        policy["set"].is_null() || policy["set"].is_object(),
+        "Expected an object for shell_environment_policy.set"
+    );
     let inherit = policy["inherit"]
         .as_str()
         .unwrap_or("all")
@@ -60,12 +74,19 @@ pub(crate) fn environment(command: &mut Command, policy: &Value) -> Result<()> {
             .context("Expected environment pattern list")?
             .iter()
             .map(|v| {
-                Ok(Pattern::new(
-                    &v.as_str()
-                        .context("Expected environment pattern")?
-                        .to_uppercase()
-                        .replace("**", "*"),
-                )?)
+                let mut pattern = v
+                    .as_str()
+                    .context("Expected environment pattern")?
+                    .to_uppercase();
+                // Environment names use fnmatch wildcards. A run of stars
+                // has no recursive directory meaning, even inside a name.
+                let mut star = false;
+                pattern.retain(|c| {
+                    let repeat = star && c == '*';
+                    star = c == '*';
+                    !repeat
+                });
+                Ok(Pattern::new(&pattern)?)
             })
             .collect()
     };
@@ -124,7 +145,7 @@ fn invoke(spec: &Value, cwd: &Path, event: &Value, control: Option<&Control>) ->
     };
     let seconds = spec["timeout_s"]
         .as_f64()
-        .or_else(|| spec["timeout_s"].as_str()?.parse().ok())
+        .or_else(|| spec["timeout_s"].as_str()?.trim().parse().ok())
         .filter(|n| n.is_finite())
         .unwrap_or(15.)
         .clamp(1., 120.);
@@ -143,8 +164,10 @@ fn invoke(spec: &Value, cwd: &Path, event: &Value, control: Option<&Control>) ->
         .process_group(0)
         .spawn()?;
     let start = Instant::now();
+    let timeout = Duration::from_secs_f64(seconds);
     loop {
-        if let Some(status) = child.wait_timeout(Duration::from_millis(40))? {
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if let Some(status) = child.wait_timeout(remaining.min(Duration::from_millis(40)))? {
             if status.success() {
                 return Ok(());
             }
@@ -154,9 +177,12 @@ fn invoke(spec: &Value, cwd: &Path, event: &Value, control: Option<&Control>) ->
                     bail!("{message}");
                 }
             }
-            bail!("hook exited with {status}");
+            let code = status
+                .code()
+                .unwrap_or_else(|| -status.signal().unwrap_or(1));
+            bail!("hook exited with status {code}");
         }
-        if start.elapsed().as_secs_f64() >= seconds || control.is_some_and(|c| c.check().is_err()) {
+        if start.elapsed() >= timeout || control.is_some_and(|c| c.check().is_err()) {
             let _ = nix::sys::signal::killpg(
                 nix::unistd::Pid::from_raw(child.id() as i32),
                 nix::sys::signal::Signal::SIGKILL,
@@ -190,6 +216,11 @@ pub(crate) fn run(
     event["event"] = json!(name);
     event["session"] = json!(dir.file_name().and_then(|s| s.to_str()));
     event["cwd"] = json!(cwd);
+    if name == "post_bash"
+        && let Some(seconds) = event["duration_s"].as_f64()
+    {
+        event["duration_s"] = json!((seconds * 1000.).round_ties_even() / 1000.);
+    }
     let specs = spec
         .as_array()
         .map(Vec::as_slice)
@@ -207,11 +238,12 @@ pub(crate) fn start(s: &Session) {
     let _ = run(&s.dir.0, &s.record.cwd, "on_session_start", json!({}), None);
 }
 pub(crate) fn finish(s: &Session, status: &str, start: Instant) {
+    let elapsed = (start.elapsed().as_secs_f64() * 10.).round_ties_even() / 10.;
     let _ = run(
         &s.dir.0,
         &s.record.cwd,
         "post_turn",
-        json!({"status":status,"elapsed_s":start.elapsed().as_secs_f64()}),
+        json!({"status":status,"elapsed_s":elapsed}),
         None,
     );
 }

@@ -463,8 +463,11 @@ logs in `~/.codex/sessions` and `~/.claude/projects`. It reads these files
 locally and prints aggregate usage. `--days` accepts fractions, so `--days 0.5`
 selects the last 12 hours. Coder uses journal timestamps. External logs are
 selected by file modification time and counted for the whole session.
-Codex totals use the last cumulative token report. Claude Code entries are
-deduplicated by message and request ID. Coder labels partial counts and
+For Codex, each increase in cumulative usage counts toward the model active
+at that snapshot. If counters decrease, Coder keeps the latest totals and
+marks them partial and unpriced. For Claude Code, it deduplicates entries by
+message and request ID and counts anonymous calls individually.
+Coder labels partial counts and
 omits their cache percentage. It sums recorded charges and counts unpriced
 records separately. It leaves missing historical charges unpriced even
 when a rate for the current model is available.
@@ -775,8 +778,10 @@ Choose `all`, `core` or `none` for inheritance. The default exclusions
 match `*KEY*`, `*SECRET*` and `*TOKEN*` when enabled. Coder applies
 case-insensitive `exclude` and `include_only` patterns, then `set`.
 It supplies the Coder and Freehand session and home paths to Bash.
-Environment filtering reduces accidental disclosure. Commands still
-have the user's permissions and shell startup files can set variables.
+When you supply a policy, Coder checks its field types before execution
+and skips Bash login profiles so they cannot restore filtered variables.
+Without a policy, Bash still reads login profiles. Commands retain the
+user's permissions and can read files or set variables themselves.
 
 Hooks run via `/bin/sh` in the working directory and receive a JSON event
 on stdin with `event`, `session` and `cwd`. Only user settings can define
@@ -1258,13 +1263,18 @@ If another process holds the task lock, Coder exits with code 2 and leaves
 its state alone. If Coder owns the lock but cannot read malformed metadata,
 it exits with code 1 and writes a diagnostic to `.state/last_error.txt`.
 The transcript and metadata remain available for repair.
+Once saved state loads, a setup failure such as an invalid `max_turns`
+records one crash and an error status. If no initial turn was saved, fix
+the input and rerun the task. Coder will still send the initial prompt.
 Metadata records model latency separately from completed waits on HTTP
 429 and server errors in `throttle_waits` and `throttle_wait_s`.
 
 ## Run a Harbor benchmark
 
 [Harbor's optional Python adapter](coder_harbor.py) stages a Rust executable
-in the task environment. Each trial runs with Bash enabled and a fresh home.
+in the task environment. Each trial runs `coder run-session` with Bash
+enabled and a fresh home. A turn or cost limit ends the trial normally
+and leaves the stop reason in the task metadata.
 The adapter downloads events, diagnostics and session files to `agent/harness`.
 Benchmark logs may contain task data. Keep them private.
 
@@ -1287,7 +1297,9 @@ the container user and working directory in the instruction. It defaults
 to `/app` and accepts `workdir` or `task_dir` for other images. The first run
 may need to download container images. The verifier checks `answer.txt`,
 the exact task text, provider options, transcript, tool count, cache, token
-usage and cost. With Elan installed, use `make prove-harbor` in the same
+usage, cost and stop reason across seven trials. To check the adapter alone
+against a local provider, use `make test-harbor-adapter` with the same
+Python environment. With Elan installed, use `make prove-harbor` in the same
 environment to run the trials and compare their results with Lean.
 
 Harbor reports unknown token totals and unknown costs as `null` independently.

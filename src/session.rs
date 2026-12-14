@@ -395,7 +395,7 @@ impl Session {
         json: bool,
         held: Option<history::SessionLock>,
     ) -> Result<Self> {
-        let refreshing = held.is_some();
+        let refreshing = held.is_some() && !matches!(mode, OpenMode::Task(_));
         let new = mode == OpenMode::New;
         let fork = mode == OpenMode::Fork;
         // Old sessions without this setting predate the interactive default.
@@ -571,18 +571,7 @@ impl Session {
             json,
         };
         if resume {
-            s.load_shared(fork).inspect_err(|error| {
-                if task {
-                    // Still under the session lock. An unreadable session must
-                    // never be saved over by a partially initialized runner.
-                    if let Err(write) = s
-                        .dir
-                        .write(".state/last_error.txt", error.to_string().as_bytes())
-                    {
-                        ui_eprintln!("Could not save the task diagnostic: {write}");
-                    }
-                }
-            })?;
+            s.load_shared(fork, task)?;
             // Older Coder releases used the local directory name. Freehand
             // and the provider session header both require a UUID.
             let id = s.extra["session_id"]
@@ -1018,7 +1007,7 @@ impl Session {
             .write("prompt.md", prompt.trim_end_matches('\n').as_bytes())
     }
 
-    fn load_shared(&mut self, fork: bool) -> Result<()> {
+    fn load_shared(&mut self, fork: bool, task: bool) -> Result<()> {
         let mut meta: Value = match self.dir.read(".state/meta.json", json!({})) {
             Ok(value) if value.is_object() => value,
             Err(e) if !fork || e.is::<std::io::Error>() => return Err(e),
@@ -1096,7 +1085,13 @@ impl Session {
             .context("Invalid session state")?
             .append(meta.as_object_mut().context("Invalid session metadata")?);
         if !fork && raw.is_none() {
-            self.save("idle")?;
+            if task && self.items.is_empty() && self.generation == 0 {
+                // A failed startup may have saved only its diagnostic metadata.
+                // The initial task still needs to be submitted on retry.
+                self.resumed = false;
+            } else {
+                self.save("idle")?;
+            }
         }
         Ok(())
     }

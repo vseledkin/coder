@@ -169,7 +169,10 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
             Some(control),
         ) {
             let message = format!("blocked by hook: {error}");
-            ui_eprintln!("{}", crate::terminal::clean(&message));
+            // Manual commands report the returned refusal themselves.
+            if log.is_some() {
+                ui_eprintln!("{}", crate::terminal::clean(&message));
+            }
             anyhow::bail!(message);
         }
         control.check()?;
@@ -215,6 +218,11 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
             .env("PATH", "/usr/bin:/bin");
     } else {
         crate::hooks::environment(&mut command, &control.shell_policy)?;
+        // Login profiles could restore filtered variables, even looking up
+        // the account home when the policy deliberately removed HOME.
+        if !control.shell_policy.is_null() {
+            command.arg("--noprofile");
+        }
         command.current_dir(&cwd);
     }
     let mut child = command

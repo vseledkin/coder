@@ -33,6 +33,7 @@ namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
+def taskStart := Startup.taskRuns
 def traceResume := TraceDelta.resume
 def sessionSelection := Selection.removals
 def sessionExports := Selection.exports

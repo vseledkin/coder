@@ -8,7 +8,7 @@ class Fixture(BaseHTTPRequestHandler):
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         scenario = self.path.split("/")[1]
-        assert scenario in ("bench", "partial", "quoted", "zero", "unpriced")
+        assert scenario in ("bench", "partial", "quoted", "zero", "unpriced", "turncap", "costcap")
         assert self.path == f"/{scenario}/v1/responses"
         assert data["stream"] is False and "prompt_cache_key" not in data
         assert "session_id" not in self.headers and "authorization" not in self.headers

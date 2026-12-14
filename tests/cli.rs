@@ -18,6 +18,8 @@ mod gateway;
 mod git_parity;
 #[path = "cli/history.rs"]
 mod history;
+#[path = "cli/hook_parity.rs"]
+mod hook_parity;
 #[path = "cli/limits.rs"]
 mod limits;
 #[path = "cli/listing.rs"]
@@ -44,10 +46,14 @@ mod skill_parity;
 mod snapshots;
 #[path = "cli/spending.rs"]
 mod spending;
+#[path = "cli/stats_parity.rs"]
+mod stats_parity;
 #[path = "cli/steering.rs"]
 mod steering;
 #[path = "cli/summaries.rs"]
 mod summaries;
+#[path = "cli/task_start.rs"]
+mod task_start;
 #[path = "cli/task_trace.rs"]
 mod task_trace;
 #[path = "cli/terminal.rs"]

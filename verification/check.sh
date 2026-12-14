@@ -274,6 +274,8 @@ reject_changed_observation attachmentLabels 'a file reusing the clipboard number
     's/\[40,2,0,52,48,/[40,2,1,52,48,/'
 reject_changed_observation summaryText 'a long summary losing its ending in full mode' \
     's/\[2,100,1,1\]/[2,100,0,1]/'
+reject_changed_observation taskStart 'a busy task changing failure metadata' \
+    's/\[0,0,2,0,0,0\]/[0,0,2,1,1,0]/'
 reject_changed_observation traceResume 'duplicating a retained item after a crash' \
     's/\[2,2,1,2,3\]/[2,2,0,3,3]/'
 reject_changed_observation sessionSelection 'a damaged sibling allowing ambiguous deletion' \

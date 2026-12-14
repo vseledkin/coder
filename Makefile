@@ -49,6 +49,7 @@ help:
 		'  make parity-copilot Compare native SDK calls with a local model' \
 		'  make parity-acp     Run upstream ACP process tests against both CLIs' \
 		'  make parity-neovim  Run ACP inside headless Neovim with CodeCompanion' \
+		'  make test-harbor-adapter  Check the native adapter with a loopback provider' \
 		'  make parity-harbor  Run non-root Linux trials with Harbor and Docker' \
 		'  make prove-harbor   Run the Harbor trials and check their accounting in Lean' \
 		'' \
@@ -121,9 +122,12 @@ parity-cli: build
 parity-acp: build
 	sh tests/parity-acp.sh
 
-.PHONY: parity-harbor prove-harbor
-parity-harbor:
+.PHONY: parity-harbor prove-harbor test-harbor-adapter
+test-harbor-adapter: build
+	PYTHONDONTWRITEBYTECODE=1 HARBOR_TELEMETRY=0 CODER_TEST_BINARY="$${CARGO_TARGET_DIR:-target}/debug/coder" python3 tests/harbor_adapter.py -v
+
+parity-harbor: test-harbor-adapter
 	sh tests/parity-harbor.sh
 
-prove-harbor:
+prove-harbor: test-harbor-adapter
 	sh tests/parity-harbor.sh --prove
