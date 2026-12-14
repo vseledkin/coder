@@ -99,6 +99,7 @@ class Agent:
         self.seed = fakes.load_runtime(self.directory).Agent(self.directory)
         self.seed.start()
         self.items = self.seed.items
+        self.provider = self.seed.provider
 
     def save_transcript(self):
         self.seed.items = self.items

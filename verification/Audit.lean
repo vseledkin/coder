@@ -12,6 +12,8 @@ def audit (names : List Name) : CoreM Unit := do
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``Startup.busy_untouched, ``Startup.diagnostic_only, ``Startup.failed_attempts_preserve,
+  ``Discovery.switch_invariant, ``Discovery.no_implicit_key, ``Discovery.native_header_scope,
   ``Design.preserves, ``Design.valid_history,
   ``Design.returns_ready, ``Design.failure_preserves_calls, ``Design.projection, ``Design.executions_agree,
   ``Effort.optimal, ``Effort.offered, ``Effort.preserved, ``Effort.positive, ``Effort.tie_up, ``Effort.nearest,

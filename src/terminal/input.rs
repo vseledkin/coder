@@ -348,7 +348,7 @@ impl Screen {
         if let Some(prefix) = q.strip_prefix("/model ") {
             return self
                 .models
-                .list(self.status.source.as_deref())
+                .list(self.status.source.as_deref_mut())
                 .iter()
                 .filter(|m| m.contains(prefix))
                 .map(|m| format!("/model {m}"))

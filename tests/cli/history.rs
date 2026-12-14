@@ -250,3 +250,100 @@ fn an_idle_process_never_sends_a_draft_to_a_changed_connection() {
             .contains("hold this draft")
     );
 }
+
+#[test]
+fn standalone_lock_precedes_loading_and_failed_loads_preserve_state() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut rows = Vec::new();
+    for busy in [false, true] {
+        for valid in [false, true] {
+            for json_mode in [false, true] {
+                let f = Fixture::new();
+                let metadata = if valid {
+                    r#"{"turn":0}"#
+                } else {
+                    "{bad-metadata-private"
+                };
+                let dir = saved(
+                    &f,
+                    "standalone",
+                    json!([]),
+                    json!({}),
+                    json!({"items":[{"type":"message","role":"user","content":"preserve me"}]}),
+                );
+                fs::write(
+                    dir.join("config.json"),
+                    json!({"model":"test","api_base":f.base,"workdir":".","auth":"none"})
+                        .to_string(),
+                )
+                .unwrap();
+                let state = dir.join(".state");
+                fs::write(state.join("meta.json"), metadata).unwrap();
+                let before = fs::read(dir.join("transcript.json")).unwrap();
+                let lock = fs::File::create(state.join("session.lock")).unwrap();
+                if busy {
+                    lock.lock().unwrap();
+                }
+                let mut cmd = f.cmd(&["run-session", dir.to_str().unwrap()]);
+                if json_mode {
+                    cmd.arg("--json");
+                }
+                let child = cmd.spawn().unwrap();
+                let sent = !busy && valid;
+                if sent {
+                    reply(f.request("/responses"), 200, text("accepted"));
+                }
+                let out = child.wait_with_output().unwrap();
+                assert!(f.server.try_recv().unwrap().is_none());
+                let code = out.status.code().unwrap();
+                assert_eq!(
+                    code,
+                    if busy {
+                        2
+                    } else if valid {
+                        0
+                    } else {
+                        1
+                    }
+                );
+                if !sent {
+                    assert_eq!(fs::read(dir.join("transcript.json")).unwrap(), before);
+                    assert_eq!(
+                        fs::read_to_string(state.join("meta.json")).unwrap(),
+                        metadata
+                    );
+                    if json_mode {
+                        let result: Value = serde_json::from_slice(&out.stdout).unwrap();
+                        assert_eq!(result["type"], "result");
+                        assert_eq!(result["status"], "error");
+                    } else {
+                        assert!(out.stdout.is_empty());
+                    }
+                }
+                let diagnostic = state.join("last_error.txt");
+                let written = diagnostic.try_exists().unwrap();
+                assert_eq!(written, !busy && !valid);
+                if written {
+                    let message = fs::read_to_string(&diagnostic).unwrap();
+                    assert!(message.contains("meta.json is not valid JSON"));
+                    assert!(!message.contains("bad-metadata-private"));
+                    assert_eq!(
+                        fs::metadata(diagnostic).unwrap().permissions().mode() & 0o777,
+                        0o600
+                    );
+                }
+                let unchanged = fs::read(dir.join("transcript.json")).unwrap() == before
+                    && fs::read_to_string(state.join("meta.json")).unwrap() == metadata;
+                rows.push(vec![
+                    u64::from(busy),
+                    u64::from(valid),
+                    u64::from(json_mode),
+                    code as u64,
+                    u64::from(written),
+                    u64::from(unchanged),
+                ]);
+            }
+        }
+    }
+    super::design::observe("startup.json", &rows);
+}

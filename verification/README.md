@@ -7,6 +7,8 @@ without Lean. No provider account or Freehand checkout is needed.
 
 ```text
 User prompt and connection settings
+├── Startup            lock the task before loading saved state
+├── Discovery          choose the model list endpoint and credential header
 ├── Effort.fit         choose an offered reasoning level
 └── Design.step        handle one provider exchange
     ├── Transport      submit → WebSocket → optional HTTP fallback
@@ -31,6 +33,8 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Startup](Coder/Startup.lean) preserves saved contents across any sequence of busy and failed loads. A busy session retains its previous diagnostic. | [Standalone CLI](../tests/cli/history.rs) checks eight combinations of lock ownership, valid or malformed metadata, and text or JSON reporting. It checks exit codes, diagnostic creation and byte-for-byte preservation on failure. |
+| [Discovery](Coder/Discovery.lean) keeps the gateway list route independent of the inference protocol. Only a named credential can produce an authentication header. Only direct Messages discovery uses the native key header. | [Discovery](../tests/cli/gateway.rs) checks the URL and headers at a loopback service for 18 combinations of direct or gateway routing, three protocols and three key settings. The model covers custom endpoints with a fixture key, a missing key name or explicitly disabled authentication. |
 | [Transport](Coder/Transport.lean) preserves an installed TLS backend and excludes the modeled crash over arbitrary event histories. Eligible upgrade rejection disables further upgrades for that connection. | [Terminal](../tests/cli/terminal.rs) launches `coder --allow-bash`, sends `hey`, rejects two TLS ClientHellos, runs `/status`, checks zero model calls and quits normally. [Runtime](../tests/cli/runtime.rs) independently observes GET, POST, POST across two prompts after a rejected upgrade. |
 | [Agent](Coder/Agent.lean) bounds model calls, tool requests and executions for arbitrary reply lists. Incomplete calls cannot increment executions. Terminal states are stable. | [CLI histories](../tests/cli/design.rs) record the scripted inputs, final status, persisted model and tool counts, and bytes appended by Bash. Cases include refused permission, incomplete arguments marked by the provider, a cutoff, empty replies and a reset of the empty-reply count. |
 | [Journal](Coder/Journal.lean) bounds a single reserved slot to one launch over arbitrary histories. Resuming a pending or launched slot prevents replay even if Bash is granted later. | [Crash recovery](../tests/cli/runtime.rs) kills a running process after an append, resumes without a grant, and observes tool availability, interrupted results and the final file length. |

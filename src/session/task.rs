@@ -81,7 +81,23 @@ pub(crate) fn run(
     record.info["interactive"] = json!(false);
     settings["project_instructions"] = json!(false);
     record.config = settings;
-    let mut session = Session::open(home, &Value::Null, record, OpenMode::Task(&dir.0), cli.json)?;
+    let mut session =
+        match Session::open(home, &Value::Null, record, OpenMode::Task(&dir.0), cli.json) {
+            Ok(session) => session,
+            Err(error) => {
+                crate::report_startup_error(cli.json, &error);
+                return Ok(
+                    if matches!(
+                        error.downcast_ref::<fs::TryLockError>(),
+                        Some(fs::TryLockError::WouldBlock)
+                    ) {
+                        ExitCode::from(2)
+                    } else {
+                        ExitCode::FAILURE
+                    },
+                );
+            }
+        };
     let runtime = Runtime {
         home: home.0.clone(),
         workdir,

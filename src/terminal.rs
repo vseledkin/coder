@@ -641,7 +641,9 @@ impl Screen {
 
     fn update(&mut self, u: Update) -> bool {
         match u {
-            Update::ModelNames(reply) => self.models.request(self.status.source.as_deref(), reply),
+            Update::ModelNames(reply) => self
+                .models
+                .request(self.status.source.as_deref_mut(), reply),
             Update::Dialog(dialog) => {
                 self.waiting_for_question = false;
                 self.copy_picker = None;

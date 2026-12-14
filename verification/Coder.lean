@@ -1,3 +1,5 @@
+import Coder.Startup
+import Coder.Discovery
 import Coder.Design
 import Coder.Effort
 
@@ -44,3 +46,22 @@ def fallback : List (List Nat) :=
 def effort : List (List Nat) := (List.range 64).map Effort.casesFor
 
 end Coder
+
+open Coder.Startup in
+def Coder.startup : List (List Nat) :=
+  [false, true].flatMap fun busy =>
+  [false, true].flatMap fun valid =>
+  [false, true].map fun json =>
+    let result := openTask busy valid
+    let disk := commit ⟨false, false⟩ true result
+    [busy.toNat, valid.toNat, json.toNat, result.ctorIdx,
+     disk.diagnostic.toNat, (!disk.data).toNat]
+
+open Coder.Discovery in
+def Coder.discovery : List (List Nat) :=
+  [false, true].flatMap fun gateway =>
+  [Protocol.messages, .chat, .responses].flatMap fun p =>
+  [Credential.absent, .named, .disabled].map fun key =>
+    let (endpoint, header) := listRoute gateway p key
+    [gateway.toNat, p.ctorIdx, key.ctorIdx, (endpoint == .shared).toNat,
+     (header == .bearer).toNat, (header == .apiKey).toNat, (endpoint == .anthropic).toNat]

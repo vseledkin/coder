@@ -7,10 +7,11 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
     sync::mpsc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const MAX_FILES: usize = 50_000;
@@ -129,34 +130,50 @@ pub(super) fn matches(paths: &[String], part: &str) -> Vec<String> {
 pub(super) struct Source {
     pub home: PathBuf,
     pub route: Route,
-    pub saved: Option<Vec<String>>,
+    connection: Option<String>,
+    revision: Option<(u64, SystemTime)>,
+    saved: Option<Vec<String>>,
 }
 
 impl Source {
     pub(super) fn new(store: &Store, route: &Route, connection: &serde_json::Value) -> Self {
-        let saved = connection.as_str().and_then(|id| {
-            let settings = crate::config::settings(store).ok()?;
-            let profile = &settings["connections"][id];
-            let config = &profile["config"];
-            if !config.is_object() || !route.matches_connection(config) {
-                return None;
-            }
-            let names = profile["models"]
-                .as_array()?
-                .iter()
-                .map(|name| {
-                    name.as_str()
-                        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
-                        .map(str::to_owned)
-                })
-                .collect::<Option<Vec<_>>>()?;
-            (!names.is_empty()).then_some(names)
-        });
         Self {
             home: store.0.clone(),
             route: route.clone(),
-            saved,
+            connection: connection.as_str().map(str::to_owned),
+            revision: None,
+            saved: None,
         }
+    }
+
+    // A profile can change while the composer is idle. Check both atomic
+    // replacement and in-place edits without parsing settings on every key.
+    fn saved_models(&mut self) -> Option<&[String]> {
+        let id = self.connection.as_deref()?;
+        let meta = fs::metadata(self.home.join("config.json")).ok()?;
+        let revision = (meta.ino(), meta.modified().ok()?);
+        if self.revision != Some(revision) {
+            let settings = crate::config::settings(&Store(self.home.clone())).ok()?;
+            let profile = &settings["connections"][id];
+            let config = &profile["config"];
+            self.saved = profile["models"]
+                .as_array()
+                .filter(|names| {
+                    !names.is_empty() && config.is_object() && self.route.matches_connection(config)
+                })
+                .and_then(|names| {
+                    names
+                        .iter()
+                        .map(|name| {
+                            name.as_str()
+                                .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+                                .map(str::to_owned)
+                        })
+                        .collect()
+                });
+            self.revision = Some(revision);
+        }
+        self.saved.as_deref()
     }
 }
 
@@ -173,7 +190,7 @@ pub(super) struct Models {
 impl Models {
     pub(super) fn request(
         &mut self,
-        source: Option<&Source>,
+        source: Option<&mut Source>,
         reply: mpsc::Sender<Option<Vec<String>>>,
     ) {
         self.list(source);
@@ -217,18 +234,14 @@ impl Models {
         }
         false
     }
-    pub(super) fn list(&mut self, source: Option<&Source>) -> &[String] {
-        let Some(Source { home, route, saved }) = source else {
+    pub(super) fn list(&mut self, source: Option<&mut Source>) -> &[String] {
+        let Some(source) = source else {
             return &self.names;
         };
-        let key = format!(
-            "{}:{}:{:?}:{}:{}",
-            route.provider, route.base, route.key, route.mode, route.gateway
-        );
-        if let Some(names) = saved {
-            if self.names != *names || self.key != "profile" {
+        if let Some(names) = source.saved_models() {
+            if self.names != names || self.key != "profile" {
                 *self = Self {
-                    names: names.clone(),
+                    names: names.to_vec(),
                     key: "profile".into(),
                     listed: true,
                     ..Default::default()
@@ -236,6 +249,15 @@ impl Models {
             }
             return &self.names;
         }
+        let route = &source.route;
+        let key = if route.gateway.is_object() {
+            format!("gateway:{}:{}", route.mode, route.gateway)
+        } else {
+            format!(
+                "{}:{}:{:?}:{}:{}",
+                route.provider, route.base, route.key, route.mode, route.gateway
+            )
+        };
         if self.key != key {
             *self = Self {
                 key,
@@ -255,13 +277,13 @@ impl Models {
         if self.rx.is_none()
             && self
                 .last
-                .is_none_or(|t| t.elapsed() > Duration::from_secs(900))
+                .is_none_or(|t| t.elapsed() > Duration::from_secs(600))
         {
             let cache = format!(
                 "model-list-{}.json",
                 crate::session::hex(&Sha256::digest(&self.key))
             );
-            let store = Store(home.clone());
+            let store = Store(source.home.clone());
             if let Ok(names) = store.read::<Vec<String>>(&cache, vec![])
                 && !names.is_empty()
             {

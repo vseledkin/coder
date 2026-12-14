@@ -402,6 +402,27 @@ impl Route {
         self.model = model.into();
     }
 
+    /// Discovery uses the gateway's shared bearer endpoint even when the
+    /// selected model sends inference requests to a separate Messages API.
+    pub(crate) fn discovery(&self) -> std::borrow::Cow<'_, Self> {
+        let Some(base) = field(&self.gateway, "api_base") else {
+            return std::borrow::Cow::Borrowed(self);
+        };
+        let key = field(&self.gateway, "api_key_env").map(str::to_owned);
+        let mode = if self.mode == "none" || key.is_none() {
+            "none"
+        } else {
+            "api_key"
+        };
+        std::borrow::Cow::Owned(Self {
+            provider: RESPONSES.into(),
+            base: base.trim_end_matches('/').into(),
+            key,
+            mode: mode.into(),
+            ..self.clone()
+        })
+    }
+
     pub fn deployment(&self, accounts: &Value) -> String {
         if let Some(accounts) = self.gateway["accounts"]
             .as_object()

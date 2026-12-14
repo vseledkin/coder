@@ -862,3 +862,76 @@ fn invalid_image_data_is_terminal_when_there_are_no_images_to_remove() {
     assert!(!String::from_utf8_lossy(&out.stdout).contains("retry"));
     assert!(String::from_utf8_lossy(&out.stderr).contains("rejected image data"));
 }
+
+#[test]
+fn model_discovery_keeps_gateway_credentials_and_inference_routes_separate() {
+    let mut rows = Vec::new();
+    let services = [
+        ("anthropic", "gw-claude-opus-5-5"),
+        ("openai-chat", "gw-gemini-3-pro"),
+        ("openai-responses", "gw-gpt-6-astra"),
+    ];
+    for gateway in [false, true] {
+        for (index, (provider, model)) in services.iter().enumerate() {
+            for (mode, key) in [(0, None), (1, Some("TEAM_KEY")), (2, Some("TEAM_KEY"))] {
+                let f = Fixture::new();
+                let config = if gateway {
+                    json!({"model":model,"gateway":{
+                        "api_base":format!("{}/shared/v1/",f.base),
+                        "anthropic_api_base":format!("{}/claude",f.base),
+                        "api_key_env":key
+                    }})
+                } else {
+                    json!({"provider":provider,"model":model,"api_base":format!("{}/direct",f.base),
+                        "api_key_env":key})
+                };
+                fs::write(f.home.path().join("config.json"), config.to_string()).unwrap();
+                let args: &[&str] = if mode == 2 {
+                    &["--auth", "none", "models"]
+                } else {
+                    &["models"]
+                };
+                let child = f
+                    .cmd(args)
+                    .env("TEAM_KEY", "team-fixture")
+                    .env("OPENAI_API_KEY", "unrelated")
+                    .env("ANTHROPIC_API_KEY", "unrelated")
+                    .spawn()
+                    .unwrap();
+                let messages = !gateway && *provider == "anthropic";
+                let request = f.request(if gateway {
+                    "/shared/v1/models"
+                } else if messages {
+                    "/direct/v1/models"
+                } else {
+                    "/direct/models"
+                });
+                let bearer = header(&request, "authorization");
+                let api_key = header(&request, "x-api-key");
+                assert_eq!(
+                    bearer,
+                    (mode == 1 && !messages).then_some("Bearer team-fixture")
+                );
+                assert_eq!(api_key, (mode == 1 && messages).then_some("team-fixture"));
+                assert_eq!(header(&request, "anthropic-version").is_some(), messages);
+                rows.push(vec![
+                    u64::from(gateway),
+                    index as u64,
+                    mode,
+                    u64::from(request.url().starts_with("/shared/")),
+                    u64::from(bearer.is_some()),
+                    u64::from(api_key.is_some()),
+                    u64::from(header(&request, "anthropic-version").is_some()),
+                ]);
+                reply(
+                    request,
+                    200,
+                    json!({"data":[{"id":"gw-gemini-3-pro"},{"id":"gw-claude-opus-5-5"}]}),
+                );
+                assert_eq!(success(child), "gw-gemini-3-pro\ngw-claude-opus-5-5\n");
+                assert_eq!(f.read("config.json"), config);
+            }
+        }
+    }
+    super::design::observe("discovery.json", &rows);
+}

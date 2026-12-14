@@ -1134,3 +1134,45 @@ fn secure_websocket_first_turn_negotiates_tls_and_survives_a_failed_handshake() 
         &[handshakes, vec![u64::from(responsive), calls]],
     );
 }
+
+#[test]
+fn gateway_picker_survives_protocol_switches_and_refreshes_saved_models() {
+    let f = Fixture::new();
+    let gateway = json!({"api_base":format!("{}/shared/v1", f.base),
+        "anthropic_api_base":format!("{}/claude",f.base),"api_key_env":"TEAM_KEY"});
+    let mut cfg = json!({"gateway":gateway,"active_connection":"team","model":"gw-claude-opus-5-5",
+        "session_titles":"off", "connections":{"team":{"config":{"gateway":gateway}}}});
+    let file = f.home.path().join("config.json");
+    fs::write(&file, cfg.to_string()).unwrap();
+    let mut t = Terminal::run(f.cmd(&[]).env("TEAM_KEY", "fixture-only"), 25, 110);
+    t.wait("Ask anything");
+    t.send("\x1bp");
+    let request = f.request("/shared/v1/models");
+    assert_eq!(
+        header(&request, "authorization"),
+        Some("Bearer fixture-only")
+    );
+    reply(
+        request,
+        200,
+        json!({"data":[{"id":"gw-gemini-test"},{"id":"gw-claude-test"}]}),
+    );
+    t.wait("gw-gemini-test");
+    t.send("\r");
+    t.wait("shortcuts");
+    t.send("\x1bp");
+    t.wait("gw-claude-test");
+    assert!(f.server.try_recv().unwrap().is_none());
+    t.send("\x1b");
+    t.wait("shortcuts");
+    cfg = f.read("config.json");
+    cfg["connections"]["team"]["models"] = json!(["edited-list"]);
+    fs::write(&file, cfg.to_string()).unwrap();
+    t.send("\x1bp");
+    t.wait_for("edited-list", "gw-claude-test");
+    t.send("\x1b");
+    t.wait("shortcuts");
+    t.finish();
+    assert!(f.server.try_recv().unwrap().is_none());
+    assert_eq!(f.read("config.json")["model"], "gw-gemini-test");
+}

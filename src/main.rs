@@ -253,10 +253,11 @@ enum Action {
 }
 
 fn startup_error(cli: &Cli, message: impl std::fmt::Display) -> ExitCode {
-    report_startup_error(cli.json && cli.prompt.is_some(), message)
+    report_startup_error(cli.json && cli.prompt.is_some(), message);
+    ExitCode::from(2)
 }
 
-fn report_startup_error(json_task: bool, message: impl std::fmt::Display) -> ExitCode {
+fn report_startup_error(json_task: bool, message: impl std::fmt::Display) {
     ui_eprintln!("{message}");
     if json_task {
         ui_println!(
@@ -264,7 +265,6 @@ fn report_startup_error(json_task: bool, message: impl std::fmt::Display) -> Exi
             json!({"type":"result","status":"error","summary":message.to_string()})
         );
     }
-    ExitCode::from(2)
 }
 
 fn main() -> Result<ExitCode> {
@@ -279,7 +279,10 @@ fn main() -> Result<ExitCode> {
     let json_task = cli.json && cli.prompt.is_some()
         || matches!(cli.command, Some(Action::RunSession { json: true, .. }));
     match dispatch(cli) {
-        Err(error) if json_task => Ok(report_startup_error(true, format!("{error:#}"))),
+        Err(error) if json_task => {
+            report_startup_error(true, format!("{error:#}"));
+            Ok(ExitCode::from(2))
+        }
         result => result,
     }
 }

@@ -34,13 +34,14 @@ pub(crate) fn discover_models(
     route: &Route,
     oauth: &OpenAi,
 ) -> Result<Vec<(String, Option<String>)>> {
+    let route = route.discovery();
     if route.mode == "google" {
         sdk::google_ready()?;
         bail!(
             "Vertex AI does not list models here. Enter a model ID such as google/gemini-4-neon or claude-opus-5-5."
         );
     }
-    let http = Transport::new(store, route, oauth, None)?;
+    let http = Transport::new(store, &route, oauth, None)?;
     let result = match route.provider.as_str() {
         "copilot" => sdk::invoke(store, json!({"operation":"models"}), false)?,
         ANTHROPIC => http.request("/v1/models", None, None)?,

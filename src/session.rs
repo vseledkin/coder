@@ -507,7 +507,18 @@ impl Session {
             json,
         };
         if resume {
-            s.load_shared(fork)?;
+            s.load_shared(fork).inspect_err(|error| {
+                if task {
+                    // Still under the session lock. An unreadable session must
+                    // never be saved over by a partially initialized runner.
+                    if let Err(write) = s
+                        .dir
+                        .write(".state/last_error.txt", error.to_string().as_bytes())
+                    {
+                        ui_eprintln!("Could not save the task diagnostic: {write}");
+                    }
+                }
+            })?;
             // Older Coder releases used the local directory name. Freehand
             // and the provider session header both require a UUID.
             let id = s.extra["session_id"]

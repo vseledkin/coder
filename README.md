@@ -197,9 +197,12 @@ opens the full draft. The model receives the full text.
 
 Up and Ctrl+R recall the current conversation, then earlier inputs from
 this folder, then other folders. The history includes up to 1,000 messages
-from other sessions. Alt+P opens the model picker. It uses a saved list
-when the session still matches the connection profile. Otherwise it shows
-cached or bundled names during discovery. If the service lists models and
+from other sessions. Alt+P opens the model picker. It picks up edits to a
+saved list while the session still matches the connection profile.
+Otherwise it shows cached or bundled names during discovery. The picker
+and `coder models` use the gateway's shared `api_base` for discovery, even
+when a Claude model uses a separate `anthropic_api_base` for inference.
+Changing protocols on the same gateway reuses the list. If the service lists models and
 a typed name is missing, Coder offers close matches. You can use the typed
 name anyway or press Esc to keep your current model.
 
@@ -1061,6 +1064,10 @@ The task stays outside the normal session list and call trace.
 Check `.state/meta.json` or the last JSON event for the stop reason.
 Like the Freehand container runner, a turn or cost cap is a controlled
 stop. A provider error or exhausted ChatGPT plan returns exit code 1.
+If another process holds the task lock, Coder exits with code 2 and leaves
+its state alone. If Coder owns the lock but cannot read malformed metadata,
+it exits with code 1 and writes a diagnostic to `.state/last_error.txt`.
+The transcript and metadata remain available for repair.
 Metadata records model latency separately from completed waits on HTTP
 429 and server errors in `throttle_waits` and `throttle_wait_s`.
 
@@ -1154,7 +1161,10 @@ version. Some tests seed existing sessions with the Python persistence API.
 Each Rust case must invoke the binary. Tests use temporary homes, local
 providers, fake tokens and real Bash processes. The Vertex cases exercise
 the Google Rust SDK against a local token exchange and verify how both
-programs configure Gemini and Claude.
+programs configure Gemini and Claude. The suite also checks image recovery
+after a stream error, HTTP client identification, Bash hooks, lock contention
+and malformed task metadata. For these comparisons the bridge uses Coder's
+own user agent and the Rust JSON error message.
 
 `make parity-copilot` uses `uv`, Python 3.13 and the native Microsoft
 Copilot SDK. The first run downloads the SDK's verified runtime bundle

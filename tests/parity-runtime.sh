@@ -12,8 +12,26 @@ export UV_CACHE_DIR="$PWD/target/uv-cache"
 cd "$work"
 uv venv -q --python 3.13 venv
 uv pip install -q --python venv/bin/python pytest rich prompt_toolkit 'anthropic[vertex]>=1.13,<2'
-suites="transport runtime providers azure bedrock empty_replies context_window chat_images anthropic_images upstream_faults stream_stall service_tier trust failures vertex"
+suites="transport runtime providers azure bedrock empty_replies context_window chat_images anthropic_images upstream_faults stream_stall service_tier trust failures vertex image_recovery provider_http hardening"
 for suite in $suites; do
+    if [ "$suite" = provider_http ]; then
+        # Keep the gateway and its header assertions intact. Use Coder's
+        # running version and replace both Python entry points.
+        sed -E -e '/result = subprocess.run\(\[sys.executable, "-I", str\(h/,/timeout=20\)/c\
+            result = __import__("task_bridge").run_runner(h)
+' -e 's/runtime.Agent\(h\)/__import__("task_bridge").Agent(h)/g' \
+            -e 's/f"freehand\/\{__version__\}"/"coder\/" + __import__("task_bridge").VERSION/g' \
+            "tests/test_provider_http.py" > "tests/test_coder_provider_http.py"
+        continue
+    fi
+    if [ "$suite" = hardening ]; then
+        # Python owns the competing session lock. Coder must respect it.
+        sed -e '/^def test_pre_and_post_bash_hooks_block_and_record/,/^def test_a_pre_bash_hook/s/runtime.Agent(h)/__import__("task_bridge").Agent(h)/' \
+            -e 's/runtime.main()/__import__("task_bridge").run_runner(h).returncode/g' \
+            -e 's/"JSONDecodeError" in/"is not valid JSON" in/' \
+            tests/test_hardening.py > tests/test_coder_hardening.py
+        continue
+    fi
     if [ "$suite" = vertex ]; then
         sed -E -e 's/rt[.]Agent[(]h[)]/__import__("task_bridge").Agent(h)/g' \
             -e 's/return cli[.]main[(].*$/return __import__("task_bridge").login(*args)/' \
@@ -36,7 +54,9 @@ for prefix in '' coder_; do
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
         venv/bin/python -m pytest --tb=short -q "$@" \
-        -k "login_vertex or gemini_on_vertex or claude_on_vertex or \
+        -k "streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
+            main_leaves_a_busy_session or main_does_not_truncate or \
+            login_vertex or gemini_on_vertex or claude_on_vertex or \
             tier_reaches_the_wire or rejected_tier_does_not_retry or a_websocket_that_only_pings or \
             commands_run_with_the_persons_permissions or without_a_wait_budget_http_errors or \
             strict_gateway_accepts or rejected_image_data or 422_content_schema or 422_missing_tool_call or \
