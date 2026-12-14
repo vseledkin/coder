@@ -253,9 +253,12 @@ impl Session {
         let cfg = &mut self.record.config;
         apply_model(cfg, &route.model);
         if !explicit_effort {
-            if let Some(effort) = cfg["model_options"][&route.model]["reasoning_effort"]
-                .as_str()
-                .or_else(|| cfg["model_defaults"]["reasoning_effort"].as_str())
+            if cfg["model_options"]
+                .as_object()
+                .is_some_and(|options| !options.is_empty())
+                && let Some(effort) = cfg["model_options"][&route.model]["reasoning_effort"]
+                    .as_str()
+                    .or_else(|| cfg["model_defaults"]["reasoning_effort"].as_str())
             {
                 route.effort = effort.into();
             }

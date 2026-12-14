@@ -415,7 +415,17 @@ their original endpoint.
 
 The `/effort` picker uses the selected provider and model. The synced
 catalog takes priority over bundled Freehand effort metadata. Changing
-models selects the nearest supported level. Responses requests honor
+models keeps an available level or selects the closest positive level,
+preferring the higher level on ties. Use `/effort off` where supported.
+For a simple toggle, `/effort on` selects `high`. The picker uses the same
+labels. A model without configurable levels leaves the setting alone.
+
+For ordinary sessions, an explicit context window takes priority over a
+cached exact model limit, a built-in window and finally the offline catalog.
+Catalog sync uses the smallest valid limit reported for an ID across hosts.
+An exact capability record takes priority over a short-name alias.
+
+Responses requests honor
 `service_tier` from session settings. If the provider rejects encrypted
 reasoning after a model switch, Coder removes those reasoning items and
 retries once, preserving the visible conversation and tool results.
@@ -1089,6 +1099,14 @@ tokens, $1 per million cached tokens and $50 per million output tokens.
 
 ## Development
 
+Run `make check` for formatting, Clippy, the all-feature test suite and
+[Lean verification of Coder's design](verification/README.md). With Elan
+installed, `make prove` uses the pinned Lean 4 toolchain to check the models
+and replay fresh observations from the Rust tests. It also checks the first
+secure WebSocket turn with Vertex disabled. Building and using Coder and
+running the following Rust checks require only the Rust toolchain and
+the usual native build dependencies.
+
 ```sh
 cargo test --locked
 cargo test --locked --all-features
@@ -1114,6 +1132,8 @@ Responses, Chat Completions and Anthropic. These comparisons run offline
 with and without tools, including variants with image and tool histories.
 Another 34 cases compare how both runtimes decode provider replies into
 saved messages, visible text, tool calls, and output-limit details.
+The catalog comparison checks both bundled inventories, 5,148 context-window
+lookups and 7,853 service and model effort lookups.
 
 `make parity-cli` uses `uv` and Python 3.13 to run selected upstream CLI tests
 against both programs. Each run uses isolated homes and local services.
@@ -1170,6 +1190,9 @@ archive checksum. Set `NVIM_BIN` to the absolute path of a local Neovim
 0.12 or newer to skip the editor download. Your editor profile and
 credentials are excluded from the test environment.
 
-Ported behavior, service presets and the bundled reasoning options in
-`src/efforts.json` come from Microsoft Freehand.
+Ported behavior, service presets and the bundled data in `src/efforts.json`
+and `src/capabilities.json` come from Microsoft Freehand. The two files
+contain the effort and model tables from its offline models.dev snapshot
+(upstream source SHA-256 `54c11b505e87be6cc09a8a40dd19a85f3767652624e5c27e7299f79942755a36`).
+See [the models.dev MIT license](LICENSE-models.dev).
 See [the upstream MIT license](LICENSE-Freehand) and [the pi-mono license](LICENSE-pi-mono) for compaction.

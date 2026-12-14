@@ -1080,6 +1080,7 @@ fn secure_websocket_first_turn_negotiates_tls_and_survives_a_failed_handshake() 
     t.wait("Ask anything");
     t.send("hey\r");
 
+    let mut handshakes = Vec::new();
     for transport in ["WebSocket", "HTTPS fallback"] {
         let start = Instant::now();
         let mut stream = loop {
@@ -1112,12 +1113,24 @@ fn secure_websocket_first_turn_negotiates_tls_and_survives_a_failed_handshake() 
             "Expected a ClientHello on {transport}"
         );
         // Refuse the handshake. No test CA or credentials are needed.
+        handshakes.extend([u64::from(header[0]), u64::from(payload[0])]);
         stream.write_all(&[21, 3, 3, 0, 2, 2, 40]).unwrap();
     }
     t.wait("Stopped");
     t.wait("shortcuts");
     t.send("/status\r");
     t.wait("model calls 0");
+    let responsive = t.screen.screen().contents().contains("model calls 0");
     let output = t.finish();
     assert!(!output.contains("panicked"));
+    let meta: Value = serde_json::from_slice(
+        &fs::read(super::runtime::session(&f).join(".state/meta.json")).unwrap(),
+    )
+    .unwrap();
+    let calls = meta["model_calls"].as_u64().unwrap();
+    assert_eq!(calls, 0);
+    super::design::observe(
+        "tls.json",
+        &[handshakes, vec![u64::from(responsive), calls]],
+    );
 }

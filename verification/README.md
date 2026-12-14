@@ -1,0 +1,66 @@
+# Coder’s executable design
+
+Run `make prove` from the project root with Cargo and Elan on PATH. Elan uses
+the [pinned Lean version](lean-toolchain). The package depends only on Lean.
+`make check` adds rustfmt and Clippy. `make test` runs the default Rust tests
+without Lean. No provider account or Freehand checkout is needed.
+
+```text
+User prompt and connection settings
+├── Effort.fit         choose an offered reasoning level
+└── Design.step        handle one provider exchange
+    ├── Transport      submit → WebSocket → optional HTTP fallback
+    │   └── failure    return control, preserve the reply count
+    └── Agent          account for a reply and decide whether to continue
+        ├── answer     finish
+        ├── empty      stop on the third consecutive empty reply
+        ├── cutoff     continue within the turn limit
+        └── tool       check completeness and Bash permission
+            └── Journal    reserve → launch → record
+                └── interrupted reservation → report interruption on resume
+```
+
+## What the kernel checks
+
+[Design](Coder/Design.lean) composes the connection and turn models. Each
+completed exchange starting with a ready connection returns it to ready.
+Successful delivery has the same effect on the agent for any sequence of
+upgrade rejections. A failed exchange leaves the reply count unchanged.
+For an active step within budget, the change in the agent's Bash count
+equals the number of executions of the corresponding journal slot.
+
+| Model and contract | Rust evidence required by the replay |
+|---|---|
+| [Transport](Coder/Transport.lean) preserves an installed TLS backend and excludes the modeled crash over arbitrary event histories. Eligible upgrade rejection disables further upgrades for that connection. | [Terminal](../tests/cli/terminal.rs) launches `coder --allow-bash`, sends `hey`, rejects two TLS ClientHellos, runs `/status`, checks zero model calls and quits normally. [Runtime](../tests/cli/runtime.rs) independently observes GET, POST, POST across two prompts after a rejected upgrade. |
+| [Agent](Coder/Agent.lean) bounds model calls, tool requests and executions for arbitrary reply lists. Incomplete calls cannot increment executions. Terminal states are stable. | [CLI histories](../tests/cli/design.rs) record the scripted inputs, final status, persisted model and tool counts, and bytes appended by Bash. Cases include refused permission, incomplete arguments marked by the provider, a cutoff, empty replies and a reset of the empty-reply count. |
+| [Journal](Coder/Journal.lean) bounds a single reserved slot to one launch over arbitrary histories. Resuming a pending or launched slot prevents replay even if Bash is granted later. | [Crash recovery](../tests/cli/runtime.rs) kills a running process after an append, resumes without a grant, and observes tool availability, interrupted results and the final file length. |
+| [Effort](Coder/Effort.lean) minimizes a score encoding distance and upward tie-breaking for ranks 0 through 5. It preserves a supported request and never replaces a positive request with off if any positive level is available. | [Catalog](../src/catalog/tests.rs) runs the production cache lookup and model fit for all 64 subsets and all six requested levels. [Freehand comparison](../src/agent/conformance.rs) checks the source catalog separately with `make parity`. |
+
+## Replay and trust boundary
+
+[The runner](check.sh) builds the proofs, runs the complete locked all-feature
+Rust suite, then repeats the TLS witness without default features. The two
+TLS captures must match. Each run writes fresh numeric arrays, revision,
+working-tree status, toolchain information, proof source and logs under
+`target/verification/run.*/`. A missing receipt fails the check.
+[The case inventory](Coder.lean) computes the expected rows independently.
+Generated theorems use `by decide` on exact list equality, including order and
+multiplicity. [The audit](Audit.lean) checks transitive dependencies against
+`propext`, `Classical.choice` and `Quot.sound`. A final negative control changes
+the successful status observation to a dead composer and requires Lean to
+reject the equality.
+
+The Rust harness, fixture setup, observation encoding, compiler and OS are
+trusted. The TLS fixture observes ClientHello bytes before encryption. HTTP
+methods come from a separate loopback fixture. The model assumes ordinary
+storage and scheduling, a fixed permission per prompt, distinct tool slots,
+one tool at most per reply, no compaction or concurrent steering, and no
+transport retries beyond the modeled fallback. It describes the dual-provider
+startup hazard explicitly. It makes no claim about every possible Rust panic,
+a remote service, or every path in Coder. The universal results apply to the
+Lean definitions. Agreement with Rust covers the captured inputs and effects.
+
+To extend the check, specify the rule and prove it, register the theorem in
+`Audit.lean`, add cases to `Coder.lean`, and collect observations through the
+real Rust entry point. Add any new receipt name to `check.sh` and verify that
+changing a captured outcome fails replay.

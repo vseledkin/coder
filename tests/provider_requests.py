@@ -200,7 +200,29 @@ with tempfile.TemporaryDirectory() as temp:
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     sys.path.insert(0, str(runtime))
     import providers
-    if sys.argv[1:] == ["pricing"]:
+    if sys.argv[1:] == ["catalog"]:
+        # The session API resolves built-in overrides before its offline snapshot.
+        package = Path(temp) / "freehand"
+        package.mkdir()
+        for name in ("__init__.py", "modelmetadata.py", "model-metadata.json", "session.py"):
+            shutil.copyfile(Path("external/FreeHand-main/src/freehand") / name, package / name)
+        shutil.copytree(runtime, package / "runtime")
+        sys.path.insert(0, temp)
+        from freehand import modelmetadata, session
+
+        windows = {}
+        for model in set(modelmetadata.bundled()) | set(session.CONTEXT_WINDOWS):
+            windows[model] = session.context_window(model, cache={})
+        for model in ("vendor/gpt-4o", "team/o3@pool", "openai/gpt-5@team",
+                      "vendor/gpt-6-astra", "gw-claude-opus-5-5", "unlisted/unknown"):
+            windows[model] = session.context_window(model, cache={})
+        efforts = modelmetadata.bundled_efforts()
+        routes = [[f"https://{host}", model,
+                   modelmetadata.efforts([efforts], f"https://{host}", model)]
+                  for host, models in efforts.items() for model in models]
+        print(json.dumps(dict(models=modelmetadata.bundled(), windows=windows,
+                              efforts=efforts, routes=routes), sort_keys=True))
+    elif sys.argv[1:] == ["pricing"]:
         import agent
         pricing(agent, Path(temp))
     elif sys.argv[1:] == ["replies"]:

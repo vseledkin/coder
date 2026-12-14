@@ -1,5 +1,5 @@
 .PHONY: help build install login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
-.PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity
+.PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
 
 CARGO ?= cargo
 CODER = $(CARGO) run --quiet --locked --
@@ -40,7 +40,8 @@ help:
 		'  make build          Build the CLI' \
 		'  make install        Install the release binary with Cargo' \
 		'  make test           Run the default test suite' \
-		'  make check          Check formatting, lint and test all features' \
+		'  make prove          Check the Lean design and replay Rust test observations' \
+		'  make check          Run formatting, Clippy, tests and Lean verification' \
 		'  make parity         Compare a local task with the Python reference' \
 		'  make parity-terminal  Compare full-screen behavior in pseudo-terminals' \
 		'  make parity-cli     Run upstream CLI cases against both programs' \
@@ -95,7 +96,10 @@ test:
 check:
 	$(CARGO) fmt --check
 	$(CARGO) clippy --locked --all-targets --all-features -- -D warnings
-	$(CARGO) test --locked --all-features
+	$(MAKE) prove
+
+prove:
+	CARGO="$(CARGO)" sh verification/check.sh
 
 .PHONY: parity-cli parity-acp parity-terminal parity-runtime parity-copilot parity-neovim
 parity-neovim: build

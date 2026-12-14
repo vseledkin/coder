@@ -1,0 +1,7 @@
+name = "coder"
+version = "0.1.0"
+defaultTargets = ["Coder"]
+leanOptions = { warningAsError = true }
+
+[[lean_lib]]
+name = "Coder"

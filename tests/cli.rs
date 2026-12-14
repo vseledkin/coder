@@ -4,8 +4,12 @@
 
 #[path = "cli/acp.rs"]
 mod acp;
+#[path = "cli/catalog.rs"]
+mod catalog;
 #[path = "cli/copilot.rs"]
 mod copilot;
+#[path = "cli/design.rs"]
+mod design;
 #[path = "cli/gateway.rs"]
 mod gateway;
 #[path = "cli/history.rs"]

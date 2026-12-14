@@ -2,6 +2,11 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod capabilities;
+#[cfg(test)]
+mod tests;
+pub(crate) use capabilities::window;
+
 use crate::{
     auth::{Store, field},
     config::Route,
@@ -65,6 +70,14 @@ pub(crate) fn efforts(store: &Store, route: &Route) -> Vec<&'static str> {
     LEVELS[1..].to_vec()
 }
 
+pub(crate) fn effort_label<'a>(level: &'a str, offered: &[&str]) -> &'a str {
+    match level {
+        "none" => "off",
+        "high" if offered == ["none", "high"] => "on",
+        _ => level,
+    }
+}
+
 pub(crate) fn fit(store: &Store, route: &mut Route) {
     let options = efforts(store, route);
     if options.contains(&route.effort.as_str()) {
@@ -90,7 +103,13 @@ fn levels(options: &Value) -> Option<String> {
         match field(opt, "type") {
             Some("effort") if opt["values"].is_array() => {
                 known = true;
-                found.extend(opt["values"].as_array()?.iter().filter_map(Value::as_str));
+                found.extend(
+                    opt["values"]
+                        .as_array()?
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|v| LEVELS.contains(v)),
+                );
             }
             Some("toggle") => {
                 known = true;
@@ -111,34 +130,7 @@ fn levels(options: &Value) -> Option<String> {
     })
 }
 
-fn merge(entry: &mut Value, info: &Value) {
-    for (src, dest) in [
-        ("context", "context_window"),
-        ("output", "max_output_tokens"),
-    ] {
-        if let Some(n) = info["limit"][src]
-            .as_u64()
-            .filter(|n| (1..=100_000_000).contains(n))
-        {
-            entry[dest] = json!(n.min(entry[dest].as_u64().unwrap_or(n)));
-        }
-    }
-    if let Some(r) = info["reasoning"].as_bool() {
-        entry["reasoning"] = json!(r && entry["reasoning"] != false);
-    }
-    if let Some(inputs) = info["modalities"]["input"].as_array() {
-        let set: BTreeSet<_> = inputs
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|s| {
-                !s.is_empty()
-                    && entry["input_modalities"]
-                        .as_array()
-                        .is_none_or(|a| a.iter().any(|v| v == s))
-            })
-            .collect();
-        entry["input_modalities"] = json!(set);
-    }
+fn add_details(entry: &mut Value, info: &Value) {
     if let Some(name) = field(info, "name") {
         entry["display_name"] = json!(name);
     }
@@ -182,12 +174,7 @@ pub(crate) fn sync(
     ensure!(data.len() as u64 <= MAX_BYTES, "Catalog too large");
     let raw: Value = serde_json::from_slice(&data)?;
     let providers = raw.as_object().context("Expected provider catalog")?;
-    let exact: BTreeSet<_> = providers
-        .values()
-        .filter_map(|p| p["models"].as_object())
-        .flat_map(|m| m.keys().map(String::as_str))
-        .collect();
-    let mut updates = serde_json::Map::new();
+    let mut updates = capabilities::build(providers);
     let mut efforts = json!({});
     for (name, p) in providers {
         let Some(models) = p["models"].as_object() else {
@@ -209,16 +196,28 @@ pub(crate) fn sync(
                 }
                 efforts[service][slug] = json!(offered);
             }
-            merge(updates.entry(slug.clone()).or_insert(json!({})), info);
-            if let Some((_, bare)) = slug.rsplit_once('/')
-                && !exact.contains(bare)
-                && !bare.is_empty()
-            {
-                merge(updates.entry(bare.to_owned()).or_insert(json!({})), info);
+            let mut details = json!({});
+            add_details(&mut details, info);
+            let details = details.as_object().expect("model details are an object");
+            if !details.is_empty() {
+                for id in [
+                    Some(slug.as_str()),
+                    slug.rsplit_once('/').map(|(_, bare)| bare),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|id| !id.is_empty())
+                {
+                    updates
+                        .entry(id)
+                        .or_insert(json!({}))
+                        .as_object_mut()
+                        .expect("catalog entries are objects")
+                        .extend(details.clone());
+                }
             }
         }
     }
-    updates.retain(|_, v| v.as_object().is_some_and(|m| !m.is_empty()));
     let count = updates.len();
     ensure!(
         count > 0 || efforts != json!({}),
@@ -260,9 +259,8 @@ pub(crate) fn discovered(store: &Store, items: &[Value]) -> Result<()> {
         if let Some(visibility) = field(item, "visibility") {
             entry["visibility"] = json!(visibility);
         }
-        if let Some(inputs) = item["input_modalities"].as_array() {
-            entry["input_modalities"] =
-                json!(inputs.iter().filter_map(Value::as_str).collect::<Vec<_>>());
+        if let Some(inputs) = capabilities::modalities(&item["input_modalities"]) {
+            entry["input_modalities"] = json!(inputs);
         }
         updates.insert(id.to_owned(), entry);
     }

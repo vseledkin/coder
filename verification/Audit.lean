@@ -1,0 +1,22 @@
+import Coder
+import Lean
+
+open Lean in
+def audit (names : List Name) : CoreM Unit := do
+  for n in names do
+    let axioms ← collectAxioms n
+    IO.println s!"{n} depends on {axioms}"
+    for a in axioms do
+      unless [``propext, ``Quot.sound, ``Classical.choice].contains a do
+        throwError "{n} depends on unexpected axiom {a}"
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``Design.preserves, ``Design.valid_history,
+  ``Design.returns_ready, ``Design.failure_preserves_calls, ``Design.projection, ``Design.executions_agree,
+  ``Effort.optimal, ``Effort.offered, ``Effort.preserved, ``Effort.positive, ``Effort.tie_up, ``Effort.nearest,
+  ``Transport.step_safe, ``Transport.history_safe, ``Transport.no_reupgrade,
+  ``Transport.recover, ``Agent.preserves, ``Agent.valid_history,
+  ``Agent.incomplete_never_executes, ``Agent.terminal_stable,
+  ``Journal.preserves, ``Journal.at_most_once, ``Journal.no_replay,
+  ``Journal.permission_on_resume]

@@ -355,12 +355,14 @@ impl Screen {
                 .collect();
         }
         if let Some(prefix) = q.strip_prefix("/effort ") {
-            return self
+            let offered = self
                 .status
                 .efforts
                 .as_deref()
-                .unwrap_or(&["low", "medium", "high", "xhigh", "max"])
+                .unwrap_or(&["low", "medium", "high", "xhigh", "max"]);
+            return offered
                 .iter()
+                .map(|level| crate::catalog::effort_label(level, offered))
                 .filter(|s| s.starts_with(prefix))
                 .map(|m| format!("/effort {m}"))
                 .collect();

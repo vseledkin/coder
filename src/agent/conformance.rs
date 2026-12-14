@@ -176,3 +176,58 @@ fn reference_parity_pricing_and_rounding() {
     );
     println!("{n} price checks matched");
 }
+
+#[test]
+#[ignore = "requires the reference checkout and Python 3"]
+fn reference_parity_offline_model_catalog() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store(temp.path().to_owned());
+    let cases = fixtures("catalog");
+    for (name, data) in [
+        ("models", include_str!("../capabilities.json")),
+        ("efforts", include_str!("../efforts.json")),
+    ] {
+        let inventory: Value = serde_json::from_str(data).unwrap();
+        assert!(
+            cases[0][name] == inventory,
+            "bundled {name} inventory changed"
+        );
+    }
+    let routes = cases[0]["routes"].as_array().unwrap();
+    assert!(routes.len() >= 7853);
+    for case in routes {
+        let route = Route {
+            provider: RESPONSES.into(),
+            base: case[0].as_str().unwrap().into(),
+            model: case[1].as_str().unwrap().into(),
+            effort: "high".into(),
+            mode: "none".into(),
+            key: None,
+            gateway: Value::Null,
+        };
+        assert_eq!(
+            json!(crate::catalog::efforts(&store, &route)),
+            case[2],
+            "{case}"
+        );
+    }
+    println!("{} effort lookups matched", routes.len());
+    let windows = cases[0]["windows"].as_object().unwrap();
+    assert!(windows.len() >= 5142);
+    let mut mismatches = Vec::new();
+    for (model, expected) in windows {
+        let meter = crate::usage::Meter::new(&store, model, &Value::Null);
+        let actual = meter.meta()["context_window"].clone();
+        if actual != *expected {
+            mismatches.push(format!("{model} expected {expected} got {actual}"));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "{} of {} context windows differed, including {:?}",
+        mismatches.len(),
+        windows.len(),
+        &mismatches[..mismatches.len().min(5)]
+    );
+    println!("{} context window lookups matched", windows.len());
+}

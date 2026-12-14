@@ -1099,3 +1099,15 @@ fn manual_shell_output_is_visible_without_expanding_the_model_commands() {
     press(&mut s, K::Char('o'), M::CONTROL);
     assert!(lines(&draw(&mut s, 90, 40)).join("\n").contains("file 500"));
 }
+
+#[test]
+fn reasoning_picker_shows_on_only_for_a_toggle() {
+    let mut screen = Screen::default();
+    screen.status.efforts = Some(vec!["none", "high"]);
+    screen.insert("/effort o");
+    assert_eq!(screen.choices(), ["/effort off", "/effort on"]);
+    screen.status.efforts = Some(vec!["none", "low", "high"]);
+    assert_eq!(screen.choices(), ["/effort off"]);
+    screen.status.efforts = Some(vec![]);
+    assert!(screen.choices().is_empty());
+}

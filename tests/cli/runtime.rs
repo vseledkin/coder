@@ -361,6 +361,20 @@ fn crash_during_bash_recovers_call_without_executing_it_twice() {
     reply(req, 200, text("recovered"));
     success(child);
     assert_eq!(fs::read(f.home.path().join("once")).unwrap(), b"x");
+    super::design::observe(
+        "recovery.json",
+        &[vec![
+            b["tools"].as_array().unwrap().len() as u64,
+            input
+                .iter()
+                .filter(|i| {
+                    i["type"] == "function_call_output"
+                        && i["output"].as_str().unwrap().contains("Interrupted")
+                })
+                .count() as u64,
+            fs::metadata(f.home.path().join("once")).unwrap().len(),
+        ]],
+    );
 }
 
 #[test]
@@ -1897,14 +1911,18 @@ fn refusing_websocket_falls_back_once_for_the_connection() {
     writeln!(keys, "first").unwrap();
     let handshake = f.request("/responses");
     assert_eq!(handshake.method().as_str(), "GET");
+    let mut methods = vec![u64::from(handshake.method().as_str() == "POST")];
     handshake.respond(Response::empty(404)).unwrap();
     let first = f.request("/responses");
     assert_eq!(first.method().as_str(), "POST");
+    methods.push(u64::from(first.method().as_str() == "POST"));
     reply(first, 200, text("first"));
     writeln!(keys, "second").unwrap();
     let second = f.request("/responses");
     assert_eq!(second.method().as_str(), "POST");
+    methods.push(u64::from(second.method().as_str() == "POST"));
     reply(second, 200, text("ok"));
+    super::design::observe("fallback.json", &[methods]);
     writeln!(keys, "/quit").unwrap();
     assert!(
         child

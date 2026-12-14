@@ -159,19 +159,16 @@ impl Meter {
                 .find_map(|id| cache["models"].get(id)?.get(key).filter(|v| !v.is_null()))
                 .unwrap_or(&Value::Null)
         };
-        let window = [
-            &settings["context_window"],
-            cached("context_window"),
-            &bundled["context_window"],
-        ]
-        .into_iter()
-        .find_map(Value::as_u64)
-        .filter(|n| *n > 0);
-        let window = if settings["benchmark"] == true {
-            settings["context_window"].as_u64()
-        } else {
-            window
-        };
+        let window = settings["context_window"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .or_else(|| {
+                if settings["benchmark"] == true {
+                    None
+                } else {
+                    crate::catalog::window(model, &base, &cache, bundled)
+                }
+            });
         let configured = &settings["pricing_per_token"];
         let synced = cached("pricing");
         let (pricing, fallback_pricing) = if configured.as_object().is_some_and(|m| !m.is_empty()) {

@@ -639,8 +639,31 @@ impl Console<'_> {
                 (!args.is_empty()).then_some(std::path::Path::new(args)),
             )?,
             "/model" | "/effort" => {
+                let offered =
+                    (cmd == "/effort").then(|| crate::catalog::efforts(self.store, route));
+                if offered.as_ref().is_some_and(Vec::is_empty) {
+                    ui_println!("The reasoning effort of {} cannot be set.", route.model);
+                    return Ok(false);
+                }
                 if !args.is_empty() {
-                    if cmd == "/model" {
+                    if let Some(levels) = &offered {
+                        let level = levels
+                            .iter()
+                            .find(|&&level| {
+                                args == level || args == crate::catalog::effort_label(level, levels)
+                            })
+                            .with_context(|| {
+                                let choices = levels
+                                    .iter()
+                                    .map(|l| crate::catalog::effort_label(l, levels))
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                format!("Unsupported reasoning effort. Available levels: {choices}")
+                            })?;
+                        route.effort = (*level).into();
+                        s.record.route = route.clone();
+                        s.record.save(&s.dir)?;
+                    } else {
                         let mut next = route.clone();
                         let name = if crate::terminal::enabled() {
                             let Some(name) = crate::terminal::dialog::model(args, &route.model)
@@ -654,16 +677,6 @@ impl Console<'_> {
                         next.select_model(&name);
                         s.change_model(self.store, &mut next, false)?;
                         *route = next;
-                    } else {
-                        let offered = crate::catalog::efforts(self.store, route);
-                        ensure!(
-                            offered.contains(&args),
-                            "Unsupported reasoning effort. Available levels: {}",
-                            offered.join(", ")
-                        );
-                        route.effort = args.into();
-                        s.record.route = route.clone();
-                        s.record.save(&s.dir)?;
                     }
                     if cmd == "/model" && self.cli.model.is_some() {
                         self.cli.model = Some(route.model.clone());
@@ -677,7 +690,14 @@ impl Console<'_> {
                         cmd == "/model",
                     )?;
                 }
-                ui_println!("{} · {}", route.model, route.effort);
+                if let Some(levels) = offered {
+                    ui_println!(
+                        "Reasoning effort: {}",
+                        crate::catalog::effort_label(&route.effort, &levels)
+                    );
+                } else {
+                    ui_println!("{} · {}", route.model, route.effort);
+                }
             }
             "/context" if crate::terminal::enabled() => {
                 crate::terminal::editor(s.dir.0.join("transcript.json"))
