@@ -84,15 +84,36 @@ impl Log {
         }
     }
 
+    pub fn foreground(&mut self, step: Step) {
+        self.push(Entry::Commands(vec![step]));
+        self.foreground_step = Some(self.entries.len() - 1);
+    }
+
     pub fn running(&self) -> Option<&Step> {
-        let Entry::Commands(group) = self.entries.get(self.active_step?)? else {
+        let Entry::Commands(group) = self
+            .entries
+            .get(self.foreground_step.or(self.active_step)?)?
+        else {
             return None;
         };
         group.last()
     }
 
     pub fn update_step(&mut self, output: String, finished: bool) {
-        let Some(index) = self.active_step else {
+        self.update_command(output, finished, false);
+    }
+
+    pub fn update_foreground(&mut self, output: String, finished: bool) {
+        self.update_command(output, finished, true);
+    }
+
+    fn update_command(&mut self, output: String, finished: bool, foreground: bool) {
+        let slot = if foreground {
+            &mut self.foreground_step
+        } else {
+            &mut self.active_step
+        };
+        let Some(index) = *slot else {
             return;
         };
         if let Some(Entry::Commands(group)) = self.entries.get_mut(index)
@@ -100,7 +121,7 @@ impl Log {
         {
             if finished {
                 step.started = None;
-                self.active_step = None;
+                *slot = None;
             }
             if output == "[stopped]" && !step.output.is_empty() {
                 if !step.output.ends_with('\n') {

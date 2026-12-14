@@ -48,6 +48,32 @@ pub struct Control {
     _screen: Option<crate::terminal::Guard>,
 }
 
+/// The shell worker inherits only the current invocation's Bash grant and
+/// execution limits. Its cancellation flag and deadline belong to it alone.
+#[derive(Clone)]
+pub(crate) struct Manual {
+    timeout: Option<Duration>,
+    bash_timeout: u64,
+    output_chars: usize,
+    policy: Value,
+}
+
+impl Manual {
+    pub(crate) fn start(self, cancelled: Arc<AtomicBool>) -> Control {
+        let control = Control {
+            allow_bash: true,
+            bash_timeout: self.bash_timeout,
+            output_chars: self.output_chars,
+            shell_policy: self.policy,
+            ..Control::base(cancelled)
+        };
+        control
+            .deadline
+            .set(self.timeout.and_then(|d| Instant::now().checked_add(d)));
+        control
+    }
+}
+
 impl Control {
     pub fn new(cli: &Cli) -> Result<Self> {
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -97,17 +123,31 @@ impl Control {
         interactive: bool,
     ) -> Result<Self> {
         let mut control = Self {
+            interactive,
+            _screen: screen,
+            allow_bash: cli.allow_bash,
+            json: cli.json,
+            timeout: cli.timeout_s.map(Duration::from_secs),
+            input,
+            ..Self::base(cancelled)
+        };
+        control.configure(cli, &Value::Null)?;
+        Ok(control)
+    }
+
+    fn base(cancelled: Arc<AtomicBool>) -> Self {
+        Self {
             task: None,
             check_stream: Cell::new(0),
             check_tool: Cell::new(false),
             check_dir: None,
             acp: None,
-            interactive,
-            _screen: screen,
-            allow_bash: cli.allow_bash,
-            json: cli.json,
+            interactive: false,
+            _screen: None,
+            allow_bash: false,
+            json: false,
             cancelled,
-            cost_limit: cli.max_cost_usd,
+            cost_limit: None,
             retries: 4,
             stream_retries: 5,
             budget: None,
@@ -116,18 +156,16 @@ impl Control {
             bash_timeout: 120,
             output_chars: 40_000,
             shell_policy: Value::Null,
-            timeout: cli.timeout_s.map(Duration::from_secs),
+            timeout: None,
             deadline: Cell::new(None),
-            input,
+            input: None,
             pending: RefCell::default(),
             text: RefCell::default(),
             print_summaries: crate::reasoning::Print::Hidden,
             summaries: RefCell::default(),
             tty: io::stdin().is_terminal(),
             ws_off: Cell::new(false),
-        };
-        control.configure(cli, &Value::Null)?;
-        Ok(control)
+        }
     }
 
     pub fn configure(&mut self, cli: &Cli, settings: &Value) -> Result<()> {
@@ -157,6 +195,14 @@ impl Control {
             None | Some(0) => 40_000,
             Some(n) => usize::try_from(n).unwrap_or(usize::MAX),
         };
+        if self._screen.is_some() {
+            crate::terminal::manual_settings(self.allow_bash.then(|| Manual {
+                timeout: self.timeout,
+                bash_timeout: self.bash_timeout,
+                output_chars: self.output_chars,
+                policy: self.shell_policy.clone(),
+            }));
+        }
         Ok(())
     }
 
@@ -227,7 +273,7 @@ impl Control {
             && !self.ws_off.get()
             && self.cost_limit.is_none()
     }
-    pub fn reserve(&self) -> Option<String> {
+    pub fn reserve(&self) -> Option<Input> {
         let eligible = |line: &Input| {
             let s = &line.text;
             !s.trim().is_empty()
@@ -238,7 +284,7 @@ impl Control {
         if let Some(q) = self.queue() {
             let mut q = q.lines();
             return if q.front().is_some_and(eligible) {
-                q.pop_front().map(|line| line.text)
+                q.pop_front()
             } else {
                 None
             };
@@ -248,7 +294,7 @@ impl Control {
             q.push_back(self.input.as_ref()?.try_recv().ok()?);
         }
         if q.front().is_some_and(eligible) {
-            q.pop_front().map(|line| line.text)
+            q.pop_front()
         } else {
             None
         }

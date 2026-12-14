@@ -157,7 +157,13 @@ inserts it after the cursor. Use `u` to undo and `i` to resume typing.
 Type `?` on an empty draft for shortcut help. In Bash mode, prefix a
 command with `!` to run it yourself and add its output to the next model
 request. Use `!!` to keep the command and output out of model context.
-Output may still be saved locally in the session's `log/outputs` folder.
+In the full-screen terminal, both forms run immediately during a model
+turn. Esc or Ctrl+C stops the foreground command and leaves the model
+running. A completed `!` command shares text and exit status at the next
+step. If the model finishes first, the output waits for your next message.
+Filenames in this output do not attach images automatically. Manual
+commands use temporary output storage. The terminal, shell environment,
+hooks and files created by the command can still contain local data.
 A leading space sends a command as literal text. For example, ` !pwd`
 goes to the model, while `!pwd` runs locally when Bash is enabled.
 
@@ -1144,8 +1150,11 @@ tokens, $1 per million cached tokens and $50 per million output tokens.
 Run `make check` for formatting, Clippy, the all-feature test suite and
 [Lean verification of Coder's design](verification/README.md). With Elan
 installed, `make prove` uses the pinned Lean 4 toolchain to check the models
-and replay fresh observations from the Rust tests. It also checks the first
-secure WebSocket turn with Vertex disabled. Building and using Coder and
+and replay fresh observations from the Rust tests. Lean checks every compiled
+test name and result against the [test plan](verification/rust-tests.txt).
+The runner repeats the first secure WebSocket turn with Vertex disabled.
+With the local Freehand checkout present, it also runs the reference tests
+using Python 3. Building and using Coder and
 running the following Rust checks require only the Rust toolchain and
 the usual native build dependencies.
 
@@ -1161,8 +1170,8 @@ callbacks, a test Copilot adapter, and real local Bash commands. They require
 no provider accounts. The reference checkout under `external/` is read-only
 and is unnecessary for building or running the port.
 
-`make parity` is an opt-in comparison requiring the reference checkout and
-Python 3. It runs a temporary copy of the Python runtime and the Rust CLI
+`make parity` runs just the reference comparisons using Python 3. It runs
+a temporary copy of the Python runtime and the Rust CLI
 against the same scripted Responses server. It compares the prompt, model,
 effort, tool call and result, file side effect, partial answer, cutoff note,
 usage, and final answer.
@@ -1217,7 +1226,9 @@ full-screen and theme tests against both executables in pseudo-terminals.
 They cover setup, help paging, initial prompts, terminal restoration and
 appearance notifications. Paired editing tests also check clipboard contents,
 merging local edits, overwrite confirmation, recovery and the next model
-request. Session switches check paste numbering, empty forks, parent preservation and
+request. Two cases hold a response open to check immediate `!` and `!!`
+execution and inspect the next model request. Session switches check
+paste numbering, empty forks, parent preservation and
 the model and effort sent after `/branch` and `/new`. The same fragmented
 summary stream runs in each of the three
 `/thinking` modes. All homes are temporary.

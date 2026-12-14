@@ -3,7 +3,9 @@
 Run `make prove` from the project root with Cargo and Elan on PATH. Elan uses
 the [pinned Lean version](lean-toolchain). The package depends only on Lean.
 `make check` adds rustfmt and Clippy. `make test` runs the default Rust tests
-without Lean. No provider account or Freehand checkout is needed.
+without Lean. No provider account or Freehand checkout is needed. If
+`external/FreeHand-main` is present, Python 3 is needed for the additional
+reference suite. The runner lists those omissions in a standalone build.
 
 ```text
 User prompt and connection settings
@@ -11,6 +13,7 @@ User prompt and connection settings
 ├── Preferences        separate launch options from saved choices
 ├── Switch             branch, start fresh or change the turn budget
 ├── Draft              keep attachments with the current prompt during recall and retries
+├── Manual             authorize a shell command and decide whether its output can be shared
 ├── Startup            lock the task before loading saved state
 ├── Discovery          choose the model list endpoint and credential header
 ├── Binding            resolve an MCP name against the editor's saved history
@@ -38,6 +41,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Manual](Coder/Manual.lean) requires a grant and an available session. Only an exited, shared command that escaped cancellation and timeout contributes context. Any history of private commands contributes none. | [Shell policy](../src/shell/policy.rs) is checked against the Lean rendering. [Terminal tests](../tests/cli/terminal.rs) hold a real request open across six combinations of permission, private mode, interruption and late completion. They record execution, copies of output in requests and transcripts, and attached image counts. |
 | [Switch](Coder/Switch.lean) handles empty and populated forks, a fresh chat and the next prompt's turn budget. It composes the preference history and agent bounds. | [Branch tests](../tests/cli/options.rs) drive eight combinations of command, history and launch flags. They observe session creation, prior input, active settings and saved settings. [Budget tests](../tests/cli/limits.rs) count calls and stops across nine switches with a cutoff followed by a possible answer. |
 | [Draft](Coder/Draft.lean) keeps images out of the busy queue, preserves drafts across retries and history navigation, and removes clipboard captures from submitted input recall while retaining file order. | [Terminal tests](../src/terminal/tests/attachments.rs) drive 16 combinations of drops, clipboard images, busy turns and recovery through the editor, session writer and replay. Another 32 cases submit after four Up or Down keys, starting with or without a capture. |
 | [Preferences](Coder/Preferences.lean) projects any sequence of resumed runs, messages, explicit selections and external updates onto the saved settings. An unflagged resume sees exactly those settings. | [Options](../tests/cli/options.rs) compares provider requests, saved JSON and the next unflagged request for eight combinations of mode, model and effort. Two command cases check independent changes. A terminal case adds a concurrent writer and checks the refreshed transcript and route. |
@@ -50,6 +54,24 @@ equals the number of executions of the corresponding journal slot.
 | [Journal](Coder/Journal.lean) bounds a single reserved slot to one launch over arbitrary histories. Resuming a pending or launched slot prevents replay even if Bash is granted later. | [Crash recovery](../tests/cli/runtime.rs) kills a running process after an append, resumes without a grant, and observes tool availability, interrupted results and the final file length. |
 | [Effort](Coder/Effort.lean) minimizes a score encoding distance and upward tie-breaking for ranks 0 through 5. It preserves a supported request and never replaces a positive request with off if any positive level is available. | [Catalog](../src/catalog/tests.rs) runs the production cache lookup and model fit for all 64 subsets and all six requested levels. [Freehand comparison](../src/agent/conformance.rs) checks the source catalog separately with `make parity`. |
 
+## What each test contributes
+
+[Suite.lean](Suite.lean) compares [the test plan](rust-tests.txt) to
+libtest discovery, then checks the name and outcome of each test in
+the fresh reports. The first column is `core`, `macos` or `reference`.
+The second column names the Rust test. The optional third column names
+its semantic observation file and matching definition in [Coder.lean](Coder.lean).
+The runner rejects missing, duplicate or unexpected tests and observations.
+Only reference tests may be ignored in the primary run. The runner checks
+them separately when Freehand is present.
+
+The inventory check is a Lean program that reads Cargo reports. It trusts
+the assertions in each ordinary Rust test. Semantic replay additionally
+compares measured behavior to an independent model with a kernel-checked
+theorem. Preserve process, I/O and integration coverage when consolidating
+tests. Remove a redundant scenario only when the remaining harness still
+exercises its inputs and observes its effects.
+
 ## Replay and trust boundary
 
 [The runner](check.sh) builds the proofs, runs the complete locked all-feature
@@ -60,9 +82,19 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Three negative controls require
-Lean to reject a dead composer after TLS failure, continuation of the wrong
-session, and a clipboard marker leaking into recall after recovery.
+`propext`, `Classical.choice` and `Quot.sound`. Five negative controls require
+Lean to reject a missing test, an inverted Rust privacy check, a dead composer
+after TLS failure, continuation of the wrong session and a clipboard marker
+leaking into recall after recovery.
+
+For the two pure shell predicates, [Manual.lean](Coder/Manual.lean) defines
+the semantics of conjunctions over immutable Boolean parameters and renders
+them as Rust. The kernel checks the entire policy file against that rendering
+on every run, including the parameter names and negations. This link trusts
+the small renderer and Rust's implementation of the Boolean operations.
+Argument construction, parsing, queue scheduling, shell execution and the
+compiler remain outside that source check. The PTY cases exercise those
+boundaries with a loopback provider.
 
 The draft model starts with resolved text, file and clipboard parts. It
 models one submission at a time and navigation through submitted rows.
@@ -97,7 +129,8 @@ startup hazard explicitly. It makes no claim about every possible Rust panic,
 a remote service, or every path in Coder. The universal results apply to the
 Lean definitions. Agreement with Rust covers the captured inputs and effects.
 
-To extend the check, specify the rule and prove it, register the theorem in
-`Audit.lean`, add cases to `Coder.lean`, and collect observations through the
-real Rust entry point. Add any new receipt name to `check.sh` and verify that
-changing a captured outcome fails replay.
+Register new Rust tests in `rust-tests.txt`. To extend semantic replay, specify
+the rule and prove it, register the theorem in `Audit.lean`, add cases to
+`Coder.lean` and collect observations through the real Rust entry point.
+Add the observation name to the test's row in `rust-tests.txt` and verify
+that changing a captured outcome fails replay.

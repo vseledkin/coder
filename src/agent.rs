@@ -662,7 +662,7 @@ fn deliver_queue(
                 settings,
                 route,
                 line.expanded.as_deref().unwrap_or(&line.text),
-                Some(&line.drops),
+                line.attachments(),
                 crate::session::Delivery::Queued,
             )
         }) {

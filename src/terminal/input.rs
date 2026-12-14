@@ -905,10 +905,15 @@ impl Screen {
                         return tx.send("/quit".to_owned().into()).is_ok();
                     }
                     if self.busy.is_some() {
+                        if text.starts_with('!') {
+                            self.start_manual(text);
+                            return true;
+                        }
                         self.queued.lines().push_back(super::Input {
                             text,
                             drops,
                             expanded,
+                            origin: super::Origin::Draft,
                         });
                         return true;
                     } else if text.starts_with('!') || crate::console::is_command(&text) {
@@ -927,6 +932,7 @@ impl Screen {
                             text,
                             drops,
                             expanded,
+                            origin: super::Origin::Draft,
                         })
                         .is_ok();
                 }

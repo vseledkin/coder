@@ -202,6 +202,9 @@ fn clipboard_only_submission_leaves_no_recall_entry_or_attachment_in_the_next_ch
     let sent = enter(&mut s);
     assert_eq!(sent.drops.len(), 1);
     assert!(s.history.is_empty());
+    s.insert("Explain [Image #1] notation");
+    assert!(enter(&mut s).drops.is_empty());
+    assert_eq!(s.history, ["Explain [Image #1] notation"]);
     load(&mut s, "child");
     s.insert("literal [Image #1]");
     assert!(enter(&mut s).drops.is_empty());
@@ -242,22 +245,6 @@ fn a_switched_session_releases_images_pastes_and_history_recovery() {
     assert!(s.cleared_drops.is_none() && s.drops.is_empty() && s.pastes.is_empty());
     ctrl_v(&mut s);
     assert_eq!(s.input, "[Image #1] ");
-}
-
-#[test]
-fn recalled_text_cannot_claim_another_drafts_clipboard_bytes() {
-    let mut s = Screen::default();
-    s.history.push("ordinary [Image #1] text".into());
-    ctrl_v(&mut s);
-    press(&mut s, K::Up, M::NONE);
-    assert_eq!(s.input, "ordinary [Image #1] text");
-    assert!(s.drops.is_empty());
-    press(&mut s, K::Down, M::NONE);
-    assert_eq!(s.drops["[Image #1]"], CLIP);
-    press(&mut s, K::Up, M::NONE);
-    let sent = enter(&mut s);
-    assert!(sent.drops.is_empty());
-    assert_eq!(s.history.last().unwrap(), "ordinary [Image #1] text");
 }
 
 #[test]
@@ -311,9 +298,17 @@ fn navigating_submitted_rows_keeps_captures_with_the_pending_draft() {
             for i in 0..4 {
                 let key = if bits & (1 << i) != 0 { K::Up } else { K::Down };
                 press(&mut s, key, M::NONE);
+                if s.input == "literal [Image #1]" {
+                    assert!(s.drops.is_empty());
+                } else if clipboard && s.input.starts_with("pending ") {
+                    assert_eq!(s.drops["[Image #1]"], CLIP);
+                }
             }
             let sent = enter(&mut s);
             let pending = sent.text.starts_with("pending ");
+            if !pending {
+                assert_eq!(s.history.last(), Some(&sent.text));
+            }
             assert!(pending || matches!(sent.text.as_str(), "older" | "literal [Image #1]"));
             assert_eq!(sent.drops.len(), usize::from(clipboard && pending));
             if clipboard && pending {

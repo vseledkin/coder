@@ -88,6 +88,7 @@ pub(super) struct Log {
     pub entries: VecDeque<Entry>,
     pub partial: String,
     active_step: Option<usize>,
+    foreground_step: Option<usize>,
     height: usize,
     pub rows: Rows,
     pub starts: Vec<usize>,
@@ -118,6 +119,7 @@ impl Log {
         if self.entries.len() > 10000 {
             self.entries.pop_front();
             self.active_step = self.active_step.and_then(|i| i.checked_sub(1));
+            self.foreground_step = self.foreground_step.and_then(|i| i.checked_sub(1));
             self.invalidate();
         }
     }

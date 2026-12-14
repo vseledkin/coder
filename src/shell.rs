@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod policy;
+
 use std::io::{Read, Seek};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
@@ -72,6 +74,44 @@ pub fn spec() -> Value {
         "required":["command","description"],"additionalProperties":false}})
 }
 
+/// Run an explicit ! or !! command. Only a completed, shared command
+/// produces context. The result is prose and can never be executed as input.
+pub(crate) fn manual(line: &str, session: Option<&Path>, control: &Control) -> Option<String> {
+    if !policy::may_run(control.allow_bash, session.is_some()) {
+        ui_eprintln!("Start with --allow-bash to run commands.");
+        return None;
+    }
+    let raw = line.strip_prefix('!')?;
+    let private = raw.starts_with('!');
+    let command = raw.strip_prefix('!').unwrap_or(raw).trim();
+    if command.is_empty() {
+        return None;
+    }
+    let outcome = call(
+        "bash",
+        &json!({"command":command}).to_string(),
+        session,
+        control,
+        None,
+    );
+    let Some(code) = outcome.exit_code else {
+        if !control.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            ui_eprintln!("{}", crate::terminal::clean(&outcome.text));
+        }
+        return None;
+    };
+    if !policy::may_share(private, outcome.killed, control.check().is_err()) {
+        return None;
+    }
+    let output = outcome
+        .text
+        .rsplit_once('\n')
+        .map_or("", |(body, _)| body.trim_end());
+    Some(format!(
+        "I ran this command myself:\n$ {command}\n{output}\n[exit {code}]"
+    ))
+}
+
 pub(crate) fn call(
     name: &str,
     arguments: &str,
@@ -134,16 +174,16 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         }
         control.check()?;
     }
-    let path = log.map(Path::to_owned).unwrap_or_else(|| {
-        session
-            .join("log/outputs")
-            .join(format!("{}.txt", uuid::Uuid::new_v4()))
-    });
-    let mut file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
+    let mut file = if let Some(path) = log {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(path)?
+    } else {
+        // Manual commands, including private !! commands, have no tool log.
+        tempfile::tempfile()?
+    };
     let header = format!("$ {}\n", args.command);
     std::io::Write::write_all(&mut file, header.as_bytes())?;
     let output_start = header.len() as u64;
@@ -263,7 +303,7 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         );
     }
     control.check()?;
-    let (text, chars) = shown_output(file, &path, output_start, control.output_chars)?;
+    let (text, chars) = shown_output(file, log, output_start, control.output_chars)?;
     if control.interactive && !crate::terminal::enabled() {
         ui_eprintln!("{tail}");
     }
@@ -310,23 +350,19 @@ fn live_preview(file: &std::fs::File, start: u64, len: u64) -> std::io::Result<S
 /// Bound reads of large logs before truncating by Unicode character count.
 fn shown_output(
     mut file: std::fs::File,
-    path: &Path,
+    path: Option<&Path>,
     start: u64,
     limit: usize,
 ) -> Result<(String, usize)> {
     const MAX_BYTES: u64 = 4_000_000;
     let len = file.metadata()?.len().saturating_sub(start);
+    let location = path.map_or_else(String::new, |p| format!("; full output: {}", p.display()));
     file.seek(std::io::SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
     if len > MAX_BYTES {
         file.by_ref().take(MAX_BYTES / 2).read_to_end(&mut bytes)?;
         bytes.extend_from_slice(
-            format!(
-                "\n…[{} bytes omitted here; full output: {}]…\n",
-                len - MAX_BYTES,
-                path.display()
-            )
-            .as_bytes(),
+            format!("\n…[{} bytes omitted here{location}]…\n", len - MAX_BYTES,).as_bytes(),
         );
         file.seek(std::io::SeekFrom::Start(start + len - MAX_BYTES / 2))?;
     }
@@ -346,10 +382,9 @@ fn shown_output(
         .map_or(0, |(i, _)| i);
     Ok((
         format!(
-            "{}\n…[{} chars truncated; full output: {}]…\n{}",
+            "{}\n…[{} chars truncated{location}]…\n{}",
             &text[..start],
             count - limit,
-            path.display(),
             &text[end..]
         ),
         count,

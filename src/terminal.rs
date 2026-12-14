@@ -9,6 +9,7 @@ mod editing;
 mod editor;
 use editing::Prompt;
 mod input;
+mod manual;
 pub(crate) use input::reserved;
 mod markdown;
 mod notify;
@@ -58,6 +59,7 @@ macro_rules! ui_eprint {($($a:tt)*)=>{{ $crate::terminal::output(format_args!($(
 
 #[derive(Default)]
 struct Status {
+    shell_dir: Option<std::path::PathBuf>,
     live: Option<Box<crate::console::Live>>,
     image_limit: Option<u64>,
     efforts: Option<Vec<&'static str>>,
@@ -70,6 +72,7 @@ struct Status {
     cost: Option<String>,
 }
 enum Update {
+    ManualSettings(Option<crate::control::Manual>),
     ModelNames(mpsc::Sender<Option<Vec<String>>>),
     Dialog(dialog::Dialog),
     QuestionsDone,
@@ -142,6 +145,9 @@ pub fn output(args: std::fmt::Arguments<'_>, err: bool, newline: bool) {
 }
 pub fn active(busy: bool) {
     send(Update::Active(busy));
+}
+pub(crate) fn manual_settings(settings: Option<crate::control::Manual>) {
+    send(Update::ManualSettings(settings));
 }
 pub fn editor(path: std::path::PathBuf) {
     // Keep the turn lock until the editor has closed the shared transcript.
@@ -314,6 +320,7 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
     let auth = crate::transport::credential_label(store, r);
     let prefix = if s.meter.plan_pricing() { "≈" } else { "" };
     send(Update::Status(Status {
+        shell_dir: s.path().map(std::path::Path::to_owned),
         live: Some(Box::new(crate::console::Live::new(s))),
         image_limit: Some(crate::images::limit(&s.record.config)),
         efforts: Some(crate::catalog::efforts(store, r)),
@@ -419,13 +426,29 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
     send(Update::Session(s.record.id.clone(), log, history, commands));
 }
 
+#[derive(Default, Clone)]
+pub(crate) enum Origin {
+    #[default]
+    Draft,
+    Shell,
+    /// A shell that finished after its turn. Attach without opening a new turn.
+    Context(String),
+}
+
 /// Keep dropped files with their draft through queuing, withdrawal and submission.
 #[derive(Default, Clone)]
 pub(crate) struct Input {
     pub text: String,
+    pub origin: Origin,
     /// The prompt for a queued user command. Keep its spelling for withdrawal.
     pub expanded: Option<String>,
     pub drops: crate::images::Drops,
+}
+impl Input {
+    /// Only user drafts can request files. Command output may name arbitrary paths.
+    pub(crate) fn attachments(&self) -> Option<&crate::images::Drops> {
+        matches!(self.origin, Origin::Draft).then_some(&self.drops)
+    }
 }
 impl From<String> for Input {
     fn from(text: String) -> Self {
@@ -525,6 +548,8 @@ impl Drop for Restore {
 }
 #[derive(Default)]
 struct Screen {
+    shell: Option<crate::control::Manual>,
+    foreground: Option<manual::Job>,
     appearance: theme::Appearance,
     dialog: Option<dialog::Dialog>,
     copy_picker: Option<copy::Pending>,
@@ -645,6 +670,7 @@ impl Screen {
 
     fn update(&mut self, u: Update) -> bool {
         match u {
+            Update::ManualSettings(settings) => self.shell = settings,
             Update::ModelNames(reply) => self
                 .models
                 .request(self.status.source.as_deref_mut(), reply),
@@ -780,6 +806,7 @@ impl Screen {
                 {
                     // A login or deleted-session recovery can already have
                     // restored the pending input. Keep only what it references.
+                    self.foreground = None;
                     self.pastes
                         .retain(|body| self.input.contains(body.as_str()));
                     crate::images::retain_referenced(&mut self.drops, &self.input);
@@ -871,6 +898,7 @@ impl Screen {
             }
             *dirty = true;
         }
+        *dirty |= self.poll_manual(tx);
         true
     }
 
@@ -997,6 +1025,16 @@ impl Screen {
             // Apply the new busy state before deciding what Ctrl-C should do.
             if !self.apply_updates(&rx, &tx, &mut dirty) {
                 return Ok(());
+            }
+            if let Some(job) = &self.foreground {
+                if let Event::Key(k) = event
+                    && (k.code == event::KeyCode::Esc
+                        || k.code == event::KeyCode::Char('c')
+                            && k.modifiers.contains(event::KeyModifiers::CONTROL))
+                {
+                    job.cancel();
+                }
+                continue;
             }
             if self.models.waiting.is_some() {
                 if let Event::Key(k) = event

@@ -1,3 +1,4 @@
+import Coder.Manual
 import Coder.Draft
 import Coder.Switch
 import Coder.Preferences
@@ -167,3 +168,17 @@ def Coder.navigation : List (List Nat) :=
       (next, browse view row)) (0, initial)
     [hasClip.toNat, bits, (result.visible.contains (.text 1)).toNat,
      (result.visible.contains (.text 2)).toNat, (result.visible.contains (.clipboard 1)).toNat]
+
+open Coder.Manual in
+def Coder.manual : List (List Nat) :=
+  [(false, false, false, false), (false, true, false, false),
+   (true, true, false, false), (true, false, false, false),
+   (true, false, true, false), (true, false, false, true)].map fun (grant, hidden, stop, late) =>
+    let env : Field → Bool := fun
+      | .granted => grant
+      | .available => true
+      | .privateMode => hidden
+      | .killed | .cancelled => stop
+    let visible := (deliver ⟨env, !stop, !late⟩).isSome.toNat
+    [grant.toNat, hidden.toNat, stop.toNat, late.toNat, (allows env runGuard).toNat,
+     visible, visible, 0]

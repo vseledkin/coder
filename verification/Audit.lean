@@ -12,6 +12,7 @@ def audit (names : List Name) : CoreM Unit := do
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``Manual.authorization, ``Manual.sharing, ``Manual.delivered_only_if, ``Manual.private_history,
   ``Draft.no_clipboard, ``Draft.recall_stable, ``Draft.paths_in_order,
   ``Draft.queue_text_only, ``Draft.restore_exact, ``Draft.retries,
   ``Draft.row_isolated, ``Draft.navigation_preserves, ``Draft.return_to_draft,

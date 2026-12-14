@@ -935,16 +935,19 @@ impl Session {
         self.save("running")
     }
 
-    pub fn shell_context(&mut self, r: &Route, command: &str, result: &str) -> Result<()> {
+    pub fn shell_context(&mut self, r: &Route, text: &str) -> Result<()> {
         self.prepare(r)?;
-        let text = format!("$ {command}\n{result}");
-        let item = message(&r.provider, "user", &text);
+        let item = message(&r.provider, "user", text);
         if let Some(previous) = &mut self.rollback {
             previous.push(item.clone());
         }
         self.items.push(item);
         self.log(json!({"type":"user","context_only":true,"text":text}))?;
-        self.save("idle")
+        self.save("idle")?;
+        ui_eprintln!(
+            "The model will see this output with your next message (!! runs without sharing)."
+        );
+        Ok(())
     }
 
     pub fn pending(&self, tail: &[Value], usage: &Value) -> Result<()> {

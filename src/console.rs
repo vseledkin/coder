@@ -334,6 +334,12 @@ pub fn run(
                     }
                     match session.reclaim() {
                         Ok(true) => break input,
+                        _ if matches!(input.origin, crate::terminal::Origin::Context(_)) => {
+                            ui_eprintln!(
+                                "The session is unavailable. Command output was not shared."
+                            );
+                            continue;
+                        }
                         Ok(false) => (),
                         Err(_) if crate::terminal::enabled() && !session.dir.0.try_exists()? => {
                             session = driver.new_session(
@@ -369,11 +375,21 @@ pub fn run(
                             crate::config::settings(store)?["show_thinking"] == "full",
                         );
                         crate::terminal::status(&session, &route, store);
-                        crate::terminal::delivered(&input.text);
+                        if !matches!(input.origin, crate::terminal::Origin::Context(_)) {
+                            crate::terminal::delivered(&input.text);
+                        }
                     }
                 }
                 input
             };
+            if let crate::terminal::Origin::Context(id) = input.origin {
+                if id == session.record.id && driver.control.allow_bash {
+                    session.shell_context(&route, &input.text)?;
+                } else {
+                    ui_eprintln!("The session changed. Command output was not shared.");
+                }
+                continue;
+            }
             let line = input.text.trim_end();
             hints.dismiss(line);
             if line.is_empty() {
@@ -382,23 +398,10 @@ pub fn run(
             if matches!(line, "/quit" | "/exit") {
                 break 'chat;
             }
-            if let Some(command) = line.strip_prefix('!') {
-                if !driver.control.allow_bash {
-                    ui_eprintln!("Start with --allow-bash to run commands.");
-                    continue;
-                }
-                let private = command.starts_with('!');
-                let command = command.strip_prefix('!').unwrap_or(command);
+            if line.starts_with('!') {
                 driver.control.begin();
-                let result = crate::shell::call(
-                    "bash",
-                    &json!({"command":command}).to_string(),
-                    session.path(),
-                    &driver.control,
-                    None,
-                );
-                if !private {
-                    session.shell_context(&route, command, &result.text)?;
+                if let Some(text) = crate::shell::manual(line, session.path(), &driver.control) {
+                    session.shell_context(&route, &text)?;
                 }
                 continue;
             }
@@ -429,7 +432,7 @@ pub fn run(
             let line = input.expanded.as_deref().unwrap_or(line);
             let first_exchange = session.items.is_empty() && session.record.title.is_empty();
             match driver
-                .turn(&mut session, &route, line, Some(&input.drops))
+                .turn(&mut session, &route, line, input.attachments())
                 .and_then(|turn| turn.answer)
             {
                 Err(error) => ui_eprintln!("{error:#}"),

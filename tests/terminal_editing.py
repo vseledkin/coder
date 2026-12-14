@@ -341,3 +341,55 @@ def test_paste_numbers_restart_when_switching_sessions(tmp_path, isolated_home, 
     finally:
         term.close()
         srv.close()
+
+
+@pytest.mark.parametrize("prefix", ["!", "!!"])
+def test_busy_manual_shell(tmp_path, isolated_home, prefix):
+    """Keep the first response open until the shell has run and displayed its output."""
+    import threading
+    from fakes import call
+
+    work = tmp_path / "work"
+    work.mkdir()
+    session.set_trust(work, True)
+    session.save_setting("session_titles", "off")
+    session.save_setting("mid_turn_steering", False)
+    requested = threading.Event()
+    release = threading.Event()
+
+    def held(body):
+        requested.set()
+        release.wait(15)
+        return [call("bash", 1, command="printf tool-result", description="Report tool result")]
+
+    srv = FakeResponses([held, [say("finished task")]])
+    session.save_setting("api_base", srv.url)
+    term = Pty([], work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test"))
+    try:
+        term.wait_for("Ask anything", 8)
+        term.send("start task\r")
+        assert requested.wait(8)
+        cmd = "printf '%s%s' shell- result | tee ran; exit 7"
+        term.send(prefix + cmd + "\r")
+        term.wait_for("shell-result", 5)
+        assert (work / "ran").read_text() == "shell-result"
+        if prefix == "!":
+            term.wait_for("at its next step", 5)
+        assert len(srv.requests) == 1
+        release.set()
+        term.wait_for("finished task", 8)
+        term.wait_for("Worked for", 8)
+        term.send("\x04")
+        assert term.wait_exit(6) == 0
+        assert len(srv.requests) == 2
+        texts = [part.get("text") for item in srv.requests[1]["input"]
+                 if item.get("role") == "user" for part in item["content"]]
+        shared = f"I ran this command myself:\n$ {cmd}\nshell-result\n[exit 7]"
+        assert texts.count(shared) == int(prefix == "!")
+        if prefix == "!!":
+            assert "shell-result" not in str(srv.requests)
+            assert cmd not in str(srv.requests)
+    finally:
+        release.set()
+        term.close()
+        srv.close()

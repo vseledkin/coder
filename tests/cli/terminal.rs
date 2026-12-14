@@ -1178,3 +1178,119 @@ fn gateway_picker_survives_protocol_switches_and_refreshes_saved_models() {
     assert!(f.server.try_recv().unwrap().is_none());
     assert_eq!(f.read("config.json")["model"], "gw-gemini-test");
 }
+
+#[test]
+fn foreground_shell_during_inference() {
+    let mut rows = Vec::new();
+    for (allow, private, stop, late) in [
+        (false, false, false, false),
+        (false, true, false, false),
+        (true, true, false, false),
+        (true, false, false, false),
+        (true, false, true, false),
+        (true, false, false, true),
+    ] {
+        let f = Fixture::new();
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({"api_base":f.base,"session_titles":"off","mid_turn_steering":false,"projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}}).to_string(),
+        )
+        .unwrap();
+        let mut t = Terminal::sized(&f, if allow { &["--allow-bash"] } else { &[] }, 32, 120);
+        t.wait("Ask anything");
+        t.send("initial\r");
+        let first = f.request("/responses");
+        t.wait("esc to interrupt");
+        let prefix = if private { "!!" } else { "!" };
+        let wait = if stop || late {
+            "while [ ! -f release ]; do sleep 0.04; done; "
+        } else {
+            ""
+        };
+        fs::write(
+            f.home.path().join("fixture.png"),
+            b"\x89PNG\r\n\x1a\nfixture",
+        )
+        .unwrap();
+        let command = format!(
+            "printf x >> count; echo foreground-$(printf ready) @fixture.png; {wait}exit 7"
+        );
+        t.send(&format!("{prefix}{command}\r"));
+        if !allow {
+            t.wait("Start with --allow-bash");
+        } else {
+            t.wait("foreground-ready");
+            if stop {
+                t.send("\x1b");
+                t.wait("stopped");
+            } else if !late && !private {
+                t.wait("at its next step");
+            }
+        }
+        let before = fs::read(f.home.path().join("count")).unwrap_or_default();
+        if allow && !late {
+            reply(first, 200, bash("printf agent-output"));
+        } else {
+            reply(first, 200, text("initial finished"));
+            t.wait("initial finished");
+            if late {
+                fs::write(f.home.path().join("release"), "").unwrap();
+                t.wait("with your next message");
+            }
+            t.wait("shortcuts");
+            t.send("follow up\r");
+        }
+        let mut req = f.request("/responses");
+        let payload = body(&mut req);
+        let input = payload["input"].to_string();
+        let copies = input.matches("foreground-ready").count();
+        let images = input.matches("input_image").count();
+        assert_eq!(images, 0, "Shell output must stay text");
+        if copies > 0 {
+            let expected = format!(
+                "I ran this command myself:\n$ {command}\nforeground-ready @fixture.png\n[exit 7]"
+            );
+            assert!(
+                payload["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["role"] == "user" && item["content"][0]["text"] == expected),
+                "{input}"
+            );
+        } else {
+            assert!(!input.contains("printf x >> count"), "{input}");
+        }
+        if late || !allow {
+            assert!(input.contains("follow up"), "{input}");
+        } else {
+            assert!(input.contains("agent-output"), "{input}");
+        }
+        reply(req, 200, text("completed next request"));
+        t.wait("completed next request");
+        t.finish();
+        let after = fs::read(f.home.path().join("count")).unwrap_or_default();
+        assert_eq!(before, after);
+        assert!(before.len() <= 1);
+        let dir = super::runtime::session(&f);
+        let transcript = fs::read_to_string(dir.join("transcript.json")).unwrap();
+        for path in fs::read_dir(dir.join("log/outputs")).unwrap() {
+            assert!(
+                !fs::read_to_string(path.unwrap().path())
+                    .unwrap()
+                    .contains("foreground-")
+            );
+        }
+        rows.push(vec![
+            allow.into(),
+            private.into(),
+            stop.into(),
+            late.into(),
+            before.len() as u64,
+            copies as u64,
+            transcript.matches("foreground-ready").count() as u64,
+            images as u64,
+        ]);
+    }
+    super::design::observe("manual.json", &rows);
+}

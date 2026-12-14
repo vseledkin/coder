@@ -35,8 +35,8 @@ pub(super) fn enabled(route: &Route, setting: &Value) -> bool {
 // Keep original queue order on a failed steer, a tool boundary or a disconnect.
 struct Chain<'a> {
     control: &'a Control,
-    waiting: Option<String>,
-    prior: Vec<(Value, String)>,
+    waiting: Option<crate::terminal::Input>,
+    prior: Vec<(Value, crate::terminal::Input)>,
 }
 impl Drop for Chain<'_> {
     fn drop(&mut self) {
@@ -130,7 +130,7 @@ async fn exchange(
             _=tick.tick()=>{
                 if last.elapsed()>=control.idle || progress.elapsed()>=control.idle*4{return Err(interrupted())}
                 if !blocked&&chain.waiting.is_none()&&completed.is_none()&&let Some(id)=&current&&let Some(text)=control.reserve(){
-                    let steer=json!({"type":"response.steer","previous_response_id":id,"input":text});
+                    let steer=json!({"type":"response.steer","previous_response_id":id,"input":text.text});
                     chain.waiting=Some(text);
                     socket.send(Message::text(steer.to_string())).await.map_err(|_|interrupted())?;
                 }
@@ -166,7 +166,7 @@ async fn exchange(
                     ensure!(accepted, "Unexpected model continuation");
                     let text = chain.waiting.take().context("Missing queued message")?;
                     control.reset_stream();
-                    crate::terminal::delivered(&text);
+                    crate::terminal::delivered(&text.text);
                     chain.prior.push((previous, text));
                     accepted = false;
                 }
@@ -212,7 +212,11 @@ async fn exchange(
                 .flatten()
                 .any(|v| v["type"] == "function_call");
             if blocked || tool || chain.waiting.is_none() {
-                *continued.borrow_mut() = std::mem::take(&mut chain.prior);
+                *continued.borrow_mut() = chain
+                    .prior
+                    .drain(..)
+                    .map(|(reply, input)| (reply, input.text))
+                    .collect();
                 return Ok(completed);
             }
         }

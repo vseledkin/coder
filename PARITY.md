@@ -3,6 +3,8 @@
 The reference is the checkout under `external/FreeHand-main`. The Browser
 and Desktop interfaces are excluded. Browser-based OAuth callbacks and
 standalone HTML session exports remain part of the CLI.
+Confirmed upstream defects and the behavior Coder must preserve are
+tracked in [freehand-bugs.md](freehand-bugs.md).
 
 ## Reproduce the checks
 
@@ -12,12 +14,12 @@ that checkout.
 
 | Command | Evidence | Limits |
 |---|---|---|
-| `make check` | Formatting, Clippy and `make prove`, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Eleven reference-dependent tests run separately. |
-| `make prove` | [Lean design](verification/README.md), all-feature Rust tests, TLS with and without Vertex, sixteen observation comparisons and three negative controls | Proofs apply to the model. Implementation evidence covers the replayed cases. |
+| `make check` | Formatting, Clippy and `make prove`, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Eleven reference tests run when the checkout is present. |
+| `make prove` | [Lean design](verification/README.md), every Rust test result against the checked-in plan, TLS with and without Vertex, seventeen observation comparisons, the manual shell policy source and five negative controls | The kernel checks model proofs, observation equality and the two rendered predicates. The Lean test runner checks test identities and outcomes. |
 | `make parity` | 1,316 request bodies and 34 decoded replies across three APIs, 213 pricing checks, 5,148 context windows, 7,853 effort lookups, streamed output limits, tool effects, shared locks, alternating turns with a live Freehand agent, custom prompt reloads, both directions of session handoff, compaction, snapshots, replay and trace verification | Uses scripted replies and a local Python runtime. |
 | `make parity-cli` | 54 selected upstream cases per executable, two cross-client persistent MCP tests, one HTML export comparison, five [print continuation and preference comparisons](tests/launch_interop.py) and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
 | `make parity-runtime` | 190 upstream cases per implementation covering Vertex AI setup and inference, standalone tasks, locks, damaged metadata, HTTP headers, follow-ups, resume, hooks, tool effects, rejected edits, images, service tiers, WebSockets, token refresh, limits and retries | Local providers and temporary homes. The [bridge](tests/task_bridge.py) seeds some sessions using Python, checks each program's own version and requires a Rust process invocation for every Coder case. One case sends the Rust event stream to Freehand's retry renderer. |
-| `make parity-terminal` | Eight upstream process cases and twenty [editing, clipboard, diff, undo, summary and session switching cases](tests/terminal_editing.py) per executable, plus one [long-turn comparison](tests/terminal_notifications.py) with four concurrent sessions | Uses pseudo-terminals, simulated appearance reports, captured OSC 52 writes and a loopback model. The notification test waits 30 seconds and checks the bell and off settings. It does not display a macOS notification. |
+| `make parity-terminal` | Eight upstream process cases and twenty-two [editing, clipboard, diff, undo, shell, summary and session switching cases](tests/terminal_editing.py) per executable, plus one [long-turn comparison](tests/terminal_notifications.py) with four concurrent sessions | Uses pseudo-terminals, simulated appearance reports, captured OSC 52 writes and a loopback model. The notification test waits 30 seconds and checks the bell and off settings. It does not display a macOS notification. |
 | `make parity-acp` | 14 upstream process cases and four [HTTP MCP cases](tests/acp_http.py) per executable, 15 ACP SDK 1.1.0 cases across the two programs and one 0.8.1 smoke test per executable. Covers cancellation, disconnects, simultaneous clients, loaded messages, images, retries, stateful MCP tools and removed server names. | The SDK validates real stdio traffic. Tests of private Python objects are omitted. |
 | `make parity-neovim` | Each executable runs in the CodeCompanion ACP client on headless Neovim. Checks a file edit, a client-supplied MCP tool, running output, cancellation, idle state, process restart, history replay and a follow-up. | The plugin uses a local model. Graphical editor controls are outside this check. |
 | `make parity-copilot` | Two upstream SDK contract tests and four native SDK process cases. Each runner returns a Bash result to a loopback model and withholds tool calls when a managed setting arrives during inference. | Uses the pinned SDK with simulated authentication and policy input. Requires a supported platform and a runtime download on first use. |
