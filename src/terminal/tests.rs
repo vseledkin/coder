@@ -221,6 +221,8 @@ fn confirmation_defaults_to_keeping_files() {
 }
 #[test]
 fn queue_withdrawal_preserves_duplicates_and_restores_draft() {
+    use super::{Input, Origin};
+
     let mut s = Screen::default();
     s.update(Update::Active(true));
     for _ in 0..2 {
@@ -235,6 +237,44 @@ fn queue_withdrawal_preserves_duplicates_and_restores_draft() {
     assert_eq!(s.input, "same\n\nsame draft");
     assert_eq!(s.cursor, 4);
     assert!(s.queued.lines().is_empty());
+
+    // Submit four entries in every interleaving of shell results and typed
+    // messages. The numeric text identifies the position, not its source.
+    let mut rows = Vec::new();
+    for mask in 0..16u64 {
+        let mut s = Screen::default();
+        s.update(Update::Active(true));
+        for i in 0..4 {
+            let text = (i + 1).to_string();
+            if mask & (1 << i) == 0 {
+                s.queued.lines().push_back(Input {
+                    origin: Origin::Shell,
+                    ..text.into()
+                });
+            } else {
+                s.insert(&text);
+                press(&mut s, K::Enter, M::NONE);
+            }
+        }
+        press(&mut s, K::Up, M::NONE);
+        let withdrawn = if s.input.is_empty() {
+            0
+        } else {
+            s.input.parse().unwrap()
+        };
+        let mut row = vec![mask, withdrawn];
+        s.update(Update::Receipt("interrupted".into()));
+        assert!(s.queued.lines().is_empty());
+        row.extend(s.input.split("\n\n").map(|id| id.parse::<u64>().unwrap()));
+        rows.push(row);
+    }
+    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+        std::fs::write(
+            std::path::PathBuf::from(dir).join("withdrawal.json"),
+            serde_json::to_vec(&rows).unwrap(),
+        )
+        .unwrap();
+    }
 }
 #[test]
 fn folder_prefix_beats_fuzzy_and_matches_ignore_case() {

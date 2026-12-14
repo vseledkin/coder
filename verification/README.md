@@ -17,6 +17,8 @@ User prompt and connection settings
 ├── Startup            lock the task before loading saved state
 ├── Discovery          choose the model list endpoint and credential header
 ├── Binding            resolve an MCP name against the editor's saved history
+├── Framing            read one request across delayed writes on a persistent MCP socket
+├── Steering           accept, withdraw, deliver or recover queued follow-ups
 ├── Effort.fit         choose an offered reasoning level
 └── Design.step        handle one provider exchange
     ├── Transport      submit → WebSocket → optional HTTP fallback
@@ -41,6 +43,8 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check eleven histories including all eight acknowledgement patterns for three messages, a tool call, a disconnect with failed HTTP fallback and two consecutive continuations. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
+| [Framing](Coder/Framing.lean) proves that splitting one line into timely chunks preserves its contents and identifies waits that expire. | [Persistent worker tests](../tests/cli/runtime.rs) send a real ping at once, after 120 ms, partly before a delay and with just the newline delayed. They verify that the same worker handles two tool calls across these probes. |
 | [Manual](Coder/Manual.lean) requires a grant and an available session. Only an exited, shared command that escaped cancellation and timeout contributes context. Any history of private commands contributes none. | [Shell policy](../src/shell/policy.rs) is checked against the Lean rendering. [Terminal tests](../tests/cli/terminal.rs) hold a real request open across seven combinations of permission, private mode, interruption and late completion. They record execution, copies of output in requests and transcripts, and attached image counts. |
 | [Switch](Coder/Switch.lean) handles empty and populated forks, a fresh chat and the next prompt's turn budget. It composes the preference history and agent bounds. | [Branch tests](../tests/cli/options.rs) drive eight combinations of command, history and launch flags. They observe session creation, prior input, active settings and saved settings. [Budget tests](../tests/cli/limits.rs) count calls and stops across nine switches with a cutoff followed by a possible answer. |
 | [Draft](Coder/Draft.lean) keeps images out of the busy queue, preserves drafts across retries and history navigation, and removes clipboard captures from submitted input recall while retaining file order. | [Terminal tests](../src/terminal/tests/attachments.rs) drive 16 combinations of drops, clipboard images, busy turns and recovery through the editor, session writer and replay. Another 32 cases submit after four Up or Down keys, starting with or without a capture. |
@@ -95,6 +99,20 @@ the small renderer and Rust's implementation of the Boolean operations.
 Argument construction, parsing, queue scheduling, shell execution and the
 compiler remain outside that source check. The PTY cases exercise those
 boundaries with a loopback provider.
+
+[Steering.lean](Coder/Steering.lean) also renders the three predicates in
+[origin.rs](../src/terminal/origin.rs) from the allowed input kinds. The
+kernel checks the whole file, including the choice to return captured
+attachments only for a fresh draft. This assumes the Rust enum and
+`matches!` behave as represented. The delivery model assumes ordered
+acknowledgements, one per send, with no consumption until a continuation
+starts. The model counts positions even when two prompts have the same
+text. The terminal comparisons exercise that case independently.
+
+The framing proof starts with chunks of a valid request through its first
+newline and a per-read timeout. The kernel does not model socket flags,
+OS scheduling or JSON parsing. The worker tests exercise those boundaries
+with a local Unix socket.
 
 The draft model starts with resolved text, file and clipboard parts. It
 models one submission at a time and navigation through submitted rows.

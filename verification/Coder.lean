@@ -1,3 +1,5 @@
+import Coder.Framing
+import Coder.Steering
 import Coder.Manual
 import Coder.Draft
 import Coder.Switch
@@ -185,3 +187,33 @@ def Coder.manual : List (List Nat) :=
     let followUp := boundary != 1 && result != some Destination.queue
     [grant.toNat, hidden.toNat, stop.toNat, boundary, (allows env runGuard).toNat,
      result.isSome.toNat, result.isSome.toNat, 0, followUp.toNat, (boundary == 1).toNat]
+
+open Coder.Steering in
+def Coder.steering : List (List Nat) :=
+  -- Endings are ordinary answer, tool, failed exchange, or two continuations.
+  let cases : List (Nat × Nat) := (List.range 8).map (fun i => (i, 0)) ++ [(7, 1), (5, 2), (7, 3)]
+  cases.map fun (mask, ending) =>
+    let acks := (List.range 3).flatMap fun i =>
+      (if ending == 3 && i == 2 then [Event.next] else []) ++ [Event.ack (mask.testBit i)]
+    let s := run ([Event.send, Event.send, Event.send] ++ acks ++ (if ending == 1 then [] else [Event.next]))
+    let success := ending != 2
+    let batches := if success then s.prior else []
+    let queued := returned s success
+    let calls := 1 + batches.length + (success && !queued.isEmpty).toNat
+    let delivered := batches.zipIdx.flatMap fun (ids, k) => ids.flatMap fun i => [i, k + 1]
+    [mask, ending, calls] ++ delivered ++ queued.flatMap fun i => [i, if success then 0 else 2]
+
+open Coder.Steering in
+def Coder.withdrawal : List (List Nat) :=
+  (List.range 16).map fun mask =>
+    let rows := (List.range 4).map fun i => (i + 1, mask.testBit i)
+    let (out, pending) := pop rows.reverse
+    let draft := out.toList.map Prod.fst
+    [mask, draft.headD 0] ++ pending.reverse.map Prod.fst ++ draft
+
+def Coder.framing : List (List Nat) :=
+  let ping := "{\"op\":\"ping\"}\n".toList
+  let cases : List (Nat × Nat) := [(0, 0), (0, 120), (6, 120), (ping.length - 1, 120)]
+  cases.map fun (cut, delay) =>
+    let line := Framing.read 5000 [(0, ping.take cut), (delay, ping.drop cut)]
+    [cut, delay, (line == some ping).toNat]

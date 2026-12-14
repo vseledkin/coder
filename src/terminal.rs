@@ -13,6 +13,7 @@ mod manual;
 pub(crate) use input::reserved;
 mod markdown;
 mod notify;
+mod origin;
 mod picker;
 mod ruler;
 mod selection;
@@ -430,6 +431,8 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
 pub(crate) enum Origin {
     #[default]
     Draft,
+    /// A submitted full-screen follow-up, already checked for attachments.
+    Queued,
     Shell,
     /// A shell that finished after its turn. Attach without opening a new turn.
     Context(String),
@@ -445,9 +448,8 @@ pub(crate) struct Input {
     pub drops: crate::images::Drops,
 }
 impl Input {
-    /// Only user drafts can request files. Command output may name arbitrary paths.
-    pub(crate) fn attachments(&self) -> Option<&crate::images::Drops> {
-        matches!(self.origin, Origin::Draft).then_some(&self.drops)
+    pub(crate) fn prompt(&self) -> &str {
+        self.expanded.as_deref().unwrap_or(&self.text)
     }
 }
 impl From<String> for Input {
@@ -462,6 +464,12 @@ impl From<String> for Input {
 #[derive(Default, Clone)]
 pub(crate) struct Queue(Arc<std::sync::Mutex<std::collections::VecDeque<Input>>>);
 impl Queue {
+    fn withdraw(&self) -> Option<Input> {
+        let mut lines = self.lines();
+        let index = lines.iter().rposition(Input::withdrawable)?;
+        lines.remove(index)
+    }
+
     pub fn lines(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<Input>> {
         self.0.lock().expect("terminal queue poisoned")
     }

@@ -1,9 +1,9 @@
 # Freehand bug backlog
 
 Keep reproducible reference defects separate from compatibility requirements.
-Both entries below were reproduced on 2026-12-14 using a temporary copy of
-`external/FreeHand-main/src`. No live clipboard or model was involved. They
-are open upstream. This file tracks local findings only.
+The entries below were reproduced on 2026-12-14 using temporary copies of
+`external/FreeHand-main/src`. No live clipboard or model was involved.
+This file tracks local findings against that checkout.
 
 ## FH-001 · Recall removes literal image markers
 
@@ -37,7 +37,7 @@ a later prompt or in a recalled row has no access to those bytes.
 [Editor tests](src/terminal/tests/attachments.rs) exercise the same chat,
 a new chat, identical history matches and returning to an unfinished draft.
 
-## Reproduction
+## Reproduction for FH-001 and FH-002
 
 Run the following Python in a temporary copy of Freehand with its
 `src` on `PYTHONPATH` and its terminal dependencies installed. It calls the
@@ -62,3 +62,24 @@ token = ui.add_image(b"\x89PNG\r\n\x1a\nfixture", "clipboard")
 ui.compose(token)
 print(ui.compose(literal)[1])
 ```
+
+## FH-003 · Interrupted duplicate commands lose their original spelling
+
+**Impact** · A failed turn can put the body of a custom command into
+the editor where the user expected to see the command they typed.
+
+1. While a turn is busy, submit `/inspect this` with an `inspect.md`
+   template containing `old $ARGUMENTS`.
+2. Replace the template with `new $ARGUMENTS` and submit `/inspect this`
+   again before either message is delivered.
+3. Fail the turn and inspect the returned draft.
+
+In a temporary copy, `Interactive.handle` queued `old this` and `new this`.
+`Interactive.return_pending` restored `old this` followed by `/inspect this`.
+The `sent_as` dictionary uses the command spelling as its key, so the
+second expansion overwrote the first mapping.
+
+Coder keeps the original and expanded text together for each submission.
+The [terminal regression](tests/cli/terminal.rs) changes the template
+between identical submissions, injects an HTTP 400 and checks that both
+original commands return to the editor.

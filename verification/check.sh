@@ -46,12 +46,18 @@ fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/shell/policy.rs "$dir/policy.rs"
+cp ../src/terminal/origin.rs "$dir/origin.rs"
 cat >> "$dir/Replay.lean" <<'EOF'
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 800000 in
 theorem checkedManualSource : (include_str "policy.rs") = Coder.Manual.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedManualSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedInputSource : (include_str "origin.rs") = Coder.Steering.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedInputSource]
 EOF
 while IFS= read -r name; do
     file="$dir/$name.json"

@@ -913,7 +913,7 @@ impl Screen {
                             text,
                             drops,
                             expanded,
-                            origin: super::Origin::Draft,
+                            origin: super::Origin::Queued,
                         });
                         return true;
                     } else if text.starts_with('!') || crate::console::is_command(&text) {
@@ -959,7 +959,7 @@ impl Screen {
                     && self.prompt().is_none()
                     && !alt =>
             {
-                let withdrawn = self.queued.lines().pop_back();
+                let withdrawn = self.queued.withdraw();
                 if let Some(input) = withdrawn {
                     self.drops = input.drops;
                     self.set_input(input.text)

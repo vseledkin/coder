@@ -275,6 +275,9 @@ impl Control {
     }
     pub fn reserve(&self) -> Option<Input> {
         let eligible = |line: &Input| {
+            if line.queued_text() {
+                return !line.prompt().trim().is_empty();
+            }
             let s = &line.text;
             !s.trim().is_empty()
                 && !s.trim_start().starts_with(['!', '/'])
@@ -299,12 +302,18 @@ impl Control {
             None
         }
     }
-    pub fn unreserve(&self, text: impl Into<Input>) {
-        let text = text.into();
+    /// Restore one ordered batch ahead of later arrivals. A concurrent Up key
+    /// must see either the entire returned batch or none of it.
+    pub fn unreserve(&self, lines: impl DoubleEndedIterator<Item = Input>) {
+        let restore = |q: &mut VecDeque<Input>| {
+            for line in lines.rev() {
+                q.push_front(line);
+            }
+        };
         if let Some(q) = self.queue() {
-            q.lines().push_front(text)
+            restore(&mut q.lines())
         } else {
-            self.pending.borrow_mut().push_front(text)
+            restore(&mut self.pending.borrow_mut())
         }
     }
     pub fn steering(&self) -> Vec<Input> {

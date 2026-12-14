@@ -7,6 +7,7 @@ mkdir "$work/home"
 cp -R external/FreeHand-main/src "$work/"
 cp -R external/FreeHand-main/tests "$work/"
 cp tests/terminal_editing.py "$work/tests/test_editing.py"
+cp tests/terminal_queue.py "$work/tests/test_queue.py"
 cp tests/terminal_notifications.py "$work/tests/test_notifications.py"
 binary=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/coder
 test -x "$binary"
@@ -21,11 +22,13 @@ sed -e 's/from pty_driver import/from pty_coder import/' -e 's/Set up Freehand/S
 sed 's/from pty_driver import/from pty_coder import/' \
     tests/test_terminal_theme.py >tests/test_coder_terminal_theme.py
 sed "s/from pty_driver import/from pty_coder import/" tests/test_editing.py >tests/test_coder_editing.py
+sed "s/from pty_driver import/from pty_coder import/" tests/test_queue.py >tests/test_coder_queue.py
 for prefix in '' coder_; do
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
         venv/bin/python -m pytest --tb=short -q "tests/test_${prefix}fullscreen.py" \
         "tests/test_${prefix}editing.py" \
+        "tests/test_${prefix}queue.py" \
         "tests/test_${prefix}terminal_theme.py::test_fullscreen_cli_follows_or_rechecks_background_and_restores_terminal" \
         "tests/test_${prefix}terminal_theme.py::test_explicit_theme_at_startup_never_subscribes" \
         -k 'not the_first_word_that_is_no_command'

@@ -12,6 +12,11 @@ def audit (names : List Name) : CoreM Unit := do
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``Framing.assemble, ``Framing.split, ``Framing.expiry,
+  ``Steering.frozen, ``Steering.can_withdraw,
+  ``Steering.preserves, ``Steering.history_valid, ``Steering.once,
+  ``Steering.partition, ``Steering.no_loss, ``Steering.rollback,
+  ``Steering.returned_in_order, ``Steering.latest, ``Steering.shell_preserved, ``Steering.other_drafts_preserved,
   ``Manual.authorization, ``Manual.sharing, ``Manual.delivered_only_if, ``Manual.private_history,
   ``Draft.no_clipboard, ``Draft.recall_stable, ``Draft.paths_in_order,
   ``Draft.queue_text_only, ``Draft.restore_exact, ``Draft.retries,

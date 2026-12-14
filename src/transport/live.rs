@@ -7,7 +7,7 @@ use crate::{auth::field, config::RESPONSES, stream::Decoder};
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::{cell::RefCell, time::Duration};
+use std::time::Duration;
 use tokio_tungstenite::{
     client_async_tls,
     tungstenite::{Message, client::IntoClientRequest},
@@ -31,21 +31,61 @@ pub(super) fn enabled(route: &Route, setting: &Value) -> bool {
             .is_some_and(|n| n >= 6)
 }
 
-// The service has consumed a steer only after starting its continuation.
-// Keep original queue order on a failed steer, a tool boundary or a disconnect.
+// Acknowledgements address sends in wire order, even for identical text.
+// Only a new response consumes the accepted batch. Keep original inputs
+// until the exchange succeeds so disconnects can restore the complete order.
 struct Chain<'a> {
     control: &'a Control,
-    waiting: Option<crate::terminal::Input>,
-    prior: Vec<(Value, crate::terminal::Input)>,
+    sent: Vec<Option<crate::terminal::Input>>,
+    acknowledged: usize,
+    accepted: Vec<usize>,
+    prior: Vec<(Value, Vec<usize>)>,
 }
+
+impl Chain<'_> {
+    fn acknowledge(&mut self, accepted: bool) {
+        if self.acknowledged < self.sent.len() {
+            if accepted {
+                self.accepted.push(self.acknowledged);
+            }
+            self.acknowledged += 1;
+        }
+    }
+
+    fn pending(&self) -> bool {
+        self.acknowledged < self.sent.len() || !self.accepted.is_empty()
+    }
+
+    fn begin_continuation(&mut self, previous: Value) -> Result<()> {
+        ensure!(!self.accepted.is_empty(), "Unexpected model continuation");
+        self.control.reset_stream();
+        for &index in &self.accepted {
+            if let Some(line) = &self.sent[index] {
+                crate::terminal::delivered(&line.text);
+            }
+        }
+        self.prior
+            .push((previous, std::mem::take(&mut self.accepted)));
+        Ok(())
+    }
+
+    fn finish(&mut self, continued: &super::Continuations) {
+        let mut output = continued.borrow_mut();
+        for (response, batch) in self.prior.drain(..) {
+            let mut messages = Vec::with_capacity(batch.len());
+            for index in batch {
+                let input = self.sent[index].take().expect("unique acknowledgement");
+                messages.push(input.expanded.unwrap_or(input.text));
+            }
+            output.push((response, messages));
+        }
+    }
+}
+
 impl Drop for Chain<'_> {
     fn drop(&mut self) {
-        if let Some(text) = self.waiting.take() {
-            self.control.unreserve(text)
-        }
-        for (_, text) in self.prior.drain(..).rev() {
-            self.control.unreserve(text)
-        }
+        // Unconsumed entries include refused messages and steers sent at a tool call.
+        self.control.unreserve(self.sent.drain(..).flatten());
     }
 }
 
@@ -55,7 +95,7 @@ pub(super) async fn request(
     token: Option<&str>,
     session: Option<&str>,
     body: &Value,
-    continued: &RefCell<Vec<(Value, String)>>,
+    continued: &super::Continuations,
 ) -> Result<Option<Value>> {
     let cancel = async {
         loop {
@@ -74,7 +114,7 @@ async fn exchange(
     token: Option<&str>,
     session: Option<&str>,
     body: &Value,
-    continued: &RefCell<Vec<(Value, String)>>,
+    continued: &super::Continuations,
 ) -> Result<Option<Value>> {
     let url = url.replacen("http", "ws", 1);
     let mut req = url.into_client_request()?;
@@ -114,14 +154,14 @@ async fn exchange(
         .map_err(|_| interrupted())?;
     let mut chain = Chain {
         control,
-        waiting: None,
+        sent: vec![],
+        acknowledged: 0,
+        accepted: vec![],
         prior: vec![],
     };
     let mut decoder = Decoder::default();
     let mut current = None::<String>;
     let mut completed = None::<Value>;
-    let mut accepted = false;
-    let mut blocked = false;
     let mut tick = tokio::time::interval(Duration::from_millis(30));
     let mut last = tokio::time::Instant::now();
     let mut progress = last;
@@ -129,9 +169,9 @@ async fn exchange(
         let msg = tokio::select! {
             _=tick.tick()=>{
                 if last.elapsed()>=control.idle || progress.elapsed()>=control.idle*4{return Err(interrupted())}
-                if !blocked&&chain.waiting.is_none()&&completed.is_none()&&let Some(id)=&current&&let Some(text)=control.reserve(){
-                    let steer=json!({"type":"response.steer","previous_response_id":id,"input":text.text});
-                    chain.waiting=Some(text);
+                if completed.is_none() && let Some(id) = &current && let Some(line) = control.reserve() {
+                    let steer=json!({"type":"response.steer","previous_response_id":id,"input":line.prompt()});
+                    chain.sent.push(Some(line));
                     socket.send(Message::text(steer.to_string())).await.map_err(|_|interrupted())?;
                 }
                 continue;
@@ -156,19 +196,11 @@ async fn exchange(
         }
         progress = last;
         match kind {
-            "response.steer.accepted" => accepted = chain.waiting.is_some(),
-            "response.steer.failed" => {
-                blocked = true;
-                accepted = false;
-            }
+            "response.steer.accepted" => chain.acknowledge(true),
+            "response.steer.failed" => chain.acknowledge(false),
             "response.created" => {
                 if let Some(previous) = completed.take() {
-                    ensure!(accepted, "Unexpected model continuation");
-                    let text = chain.waiting.take().context("Missing queued message")?;
-                    control.reset_stream();
-                    crate::terminal::delivered(&text.text);
-                    chain.prior.push((previous, text));
-                    accepted = false;
+                    chain.begin_continuation(previous)?;
                 }
                 current = field(&event["response"], "id").map(str::to_owned);
                 decoder = Decoder::default();
@@ -211,12 +243,8 @@ async fn exchange(
                 .into_iter()
                 .flatten()
                 .any(|v| v["type"] == "function_call");
-            if blocked || tool || chain.waiting.is_none() {
-                *continued.borrow_mut() = chain
-                    .prior
-                    .drain(..)
-                    .map(|(reply, input)| (reply, input.text))
-                    .collect();
+            if tool || !chain.pending() {
+                chain.finish(continued);
                 return Ok(completed);
             }
         }

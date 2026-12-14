@@ -1188,7 +1188,13 @@ fn worktree_task_resumes_from_main_without_changing_main_files() {
 }
 #[test]
 fn persistent_mcp_reuses_stdio_and_shuts_down_after_removal() {
-    let f = Fixture::new();
+    use std::os::unix::net::UnixStream;
+    // Keep the worker in a short, discoverable home on both macOS and Linux.
+    let f = Fixture {
+        home: tempfile::tempdir_in("/tmp").unwrap(),
+        ..Fixture::new()
+    };
+    let mut rows = vec![];
     let script = r#"echo $$ >> starts
 read -r init
 echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}'
@@ -1221,6 +1227,32 @@ done"#;
             .unwrap();
         writeln!(child.stdin.take().unwrap(), r#"{{"msg":"hello"}}"#).unwrap();
         assert_eq!(success(child), format!("run {i}\n"));
+        if i == 2 {
+            let path = fs::read_dir(f.home.path().join("mcp"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .find(|p| p.extension().is_some_and(|ext| ext == "sock"))
+                .unwrap();
+            let ping = b"{\"op\":\"ping\"}\n";
+            for (split, delay) in [(0, 0), (0, 120), (6, 120), (ping.len() - 1, 120)] {
+                let attempt = || -> std::io::Result<bool> {
+                    let mut conn = UnixStream::connect(&path)?;
+                    conn.set_read_timeout(Some(Duration::from_secs(2)))?;
+                    conn.write_all(&ping[..split])?;
+                    std::thread::sleep(Duration::from_millis(delay));
+                    conn.write_all(&ping[split..])?;
+                    conn.shutdown(std::net::Shutdown::Write)?;
+                    let mut line = String::new();
+                    BufReader::new(conn).read_line(&mut line)?;
+                    Ok(serde_json::from_str::<Value>(&line).ok() == Some(json!({"ok":true})))
+                };
+                rows.push(vec![
+                    split as u64,
+                    delay,
+                    u64::from(attempt().unwrap_or(false)),
+                ]);
+            }
+        }
     }
     let starts = fs::read_to_string(f.home.path().join("starts")).unwrap();
     assert_eq!(starts.lines().count(), 1);
@@ -1237,6 +1269,8 @@ done"#;
             .to_string_lossy()
             .ends_with(".socket")
     }));
+    assert!(rows.iter().all(|r| r[2] == 1), "{rows:?}");
+    super::design::observe("framing.json", &rows);
 }
 fn reference_command(f: &Fixture, script: &str) -> Command {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("external/FreeHand-main/src/freehand");

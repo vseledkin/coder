@@ -409,7 +409,9 @@ impl Screen {
                 }
             }
         }
-        for text in self.queued.lines().iter() {
+        let lines = self.queued.lines();
+        let mut drafts = lines.iter().filter(|line| line.withdrawable()).peekable();
+        while let Some(text) = drafts.next() {
             rows.push(Row::from(vec![
                 " │  ↳ ".fg(p.accent),
                 fit(
@@ -417,7 +419,12 @@ impl Screen {
                     w.saturating_sub(26),
                 )
                 .fg(p.dim),
-                " · ↑ take back".fg(p.dim),
+                if drafts.peek().is_none() {
+                    " · ↑ take back"
+                } else {
+                    " · at the next step"
+                }
+                .fg(p.dim),
             ]));
         }
         rows

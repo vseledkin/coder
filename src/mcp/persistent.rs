@@ -322,6 +322,9 @@ pub(super) fn serve(
         }
         match socket.listener.accept() {
             Ok((mut stream, _)) => {
+                // Accepted sockets can inherit the listener's nonblocking mode
+                // on macOS. Wait for the request line within the socket timeout.
+                stream.set_nonblocking(false)?;
                 stream.set_read_timeout(Some(Duration::from_secs(5)))?;
                 stream.set_write_timeout(Some(Duration::from_secs(5)))?;
                 let Ok(mut req) = read_line(&mut BufReader::new(&stream)) else {

@@ -285,6 +285,9 @@ pub(crate) struct Timing {
     pub throttle_wait_s: f64,
 }
 
+/// Each completed response is followed by the messages its continuation consumed.
+type Continuations = std::cell::RefCell<Vec<(Value, Vec<String>)>>;
+
 pub struct Transport<'a> {
     pub(crate) timing: std::cell::Cell<Timing>,
     pub store: &'a Store,
@@ -305,7 +308,7 @@ pub struct Transport<'a> {
     pub parallel_tools: bool,
     pub reasoning_summary: Option<String>,
     pub trace: Option<std::sync::Arc<crate::trace::Trace>>,
-    pub continued: std::cell::RefCell<Vec<(Value, String)>>,
+    pub continued: Continuations,
     client: Client,
     clients: sdk::Clients,
     runtime: tokio::runtime::Runtime,

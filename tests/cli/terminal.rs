@@ -298,7 +298,7 @@ fn busy_user_command_keeps_the_submitted_prompt_and_can_be_withdrawn() {
     t.wait_for("/examine this", "take back");
     t.send(" log\r");
     t.wait("take back");
-    fs::write(file, "This is a different command").unwrap();
+    fs::write(&file, "This is a different command").unwrap();
     reply(held, 200, text("ready"));
     let mut request = f.request("/responses");
     let input = body(&mut request)["input"].clone();
@@ -309,6 +309,24 @@ fn busy_user_command_keeps_the_submitted_prompt_and_can_be_withdrawn() {
     reply(request, 200, text("examined"));
     t.wait("examined");
     t.wait("shortcuts");
+    // Identical spellings can have different expansions. Keep both original
+    // commands on failure, including the one whose definition was replaced.
+    t.send("again\r");
+    let held = f.request("/responses");
+    t.wait("esc to interrupt");
+    t.send("/examine this\r");
+    t.wait("take back");
+    fs::write(file, "A third template").unwrap();
+    t.send("/examine this\r");
+    t.wait("at the next step");
+    reply(held, 400, json!({"error":{"message":"test failure"}}));
+    t.wait_for("back in the input", "enter queues a message");
+    let visible = t.screen.screen().contents();
+    let (_, draft) = visible.split_once("back in the input").unwrap();
+    assert_eq!(draft.matches("/examine this").count(), 2, "{visible}");
+    assert!(!draft.contains("different command") && !draft.contains("third template"));
+    t.send("\x03");
+    t.wait("Cleared");
     t.finish();
 }
 

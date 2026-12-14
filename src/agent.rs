@@ -661,15 +661,12 @@ fn deliver_queue(
                 store,
                 settings,
                 route,
-                line.expanded.as_deref().unwrap_or(&line.text),
+                line.prompt(),
                 line.attachments(),
                 crate::session::Delivery::Queued,
             )
         }) {
-            for pending in lines.rev() {
-                control.unreserve(pending);
-            }
-            control.unreserve(line);
+            control.unreserve(std::iter::once(line).chain(lines));
             return Err(error);
         }
         crate::terminal::delivered(&line.text);
@@ -747,7 +744,7 @@ pub fn run(
             }
             result => result,
         };
-        for (prior, text) in http.continued.take() {
+        for (prior, messages) in http.continued.take() {
             let mut first = decode_response(prior)?;
             if session.record.config["keep_reasoning_items"] == false {
                 omit_reasoning(&mut first.items, &route.provider);
@@ -756,7 +753,9 @@ pub fn run(
             session.log(json!({"type":"assistant","text":first.text}))?;
             first.record_cutoff(route)?;
             session.finish_turn(route, first.items, &first.usage, false)?;
-            session.submit_steered(store, settings, route, &text)?;
+            for text in messages {
+                session.submit_steered(store, settings, route, &text)?;
+            }
             if let Some(reminder) = &mut progress {
                 *reminder = Reminder::new(Instant::now());
             }

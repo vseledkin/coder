@@ -80,7 +80,9 @@ estimates usage until the next request. On small screens the ruler
 collapses to a percentage.
 
 While the model works, send a text follow-up to steer it. Press Up on an
-empty draft to take back the newest message still in the queue. On
+empty draft to take back the newest queued message you typed. Up skips
+shell results. A queued message stays text even if an image named in it
+appears on disk before the next model call. On
 interruption or failure, Coder restores unsent messages in order, separated
 by blank lines, with the cursor at the end of the returned messages.
 For a custom command, Coder captures the expanded prompt at submission.
@@ -121,6 +123,13 @@ transport can no longer be withdrawn with Up. Steering honors `HTTPS_PROXY`,
 `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`, including lowercase spellings.
 Localhost and loopback addresses bypass the steering proxy. HTTP and HTTPS
 proxies use CONNECT. An unavailable WebSocket falls back to HTTP.
+
+You can send several follow-ups before the service acknowledges the first.
+Coder tracks them by submission order, so identical messages stay separate.
+When a continuation starts, Coder records the accepted messages together.
+Refused messages and those still waiting at a tool call keep their order
+for the next step. If the connection fails before the exchange finishes,
+Coder returns the outstanding batch to the queue.
 
 If Coder needs credentials before it can send a message, the full-screen
 editor offers sign-in and restores your draft, including any dropped
@@ -1227,7 +1236,9 @@ They cover setup, help paging, initial prompts, terminal restoration and
 appearance notifications. Paired editing tests also check clipboard contents,
 merging local edits, overwrite confirmation, recovery and the next model
 request. Two cases hold a response open to check immediate `!` and `!!`
-execution and inspect the next model request. Session switches check
+execution and inspect the next model request. Three [queue comparisons](tests/terminal_queue.py)
+check late file creation, withdrawal alongside shell output and multiple
+messages on one live WebSocket response. Session switches check
 paste numbering, empty forks, parent preservation and
 the model and effort sent after `/branch` and `/new`. The same fragmented
 summary stream runs in each of the three
