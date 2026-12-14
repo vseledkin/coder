@@ -472,6 +472,12 @@ when a rate for the current model is available.
 | `coder gc --dry-run --days 30` | Preview removal of expired trash, old tool outputs, orphan traces, stale snapshots and rotated logs. Omit `--dry-run` to apply it. Orphan traces and rotated logs have no grace period. |
 | `coder update` | Reinstall from the recorded local Cargo checkout, or print source build instructions. Pull source changes separately. |
 
+Cleanup skips busy sessions, trash entries and snapshot repositories.
+The preview checks existing locks without creating lock files. A later
+cleanup checks again because locks and files can change between runs.
+Snapshots stay available when the project folder exists, including names
+that end in whitespace.
+
 Traces contain **private prompts, images, tool results and model replies**.
 Coder records model request JSON before transport framing, excluding HTTP
 headers, under `$CODER_HOME/trace/ID`. Each distinct input item is stored

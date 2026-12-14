@@ -571,3 +571,39 @@ failure in that case. Coder now checks the result shape and the boolean
 flag before printing content or saving media. Its [process
 test](tests/cli/runtime.rs) checks invalid flags, malformed content,
 private media, extension blocks and valid empty and structured replies.
+
+## FH-027 · Cleanup deletes snapshots for live folders ending in whitespace
+
+**Impact** · A retained project can lose its undo history when old snapshots
+are cleaned up.
+
+In a temporary home, create a project whose name ends in a space. Create
+`snapshots/example/workdir` containing the absolute project path followed
+by a newline. Set the snapshot directory's modification time to 45 days
+ago. Both `gc --dry-run` and `gc` classified the workdir as missing in
+Freehand and Coder at `32bded4`. The same happened with a trailing tab
+or newline. Both readers stripped whitespace belonging to the filename.
+
+Coder now removes one record terminator and protects either possible
+interpretation of an old marker. An uncertain path lookup cannot justify
+deletion. The [snapshot test](tests/cli/snapshots.rs) uses a real project
+ending in a space, tab and newline. It runs cleanup with zero days of
+retention, then checks that diff and undo still work.
+
+## FH-028 · Cleanup ignores active repository and session locks
+
+**Impact** · Cleanup can remove a checkpoint or saved tool output while
+another process is using it.
+
+In a temporary home hold exclusive locks on `snapshots/busy/freehand.lock`,
+`trash/busy/.state/session.lock` and `sessions/busy/.state/session.lock`.
+Give the snapshot an absolute missing workdir. Add a file under
+`sessions/busy/log/outputs` and age the three top-level entries past the
+retention threshold. Freehand listed and removed all three candidates.
+Coder at `32bded4` listed all three and removed the snapshot and trash.
+Its apply step already skipped active session outputs.
+
+Coder now checks the same locks during preview and cleanup. Busy entries
+stay eligible for a later run after release. The [lock
+matrix](tests/cli/snapshots.rs) also covers linked lock files, missing
+locks, recent entries and the trace associated with a trash entry.

@@ -15,7 +15,7 @@ that checkout.
 | Command | Evidence | Limits |
 |---|---|---|
 | `make check` | Formatting, Clippy and `make prove`, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Eleven reference tests run when the checkout is present. |
-| `make prove` | [Lean design](verification/README.md), every Rust test result against the checked-in plan, TLS with and without Vertex, 65 observation comparisons, shell, input, spending, request and compaction policies, and forty-nine negative controls | The kernel checks model proofs, observation equality and fifteen complete rendered Rust files. The Lean test runner checks test identities and outcomes. |
+| `make prove` | [Lean design](verification/README.md), every Rust test result against the checked-in plan, TLS with and without Vertex, 68 observation comparisons, shell, input, spending, request and compaction policies, and fifty-three negative controls | The kernel checks model proofs, observation equality and sixteen complete rendered Rust files. The Lean test runner checks test identities and outcomes. |
 | `make parity` | 1,316 request bodies and 34 decoded replies across three APIs, 215 pricing checks, 5,148 context windows, 7,853 effort lookups, streamed output limits, tool effects, shared locks, alternating turns with a live Freehand agent, custom prompt reloads, both directions of session handoff, compaction, snapshots, replay and trace verification | Uses scripted replies and a local Python runtime. |
 | `make parity-cli` | 54 selected upstream cases per executable, two cross-client persistent MCP tests, one HTML export comparison, five [print continuation and preference comparisons](tests/launch_interop.py) and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
 | `make parity-runtime` | 191 upstream cases per implementation covering Vertex AI setup and inference, standalone tasks, locks, damaged metadata, HTTP headers, follow-ups, resume, hooks, tool effects, rejected edits, images, service tiers, WebSockets, token refresh, limits and retries | Local providers and temporary homes. The [bridge](tests/task_bridge.py) seeds some sessions using Python, checks each program's own version and requires a Rust process invocation for every Coder case. One case sends the Rust event stream to Freehand's retry renderer. Another uses Python to simulate a crash and verifies the recovering runner's next request. |
@@ -49,7 +49,7 @@ that checkout.
 | Turn limits | Output cutoffs across three APIs, continuation, incomplete streams, skipped tools, empty replies, usage accounting and timeout validation | [Limits](tests/cli/limits.rs), [streamed task](tests/cli/runtime.rs) |
 | Sessions | Two idle terminals, busy draft recovery, editor locking, delayed titles, external removal, resume, fork, locks, damaged metadata, untitled sessions, interrupted tools, transcript edits, context limits, compaction, rewind, export, trace and cleanup | [History](tests/cli/history.rs), [terminal processes](tests/cli/terminal.rs), [runtime](tests/cli/runtime.rs) |
 | Progress | Silent tool calls, elapsed time, reminder limits, native message roles, saved preferences and model request counts | [Scheduling](src/progress.rs), [provider requests](tests/cli/progress.rs) |
-| File recovery | Checkpoint timing, Git object sharing, live comparisons with path filters, plain folders, nested repositories, stale locks, timeouts, oversized files, multi-turn merges, conflict recovery, concurrent sessions and undo after a legacy fork | [Snapshots](tests/cli/snapshots.rs), [runtime](tests/cli/runtime.rs), [timeout tests](src/snapshots.rs) |
+| File recovery | Checkpoint timing, Git object sharing, live comparisons with path filters, plain folders, nested repositories, cleanup under active locks, paths ending in whitespace, stale locks, timeouts, oversized files, multi-turn merges, conflict recovery, concurrent sessions and undo after a legacy fork | [Snapshots](tests/cli/snapshots.rs), [runtime](tests/cli/runtime.rs), [timeout tests](src/snapshots.rs) |
 | Agent tools | Shell policies and hooks, saved project opt-outs, trusted skills, MCP stdio and HTTP, persistence, media, worktrees and file restoration | [Runtime](tests/cli/runtime.rs), [MCP](tests/cli/mcp.rs), [shared MCP server](tests/mcp_interop.py), [CLI comparison](tests/parity-cli.sh) |
 | Editor | Protocol negotiation, concurrent projects, cancellation, history, images, shared locks, and private MCP tools with separate workers | [ACP](tests/cli/acp.rs), [ACP comparison](tests/parity-acp.sh), [SDK client](tests/acp_client.py) |
 | Benchmarks | Harbor setup, task delivery, execution and usage reporting | [Adapter](coder_harbor.py), [trial](tests/parity-harbor.sh) |
@@ -100,6 +100,10 @@ that checkout.
   Project files require both current folder trust and session permission.
 - Coder skips calls individually marked incomplete, in progress, or failed
   even if their arguments parse successfully. Each receives a paired result.
+- Cleanup preserves snapshots for names ending in whitespace and skips
+  busy snapshots, sessions and trash in both preview and apply. See
+  [FH-027](freehand-bugs.md#fh-027--cleanup-deletes-snapshots-for-live-folders-ending-in-whitespace)
+  and [FH-028](freehand-bugs.md#fh-028--cleanup-ignores-active-repository-and-session-locks).
 - Coder moves a removed session and its trace into private trash for recovery
   until garbage collection. It refuses to overwrite exports and redacts
   provider diagnostics. Old Coder traces remain readable by Coder.

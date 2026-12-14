@@ -41,7 +41,7 @@ fn chat(f: &Fixture, root: &Path, input: &str) -> String {
 #[test]
 fn snapshots_in_plain_folders_ignore_large_files_and_unborn_repositories() {
     let f = Fixture::new();
-    let root = f.home.path().join("work");
+    let root = f.home.path().join("work \t\n");
     fs::create_dir_all(root.join("unborn")).unwrap();
     git(&root.join("unborn"), &["init", "-q"]);
     let big = root.join("data [1]*.bin");
@@ -51,6 +51,29 @@ fn snapshots_in_plain_folders_ignore_large_files_and_unborn_repositories() {
         &f,
         &root,
         "echo small > 'data [1]*.bin'; echo second > file; echo keep > unborn/x",
+    );
+    let repo = fs::read_dir(f.home.path().join("snapshots"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let work = root.canonicalize().unwrap();
+    let marker = fs::read(repo.join("workdir")).unwrap();
+    assert_eq!(
+        marker.strip_suffix(b"\n").unwrap(),
+        work.as_os_str().as_encoded_bytes()
+    );
+    let preview = success(f.cmd(&["gc", "--dry-run", "--days", "0"]).spawn().unwrap());
+    let applied = success(f.cmd(&["gc", "--days", "0"]).spawn().unwrap());
+    assert!(repo.join("HEAD").is_file());
+    super::design::observe(
+        "snapshotPath.json",
+        &[vec![
+            u64::from(preview.contains("snapshots/")),
+            u64::from(applied.contains("snapshots/")),
+            u64::from(repo.join("HEAD").is_file()),
+        ]],
     );
     let out = chat(&f, &root, "/diff\n/undo --yes");
     assert!(
@@ -397,4 +420,95 @@ fn shadow_reuses_committed_blobs_without_adding_project_objects() {
     assert_eq!(git(&root, &["count-objects", "-v"]), initial);
     assert_eq!(fs::read(root.join(".git/index")).unwrap(), index);
     assert_eq!(fs::read(root.join("file1")).unwrap(), b"unstaged\n");
+}
+
+#[test]
+fn gc_respects_locks_and_expiry_in_preview_and_apply() {
+    use std::{os::unix::fs::symlink, time::SystemTime};
+    let f = Fixture::new();
+    let home = f.home.path();
+    let mut locks = Vec::new();
+    let mut cases = vec![];
+    for kind in ["snapshots", "sessions", "trash"] {
+        for expired in [false, true] {
+            for lock in ["absent", "free", "held", "link"] {
+                let id = format!("{kind}-{expired}-{lock}");
+                let dir = home.join(kind).join(&id);
+                fs::create_dir_all(&dir).unwrap();
+                let (marker, lockfile, target) = if kind == "snapshots" {
+                    fs::write(dir.join("workdir"), format!("{}/gone\n", home.display())).unwrap();
+                    (dir.clone(), dir.join("freehand.lock"), dir.clone())
+                } else {
+                    fs::create_dir(dir.join(".state")).unwrap();
+                    let (marker, target) = if kind == "sessions" {
+                        (dir.join(".state/meta.json"), dir.join("log/outputs"))
+                    } else {
+                        fs::create_dir_all(home.join("trace").join(&id)).unwrap();
+                        (dir.join(".trashed-at"), dir.clone())
+                    };
+                    fs::write(&marker, "{}").unwrap();
+                    (marker, dir.join(".state/session.lock"), target)
+                };
+                fs::create_dir_all(&target).unwrap();
+                fs::write(target.join("payload"), b"saved").unwrap();
+                match lock {
+                    "held" => {
+                        let file = fs::File::create(&lockfile).unwrap();
+                        file.lock().unwrap();
+                        locks.push(file);
+                    }
+                    "link" => symlink(target.join("payload"), &lockfile).unwrap(),
+                    "free" => fs::write(&lockfile, "").unwrap(),
+                    _ => (),
+                }
+                if expired {
+                    fs::File::open(marker)
+                        .unwrap()
+                        .set_modified(SystemTime::UNIX_EPOCH)
+                        .unwrap();
+                }
+                cases.push((kind, id, target, lockfile, expired, lock));
+            }
+        }
+    }
+    let mut rows = vec![];
+    for released in [false, true] {
+        if released {
+            locks.clear();
+        }
+        let preview = success(f.cmd(&["gc", "--dry-run"]).spawn().unwrap());
+        for (_, _, target, lockfile, expired, lock) in &cases {
+            if !released {
+                assert!(target.join("payload").is_file());
+                assert_eq!(lockfile.exists(), *lock != "absent");
+            }
+            if *expired && *lock == "link" {
+                assert!(lockfile.is_symlink());
+            }
+        }
+        let applied = success(f.cmd(&["gc"]).spawn().unwrap());
+        for (i, (kind, id, target, _, expired, lock)) in cases.iter().enumerate() {
+            let path = target.strip_prefix(home).unwrap().display().to_string();
+            let listed = preview.contains(&path);
+            let removed = applied.contains(&path);
+            let gone = !target.join("payload").exists();
+            assert_eq!(listed, removed, "{path}");
+            assert_eq!(
+                gone,
+                *expired && *lock != "link" && (*lock != "held" || released),
+                "{path}"
+            );
+            if *kind == "trash" {
+                assert_eq!(!home.join("trace").join(id).exists(), gone);
+            }
+            rows.push(vec![
+                released as u64,
+                i as u64,
+                listed as u64,
+                removed as u64,
+                gone as u64,
+            ]);
+        }
+    }
+    super::design::observe("gcLocks.json", &rows);
 }

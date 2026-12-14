@@ -12,6 +12,9 @@ def audit (names : List Name) : CoreM Unit := do
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``Retention.exact_path, ``Retention.missing_only, ``Retention.preserve_live,
+  ``Retention.preview, ``Retention.protected_data, ``Retention.release,
+  ``Retention.protected_trace, ``Retention.busy_trash,
   ``Paste.boundary, ``Paste.literal_iff, ``Paste.explicit, ``Paste.folded_message,
   ``Paste.replay_message, ``Paste.private_local, ``Paste.roundtrip, ``Paste.refresh,
   ``Summary.preview_size, ``Summary.stable, ``Summary.full_preserves_suffix,

@@ -2,12 +2,14 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod retention;
+
 use crate::{
     Cli, agent,
     auth::{Store, field},
     config::{self, Route},
     control::Control,
-    history::{self, Record},
+    history::Record,
     oauth::OpenAi,
     session::{OpenMode, Session},
     transport,
@@ -148,6 +150,16 @@ fn old(path: &Path, days: f64) -> bool {
             .and_then(|t| t.elapsed().ok())
             .is_some_and(|d| d.as_secs_f64() > days * 86400.)
 }
+
+// An unreadable or linked timestamp is not evidence that a session is old.
+fn expired(entry: &Path, marker: &Path, days: f64) -> bool {
+    match fs::symlink_metadata(marker) {
+        Ok(meta) => meta.is_file() && old(marker, days),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => old(entry, days),
+        Err(_) => false,
+    }
+}
+
 pub(crate) fn gc(store: &Store, days: f64, dry: bool) -> Result<()> {
     ensure!(
         days.is_finite() && days >= 0.,
@@ -179,10 +191,22 @@ pub(crate) fn gc(store: &Store, days: f64, dry: bool) -> Result<()> {
         Ok(())
     };
     for entry in children(&home.join("trash"))? {
-        let marker = entry.join(".trashed-at");
-        if !entry.is_symlink() && old(if marker.exists() { &marker } else { &entry }, days) {
-            remove(&entry)?;
-        } else if let Some(name) = entry.file_name().and_then(|v| v.to_str()) {
+        if !entry.is_symlink() {
+            if entry.is_file() && old(&entry, days) {
+                remove(&entry)?;
+                continue;
+            }
+            let state = entry.join(".state");
+            if entry.is_dir()
+                && !state.is_symlink()
+                && let Ok(_guard) = retention::guard(&state.join("session.lock"), false)
+                && expired(&entry, &entry.join(".trashed-at"), days)
+            {
+                remove(&entry)?;
+                continue;
+            }
+        }
+        if let Some(name) = entry.file_name().and_then(|v| v.to_str()) {
             keep.insert(name.to_owned());
             if let Some((id, ts)) = name.rsplit_once('-')
                 && ts.len() == 10
@@ -196,21 +220,26 @@ pub(crate) fn gc(store: &Store, days: f64, dry: bool) -> Result<()> {
         if let Some(id) = entry.file_name().and_then(|v| v.to_str()) {
             keep.insert(id.to_string());
         }
-        if entry.is_symlink() || entry.join("log").is_symlink() || entry.join(".state").is_symlink()
+        if entry.is_symlink()
+            || !entry.is_dir()
+            || entry.join("log").is_symlink()
+            || entry.join(".state").is_symlink()
         {
             continue;
         }
         let meta = entry.join(".state/meta.json");
         let out = entry.join("log/outputs");
-        if old(if meta.exists() { &meta } else { &entry }, days) && !children(&out)?.is_empty() {
-            let _guard = if dry {
-                None
-            } else {
-                let Ok(guard) = history::lock(&Store(entry.clone())) else {
-                    continue;
-                };
-                Some(guard)
-            };
+        if !expired(&entry, &meta, days) || children(&out)?.is_empty() {
+            continue;
+        }
+        let state = entry.join(".state");
+        if !dry && !state.try_exists()? && fs::create_dir(&state).is_err() {
+            continue;
+        }
+        if let Ok(_guard) = retention::guard(&state.join("session.lock"), !dry)
+            // A turn may have finished between the age check and the lock.
+            && !meta.is_symlink() && (!meta.try_exists()? || old(&meta, days))
+        {
             remove(&out)?;
         }
     }
@@ -230,19 +259,26 @@ pub(crate) fn gc(store: &Store, days: f64, dry: bool) -> Result<()> {
             continue;
         }
         let file = repo.join("workdir");
-        if !file.is_symlink()
-            && let Ok(work) = fs::read_to_string(file)
-            && Path::new(work.trim()).is_absolute()
-            && !Path::new(work.trim()).try_exists()?
-            && old(&repo, days)
-        {
+        let stale = || {
+            file.is_file()
+                && !file.is_symlink()
+                && fs::read_to_string(&file).is_ok_and(|work| retention::missing_workdir(&work))
+        };
+        // Creating a legacy repository's first lock changes its timestamp.
+        let candidate = old(&repo, days) && stale();
+        let maintain = !dry && repo.join("HEAD").is_file();
+        if !candidate && !maintain {
+            continue;
+        }
+        let lock = repo.join("freehand.lock");
+        let had_lock = lock.exists();
+        let Ok(_guard) = retention::guard(&lock, !dry) else {
+            continue;
+        };
+        if candidate && (!had_lock || old(&repo, days)) && stale() {
             remove(&repo)?;
-        } else if !dry && repo.join("HEAD").is_file() {
-            let _ = Command::new("git")
-                .arg("--git-dir")
-                .arg(&repo)
-                .args(["gc", "--auto", "--quiet"])
-                .output();
+        } else if maintain {
+            crate::snapshots::maintain(&repo);
         }
     }
     for item in children(home)? {

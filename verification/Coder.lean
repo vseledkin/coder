@@ -1,3 +1,4 @@
+import Coder.Retention
 import Coder.Paste
 import Coder.Summary
 import Coder.Pricing
@@ -30,6 +31,9 @@ namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
+def gcLocks := Retention.locks
+def gcTraces := Retention.traces
+def snapshotPath := Retention.snapshot
 def pasteEdits := Paste.edits
 def pasteDispatch := Paste.dispatch
 def pasteDelivery := Paste.delivery

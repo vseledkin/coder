@@ -2290,17 +2290,33 @@ fn doctor_is_offline_and_gc_preserves_live_and_trashed_traces() {
         fs::write(home.join(name).join("file"), b"data").unwrap();
     }
     std::os::unix::fs::symlink(home.join("safe"), home.join("trace/link")).unwrap();
-    let out = success(f.cmd(&["gc", "--dry-run"]).spawn().unwrap());
-    assert!(out.contains("orphan") && home.join("trace/orphan").exists());
-    success(f.cmd(&["gc"]).spawn().unwrap());
-    for name in ["trace/live", "trace/kept", "safe"] {
-        assert!(home.join(name).join("file").is_file());
+    let mut rows = Vec::new();
+    for (stage, args) in [&["gc", "--dry-run"][..], &["gc"], &["gc", "--days", "0"]]
+        .into_iter()
+        .enumerate()
+    {
+        let report = success(f.cmd(args).spawn().unwrap());
+        for (i, id) in ["live", "kept", "orphan"].iter().enumerate() {
+            let path = format!("trace/{id}");
+            let present = home.join(&path).join("file").is_file();
+            let listed = report.contains(&path);
+            assert_eq!(
+                present,
+                match *id {
+                    "live" => true,
+                    "kept" => stage < 2,
+                    _ => stage == 0,
+                },
+                "{path} at stage {stage}"
+            );
+            rows.push(vec![stage as u64, i as u64, listed as u64, present as u64]);
+        }
+        assert!(home.join("safe/file").is_file());
+        assert!(home.join("trace/link").is_symlink());
+        assert_eq!(home.join("sessions/live/log/outputs").exists(), stage < 2);
+        assert_eq!(home.join("trash/kept").exists(), stage < 2);
     }
-    assert!(!home.join("trace/orphan").exists());
-    success(f.cmd(&["gc", "--days", "0"]).spawn().unwrap());
-    assert!(!home.join("sessions/live/log/outputs").exists());
-    assert!(!home.join("trash/kept").exists());
-    assert!(home.join("trace/live").exists());
+    observe("gcTraces.json", &rows);
 }
 
 #[test]

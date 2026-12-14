@@ -149,6 +149,23 @@ fn isolated(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
+/// The caller holds the shared repository lock. Keep automatic GC in this
+/// process group until it finishes, with the same Git isolation as capture.
+pub(crate) fn maintain(repo: &Path) {
+    let _ = timed(
+        Command::new("git").arg("--git-dir").arg(repo).args([
+            "-c",
+            "gc.autoDetach=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "gc",
+            "--auto",
+            "--quiet",
+        ]),
+        Duration::from_secs(60),
+    );
+}
+
 fn output(cmd: &mut Command) -> Result<Output> {
     timed(cmd, Duration::from_secs(30))
 }
