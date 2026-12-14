@@ -54,7 +54,9 @@ fn print_keeps_step_titles_on_stderr_and_replays_the_original_bodies() {
         r#"{"show_thinking":"full","session_titles":"off"}"#,
     )
     .unwrap();
-    let mut term = Terminal::sized(&f, &["-c"], 28, 110);
+    let dir = session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let mut term = Terminal::sized(&f, &["--resume", id], 28, 110);
     term.wait("◇ Explored the project");
     term.wait("First paragraph.");
     term.wait("◇ Checked tests.");

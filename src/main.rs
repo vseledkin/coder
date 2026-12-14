@@ -82,10 +82,10 @@ struct Cli {
     /// Task to send to the model
     #[arg(short, long = "print", alias = "prompt")]
     prompt: Option<String>,
-    /// Continue the most recent session here
+    /// Continue the latest chat here (with -p, also consider scripted tasks)
     #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
     cont: bool,
-    /// Select a session, optionally by ID or unique prefix
+    /// Select by ID or unique prefix, or open the picker (with -p, default to -c)
     #[arg(long,num_args=0..=1,default_missing_value="")]
     resume: Option<String>,
     /// Copy the selected conversation before continuing

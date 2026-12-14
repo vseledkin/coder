@@ -337,7 +337,8 @@ impl Sessions {
             .into_iter()
             .filter(|r| r.id != current && !r.id.chars().any(char::is_whitespace))
             .map(|r| {
-                let away = (r.cwd != cwd && r.project != cwd).then(|| r.cwd.display().to_string());
+                let away = (!r.interactive() || (r.cwd != cwd && r.project != cwd))
+                    .then(|| r.cwd.display().to_string());
                 let title = r.display_title().to_owned();
                 (r.id, title, away)
             })

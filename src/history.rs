@@ -102,6 +102,11 @@ fn first_title(dir: &Store) -> Option<String> {
 }
 
 impl Record {
+    /// Only sessions marked as interactive belong in the local terminal picker.
+    pub(crate) fn interactive(&self) -> bool {
+        self.info["interactive"] == true
+    }
+
     /// Read the saved per-prompt limit. Missing and null limits use the caller's default.
     pub(crate) fn turn_limit(&self) -> Option<u32> {
         self.config["max_turns"]

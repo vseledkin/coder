@@ -734,7 +734,9 @@ fn resume_and_new_keep_project_opt_out_even_when_global_trust_changes() {
     assert!(
         success(f.cmd(&["skills"]).current_dir(&root).spawn().unwrap()).contains("excluded skill")
     );
-    let mut t = Terminal::in_folder(&f, &["-c", "--allow-bash"], 26, 110, &root);
+    let session = super::runtime::session(&f);
+    let id = session.file_name().unwrap().to_str().unwrap();
+    let mut t = Terminal::in_folder(&f, &["--resume", id, "--allow-bash"], 26, 110, &root);
     t.wait("first reply");
     t.send("/skills\r");
     t.wait("No skills found.");

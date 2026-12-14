@@ -347,3 +347,154 @@ fn standalone_lock_precedes_loading_and_failed_loads_preserve_state() {
     }
     super::design::observe("startup.json", &rows);
 }
+
+#[test]
+fn implicit_resume_updates_the_latest_eligible_session() {
+    use super::terminal::Terminal;
+    let mut rows = vec![];
+    for mode in 0..4 {
+        for chat in [false, true] {
+            for task in [false, true] {
+                let f = Fixture::new();
+                let root = f.home.path().canonicalize().unwrap();
+                fs::create_dir(root.join("other")).unwrap();
+                fs::write(
+                    root.join("config.json"),
+                    json!({"api_base":f.base,"session_titles":"off"}).to_string(),
+                )
+                .unwrap();
+                for (id, active, time) in [("away", true, 3), ("task", task, 2), ("chat", chat, 1)]
+                {
+                    let messages = if active {
+                        json!([{"time":time,"text":id}])
+                    } else {
+                        json!([])
+                    };
+                    let dir = saved(&f, id, messages, json!({}), json!({"items":[]}));
+                    let cwd = if id == "away" {
+                        root.join("other")
+                    } else {
+                        root.clone()
+                    };
+                    fs::write(
+                        dir.join("session.json"),
+                        json!({"id":id,"cwd":cwd,"interactive":id!="task"}).to_string(),
+                    )
+                    .unwrap();
+                }
+                let answer = || reply(f.request("/responses"), 200, text("request completed"));
+                if mode == 0 || mode == 3 {
+                    let mut t = if mode == 0 {
+                        Terminal::open(&f, &["-c", "continue here"])
+                    } else {
+                        let mut picker = Terminal::open(&f, &["--resume"]);
+                        if chat {
+                            picker.wait_for("/resume chat", "/resume task");
+                            picker.send("\r");
+                        }
+                        picker.wait("Ask anything");
+                        picker.send("continue here\r");
+                        picker
+                    };
+                    answer();
+                    t.wait("request completed");
+                    t.finish();
+                } else {
+                    let flag = if mode == 1 { "-c" } else { "--resume" };
+                    let child = f.cmd(&[flag, "-p", "continue here"]).spawn().unwrap();
+                    answer();
+                    success(child);
+                }
+                let mut ids = vec![];
+                for entry in fs::read_dir(root.join("sessions")).unwrap() {
+                    let path = entry.unwrap().path();
+                    let messages: Value =
+                        serde_json::from_slice(&fs::read(path.join("messages.json")).unwrap())
+                            .unwrap();
+                    if messages
+                        .as_array()
+                        .unwrap()
+                        .last()
+                        .is_some_and(|m| m["text"] == "continue here")
+                    {
+                        ids.push(match path.file_name().unwrap().to_str().unwrap() {
+                            "chat" => 1,
+                            "task" => 2,
+                            "away" => 3,
+                            _ => 0,
+                        });
+                    }
+                }
+                assert_eq!(ids.len(), 1);
+                rows.push(vec![mode, chat.into(), task.into(), ids[0]]);
+                assert_eq!(
+                    ids[0],
+                    if matches!(mode, 1 | 2) && task {
+                        2
+                    } else {
+                        u64::from(chat)
+                    },
+                    "{rows:?}"
+                );
+            }
+        }
+    }
+    super::design::observe("launch.json", &rows);
+}
+
+#[test]
+fn print_resume_pins_the_endpoint_and_reads_trimmed_stdin_marker() {
+    use std::{io::Write, process::Stdio};
+    let f = Fixture::new();
+    let initial = f
+        .cmd(&[
+            "--resume",
+            "-p",
+            "first",
+            "--api-base",
+            &f.base,
+            "--api-key-env",
+            "ORIGINAL",
+        ])
+        .env("ORIGINAL", "key-one")
+        .spawn()
+        .unwrap();
+    reply(f.request("/responses"), 200, text("prior answer"));
+    let out = initial.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("No earlier session in this directory"));
+    let mut child = f
+        .cmd(&[
+            "--resume",
+            "--provider",
+            "anthropic",
+            "--api-base",
+            "http://127.0.0.1:1",
+            "--api-key-env",
+            "REPLACEMENT",
+            "-p",
+            " - ",
+        ])
+        .env("ORIGINAL", "key-one")
+        .env("REPLACEMENT", "key-two")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "second question").unwrap();
+    let mut req = f.request("/responses");
+    assert_eq!(super::header(&req, "Authorization"), Some("Bearer key-one"));
+    let input = body(&mut req)["input"].to_string();
+    assert!(
+        input.contains("prior answer") && input.contains("second question"),
+        "{input}"
+    );
+    reply(req, 200, text("done"));
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        err.contains("Ignored for a resumed session: --provider, --api-base, --api-key-env."),
+        "{err}"
+    );
+    assert!(!err.contains("key-one") && !err.contains("key-two"));
+}

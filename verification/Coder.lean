@@ -1,3 +1,4 @@
+import Coder.Launch
 import Coder.Binding
 import Coder.Startup
 import Coder.Discovery
@@ -72,3 +73,14 @@ def Coder.bindings : List (List Nat) :=
   [History.ordinary, .unrelated, .owned].flatMap fun h =>
   [Marker.missing, .invalid, .unrelated, .removed, .active].map fun m =>
     [h.ctorIdx, m.ctorIdx, (resolve h m).ctorIdx]
+
+open Coder.Launch in
+def Coder.launch : List (List Nat) :=
+  [some Mode.terminal, some .printContinue, some .printResume, none].flatMap fun mode =>
+  [false, true].flatMap fun chat =>
+  [false, true].map fun task =>
+    let xs := [Session.mk 3 false true true, ⟨2, true, task, false⟩, ⟨1, true, chat, true⟩]
+    let selected := match mode with
+      | some m => latest m xs
+      | none => (picker xs).head?
+    [((mode.map Mode.ctorIdx).getD 3), chat.toNat, task.toNat, (selected.map Session.id).getD 0]

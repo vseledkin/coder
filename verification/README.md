@@ -7,6 +7,7 @@ without Lean. No provider account or Freehand checkout is needed.
 
 ```text
 User prompt and connection settings
+├── Launch             pick a previous session or start a new one
 ├── Startup            lock the task before loading saved state
 ├── Discovery          choose the model list endpoint and credential header
 ├── Binding            resolve an MCP name against the editor's saved history
@@ -34,6 +35,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Launch](Coder/Launch.lean) selects the first eligible record in any newest-first list. The default picker and terminal `-c` agree, both print flags agree, and a new session is needed exactly when no row qualifies. | [Launch tests](../tests/cli/history.rs) check which session file receives a submitted message across 16 cases. They drive terminal `-c`, the default picker, and both print forms with and without local chat and task history. A newer session in another directory is always present. |
 | [Binding](Coder/Binding.lean) keeps an editor-owned server name reserved across arbitrary reconnect histories. An invalid marker requires reconnection. | [Editor matrix](../tests/cli/acp.rs) resolves the same name through the real CLI and a live ACP broker. Three session histories and five marker states yield 15 cases. The test checks which process answered, whether the global worker started and which failures the CLI reported. |
 | [Startup](Coder/Startup.lean) preserves saved contents across any sequence of busy and failed loads. A busy session retains its previous diagnostic. | [Standalone CLI](../tests/cli/history.rs) checks eight combinations of lock ownership, valid or malformed metadata, and text or JSON reporting. It checks exit codes, diagnostic creation and byte-for-byte preservation on failure. |
 | [Discovery](Coder/Discovery.lean) keeps the gateway list route independent of the inference protocol. Only a named credential can produce an authentication header. Only direct Messages discovery uses the native key header. | [Discovery](../tests/cli/gateway.rs) checks the URL and headers at a loopback service for 18 combinations of direct or gateway routing, three protocols and three key settings. The model covers custom endpoints with a fixture key, a missing key name or explicitly disabled authentication. |
@@ -52,9 +54,14 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. A final negative control changes
-the successful status observation to a dead composer and requires Lean to
-reject the equality.
+`propext`, `Classical.choice` and `Quot.sound`. Two negative controls require Lean to reject
+a dead composer after TLS failure and a terminal continuation that writes
+to a newer scripted task instead of the local chat.
+
+The launch model starts with decoded records in recency order. It assumes
+valid IDs, stable storage and a fixed project during selection. It covers
+implicit continuation and accepting the first picker entry. Explicit IDs,
+picker edits, forks and the plain line prompt have separate Rust coverage.
 
 The Rust harness, fixture setup, observation encoding, compiler and OS are
 trusted. The TLS fixture observes ClientHello bytes before encryption. HTTP

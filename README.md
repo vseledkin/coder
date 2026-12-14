@@ -223,10 +223,10 @@ settings determine whether it accepts clipboard writes.
 
 Use `coder "Explain this project"` to start a chat with an initial message.
 The exit hint gives the command to resume a saved conversation.
-In the `coder --resume` or `/resume` picker, press Ctrl+A to toggle all
-folders, Ctrl+R to rename a session and Ctrl+D to move it to trash. Press
-`y` to confirm removal. Esc cancels the action. In plain mode, `--resume`
-asks for an ID or prefix.
+The `coder --resume` and `/resume` pickers start with interactive chats here.
+Press Ctrl+A to include scripted tasks and other folders, Ctrl+R to rename
+a session and Ctrl+D to move it to trash. Press `y` to confirm removal.
+Esc cancels the action. In plain mode, `--resume` asks for an ID or prefix.
 
 You can keep a conversation open in more than one terminal. The session
 lock is released at the prompt. On your next submission, Coder picks up
@@ -293,14 +293,19 @@ coder stats --days 30
 The session list and `-c` skip empty chats and include untitled conversations.
 The latest user message determines the order, so a background model call
 doesn't move an older conversation to the top. You can still address an
-empty session by ID. `-c` starts a session if there is no previous task here.
+empty session by ID. In the full-screen terminal, `-c` continues the latest
+interactive chat here. Use `--resume ID` to open a scripted task in the
+terminal. Both `-c -p` and `--resume -p` continue the latest local session
+of either kind. With no eligible history these commands start a new session.
 The local session ID selects the directory. A separate UUID in
 `.state/meta.json` keeps provider requests together across resumes and
 between Coder and Freehand. Forks receive a fresh UUID.
-Resume reopens the
-saved working directory and provider settings. Credentials are resolved
-again. Use `--allow-bash` on each invocation that should run commands, even
-on resume. Earlier messages and tool output remain in the conversation.
+Resume reopens the saved working directory and resolves credentials again
+using the saved service settings. Coder warns and ignores `--provider`,
+`--api-base` and `--api-key-env` when resuming. An explicit `--auth`
+override stops the resume. Use `--allow-bash` on each invocation that
+should run commands, even on resume. Earlier messages and tool output
+remain in the conversation.
 `--fork-session` is an alias for `--fork`. A fork gets a new ID and inherits
 the conversation, attachments, file snapshots and usage totals. Recovery
 runs in the branch, leaving the original journal and transcript intact.
@@ -1149,6 +1154,8 @@ lookups and 7,853 service and model effort lookups.
 
 `make parity-cli` uses `uv` and Python 3.13 to run selected upstream CLI tests
 against both programs. Each run uses isolated homes and local services.
+Print continuation checks cover stdin, saved connections, missing IDs and
+empty prompts with both `-c` and `--resume`.
 The Rust bridge invokes the executable, enables Bash for agent tasks, and
 maps the test home and product name. Two additional tests alternate Coder
 and Freehand calls to the same persistent MCP server. They check its process

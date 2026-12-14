@@ -6,7 +6,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/home"
 cp -R external/FreeHand-main/src "$work/"
 cp -R external/FreeHand-main/tests "$work/"
-cp tests/mcp_interop.py tests/export_interop.py tests/summary_interop.py "$work/tests/"
+cp tests/mcp_interop.py tests/export_interop.py tests/summary_interop.py tests/launch_interop.py "$work/tests/"
 binary=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/coder
 test -x "$binary"
 export UV_CACHE_DIR="$PWD/target/uv-cache"
@@ -74,4 +74,4 @@ for prefix in '' coder_; do
 done
 env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
     CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
-    venv/bin/python -m pytest --tb=short -q tests/mcp_interop.py tests/export_interop.py tests/summary_interop.py
+    venv/bin/python -m pytest --tb=short -q tests/mcp_interop.py tests/export_interop.py tests/summary_interop.py tests/launch_interop.py

@@ -55,11 +55,32 @@ pub fn run(
     let mut first = (!cli.first.is_empty()).then(|| cli.first.join(" "));
     let control = Control::new(&cli)?;
     crate::terminal::preferences(settings);
-    let previous = if cli.resume.as_deref() == Some("") {
-        ensure!(cli.prompt.is_none(), "Use -c or --resume ID with -p");
-        if history::entries(store, true)?.is_empty() {
-            ui_eprintln!("No saved sessions. Starting a new chat.");
+    let prompt = match cli.prompt.as_deref() {
+        Some(arg) if arg.trim() == "-" => {
+            let mut text = String::new();
+            io::stdin().read_to_string(&mut text)?;
+            Some(text)
+        }
+        other => other.map(str::to_owned),
+    };
+    if prompt.as_ref().is_some_and(|s| s.trim().is_empty()) {
+        return Ok(crate::startup_error(&cli, "Provide a task with -p"));
+    }
+    let previous = if let Some(id) = cli.resume.as_deref().filter(|id| !id.is_empty()) {
+        match history::find(store, Some(id)) {
+            Ok(previous) => previous,
+            Err(e) if prompt.is_some() => return Ok(crate::startup_error(&cli, e)),
+            Err(e) => return Err(e),
+        }
+    } else if cli.cont || cli.resume.is_some() {
+        let latest = history::entries(store, false)?
+            .into_iter()
+            .find(|r| !crate::terminal::enabled() || r.interactive());
+        if latest.is_none() {
+            ui_eprintln!("No earlier session in this directory; starting a new one.");
             None
+        } else if cli.cont || prompt.is_some() {
+            latest
         } else if crate::terminal::enabled() {
             crate::terminal::picker(store, "")?;
             match control
@@ -77,12 +98,6 @@ pub fn run(
                 None => None,
             }
         }
-    } else if cli.cont || cli.resume.is_some() {
-        match history::find(store, cli.resume.as_deref()) {
-            Ok(previous) => previous,
-            Err(e) if cli.prompt.is_some() => return Ok(crate::startup_error(&cli, e)),
-            Err(e) => return Err(e),
-        }
     } else {
         None
     };
@@ -94,12 +109,20 @@ pub fn run(
     let mut route = match previous.as_ref() {
         Some(r) => {
             ensure!(
-                cli.api_base.is_none()
-                    && cli.api_key_env.is_none()
-                    && cli.provider.is_none()
-                    && cli.auth.is_none(),
-                "A resumed session retains its provider and credentials"
+                cli.auth.is_none(),
+                "A resumed session retains its authentication mode"
             );
+            let ignored = [
+                ("--provider", cli.provider.is_some()),
+                ("--api-base", cli.api_base.is_some()),
+                ("--api-key-env", cli.api_key_env.is_some()),
+            ]
+            .into_iter()
+            .filter_map(|(flag, supplied)| supplied.then_some(flag))
+            .collect::<Vec<_>>();
+            if !ignored.is_empty() {
+                ui_eprintln!("Ignored for a resumed session: {}.", ignored.join(", "));
+            }
             let mut route = r.route.clone();
             if let Some(model) = &cli.model {
                 route.select_model(model);
@@ -129,17 +152,6 @@ pub fn run(
         }
     } else if (!resumed || cli.model.is_some()) && settings["benchmark"] != true {
         crate::catalog::fit(store, &mut route);
-    }
-    let prompt = match cli.prompt.as_deref() {
-        Some("-") => {
-            let mut text = String::new();
-            io::stdin().read_to_string(&mut text)?;
-            Some(text)
-        }
-        other => other.map(str::to_owned),
-    };
-    if prompt.as_ref().is_some_and(|s| s.trim().is_empty()) {
-        return Ok(crate::startup_error(&cli, "Provide a task with -p"));
     }
     if prompt.is_some()
         && let Err(error) = transport::preflight(store, &route)
