@@ -187,6 +187,30 @@ impl ProviderReply {
         }
     }
 
+    // Keep only the category and the number of discarded blocks. Refused
+    // text and tool payloads must never enter the public journal.
+    fn refusal_metadata(&self) -> (Option<String>, usize) {
+        let (details, output) = match self {
+            Self::Responses(v) | Self::Copilot(v) => (&v["refusal"], &v["output"]),
+            Self::Chat(v) => (&Value::Null, &v["choices"][0]["message"]),
+            Self::Anthropic(v, _) => (&v["stop_details"], &v["content"]),
+        };
+        let category = field(details, "category")
+            .filter(|name| {
+                name.len() <= 64
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            })
+            .map(str::to_owned);
+        (
+            category,
+            output
+                .as_array()
+                .map_or_else(|| usize::from(output.is_object()), Vec::len),
+        )
+    }
+
     fn decode(self, history: &[Value], ends: &mut Vec<usize>) -> Result<Turn> {
         match self {
             Self::Responses(data) => decode_response(data),
@@ -781,6 +805,7 @@ pub fn run(
             // The decoder consumes the payload. Keep just its usage in case
             // decoding fails after the provider has completed the request.
             let usage = reply.usage().clone();
+            let (category, discarded) = reply.refusal_metadata();
             let decoded = reply
                 .decode(&session.items, &mut session.anthropic_ends)
                 .and_then(|turn| {
@@ -791,19 +816,27 @@ pub fn run(
                     }
                     Ok(turn)
                 });
-            if let Err(error) = &decoded
-                && !error.is::<Refusal>()
-            {
-                session.account(route, &usage, false)?;
-                session.save_meta("running")?;
+            if let Err(error) = &decoded {
+                if error.is::<Refusal>() {
+                    control.reset_stream();
+                    if let Some(trace) = session.trace()
+                        && let Err(e) = trace.refusal(category.as_deref(), discarded)
+                    {
+                        ui_eprintln!("Could not record refusal: {e}");
+                    }
+                    session.log(
+                        json!({"type":"refusal","category":category,"discarded_blocks":discarded}),
+                    )?;
+                } else {
+                    session.account(route, &usage, false)?;
+                    session.save_meta("running")?;
+                }
             }
             decoded
         });
         if let Err(e) = &result
             && let Some(refusal) = e.downcast_ref::<Refusal>()
         {
-            control.reset_stream();
-            session.log(json!({"type":"refusal"}))?;
             session.finish_turn(route, vec![], &refusal.0, false)?;
         }
         let mut turn = match result {

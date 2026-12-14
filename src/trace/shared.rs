@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Store, Value, folder, hex, wire};
+use super::{Store, Value, hex, run_folder, wire};
 use anyhow::{Context, Result, ensure};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -10,33 +10,77 @@ use std::{
     collections::{HashMap, HashSet},
     fs::{self, File},
     io::{BufRead, BufReader, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     sync::Mutex,
     time::Instant,
 };
 
-fn log(dir: &Store, file: &str) -> Result<File> {
-    Ok(fs::OpenOptions::new()
-        .create(true)
-        .append(true)
+fn log(dir: &Store, name: &str, writer: bool) -> std::io::Result<File> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .create(writer)
+        .append(writer)
         .mode(0o600)
-        .custom_flags(nix::libc::O_NOFOLLOW)
-        .open(dir.0.join(file))?)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(dir.0.join(name))?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Invalid trace file",
+        ));
+    }
+    Ok(file)
 }
 
-pub(super) fn lines(dir: &Store, file: &str) -> Result<impl Iterator<Item = Result<String>>> {
-    let file = match fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(nix::libc::O_NOFOLLOW)
-        .open(dir.0.join(file))
-    {
+pub(super) fn read_blob(dir: &Store, name: &str) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    log(dir, name, false)?.read_to_end(&mut data)?;
+    Ok(data)
+}
+
+// A crash can leave just the last record incomplete. The read-only CLI can
+// inspect all prior records. Only the writer holding the session lock repairs
+// the tail before appending, and never discards a newline-terminated record.
+fn records(file: File, repair: bool) -> impl Iterator<Item = Result<String>> {
+    let mut reader = BufReader::new(file);
+    let mut offset = 0u64;
+    std::iter::from_fn(move || {
+        let mut bytes = Vec::new();
+        match reader.read_until(b'\n', &mut bytes) {
+            Ok(0) => return None,
+            Err(e) => return Some(Err(e.into())),
+            Ok(n) if bytes.last() == Some(&b'\n') => {
+                offset += n as u64;
+                bytes.pop();
+            }
+            Ok(_) => match serde_json::from_slice::<Value>(&bytes) {
+                Ok(_) => {
+                    if repair && let Err(e) = reader.get_ref().write_all(b"\n") {
+                        return Some(Err(e.into()));
+                    }
+                }
+                Err(e) if e.is_eof() => {
+                    if repair && let Err(e) = reader.get_ref().set_len(offset) {
+                        return Some(Err(e.into()));
+                    }
+                    return None;
+                }
+                Err(e) => return Some(Err(e.into())),
+            },
+        }
+        Some(String::from_utf8(bytes).map_err(Into::into))
+    })
+}
+
+pub(super) fn lines(dir: &Store, name: &str) -> Result<impl Iterator<Item = Result<String>>> {
+    let file = match log(dir, name, false) {
         Ok(file) => Some(file),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-        Err(err) => return Err(err.into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
     };
-    Ok(file
-        .into_iter()
-        .flat_map(|f| BufReader::new(f).lines().map(|line| Ok(line?))))
+    Ok(file.into_iter().flat_map(|file| records(file, false)))
 }
 
 fn append(file: &File, value: Value) -> Result<()> {
@@ -55,17 +99,18 @@ struct Prefix {
 impl Prefix {
     fn apply(&mut self, event: &Value) -> Result<()> {
         let n = event["n"].as_u64().context("Missing request number")?;
-        let keep = event["keep"].as_u64().context("Invalid trace prefix")? as usize;
+        let keep = usize::try_from(event["keep"].as_u64().context("Invalid trace prefix")?)?;
+        let added = event["add"].as_array().context("Missing trace items")?;
+        let items = usize::try_from(event["items"].as_u64().context("Invalid trace length")?)?;
         ensure!(
-            n > self.n && keep <= self.items.len(),
+            super::delta::valid(self.n, self.items.len(), n, keep, added.len(), items),
             "Invalid request sequence"
         );
         self.items.truncate(keep);
-        for h in event["add"].as_array().context("Missing trace items")? {
+        for h in added {
             self.items
                 .push(h.as_str().context("Invalid trace item")?.to_owned());
         }
-        ensure!(event["items"] == self.items.len(), "Invalid trace length");
         self.n = n;
         Ok(())
     }
@@ -102,13 +147,7 @@ impl Writer {
         let input = frame[key].take();
         frame[key] = json!("<items>");
         let ids = self.items(input.as_array().context("Invalid trace input")?)?;
-        let keep = self
-            .last
-            .items
-            .iter()
-            .zip(&ids)
-            .take_while(|(a, b)| a == b)
-            .count();
+        let keep = super::delta::common(&self.last.items, &ids);
         let raw = wire::bytes(body)?;
         let n = self.last.n.checked_add(1).context("Too many requests")?;
         let frame = self.put(&frame)?;
@@ -148,28 +187,30 @@ impl Writer {
 pub(crate) struct Trace(Mutex<Writer>);
 
 impl Trace {
-    pub(crate) fn open(home: &Store, id: &str, turn: u64) -> Result<Self> {
-        let dir = folder(home, id)?;
+    pub(crate) fn open(root: &std::path::Path, turn: u64) -> Result<Self> {
+        let dir = run_folder(root)?;
         fs::DirBuilder::new()
             .mode(0o700)
             .recursive(true)
             .create(&dir.0)?;
+        let requests = log(&dir, "requests.jsonl", true)?;
+        let blobs = log(&dir, "blobs.jsonl", true)?;
         let mut last = Prefix::default();
-        for line in lines(&dir, "requests.jsonl")? {
+        for line in records(requests.try_clone()?, true) {
             let event: Value = serde_json::from_str(&line?)?;
             if event["kind"] == "request" {
                 last.apply(&event)?;
             }
         }
         let mut seen = HashSet::new();
-        for line in lines(&dir, "blobs.jsonl")? {
+        for line in records(blobs.try_clone()?, true) {
             if let Some(key) = line?.strip_prefix("{\"h\":\"").and_then(|s| s.get(..64)) {
                 seen.insert(key.to_owned());
             }
         }
         Ok(Self(Mutex::new(Writer {
-            blobs: log(&dir, "blobs.jsonl")?,
-            requests: log(&dir, "requests.jsonl")?,
+            blobs,
+            requests,
             last,
             seen,
             turn,
@@ -191,6 +232,17 @@ impl Trace {
         append(
             &writer.requests,
             json!({"kind":"summary","n":writer.last.n,"ts":crate::auth::now(),"text":text}),
+        )
+    }
+
+    pub(crate) fn refusal(&self, category: Option<&str>, discarded: usize) -> Result<()> {
+        let writer = self.writer();
+        append(
+            &writer.requests,
+            json!({
+                "kind":"refusal", "n":writer.last.n, "ts":crate::auth::now(),
+                "category":category, "discarded_blocks":discarded,
+            }),
         )
     }
 

@@ -548,11 +548,7 @@ impl Session {
             record,
             resumed: resume,
             run_options: RunOptions::default(),
-            trace: if task {
-                std::sync::OnceLock::from(None)
-            } else {
-                Default::default()
-            },
+            trace: Default::default(),
             dir,
             lock,
             instructions,
@@ -1228,12 +1224,11 @@ impl Session {
     pub(crate) fn trace(&self) -> Option<&std::sync::Arc<crate::trace::Trace>> {
         self.trace
             .get_or_init(|| {
-                let home = self.dir.0.parent()?.parent()?;
                 let turn = self.meter.meta()["turn"]
                     .as_u64()
                     .unwrap_or_default()
                     .saturating_add(1);
-                match crate::trace::Trace::open(&Store(home.to_owned()), &self.record.id, turn) {
+                match crate::trace::Trace::open(&self.dir.0, turn) {
                     Ok(trace) => Some(std::sync::Arc::new(trace)),
                     Err(error) => {
                         ui_eprintln!("Call trace unavailable: {error}");

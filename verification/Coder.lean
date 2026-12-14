@@ -1,3 +1,4 @@
+import Coder.TraceDelta
 import Coder.Selection
 import Coder.Retention
 import Coder.Paste
@@ -32,6 +33,7 @@ namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
+def traceResume := TraceDelta.resume
 def sessionSelection := Selection.removals
 def sessionExports := Selection.exports
 def gcLocks := Retention.locks

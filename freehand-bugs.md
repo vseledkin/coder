@@ -432,6 +432,11 @@ changed from one to two model calls and still presented 1,000 input and
 `stats.freehand` estimated $0.015 from those counters and reported no
 unpriced input.
 
+In a call trace, record a successful response with only
+`{"input_tokens": 0}` in `usage`. Freehand's `cli.cmd_trace` printed
+`0 in, 0 out`. Coder shows `0 in, unknown out` for that
+[trace fixture](tests/cli/trace_listing.rs).
+
 Coder keeps each call's completeness in the journal, labels partial
 counts in statistics and reports unknown totals in session summaries.
 A provider can still quote a price without giving counts. The
@@ -639,3 +644,84 @@ sibling's longer response into the page. Both paths run through
 Coder rejects linked session records and journals before exporting.
 The [export tests](tests/cli/history/links.rs) verify that the CLI fails
 without publishing a file or printing the linked data.
+
+## FH-031 · Resuming a trace can lose the next request
+
+**Impact** · A crash during one write can destroy evidence of a later
+successful write.
+
+Use `runtime.calltrace.Trace.request` to record request 1. In separate
+copies, make one change below, reopen the trace and record request 2 with
+a new input item. Inspect it with `runtime.calltrace.Reader`.
+
+| Change before reopening | Freehand result |
+|---|---|
+| Append `b'{"n":'` to `requests.jsonl` | Only request 1 appears. |
+| Append `b'{"h":"garbled'` to `blobs.jsonl` | `Reader.check(2)` raises `KeyError`. |
+| Remove the final newline after the complete request in `requests.jsonl` | Both requests disappear. |
+
+Freehand appends to the unfinished line and skips the combined record.
+Coder's [trace writer](src/trace/shared.rs) adds a missing newline after
+complete JSON or truncates an incomplete final record under the session
+lock. Read-only inspection leaves the files unchanged.
+
+## FH-032 · Trace listing omits the last context edit
+
+**Impact** · A trace can count an edit without showing what changed.
+
+Record one request in turn 1, then call `Trace.edit(1, "compaction", old, [])`
+and stop. Freehand's `cli.cmd_trace` counted one edit but printed no
+detail row. It waits for a request in turn 2 before showing the edit.
+
+Coder [lists](tests/cli/trace_listing.rs) edits before the next affected
+request and shows any remaining edits at the end.
+
+## FH-033 · Trace export succeeds after the request hash fails
+
+**Impact** · An altered body can be mistaken for the request sent to a provider.
+
+Record a request containing `original` and change only that string to
+`modified` in `blobs.jsonl`. Freehand's `trace ID --verify` reported zero
+of one requests verified and exited 1. Yet `trace ID --request 1` printed
+the modified body and exited 0. With `-o`, it warned about the mismatch
+after writing the file and still exited 0.
+
+Coder [checks the hash](tests/cli/trace_listing.rs) before printing a
+request or creating its destination. Verification reports all affected IDs.
+
+## FH-034 · Manual skills can appear in model context
+
+**Impact** · A model receives the name, description and path of a skill
+the user marked for explicit invocation only.
+
+In a personal `SKILL.md` header, use `disable-model-invocation: true # manual`.
+Freehand's `session.front_matter` keeps the comment in the flag value.
+In a separate skill, put `disable-model-invocation: true` after a header
+field containing 8,200 letters. `session.skills` reads only the first
+8,000 characters for metadata. Both skills appeared in `session.context_block`.
+
+Coder's [skill tests](tests/cli/skill_parity.rs) check that both remain
+available to the user and absent from the automatic model context.
+
+## FH-035 · Session titles lose literal closing tags
+
+**Impact** · A saved conversation can be hard to recognize in the session list.
+
+Leave the title unset and use `Explain </context> closing tags` as the first
+user message in `transcript.json`. Freehand's `session.first_user_text`
+returned `closing tags` because it discarded everything through the last
+closing tag, even without a project preamble.
+
+Coder's [listing test](tests/cli/listing.rs) preserves the literal text
+both on its own and after an actual project preamble.
+
+## FH-036 · A folder name can split a session listing across rows
+
+**Impact** · A single session can look like multiple entries.
+
+Give one active session the JSON field `"cwd": "/project\nsecond-line"`
+in `session.json`. Freehand's `sessions list --all` printed two lines
+because `cli.cmd_sessions` printed the path verbatim.
+
+Coder [renders each session on one line](tests/cli/listing.rs), including
+paths containing newlines and imported fields with terminal controls.

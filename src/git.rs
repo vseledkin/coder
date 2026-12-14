@@ -6,6 +6,7 @@ use crate::auth::Store;
 use anyhow::{Context, Result, bail, ensure};
 use clap::Subcommand;
 use std::{
+    fs,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -23,7 +24,7 @@ pub enum Action {
         #[arg(short, long)]
         message: String,
     },
-    /// Push the current branch to its upstream
+    /// Push the current branch, setting up tracking for a single remote by default
     Push,
 }
 
@@ -55,7 +56,56 @@ pub fn git(cwd: &Path, args: &[&str]) -> Result<String> {
         args[0],
         String::from_utf8_lossy(&out.stderr).trim()
     );
-    Ok(String::from_utf8(out.stdout)?.trim_end().to_owned())
+    // Git terminates path records with one LF. Earlier whitespace belongs
+    // to the path or the final line of the patch.
+    let mut text = String::from_utf8(out.stdout)?;
+    if text.ends_with('\n') {
+        text.pop();
+    }
+    Ok(text)
+}
+
+fn push(cwd: &Path) -> Result<String> {
+    // Leave configured push behavior to Git. For an unconfigured first
+    // push, enable tracking only when there is a single destination.
+    let branch = git(cwd, &["branch", "--show-current"])?;
+    let branch_config = format!("branch.{branch}.");
+    let config = git(cwd, &["config", "--name-only", "--list"])?;
+    if branch.is_empty()
+        || config.lines().any(|key| {
+            matches!(
+                key,
+                "push.default" | "push.autosetupremote" | "remote.pushdefault"
+            ) || matches!(
+                key.strip_prefix(&branch_config),
+                Some("remote" | "pushremote" | "merge")
+            ) || (key.starts_with("remote.")
+                && (key.ends_with(".push") || key.ends_with(".mirror")))
+        })
+    {
+        return git(cwd, &["push"]);
+    }
+    let remote = git(cwd, &["remote"])?;
+    if remote.is_empty() || remote.contains('\n') {
+        return git(cwd, &["push"]);
+    }
+    let urls = git(
+        cwd,
+        &["remote", "get-url", "--push", "--all", "--", &remote],
+    )?;
+    if urls.lines().count() != 1 {
+        return git(cwd, &["push"]);
+    }
+    git(
+        cwd,
+        &[
+            "push",
+            "--set-upstream",
+            "--",
+            &remote,
+            &format!("refs/heads/{branch}"),
+        ],
+    )
 }
 
 pub fn run(action: Action) -> Result<()> {
@@ -65,9 +115,11 @@ pub fn run(action: Action) -> Result<()> {
         Action::Diff { staged: true } => git(cwd, &["diff", "--staged"])?,
         Action::Diff { staged: false } => git(cwd, &["diff"])?,
         Action::Commit { message } => git(cwd, &["commit", "-m", &message])?,
-        Action::Push => git(cwd, &["push"])?,
+        Action::Push => push(cwd)?,
     };
-    ui_println!("{text}");
+    if !text.is_empty() {
+        ui_println!("{text}");
+    }
     Ok(())
 }
 
@@ -132,7 +184,7 @@ fn clean(path: &Path) -> Result<()> {
         path.display()
     );
     ensure!(
-        git(path, &["status", "--porcelain"])?.is_empty(),
+        git(path, &["status", "--porcelain", "--untracked-files=normal"])?.is_empty(),
         "Uncommitted changes in {}. Commit or stash them first.",
         path.display()
     );
@@ -141,6 +193,39 @@ fn clean(path: &Path) -> Result<()> {
         "Detached HEAD in {}",
         path.display()
     );
+    Ok(())
+}
+
+fn check_sessions(store: &Store, checkout: &Path) -> Result<()> {
+    // Unused sessions are hidden by the picker, but can still be resumed
+    // explicitly. A damaged provider configuration must not hide one either.
+    let sessions = store.sessions()?;
+    if !sessions.try_exists()? {
+        return Ok(());
+    }
+    for entry in fs::read_dir(sessions)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let path = entry.path().join("session.json");
+        match path.symlink_metadata() {
+            Ok(meta) => ensure!(meta.is_file(), "Invalid session metadata"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        }
+        let session: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)
+            .with_context(|| format!("Cannot verify {}", path.display()))?;
+        if let Some(cwd) = session["cwd"].as_str() {
+            let cwd = Path::new(cwd);
+            ensure!(
+                !cwd.starts_with(checkout)
+                    && !cwd.canonicalize().is_ok_and(|p| p.starts_with(checkout)),
+                "Move session {} to trash before removing its worktree",
+                entry.file_name().to_string_lossy()
+            );
+        }
+    }
     Ok(())
 }
 
@@ -155,6 +240,7 @@ pub fn worktree(store: &Store, action: Worktree) -> Result<()> {
             let path = path.canonicalize()?;
             ensure!(path != root, "Remove a linked worktree from outside it");
             clean(&path)?;
+            check_sessions(store, &path)?;
             git(
                 &root,
                 &[

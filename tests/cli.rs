@@ -14,10 +14,14 @@ mod copilot;
 mod design;
 #[path = "cli/gateway.rs"]
 mod gateway;
+#[path = "cli/git_parity.rs"]
+mod git_parity;
 #[path = "cli/history.rs"]
 mod history;
 #[path = "cli/limits.rs"]
 mod limits;
+#[path = "cli/listing.rs"]
+mod listing;
 #[path = "cli/mcp.rs"]
 mod mcp;
 #[path = "cli/options.rs"]
@@ -34,6 +38,8 @@ mod receipts;
 mod runtime;
 #[path = "cli/setup.rs"]
 mod setup;
+#[path = "cli/skill_parity.rs"]
+mod skill_parity;
 #[path = "cli/snapshots.rs"]
 mod snapshots;
 #[path = "cli/spending.rs"]
@@ -42,8 +48,12 @@ mod spending;
 mod steering;
 #[path = "cli/summaries.rs"]
 mod summaries;
+#[path = "cli/task_trace.rs"]
+mod task_trace;
 #[path = "cli/terminal.rs"]
 mod terminal;
+#[path = "cli/trace_listing.rs"]
+mod trace_listing;
 #[cfg(feature = "vertex")]
 #[path = "cli/vertex.rs"]
 mod vertex;

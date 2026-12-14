@@ -82,6 +82,10 @@ pub struct Record {
     pub config: Value,
     pub updated: i64,
     active: bool,
+    // Read alongside the activity timestamp, never written back to the live meter.
+    model_calls: Option<u64>,
+    input_tokens: Option<u64>,
+    partial_usage: bool,
     pub agent: bool,
     pub route: Route,
 }
@@ -112,9 +116,13 @@ fn first_title(dir: &Store) -> Option<String> {
             .filter_map(|p| p["text"].as_str())
             .collect(),
     };
-    Some(clip_title(
-        text.rsplit("</context>").next().unwrap_or_default(),
-    ))
+    // Only a leading Freehand preamble is generated. The question itself
+    // can discuss a literal closing tag, including after a real preamble.
+    let question = text
+        .strip_prefix("<context>")
+        .and_then(|s| s.split_once("</context>"))
+        .map_or(text.as_str(), |(_, rest)| rest);
+    Some(clip_title(question))
 }
 
 // Optional files may be absent from older sessions. Never follow imported
@@ -165,6 +173,9 @@ impl Record {
             config: json!({}),
             updated: now.timestamp_millis(),
             active: false,
+            model_calls: None,
+            input_tokens: None,
+            partial_usage: false,
             agent,
             route: route.clone(),
         })
@@ -265,6 +276,9 @@ impl Record {
             title,
             updated,
             active,
+            model_calls: meta["model_calls"].as_u64(),
+            input_tokens: meta["input_tokens"].as_u64(),
+            partial_usage: meta.get("usage_complete").is_some_and(|v| v != true),
             agent,
         })
     }
@@ -453,6 +467,12 @@ pub fn find(store: &Store, prefix: Option<&str>) -> Result<Option<Record>> {
 pub fn list(store: &Store, all: bool) -> Result<()> {
     list_limit(store, all, usize::MAX)
 }
+
+// Saved metadata can contain terminal controls and a path can span lines.
+pub(crate) fn single_line(text: &str) -> String {
+    crate::terminal::clean(text).replace(['\n', '\t', '\u{2028}', '\u{2029}'], " ")
+}
+
 fn list_limit(store: &Store, all: bool, limit: usize) -> Result<()> {
     let entries = entries(store, all)?;
     if entries.is_empty() {
@@ -462,13 +482,23 @@ fn list_limit(store: &Store, all: bool, limit: usize) -> Result<()> {
         let date = chrono::DateTime::from_timestamp_millis(r.updated)
             .unwrap_or_default()
             .with_timezone(&chrono::Local);
+        let calls = match r.model_calls {
+            Some(1) => "1 call".to_owned(),
+            Some(n) => format!("{n} calls"),
+            None => "? calls".to_owned(),
+        };
+        let input = match r.input_tokens {
+            Some(n) if r.partial_usage => format!("{n} input tokens (partial)"),
+            Some(n) => format!("{n} input tokens"),
+            None => "? input tokens".to_owned(),
+        };
         ui_println!(
-            "{}  {}  {}  {}  {}",
-            r.id,
+            "{}  {}  {calls}  {input}  {}  {}  {}",
+            single_line(&r.id),
             date.format("%Y-%m-%d %H:%M"),
-            r.route.model,
-            r.cwd.display(),
-            crate::terminal::clean(r.display_title())
+            single_line(&r.route.model),
+            single_line(&r.cwd.to_string_lossy()),
+            single_line(r.display_title())
         );
     }
     Ok(())
@@ -559,8 +589,8 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
             if !options.yes {
                 eprint!(
                     "Move {} ({}) to trash? [y/N] ",
-                    record.id,
-                    crate::terminal::clean(&record.title)
+                    single_line(&record.id),
+                    single_line(&record.title)
                 );
                 std::io::stderr().flush()?;
                 let mut line = String::new();
@@ -568,7 +598,7 @@ pub fn command(store: &Store, options: Options) -> Result<()> {
                 ensure!(line.trim().eq_ignore_ascii_case("y"), "Cancelled");
             }
             trash(store, &record, &dir)?;
-            ui_println!("Moved {} to trash.", record.id);
+            ui_println!("Moved {} to trash.", single_line(&record.id));
         }
         Action::List => unreachable!("handled above"),
     }

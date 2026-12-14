@@ -12,7 +12,7 @@ export UV_CACHE_DIR="$PWD/target/uv-cache"
 cd "$work"
 uv venv -q --python 3.13 venv
 uv pip install -q --python venv/bin/python pytest rich prompt_toolkit 'anthropic[vertex]>=1.13,<2'
-suites="transport runtime providers azure bedrock empty_replies context_window chat_images anthropic_images upstream_faults stream_stall service_tier trust failures vertex image_recovery provider_http hardening"
+suites="calltrace transport runtime providers azure bedrock empty_replies context_window chat_images anthropic_images upstream_faults stream_stall service_tier trust failures vertex image_recovery provider_http hardening"
 for suite in $suites; do
     if [ "$suite" = provider_http ]; then
         # Keep the gateway and its header assertions intact. Use Coder's
@@ -59,7 +59,7 @@ for prefix in '' coder_; do
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
         venv/bin/python -m pytest --tb=short -q "$@" \
-        -k "streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
+        -k "requests_are_rebuilt_exactly or streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
             main_leaves_a_busy_session or main_does_not_truncate or \
             login_vertex or gemini_on_vertex or claude_on_vertex or \
             tier_reaches_the_wire or rejected_tier_does_not_retry or a_websocket_that_only_pings or \

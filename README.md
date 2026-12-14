@@ -355,6 +355,9 @@ coder stats --days 30
 ```
 
 The session list and `-c` skip empty chats and include untitled conversations.
+Each row includes model calls and input tokens. A question mark indicates a
+missing count, and partial usage is labeled. A newline in a folder name
+cannot split one entry into two.
 The latest user message determines the order, so a background model call
 doesn't move an older conversation to the top. You can still address an
 empty session by ID. In the full-screen terminal, `-c` continues the latest
@@ -490,7 +493,13 @@ Traces contain **private prompts, images, tool results and model replies**.
 Coder records model request JSON before transport framing, excluding HTTP
 headers, under `$CODER_HOME/trace/ID`. Each distinct input item is stored
 once. Coder and Freehand share `requests.jsonl` and `blobs.jsonl`.
-The trace records retries, response usage and context edits. Coder
+The trace records retries, response usage, refusals and context edits.
+The listing shows each request number, turn, item count and number of new
+items. Missing token counts appear as unknown. Verification reports every
+request that failed its hash check. Coder refuses to export those requests.
+An interrupted final JSON record is ignored when reading. The next writer
+repairs that tail before appending, preserving a complete record even if
+its final newline was missing. Coder
 sanitizes provider errors before recording them. `coder trace` also reads
 the older Coder `calls.jsonl` format. A rewind leaves earlier trace data intact.
 
@@ -951,7 +960,8 @@ Totals include earlier turns even after the model shortens its history.
 also supply `.agents/skills` and `.coder/skills` at the repository root and
 current directory. Project entries override personal ones. YAML front matter
 supports `name`, `description` and `disable-model-invocation: true`. Manual
-skills remain available by typing `/NAME arguments`. Use agent mode so the
+skills stay out of the model's skill list even if the flag has an inline
+YAML comment or follows a long description. They remain available by typing `/NAME arguments`. Use agent mode so the
 model can read the file. For prompt templates, put a Markdown file in
 `$CODER_HOME/commands` or a trusted `.coder/commands`. Its filename
 becomes a lowercase slash command, and `$ARGUMENTS` expands to the user's text.
@@ -1016,11 +1026,14 @@ paths. Alternatively, `coder worktree add task/example` creates a checkout
 without starting a session. Linked checkouts live under
 `$CODER_HOME/worktrees`. Trust applies to each checkout separately.
 `coder git commit -m "message"` commits staged changes and
-`coder git push` invokes Git's configured push. From a clean linked
+`coder git push` honors Git's push configuration. For an initial push
+without tracking or push settings and with one remote and one push URL,
+Coder sets the upstream to the branch of the same name. From a clean linked
 checkout, `coder worktree merge` checks for conflicts and merges into
 the branch currently checked out in the clean main checkout. From outside
 the linked checkout, `coder worktree remove PATH` removes it and retains
-the branch.
+the branch. Removal requires a clean checkout, including untracked files,
+and no saved session pointing into it. Move those sessions to trash first.
 
 Agent tasks share a private Git store per working directory under
 `$CODER_HOME/snapshots`. This also works in ordinary folders without a
@@ -1230,7 +1243,13 @@ transcript. Sign-in and user hooks still use the configured Coder home.
 The runner records starts, retries and stops in `log/harness.log`. Bash
 creates the configured work directory on first use. A directory error
 goes back to the model as a tool result.
-The task stays outside the normal session list and call trace.
+The task stays outside the normal session list. It stores its private
+call trace beside the task directory. For example, `run-session batch`
+uses `.batch.trace/`. Under a directory named `sessions`, it uses the
+standard sibling `trace/ID` location. Inspect it with `coder trace --task batch`,
+verify request hashes with `coder trace --task batch --verify`, or select a
+request with `--request N`. The task can continue if its parent is read-only,
+in which case Coder reports that tracing is unavailable.
 
 Check `.state/meta.json` or the last JSON event for the stop reason.
 Like the Freehand container runner, a turn or cost cap is a controlled

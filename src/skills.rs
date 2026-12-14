@@ -4,7 +4,7 @@
 
 use crate::{auth::Store, project::Project};
 use anyhow::Result;
-use serde_json::Value;
+use serde::Deserialize;
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 struct Skill {
@@ -14,12 +14,63 @@ struct Skill {
 }
 
 fn split(text: &str) -> (&str, &str) {
-    if let Some(rest) = text.strip_prefix("---\n")
-        && let Some((meta, body)) = rest.split_once("\n---\n")
-    {
-        return (meta, body);
+    let Some((first, rest)) = text.split_once('\n') else {
+        return ("", text);
+    };
+    if first.trim() != "---" {
+        return ("", text);
     }
-    ("", text)
+    let mut end = 0;
+    for line in rest.split_inclusive('\n') {
+        if line.trim() == "---" {
+            return (&rest[..end], &rest[end + line.len()..]);
+        }
+        end += line.len();
+    }
+    // An unfinished header can still mark a skill manual. Keep the original
+    // command body intact until the closing fence is present.
+    (rest, text)
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct Metadata {
+    name: String,
+    description: String,
+    disable_model_invocation: String,
+}
+
+fn manual(flag: &str) -> bool {
+    matches!(
+        flag.trim().to_ascii_lowercase().as_str(),
+        "true" | "yes" | "1"
+    )
+}
+
+fn metadata(front: &str) -> Metadata {
+    if let Ok(parsed) = serde_yaml::from_str(front) {
+        return parsed;
+    }
+    // Freehand also accepts plain key-value lines, including descriptions
+    // containing an unquoted colon. A bad description must not erase a
+    // separate manual-only flag.
+    let mut meta = Metadata::default();
+    for line in front.lines() {
+        let Some((key, raw)) = line.split_once(':') else {
+            continue;
+        };
+        let field = match key.trim() {
+            "name" => &mut meta.name,
+            "description" => &mut meta.description,
+            "disable-model-invocation" if !manual(&meta.disable_model_invocation) => {
+                &mut meta.disable_model_invocation
+            }
+            _ => continue,
+        };
+        *field = serde_yaml::from_str(raw.trim())
+            .unwrap_or_else(|_| raw.trim().trim_matches(['\'', '"']).to_owned());
+    }
+    meta
 }
 
 fn roots(store: &Store, kind: &str, project: Option<&Project>) -> Result<Vec<PathBuf>> {
@@ -53,32 +104,29 @@ fn discover(store: &Store, project: Option<&Project>) -> Result<BTreeMap<String,
         dirs.sort_by_key(|entry| entry.file_name());
         for dir in dirs {
             let path = dir.path().join("SKILL.md");
-            let Ok(text) = fs::read_to_string(&path) else {
+            if !path.is_file() {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&path) else {
                 continue;
             };
-            let text = text.replace("\r\n", "\n");
+            let text = String::from_utf8_lossy(&bytes);
             let (front, _) = split(&text);
-            let meta: Value = serde_yaml::from_str(front).unwrap_or_default();
-            let name = meta["name"]
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| dir.file_name().to_string_lossy().into_owned());
-            let description = meta["description"]
-                .as_str()
-                .unwrap_or_default()
+            let meta = metadata(front);
+            let name = if meta.name.trim().is_empty() {
+                dir.file_name().to_string_lossy().into_owned()
+            } else {
+                meta.name
+            };
+            let description = meta
+                .description
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ")
                 .chars()
                 .take(500)
                 .collect();
-            let flag = &meta["disable-model-invocation"];
-            let hidden = flag == true
-                || flag == 1
-                || matches!(
-                    flag.as_str().unwrap_or_default().to_lowercase().as_str(),
-                    "true" | "yes" | "1"
-                );
+            let hidden = manual(&meta.disable_model_invocation);
             found.insert(
                 name,
                 Skill {
@@ -209,17 +257,16 @@ fn description(path: &std::path::Path) -> Option<String> {
         .ok()?;
     let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
     let (front, body) = split(&text);
-    let meta: Value = serde_yaml::from_str(front).unwrap_or_default();
-    let about = meta["description"]
-        .as_str()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| {
-            body.lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .unwrap_or_default()
-                .trim_start_matches('#')
-        });
+    let meta = metadata(front);
+    let about = if meta.description.trim().is_empty() {
+        body.lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default()
+            .trim_start_matches('#')
+    } else {
+        &meta.description
+    };
     Some(about.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
@@ -244,7 +291,7 @@ pub(crate) fn menu(store: &Store, project: Option<&Project>) -> Result<Menu> {
 }
 
 pub fn expand(store: &Store, project: Option<&Project>, line: &str) -> Result<Option<String>> {
-    let Some(raw) = line.strip_prefix('/') else {
+    let Some(raw) = line.trim().strip_prefix('/') else {
         return Ok(None);
     };
     let (key, args) = raw.split_once(' ').unwrap_or((raw, ""));
