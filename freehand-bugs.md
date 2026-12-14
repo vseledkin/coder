@@ -495,3 +495,23 @@ characters and skips the entire first line when locating the body.
 Coder applies that limit only to plain title previews. The
 [streaming and replay test](tests/cli/summaries.rs) checks the suffix
 in the saved journal, a resumed terminal and live full output.
+
+## FH-023 · Large private shell pastes reach the model
+
+**Impact** · A command marked private with `!!` can appear verbatim in
+provider input, including any credentials in the command line.
+
+In a temporary trusted workspace, set `api_base` to a loopback
+`FakeResponses` server and start Freehand with `--allow-bash`. Using
+the upstream PTY driver, send a bracketed paste containing
+`!!printf private > privateflag #` followed by 1,501 copies of `x`.
+Press Enter. The draft showed a paste label, the marker file was absent
+and the server received the entire private command with a trailing space.
+`Interactive.on_paste` in `freehand/ui.py` substitutes the label before
+the input is classified as shell or message text.
+
+Coder keeps an initial `!!` visible as a shell command, subject to the
+normal Bash permission. The [terminal test](tests/cli/terminal.rs)
+checks the local marker and inspects subsequent provider requests,
+including after a restart. Ordinary folded `!` and slash-prefixed
+messages follow the [shared behavior](tests/terminal_editing.py).

@@ -1499,3 +1499,78 @@ fn terminal_appearance_subscription_restores_only_owned_modes() {
     }
     super::design::observe("terminalModes.json", &rows);
 }
+
+#[test]
+fn folded_prefix_survives_queue_and_restart_without_sharing_private_shell() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base, "session_titles":"off","mid_turn_steering":false,
+            "projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 30, 120);
+    t.wait("Ask anything");
+    let paste = |prefix: &str| format!("\x1b[200~{prefix}{}\x1b[201~", "x".repeat(1501));
+    t.send(&paste(
+        "!!printf private > privateflag; echo local-$(printf ready) #",
+    ));
+    t.send("\r");
+    t.wait("local-ready");
+    t.wait("shortcuts");
+    let private = fs::read_to_string(f.home.path().join("privateflag")).unwrap();
+    assert_eq!(private, "private");
+    t.send("hold this turn\r");
+    let mut first = f.request("/responses");
+    let mut leaked = body(&mut first).to_string().contains("privateflag");
+    t.wait("esc to interrupt");
+    let prefix = "!printf ran > shellflag #";
+    let raw = format!("{prefix}{}", "x".repeat(1501));
+    t.send(&paste(prefix));
+    t.wait("[Pasted text");
+    t.send("\r");
+    t.wait("↳");
+    reply(first, 200, text("initial finished"));
+    let mut verify = |mut t: Terminal, resume: bool| {
+        let mut req = f.request("/responses");
+        let payload = body(&mut req);
+        leaked |= payload.to_string().contains("privateflag");
+        let last = payload["input"].as_array().unwrap().last().unwrap();
+        let exact = last["content"][0]["text"] == raw;
+        let ran = f.home.path().join("shellflag").exists();
+        assert!(exact && !ran && !leaked, "{last}");
+        reply(
+            req,
+            200,
+            text(if resume {
+                "recalled paste"
+            } else {
+                "queued paste"
+            }),
+        );
+        t.wait(if resume {
+            "recalled paste"
+        } else {
+            "queued paste"
+        });
+        t.wait("shortcuts");
+        t.finish();
+        vec![
+            resume as u64,
+            exact as u64,
+            ran as u64,
+            (private == "private") as u64,
+            leaked as u64,
+        ]
+    };
+    let queued = verify(t, false);
+    let mut resumed = Terminal::sized(&f, &["--allow-bash", "-c"], 30, 120);
+    resumed.wait("Ask anything");
+    resumed.send("\x1b[A");
+    resumed.wait("[Pasted text");
+    resumed.send("\r");
+    super::design::observe("pasteDelivery.json", &[queued, verify(resumed, true)]);
+}

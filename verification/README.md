@@ -13,6 +13,7 @@ User prompt and connection settings
 ├── Preferences        separate launch options from saved choices
 ├── Switch             branch, start fresh or change the turn budget
 ├── Terminal           separate appearance replies, keystrokes and pasted text
+├── Paste              distinguish a folded message from an explicit or private command
 ├── ImageBoundary      distinguish a file name from a prefix or a URL suffix
 ├── Draft              keep attachments with the current prompt during recall and retries
 ├── Manual             authorize a shell command and decide whether its output can be shared
@@ -108,7 +109,7 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Thirty-nine negative controls require
+`propext`, `Classical.choice` and `Quot.sound`. Forty-three negative controls require
 Lean to reject a missing test, an inverted Rust privacy check, a dead composer
 after TLS failure, continuation of the wrong session, a clipboard marker
 leaking into recall, a discarded reply remaining visible after disconnect,
@@ -127,8 +128,23 @@ a file reusing a clipboard number, a subtotal reported as complete, a
 discarded provider quote, a positive charge lost to rounding, an absent
 counter treated as zero, a quote treated as a token count, a negative
 price in an export, overlapping reads accepted as free input, a negative
-rate authorizing a request, a negative rate imported from a catalog and
-a long summary missing its ending.
+rate authorizing a request, a negative rate imported from a catalog,
+a long summary missing its ending, a reversed private paste guard, an
+expanded paste becoming a command, a partial deletion of a folded block
+and a private command reaching the provider after resume.
+
+[Paste](Coder/Paste.lean) uses the same ordered checks for its prefix
+decision and the Rust it renders in [paste.rs](../src/terminal/paste.rs).
+It proves the size boundary, protection of leading blocks, explicit
+prefix handling, preservation on recall and the private route through
+the manual shell policy. It also proves cut and yank restore the block
+and checks numbering across refresh and session switch. The model assumes
+normalized scalar counts, line counts and a matching leading block.
+[Editor tests](../src/terminal/tests/attachments.rs) measure 48 combinations
+of prefix, size, typing and expansion and six edit sequences. A
+[terminal test](../tests/cli/terminal.rs) checks real queued and resumed
+requests against a loopback provider. Parsing, keyboard input, shell
+execution and persistence are tested at those boundaries.
 
 [Pricing](Coder/Pricing.lean) interprets the subtraction expressions and
 renders them into [partition.rs](../src/usage/partition.rs). The source

@@ -14,6 +14,7 @@ pub(crate) use input::reserved;
 mod markdown;
 mod notify;
 mod origin;
+mod paste;
 mod picker;
 mod ruler;
 mod selection;
@@ -455,11 +456,16 @@ pub(crate) enum Origin {
 pub(crate) struct Input {
     pub text: String,
     pub origin: Origin,
-    /// The prompt for a queued user command. Keep its spelling for withdrawal.
+    /// A resolved message bypasses local commands, including on a later turn.
+    /// Keep the original draft for withdrawal and recovery.
     pub expanded: Option<String>,
     pub drops: crate::images::Drops,
 }
 impl Input {
+    pub(crate) fn local_text(&self) -> Option<&str> {
+        self.expanded.is_none().then(|| self.text.trim_end())
+    }
+
     pub(crate) fn prompt(&self) -> &str {
         self.expanded.as_deref().unwrap_or(&self.text)
     }
@@ -581,6 +587,8 @@ struct Screen {
     waiting_for_question: bool,
     log: Log,
     history: Vec<String>,
+    /// Journal rows are user messages. Live history also includes local commands.
+    stored_inputs: usize,
     session_id: Option<String>,
     next_clipboard: usize,
     drops: crate::images::Drops,
@@ -845,6 +853,7 @@ impl Screen {
                 self.draft = Input::default();
                 self.session_id = Some(id);
                 self.log = Log::from(log);
+                self.stored_inputs = h.len();
                 self.history = h;
                 self.cleared_drops = None;
                 self.last_escape = None;

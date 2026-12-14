@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Entry, Prompt, Screen, clean};
+use super::{Entry, Prompt, Screen, clean, paste};
 use crossterm::{
     cursor::{Hide, Show},
     event::{
@@ -130,23 +130,36 @@ impl Screen {
         format!("Unknown command {cmd}.{hint} See /help. A leading space sends it as text.")
     }
 
+    pub(super) fn pasted_message(&self) -> bool {
+        self.prompt().is_none() && paste::literal(&self.input, &self.pastes)
+    }
+
+    pub(super) fn shell_mode(&self) -> bool {
+        self.input.starts_with('!') && !self.pasted_message()
+    }
+
+    pub(super) fn command_draft(&self) -> bool {
+        self.input.trim_start().starts_with(['!', '/']) && !self.pasted_message()
+    }
+
     /// Only text follow-ups enter the agent's inbox. A command which modifies
     /// the conversation needs an explicit submission after the turn finishes.
     fn prepare_submission(&self) -> anyhow::Result<Option<String>> {
         use anyhow::{Context, bail};
+        let literal = self.pasted_message();
         if !self.drops.outputs.is_empty()
             && self.drops.output_markers(&self.input).next().is_some()
             && (self.busy.is_some()
-                || self.input.starts_with('!')
-                || crate::console::is_command(&self.input))
+                || !literal
+                    && (self.input.starts_with('!') || crate::console::is_command(&self.input)))
         {
             bail!("Send command output in a regular message once the turn finishes");
         }
-        if self.busy.is_none() || self.input.starts_with('!') {
-            return Ok(None);
+        let mut expanded = literal.then(|| self.input.clone());
+        if self.busy.is_none() || self.shell_mode() {
+            return Ok(expanded);
         }
-        let mut expanded = None;
-        if crate::console::is_command(&self.input) {
+        if !literal && crate::console::is_command(&self.input) {
             let cmd = self.input.split_whitespace().next().unwrap_or_default();
             if crate::console::live_command(cmd) || matches!(cmd, "/copy" | "/quit" | "/exit") {
                 return Ok(None);
@@ -199,6 +212,20 @@ impl Screen {
         self.input = s;
         self.selected = 0;
     }
+    fn recall_input(&mut self, text: String, stored: bool) {
+        // After a restart the journal contains the original text, without
+        // the transient fold. Rebuild it before interpreting the prefix.
+        if stored
+            && text.starts_with(['!', '/'])
+            && paste::large(&text)
+            && !text.starts_with("!!")
+            && !paste::literal(&text, &self.pastes)
+        {
+            self.pastes.push(text.clone());
+        }
+        self.set_input(text);
+    }
+
     pub(super) fn insert(&mut self, s: &str) {
         self.column = None;
         self.input.insert_str(self.cursor, s);
@@ -207,7 +234,7 @@ impl Screen {
     }
     fn paste_image(&mut self, text: &str) -> bool {
         if self.prompt().is_none()
-            && !self.input.trim_start().starts_with(['!', '/'])
+            && !self.command_draft()
             && let Some(paths) = crate::images::pasted_paths(text)
         {
             self.insert_images(paths);
@@ -263,10 +290,7 @@ impl Screen {
         } else if !self.paste_image(text) {
             self.checkpoint(false);
             let text = clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
-            if (text.chars().count() > 1500
-                || text.trim_end_matches('\n').matches('\n').count() >= 20)
-                && !self.pastes.contains(&text)
-            {
+            if paste::large(&text) && !self.pastes.contains(&text) {
                 self.pastes.push(text.clone());
             }
             self.insert(&text);
@@ -292,7 +316,7 @@ impl Screen {
         });
         if matches!(key.code, K::Char('/' | '\'' | '"'))
             && crate::images::starts_drop(left)
-            && !left.trim_start().starts_with(['!', '/'])
+            && !self.command_draft()
         {
             run = Some(DropPath {
                 start: self.cursor,
@@ -344,7 +368,7 @@ impl Screen {
                 .cloned()
                 .collect();
         }
-        if self.prompt() == Some(Prompt::Find) {
+        if self.prompt() == Some(Prompt::Find) || self.pasted_message() {
             return vec![];
         }
         if let Some(prefix) = q.strip_prefix("/resume ") {
@@ -445,7 +469,12 @@ impl Screen {
             }
             self.drops = Default::default();
             self.draft = Default::default();
-            self.set_input(value.into());
+            let stored = self
+                .history
+                .iter()
+                .rposition(|row| row == value)
+                .is_some_and(|i| i < self.stored_inputs);
+            self.recall_input(value.into(), stored);
             self.index = None;
         } else if let Some(path) = value.strip_prefix('@') {
             self.checkpoint(false);
@@ -507,7 +536,7 @@ impl Screen {
         {
             self.drops = std::mem::take(drops);
         }
-        self.set_input(self.history[next].clone());
+        self.recall_input(self.history[next].clone(), next < self.stored_inputs);
     }
     fn forward_word(&self) -> usize {
         let tail = &self.input[self.cursor..];
@@ -775,7 +804,7 @@ impl Screen {
                 }
             }
             K::Char('v') if ctrl => {
-                if self.prompt().is_some() || self.input.trim_start().starts_with(['!', '/']) {
+                if self.prompt().is_some() || self.command_draft() {
                     self.log.push(Entry::Note(
                         "Paste an image into a chat message.".into(),
                         true,
@@ -937,15 +966,17 @@ impl Screen {
                     if !recall.trim().is_empty() {
                         self.history.push(recall);
                     }
-                    if self.local(&text) {
+                    let local = expanded.is_none();
+                    if local && self.local(&text) {
                         return true;
                     }
-                    if self.busy.is_some() && matches!(text.trim_end(), "/quit" | "/exit") {
+                    if local && self.busy.is_some() && matches!(text.trim_end(), "/quit" | "/exit")
+                    {
                         cancel.store(true, Ordering::Relaxed);
                         return tx.send("/quit".to_owned().into()).is_ok();
                     }
                     if self.busy.is_some() {
-                        if text.starts_with('!') {
+                        if local && text.starts_with('!') {
                             self.start_manual(text);
                             return true;
                         }
@@ -956,17 +987,19 @@ impl Screen {
                             origin: super::Origin::Queued,
                         });
                         return true;
-                    } else if text.starts_with('!') || crate::console::is_command(&text) {
+                    } else if local && (text.starts_with('!') || crate::console::is_command(&text))
+                    {
                         self.log.push(Entry::Note(format!(" › {text}"), false));
                     } else {
                         self.log.push(Entry::User(text.clone()));
                     }
                     // Keep pasted credentials out of the next chat draft while
                     // the main loop prepares the first account question.
-                    self.waiting_for_question = matches!(
-                        text.split(char::is_whitespace).next(),
-                        Some("/login" | "/logout")
-                    );
+                    self.waiting_for_question = local
+                        && matches!(
+                            text.split(char::is_whitespace).next(),
+                            Some("/login" | "/logout")
+                        );
                     return tx
                         .send(super::Input {
                             text,

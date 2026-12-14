@@ -594,22 +594,6 @@ fn session_header_is_plain_text_at_every_width() {
 }
 
 #[test]
-fn kill_yank_and_forward_delete_keep_folded_pastes_whole() {
-    let body = "重要内容\n".repeat(30);
-    let mut s = Screen::default();
-    s.paste(&body);
-    press(&mut s, K::Char('w'), M::CONTROL);
-    assert!(s.input.is_empty());
-    press(&mut s, K::Char('y'), M::CONTROL);
-    assert_eq!(s.input, body);
-    press(&mut s, K::Char('a'), M::CONTROL);
-    press(&mut s, K::Char('d'), M::CONTROL);
-    assert!(s.input.is_empty());
-    press(&mut s, K::Char('y'), M::CONTROL);
-    assert_eq!(press(&mut s, K::Enter, M::NONE), Some(body));
-}
-
-#[test]
 fn session_picker_manages_other_folders_with_confirmation() {
     let temp = tempfile::tempdir().unwrap();
     let store = crate::auth::Store(temp.path().to_owned());
@@ -1314,23 +1298,6 @@ fn reasoning_picker_shows_on_only_for_a_toggle() {
     assert_eq!(screen.choices(), ["/effort off"]);
     screen.status.efforts = Some(vec![]);
     assert!(screen.choices().is_empty());
-}
-
-#[test]
-fn switching_chats_restarts_paste_numbers_without_resetting_on_refresh() {
-    let mut s = Screen::default();
-    let session = |id: &str| Update::Session(id.into(), vec![], vec![], Default::default());
-    s.update(session("first"));
-    s.paste(&"a".repeat(1501));
-    assert!(s.display_draft().0.contains("Pasted text #1"));
-    press(&mut s, K::Enter, M::NONE);
-    s.update(session("first"));
-    s.paste(&"b".repeat(1501));
-    assert!(s.display_draft().0.contains("Pasted text #2"));
-    press(&mut s, K::Enter, M::NONE);
-    s.update(session("second"));
-    s.paste(&"c".repeat(1501));
-    assert!(s.display_draft().0.contains("Pasted text #1"));
 }
 
 mod attachments;

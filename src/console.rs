@@ -329,7 +329,7 @@ pub fn run(
                     let Some(input) = driver.control.line_with(|| hints.poll(&mut session)) else {
                         break 'chat;
                     };
-                    if matches!(input.text.trim_end(), "/quit" | "/exit") {
+                    if matches!(input.local_text(), Some("/quit" | "/exit")) {
                         break 'chat;
                     }
                     match session.reclaim() {
@@ -395,24 +395,27 @@ pub fn run(
             if line.is_empty() {
                 continue;
             }
-            if matches!(line, "/quit" | "/exit") {
-                break 'chat;
-            }
-            if line.starts_with('!') {
-                driver.control.begin();
-                if let Some(text) = crate::shell::manual(line, session.path(), &driver.control) {
-                    session.shell_context(&route, &text)?;
+            if let Some(line) = input.local_text() {
+                if matches!(line, "/quit" | "/exit") {
+                    break 'chat;
                 }
-                continue;
-            }
-            if input.expanded.is_none() && is_command(line) {
-                match driver.slash(&mut session, &mut route, line, &mut setup_message) {
-                    Ok(true) => break,
-                    Ok(false) => continue,
-                    Err(e) => {
-                        let cmd = line.split_whitespace().next().unwrap_or("");
-                        ui_eprintln!("{cmd} failed, {e:#}");
-                        continue;
+                if line.starts_with('!') {
+                    driver.control.begin();
+                    if let Some(text) = crate::shell::manual(line, session.path(), &driver.control)
+                    {
+                        session.shell_context(&route, &text)?;
+                    }
+                    continue;
+                }
+                if is_command(line) {
+                    match driver.slash(&mut session, &mut route, line, &mut setup_message) {
+                        Ok(true) => break,
+                        Ok(false) => continue,
+                        Err(e) => {
+                            let cmd = line.split_whitespace().next().unwrap_or("");
+                            ui_eprintln!("{cmd} failed, {e:#}");
+                            continue;
+                        }
                     }
                 }
             }

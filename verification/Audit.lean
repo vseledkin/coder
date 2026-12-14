@@ -12,6 +12,8 @@ def audit (names : List Name) : CoreM Unit := do
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``Paste.boundary, ``Paste.literal_iff, ``Paste.explicit, ``Paste.folded_message,
+  ``Paste.replay_message, ``Paste.private_local, ``Paste.roundtrip, ``Paste.refresh,
   ``Summary.preview_size, ``Summary.stable, ``Summary.full_preserves_suffix,
   ``Pricing.partition, ``Pricing.invalid, ``Pricing.valid_split, ``Pricing.conserves,
   ``Pricing.no_discount, ``Pricing.bad_counts, ``Pricing.flat_rate,

@@ -1,3 +1,4 @@
+import Coder.Paste
 import Coder.Summary
 import Coder.Pricing
 import Coder.Terminal
@@ -27,6 +28,9 @@ namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
+def pasteEdits := Paste.edits
+def pasteDispatch := Paste.dispatch
+def pasteDelivery := Paste.delivery
 def summaryModes := Summary.modes
 def summaryText := Summary.streamed
 

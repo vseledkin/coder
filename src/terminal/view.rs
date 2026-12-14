@@ -170,7 +170,7 @@ impl Screen {
 
     fn composer(&self, w: usize) -> (Vec<Row>, usize, usize) {
         let p = self.theme;
-        let shell = self.input.starts_with('!');
+        let shell = self.shell_mode();
         let prefix = if self.prompt() == Some(super::Prompt::Find) {
             "⌕ search: "
         } else if self.prompt() == Some(super::Prompt::History) {
@@ -276,7 +276,7 @@ impl Screen {
             format!("{result} · enter older · ↑↓ navigate · esc close")
         } else if self.normal {
             "NORMAL · i to insert".into()
-        } else if self.input.starts_with('!') {
+        } else if self.shell_mode() {
             "! shell · the model sees the output · !! keeps it private".into()
         } else if self.busy.is_some() {
             "enter queues a message".into()
@@ -572,7 +572,7 @@ impl Screen {
         .areas(area);
         let found = self.conversation(f, history);
         f.render_widget(Paragraph::new(activity), working);
-        let rule = Line::from("─".repeat(w)).fg(if self.input.starts_with('!') {
+        let rule = Line::from("─".repeat(w)).fg(if self.shell_mode() {
             self.theme.shell
         } else {
             self.theme.rule

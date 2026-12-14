@@ -26,10 +26,7 @@ impl Screen {
     }
 
     pub(super) fn folds(&self) -> Vec<(Range<usize>, String)> {
-        if self.prompt().is_some()
-            || self.expanded
-            || self.input.trim_start().starts_with(['!', '/'])
-        {
+        if self.prompt().is_some() || self.expanded || self.command_draft() {
             return vec![];
         }
         let mut spans = vec![];

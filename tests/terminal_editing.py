@@ -18,7 +18,7 @@ def run(tmp_path, isolated_home):
     session.save_setting("api_base", srv.url)
     session.save_setting("session_titles", "off")
 
-    def check(parts, expected, **env):
+    def check(parts, expected, *, separator=False, **env):
         term = Pty([], work, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test", **env))
         try:
             term.wait_for("Ask anything", 8)
@@ -33,6 +33,8 @@ def run(tmp_path, isolated_home):
             term.send("\x04")
             assert term.wait_exit(6) == 0
             sent = srv.requests[0]["input"][0]["content"][0]["text"]
+            if separator:
+                sent = sent.removesuffix(" ")
             assert sent.endswith(expected)
         finally:
             term.close()
@@ -435,3 +437,11 @@ def test_image_attachment_label(tmp_path, isolated_home, dropped):
     finally:
         term.close()
         srv.close()
+
+
+@pytest.mark.parametrize("prefix", ["/quit ", "!printf ran > shellflag #"])
+def test_command_prefix_in_folded_message(run, tmp_path, prefix):
+    text = prefix + "x" * 1501
+    run([("\x1b[200~" + text + "\x1b[201~", "[Pasted text #1 +1 lines]")],
+        text, separator=True)
+    assert not (tmp_path / "work" / "shellflag").exists()

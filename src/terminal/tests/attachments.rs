@@ -438,3 +438,106 @@ fn attachment_labels_follow_saved_bytes_and_skip_clipboard_numbers() {
         .unwrap();
     }
 }
+
+#[test]
+fn folded_prefix_dispatch_matrix() {
+    let mut rows = Vec::new();
+    for (kind, prefix) in ["!", "!!", "/quit "].into_iter().enumerate() {
+        for (size, payload) in [
+            "界".repeat(1500 - prefix.len()),
+            "界".repeat(1501 - prefix.len()),
+            "x\n".repeat(20),
+            "x\n".repeat(21),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let raw = format!("{prefix}{payload}");
+            for typed in [false, true] {
+                for expand in [false, true] {
+                    let mut s = Screen::default();
+                    if typed {
+                        s.insert(prefix);
+                        s.paste(&payload);
+                    } else {
+                        s.paste(&raw);
+                    }
+                    if expand {
+                        press(&mut s, K::Char('o'), M::CONTROL);
+                    }
+                    let folded = s.display_draft().0.starts_with("[Pasted text");
+                    let shell = s.shell_mode();
+                    let input = enter(&mut s);
+                    assert_eq!(input.prompt(), raw);
+                    s.history(true);
+                    let recalled = enter(&mut s);
+                    assert_eq!(recalled.prompt(), raw);
+                    assert_eq!(input.local_text(), recalled.local_text());
+                    rows.push(vec![
+                        kind,
+                        size,
+                        typed as usize,
+                        expand as usize,
+                        folded as usize,
+                        shell as usize,
+                        input.local_text().is_none() as usize,
+                        recalled.local_text().is_none() as usize,
+                    ]);
+                }
+            }
+        }
+    }
+    paste_receipt("pasteDispatch", &rows);
+}
+
+fn paste_receipt(name: &str, rows: &[Vec<usize>]) {
+    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+        fs::write(
+            PathBuf::from(dir).join(format!("{name}.json")),
+            serde_json::to_vec(rows).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn folded_edits_preserve_contents_and_session_numbering() {
+    let mut rows = vec![];
+    for multiline in [false, true] {
+        let mut s = Screen::default();
+        for (id, ch) in [("first", "a"), ("first", "b"), ("second", "c")] {
+            s.update(Update::Session(
+                id.into(),
+                vec![],
+                vec![],
+                Default::default(),
+            ));
+            let body = if multiline {
+                format!("{ch}重要内容\n").repeat(30)
+            } else {
+                ch.repeat(1501)
+            };
+            s.paste(&body);
+            let (label, _) = s.display_draft();
+            let n = label
+                .strip_prefix("[Pasted text #")
+                .unwrap()
+                .split_once(' ')
+                .unwrap()
+                .0
+                .parse()
+                .unwrap();
+            let mut row = vec![n, s.input.chars().count()];
+            for key in ['w', 'y', 'a', 'd', 'y'] {
+                press(&mut s, K::Char(key), M::CONTROL);
+                assert!(s.input.is_empty() || s.input == body);
+                row.push(s.input.chars().count());
+            }
+            let submitted = enter(&mut s);
+            assert_eq!(submitted.prompt(), body);
+            row.push(submitted.prompt().chars().count());
+            rows.push(row);
+        }
+    }
+    paste_receipt("pasteEdits", &rows);
+}

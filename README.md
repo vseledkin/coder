@@ -242,9 +242,13 @@ session stores the image and its `[Image #1]` marker. Up and Ctrl+R omit
 clipboard markers from submitted prompts and keep dropped file paths.
 Press Down to return to a draft with its pending images.
 
-Text pastes over 1,500 characters or 20 lines collapse into a numbered
+Pastes longer than 1,500 characters or 20 lines collapse into a numbered
 label. Numbering restarts when you switch conversations. Ctrl+O expands
-the labels, and Ctrl+G opens the full draft. The model receives the full text.
+the labels, and Ctrl+G opens the full draft. A folded block starting with
+`!` or `/` goes to the model as message text. Ctrl+O preserves that choice.
+To run a long command, type `!` first and then paste the command. A leading
+`!!` always stays visible in private shell mode and requires Bash permission.
+Short command pastes keep their usual behavior.
 
 Up and Ctrl+R recall the current conversation, then earlier inputs from
 this folder, then other folders. The history includes up to 1,000 messages
