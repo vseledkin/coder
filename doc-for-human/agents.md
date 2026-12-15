@@ -48,8 +48,7 @@ Coder and `coder doctor` look for an executable `bash` anywhere on the
 caller's PATH, then fall back to `sh`. The tool name and `--allow-bash` grant
 stay the same. On a system with only `sh`, use portable shell syntax. Command
 output goes back to the provider. Use a trusted directory and provider.
-The read-only rule for `external/` appears in the Bash tool description and
-[AGENTS.md](../AGENTS.md). The shell has no filesystem isolation.
+The shell has no filesystem isolation.
 
 `tool_output_max_chars` controls the amount of a Bash result sent to the
 model. The default is 40,000 Unicode characters. Integer strings also work.

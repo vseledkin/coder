@@ -41,4 +41,4 @@
 - [Build, test and maintain the guides](development.md)
 - [Run comparisons with Freehand](parity-tests.md)
 - [Lean model and conformance checks](../verification/README.md)
-- [Readiness backlog](../doc-for-agent/backlog/README.md)
+- [Readiness backlog](../doc-for-agent/backlog/backlog.md)

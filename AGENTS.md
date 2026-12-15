@@ -1,11 +1,15 @@
 # Coder
 
-Our goal is to port Microsoft Freehand from `external/FreeHand-main/` to
-idiomatic Rust.
+Use [Lean](verification/README.md) to formalize the intended behavior
+of Coder’s subsystems, prove their invariants, and establish consistency
+across subsystem boundaries. When intended behavior changes, update the
+affected models and proofs accordingly.
 
-Treat **everything under `external/` as read-only**. Never edit, move, delete,
-format, or generate files there. Run builds and tests from the Rust project
-and keep all implementation, fixtures, caches, and build output outside
-`external/`. Coder must build and run independently of the reference tree.
+Verify that the Rust implementation conforms to the models by comparing
+independently observed behavior with Lean’s predictions. Cover subsystem
+interactions, edge cases, and failure paths.
 
-Use concise text diagrams when they help explain changes or results.
+Run `make lean-verify-model` to check the models and their proofs, and
+`make lean-verify-implementation-conform-to-model` to check Rust against
+them. Investigate discrepancies rather than weakening a proof or test to
+make it pass.

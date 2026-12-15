@@ -2,8 +2,7 @@
 
 [All guides](README.md)
 
-Run the targets from the repository root. Keep the reference checkout under
-`external/` read-only.
+Run the targets from the repository root.
 
 ## Requests, responses and accounting
 

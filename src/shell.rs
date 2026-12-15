@@ -125,7 +125,7 @@ pub fn spec() -> Value {
         Some(shell) if shell.name == "sh" => "POSIX sh",
         _ => "Bash",
     };
-    json!({"type":"function","name":"bash","description":format!("Run {name} in the task directory. Returns combined output and exit status. Default timeout 120 seconds. The editable transcript is $CODER_SESSION/transcript.json. Treat external/ as read-only."),
+    json!({"type":"function","name":"bash","description":format!("Run {name} in the task directory. Returns combined output and exit status. Default timeout 120 seconds. The editable transcript is $CODER_SESSION/transcript.json."),
         "strict":false,"parameters":{"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string","description":"Describe the action in 5–10 words in the person's language, using active voice. Do not echo the command or pipes. State destructive effects clearly, e.g. Discard all local changes."},"timeout_s":{"type":"integer"}},
         "required":["command","description"],"additionalProperties":false}})
 }

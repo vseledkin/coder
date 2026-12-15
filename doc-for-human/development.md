@@ -47,8 +47,8 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 
 The tests use temporary homes, loopback HTTP servers, simulated browser
 callbacks, a test Copilot adapter, and real local Bash commands. They require
-no provider accounts. The reference checkout under `external/` is read-only
-and is unnecessary for building or running the port.
+no provider accounts. Building and running Coder does not require the
+reference checkout.
 
 ## Maintain the guides
 
