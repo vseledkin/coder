@@ -130,7 +130,9 @@ draft, edit it, then press Enter to send it. Esc dismisses the suggestion.
 These optional requests can incur charges. They use bounded conversation
 text without Bash logs, instructions, image data or tool definitions. They
 use the typed words of queued follow-ups, excluding shell output and
-expanded command templates. They stay out of the transcript and session
+expanded command templates. Coder masks common credential arguments in
+command titles. Avoid typing secrets into prompts. Dismissing a suggestion
+cancels pending generation. These requests stay out of the transcript and session
 usage totals. Coder skips them
 when a cost cap is active and in plain, print and ACP modes.
 
@@ -265,7 +267,9 @@ clipboard markers from submitted prompts and keep dropped file paths.
 Press Down to return to a draft with its pending images.
 
 Pastes longer than 1,500 characters or 20 lines collapse into a numbered
-label. Numbering restarts when you switch conversations. Ctrl+O expands
+label. Identical pastes have separate numbers that follow each insertion
+through edits, undo and queue withdrawal. Numbering restarts when you
+switch conversations. Ctrl+O expands
 the labels, and Ctrl+G opens the full draft. A folded block starting with
 `!` or `/` goes to the model as message text. Ctrl+O preserves that choice.
 To run a long command, type `!` first and then paste the command. A leading
@@ -1143,7 +1147,10 @@ array. If a page is malformed, a cursor repeats, or page 50 still points
 to another page, Coder reports an error and prints no partial list.
 A persistent server can keep its state
 across Coder and Freehand calls when both explicitly use the same home and
-the socket fits under `mcp/`. For long paths Coder isolates sockets by home
+the socket fits under `mcp/` with a short, unambiguous server name.
+Names that would collide after shortening, sanitizing or folding case use
+separate sockets. When both a URL and a command are set, the URL wins.
+For long paths Coder isolates sockets by home
 in a private directory under `/tmp`. Coder reads a queued reply even if
 the worker closes the connection immediately after answering.
 Use `--timeout SECONDS` on `mcp tools` and `mcp call` to change the default
@@ -1301,7 +1308,7 @@ and `host_id` atomically with mode 0600. Credentials are stored in plaintext.
 
 | Command | Behavior |
 | --- | --- |
-| `coder login` | Continue with ChatGPT in the browser. Reuse the issued client ID on later sign-ins. |
+| `coder login` | Continue with ChatGPT in the browser. Reuse the issued client ID on later sign-ins with the same issuer. |
 | `coder login --new-account` | Register another account and make it active. |
 | `coder login --no-browser --port 1455` | Print the browser link and listen on IPv4 loopback. A busy port falls back to an available one. |
 | `coder login openai` | Save an OpenAI key from hidden input or the first line of stdin. |
@@ -1316,7 +1323,10 @@ ChatGPT sign-in uses a loopback callback, PKCE, state, and nonce. The CLI checks
 ID token claims on the response received directly from the issuer. It refreshes
 within five minutes of expiry and retries once after HTTP 401. Refreshes share
 an interprocess lock. A terminal grant error clears the tokens. A transient
-failure leaves them available for retry.
+failure leaves them available for retry. Switching accounts or removing
+a saved key during a retry stops the pending request. If the configured
+issuer differs from the saved issuer, sign in again. An explicit loss of
+the plan scope also stops inference, even if refresh returned a new token.
 
 In automatic mode a ChatGPT plan grant takes precedence at OpenAI's Responses
 endpoint unless another available key variable is named. Environment values
@@ -1476,10 +1486,19 @@ tokens, $1 per million cached tokens and $50 per million output tokens.
 
 ## Development
 
-Run `make check` for formatting, Clippy, the all-feature test suite and
-[Lean verification of Coder's design](verification/README.md). With Elan
-installed, `make prove` uses the pinned Lean 4 toolchain to check the models
-and replay fresh observations from the Rust tests. Lean checks every compiled
+Use Elan for [Lean verification](verification/README.md). Both commands
+can run independently from the project root.
+
+```sh
+make lean-verify-model
+make lean-verify-implementation-conform-to-model
+```
+
+The first command checks the design and its proofs without Cargo. The
+second builds and tests Coder against the model, including an 11-launch
+journey through one task with retries, permission changes and recovery.
+`make prove` runs the second command. `make check` adds formatting and Clippy.
+Lean checks every compiled
 test name and result against the [test plan](verification/rust-tests.txt).
 The runner repeats the first secure WebSocket turn with Vertex disabled.
 With the local Freehand checkout present, it also runs the reference tests
@@ -1527,7 +1546,8 @@ The Rust bridge invokes the executable, enables Bash for agent tasks, and
 maps the test home and product name. Two additional tests alternate Coder
 and Freehand calls to the same persistent MCP server. They check its process
 ID, state, working directory and paginated tools with each client starting
-the server in turn. An HTML comparison checks legacy clipped replies,
+the server in turn. Two more MCP tests check URL precedence and the
+ability to save state on stdin closure. An HTML comparison checks legacy clipped replies,
 rewinds, compaction notices and escaped markup on the same saved session.
 Three paired print-mode tests check streamed summary titles, stdout,
 cache writes, long-context pricing and custom rates in a saved session

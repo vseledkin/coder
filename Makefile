@@ -1,5 +1,6 @@
 .PHONY: help build install login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
 .PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
+.PHONY: lean-verify-model lean-verify-implementation-conform-to-model
 
 CARGO ?= cargo
 CODER = $(CARGO) run --quiet --locked --
@@ -40,7 +41,9 @@ help:
 		'  make build          Build the CLI' \
 		'  make install        Install the release binary with Cargo' \
 		'  make test           Run the default test suite' \
-		'  make prove          Check the Lean design and replay Rust test observations' \
+		'  make lean-verify-model  Check the Lean design and its proofs without Cargo' \
+		'  make lean-verify-implementation-conform-to-model  Compare Coder with the Lean model' \
+		'  make prove          Run the full Lean verification including conformance' \
 		'  make check          Run formatting, Clippy, tests and Lean verification' \
 		'  make parity         Compare a local task with the Python reference' \
 		'  make parity-terminal  Compare full-screen behavior in pseudo-terminals' \
@@ -101,8 +104,13 @@ check:
 	$(CARGO) clippy --locked --all-targets --all-features -- -D warnings
 	$(MAKE) prove
 
-prove:
-	CARGO="$(CARGO)" sh verification/check.sh
+prove: lean-verify-implementation-conform-to-model
+
+lean-verify-model:
+	sh verification/check.sh model
+
+lean-verify-implementation-conform-to-model:
+	CARGO="$(CARGO)" sh verification/check.sh implementation
 
 .PHONY: parity-cli parity-acp parity-terminal parity-runtime parity-copilot parity-neovim
 parity-neovim: build

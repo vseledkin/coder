@@ -2,14 +2,31 @@
 # The Rust tests capture data. Lean checks both the design and those exact data.
 set -eu
 cd "$(dirname "$0")/.."
+case ${1:-implementation} in
+    model|implementation) phase=${1:-implementation} ;;
+    *) echo "Expected model or implementation" >&2; exit 2 ;;
+esac
 mkdir -p target/verification
-dir=$(mktemp -d "$PWD/target/verification/run.XXXXXXXX")
-export CODER_TEST_RECEIPTS="$dir"
+dir=$(mktemp -d "$PWD/target/verification/$phase.XXXXXXXX")
 printf 'Verification evidence in %s\n' "$dir"
 git rev-parse HEAD > "$dir/revision" 2>/dev/null || echo unknown > "$dir/revision"
 git status --porcelain > "$dir/changes" 2>/dev/null || :
 (cd verification && lake build && lake env lean --version > "$dir/toolchain")
 cat "$dir/toolchain"
+(cd verification && lake env lean -DwarningAsError=true --run Scenarios.lean > "$dir/scenarios.txt")
+if test "$phase" = model; then
+    (cd verification && lake env lean -DwarningAsError=true Audit.lean) > "$dir/model.log" 2>&1 ||
+        { cat "$dir/model.log"; exit 1; }
+    echo "Lean audited $(grep -c '^Coder\.' "$dir/model.log") model declarations."
+    exit 0
+fi
+
+# Replay also audits all model declarations alongside the observed equalities.
+cmp "$dir/scenarios.txt" tests/product-scenarios.json || {
+    echo "Review the Lean journey in $dir/scenarios.txt and update tests/product-scenarios.json." >&2
+    exit 1
+}
+export CODER_TEST_RECEIPTS="$dir"
 "${CARGO:-cargo}" --version >> "$dir/toolchain"
 # Both profiles share the proof cache. Neither can replace target/debug/coder
 # while a parity suite or a developer is using it.
@@ -304,6 +321,8 @@ reject_changed_observation() {
 
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'
+reject_changed_observation productRuns 'an extra execution on a denied launch' \
+    's/\[4,0,1,1,2,0,5,2,1,1,/[4,0,1,1,2,0,5,2,1,2,/'
 reject_changed_observation replyFaults 'a lost stream delay' 's/\[1,2,2,1,10\]/[1,2,2,1,0]/'
 reject_changed_observation hookLists 'a valid hook run before a malformed entry' 's/\[1,18,0\]/[1,18,0,0]/'
 reject_changed_observation launchConflicts 'a trust change during a rejected launch' 's/\[0,2,1,1\]/[0,2,0,1]/'

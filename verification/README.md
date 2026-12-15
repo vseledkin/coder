@@ -1,11 +1,68 @@
 # Coder’s executable design
 
-Run `make prove` from the project root with Cargo and Elan on PATH. Elan uses
-the [pinned Lean version](lean-toolchain). The package depends only on Lean.
-`make check` adds rustfmt and Clippy. `make test` runs the default Rust tests
-without Lean. No provider account or Freehand checkout is needed. If
-`external/FreeHand-main` is present, Python 3 is needed for the additional
-reference suite. The runner lists those omissions in a standalone build.
+Run either command from the project root. Elan selects the
+[pinned Lean toolchain](lean-toolchain). The model depends only on Lean.
+
+```sh
+make lean-verify-model
+make lean-verify-implementation-conform-to-model
+```
+
+| Command | What a pass establishes |
+|---|---|
+| `make lean-verify-model` | Lean builds the design, evaluates the product scenarios and audits the listed theorems for unexpected axioms. This works without Cargo, tests or Rust sources. |
+| `make lean-verify-implementation-conform-to-model` | The implementation passes the checked test plan. Lean checks the model proofs, the measured behavior, selected source files and the rejection of deliberate changes. This command works on its own. |
+
+`make prove` is an alias for the second command. `make check` adds rustfmt
+and Clippy. `make test` runs the default Rust tests without Lean. Neither
+entry point needs a provider account or Freehand checkout. When the checkout
+exists, conformance also runs the reference tests using Python 3. The runner
+reports their omission in a standalone build. Harbor trials require a separate
+environment and remain optional.
+
+## Product conformance
+
+```text
+Product.journey     one task, 11 separate launches
+├── Startup         observe a lock before and after a successful launch
+├── Faults + Retry  stop on quota, retry overload once per model call
+├── Design          apply turn limits, empty replies and Bash authorization
+└── Saved           keep prompt order and cumulative counters across exits
+    ├── Lean        predict a row for each launch
+    └── Rust        run the CLI and measure the same fields independently
+```
+
+[Product](Coder/Product.lean) proves that a busy launch leaves the saved
+state unchanged and makes no requests. A denied launch cannot increase the
+execution count. Replies stay within budget. Across any list of launches,
+the prompt history gains exactly the accepted messages in order. These are
+properties of the model. The scenario also has a proof that all admitted
+launches reach a terminal state.
+
+[Scenarios.lean](Scenarios.lean) emits pairs of inputs and predictions.
+The [process test](../tests/cli/product.rs) uses the versioned
+[fixture](../tests/product-scenarios.json) so plain Cargo works offline.
+Conformance regenerates it and requires an exact match before testing.
+For an intentional design change, inspect the new `scenarios.txt` in the
+reported evidence directory before copying it over the fixture.
+
+Each input specifies lock state, Bash permission, turn limit and provider
+events. An observation records the launch index, exit code, result and saved
+statuses, HTTP attempts, retries, cumulative model, tool and Bash counts,
+bytes actually appended by Bash and the ordered prompt IDs on disk. Each
+request adds the observed Bash advertisement and ordered prompt IDs. Lists
+of IDs include their lengths. Lean compares every row again with the fresh
+`productRuns` observation. An extra write during a denied launch must fail
+this comparison.
+
+This journey covers a standalone HTTP session with a scripted local provider
+and a writable task directory. Interactive terminal use, ACP, authentication,
+compaction and Harbor have separate evidence. They are outside this journey.
+The comparison establishes agreement on the observed paths. A proof of
+the complete compiled program would also need to connect the Rust semantics
+and external effects to the model.
+
+## Component models
 
 ```text
 User prompt and connection settings
@@ -70,6 +127,7 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [Faults](Coder/Faults.lean) proves code uniqueness, terminal precedence and bounds on retry waits. | Lean renders the [classifier](../src/transport/faults.rs). [Gateway tests](../tests/cli/gateway.rs) compare 24 error and delay observations. |
 | [Summary](Coder/Summary.lean) proves the preview length, its stability after 100 characters and preservation of the suffix in full mode. | `summaryModes` checks five Unicode line lengths across hidden, title and full modes. `summaryText` observes print output, the journal and live full output. [Terminal replay](../tests/cli/summaries.rs) checks the same suffix on screen. |
 | [Pricing](Coder/Pricing.lean) proves that cache categories conserve input, flat prices are independent of the split, and invalid estimates without a quote block capped requests. | [Spending](../tests/cli/spending.rs) records the price, flags, second request and transcript in 20 sessions across three APIs. [Catalog sync](../tests/cli/catalog.rs) checks four proposed price tables. |
 | [Accounting](Coder/Accounting.lean) proves that unknown prices persist and a higher provider quote remains part of the spending limit. It distinguishes a known zero from a missing value. | [CLI usage](../tests/cli/options.rs) covers a partial total across resume, two provider quotes and a positive charge below the displayed precision. [Harbor](check-harbor.sh) separately checks seven Docker trials, including both controlled stops. |
@@ -138,12 +196,14 @@ exercises its inputs and observes its effects.
 Rust suite, then repeats the TLS witness without default features. The two
 TLS captures must match. Each run writes fresh numeric arrays, revision,
 working-tree status, toolchain information, proof source and logs under
-`target/verification/run.*/`. A missing receipt fails the check.
+`target/verification/implementation.*/`. A missing receipt fails the check.
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Eighty-one negative controls require
-Lean to reject a reversed hook policy, an early hook invocation before a
+`propext`, `Classical.choice` and `Quot.sound`. Model logs and predictions are under
+`target/verification/model.*/`. The 84 negative controls require Lean to reject
+an extra Bash write during a denied launch, a terminal fault marked retryable,
+lost retry advice, a reversed hook policy, an early hook invocation before a
 malformed entry, a subcommand overriding a task, a changed home on rejection,
 selecting an alternate choice, accepting two primary choices,
 executing an alternate tool, a fourth reminder, an early reminder, suppression by invisible text,

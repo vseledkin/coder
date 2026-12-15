@@ -38,6 +38,8 @@ mod options;
 mod pairs;
 #[path = "cli/playback.rs"]
 mod playback;
+#[path = "cli/product.rs"]
+mod product;
 #[path = "cli/progress.rs"]
 mod progress;
 #[path = "../src/receipts.rs"]

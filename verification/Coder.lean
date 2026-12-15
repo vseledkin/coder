@@ -7,6 +7,7 @@ import Coder.Progress
 import Coder.Choice
 import Coder.Imports
 import Coder.Worktree
+import Coder.Product
 import Coder.Faults
 import Coder.Retry
 import Coder.Retention
@@ -54,6 +55,7 @@ def primaryChoice := Choice.runs
 def timedNotes := Progress.timed
 def uniqueUsage := Imports.runs
 def ignoredPaths := Worktree.runs
+def productRuns := Product.runs
 def replyFaults := Faults.runs
 def retryLayers := Retry.runs
 def folderTrust := Trust.runs

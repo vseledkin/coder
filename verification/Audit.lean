@@ -29,6 +29,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Imports.idempotent, ``Imports.conserved,
   ``Worktree.truncated, ``Worktree.stale, ``Worktree.symmetric,
   ``Worktree.protects, ``Worktree.protects_subtree, ``Worktree.retain,
+  ``Product.bounded, ``Product.locked, ``Product.denied, ``Product.history, ``Product.complete,
   ``Faults.unique_codes, ``Faults.all_recognized, ``Faults.terminal_wins,
   ``Faults.capacity_needs_advice, ``Faults.within_budget, ``Faults.body_first,
   ``Retry.local_bound, ``Retry.no_unadvised_batch, ``Retry.only_lost_network,
