@@ -39,6 +39,6 @@
 ## Develop and verify Coder
 
 - [Build, test and maintain the guides](development.md)
-- [Run comparisons with Freehand](parity-tests.md) · [Coverage and intentional differences](../PARITY.md)
+- [Run comparisons with Freehand](parity-tests.md)
 - [Lean model and conformance checks](../verification/README.md)
 - [Readiness backlog](../doc-for-agent/backlog/README.md)

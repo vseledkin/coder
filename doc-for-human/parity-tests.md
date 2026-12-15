@@ -2,7 +2,8 @@
 
 [All guides](README.md)
 
-Consult the [coverage matrix](../PARITY.md) for what each suite checks. Run the targets from the repository root. Keep the reference checkout under `external/` read-only.
+Run the targets from the repository root. Keep the reference checkout under
+`external/` read-only.
 
 ## Requests, responses and accounting
 

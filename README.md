@@ -9,7 +9,7 @@ its own code**. [Lean verification](verification/README.md) currently covers
 only part of Coder. We prove selected properties of the design model in Lean,
 then test whether the Rust implementation matches the model in specific scenarios.
 
-[All guides](doc-for-human/README.md) · [Keyboard shortcuts](doc-for-human/shortcuts.md) · [Compatibility](PARITY.md) · [Lean verification](verification/README.md)
+[All guides](doc-for-human/README.md) · [Keyboard shortcuts](doc-for-human/shortcuts.md) · [Freehand comparisons](doc-for-human/parity-tests.md) · [Lean verification](verification/README.md)
 
 ## Quick start
 
