@@ -61,6 +61,39 @@ and include a way to verify the result.
 Run `cargo test --locked --test cli docs::` to check guide navigation,
 local links, headings and fenced JSON examples.
 
+## Package a release
+
+`make install` is for local use. To redistribute Coder, build an archive with
+its [MIT license](../LICENSE), [third-party notices](../THIRD_PARTY_NOTICES.md)
+and dependency license texts. Packaging requires Python 3.11+ and two Cargo
+tools in addition to the normal Rust build prerequisites:
+
+```sh
+cargo install --locked cargo-deny --version 0.22.3
+cargo install --locked cargo-about --version 0.9.3
+make licenses
+make dist
+```
+
+`make licenses` checks the [license policy](../deny.toml) and writes a report
+for each supported macOS and Linux target (ARM64 and x86-64)
+under `target/dist/`. The reports cover the locked default build's normal
+dependencies. Each report must account for every package in `cargo tree`.
+Review changed licenses, bundled data and attribution files when updating
+dependencies. A passing automated check cannot establish redistribution rights.
+
+Run `make dist` on each release host. It checks policy, generates notices for
+that target and packages a native release build. It does not publish anything.
+Distribute the complete `coder-VERSION-TARGET.tar.gz` and its `.sha256` file.
+From their directory, verify the checksum before extracting the archive:
+
+```sh
+shasum -a 256 -c ./*.tar.gz.sha256
+```
+
+The [license workflow](../.github/workflows/licenses.yml) checks the source
+package, all four reports and a Linux release archive on pushes and pull requests.
+
 ## Data sources and licenses
 
 Ported behavior, service presets and the bundled data in `src/efforts.json`

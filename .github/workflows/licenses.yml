@@ -1,0 +1,52 @@
+name: License and distribution checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  licenses:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust and checksum-pinned license tools
+        shell: bash
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cd "$RUNNER_TEMP"
+          mkdir license-tools
+          install_tool() {
+            local name="$1-$2-x86_64-unknown-linux-musl"
+            curl --fail --silent --show-error --location --retry 3 \
+              "https://github.com/EmbarkStudios/$1/releases/download/$2/$name.tar.gz" -o "$name.tar.gz"
+            echo "$3  $name.tar.gz" | sha256sum --check
+            tar -C license-tools -xzf "$name.tar.gz" --strip-components=1 "$name/$1"
+          }
+          install_tool cargo-deny 0.22.3 f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+          install_tool cargo-about 0.9.3 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+          echo "$RUNNER_TEMP/license-tools" >> "$GITHUB_PATH"
+      - name: Check the source package and all release targets
+        run: |
+          cargo package --locked --list > "$RUNNER_TEMP/source-files"
+          for file in LICENSE LICENSE-Freehand LICENSE-models.dev LICENSE-pi-mono THIRD_PARTY_NOTICES.md licenses/objc2-MIT.txt; do
+            grep -Fx "$file" "$RUNNER_TEMP/source-files"
+          done
+          make licenses
+      - name: Verify the Linux archive without publishing it
+        run: |
+          make dist
+          cd target/dist
+          sha256sum --check ./*.tar.gz.sha256
+          tar -xzf ./*.tar.gz
+          cd coder-*/
+          ./coder --version
+          for file in LICENSE LICENSE-Freehand LICENSE-models.dev LICENSE-pi-mono THIRD_PARTY_NOTICES.md; do
+            cmp "$file" "$GITHUB_WORKSPACE/$file"
+          done
+          cmp DEPENDENCY_LICENSES.txt "../licenses-$(rustc --print host-tuple).txt"

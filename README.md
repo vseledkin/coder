@@ -14,7 +14,11 @@ cover the entire Rust program.
 ## What is modeled in Lean?
 
 Each row gives an example of what the model proves. The counts come from
-the [theorem audit](verification/Audit.lean).
+the [theorem audit](verification/Audit.lean). We also documented
+[125 issues reproduced in Freehand](freehand-bugs.md). Cases now covered by
+Lean models include [inconsistent cache counts](freehand-bugs.md#fh-021--cache-reads-and-writes-can-exceed-total-input),
+[incomplete tool lists](freehand-bugs.md#fh-025--a-malformed-mcp-page-silently-truncates-tool-discovery)
+and [incorrect retries](freehand-bugs.md#fh-115--nested-error-fields-can-change-the-retry-decision).
 
 | Model | Theorems | Example of a proven rule |
 | --- | ---: | --- |
@@ -105,3 +109,11 @@ your permissions and their output can reach the provider. Read the
 - **Tools** · [Git and undo](doc-for-human/git.md) · [Skills and MCP](doc-for-human/skills-mcp.md) · [Editor setup](doc-for-human/acp.md)
 - **Automation** · [Scripting](doc-for-human/scripting.md) · [Task directories](doc-for-human/task-directories.md) · [Harbor](doc-for-human/harbor.md)
 - **Support** · [Installation](doc-for-human/getting-started.md) · [Diagnostics](doc-for-human/diagnostics.md) · [Development and licenses](doc-for-human/development.md)
+
+## License
+
+Coder is available under the [MIT License](LICENSE). Copyright © 2026
+Viacheslav Seledkin. This independent port is not affiliated with or endorsed
+by Microsoft. See the [third-party notices](THIRD_PARTY_NOTICES.md) for
+upstream credits and the [release guide](doc-for-human/development.md#package-a-release)
+for distributing binaries.

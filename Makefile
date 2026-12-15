@@ -1,4 +1,4 @@
-.PHONY: help build install login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
+.PHONY: help build install licenses dist login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
 .PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
 .PHONY: lean-verify-model lean-verify-implementation-conform-to-model
 
@@ -40,6 +40,8 @@ help:
 		'  make logout         Sign out of ChatGPT' \
 		'  make build          Build the CLI' \
 		'  make install        Install the release binary with Cargo' \
+		'  make licenses       Check license policy and generate dependency notices' \
+		'  make dist           Build the native release archive with notices' \
 		'  make test           Run the default test suite' \
 		'  make lean-verify-model  Check the Lean design and its proofs without Cargo' \
 		'  make lean-verify-implementation-conform-to-model  Compare Coder with the Lean model' \
@@ -64,6 +66,12 @@ build:
 
 install:
 	$(CARGO) install --path . --locked
+
+licenses:
+	CARGO="$(CARGO)" python3 scripts/dist.py
+
+dist:
+	CARGO="$(CARGO)" python3 scripts/dist.py --archive
 
 login status models logout trust untrust sessions stats skills mcp:
 	@$(CODER) $@

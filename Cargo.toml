@@ -2,6 +2,9 @@
 name = "coder"
 version = "0.1.0"
 edition = "2024"
+description = "A terminal coding agent for macOS and Linux, ported from Microsoft Freehand"
+license = "MIT"
+repository = "https://github.com/vseledkin/coder"
 
 [dependencies]
 anyhow = "1"
