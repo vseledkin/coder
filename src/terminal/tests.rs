@@ -437,6 +437,18 @@ fn folder_prefix_beats_fuzzy_and_matches_ignore_case() {
 fn menu_selects_arguments_and_filters_session_titles() {
     let mut s = Screen::default();
     s.insert("/");
+    let names = s.choices();
+    for &(name, description) in super::input::COMMANDS {
+        assert!(!description.is_empty());
+        assert_eq!(
+            names
+                .iter()
+                .filter(|s| s.strip_prefix('/') == Some(name))
+                .count(),
+            1,
+            "{name}"
+        );
+    }
     assert!(lines(&draw(&mut s, 100, 24))[15].starts_with(" ❯ /diff"));
     s.insert("eff");
     assert_eq!(press(&mut s, K::Enter, M::NONE), None);
@@ -1243,6 +1255,79 @@ fn vim_yank_delete_and_change_apply_to_logical_lines() {
     press(&mut s, K::Esc, M::NONE);
     type_keys(&mut s, "u");
     assert_eq!(s.input, "α\nbeta");
+}
+
+#[test]
+fn find_counts_individual_matches_and_marks_only_the_matching_glyphs() {
+    let mut s = Screen::default();
+    s.log
+        .push(super::Entry::Reply("Wide 中文 and **中文**, 中文.".into()));
+    press(&mut s, K::Char('f'), M::CONTROL);
+    s.paste("中文");
+    for (number, active) in [(3, 20), (2, 14), (1, 5), (3, 20)] {
+        let frame = draw(&mut s, 84, 20);
+        let rows = lines(&frame);
+        assert!(rows[19].contains(&format!("{number} of 3")), "{}", rows[19]);
+        let y = rows.iter().position(|line| line.contains("Wide")).unwrap() as u16;
+        let x = rows[y as usize]
+            .split_once("Wide")
+            .unwrap()
+            .0
+            .chars()
+            .count() as u16;
+        for i in 0..25 {
+            // The test backend skips continuation cells of wide characters.
+            if matches!(i, 6 | 8 | 15 | 17 | 21 | 23) {
+                continue;
+            }
+            let cell = &frame[(x + i, y)];
+            let matched = (5..9).contains(&i) || (14..18).contains(&i) || (20..24).contains(&i);
+            assert_eq!(cell.modifier.contains(Modifier::UNDERLINED), matched, "{i}");
+        }
+        assert_eq!(frame[(x + active, y)].bg, s.theme.accent);
+        assert!(frame[(x + 14, y)].modifier.contains(Modifier::BOLD));
+        press(&mut s, K::Enter, M::NONE);
+    }
+    s.log.push(super::Entry::Reply("İ 🍂 STRAW".into()));
+    s.set_input("straw".into());
+    let frame = draw(&mut s, 84, 20);
+    let y = lines(&frame)
+        .iter()
+        .position(|line| line.contains("STRAW"))
+        .unwrap() as u16;
+    assert_eq!(frame[(9, y)].symbol(), "S");
+    assert_eq!(frame[(9, y)].bg, s.theme.accent);
+}
+
+#[test]
+fn activity_keeps_the_timer_and_streamed_count_on_narrow_screens() {
+    use std::time::{Duration, Instant};
+
+    let mut s = Screen {
+        busy: Some(Instant::now() - Duration::from_secs(75)),
+        thought: "**Clarifying the task**".into(),
+        streamed: 4800,
+        ..Default::default()
+    };
+    let activity = |s: &mut Screen, w| {
+        lines(&draw(s, w, 24))
+            .into_iter()
+            .find(|row| row.starts_with(" ● "))
+            .unwrap()
+    };
+    let medium = activity(&mut s, 60);
+    assert!(
+        medium.contains("Clarifying the task…  1m ") && medium.ends_with("↓ 1.2k tokens"),
+        "{medium}"
+    );
+    s.thought = format!("**{}**", "Testing a very long heading ".repeat(5));
+    for w in [24, 40, 60] {
+        let narrow = activity(&mut s, w);
+        assert!(
+            narrow.contains("…  1m ") && narrow.ends_with('s') && !narrow.contains("……"),
+            "{narrow}"
+        );
+    }
 }
 
 #[test]

@@ -404,7 +404,8 @@ impl Reader {
         }
         body[key] = Value::Array(items);
         ensure!(
-            event["sha"] == hex(&Sha256::digest(wire::bytes(&body)?)),
+            event["sha"] == hex(&Sha256::digest(wire::bytes(&body)?))
+                || event["sha"] == hex(&Sha256::digest(wire::legacy_bytes(&body)?)),
             "Request hash mismatch"
         );
         Ok(body)

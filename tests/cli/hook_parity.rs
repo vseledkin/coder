@@ -488,3 +488,104 @@ fn standalone_lifecycle_uses_only_the_invoking_home() {
     assert_eq!(rows[3]["status"], "done");
     assert_eq!(rows[5]["status"], "replied");
 }
+
+#[test]
+fn doctor_and_tool_agree_on_the_available_interpreter() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut rows = Vec::new();
+    for has_bash in [false, true] {
+        for has_sh in [false, true] {
+            for filtered in [false, true] {
+                let f = Fixture::new();
+                let root = f.home.path();
+                let first = root.join("first");
+                let last = root.join("last");
+                fs::create_dir(&first).unwrap();
+                fs::create_dir(&last).unwrap();
+                // A non-executable Bash must not hide a later executable or sh.
+                fs::write(first.join("bash"), "exit 9").unwrap();
+                for (file, present, name) in [
+                    (first.join("sh"), has_sh, "sh"),
+                    (last.join("bash"), has_bash, "bash"),
+                ] {
+                    if present {
+                        fs::write(&file, format!("#!/bin/sh\nprintf '{name} %s' \"$*\" > chosen\nexec /bin/{name} \"$@\"\n")).unwrap();
+                        fs::set_permissions(file, fs::Permissions::from_mode(0o700)).unwrap();
+                    }
+                }
+                let path = std::env::join_paths([first, last]).unwrap();
+                let mut settings =
+                    json!({"api_base":f.base, "auth":"none","tool_output_max_chars":" 5 "});
+                if filtered {
+                    settings["shell_environment_policy"] =
+                        json!({"inherit":"none","set":{"PATH":root}});
+                }
+                fs::write(root.join("config.json"), settings.to_string()).unwrap();
+                let doctor = f.cmd(&["doctor"]).env("PATH", &path).output().unwrap();
+                assert_eq!(doctor.status.success(), has_bash || has_sh, "{doctor:?}");
+                let child = f
+                    .cmd(&["--allow-bash", "-p", "test"])
+                    .env("PATH", &path)
+                    .env("TEST_SENTINEL", "kept")
+                    .spawn()
+                    .unwrap();
+                let mut req = f.request("/responses");
+                let prompt = body(&mut req).to_string();
+                reply(
+                    req,
+                    200,
+                    bash(r#"printf %s "${TEST_SENTINEL-gone}" > inherited; printf abcdefghij"#),
+                );
+                let mut req = f.request("/responses");
+                let input = body(&mut req);
+                reply(req, 200, text("done"));
+                success(child);
+                let output = input["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|i| i["type"] == "function_call_output")
+                    .unwrap()["output"]
+                    .as_str()
+                    .unwrap();
+                let chosen = fs::read_to_string(root.join("chosen")).unwrap_or_default();
+                let inherited = fs::read_to_string(root.join("inherited")).unwrap_or_default();
+                if has_bash || has_sh {
+                    let invocation = match (has_bash, filtered) {
+                        (true, true) => "bash --noprofile -lc",
+                        (true, false) => "bash -lc",
+                        (false, true) => "sh -c",
+                        (false, false) => "sh -lc",
+                    };
+                    assert!(chosen.starts_with(invocation), "{chosen}");
+                    assert!(
+                        prompt.contains(&format!("commands run in {invocation}")),
+                        "{prompt}"
+                    );
+                    assert!(
+                        output.starts_with("ab\n…[5 chars truncated")
+                            && output.contains("\nhij\n[exit 0,"),
+                        "{output}"
+                    );
+                    assert_eq!(inherited, if filtered { "gone" } else { "kept" });
+                } else {
+                    assert!(output.contains("Neither bash nor sh"), "{output}");
+                    assert!(chosen.is_empty());
+                }
+                rows.push(vec![
+                    has_bash.into(),
+                    has_sh.into(),
+                    filtered.into(),
+                    doctor.status.success().into(),
+                    chosen.starts_with("bash ").into(),
+                    chosen.starts_with("sh ").into(),
+                    chosen.contains(" -lc ").into(),
+                    (inherited == "kept").into(),
+                    output.contains("[exit 0,").into(),
+                ]);
+            }
+        }
+    }
+    super::design::observe("shellSelection.json", &rows);
+}

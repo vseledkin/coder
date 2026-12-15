@@ -415,12 +415,6 @@ impl Route {
                 cfg["auth"] = Value::Null;
             }
         }
-        let model = cli
-            .model
-            .as_deref()
-            .or_else(|| field(&cfg, "model"))
-            .unwrap_or(defaults(provider).2)
-            .to_owned();
         let gateway = if cli.provider.is_none()
             && cli.api_base.is_none()
             && !matches!(cli.auth.as_deref(), Some("chatgpt" | "google"))
@@ -435,15 +429,22 @@ impl Route {
         } else {
             Value::Null
         };
+        // The model chooses the gateway protocol. An old direct-provider
+        // default must not choose the model first and force that protocol.
+        let fallback = if gateway.is_null() {
+            defaults(provider).2
+        } else {
+            MODEL
+        };
+        let model = cli
+            .model
+            .as_deref()
+            .or_else(|| field(&cfg, "model"))
+            .unwrap_or(fallback)
+            .to_owned();
         if provider == "copilot" {
             check_copilot_settings(&cfg)?;
             check_copilot_settings(&cfg["model_options"][&model])?;
-        }
-        if cli.auth.as_deref().or_else(|| field(&cfg, "auth")) == Some("google") {
-            ensure!(
-                gateway.is_null() && matches!(provider, CHAT | ANTHROPIC),
-                "Google Cloud sign-in requires Vertex AI Chat Completions or Claude without a gateway."
-            );
         }
         if let Some((kind, base)) = gateway_target(&gateway, &model) {
             provider = kind;
@@ -481,27 +482,57 @@ impl Route {
                 "Copilot uses the official SDK endpoint and sign-in"
             );
         }
-        if mode == "google" && provider == ANTHROPIC {
+        if mode == "google" {
             ensure!(
-                Regex::new(r"^https?://[^/]+/v1/projects/[^/]+/locations/[^/]+$")?.is_match(base),
-                "Claude on Vertex AI requires /v1/projects/<project>/locations/<location>."
+                gateway.is_null() && matches!(provider, CHAT | ANTHROPIC),
+                "Google Cloud sign-in requires Vertex AI Chat Completions or Claude without a gateway."
             );
+            if provider == ANTHROPIC {
+                ensure!(
+                    Regex::new(r"^https?://[^/]+/v1/projects/[^/]+/locations/[^/]+$")?
+                        .is_match(base),
+                    "Claude on Vertex AI requires /v1/projects/<project>/locations/<location>."
+                );
+            }
         }
-        let effort = cli
-            .effort
-            .as_deref()
-            .or_else(|| field(&cfg["model_options"][&model], "reasoning_effort"))
-            .or_else(|| field(settings, "reasoning_effort"))
-            .unwrap_or(EFFORT);
-        Ok(Self {
+        let mut route = Self {
             provider: provider.into(),
             model,
             base: base.into(),
             mode: mode.into(),
             key,
-            effort: effort.into(),
+            effort: cli
+                .effort
+                .as_deref()
+                .or_else(|| field(settings, "reasoning_effort"))
+                .unwrap_or(EFFORT)
+                .into(),
             gateway,
-        })
+        };
+        if cli.effort.is_none()
+            && route.uses_model_settings(settings)
+            && let Some(effort) = field(&cfg["model_options"][&route.model], "reasoning_effort")
+        {
+            route.effort = effort.into();
+        }
+        Ok(route)
+    }
+
+    /// A gateway can change protocols without changing its model options.
+    /// Replacing its endpoint or explicitly bypassing it detaches those options.
+    pub(crate) fn uses_model_settings(&self, settings: &Value) -> bool {
+        let gateway = &settings["gateway"];
+        if field(gateway, "api_base").is_some() || !self.gateway.is_null() {
+            return ["api_base", "anthropic_api_base"]
+                .iter()
+                .all(|key| field(gateway, key) == field(&self.gateway, key));
+        }
+        let provider = field(settings, "provider").unwrap_or(RESPONSES);
+        self.provider == provider
+            && self.base
+                == field(settings, "api_base")
+                    .unwrap_or(defaults(provider).0)
+                    .trim_end_matches('/')
     }
 
     pub fn select_model(&mut self, model: &str) {

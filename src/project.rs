@@ -133,11 +133,12 @@ pub fn task(
     let project = Project::at(cwd)?;
     let shell = env::var("SHELL").unwrap_or_else(|_| "sh".into());
     let mut text = format!(
-        "<context>\n<environment>\ncwd: {}\nos: {} ({})\nshell: {} (commands run in bash -lc)\ndate: {}\n",
+        "<context>\n<environment>\ncwd: {}\nos: {} ({})\nshell: {} ({})\ndate: {}\n",
         project.cwd.display(),
         env::consts::OS,
         env::consts::ARCH,
         shell.rsplit('/').next().unwrap_or("sh"),
+        crate::shell::description(&settings["shell_environment_policy"]),
         chrono::Local::now().format("%Y-%m-%d")
     );
     if enabled.is_some() && project.root.join(".git").exists() {

@@ -489,6 +489,16 @@ def Coder.navigation : List (List Nat) :=
      (result.visible.contains (.text 2)).toNat, (result.visible.contains (.clipboard 1)).toNat]
 
 open Coder.Manual in
+def Coder.shellSelection : List (List Nat) :=
+  [false, true].flatMap fun bash =>
+  [false, true].flatMap fun sh =>
+  [false, true].map fun filtered =>
+    let shell := select bash sh
+    [bash.toNat, sh.toNat, filtered.toNat, (bash || sh).toNat,
+     (shell == some Interpreter.bash).toNat, (shell == some Interpreter.sh).toNat,
+     (login shell filtered).toNat, (shell.isSome && !filtered).toNat, shell.isSome.toNat]
+
+open Coder.Manual in
 def Coder.manual : List (List Nat) :=
   -- Answer (0), tool (1), committed (2), resubmit (3), delete (4) or mixed batch (5).
   [(false, false, false, 0), (false, true, false, 0),

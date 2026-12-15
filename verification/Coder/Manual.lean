@@ -81,4 +81,31 @@ theorem private_history (history : List Attempt)
         contradiction
     simp [none, ih (fun x hx => h x (by simp [hx]))]
 
+/-- The tool remains named bash when the only interpreter is sh. -/
+inductive Interpreter | bash | sh
+  deriving DecidableEq
+
+def select (bash sh : Bool) : Option Interpreter :=
+  if bash then some .bash else if sh then some .sh else none
+
+def login (shell : Option Interpreter) (filtered : Bool) : Bool :=
+  match shell with
+  | none => false
+  | some .bash => true  -- filtered Bash also receives --noprofile
+  | some .sh => !filtered
+
+theorem doctor_agrees (bash sh : Bool) :
+    (select bash sh).isSome = (bash || sh) := by
+  cases bash <;> cases sh <;> rfl
+
+theorem prefer_bash (sh : Bool) : select true sh = some .bash := by rfl
+
+theorem fallback_iff (bash sh : Bool) :
+    select bash sh = some .sh ↔ bash = false ∧ sh = true := by
+  cases bash <;> cases sh <;> simp [select]
+
+theorem filtered_login (bash sh : Bool) :
+    login (select bash sh) true = true ↔ select bash sh = some .bash := by
+  cases bash <;> cases sh <;> simp [select, login]
+
 end Coder.Manual

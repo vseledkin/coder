@@ -16,6 +16,17 @@ pub(crate) struct CallUsage {
     pub complete: bool,
 }
 
+/// Saved totals include reads and writes. Older journals omitted unused
+/// cache fields, but a present field must be a valid part of the input.
+pub(crate) fn complete(meta: &Value, empty: bool) -> bool {
+    let count = |key: &str| meta.get(key).map_or(Some(0), Value::as_u64);
+    evidence::complete(meta, empty)
+        && matches!(
+            (count("input_tokens"), count("cached_tokens"), count("cache_write_tokens")),
+            (Some(total), Some(read), Some(write)) if Input::new(total, read, write, 0).is_some()
+        )
+}
+
 pub struct Meter {
     timing: crate::transport::Timing,
     last_latency_s: f64,
@@ -192,7 +203,7 @@ impl Meter {
                     || matches!(item["type"].as_str(), Some("function_call" | "reasoning"))
             });
         self.cost_known = evidence::priced(meta, empty);
-        self.complete = evidence::complete(meta, empty);
+        self.complete = complete(meta, empty);
         self.elapsed = meta["elapsed_s"].as_f64().unwrap_or_default();
     }
 

@@ -2,9 +2,56 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::Screen;
-use ratatui::{Frame, style::Style};
+use super::{Screen, Theme};
+use ratatui::{Frame, layout::Rect, style::Style};
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
+
+/// Mark occurrences in a visible row without disturbing the surrounding styles.
+pub(super) fn highlight_matches(
+    f: &mut Frame<'_>,
+    row: u16,
+    text: &str,
+    needle: &str,
+    current: Option<usize>,
+    theme: Theme,
+) {
+    // Lowercasing can change byte lengths. Map the match back to
+    // complete original glyphs, including combining marks and wide cells.
+    let folded = text.to_lowercase();
+    let mut hits = folded.match_indices(needle).enumerate().peekable();
+    let mut offset = 0;
+    let mut x = 0;
+    for glyph in text.graphemes(true) {
+        let Some(&(index, (at, _))) = hits.peek() else {
+            break;
+        };
+        let end = offset
+            + glyph
+                .chars()
+                .flat_map(char::to_lowercase)
+                .map(char::len_utf8)
+                .sum::<usize>();
+        let width = glyph.width() as u16;
+        if at < end {
+            let style = if Some(index) == current {
+                Style::default().fg(theme.band).bg(theme.accent).bold()
+            } else {
+                Style::default().fg(theme.accent).bg(theme.band)
+            };
+            f.buffer_mut()
+                .set_style(Rect::new(x, row, width, 1), style.underlined());
+            while hits
+                .peek()
+                .is_some_and(|(_, (start, _))| start + needle.len() <= end)
+            {
+                hits.next();
+            }
+        }
+        x = x.saturating_add(width);
+        offset = end;
+    }
+}
 
 impl Screen {
     pub(super) fn highlight_selection(&mut self, f: &mut Frame<'_>) {

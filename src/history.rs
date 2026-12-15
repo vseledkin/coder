@@ -740,16 +740,21 @@ pub(crate) struct ToolLog {
     pub clipped: bool,
 }
 
+fn artifact(dir: &Store, name: &str) -> Option<fs::File> {
+    use std::os::unix::fs::MetadataExt;
+    let file = files::reader(dir, name).ok()?;
+    (file.metadata().ok()?.nlink() == 1).then_some(file)
+}
+
 pub(crate) fn tool_log(dir: &Store, raw: &Path, command: Option<&str>) -> Option<ToolLog> {
     use std::io::{Read, Seek, SeekFrom};
     const MAX_BYTES: u64 = 4_000_000;
     // Imported sessions can have stale absolute paths. Never follow them outside the session.
-    let root = dir.0.canonicalize().ok()?.join("log/outputs");
-    let path = root.join(raw.file_name()?);
-    if path.extension()? != "txt" || path.canonicalize().ok()? != path || !path.is_file() {
+    if raw.extension()? != "txt" {
         return None;
     }
-    let mut file = fs::File::open(path).ok()?;
+    let name = raw.file_name()?.to_str()?;
+    let mut file = artifact(dir, &format!("log/outputs/{name}"))?;
     let size = file.metadata().ok()?.len();
     let clipped = size > MAX_BYTES;
     let mut bytes = Vec::new();
@@ -782,14 +787,26 @@ pub(crate) fn tool_result<'a>(
     command: Option<&str>,
 ) -> std::borrow::Cow<'a, str> {
     use std::borrow::Cow;
-    if let Some(result) = event["result"].as_str() {
-        return Cow::Borrowed(result);
-    }
     let Some(raw) = event["output"].as_str() else {
-        return Cow::Borrowed("");
+        return Cow::Borrowed(event["result"].as_str().unwrap_or_default());
     };
-    let mut text = tool_log(dir, Path::new(raw), command)
-        .map_or_else(|| "[Tool output unavailable]".into(), |log| log.text);
+    // Coder journals the preview sent to the model. Recover clipped output
+    // from this session's log before applying the reader's own line limit.
+    let mut text = if let Some(result) = event["result"].as_str() {
+        let location = format!("; full output: {raw}]…");
+        if !result.split_once(&location).is_some_and(|(head, _)| {
+            head.ends_with(" chars truncated") || head.ends_with(" bytes omitted here")
+        }) {
+            return Cow::Borrowed(result);
+        }
+        let Some(log) = tool_log(dir, Path::new(raw), command) else {
+            return Cow::Owned(result.replace(&location, "]…"));
+        };
+        log.text
+    } else {
+        tool_log(dir, Path::new(raw), command)
+            .map_or_else(|| "[Tool output unavailable]".into(), |log| log.text)
+    };
     if let Some(code) = event["exit_code"].as_i64() {
         if !text.is_empty() {
             text.push('\n');
@@ -805,6 +822,35 @@ pub(crate) fn tool_result<'a>(
     Cow::Owned(text)
 }
 
+/// Both exports reserve the last line for the exit status, separately
+/// from their head and tail budgets for the command's actual output.
+pub(crate) fn output_preview<'a>(
+    event: &Value,
+    result: &'a str,
+    half: usize,
+) -> (usize, std::borrow::Cow<'a, str>) {
+    use std::borrow::Cow;
+    let status = event["exit_code"].is_i64()
+        && result
+            .lines()
+            .next_back()
+            .is_some_and(|line| line.starts_with("[exit ") || line.starts_with("[killed "));
+    let count = result.lines().count() - usize::from(status);
+    if count <= 2 * half {
+        return (count, Cow::Borrowed(result));
+    }
+    let skipped = count - 2 * half;
+    let note = format!("… {skipped} lines omitted …");
+    let preview = result
+        .lines()
+        .take(half)
+        .chain([note.as_str()])
+        .chain(result.lines().skip(count - half))
+        .collect::<Vec<_>>()
+        .join("\n");
+    (count, Cow::Owned(preview))
+}
+
 /// A file printed by a command can contain Markdown fences of its own.
 /// Keep those lines inside the code block and the next reply outside it.
 fn code_block(
@@ -816,7 +862,7 @@ fn code_block(
     let width = command
         .into_iter()
         .chain([body])
-        .flat_map(str::lines)
+        .flat_map(|line| line.split(['\r', '\n']))
         .map(|line| line.trim_start().bytes().take_while(|&c| c == b'`').count())
         .max()
         .unwrap_or_default();
@@ -825,19 +871,8 @@ fn code_block(
     if let Some(cmd) = command {
         writeln!(output, "$ {cmd}")?;
     }
-    let count = body.lines().count();
-    if language == "console" && count > 60 {
-        for line in body.lines().take(30) {
-            writeln!(output, "{line}")?;
-        }
-        writeln!(output, "… {} lines …", count - 60)?;
-        for line in body.lines().skip(count - 30) {
-            writeln!(output, "{line}")?;
-        }
-    } else {
-        for line in body.lines() {
-            writeln!(output, "{line}")?;
-        }
+    for line in body.lines() {
+        writeln!(output, "{line}")?;
     }
     writeln!(output, "{fence}\n")?;
     Ok(())
@@ -915,7 +950,8 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
             Some("tool_result" | "tool_end") => {
                 let cmd = command.take();
                 let result = tool_result(dir, &event, cmd.as_deref());
-                code_block(output, "console", cmd.as_deref(), &result)?;
+                let (_, preview) = output_preview(&event, &result, 30);
+                code_block(output, "console", cmd.as_deref(), &preview)?;
             }
             Some("transcript_edit") => writeln!(output, "*{}*\n", edit_note(&event))?,
             Some("interrupt") => writeln!(output, "> Interrupted\n")?,
@@ -935,7 +971,7 @@ pub(crate) fn usage_summary(dir: &Store) -> Result<Option<String>> {
     let meta = read_json(dir, ".state/meta.json", Value::Null, true)?;
     if meta.is_object() {
         let n = |k: &str| meta[k].as_u64().unwrap_or_default();
-        let tokens = if evidence::complete(&meta, false) {
+        let tokens = if crate::usage::complete(&meta, false) {
             let input = n("input_tokens");
             let cached = 100.0 * n("cached_tokens") as f64 / input.max(1) as f64;
             format!(

@@ -170,6 +170,18 @@ fn plan_costs_use_api_equivalent_labels_across_status_usage_resume_and_export() 
         );
         assert!(md.contains(expected), "{md}");
         assert_eq!(md.contains("at API prices"), plan);
+        // Switching credentials later must not reclassify a previous charge.
+        let path = dir.join(".state/meta.json");
+        let mut meta: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        meta["auth"] = json!(if plan { "none" } else { "chatgpt" });
+        fs::write(path, meta.to_string()).unwrap();
+        let report = success(f.cmd(&["stats", "--by-model"]).spawn().unwrap());
+        assert_eq!(
+            report.contains("≈$0.420000 at API prices"),
+            plan,
+            "{report}"
+        );
+        assert_eq!(report.contains("$0.420000 known cost"), !plan, "{report}");
     }
 }
 

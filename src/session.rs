@@ -479,13 +479,11 @@ impl Session {
             "tool_output_max_chars",
             "image_max_bytes",
             "keep_reasoning_items",
-            "accounts",
             "stream",
             "prompt_cache_key",
             "parallel_tool_calls",
             "reasoning_summary",
             "benchmark",
-            "send_reasoning",
             "mid_turn_steering",
             "max_cost_usd",
         ] {
@@ -493,18 +491,22 @@ impl Session {
                 record.config[key] = settings[key].clone();
             }
         }
+        // An omitted account mapping is part of the original session too.
+        // Never pick up a later home alias or another endpoint's wire options.
+        let inherit = new && route.uses_model_settings(settings);
+        if inherit {
+            for key in ["accounts", "send_reasoning", "model_options"] {
+                if record.config.get(key).is_none() && !settings[key].is_null() {
+                    record.config[key] = settings[key].clone();
+                }
+            }
+        }
         if !record.config["model_defaults"].is_object() {
             let cfg = &mut record.config;
-            let same = crate::auth::field(settings, "provider").unwrap_or(RESPONSES)
-                == route.provider
-                || settings["gateway"].is_object();
-            if same && !resume {
-                cfg["model_options"] = settings["model_options"].clone();
-            }
             let mut defaults = json!({});
             for key in MODEL_FIELDS {
                 defaults[key] = cfg.get(key).cloned().unwrap_or_else(|| {
-                    if same {
+                    if inherit {
                         settings[key].clone()
                     } else {
                         Value::Null
@@ -515,10 +517,9 @@ impl Session {
                 .as_object()
                 .is_some_and(|v| !v.is_empty())
             {
+                let source = if inherit { settings } else { &*cfg };
                 defaults["reasoning_effort"] = json!(
-                    settings["reasoning_effort"]
-                        .as_str()
-                        .unwrap_or(crate::config::EFFORT)
+                    crate::auth::field(source, "reasoning_effort").unwrap_or(crate::config::EFFORT)
                 );
             }
             cfg["model_defaults"] = defaults;
@@ -1571,6 +1572,7 @@ impl Session {
             "cached_tokens":delta("cached_tokens"), "cache_write_tokens":delta("cache_write_tokens"),
             "input":delta("input_tokens"), "output":delta("output_tokens"),
             "usage_complete":call.complete, "cost_known":call.cost.is_some(),
+            "auth":after["auth"],
             "cost_usd":call.cost, "turn":after["turn"]
         });
         if let Some(reported) = Meter::reported_cost(usage) {

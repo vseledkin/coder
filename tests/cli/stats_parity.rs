@@ -38,6 +38,154 @@ fn stats(f: &Fixture, args: &[&str]) -> String {
 }
 
 #[test]
+fn stats_read_usage_even_when_the_provider_config_cannot_resume() {
+    let f = Fixture::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    for (id, calls) in [("legacy", 2), ("partial", 1)] {
+        let dir = f.home.path().join("sessions").join(id);
+        fs::create_dir_all(dir.join(".state")).unwrap();
+        fs::write(
+            dir.join("session.json"),
+            json!({"id":id,"cwd":f.home.path()}).to_string(),
+        )
+        .unwrap();
+        fs::write(dir.join("config.json"), "broken").unwrap();
+        fs::write(
+            dir.join(".state/meta.json"),
+            json!({
+                "turn":calls,"model_calls":calls,"input_tokens":40,"output_tokens":8,"cost_usd":0.05
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    log(
+        &f,
+        "sessions/legacy/log/journal.jsonl",
+        &[
+            json!({"kind":"model_call","ts":now,"request_model":"first","input_tokens":4,"output_tokens":3,"cost_usd":0.01}),
+            json!({"kind":"model_call","ts":now,"request_model":"second","input_tokens":36,"output_tokens":5,"cost_usd":0.04}),
+        ],
+    );
+    let by_model = stats(&f, &["--by-model"]);
+    for row in [
+        "first · 7 days · 1 call · 4 input · 3 output",
+        "second · 7 days · 1 call · 36 input · 5 output",
+        "unknown · 7 days · 1 call · 40 input · 8 output",
+    ] {
+        assert!(by_model.contains(row), "{by_model}");
+    }
+    let total = stats(&f, &[]);
+    assert!(
+        total.contains(
+            "3 calls · 80 input · 16 output · $0.100000 known cost · 0 unpriced · 2 sessions"
+        ),
+        "{total}"
+    );
+    // Older model_call records do not carry their own billing mode.
+    let path = f.home.path().join("sessions/legacy/.state/meta.json");
+    let mut meta: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    meta["auth"] = json!("chatgpt");
+    fs::write(path, meta.to_string()).unwrap();
+    let by_model = stats(&f, &["--by-model"]);
+    assert!(by_model.contains("≈$0.010000 at API prices"), "{by_model}");
+    assert!(by_model.contains("≈$0.040000 at API prices"), "{by_model}");
+    assert!(by_model.contains("$0.050000 known cost"), "{by_model}");
+}
+
+#[test]
+fn invalid_saved_cache_counts_preserve_cost_but_hide_percentages() {
+    use std::{io::Write, process::Stdio};
+    let f = Fixture::new();
+    let child = f.task(&[]);
+    super::reply(f.request("/responses"), 200, super::text("done"));
+    success(child);
+    let dir = super::runtime::session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    fs::write(dir.join("log/journal.jsonl"), "").unwrap();
+    let path = dir.join(".state/meta.json");
+    let mut meta: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    meta["input_tokens"] = json!(10);
+    meta["output_tokens"] = json!(2);
+    meta["cost_usd"] = json!(0.42);
+    meta["cost_known"] = json!(true);
+    for (read, write, valid) in [
+        (json!(15), json!(0), false),
+        (json!(9), json!(2), false),
+        (json!(-1), json!(0), false),
+        (json!(1), json!("invalid"), false),
+        (json!(9), json!(1), true),
+    ] {
+        meta["usage_complete"] = json!(true);
+        meta["cached_tokens"] = read;
+        meta["cache_write_tokens"] = write;
+        fs::write(&path, meta.to_string()).unwrap();
+        let report = stats(&f, &[]);
+        assert_eq!(report.contains("partial token counts"), !valid, "{report}");
+        assert_eq!(report.contains("% cached"), valid, "{report}");
+        assert!(
+            report.contains("$0.420000 known cost · 0 unpriced"),
+            "{report}"
+        );
+        let exported = success(f.cmd(&["sessions", "export", id]).spawn().unwrap());
+        assert_eq!(
+            exported.contains("total tokens unknown"),
+            !valid,
+            "{exported}"
+        );
+        assert!(exported.contains("$0.42"), "{exported}");
+        let mut child = f
+            .cmd(&["-c", "--plain"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "/usage\n/quit").unwrap();
+        let usage = success(child);
+        assert_eq!(usage.contains("total tokens unknown"), !valid, "{usage}");
+        assert!(usage.contains("$0.42"), "{usage}");
+    }
+}
+
+#[test]
+fn external_usage_applies_long_context_prices_to_individual_calls() {
+    let f = Fixture::new();
+    log(
+        &f,
+        ".codex/sessions/rollout-long.jsonl",
+        &[
+            context("gw-gpt-6-astra"),
+            snapshot(
+                json!({"input_tokens":300000,"cached_input_tokens":200000,"output_tokens":1000}),
+            ),
+            snapshot(
+                json!({"input_tokens":310000,"cached_input_tokens":200000,"output_tokens":1100}),
+            ),
+        ],
+    );
+    log(
+        &f,
+        ".claude/projects/work/session.jsonl",
+        &[json!({
+            "type":"assistant","message":{"model":"gpt-6.1-sol","usage":{
+                "input_tokens":5000,"cache_read_input_tokens":80000,"cache_creation_input_tokens":15000,"output_tokens":2000
+            }}
+        })],
+    );
+    let report = stats(&f, &["--by-model"]);
+    assert!(
+        report.contains("310000 input · 1100 output · ≈$2.580000 at API prices"),
+        "{report}"
+    );
+    assert!(
+        report.contains("100000 input · 2000 output · ≈$0.075500 at API prices"),
+        "{report}"
+    );
+}
+
+#[test]
 fn codex_deltas_follow_the_model_at_each_snapshot() {
     let f = Fixture::new();
     log(
@@ -116,7 +264,7 @@ fn imported_counts_require_evidence_and_real_deduplication_keys() {
         "{claude}"
     );
     assert!(
-        claude.contains("$0.000360 known cost · 2 unpriced"),
+        claude.contains("≈$0.000360 at API prices · 2 unpriced"),
         "{claude}"
     );
     let invalid = row("Codex · gpt-6-astra");

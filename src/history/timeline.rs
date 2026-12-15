@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
 };
 
 pub(crate) fn kind(event: &Value) -> Option<&str> {
@@ -133,21 +133,23 @@ pub(crate) fn pictures<'a>(
     event: &'a Value,
     limit: u64,
 ) -> impl Iterator<Item = (&'static str, Vec<u8>)> + 'a {
-    let folder = dir.0.join("images");
     event["pictures"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(move |name| {
             let name = name.as_str()?;
-            if folder.is_symlink() || name.contains('/') {
+            if name.contains('/') {
                 return None;
             }
-            let path = folder.join(name);
-            if path.is_symlink() {
+            let file = super::artifact(dir, &format!("images/{name}"))?;
+            let mut bytes = Vec::new();
+            file.take(limit.saturating_add(1))
+                .read_to_end(&mut bytes)
+                .ok()?;
+            if bytes.len() as u64 > limit {
                 return None;
             }
-            let bytes = images::read(&path, limit).ok()?;
             Some((images::format(&bytes)?.0, bytes))
         })
 }

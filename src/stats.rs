@@ -28,6 +28,7 @@ struct Totals {
     cached: u64,
     output: u64,
     cost: f64,
+    estimated: bool,
     unknown: u64,
     partial: bool,
 }
@@ -40,6 +41,7 @@ struct Usage {
     output: u64,
     calls: u64,
     cost: Option<f64>,
+    plan: bool,
     unpriced: bool,
     partial: bool,
 }
@@ -63,7 +65,8 @@ impl Usage {
             cost: evidence::amount(&v["cost_usd"])
                 .or_else(|| (priced && calls == 0).then_some(0.0)),
             unpriced: !priced,
-            partial: !evidence::complete(v, calls == 0),
+            plan: v["auth"] == "chatgpt",
+            partial: !crate::usage::complete(v, calls == 0),
         }
     }
 
@@ -99,6 +102,7 @@ impl Usage {
             output: n(v, "output_tokens"),
             calls: 1,
             cost: None,
+            plan: false,
             unpriced: partial,
             partial,
         }
@@ -143,7 +147,13 @@ fn lines(path: &Path) -> impl Iterator<Item = Value> {
         .ok()
         .filter(|file| file.metadata().is_ok_and(|m| m.is_file()))
         .into_iter()
-        .flat_map(|file| BufReader::new(file).split(b'\n').map_while(Result::ok))
+        .flat_map(events)
+}
+
+fn events(file: fs::File) -> impl Iterator<Item = Value> {
+    BufReader::new(file)
+        .split(b'\n')
+        .map_while(Result::ok)
         .filter_map(|b| serde_json::from_slice(&b).ok())
 }
 
@@ -169,6 +179,7 @@ impl Report<'_> {
         row.output = row.output.saturating_add(usage.output);
         row.partial |=
             usage.partial || Input::new(usage.input, usage.cached, usage.written, 0).is_none();
+        row.estimated |= usage.plan && usage.cost.is_some();
         if usage.unpriced {
             row.cost += usage.cost.unwrap_or_default();
             row.unknown += 1;
@@ -179,6 +190,7 @@ impl Report<'_> {
                 .or_insert_with(|| Meter::model_pricing(self.store, model));
             Input::new(usage.input, usage.cached, usage.written, 0)?.estimate(price, usage.output)
         }) {
+            row.estimated |= usage.cost.is_none();
             row.cost += cost;
         } else {
             row.unknown += 1;
@@ -186,18 +198,34 @@ impl Report<'_> {
     }
 
     fn coder(&mut self) -> Result<()> {
-        for record in history::entries(self.store, true)? {
-            let dir = self.store.0.join("sessions").join(record.id);
+        let root = self.store.sessions()?;
+        if !root.is_dir() {
+            return Ok(());
+        }
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() {
+                continue;
+            }
+            // Usage can survive a missing provider or an incomplete transcript.
+            let dir = Store(entry.path());
+            let Ok(record) = history::Record::archive(&dir) else {
+                continue;
+            };
+            if entry.file_name() != record.id.as_str() {
+                continue;
+            }
+            let requested = match record.route.model.as_str() {
+                "?" => "",
+                model => model,
+            };
             let mut seen = HashSet::new();
             let mut calls = Vec::new();
             let mut journal_usage = false;
-            let meta = Store(dir.clone())
-                .read::<Value>(".state/meta.json", Value::Null)
-                .unwrap_or_default();
-            let log = dir.join("log");
-            let journal = log.join("journal.jsonl");
-            let events = (!log.is_symlink()).then(|| lines(&journal));
-            for mut event in events.into_iter().flatten() {
+            let meta =
+                history::session_json(&dir, ".state/meta.json", Value::Null).unwrap_or_default();
+            let journal = history::files::reader(&dir, history::files::JOURNAL).ok();
+            for mut event in journal.into_iter().flat_map(events) {
                 // A fork copies the parent's journal for replay. Charge the shared prefix once.
                 if event["type"] == "fork_origin" {
                     journal_usage = true;
@@ -226,9 +254,12 @@ impl Report<'_> {
                 if event.get("usage_complete").is_none() && meta.get("usage_complete").is_some() {
                     event["usage_complete"] = meta["usage_complete"].clone();
                 }
+                if event["auth"].is_null() {
+                    event["auth"] = meta["auth"].clone();
+                }
                 let model = field(&event, "request_model")
                     .or_else(|| field(&event, "model"))
-                    .unwrap_or(&record.route.model);
+                    .unwrap_or(requested);
                 calls.push((model.to_owned(), Usage::read(&event)));
             }
             for (model, usage) in calls {
@@ -236,9 +267,10 @@ impl Report<'_> {
             }
             if !journal_usage
                 && record.updated as f64 / 1000.0 >= self.since
-                && meta["model_calls"].is_number()
+                && (n(&meta, "turn") > 0 || n(&meta, "model_calls") > 0)
+                && meta["model_calls"].is_u64()
             {
-                self.add("Coder", &record.route.model, Usage::read(&meta), &mut seen);
+                self.add("Coder", requested, Usage::read(&meta), &mut seen);
             }
         }
         Ok(())
@@ -395,6 +427,7 @@ pub(crate) fn report(store: &Store, days: f64, by_model: bool) -> Result<()> {
             input,
             output,
             cost,
+            estimated,
             unknown,
             partial,
             cached,
@@ -421,8 +454,13 @@ pub(crate) fn report(store: &Store, days: f64, by_model: bool) -> Result<()> {
         let day = if days == 1.0 { "day" } else { "days" };
         let call = if calls == 1 { "call" } else { "calls" };
         let session = if sessions == 1 { "session" } else { "sessions" };
+        let subtotal = if estimated {
+            format!("≈${cost:.6} at API prices")
+        } else {
+            format!("${cost:.6} known cost")
+        };
         ui_println!(
-            "{name} · {days} {day} · {calls} {call} · {tokens} · ${cost:.6} known cost · {unknown} unpriced · {sessions} {session}{cache}"
+            "{name} · {days} {day} · {calls} {call} · {tokens} · {subtotal} · {unknown} unpriced · {sessions} {session}{cache}"
         );
     }
     Ok(())

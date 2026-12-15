@@ -160,24 +160,12 @@ fn render_events(out: &mut impl Write, dir: &Store, limit: u64) -> Result<()> {
             }
             Some("tool_result" | "tool_end") => {
                 let result = history::tool_result(dir, &e, command.take().as_deref());
-                let count = result.lines().count();
+                let (count, preview) = history::output_preview(&e, &result, 200);
                 write!(
                     out,
-                    "<details><summary>Tool output · {count} lines</summary><pre>"
+                    "<details><summary>Tool output · {count} lines</summary><pre>{}</pre></details>",
+                    escaped(&preview)
                 )?;
-                // Match Freehand's 400-line HTML preview, keeping the final exit status.
-                if count > 400 {
-                    for line in result.lines().take(200) {
-                        writeln!(out, "{}", escaped(line))?;
-                    }
-                    writeln!(out, "… {} lines omitted …", count - 400)?;
-                    for line in result.lines().skip(count - 200) {
-                        writeln!(out, "{}", escaped(line))?;
-                    }
-                } else {
-                    write!(out, "{}", escaped(&result))?;
-                }
-                write!(out, "</pre></details>")?;
             }
             Some("interrupt") => write!(out, "<p class=\"note\">Interrupted</p>")?,
             Some("transcript_edit") => {

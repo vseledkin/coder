@@ -619,6 +619,68 @@ fn explicit_session_ids_require_one_matching_directory() {
 }
 
 #[test]
+fn readable_exports_recover_saved_output_and_count_only_command_lines() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"tool_output_max_chars":4}"#,
+    )
+    .unwrap();
+    let child = f.task(&["--allow-bash"]);
+    reply(
+        f.request("/responses"),
+        200,
+        bash(":\nfor i in {1..401}; do printf 'row-%03d\\n' \"$i\"; done"),
+    );
+    let mut req = f.request("/responses");
+    assert!(
+        body(&mut req)["input"]
+            .to_string()
+            .contains("chars truncated")
+    );
+    reply(req, 200, text("done"));
+    success(child);
+    let dir = super::runtime::session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let export = |html| {
+        let mut cmd = f.cmd(&["sessions", "export", id]);
+        if html {
+            cmd.arg("--html");
+        }
+        success(cmd.spawn().unwrap())
+    };
+    for (html, half) in [(false, 30), (true, 200)] {
+        let out = export(html);
+        assert!(!out.contains("full output:") && !out.contains("chars truncated"));
+        // The second line of the command belongs to the header, never its output.
+        assert_eq!(out.matches("row-%03d").count(), 1);
+        assert_eq!(out.matches("row-").count(), 2 * half + 1);
+        assert!(out.contains(&format!("row-{half:03}")));
+        assert!(!out.contains(&format!("row-{:03}", half + 1)));
+        assert!(out.contains(&format!("row-{:03}", 402 - half)));
+        assert!(!out.contains(&format!("row-{:03}", 401 - half)));
+        assert!(out.contains("row-401") && out.contains("[exit 0,"));
+    }
+    // A removed log may be replaced with an unrelated file. Keep the
+    // shortened journal entry, omitting its private storage location.
+    let log = fs::read_dir(dir.join("log/outputs"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::remove_file(&log).unwrap();
+    let other = f.home.path().join("other");
+    fs::write(&other, "private unrelated text").unwrap();
+    fs::hard_link(other, log).unwrap();
+    for html in [false, true] {
+        let out = export(html);
+        assert!(out.contains("chars truncated") && out.contains("[exit 0,"));
+        assert!(!out.contains("full output:") && !out.contains("private unrelated text"));
+    }
+}
+
+#[test]
 fn session_exports_preserve_existing_files_and_allow_retry() {
     use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
@@ -704,4 +766,38 @@ fn session_exports_preserve_existing_files_and_allow_retry() {
     assert_eq!(fs::read(&path).unwrap(), b"keep");
     rows.push(vec![8, (fs::read(path).unwrap() == b"keep") as u64]);
     super::design::observe("sessionExports.json", &rows);
+}
+
+#[test]
+fn exports_skip_aliased_images_and_escape_carriage_return_fences() {
+    let f = Fixture::new();
+    let dir = saved(&f, "saved", json!([]), json!({}), json!([]));
+    let folder = dir.join("images");
+    fs::create_dir(&folder).unwrap();
+    let other = f.home.path().join("unrelated.png");
+    fs::write(&other, b"\x89PNG\r\n\x1a\nprivate").unwrap();
+    fs::hard_link(other, folder.join("0001.png")).unwrap();
+    fs::write(folder.join("0002.png"), b"GIF89aallowed").unwrap();
+    let events = [
+        json!({"kind":"user","text":"question","images":2}),
+        json!({"kind":"tool_call","tool":"bash","args":{"command":"example"}}),
+        json!({"kind":"tool_result","tool":"bash","result":"term\r````\r# literal output"}),
+        json!({"kind":"assistant","text":"done"}),
+    ];
+    fs::write(
+        dir.join("log/journal.jsonl"),
+        events.map(|e| e.to_string()).join("\n"),
+    )
+    .unwrap();
+    let html = success(
+        f.cmd(&["sessions", "export", "saved", "--html"])
+            .spawn()
+            .unwrap(),
+    );
+    assert!(html.contains("data:image/gif") && html.contains("[Image unavailable offline]"));
+    assert!(!html.contains("data:image/png"));
+    let md = success(f.cmd(&["sessions", "export", "saved"]).spawn().unwrap());
+    assert!(
+        md.contains("`````console\n$ example\nterm\r````\r# literal output\n`````\n\n## Model")
+    );
 }

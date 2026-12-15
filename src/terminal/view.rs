@@ -273,7 +273,7 @@ impl Screen {
             } else {
                 format!("{} of {found}", found - self.match_at % found)
             };
-            format!("{result} · enter older · ↑↓ navigate · esc close")
+            format!("{result} · enter/n older · N newer · esc close")
         } else if self.normal {
             "NORMAL · i to insert".into()
         } else if self.shell_mode() {
@@ -364,19 +364,30 @@ impl Screen {
             0.675 + 0.325 * (t * std::f64::consts::TAU / 2.6).sin(),
         );
         let mut line = Row::from(" ● ".fg(dot));
-        let label = fit(phase, w.saturating_sub(12));
+        let clock = format!("  {}", duration(elapsed.as_secs()));
+        let room = w.saturating_sub(line.width() + clock.width());
+        let label = fit(&format!("{}…", phase.trim_end_matches('…')), room);
         let center = (t / 3.).fract() * (label.width() + 8) as f64 - 4.;
-        for (i, c) in format!("{label}…").chars().enumerate() {
+        for (i, c) in label.graphemes(true).enumerate() {
             let lit = (1. - (center - i as f64).abs() / 5.).max(0.).powf(1.2);
             line.push_span(c.to_string().fg(blend(p.dim, p.text, lit)));
         }
-        line.push_span(format!("  {}", duration(elapsed.as_secs())).fg(p.dim));
-        let tokens = self.streamed / 4;
-        if tokens > 0 && line.width() + 33 <= w {
-            line.push_span(format!(" · ↓ {tokens} tokens").fg(p.dim));
+        line.push_span(clock.fg(p.dim));
+        let tokens = self.streamed.saturating_add(2) / 4;
+        if tokens > 0 {
+            let count = match tokens {
+                0..1000 => tokens.to_string(),
+                1000..1_000_000 => format!("{:.1}k", tokens as f64 / 1000.),
+                _ => format!("{:.1}m", tokens as f64 / 1_000_000.),
+            };
+            let detail = format!(" · ↓ {count} tokens");
+            if line.width() + detail.width() <= w {
+                line.push_span(detail.fg(p.dim));
+            }
         }
-        if line.width() + 20 <= w {
-            line.push_span(" · esc to interrupt".fg(p.dim));
+        let stop = " · esc to interrupt";
+        if line.width() + stop.width() <= w {
+            line.push_span(stop.fg(p.dim));
         }
         rows.push(Row::from(" ┆".fg(p.rule)));
         rows.push(line);
@@ -481,15 +492,28 @@ impl Screen {
                 &partial.lines[i - banner.len() - cached.len()]
             }
         };
-        let mut found = vec![];
-        if self.prompt() == Some(super::Prompt::Find) && !self.input.is_empty() {
-            let needle = self.input.to_lowercase();
-            found = (0..total)
-                .rev()
-                .filter(|&i| row(i).to_string().to_lowercase().contains(&needle))
-                .collect();
-            if let Some(i) = found.get(self.match_at % found.len().max(1)) {
-                self.scroll = total.saturating_sub(i + h / 2);
+        let mut hits = vec![];
+        let mut count = 0;
+        let mut current = 0;
+        let needle = if self.prompt() == Some(super::Prompt::Find) {
+            self.input.to_lowercase()
+        } else {
+            String::new()
+        };
+        if !needle.is_empty() {
+            // Keep a range of occurrence numbers per row. A single line can
+            // have several matches, each reachable with Enter or n/N.
+            for i in 0..total {
+                let n = row(i).to_string().to_lowercase().matches(&needle).count();
+                if n > 0 {
+                    hits.push((i, count..count + n));
+                    count += n;
+                }
+            }
+            if count > 0 {
+                current = count - 1 - self.match_at % count;
+                let (i, _) = &hits[hits.partition_point(|(_, range)| range.end <= current)];
+                self.scroll = total.saturating_sub(i + h.div_ceil(2));
             }
         }
         self.scroll = self.scroll.min(total.saturating_sub(h));
@@ -503,7 +527,7 @@ impl Screen {
                 .checked_sub(1)?;
             Some((w, h, entry, n - self.log.starts[entry]))
         });
-        self.matches = found.len();
+        self.matches = count;
         self.copy_rows.clear();
         let visible: Vec<_> = (top..end)
             .map(|i| {
@@ -515,16 +539,23 @@ impl Screen {
                     partial.copy[i - banner.len() - cached.len()]
                 };
                 self.copy_rows.push(info);
-                let l = row(i).clone();
-                if found.contains(&i) {
-                    l.bg(p.band).underlined()
-                } else {
-                    l
-                }
+                row(i).clone()
             })
             .collect();
         f.render_widget(Paragraph::new(visible), area);
-        found.len()
+        for (i, range) in hits {
+            if (top..end).contains(&i) {
+                super::selection::highlight_matches(
+                    f,
+                    area.y + (i - top) as u16,
+                    &row(i).to_string(),
+                    &needle,
+                    range.contains(&current).then(|| current - range.start),
+                    p,
+                );
+            }
+        }
+        count
     }
 
     pub(super) fn render(&mut self, f: &mut Frame<'_>) {

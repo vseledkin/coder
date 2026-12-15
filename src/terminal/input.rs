@@ -50,20 +50,28 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("context", "open the model's editable transcript in $EDITOR"),
     (
         "thinking",
-        "show the model's reasoning summaries (full) or leave them out",
+        "show reasoning titles, full summaries, or turn them off",
     ),
     (
         "export",
         "save this session as a web page (or Markdown: /export notes.md)",
     ),
+    ("compact", "summarize older context"),
     ("new", "start a new session in this directory"),
-    ("resume", "switch to an earlier session by ID"),
+    (
+        "resume",
+        "switch sessions (Ctrl+A all folders, Ctrl+R rename, Ctrl+D trash)",
+    ),
     ("rename", "give this session a title"),
     (
         "status",
         "model, credentials, context and cost of this session",
     ),
+    ("sessions", "list conversations"),
+    ("rewind", "return to an earlier message"),
     ("quit", "leave (Ctrl-D also works)"),
+    ("git", "inspect status or diff"),
+    ("worktree", "list linked worktrees"),
     ("model", "switch the model"),
     ("effort", "reasoning effort"),
     ("usage", "this session's tokens and cost"),
@@ -82,20 +90,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("review", "review uncommitted changes"),
 ];
 
-// Keep additional CLI commands searchable by name.
-const EXTRA: &[(&str, &str)] = &[
-    ("sessions", "list conversations"),
-    ("compact", "summarize older context"),
-    ("rewind", "return to an earlier message"),
-    ("git", "inspect status or diff"),
-    ("worktree", "list linked worktrees"),
-];
-
 pub(crate) fn reserved(name: &str) -> bool {
     matches!(name, "exit" | "clear" | "branch")
         || COMMANDS
             .iter()
-            .chain(EXTRA)
             .any(|(key, _)| *key == name && !matches!(name, "init" | "review"))
 }
 
@@ -146,7 +144,6 @@ impl Screen {
         // Compare names only. A suggestion must never replace the typed command.
         let best = COMMANDS
             .iter()
-            .chain(EXTRA)
             .map(|(key, _)| *key)
             .chain(self.commands.keys().map(String::as_str))
             .filter(|s| s.len().abs_diff(name.len()) <= 3)
@@ -498,7 +495,6 @@ impl Screen {
             }
             let mut names: Vec<_> = COMMANDS
                 .iter()
-                .chain(EXTRA.iter().filter(|_| !prefix.is_empty()))
                 .map(|(s, _)| *s)
                 .chain(
                     self.commands

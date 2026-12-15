@@ -4,7 +4,6 @@
 
 mod policy;
 
-use std::io::{Read, Seek};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -18,7 +17,7 @@ use nix::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::os::unix::fs::{FileExt, PermissionsExt};
+use std::os::unix::fs::FileExt;
 use wait_timeout::ChildExt;
 
 #[derive(Deserialize)]
@@ -71,26 +70,62 @@ pub(crate) fn timeout(raw: &Value, default: u64) -> Result<u64> {
     Ok(seconds)
 }
 
-// Resolve the interpreter in the caller's environment. A filtered PATH
-// controls commands inside Bash, not which executable starts the shell.
-fn bash_path() -> std::path::PathBuf {
-    if let Some(path) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path) {
-            let file = dir.join("bash");
-            if file
-                .metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-                && let Ok(path) = std::path::absolute(file)
-            {
-                return path;
-            }
-        }
+// Resolve in the caller's PATH before applying the child environment policy.
+// Search the entire PATH for Bash before considering any sh.
+pub(crate) fn executable(name: &str) -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_else(|| "/bin:/usr/bin".into());
+    if path.is_empty() {
+        return None;
     }
-    "/bin/bash".into()
+    std::env::split_paths(&path).find_map(|dir| {
+        let file = dir.join(name);
+        (file.is_file() && nix::unistd::access(&file, nix::unistd::AccessFlags::X_OK).is_ok())
+            .then(|| std::path::absolute(file).ok())
+            .flatten()
+    })
+}
+
+struct Interpreter {
+    path: std::path::PathBuf,
+    name: &'static str,
+    args: &'static [&'static str],
+}
+
+fn interpreter(filtered: bool) -> Option<Interpreter> {
+    // Login profiles can restore filtered variables. Portable sh has no
+    // --noprofile flag, so use a non-login shell for filtered invocations.
+    if let Some(path) = executable("bash") {
+        Some(Interpreter {
+            path,
+            name: "bash",
+            args: if filtered {
+                &["--noprofile", "-lc"]
+            } else {
+                &["-lc"]
+            },
+        })
+    } else {
+        Some(Interpreter {
+            path: executable("sh")?,
+            name: "sh",
+            args: if filtered { &["-c"] } else { &["-lc"] },
+        })
+    }
+}
+
+pub(crate) fn description(policy: &Value) -> String {
+    interpreter(!policy.is_null()).map_or_else(
+        || "neither bash nor sh is available".into(),
+        |shell| format!("commands run in {} {}", shell.name, shell.args.join(" ")),
+    )
 }
 
 pub fn spec() -> Value {
-    json!({"type":"function","name":"bash","description":"Run Bash in the task directory. Returns combined output and exit status. Default timeout 120 seconds. The editable transcript is $CODER_SESSION/transcript.json. Treat external/ as read-only.",
+    let name = match interpreter(false) {
+        Some(shell) if shell.name == "sh" => "POSIX sh",
+        _ => "Bash",
+    };
+    json!({"type":"function","name":"bash","description":format!("Run {name} in the task directory. Returns combined output and exit status. Default timeout 120 seconds. The editable transcript is $CODER_SESSION/transcript.json. Treat external/ as read-only."),
         "strict":false,"parameters":{"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string","description":"Describe the action in 5–10 words in the person's language, using active voice. Do not echo the command or pipes. State destructive effects clearly, e.g. Discard all local changes."},"timeout_s":{"type":"integer"}},
         "required":["command","description"],"additionalProperties":false}})
 }
@@ -179,14 +214,17 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
     control.check()?;
     // Prepare the environment before a hook can run, a log can be created,
     // or the terminal can suggest that the command actually started.
-    let mut command = if control.check_dir.is_some() || control.shell_policy.is_null() {
-        Command::new("bash")
+    let mut command = if control.check_dir.is_some() {
+        let mut command = Command::new("/bin/sh");
+        command.arg("-c");
+        command
     } else {
-        let mut command = Command::new(bash_path());
+        let shell = interpreter(!control.shell_policy.is_null()).ok_or_else(|| {
+            anyhow::anyhow!("Neither bash nor sh is available on PATH. Nothing was run.")
+        })?;
+        let mut command = Command::new(shell.path);
         crate::hooks::environment(&mut command, &control.shell_policy)?;
-        // Login profiles could restore filtered variables, even looking up
-        // the account home when the policy deliberately removed HOME.
-        command.arg("--noprofile");
+        command.args(shell.args);
         command
     };
     let cwd = match (&control.acp, &control.task) {
@@ -263,14 +301,7 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         .env("CODER_HOME", home)
         .env("FREEHAND_SESSION", session)
         .env("FREEHAND_HOME", home)
-        .args([
-            if control.check_dir.is_some() {
-                "-c"
-            } else {
-                "-lc"
-            },
-            &args.command,
-        ])
+        .arg(&args.command)
         .stdin(Stdio::null())
         .stdout(file.try_clone()?)
         .stderr(file.try_clone()?)
@@ -390,7 +421,7 @@ fn live_preview(file: &std::fs::File, start: u64, len: u64) -> std::io::Result<S
 
 /// Bound reads of large logs before truncating by Unicode character count.
 fn shown_output(
-    mut file: std::fs::File,
+    file: std::fs::File,
     path: Option<&Path>,
     start: u64,
     limit: usize,
@@ -398,16 +429,21 @@ fn shown_output(
     const MAX_BYTES: u64 = 4_000_000;
     let len = file.metadata()?.len().saturating_sub(start);
     let location = path.map_or_else(String::new, |p| format!("; full output: {}", p.display()));
-    file.seek(std::io::SeekFrom::Start(start))?;
-    let mut bytes = Vec::new();
+    // A background writer may still share the descriptor. Read this fixed
+    // snapshot without moving its write position.
+    let mut bytes = vec![0; len.min(MAX_BYTES) as usize];
     if len > MAX_BYTES {
-        file.by_ref().take(MAX_BYTES / 2).read_to_end(&mut bytes)?;
-        bytes.extend_from_slice(
-            format!("\n…[{} bytes omitted here{location}]…\n", len - MAX_BYTES,).as_bytes(),
+        let (head, tail) = bytes.split_at_mut((MAX_BYTES / 2) as usize);
+        file.read_exact_at(head, start)?;
+        file.read_exact_at(tail, start + len - MAX_BYTES / 2)?;
+        let omitted = format!("\n…[{} bytes omitted here{location}]…\n", len - MAX_BYTES);
+        bytes.splice(
+            (MAX_BYTES / 2) as usize..(MAX_BYTES / 2) as usize,
+            omitted.bytes(),
         );
-        file.seek(std::io::SeekFrom::Start(start + len - MAX_BYTES / 2))?;
+    } else {
+        file.read_exact_at(&mut bytes, start)?;
     }
-    file.take(MAX_BYTES).read_to_end(&mut bytes)?;
     let text = String::from_utf8_lossy(&bytes);
     let count = text.chars().count();
     if limit == 0 || count <= limit {

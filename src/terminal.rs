@@ -289,13 +289,35 @@ pub fn help() {
         ui_println!("  /{name:<10} {desc}");
     }
     ui_println!("Keyboard shortcuts");
-    for (key, action) in view::SHORTCUTS.into_iter().chain([
-        ("ctrl+x ctrl+e", "edit in $EDITOR"),
-        ("ctrl+z", "suspend to the shell"),
-        ("ctrl+_", "undo draft edit"),
-        ("?", "show shortcuts"),
-    ]) {
-        ui_println!("  {key:<14} {action}");
+    let keys: Vec<_> = view::SHORTCUTS
+        .into_iter()
+        .chain([
+            ("\\ enter", "new line"),
+            ("ctrl+j", "new line"),
+            ("ctrl+home/end", "draft start/end"),
+            ("ctrl+←/→", "move by word"),
+            ("alt+b/f", "move by word"),
+            ("ctrl+w", "cut last word"),
+            ("alt+backspace", "cut back one word"),
+            ("alt+d", "cut next word"),
+            ("ctrl+y", "restore cut text"),
+            ("ctrl+t", "swap characters"),
+            ("n / N", "older/newer match"),
+            ("ctrl+x ctrl+e", "edit in $EDITOR"),
+            ("ctrl+z", "suspend to the shell"),
+            ("ctrl+_", "undo draft edit"),
+            ("?", "show shortcuts"),
+        ])
+        .collect();
+    let width = terminal::size().map_or(80, |(w, _)| usize::from(w));
+    let columns = (width / 38).clamp(1, 3);
+    let rows = keys.len().div_ceil(columns);
+    for i in 0..rows {
+        let mut line = String::new();
+        for (key, action) in keys.iter().skip(i).step_by(rows) {
+            line.push_str(&format!("  {key:<14} {action:<21}"));
+        }
+        ui_println!("{}", line.trim_end());
     }
 }
 pub fn preferences(settings: &Value) {

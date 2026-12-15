@@ -77,3 +77,53 @@ def test_html_recovers_clipped_history_and_keeps_the_active_branch(tmp_path):
             assert visible in page, visible
         for hidden in ("private-setup", "discarded question", "discarded reply", "<script>"):
             assert hidden not in page, hidden
+
+
+def test_exports_limit_saved_command_lines_separately_from_exit_status(tmp_path):
+    saved = session.create(tmp_path, interactive=True)
+    log = saved / "log" / "outputs" / "t001_c1.txt"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("$ example\n" + "".join(f"row-{i:03d}\n" for i in range(1, 402)))
+    events = [
+        {"kind": "tool_call", "tool": "bash", "args": json.dumps({"command": "example"})},
+        {"kind": "tool_result", "tool": "bash", "exit_code": 0, "duration_s": 0.2,
+         "output": str(log),
+         "result": f"ro\n…[3204 chars truncated; full output: {log}]…\n1\n[exit 0, 0.2s]"},
+    ]
+    (saved / "log" / "journal.jsonl").write_text("\n".join(map(json.dumps, events)))
+    for reference, flags, half in [(session.export_markdown, [], 30), (export.export_html, ["--html"], 200)]:
+        native = subprocess.check_output(
+            [os.environ["CODER_BIN"], "sessions", "export", saved.name, *flags],
+            env=dict(os.environ, CODER_HOME=os.environ["FREEHAND_HOME"]), text=True, timeout=10,
+        )
+        for page in (reference(saved), native):
+            assert "exit 0" in page and "full output:" not in page
+            for i in range(1, 402):
+                assert (f"row-{i:03d}" in page) == (i <= half or i > 401 - half)
+
+
+def test_trace_decimal_ties_and_edited_prefixes_rebuild_in_both_clients(tmp_path):
+    from freehand.runtime import calltrace
+
+    saved = session.create(tmp_path, interactive=True)
+    trace = calltrace.Trace(calltrace.trace_dir(saved))
+    shared = {"role": "user", "content": "🌲"}
+    original = [shared, {"role": "assistant", "content": "old"}]
+    updated = [shared, {"role": "assistant", "content": "new"}]
+    bodies = [
+        {"input": original, "values": [100000000000000.125, 100000000000000.625, -1000000000000000.25]},
+        {"input": updated, "values": [-1e-5, 1.23456e-5, 1e-4, 1e-6, 1e16]},
+    ]
+    trace.request(bodies[0], "input", 1)
+    trace.edit(1, "between turns", original, updated)
+    trace.request(bodies[1], "input", 2)
+    for command in ([sys.executable, "-m", "freehand"], [os.environ["CODER_BIN"]]):
+        def run(*flags):
+            return subprocess.check_output(
+                [*command, "trace", saved.name, *flags],
+                env=dict(os.environ, CODER_HOME=os.environ["FREEHAND_HOME"]), text=True, timeout=10,
+            )
+
+        assert "2 of 2" in run("--verify")
+        for i, expected in enumerate(bodies, 1):
+            assert json.loads(run("--request", str(i))) == expected

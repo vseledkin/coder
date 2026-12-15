@@ -54,15 +54,16 @@ pub(crate) fn doctor(store: &Store, settings: &Value, cli: &Cli) -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         env::consts::OS
     );
-    let path = env::var_os("PATH").unwrap_or_default();
-    let available = |name: &str| {
-        env::split_paths(&path).any(|p| {
-            p.join(name)
-                .metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
-    };
-    for name in ["git", "bash", "node", "osascript", "wl-paste", "xclip"] {
+    let available = |name: &str| crate::shell::executable(name).is_some();
+    for name in [
+        "git",
+        "bash",
+        "sh",
+        "node",
+        "osascript",
+        "wl-paste",
+        "xclip",
+    ] {
         ui_println!(
             "{name} · {}",
             if available(name) { "found" } else { "missing" }
@@ -117,7 +118,7 @@ pub(crate) fn doctor(store: &Store, settings: &Value, cli: &Cli) -> Result<()> {
             "missing or invalid"
         }
     );
-    let mut ok = available("bash") && credentials.is_ok();
+    let mut ok = (available("bash") || available("sh")) && credentials.is_ok();
     for name in ["auth.json", "web.json"] {
         let path = store.0.join(name);
         if path.try_exists()? {
@@ -479,6 +480,7 @@ pub(crate) fn check(
     if !plan && route.matches_connection(&cfg) {
         for key in [
             "provider",
+            "api_base",
             "gateway",
             "accounts",
             "model_options",

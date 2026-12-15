@@ -479,6 +479,10 @@ object return ten input tokens, nine reads, two writes and one output token.
 Freehand clamps plain input to zero, bills eleven cached or written tokens
 and reports a known $0.021 charge. Both requests reached the server.
 
+The saved-session report also printed 150% cached for a single call
+with 10 input tokens, 15 cached tokens, one output token and $0.42 recorded.
+Coder [retains the charge and hides the percentage](tests/cli/stats_parity.rs).
+
 Coder checks that the categories partition the reported input. It marks
 inconsistent usage incomplete and skips the estimate. An independent quote
 remains usable. Anthropic's separate cache counts are added to uncached
@@ -860,6 +864,10 @@ In an isolated home configure the OpenAI address, API key authentication
 and a custom `api_key_env` naming a synthetic saved key. Override only
 `--api-base` with a second, local endpoint. The Freehand request arrived
 with an Authorization header. Both programs returned the local answer.
+
+The reference also kept a private gateway account suffix, model-specific
+request fields, effort and output limit when only the address changed.
+Coder [detaches those settings](tests/cli/catalog.rs) on a new endpoint.
 
 Coder [checks the destination](tests/cli.rs) before inheriting a saved
 key name or sign-in mode. An explicit key override still works.
@@ -1633,3 +1641,33 @@ already held by another loopback listener. Freehand printed the requested
 port for forwarding in both cases. The actual redirect used another port.
 Coder builds both values from the [bound address](src/oauth.rs) and
 [tests the redirect with a local callback](tests/cli/oauth.rs).
+
+## FH-123 · Imported usage can miss long-context rates
+
+**Impact** · The same request receives two different price estimates.
+
+In the isolated reference, `stats.estimate("gpt-6-astra", 300000, 200000, 0, 1000)`
+returned $1.25. The agent charged $2.475 for the same usage. The full
+input crosses the 272,000-token threshold. Coder applies the threshold
+[per request](tests/cli/stats_parity.rs), including cached input.
+
+## FH-124 · An export can include unrelated command logs and images
+
+**Impact** · Sharing a session can reveal material from outside the session.
+
+Set the journal's `tool_result.output` to an absolute path to a sibling
+file containing `$ other` followed by a private marker on a separate line.
+Freehand included the marker in both Markdown and HTML. A hard link to a
+PNG at `images/0001.png` was also embedded in HTML. This extends the
+linked journal example in FH-030. Coder [reads local artifacts](src/history.rs)
+through the session directory and [skips linked files](tests/cli/history.rs).
+
+## FH-125 · Markdown repeats lines of a multiline command as output
+
+**Impact** · Readers can mistake part of a command for the program's reply.
+
+Run `echo first` and `echo second` as successive lines of one command.
+A saved log beginning with `$ echo first` and `echo second` followed by
+`first` and `second` displayed `echo second` twice in Freehand Markdown
+and once in HTML. Coder [removes the complete command prefix](tests/cli/history.rs)
+before displaying the output.

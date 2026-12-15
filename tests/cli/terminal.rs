@@ -456,6 +456,48 @@ fn terminal_output_rejects_control_sequences_from_replies_and_tools() {
 }
 
 #[test]
+fn help_and_slash_menu_expose_every_builtin_and_search_steps_through_hits() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
+    let mut t = Terminal::sized(&f, &["--api-base", &f.base], 44, 100);
+    t.wait("Ask anything");
+    t.send("/workt");
+    t.wait("list linked worktrees");
+    t.send("\x03/help\r");
+    t.wait("Keyboard shortcuts");
+    t.wait("show shortcuts");
+    assert!(
+        t.visible()
+            .lines()
+            .any(|line| line.contains("ctrl+t") && line.contains("swap characters"))
+    );
+    for cmd in ["/sessions", "/compact", "/rewind", "/git", "/worktree"] {
+        t.send(&format!("\x06{cmd}"));
+        t.wait("1 of 1");
+        t.send("\x03");
+        t.wait_for("Ask anything", "1 of 1");
+    }
+    t.send("repeat a word\r");
+    reply(f.request("/responses"), 200, text("duplex DUPLEX duplex"));
+    t.wait("duplex DUPLEX duplex");
+    t.send("my draft\x06duplex");
+    t.wait("3 of 3");
+    for (key, expected) in [("\r", "2 of 3"), ("n", "1 of 3"), ("N", "2 of 3")] {
+        t.send(key);
+        t.wait(expected);
+    }
+    t.send("\x03");
+    t.wait("my draft");
+    t.send("\x15");
+    t.wait("Ask anything");
+    t.finish();
+}
+
+#[test]
 fn mouse_copy_includes_wide_glyphs_and_only_the_clicked_path() {
     use base64::engine::general_purpose::STANDARD;
     use unicode_width::UnicodeWidthStr;

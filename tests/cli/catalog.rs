@@ -7,6 +7,117 @@ use serde_json::json;
 use std::{fs, io::Write, process::Stdio};
 
 #[test]
+fn gateway_without_a_model_uses_the_coder_default_before_selecting_the_protocol() {
+    for (provider, auth) in [
+        ("anthropic", "auto"),
+        ("openai-chat", "auto"),
+        ("anthropic", "google"),
+    ] {
+        let f = Fixture::new();
+        let cfg = json!({
+            "provider":provider,"auth":auth,
+            "gateway":{"api_base":format!("{}/gateway/v1",f.base),"api_key_env":"TEAM_KEY"},
+            "model_options":{"gpt-6.3-astra":{"max_output_tokens":123,"reasoning_effort":"medium"}}
+        });
+        fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+        let child = f
+            .cmd(&["-p", "hello"])
+            .env("TEAM_KEY", "team")
+            .spawn()
+            .unwrap();
+        let mut req = f.request("/gateway/v1/responses");
+        assert_eq!(super::header(&req, "Authorization"), Some("Bearer team"));
+        let wire = body(&mut req);
+        reply(req, 200, text("ok"));
+        success(child);
+        assert_eq!(wire["model"], "gpt-6.3-astra");
+        assert_eq!(wire["reasoning"]["effort"], "medium");
+        assert_eq!(wire["max_output_tokens"], 123);
+    }
+}
+
+#[test]
+fn bypassing_a_gateway_detaches_its_account_and_model_options() {
+    let f = Fixture::new();
+    let settings = json!({
+        "gateway":{"api_base":format!("{}/gateway",f.base),"accounts":{"gw-":"gateway-team"}},
+        "accounts":{"gw-":"direct-team"},
+        "model":"gw-gemini-test","request_extra":{"unrelated":"default"},
+        "model_options":{"gw-gemini-test":{"max_output_tokens":123,"request_extra":{"private":"gateway-only"}}}
+    });
+    fs::write(f.home.path().join("config.json"), settings.to_string()).unwrap();
+    let child = f.cmd(&["-p", "gateway"]).spawn().unwrap();
+    let mut req = f.request("/gateway/chat/completions");
+    let wire = body(&mut req);
+    assert_eq!(wire["model"], "gw/gemini-test@gateway-team");
+    assert_eq!(wire["private"], "gateway-only");
+    assert!(wire.get("unrelated").is_none());
+    let ok = json!({"choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]});
+    reply(req, 200, ok.clone());
+    success(child);
+    let child = f.task(&["--provider", "openai-chat", "--model", "gw-gemini-test"]);
+    let mut req = f.request("/chat/completions");
+    let wire = body(&mut req);
+    reply(req, 200, ok);
+    success(child);
+    assert_eq!(wire["model"], "gw-gemini-test");
+    for key in [
+        "private",
+        "unrelated",
+        "max_tokens",
+        "max_completion_tokens",
+    ] {
+        assert!(wire.get(key).is_none(), "Inherited {key}");
+    }
+    assert_eq!(f.read("config.json"), settings);
+}
+
+#[test]
+fn resuming_without_an_alias_cannot_acquire_a_new_account() {
+    let f = Fixture::new();
+    let mut settings = json!({"api_base":f.base,"model":"gw-gpt-6-astra"});
+    let path = f.home.path().join("config.json");
+    for (resume, expected) in [
+        (false, "gw-gpt-6-astra"),
+        (true, "gw-gpt-6-astra"),
+        (false, "gw/gpt-6-astra@new-team"),
+    ] {
+        fs::write(&path, settings.to_string()).unwrap();
+        let mut cmd = f.cmd(&["-p", "hello"]);
+        if resume {
+            cmd.arg("-c");
+        }
+        let child = cmd.spawn().unwrap();
+        let mut request = f.request("/responses");
+        let wire = body(&mut request);
+        reply(request, 200, text("ok"));
+        success(child);
+        assert_eq!(wire["model"], expected);
+        settings["accounts"] = json!({"gw-":"new-team"});
+    }
+}
+
+#[test]
+fn changing_endpoint_detaches_model_tier_effort_and_alias() {
+    let f = Fixture::new();
+    let settings = json!({
+        "api_base":format!("{}/saved",f.base), "model":"gw-gpt-6-astra",
+        "service_tier":"priority","accounts":{"gw-":"private-team"},
+        "model_options":{"gw-gpt-6-astra":{"reasoning_effort":"low","max_output_tokens":345}}
+    });
+    fs::write(f.home.path().join("config.json"), settings.to_string()).unwrap();
+    let child = f.task(&["--model", "gw-gpt-6-astra"]);
+    let mut request = f.request("/responses");
+    let wire = body(&mut request);
+    reply(request, 200, text("ok"));
+    success(child);
+    assert_eq!(wire["model"], "gw-gpt-6-astra");
+    assert_eq!(wire["reasoning"]["effort"], "high");
+    assert!(wire.get("service_tier").is_none());
+    assert!(wire.get("max_output_tokens").is_none());
+}
+
+#[test]
 fn toggle_names_and_model_switch_reach_the_provider() {
     let f = Fixture::new();
     fs::write(

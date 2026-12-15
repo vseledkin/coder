@@ -355,3 +355,40 @@ fn local_listing_and_trace_select_the_actual_working_folder() {
     assert!(run(&["trace"]).starts_with("here ·"));
     assert!(run(&["trace", "aw"]).starts_with("away ·"));
 }
+
+#[test]
+fn trace_accepts_python_ties_and_previous_coder_rounding() {
+    use sha2::{Digest, Sha256};
+    let f = Fixture::new();
+    let dir = trace(&f);
+    // Both strings parse to the same binary double, exactly 100000000000000.125.
+    let request = |n, number| {
+        let raw = format!(r#"{{"value": {number}, "input": []}}"#);
+        let sha: String = Sha256::digest(raw.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        json!({"kind":"request","n":n,"items":0,"keep":0,"add":[],"key":"input","frame":"f","sha":sha})
+    };
+    fs::write(
+        dir.join("blobs.jsonl"),
+        r#"{"h":"f","v":{"value":100000000000000.12,"input":"<items>"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("requests.jsonl"),
+        records(&[
+            request(1, "100000000000000.12"),
+            request(2, "100000000000000.13"),
+            request(3, "100000000000000.14"),
+        ]),
+    )
+    .unwrap();
+    let output = f.cmd(&["trace", "saved", "--verify"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let summary = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        summary.contains("2 of 3") && summary.contains("Failed requests: 3"),
+        "{summary}"
+    );
+}

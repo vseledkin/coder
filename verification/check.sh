@@ -356,6 +356,8 @@ reject_changed_observation drafts 'the changed clipboard recall' \
     's/0,1,1,1,0,1,1,1,0,0/0,1,1,1,0,1,1,1,0,1/'
 reject_changed_observation steering 'the stale reply after disconnect' \
     's/\[5,2,1,0,0,0,0,/[5,2,1,1,0,0,0,/'
+reject_changed_observation shellSelection 'a filtered sh starting a login profile' \
+    's/0,1,1,1,0,1,0,0,1/0,1,1,1,0,1,1,0,1/'
 reject_changed_observation manual 'an image selected by recovered shell output' \
     's/\[1,0,0,3,1,1,1,0,0,0\]/[1,0,0,3,1,1,1,1,0,0]/'
 reject_changed_observation followups 'a follow-up charged to the completed turn' \

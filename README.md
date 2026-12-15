@@ -172,7 +172,7 @@ images. Press Enter again when you want to send it.
 | Ctrl+G or Ctrl+X Ctrl+E | Edit the draft in `$VISUAL` or `$EDITOR`. Save and exit to review the text before sending |
 | Alt+P | Choose a model while idle. The draft stays intact |
 | Ctrl+O, PgUp / PgDn | Expand drafts and output, or scroll |
-| Ctrl+F | Find text in the conversation. Enter steps back, then `n` and `N` move between results. Esc restores the draft |
+| Ctrl+F | Visit each match, including multiple matches on one line. Enter steps back, then `n` and `N` move between results. Esc restores the draft |
 | Alt+Up / Alt+Down or Ctrl+Up / Ctrl+Down | Jump between your messages |
 | Ctrl+A / Ctrl+E | Move to the beginning or end of the current line |
 | Ctrl+Home / Ctrl+End | Move to the beginning or end of the draft |
@@ -523,8 +523,11 @@ marks them partial and unpriced. For Claude Code, it deduplicates entries by
 message and request ID and counts anonymous calls individually. If several
 records describe the same message, the latest complete usage wins.
 Repeated identical Codex counters count once, including across model switches.
-Coder labels partial counts and
-omits their cache percentage. It sums recorded charges and counts unpriced
+Coder labels partial counts and omits their cache percentage. This includes
+saved cache reads and writes that exceed the input total. A recorded charge
+remains visible. Coder applies long-context rates to individual calls and
+labels API price estimates. New journals record the billing mode per call.
+For older events Coder uses the session's last recorded mode. It sums recorded charges and counts unpriced
 records separately. It leaves missing historical charges unpriced even
 when a rate for the current model is available.
 
@@ -841,13 +844,18 @@ Each directory contributes `AGENTS.md` or, if absent, `CLAUDE.md`, up to
 40,000 characters per file.
 
 Bash commands run with your permissions, without a sandbox or per-command
-confirmation. Each gets a fresh shell and inherits the environment by default. Command
+confirmation. Each gets a fresh shell and inherits the environment by default.
+Coder and `coder doctor` look for an executable `bash` anywhere on the
+caller's PATH, then fall back to `sh`. The tool name and `--allow-bash` grant
+stay the same. On a system with only `sh`, use portable shell syntax. Command
 output goes back to the provider. Use a trusted directory and provider.
 The read-only rule for `external/` appears in the Bash tool description and
 [AGENTS.md](AGENTS.md). The shell has no filesystem isolation.
 
 `tool_output_max_chars` controls the amount of a Bash result sent to the
-model. The default is 40,000 Unicode characters. Coder keeps the beginning
+model. The default is 40,000 Unicode characters. Integer strings also work.
+Numeric zero selects the default. The string `"0"` and negative limits
+disable character clipping. Coder keeps the beginning
 and end, reports how much it omitted and gives the file path to the full
 output. For very large results, it first bounds the read to 4 MB.
 
@@ -885,9 +893,9 @@ It supplies the Coder and Freehand session and home paths to Bash.
 When you supply a policy, Coder checks the field names and types before
 running Bash hooks. Use `include_only` with an array of patterns. A
 misspelling such as `include-only` blocks execution. Coder
-locates Bash using the parent process's PATH, skips login profiles and
+uses `bash --noprofile -lc` or `sh -c` to skip login profiles and
 drops inherited `BASH_ENV`. Use `set` to supply a startup file explicitly.
-Without a policy, Bash still reads login profiles. Commands retain the
+Without a policy, the selected shell runs with `-lc`. Commands retain the
 user's permissions and can read files or set variables themselves.
 
 Hooks run via `/bin/sh` in the working directory and receive a JSON event

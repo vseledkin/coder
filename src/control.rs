@@ -214,10 +214,14 @@ impl Control {
         self.shell_policy = settings["shell_environment_policy"].clone();
         // Only commands without an explicit timeout depend on this setting.
         self.bash_timeout = settings["bash_timeout_s"].clone();
-        self.output_chars = match settings["tool_output_max_chars"].as_i64() {
-            None | Some(0) => 40_000,
-            Some(n) => usize::try_from(n).unwrap_or(usize::MAX),
-        };
+        let limit = &settings["tool_output_max_chars"];
+        // Numeric zero selects the default. The string "0" is an explicit
+        // request to disable character clipping, just like a negative limit.
+        self.output_chars = limit
+            .as_str()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .or_else(|| limit.as_i64().filter(|&n| n != 0))
+            .map_or(40_000, |n| n.max(0) as usize);
         if self._screen.is_some() {
             crate::terminal::manual_settings(self.allow_bash.then(|| Manual {
                 timeout: self.timeout,

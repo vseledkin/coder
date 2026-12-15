@@ -7,13 +7,14 @@ mkdir "$work/home"
 cp -R external/FreeHand-main/src external/FreeHand-main/tests "$work/"
 cp tests/task_bridge.py tests/private_images.py "$work/tests/"
 cp tests/retry_interop.py "$work/tests/test_retry_interop.py"
+cp tests/shell_interop.py "$work/tests/test_shell_interop.py"
 binary=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/coder
 test -x "$binary"
 export UV_CACHE_DIR="$PWD/target/uv-cache"
 cd "$work"
 uv venv -q --python 3.13 venv
 uv pip install -q --python venv/bin/python pytest rich prompt_toolkit 'anthropic[vertex]>=1.13,<2'
-suites="calltrace transport runtime providers azure bedrock empty_replies context_window chat_images anthropic_images upstream_faults stream_stall service_tier trust failures vertex image_recovery provider_http hardening retry_interop"
+suites="calltrace transport runtime providers azure bedrock empty_replies context_window chat_images anthropic_images upstream_faults stream_stall service_tier trust failures vertex image_recovery provider_http hardening retry_interop shell_interop"
 for suite in $suites; do
     if [ "$suite" = provider_http ]; then
         # Keep the gateway and its header assertions intact. Use Coder's
@@ -82,7 +83,7 @@ for prefix in '' coder_; do
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
         venv/bin/python -m pytest --tb=short -q "$@" \
-        -k "reply_retry_decisions or unhandled_runtime_error_is_recorded or requests_are_rebuilt_exactly or private_image_uri or streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
+        -k "shell_interop or reply_retry_decisions or unhandled_runtime_error_is_recorded or requests_are_rebuilt_exactly or private_image_uri or streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
             main_leaves_a_busy_session or main_does_not_truncate or \
             login_vertex or gemini_on_vertex or claude_on_vertex or \
             tier_reaches_the_wire or rejected_tier_does_not_retry or a_websocket_that_only_pings or \
