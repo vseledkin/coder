@@ -358,17 +358,7 @@ fn requests(f: &Fixture, provider: &str, failures: &[&str]) -> Vec<bool> {
         "anthropic" => "/v1/messages",
         _ => unreachable!(),
     };
-    let mut child = f
-        .cmd(&[
-            "--allow-bash",
-            "--timeout-s",
-            "5",
-            "run-session",
-            "task",
-            "--json",
-        ])
-        .spawn()
-        .unwrap();
+    let mut child = resume(f);
     let mut failures = failures.iter();
     let mut summaries = Vec::new();
     let start = Instant::now();
@@ -492,6 +482,177 @@ fn disabled_threshold_waits_for_the_reserved_window_edge() {
         } else {
             assert!(compacted.is_none());
         }
+    }
+}
+
+#[test]
+fn invalid_compaction_settings_never_commit_a_prompt() {
+    for settings in [
+        json!(false),
+        json!({"enabled": 1}),
+        json!({"threshold_tokens": 0}),
+        json!({"threshold_tokens": 1u64 << 53}),
+        json!({"reserve_tokens": false}),
+        json!({"keep_recent_tokens": -1}),
+        json!({"model_overrides": {"unqualified": {}}}),
+        json!({"model_overrides": {"other/model": {"enabled": true}}}),
+        json!({"model_overrides": {"other/model": {"threshold_tokens": 1.5}}}),
+        json!({"keep_tokens": 1}),
+    ] {
+        let f = Fixture::new();
+        let original = seed(&f, "openai-responses", Outcome::Resume);
+        let meta = f.read("task/.state/meta.json");
+        let mut cfg = f.read("task/config.json");
+        cfg["compaction"] = settings;
+        fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+        let out = f
+            .cmd(&["run-session", "task", "--message", "do not save", "--json"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{cfg}");
+        assert_eq!(f.read("task/transcript.json"), original);
+        assert_eq!(f.read("task/.state/meta.json"), meta);
+        let error = fs::read_to_string(f.home.path().join("task/.state/last_error.txt")).unwrap();
+        assert!(error.contains("compaction"), "{error}");
+        assert!(f.server.try_recv().unwrap().is_none());
+    }
+}
+
+fn resume(f: &Fixture) -> std::process::Child {
+    f.cmd(&[
+        "--allow-bash",
+        "--timeout-s",
+        "5",
+        "run-session",
+        "task",
+        "--json",
+    ])
+    .spawn()
+    .unwrap()
+}
+
+#[test]
+fn resolved_window_bounds_summary_and_zero_output_limit_is_unset() {
+    for (configured, cached, expected) in [
+        (Some(9000), Some(11000), 9000),
+        (None, Some(11000), 11000),
+        (None, None, 272000),
+    ] {
+        let f = Fixture::new();
+        let provider = "openai-responses";
+        seed(&f, provider, Outcome::Resume);
+        let mut cfg = f.read("task/config.json");
+        cfg["model"] = json!("gw-gpt-6-astra");
+        cfg["max_output_tokens"] = json!(0);
+        cfg["context_window"] = json!(configured);
+        fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+        let cache = json!({"models":{
+            "gw-gpt-6-astra":{"context_window":cached},
+            "gpt-6-astra":{"context_window":1000}
+        }});
+        fs::write(f.home.path().join("models.json"), cache.to_string()).unwrap();
+        let child = resume(&f);
+        let mut request = f.request("/responses");
+        let summary = body(&mut request);
+        assert_eq!(summary["tools"], json!([]));
+        // The summary input includes the 8,200-character transcript plus
+        // instructions. Leave at least the 1,024-token safety margin.
+        let cap = summary["max_output_tokens"].as_u64().unwrap();
+        if expected == 272000 {
+            assert_eq!(cap, 16384);
+        } else {
+            assert!((expected - 4000..expected - 3000).contains(&cap), "{cap}");
+        }
+        reply(request, 200, answer(provider, Outcome::Resume, false));
+        let mut request = f.request("/responses");
+        let main = body(&mut request);
+        assert!(main.get("max_output_tokens").is_none());
+        assert!(main["input"][0].to_string().contains("checkpoint"));
+        // A restart before this reply must recover the compacted estimate
+        // with the replacement transcript, even if the request is abandoned.
+        let pending = f.read("task/.state/meta.json");
+        assert_eq!(pending["transcript_edit_pending"], true);
+        assert!(pending["context_estimate"].as_u64().is_some_and(|n| n > 0));
+        reply(request, 200, answer(provider, Outcome::Resume, true));
+        let out = super::success(child);
+        let events: Vec<Value> = out
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|event| {
+                matches!(
+                    event["type"].as_str(),
+                    Some("compaction_start" | "compaction" | "model_call")
+                )
+            })
+            .collect();
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0]["type"], "compaction_start");
+        assert_eq!(events[1]["type"], "compaction");
+        assert_eq!(
+            events[1]["estimated_tokens_after"],
+            pending["context_estimate"]
+        );
+        assert_eq!(events[2]["type"], "model_call");
+        let done = f.read("task/.state/meta.json");
+        assert_eq!(done["context_window"], expected);
+        assert!(done["context_estimate"].is_null());
+    }
+}
+
+#[test]
+fn failed_overflow_summary_preserves_context_full_and_billed_usage() {
+    for case in ["no-room", "rejected", "empty", "cost-limit"] {
+        let f = Fixture::new();
+        let original = seed(&f, "openai-responses", Outcome::Resume);
+        let mut cfg = f.read("task/config.json");
+        cfg["context_window"] = json!(20000);
+        cfg["compaction"] = json!({"reserve_tokens": 0, "keep_recent_tokens": 1});
+        if case == "no-room" {
+            cfg["max_output_tokens"] = json!(128);
+        }
+        fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+        let child = resume(&f);
+        let mut first = f.request("/responses");
+        assert!(!body(&mut first)["tools"].as_array().unwrap().is_empty());
+        reply(
+            first,
+            400,
+            json!({"error":{"message":"prompt is too long"}}),
+        );
+        if case != "no-room" {
+            let mut summary = f.request("/responses");
+            assert_eq!(body(&mut summary)["tools"], json!([]));
+            if case == "rejected" {
+                reply(
+                    summary,
+                    400,
+                    json!({"error":{"message":"cannot summarize"}}),
+                );
+            } else {
+                let mut response = text("");
+                let cost = if case == "cost-limit" { 0.02 } else { 0.01 };
+                response["usage"] = json!({"input_tokens":18, "output_tokens":2, "cost_usd":cost});
+                reply(summary, 200, response);
+            }
+        }
+        let out = child.wait_with_output().unwrap();
+        let meta = f.read("task/.state/meta.json");
+        let paid = matches!(case, "empty" | "cost-limit");
+        assert!(out.status.success(), "{case} {out:?}");
+        if case == "cost-limit" {
+            assert_eq!(meta["status"], "stopped_max_cost");
+        } else {
+            assert_eq!(meta["status"], "context_full");
+            let summary = meta["finish_summary"].as_str().unwrap();
+            assert!(
+                summary.contains("20,000 tokens") && summary.contains("71 input tokens"),
+                "{summary}"
+            );
+        }
+        assert_eq!(meta["last_context_tokens"], 71);
+        assert_eq!(meta["model_calls"], if paid { 2 } else { 1 });
+        assert_eq!(f.read("task/transcript.json"), original);
+        assert!(f.server.try_recv().unwrap().is_none());
     }
 }
 

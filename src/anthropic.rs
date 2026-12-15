@@ -52,7 +52,7 @@ pub(crate) fn takes_system(model: &str) -> bool {
 
 pub(crate) fn valid_source(source: &Value) -> bool {
     match field(source, "type") {
-        Some("url") => field(source, "url").is_some(),
+        Some("url") => field(source, "url").is_some_and(crate::images::image_url),
         Some("base64") => {
             matches!(
                 field(source, "media_type"),
@@ -61,6 +61,24 @@ pub(crate) fn valid_source(source: &Value) -> bool {
         }
         _ => false,
     }
+}
+
+pub(crate) fn inline_source(url: &str) -> Option<Value> {
+    let (mime, data) = url.strip_prefix("data:")?.split_once(";base64,")?;
+    let source = json!({"type":"base64","media_type":mime,"data":data});
+    valid_source(&source).then_some(source)
+}
+
+// A foreign image wrapper may carry a URL or inline data, never a
+// filesystem path. Only an explicit user image block can read a file.
+fn foreign_image(block: &Value) -> Option<Value> {
+    let (url, _) = crate::chat::image_url(block)?;
+    let source = if url.starts_with("data:") {
+        inline_source(&url)?
+    } else {
+        json!({"type":"url","url":url})
+    };
+    Some(json!({"type":"image","source":source}))
 }
 
 fn local_image(block: &Value, cwd: &Path) -> Result<Value, String> {
@@ -76,12 +94,12 @@ fn local_image(block: &Value, cwd: &Path) -> Result<Value, String> {
         cwd.join(raw)
     };
     if !path.is_file() {
-        return Err(format!("{raw:?} does not exist or is not a regular file."));
+        return Err("the local image does not exist or is not a regular file.".into());
     }
-    let bytes =
-        images::read(&path, images::LIMIT).map_err(|e| format!("could not read {raw:?}: {e}"))?;
-    let (mime, _) = images::format(&bytes)
-        .ok_or_else(|| format!("{raw:?} is not a supported PNG, JPEG, GIF or WEBP image."))?;
+    let bytes = images::read(&path, images::LIMIT)
+        .map_err(|e| format!("could not read the local image: {e}"))?;
+    let (mime, _) =
+        images::format(&bytes).ok_or("not a supported PNG, JPEG, GIF or WEBP image.")?;
     Ok(
         json!({"type":"image","source":{"type":"base64","media_type":mime,"data":STANDARD.encode(bytes)}}),
     )
@@ -93,11 +111,36 @@ fn prepare_blocks(content: &mut Vec<Value>, cwd: Option<&Path>) {
             Some("thinking") => field(block, "signature").is_some(),
             Some("redacted_thinking") => field(block, "data").is_some(),
             Some("text") => field(block, "text").is_some(),
-            Some("image") if !valid_source(&block["source"]) => {
+            Some("input_text" | "output_text") => {
+                if field(block, "text").is_none() {
+                    return false;
+                }
+                block
+                    .as_object_mut()
+                    .expect("typed block")
+                    .retain(|key, _| matches!(key.as_str(), "type" | "text" | "cache_control"));
+                block["type"] = json!("text");
+                true
+            }
+            Some("image") if valid_source(&block["source"]) => {
+                // A local fallback path is private even when the image is
+                // already inline. The URL or data is sufficient on the wire.
+                block.as_object_mut().expect("typed block").remove("path");
+                block["source"]
+                    .as_object_mut()
+                    .expect("valid source")
+                    .remove("path");
+                true
+            }
+            Some(kind @ ("image" | "image_url" | "input_image")) => {
                 // A provider's own reply cannot request a local file on replay.
-                let image = cwd
-                    .ok_or_else(|| "local files require a user image block.".to_owned())
-                    .and_then(|dir| local_image(block, dir));
+                let image = if kind == "image" {
+                    cwd.ok_or_else(|| "local files require a user image block.".to_owned())
+                        .and_then(|dir| local_image(block, dir))
+                } else {
+                    foreign_image(block)
+                        .ok_or_else(|| "missing or invalid image URL or source.".to_owned())
+                };
                 let mut sent = image.unwrap_or_else(|reason| {
                     let note = format!("[harness] image not sent: {reason}");
                     json!({"type":"text","text":note})
@@ -211,6 +254,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn edited_tool_images_are_repaired_without_changing_arguments_or_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = "data:image/png;base64,QUJD";
+        let marker = json!({"type":"ephemeral"});
+        let foreign = json!({"type":"image_url","image_url":{"url":url},"cache_control":marker});
+        let history = [
+            json!({"role":"assistant","content":[{"type":"tool_use","id":"call","name":"bash","input":{"example":foreign}}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"call","content":[
+                foreign, {"type":"input_image","image_url":"data:image/svg+xml;base64,QUJD"},
+                {"type":"input_image","image_url":"https://example.invalid/chart.png"},
+                {"type":"input_image","image_url":"file:///private/image.png"},
+                {"type":"output_text","text":"caption","annotations":[]},
+                {"type":"input_text","text":false}
+            ]}]}),
+        ];
+        let sent = messages(&history, "claude-opus-5-5", dir.path());
+        assert_eq!(sent[0], history[0]);
+        let result = &sent[1]["content"][0]["content"];
+        assert_eq!(
+            result[0],
+            json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":"QUJD"},"cache_control":marker})
+        );
+        for n in [1, 3] {
+            assert_eq!(result[n]["type"], "text");
+            assert!(
+                result[n]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("image not sent")
+            );
+        }
+        assert_eq!(
+            result[2]["source"],
+            json!({"type":"url","url":"https://example.invalid/chart.png"})
+        );
+        assert_eq!(result[4], json!({"type":"text","text":"caption"}));
+        assert_eq!(result.as_array().unwrap().len(), 5);
+        assert_eq!(history[1]["content"][0]["content"][0], foreign);
+    }
+
+    #[test]
     fn repairs_edited_blocks_joins_tool_results_and_preserves_the_original() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("one.dat"), b"GIF89a").unwrap();
@@ -234,6 +318,7 @@ mod tests {
                 .unwrap()
                 .contains("does not exist")
         );
+        assert!(!json!(sent).to_string().contains("missing.png"));
         assert_eq!(sent[2]["role"], "user");
         assert_eq!(history[2]["content"][0]["content"][0]["path"], "one.dat");
         assert!(legacy(&model_name("gateway-claude-sonnet-4.5")));

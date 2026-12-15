@@ -196,38 +196,67 @@ impl Log {
     }
 }
 
-// Wrap at word boundaries when possible, splitting long tokens only between grapheme clusters.
-fn wrap(line: Row, limit: usize) -> Vec<(Row, &'static str)> {
+fn cjk(c: char) -> bool {
+    matches!(c,
+        '\u{2e80}'..='\u{31ff}' | '\u{3400}'..='\u{9fff}' |
+        '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' |
+        '\u{20000}'..='\u{323af}'
+    )
+}
+
+/// Preserve style boundaries while keeping opening punctuation with the
+/// following word and closing punctuation with the preceding one.
+pub(super) fn wrap(line: Row, limit: usize) -> Vec<(Row, &'static str)> {
+    const OPEN: &str = "（「『【《〈〔［｛“‘";
+    const CLOSE: &str = "，。、；：！？）」』】》〉〕］｝”’…—·％";
     let mut before = "\n";
     if line.width() <= limit {
         return vec![(line, before)];
     }
+    let mut pieces = Vec::new();
+    for span in &line.spans {
+        for word in span.content.split_word_bounds() {
+            // Unicode word boundaries can group an entire run of kana.
+            // A CJK line can also break between its grapheme clusters.
+            if word.starts_with(cjk) {
+                pieces.extend(word.graphemes(true).map(|g| (g, &span.style)));
+            } else {
+                pieces.push((word, &span.style));
+            }
+        }
+    }
+
     let mut out = vec![];
     let mut row = Row::default();
     let mut cells = 0;
-    for span in line.spans {
-        let style = line.style.patch(span.style);
-        for word in span.content.split_word_bounds() {
-            let w = word.width();
-            if cells > 0 && cells + w > limit && w <= limit {
-                let space = word.trim().is_empty()
-                    || row
-                        .spans
-                        .last()
-                        .is_some_and(|s| s.content.ends_with(char::is_whitespace));
-                out.push((std::mem::take(&mut row), before));
-                before = if space { " " } else { "" };
-                cells = 0;
-                if word.trim().is_empty() {
-                    continue;
-                }
+    for group in pieces.chunk_by(|(left, _), (right, _)| {
+        left.ends_with(|c: char| OPEN.contains(c)) || right.starts_with(|c: char| CLOSE.contains(c))
+    }) {
+        let width: usize = group.iter().map(|(s, _)| s.width()).sum();
+        if cells > 0 && cells + width > limit && width <= limit {
+            let blank = group.iter().all(|(text, _)| text.trim().is_empty());
+            let space = blank
+                || row
+                    .spans
+                    .last()
+                    .is_some_and(|s| s.content.ends_with(char::is_whitespace));
+            out.push((std::mem::take(&mut row), before));
+            before = if space { " " } else { "" };
+            cells = 0;
+            if blank {
+                continue;
             }
-            if w <= limit {
+        }
+        if width <= limit {
+            cells += width;
+        }
+        for &(word, style) in group {
+            let style = line.style.patch(*style);
+            if width <= limit {
                 row.push_span(Span::styled(word.to_owned(), style));
-                cells += w;
             } else {
                 for ch in word.graphemes(true) {
-                    if cells + ch.width() > limit {
+                    if cells > 0 && cells + ch.width() > limit {
                         let space = row
                             .spans
                             .last()

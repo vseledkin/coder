@@ -186,6 +186,8 @@ fn execute(
         session.meter.meta()["turn"]
     ))?;
     control.task = Some(runtime);
+    crate::hooks::start(session, Some(&control));
+    let started = std::time::Instant::now();
     let answer = match agent::check_cost(session, &control) {
         Err(error) => Err(error),
         Ok(()) => {
@@ -225,6 +227,7 @@ fn execute(
             (status, summary)
         }
     };
+    crate::hooks::finish(session, status, started, Some(&control));
     session.result(status, &summary, prompt.is_some())?;
     if let Some(task) = &control.task {
         task.log(format_args!(

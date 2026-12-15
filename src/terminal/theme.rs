@@ -48,7 +48,9 @@ impl Theme {
                 && std::env::var("COLORFGBG")
                     .ok()
                     .and_then(|s| s.rsplit(';').next()?.parse::<u8>().ok())
-                    .is_some_and(|n| matches!(n, 7 | 15 | 231..=255));
+                    // The xterm gray ramp starts at #080808 (232) and
+                    // crosses half brightness at #808080 (244).
+                    .is_some_and(|n| matches!(n, 7 | 15 | 231 | 244..=255));
         if light {
             Self {
                 accent: rgb(0x6B3FF2),

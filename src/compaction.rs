@@ -33,6 +33,14 @@ struct Policy {
     reserve: u64,
 }
 
+/// Check the entire policy, including inactive models, before a prompt is saved.
+pub(crate) fn validate_settings(cfg: &Value) -> Result<()> {
+    if !cfg.is_null() {
+        validate(cfg, false)?;
+    }
+    Ok(())
+}
+
 fn validate(cfg: &Value, override_only: bool) -> Result<()> {
     for (k, v) in cfg.as_object().context("compaction must be an object")? {
         match k.as_str() {
@@ -66,9 +74,7 @@ fn validate(cfg: &Value, override_only: bool) -> Result<()> {
 impl Policy {
     fn new(s: &Session, r: &Route) -> Result<Self> {
         let config = &s.record.config["compaction"];
-        if !config.is_null() {
-            validate(config, false)?;
-        }
+        validate_settings(config)?;
         let local = &config["model_overrides"][format!("{}/{}", r.provider, r.model)];
         let budget = |k: &str| local.get(k).unwrap_or(&config[k]).as_u64();
         let enabled = config["enabled"] == true;
@@ -163,6 +169,10 @@ pub fn checkpoint(s: &Session, r: &Route, tools: &[Value]) -> Value {
         "count":s.items.len(),"prefix":fingerprint::digest(&s.items, true)})
 }
 
+fn estimate(s: &Session, tools: &[Value], items: &[Value]) -> u64 {
+    (s.instructions.chars().count() as u64).div_ceil(4) + tokens(tools) + tokens(items)
+}
+
 fn context(s: &Session, r: &Route, tools: &[Value]) -> u64 {
     let base = &s.extra["compaction_usage"];
     if let Some(n) = base["tokens"].as_u64().filter(|&v| v > 0)
@@ -180,7 +190,7 @@ fn context(s: &Session, r: &Route, tools: &[Value]) -> u64 {
             }
         }
     }
-    (s.instructions.chars().count() as u64).div_ceil(4) + tokens(tools) + tokens(&s.items)
+    estimate(s, tools, &s.items)
 }
 
 fn text(content: &Value) -> String {
@@ -435,9 +445,7 @@ pub fn compact(
             control.check()?;
             agent::check_cost(s, control)?;
             let input = [message(&r.provider, "user", &prompt)];
-            let mut cap = s.record.config["max_output_tokens"]
-                .as_u64()
-                .unwrap_or(16384);
+            let mut cap = http.output_cap.unwrap_or(16384);
             if let Some(window) = policy.window {
                 cap = cap.min(
                     window
@@ -465,9 +473,8 @@ pub fn compact(
             "Summary would not reduce context"
         );
         let old = s.items.len();
-        let path = s.replace_history(replacement)?;
-        let after = context(s, r, tools);
-        s.context_estimate = Some(after);
+        let after = estimate(s, tools, &replacement);
+        let path = s.replace_history(replacement, after)?;
         crate::terminal::context_edit(s, before, after);
         s.log(json!({"type":"compaction","reason":reason,"archive":path,"tokens_before":before,"estimated_tokens_after":after,"old_items":old,"new_items":s.items.len(),"fallback":!policy.enabled}))?;
         Ok(())
@@ -477,6 +484,15 @@ pub fn compact(
         s.log(json!({"type":"compaction_failed","error":e.to_string()}))?;
         control.check()?;
         s.prepare(r)?;
+        // A failed recovery is still a full context. Keep explicit requests,
+        // storage failures and billing stops visible to the caller.
+        if force == Some("overflow")
+            && !e.is::<std::io::Error>()
+            && !e.is::<crate::transport::PlanLimit>()
+        {
+            agent::check_cost(s, control)?;
+            return Ok(false);
+        }
         if force.is_some() {
             return Err(e);
         }

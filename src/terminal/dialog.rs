@@ -5,6 +5,7 @@
 use super::{
     Update, clean, send,
     theme::{Theme, fit},
+    transcript::wrap,
 };
 use crossterm::event::{Event, KeyCode as K, KeyEventKind, KeyModifiers as M};
 use ratatui::{Frame, layout::Position, style::Stylize, text::Line, widgets::Paragraph};
@@ -225,21 +226,13 @@ impl Dialog {
         ];
         let editable = !matches!(self.field, Field::Pick(_, false));
         let hint_limit = height.saturating_sub(5 + usize::from(editable)).min(5);
-        for line in self.hint.lines() {
-            let mut part = String::new();
-            for word in line.split_whitespace() {
-                if !part.is_empty() && part.width() + word.width() + 1 > width {
-                    rows.push(Line::from(format!("  {part}")).fg(theme.dim));
-                    part.clear();
-                }
-                if !part.is_empty() {
-                    part.push(' ');
-                }
-                part.push_str(&fit(word, width));
-            }
-            rows.push(Line::from(format!("  {part}")).fg(theme.dim));
-        }
-        rows.truncate(1 + hint_limit);
+        rows.extend(
+            self.hint
+                .lines()
+                .flat_map(|s| wrap(Line::from(s.to_owned()), width))
+                .take(hint_limit)
+                .map(|(s, _)| Line::from(format!("  {s}")).fg(theme.dim)),
+        );
         rows.push(Line::default());
         if editable {
             let field = if matches!(self.field, Field::Password) {
@@ -259,22 +252,40 @@ impl Dialog {
             rows.push(Line::from(format!(" › {field}")).fg(theme.text));
         }
         let choices = self.matches();
-        let limit = height.saturating_sub(rows.len() + 2).clamp(1, 12);
+        let room = height.saturating_sub(rows.len() + 2).max(1);
+        let limit = room.min(12);
         let start = self
             .selected
             .saturating_sub(limit / 2)
             .min(choices.len().saturating_sub(limit));
+        let mut labels = Vec::new();
+        let mut skip = 0;
         for (i, (_, label)) in choices.iter().enumerate().skip(start).take(limit) {
-            let label = fit(&clean(label), width);
-            rows.push(if i == self.selected {
-                Line::from(format!(" ❯ {label}"))
-                    .fg(theme.accent)
-                    .bg(theme.band)
-                    .bold()
-            } else {
-                Line::from(format!("   {label}")).fg(theme.text)
-            });
+            let first = labels.len();
+            let label = clean(label).replace(['\n', '\t'], " ");
+            for (line, _) in wrap(Line::from(label), width) {
+                labels.push(if i == self.selected {
+                    let prefix = if labels.len() == first {
+                        " ❯ "
+                    } else {
+                        "   "
+                    };
+                    Line::from(format!("{prefix}{line}"))
+                        .fg(theme.accent)
+                        .bg(theme.band)
+                        .bold()
+                } else {
+                    Line::from(format!("   {line}")).fg(theme.text)
+                });
+            }
+            if i == self.selected {
+                // Wrapped labels above the selection can consume several
+                // rows. Keep its marker and as much of the label as fits.
+                skip = labels.len().saturating_sub(room).min(first);
+            }
         }
+        let clipped = labels.len() > room || choices.len() > limit;
+        rows.extend(labels.into_iter().skip(skip).take(room));
         let hint = if matches!(self.field, Field::Pick(..)) {
             if choices.is_empty() {
                 rows.push(Line::from("   No matches").fg(theme.dim));
@@ -283,7 +294,11 @@ impl Dialog {
         } else {
             "esc cancel · enter confirm"
         };
-        rows.push(Line::default());
+        rows.push(if clipped {
+            Line::from(format!("   {} of {}", self.selected + 1, choices.len())).fg(theme.dim)
+        } else {
+            Line::default()
+        });
         rows.push(Line::from(format!("  {}", fit(hint, width))).fg(theme.dim));
         frame.render_widget(Paragraph::new(rows), area);
     }

@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod plan;
+
 use crate::{auth::Store, config, control::Control, session::Session};
 use anyhow::{Context, Result, bail, ensure};
 use glob::Pattern;
@@ -39,24 +41,22 @@ pub(crate) fn environment(command: &mut Command, policy: &Value) -> Result<()> {
     if policy.is_null() {
         return Ok(());
     }
-    ensure!(
-        policy.is_object(),
-        "Expected an object for shell_environment_policy"
-    );
-    // A misspelled type must not quietly restore full inheritance.
-    ensure!(
-        policy["inherit"].is_null() || policy["inherit"].is_string(),
-        "Expected a string for shell_environment_policy.inherit"
-    );
-    ensure!(
-        policy["ignore_default_excludes"].is_null()
-            || policy["ignore_default_excludes"].is_boolean(),
-        "Expected a boolean for shell_environment_policy.ignore_default_excludes"
-    );
-    ensure!(
-        policy["set"].is_null() || policy["set"].is_object(),
-        "Expected an object for shell_environment_policy.set"
-    );
+    let fields = policy
+        .as_object()
+        .context("Expected an object for shell_environment_policy")?;
+    // Distinguish an omitted option from a null value or misspelled filter.
+    for (key, value) in fields {
+        let valid = match key.as_str() {
+            "inherit" => value.is_string(),
+            "ignore_default_excludes" => value.is_boolean(),
+            "set" => value.is_object(),
+            "exclude" | "include_only" => value.is_array(),
+            _ => bail!(
+                "Unknown shell_environment_policy field. Use shell_environment_policy.include_only, exclude, inherit, ignore_default_excludes or set"
+            ),
+        };
+        ensure!(valid, "Invalid shell_environment_policy.{key}");
+    }
     let inherit = policy["inherit"]
         .as_str()
         .unwrap_or("all")
@@ -146,20 +146,39 @@ fn reason(mut file: File) -> Result<String> {
         .collect())
 }
 
-fn invoke(spec: &Value, cwd: &Path, event: &Value, control: Option<&Control>) -> Result<()> {
-    let Some(cmd) = spec
+struct Hook<'a> {
+    cmd: &'a str,
+    seconds: f64,
+}
+
+fn parse(spec: &Value) -> Result<Hook<'_>> {
+    if let Some(fields) = spec.as_object() {
+        ensure!(
+            fields
+                .keys()
+                .all(|key| matches!(key.as_str(), "command" | "timeout_s")),
+            "Unknown hook option. Expected command or timeout_s"
+        );
+    }
+    let cmd = spec
         .as_str()
         .or_else(|| spec["command"].as_str())
-        .filter(|s| !s.trim().is_empty())
-    else {
-        bail!("Invalid hook command")
+        .filter(|s| !s.trim().is_empty() && !s.contains('\0'))
+        .context("Invalid hook command")?;
+    let seconds = match spec.get("timeout_s") {
+        None => 15.,
+        Some(raw) => raw
+            .as_f64()
+            .or_else(|| raw.as_str()?.trim().parse().ok())
+            .filter(|n| n.is_finite())
+            .context("Invalid hook timeout_s")?
+            .clamp(1., 120.),
     };
-    let seconds = spec["timeout_s"]
-        .as_f64()
-        .or_else(|| spec["timeout_s"].as_str()?.trim().parse().ok())
-        .filter(|n| n.is_finite())
-        .unwrap_or(15.)
-        .clamp(1., 120.);
+    Ok(Hook { cmd, seconds })
+}
+
+fn invoke(hook: Hook<'_>, cwd: &Path, event: &Value, control: Option<&Control>) -> Result<()> {
+    let Hook { cmd, seconds } = hook;
     // File-backed streams avoid hanging on inherited pipes or a hook that ignores stdin.
     let mut input = tempfile::tempfile()?;
     writeln!(input, "{event}")?;
@@ -223,7 +242,19 @@ pub(crate) fn run(
         .context("Missing session home")?;
     // Never take executable hooks from project files or editable session metadata.
     let settings = config::settings(&Store(home.into()))?;
-    let Some(spec) = settings["hooks"].get(name).filter(|v| !v.is_null()) else {
+    let hooks = &settings["hooks"];
+    let blocking = name == "pre_bash";
+    if blocking && !hooks.is_null() {
+        let fields = hooks.as_object().context("Expected a hooks object")?;
+        ensure!(
+            fields.keys().all(|key| matches!(
+                key.as_str(),
+                "on_session_start" | "pre_bash" | "post_bash" | "post_turn"
+            )),
+            "Unknown hook event. Check hooks.pre_bash"
+        );
+    }
+    let Some(spec) = hooks.get(name) else {
         return Ok(());
     };
     event["event"] = json!(name);
@@ -238,26 +269,35 @@ pub(crate) fn run(
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_else(|| std::slice::from_ref(spec));
-    for item in specs {
-        let result = invoke(item, cwd, &event, control);
-        if name == "pre_bash" {
-            result?;
+    plan::execute(blocking, specs.iter().map(parse), |hook| {
+        // Standalone tasks may not have a work directory until their first
+        // command. Only create one here if a user observer actually needs it.
+        if control.is_some_and(|c| c.task.is_some())
+            && matches!(name, "on_session_start" | "post_turn")
+        {
+            std::fs::create_dir_all(cwd)?;
         }
-    }
-    Ok(())
+        invoke(hook, cwd, &event, control)
+    })
 }
 
-pub(crate) fn start(s: &Session) {
-    let _ = run(&s.dir.0, &s.record.cwd, "on_session_start", json!({}), None);
+pub(crate) fn start(s: &Session, control: Option<&Control>) {
+    let _ = run(
+        &s.dir.0,
+        &s.record.cwd,
+        "on_session_start",
+        json!({}),
+        control,
+    );
 }
-pub(crate) fn finish(s: &Session, status: &str, start: Instant) {
+pub(crate) fn finish(s: &Session, status: &str, start: Instant, control: Option<&Control>) {
     let elapsed = (start.elapsed().as_secs_f64() * 10.).round_ties_even() / 10.;
     let _ = run(
         &s.dir.0,
         &s.record.cwd,
         "post_turn",
         json!({"status":status,"elapsed_s":elapsed}),
-        None,
+        control,
     );
 }
 
@@ -290,7 +330,7 @@ mod tests {
         let event = json!({"command":"x".repeat(200_000)});
         let start = Instant::now();
         let err = invoke(
-            &json!({"command":"sleep 30","timeout_s":1}),
+            parse(&json!({"command":"sleep 30","timeout_s":1})).unwrap(),
             temp.path(),
             &event,
             None,

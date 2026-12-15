@@ -480,6 +480,57 @@ fn auto_theme_keeps_the_active_palette_until_a_report() {
 }
 
 #[test]
+fn auto_theme_uses_the_actual_gray_background_and_preserves_a_busy_draft() {
+    for (background, dark) in [(232, true), (243, true), (244, false), (255, false)] {
+        let f = Fixture::new();
+        fs::write(
+            f.home.path().join("config.json"),
+            r#"{"session_titles":"off"}"#,
+        )
+        .unwrap();
+        let mut terminal = Terminal::run(
+            f.cmd(&["--api-base", &f.base])
+                .env("COLORFGBG", format!("15;{background}")),
+            24,
+            96,
+        );
+        terminal.wait("Ask anything");
+        let startup = String::from_utf8_lossy(&terminal.raw);
+        let (dark_dim, light_dim) = ("38;2;156;156;161", "38;2;102;102;107");
+        assert!(
+            startup.contains(if dark { dark_dim } else { light_dim }),
+            "background {background}"
+        );
+        terminal.send("wait for me\r");
+        let request = f.request("/responses");
+        terminal.send("next draft");
+        terminal.wait("next draft");
+        let at = terminal.raw.len();
+        terminal.send(if dark {
+            "\x1b[?997;2n remains"
+        } else {
+            "\x1b[?997;1n remains"
+        });
+        terminal.wait("next draft remains");
+        assert!(
+            String::from_utf8_lossy(&terminal.raw[at..]).contains(if dark {
+                light_dim
+            } else {
+                dark_dim
+            })
+        );
+        reply(request, 200, text("finished reply"));
+        terminal.wait("finished reply");
+        terminal.wait("shortcuts");
+        assert!(terminal.visible().contains("next draft remains"));
+        terminal.send("\x15");
+        terminal.wait("Ask anything");
+        terminal.finish();
+        assert!(f.server.try_recv().unwrap().is_none());
+    }
+}
+
+#[test]
 fn failed_editor_restores_the_original_shell_modes() {
     let f = Fixture::new();
     let mut t = Terminal::run(

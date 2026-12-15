@@ -3134,13 +3134,17 @@ fn unfinished_json_and_overload_retry_inside_one_model_turn() {
 #[test]
 fn edited_images_are_converted_for_the_gateway_without_rewriting_history() {
     for (provider, path) in [
+        ("openai-responses", "/responses"),
         ("anthropic", "/v1/messages"),
         ("openai-chat", "/chat/completions"),
     ] {
         let f = Fixture::new();
         let child = f.task(&["--provider", provider, "--model", "local"]);
         let anthropic = provider == "anthropic";
-        let done = if anthropic {
+        let responses = provider == "openai-responses";
+        let done = if responses {
+            text("ok")
+        } else if anthropic {
             json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]})
         } else {
             json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]})
@@ -3160,30 +3164,76 @@ fn edited_images_are_converted_for_the_gateway_without_rewriting_history() {
         } else {
             json!({"type":"input_image","image_url":url,"detail":"high"})
         };
-        original["items"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"role":"user","content":[image]}));
+        let extra = if anthropic {
+            json!({"type":"image_url","image_url":{"image_url":{"url":url,"detail":"low"}}})
+        } else {
+            json!({"type":"image_url","image_url":{"url":url},"detail":"low"})
+        };
+        let native = if responses {
+            json!({"type":"input_image","file_id":"file-123","detail":"high","path":"private-original"})
+        } else if anthropic {
+            json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":PNG,"path":"private-original"},"path":"private-original"})
+        } else {
+            json!({"type":"image_url","image_url":{"url":url,"path":"private-original"},"path":"private-original"})
+        };
+        original["items"].as_array_mut().unwrap().push(
+            json!({"role":"user","content":[image,extra,native,
+                {"type":"input_image","image_url":"file:///private-original"},
+                {"type":"image","source":{"type":"url","url":"/private-original"}},
+                {"type":"image_url","image_url":{"url":"file:///private-original"}}
+            ]}),
+        );
         fs::write(&transcript, original.to_string()).unwrap();
         let child = f.cmd(&["-c", "-p", "next"]).spawn().unwrap();
         let mut req = f.request(path);
         let b = body(&mut req);
-        let sent = &b["messages"][if anthropic { 2 } else { 3 }]["content"][0];
-        if anthropic {
+        let parts = if responses {
+            &b["input"][2]["content"]
+        } else {
+            &b["messages"][if anthropic { 2 } else { 3 }]["content"]
+        };
+        let sent = &parts[0];
+        assert!(!b.to_string().contains("private-original"));
+        for n in 3..6 {
+            assert!(
+                parts[n]["text"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("image")),
+                "{parts}"
+            );
+        }
+        if responses {
+            assert_eq!(sent, &image);
+            assert_eq!(
+                parts[1],
+                json!({"type":"input_image","image_url":url,"detail":"low"})
+            );
+            assert_eq!(
+                parts[2],
+                json!({"type":"input_image","file_id":"file-123","detail":"high"})
+            );
+        } else if anthropic {
             assert_eq!(
                 sent["source"],
                 json!({"type":"base64","media_type":"image/png","data":PNG})
             );
+            assert_eq!(parts[1]["source"], sent["source"]);
+            assert_eq!(parts[2]["source"], sent["source"]);
         } else {
             assert_eq!(
                 sent,
                 &json!({"type":"image_url","image_url":{"url":url,"detail":"high"}})
             );
+            assert_eq!(parts[1]["image_url"], json!({"url":url,"detail":"low"}));
+            assert!(parts[1].get("detail").is_none());
+            assert_eq!(parts[2]["image_url"]["url"], url);
         }
         reply(req, 200, done);
         success(child);
         let saved: Value = serde_json::from_slice(&fs::read(transcript).unwrap()).unwrap();
         assert_eq!(saved["items"][2]["content"][0], image);
+        assert_eq!(saved["items"][2]["content"][1], extra);
+        assert_eq!(saved["items"][2]["content"][2], native);
     }
 }
 

@@ -25,6 +25,17 @@ pub(crate) use captures::Drops;
 pub(crate) mod storage;
 pub(crate) const LIMIT: u64 = 4_000_000;
 
+/// Only transportable image addresses may leave the machine. Local file
+/// references need explicit capture before constructing a provider request.
+fn remote_url(value: &str) -> bool {
+    reqwest::Url::parse(value)
+        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+}
+
+pub(crate) fn image_url(value: &str) -> bool {
+    value.starts_with("data:image/") || remote_url(value)
+}
+
 /// Quote a literal path for a terminal mention. Backslashes in a filename
 /// remain literal. Only a quote inside the double-quoted form needs escaping.
 pub(crate) fn quoted_path(path: &str) -> String {

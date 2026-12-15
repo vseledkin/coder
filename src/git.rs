@@ -9,7 +9,10 @@ use crate::auth::Store;
 use anyhow::{Context, Result, bail, ensure};
 use clap::Subcommand;
 use std::{
+    collections::HashSet,
+    ffi::OsStr,
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -77,8 +80,26 @@ pub(crate) fn isolate_linked(command: &mut Command, cwd: &Path) {
 }
 
 pub fn git(cwd: &Path, args: &[&str]) -> Result<String> {
+    git_index(cwd, args, None)
+}
+
+fn git_index(cwd: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
     let mut command = Command::new("git");
     isolate(&mut command);
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index).args([
+            "-c",
+            "core.ignoreStat=false",
+            "-c",
+            "core.sparseCheckout=false",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.splitIndex=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ]);
+    }
     let out = command
         .current_dir(cwd)
         .args(args)
@@ -164,7 +185,7 @@ fn root() -> Result<PathBuf> {
 pub fn add(store: &Store, branch: &str, base: Option<&str>) -> Result<PathBuf> {
     let root = root()?;
     ensure!(
-        !branch.starts_with('-') && !branch.is_empty() && branch.len() <= 200,
+        !branch.starts_with('-') && !branch.is_empty() && branch.chars().count() <= 200,
         "Invalid branch name"
     );
     ensure!(
@@ -187,12 +208,23 @@ pub fn add(store: &Store, branch: &str, base: Option<&str>) -> Result<PathBuf> {
         .take(60)
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
-    let dir = store
-        .0
-        .canonicalize()?
-        .join("worktrees")
-        .join(root.file_name().context("Missing repository name")?);
-    std::fs::create_dir_all(&dir)?;
+    let mut dir = store.0.canonicalize()?;
+    for part in [
+        OsStr::new("worktrees"),
+        root.file_name().context("Missing repository name")?,
+    ] {
+        dir.push(part);
+        match fs::create_dir(&dir) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                ensure!(
+                    dir.symlink_metadata()?.is_dir(),
+                    "Invalid worktree directory"
+                );
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
     let path = dir.join(format!(
         "{slug}-{}",
         &Uuid::new_v4().simple().to_string()[..8]
@@ -253,6 +285,53 @@ pub(crate) fn verify_session(record: &crate::history::Record) -> Result<()> {
     Ok(())
 }
 
+// Status trusts assume-unchanged and skip-worktree bits. Recheck flagged
+// checkouts against a fresh HEAD index without altering the person's index.
+fn hidden_edits(path: &Path) -> Result<bool> {
+    let files = git(path, &["ls-files", "-v", "-z"])?;
+    let mut sparse = HashSet::new();
+    let mut verify = false;
+    for entry in files.split_terminator('\0') {
+        let (kind, name) = entry.split_once(' ').context("Invalid Git index entry")?;
+        if matches!(kind, "S" | "s") {
+            sparse.insert(name);
+            verify = true;
+        } else if kind.starts_with(char::is_lowercase) {
+            verify = true;
+        }
+    }
+    if !verify {
+        return Ok(false);
+    }
+    let scratch = tempfile::tempdir()?;
+    let index = scratch.path().join("index");
+    git_index(
+        path,
+        &["read-tree", "--no-sparse-checkout", "HEAD"],
+        Some(&index),
+    )?;
+    let changes = git_index(
+        path,
+        &[
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--ignore-submodules=none",
+            "HEAD",
+            "--",
+        ],
+        Some(&index),
+    )?;
+    Ok(changes.split_terminator('\0').any(|name| {
+        // Missing skip-worktree files are normal in a sparse checkout.
+        !sparse.contains(name)
+            || !matches!(path.join(name).symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    }))
+}
+
 fn clean(path: &Path) -> Result<()> {
     ensure!(
         git(path, &["rev-parse", "--verify", "MERGE_HEAD"]).is_err(),
@@ -260,7 +339,17 @@ fn clean(path: &Path) -> Result<()> {
         path.display()
     );
     ensure!(
-        git(path, &["status", "--porcelain", "--untracked-files=normal"])?.is_empty(),
+        git(
+            path,
+            &[
+                "status",
+                "--porcelain",
+                "--untracked-files=normal",
+                "--ignore-submodules=none"
+            ]
+        )?
+        .is_empty()
+            && !hidden_edits(path)?,
         "Uncommitted changes in {}. Commit or stash them first.",
         path.display()
     );
@@ -302,10 +391,20 @@ fn check_incoming(main: &Path, tree: &str) -> Result<()> {
             "-z",
         ],
     )?;
+    // The checkout can be on a different volume than the one where Git
+    // initialized core.ignorecase. Compare existing entries without writing.
     let fold = git(
         main,
         &["config", "--bool", "--default", "false", "core.ignorecase"],
-    )? == "true";
+    )? == "true"
+        || match main.join(".GIT").symlink_metadata() {
+            Ok(alias) => {
+                let own = main.join(".git").symlink_metadata()?;
+                (own.dev(), own.ino()) == (alias.dev(), alias.ino())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(e.into()),
+        };
     ensure!(
         !overlap::collide(&additions, &ignored, fold),
         "The merge would overwrite ignored files in the main checkout. Move them first."
@@ -354,6 +453,13 @@ pub fn worktree(store: &Store, action: Worktree) -> Result<()> {
             ui_println!("{}", add(store, &branch, base.as_deref())?.display())
         }
         Worktree::Remove { path } => {
+            // A stale checkout name can now be a link to a different worktree.
+            // Drop trailing slashes before inspecting the directory entry.
+            let path: PathBuf = path.components().collect();
+            ensure!(
+                path.symlink_metadata()?.is_dir(),
+                "Select the worktree directory directly"
+            );
             let path = path.canonicalize()?;
             ensure!(path != root, "Remove a linked worktree from outside it");
             verify_link(&root, &path)?;

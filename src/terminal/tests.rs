@@ -1403,6 +1403,7 @@ fn reasoning_picker_shows_on_only_for_a_toggle() {
 }
 
 mod attachments;
+mod wrapping;
 
 #[test]
 fn vim_counts_compose_and_edits_undo_as_one_action() {

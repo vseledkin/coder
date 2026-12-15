@@ -24,6 +24,7 @@ import Coder.ToolResult
 import Coder.Followup
 import Coder.Transcript
 import Coder.Steering
+import Coder.Hooks
 import Coder.Manual
 import Coder.Draft
 import Coder.Switch
@@ -45,6 +46,7 @@ private def codes (s : String) : List Nat := s.toList.map Char.toNat
 def imageOwners := Attachments.runs
 def vimCounts := Vim.runs
 def progressNotes := Progress.requests
+def hookLists := Hooks.runs
 def launchConflicts := Invocation.runs
 def choicePackets := Choice.packets
 def primaryChoice := Choice.runs

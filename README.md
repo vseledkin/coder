@@ -343,8 +343,11 @@ when supported. At startup, if the terminal gives no answer, Coder uses
 the current palette until a new terminal report arrives. Coder keeps delayed
 appearance replies out of your prompt. If a reply ends after a color
 value and you start typing after a pause, Coder keeps your draft editable.
-Drag to copy text
-without the conversation guides, or double-click a word to copy it.
+Long picker labels wrap on narrow screens. A position indicator appears
+when more choices are available. A single action taller than the available
+space shows only its visible portion. Coder keeps common Chinese and
+Japanese punctuation with the adjacent text when wrapping a reply.
+Drag to copy text without the conversation guides, or double-click a word to copy it.
 Use `/mouse off` for the terminal's own selection.
 The Vim option supports basic navigation and editing. Press Esc for
 normal mode and `i` to resume typing. The usual keys return with `/vim off`.
@@ -687,8 +690,11 @@ Claude models, `reasoning_summary` requests summarized thinking.
 `"parallel_tool_calls": false` disables parallel tool use on Claude and
 Responses.
 
-When sending an edited transcript, Coder converts compatible text and image
-blocks to Chat Completions format. For Anthropic, it also reads local
+When sending an edited transcript, Coder converts compatible image blocks
+for Responses, Chat Completions and Anthropic. It preserves supported
+detail levels between Responses and Chat. It omits local fallback paths
+from outgoing image blocks and replaces a local file URI with a note.
+Responses file IDs still work. For Anthropic, Coder also reads explicit local
 `{"type":"image","path":"shot.png"}` blocks, including images inside tool
 results. Relative paths use the session working directory. Files must be
 regular PNG, JPEG, GIF or WebP images up to 4 MB. Unavailable files become
@@ -862,7 +868,9 @@ Choose `all`, `core` or `none` for inheritance. The default exclusions
 match `*KEY*`, `*SECRET*` and `*TOKEN*` when enabled. Coder applies
 case-insensitive `exclude` and `include_only` patterns, then `set`.
 It supplies the Coder and Freehand session and home paths to Bash.
-When you supply a policy, Coder validates it before running hooks,
+When you supply a policy, Coder checks the field names and types before
+running Bash hooks. Use `include_only` with an array of patterns. A
+misspelling such as `include-only` blocks execution. Coder
 locates Bash using the parent process's PATH, skips login profiles and
 drops inherited `BASH_ENV`. Use `set` to supply a startup file explicitly.
 Without a policy, Bash still reads login profiles. Commands retain the
@@ -870,8 +878,10 @@ user's permissions and can read files or set variables themselves.
 
 Hooks run via `/bin/sh` in the working directory and receive a JSON event
 on stdin with `event`, `session` and `cwd`. Only user settings can define
-hooks. A failing or timed-out `pre_bash` blocks execution and returns the
-reason. `post_bash` receives the command, exit code and duration.
+hooks. Coder checks the event names and the entire `pre_bash` list before
+invoking its first entry. A malformed gate blocks Bash. Remove the entry
+or use an empty list to disable it. A failing or timed-out `pre_bash`
+stops the list, blocks execution and returns the reason. `post_bash` receives the command, exit code and duration.
 `on_session_start` and `post_turn` observe the session and turn outcome.
 Observer failures do not stop a task. Hooks default to 15 seconds each,
 with a supported range of 1–120 seconds.
@@ -988,7 +998,11 @@ charges already incurred. A successful summary archives the original in
 that do not shorten the conversation and stale summaries after an edit
 are discarded. If no safe cut exists outside the recent token budget,
 shorten the input or reduce that budget. An overflow gets one recovery
-attempt before the error is returned.
+attempt. If the summary fails, Coder keeps the original `context_full`
+diagnostic and any recorded usage. A spending limit reached during
+recovery still stops the task. A successful compaction saves the new
+context estimate with the transcript. Coder validates compaction settings
+before saving a prompt and treats `max_output_tokens` of zero as unset.
 
 ## Inspect a run
 
@@ -1163,6 +1177,9 @@ the linked checkout, `coder worktree remove PATH` removes it and retains
 the branch. Coder checks that Git still links the checkout to the original
 project before resume, merge or removal. A merge stops if an incoming path
 would overwrite an ignored file or replace one of its parent directories.
+Coder checks for edits hidden by `assume-unchanged` or `skip-worktree`
+without changing those flags. It refuses redirected worktree directories
+when creating a checkout and requires the directory itself for removal.
 Removal requires a clean checkout, including untracked and ignored files,
 and no saved session pointing into it. Move local files out and move those
 sessions to trash first.
@@ -1381,7 +1398,9 @@ message can start a session without a `task.md` file.
 The task keeps its lock, metadata, logs and tool output beside the
 transcript. Sign-in and user hooks still use the configured Coder home.
 The runner records starts, retries and stops in `log/harness.log`. Bash
-creates the configured work directory on first use. A directory error
+creates the configured work directory on first use. A configured
+`on_session_start` or `post_turn` hook can also create it on demand.
+Standalone runs send those events on both launch and resume. A directory error
 goes back to the model as a tool result.
 The task stays outside the normal session list. It stores its private
 call trace beside the task directory. For example, `run-session batch`

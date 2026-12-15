@@ -2,12 +2,23 @@
 
 // Rust guideline compliant 2026-08-12
 
+use icu_normalizer::ComposingNormalizer;
 use std::{collections::BTreeSet, path::Path};
 
 // Index only the incoming paths. Generated build directories can contain
 // far more ignored entries than there are files in the change.
 pub(super) fn collide(incoming: &str, ignored: &str, fold: bool) -> bool {
-    let key = |s: &str| if fold { s.to_lowercase() } else { s.to_owned() };
+    // Git may return decomposed names for one checkout and composed names
+    // for another. Even case-sensitive macOS volumes can alias the two.
+    let nfc = ComposingNormalizer::new_nfc();
+    let key = |s: &str| {
+        let name = if fold { s.to_lowercase() } else { s.to_owned() };
+        if !name.is_ascii() && (fold || cfg!(target_os = "macos")) {
+            nfc.normalize(&name).into_owned()
+        } else {
+            name
+        }
+    };
     let paths = incoming
         .split_terminator('\0')
         .map(key)

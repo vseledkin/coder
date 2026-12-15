@@ -346,3 +346,126 @@ fn linked_commands_ignore_the_callers_repository_and_index() {
     );
     assert!(git(&foreign, &["branch", "--list", "task/isolated"]).is_empty());
 }
+
+#[test]
+fn hidden_tracked_edits_block_merge_and_removal_without_changing_index_flags() {
+    for (flag, expected) in [("--assume-unchanged", "h"), ("--skip-worktree", "S")] {
+        let f = Fixture::new();
+        let root = repo(&f, "repo");
+        let out = ok(&f, &root, &["worktree", "add", "task/private"]);
+        let path = out.strip_suffix('\n').unwrap();
+        let checkout = Path::new(path);
+        let remove = ["worktree", "remove", path];
+        git(checkout, &["update-index", flag, "--", "file"]);
+        fs::write(checkout.join("file"), "personal\n").unwrap();
+        assert!(git(checkout, &["status", "--porcelain"]).is_empty());
+        let before = git(&root, &["rev-parse", "HEAD"]);
+        for out in [
+            run(&f, checkout, &["worktree", "merge"]),
+            run(&f, &root, &remove),
+        ] {
+            assert!(!out.status.success(), "{flag}: {out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("Uncommitted"),
+                "{out:?}"
+            );
+        }
+        assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+        assert_eq!(fs::read(checkout.join("file")).unwrap(), b"personal\n");
+        assert_eq!(
+            git(checkout, &["ls-files", "-v"]),
+            format!("{expected} file")
+        );
+        // A clean hidden file and a sparse file intentionally left out of
+        // the checkout should not block removal.
+        if flag == "--skip-worktree" {
+            fs::remove_file(checkout.join("file")).unwrap();
+        } else {
+            fs::write(checkout.join("file"), "before\n").unwrap();
+        }
+        ok(&f, &root, &remove);
+        assert!(!checkout.exists());
+    }
+}
+
+#[test]
+fn worktree_operations_refuse_redirected_paths_before_writing() {
+    use std::os::unix::fs::symlink;
+
+    let f = Fixture::new();
+    let root = repo(&f, "repo");
+    let outside = f.home.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    let folder = f.home.path().join("worktrees");
+    for path in [folder.clone(), folder.join("repo")] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        symlink(&outside, &path).unwrap();
+        let out = run(&f, &root, &["worktree", "add", "task/new"]);
+        assert!(!out.status.success(), "{out:?}");
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        assert!(git(&root, &["branch", "--list", "task/new"]).is_empty());
+        fs::remove_file(path).unwrap();
+    }
+    let out = ok(&f, &root, &["worktree", "add", "task/new"]);
+    let checkout = Path::new(out.strip_suffix('\n').unwrap());
+    let alias = f.home.path().join("old-path");
+    symlink(checkout, &alias).unwrap();
+    for suffix in ["", "/", "/."] {
+        let path = format!("{}{suffix}", alias.display());
+        let out = run(&f, &root, &["worktree", "remove", &path]);
+        assert!(!out.status.success(), "{out:?}");
+        assert!(checkout.join("file").is_file());
+    }
+}
+
+#[test]
+fn ignored_unicode_aliases_survive_worktree_merges() {
+    for incoming in ["e\u{301}", "É"] {
+        let f = Fixture::new();
+        let root = repo(&f, "repo");
+        git(&root, &["config", "core.precomposeunicode", "false"]);
+        // Also protect a case-insensitive volume when the Git repository
+        // was originally configured on a case-sensitive one.
+        let ignorecase = if root.join(".GIT").exists() {
+            "false"
+        } else {
+            "true"
+        };
+        git(&root, &["config", "core.ignorecase", ignorecase]);
+        fs::write(root.join(".git/info/exclude"), "*\n").unwrap();
+        let out = ok(&f, &root, &["worktree", "add", "task/merge"]);
+        let checkout = Path::new(out.strip_suffix('\n').unwrap());
+
+        fs::write(checkout.join(incoming), "incoming").unwrap();
+        git(checkout, &["add", "-f", "--", incoming]);
+        git(checkout, &["commit", "-m", "feature"]);
+        fs::write(root.join("é"), "personal").unwrap();
+        let before = git(&root, &["rev-parse", "HEAD"]);
+        let out = run(&f, checkout, &["worktree", "merge"]);
+        assert_eq!(fs::read(root.join("é")).unwrap(), b"personal");
+        assert!(!out.status.success(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("ignored"),
+            "{out:?}"
+        );
+        assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    }
+}
+
+#[test]
+fn worktree_branch_limit_counts_characters() {
+    let f = Fixture::new();
+    let root = repo(&f, "repo");
+    // Both names fit the filesystem's per-component limit.
+    let branch = format!("{}/{}", "中".repeat(70), "a".repeat(129));
+    let rejected = format!("{branch}x");
+    assert!(
+        !run(&f, &root, &["worktree", "add", &rejected])
+            .status
+            .success()
+    );
+    assert!(git(&root, &["branch", "--list", &rejected]).is_empty());
+    let out = ok(&f, &root, &["worktree", "add", &branch]);
+    let checkout = Path::new(out.strip_suffix('\n').unwrap());
+    assert_eq!(git(checkout, &["branch", "--show-current"]), branch);
+}

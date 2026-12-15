@@ -45,6 +45,31 @@ fn plain(content: &Value) -> String {
         .collect()
 }
 
+/// Normalize edited image wrappers only on the outgoing copy. A native
+/// Responses file ID is already a complete reference even without a URL.
+pub(crate) fn response_images(item: &mut Value) {
+    let key = if item["type"] == "function_call_output" {
+        "output"
+    } else if item["role"] == "user" {
+        "content"
+    } else {
+        return;
+    };
+    let Some(parts) = item.get_mut(key).and_then(Value::as_array_mut) else {
+        return;
+    };
+    for part in parts {
+        if part["type"] == "input_image"
+            && (field(part, "image_url").is_some_and(crate::images::image_url)
+                || (part["image_url"].is_null() && field(part, "file_id").is_some()))
+        {
+            part.as_object_mut().expect("typed image").remove("path");
+        } else if let Some(sent) = image(part, RESPONSES) {
+            *part = sent;
+        }
+    }
+}
+
 fn image(block: &Value, dst: &str) -> Option<Value> {
     if !matches!(
         field(block, "type"),
@@ -52,23 +77,20 @@ fn image(block: &Value, dst: &str) -> Option<Value> {
     ) {
         return None;
     }
-    let url = image_url(block);
-    if let Some(url) = url.as_ref().and_then(Value::as_str) {
+    if let Some((url, detail)) = image_url(block) {
         if dst == CHAT {
-            return Some(json!({"type":"image_url","image_url":{"url":url}}));
+            return Some(crate::chat::image_part(&url, detail));
         }
-        if let Some((mime, data)) = url
-            .strip_prefix("data:")
-            .and_then(|v| v.split_once(";base64,"))
-        {
-            return Some(if dst == ANTHROPIC {
-                json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}})
-            } else {
-                json!({"type":"input_image","image_url":url})
-            });
-        }
-        if dst == RESPONSES && block["type"] != "image" {
-            return Some(json!({"type":"input_image","image_url":url}));
+        if dst == ANTHROPIC {
+            if let Some(source) = crate::anthropic::inline_source(&url) {
+                return Some(json!({"type":"image","source":source}));
+            }
+        } else if block["type"] != "image" || url.starts_with("data:") {
+            let mut sent = json!({"type":"input_image","image_url":url});
+            if let Some(level) = detail {
+                sent["detail"] = json!(level);
+            }
+            return Some(sent);
         }
     }
     let kind = if dst == RESPONSES {
@@ -293,7 +315,8 @@ fn chat(item: &Value, out: &mut Vec<Value>) {
                     let body = if blocks.iter().any(|b| b["type"] == "image_url") {
                         Value::Array(blocks)
                     } else {
-                        json!(plain(content))
+                        // Keep text generated for omitted images, even if no valid image survived.
+                        json!(blocks.iter().filter_map(text).collect::<String>())
                     };
                     out.push(json!({"role":"user","content":body}));
                 }
@@ -343,6 +366,29 @@ pub(crate) fn convert(items: &[Value], src: &str, dst: &str, messages: &mut [Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_detail_and_missing_image_notes_survive_chat_conversion() {
+        let url = "data:image/png;base64,QUJD";
+        for level in ["low", "auto", "high"] {
+            let input = json!({"type":"input_image","image_url":url,"detail":level});
+            let responses = [json!({"type":"message","role":"user","content":[input]})];
+            let chat = convert(&responses, RESPONSES, CHAT, &mut []);
+            let expected = json!({"type":"image_url","image_url":{"url":url,"detail":level}});
+            assert_eq!(chat[0]["content"][0], expected);
+            assert_eq!(convert(&chat, CHAT, RESPONSES, &mut []), responses);
+            let nested = [json!({"role":"user","content":[
+                {"type":"image_url","image_url":expected,"detail":"auto"}
+            ]})];
+            assert_eq!(convert(&nested, CHAT, RESPONSES, &mut []), responses);
+        }
+        let missing = [json!({"type":"message","role":"user","content":[
+            {"type":"input_text","text":"inspect "},{"type":"input_image","image_url":{}}
+        ]})];
+        let chat = convert(&missing, RESPONSES, CHAT, &mut []);
+        let text = chat[0]["content"].as_str().unwrap();
+        assert!(text.starts_with("inspect [harness]") && text.contains("image"));
+    }
 
     #[test]
     fn parallel_calls_and_inline_images_survive_all_six_directions() {

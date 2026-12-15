@@ -410,6 +410,12 @@ impl Session {
             }
         }
         shared::validate_progress(&record.config)?;
+        crate::compaction::validate_settings(
+            record
+                .config
+                .get("compaction")
+                .unwrap_or(&settings["compaction"]),
+        )?;
         let dir = match mode {
             OpenMode::Task(path) => Store(path.to_owned()),
             _ => Store(store.sessions()?.join(&record.id)),
@@ -1563,7 +1569,11 @@ impl Session {
         Ok(())
     }
 
-    pub fn replace_history(&mut self, items: Vec<Value>) -> Result<std::path::PathBuf> {
+    pub fn replace_history(
+        &mut self,
+        items: Vec<Value>,
+        estimate: u64,
+    ) -> Result<std::path::PathBuf> {
         ensure!(
             Sha256::digest(fs::read(self.dir.0.join(TRANSCRIPT))?)[..] == self.hash,
             "Transcript changed during compaction"
@@ -1589,6 +1599,7 @@ impl Session {
         }
         self.anthropic_ends.clear();
         self.extra["compaction_usage"] = Value::Null;
+        self.context_estimate = Some(estimate);
         self.save("running")?;
         Ok(self.dir.0.join(path))
     }

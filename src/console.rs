@@ -246,7 +246,7 @@ pub fn run(
         route = session.record.route.clone();
     }
     if let Some(prompt) = prompt {
-        crate::hooks::start(&session);
+        crate::hooks::start(&session, None);
         let prompt = prompt.trim();
         let expanded = if session.record.config["benchmark"] == true {
             prompt.to_owned()
@@ -280,7 +280,7 @@ pub fn run(
     }
     'chat: loop {
         let mut hints = crate::hints::Hints::default();
-        crate::hooks::start(&session);
+        crate::hooks::start(&session, None);
         driver
             .control
             .configure(&driver.cli, &session.record.config)?;
@@ -582,7 +582,7 @@ impl Console<'_> {
                 (status, e.to_string())
             }
         };
-        crate::hooks::finish(s, status, started);
+        crate::hooks::finish(s, status, started, None);
         s.result(status, &summary, self.control.interactive)?;
         s.log(json!({"type":"result","status":status,"summary":summary,"session":s.record.id,"model":route.model,"usage":s.meter.meta()}))?;
         if self.control.interactive

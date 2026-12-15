@@ -56,6 +56,11 @@ fn pre_bash_limits_and_refusals_stop_the_command() {
 fn malformed_environment_options_never_restore_full_inheritance() {
     for policy in [
         json!({"inherit":false}),
+        json!({"inherit":null}),
+        json!({"ignore_default_excludes":null}),
+        json!({"include-only":["PATH"]}),
+        json!({"include_only":null}),
+        json!({"exclude":null}),
         json!({"ignore_default_excludes":"false"}),
         json!({"set":["EXAMPLE_TOKEN=redacted"]}),
         json!({"set":{"EXAMPLE_TOKEN=unexpected":"value"}}),
@@ -357,4 +362,129 @@ fn shell_uses_parent_executable_and_accepts_numeric_timeout_strings() {
             3
         );
     }
+}
+
+#[test]
+fn hook_lists_validate_before_effects_and_stop_on_the_first_refusal() {
+    let mut rows = vec![];
+    for event in ["pre_bash", "post_bash"] {
+        for case in 0..27u64 {
+            let f = Fixture::new();
+            let hooks: Vec<_> = (0..3)
+                .map(|i| {
+                    let step = case / 3u64.pow(i) % 3;
+                    if step == 2 {
+                        json!({"command":false})
+                    } else {
+                        json!(format!("echo {i} >> order; exit {step}"))
+                    }
+                })
+                .collect();
+            let log = manual(&f, json!({"hooks":{(event):hooks}}));
+            let ran = f.home.path().join("ran").exists();
+            assert_eq!(
+                ran,
+                !log.contains("blocked by hook:"),
+                "{event} {case} {log}"
+            );
+            let mut row = vec![u64::from(event == "pre_bash"), case, u64::from(ran)];
+            let order = f.home.path().join("order");
+            if order.exists() {
+                row.extend(
+                    fs::read_to_string(order)
+                        .unwrap()
+                        .lines()
+                        .map(|v| v.parse::<u64>().unwrap()),
+                );
+            }
+            rows.push(row);
+        }
+    }
+    // All pass, the third is invalid, and the first refuses an observer event.
+    assert_eq!(rows[0], [1, 0, 1, 0, 1, 2]);
+    assert_eq!(rows[18], [1, 18, 0]);
+    assert_eq!(rows[28], [0, 1, 1, 0, 1, 2]);
+    super::design::observe("hookLists.json", &rows);
+}
+
+#[test]
+fn misspelled_policies_and_invalid_gate_settings_block_bash() {
+    for hooks in [
+        json!(["exit 7"]),
+        json!({"pre-bash":"exit 7"}),
+        json!({"pre_bash":null}),
+        json!({"pre_bash":{"command":"touch invited","timeout_s":"invalid"}}),
+        json!({"pre_bash":{"command":"touch invited","timeout":0}}),
+        json!({"pre_bash":["touch invited","bad\0name"]}),
+    ] {
+        let f = Fixture::new();
+        let log = manual(&f, json!({"hooks":hooks}));
+        assert!(log.contains("blocked by hook:"), "{log}");
+        assert!(!f.home.path().join("ran").exists());
+        assert!(!f.home.path().join("invited").exists());
+    }
+}
+
+#[test]
+fn standalone_lifecycle_uses_only_the_invoking_home() {
+    let f = Fixture::new();
+    let home = f.home.path();
+    let task = home.join("outside/tasks/batch");
+    fs::create_dir_all(&task).unwrap();
+    let work = task.canonicalize().unwrap().join("work");
+    let mut hooks = json!({});
+    let mut unwanted = json!({});
+    for name in ["on_session_start", "pre_bash", "post_bash", "post_turn"] {
+        hooks[name] = json!("cat >> events");
+        unwanted[name] = json!("touch unexpected");
+    }
+    fs::write(home.join("config.json"), json!({"hooks":hooks}).to_string()).unwrap();
+    fs::write(
+        home.join("outside/config.json"),
+        json!({"hooks":unwanted}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        task.join("config.json"),
+        json!({
+            "workdir":"work","api_base":f.base,"model":"gpt-5","provider":"openai-responses",
+            "hooks":unwanted
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(task.join("task.md"), "test").unwrap();
+    let run = || f.cmd(&["run-session", "--allow-bash", "outside/tasks/batch"]);
+    let child = run().spawn().unwrap();
+    reply(f.request("/responses"), 200, bash("echo hi"));
+    reply(f.request("/responses"), 200, text("done"));
+    success(child);
+    let child = run().args(["--message", "again"]).spawn().unwrap();
+    reply(f.request("/responses"), 200, text("again"));
+    success(child);
+    assert!(!work.join("unexpected").exists());
+    let rows = fs::read_to_string(work.join("events"))
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    for row in &rows {
+        assert_eq!(row["session"], "batch");
+        assert_eq!(row["cwd"], json!(work));
+    }
+    assert_eq!(
+        rows.iter()
+            .map(|v| v["event"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "on_session_start",
+            "pre_bash",
+            "post_bash",
+            "post_turn",
+            "on_session_start",
+            "post_turn"
+        ]
+    );
+    assert_eq!(rows[3]["status"], "done");
+    assert_eq!(rows[5]["status"], "replied");
 }

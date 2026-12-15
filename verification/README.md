@@ -17,6 +17,7 @@ User prompt and connection settings
 ├── Paste              distinguish a folded message from an explicit or private command
 ├── ImageBoundary      distinguish a file name from a prefix or a URL suffix
 ├── Draft              keep attachments with the current prompt during recall and retries
+├── Hooks              validate all blocking entries before the first call
 ├── Manual             authorize a shell command and decide whether its output can be shared
 ├── Attachments        preserve image numbers across deletions and rewinds
 ├── Choice             select the primary alternative before handling tools
@@ -87,6 +88,7 @@ equals the number of executions of the corresponding journal slot.
 | [Pagination](Coder/Pagination.lean) bounds the request count and proves that a successful list contains exactly the named tools in page order, through a valid final page with no repeated cursor. | [CLI tests](../tests/cli/mcp.rs) run 17 sequences against real stdio workers, including four outcomes on page 50. [Shared workers](../tests/mcp_interop.py) check the first request omits parameters and the next echoes the opaque cursor. |
 | [Framing](Coder/Framing.lean) proves that splitting one line into timely chunks preserves its contents and identifies waits that expire. | [Persistent worker tests](../tests/cli/runtime.rs) send a real ping at once, after 120 ms, partly before a delay and with just the newline delayed. They verify that the same worker handles two tool calls across these probes. |
 | [Followup](Coder/Followup.lean) preserves pending message order and gives a new budget only after a completed answer with pending input. A blocked session restores all pending input. | [Terminal budget tests](../tests/cli/limits.rs) compare model calls, saved checkpoints, restored drafts, answers and the number of user messages per request across twelve histories. They exercise three turn limits, tools, cutoffs, final answers and capped sessions at, above or without a known total. |
+| [Hooks](Coder/Hooks.lean) proves that a malformed gate runs nothing, the first refusal stops the list, every entry must pass, and observers continue independently. | [CLI hook lists](../tests/cli/hook_parity.rs) record the invocation order and whether Bash ran for all 27 triples of successful, refusing or invalid entries in each of two modes. |
 | [Manual](Coder/Manual.lean) requires a grant and an available session. Only an exited, shared command that escaped cancellation and timeout contributes context. Any history of private commands contributes none. | [Shell policy](../src/shell/policy.rs) is checked against the Lean rendering. [Terminal tests](../tests/cli/terminal.rs) hold a request open across ten combinations including permission, private mode, interruption, late completion, recovery and rewind of a mixed prompt. They record execution, copies of output in requests and transcripts, and attached image counts. |
 | [Switch](Coder/Switch.lean) handles empty and populated forks, a fresh chat and the next prompt's turn budget. It composes the preference history and agent bounds. | [Branch tests](../tests/cli/options.rs) drive eight combinations of command, history and launch flags. They observe session creation, prior input, active settings and saved settings. [Budget tests](../tests/cli/limits.rs) count calls and stops across nine switches with a cutoff followed by a possible answer. |
 | [Draft](Coder/Draft.lean) preserves drafts across retries and navigation. Recovered command output cannot change image selection. Recall excludes clipboard captures and command output while retaining file order. | [Terminal tests](../src/terminal/tests/attachments.rs) drive 32 combinations of file drops, clipboard images, busy turns, command output and recovery through the editor, session writer and replay. Another 32 cases submit after four Up or Down keys, starting with or without a capture. |
@@ -140,8 +142,9 @@ working-tree status, toolchain information, proof source and logs under
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. [The audit](Audit.lean) checks transitive dependencies against
-`propext`, `Classical.choice` and `Quot.sound`. Seventy-nine negative controls require
-Lean to reject a subcommand overriding a task, a changed home on rejection,
+`propext`, `Classical.choice` and `Quot.sound`. Eighty-one negative controls require
+Lean to reject a reversed hook policy, an early hook invocation before a
+malformed entry, a subcommand overriding a task, a changed home on rejection,
 selecting an alternate choice, accepting two primary choices,
 executing an alternate tool, a fourth reminder, an early reminder, suppression by invisible text,
 reassignment of a missing image, addition of Vim counts,
@@ -324,6 +327,13 @@ The comparison assumes the same ordering for Rust's floating-point amounts.
 Decimal parsing, rounding, pricing, session I/O, the renderer and the Rust
 compiler remain outside this proof. The process cases exercise those
 boundaries with a local provider.
+
+[Hooks.lean](Coder/Hooks.lean) models a hook by its position, validity and
+return status. It renders the two branches of [plan.rs](../src/hooks/plan.rs).
+The proof assumes a fixed sequence of validation and command outcomes.
+It trusts the renderer, Rust iterator and Result semantics, configuration
+parsing, and the shell. The CLI comparison uses files written by real
+commands to check the invocation order and the effect on Bash.
 
 For the two pure shell predicates, [Manual.lean](Coder/Manual.lean) defines
 the semantics of conjunctions over immutable Boolean parameters and renders

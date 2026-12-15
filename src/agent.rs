@@ -275,6 +275,7 @@ fn responses_body(
     // Edited and resumed histories can contain IDs scoped to an old connection.
     if let Some(items) = body["input"].as_array_mut() {
         items.retain_mut(|v| {
+            crate::conversion::response_images(v);
             if v["type"] == "reasoning" && field(v, "encrypted_content").is_none() {
                 return false;
             }

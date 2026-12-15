@@ -10,6 +10,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::LazyLock,
 };
@@ -96,29 +97,47 @@ impl MistralIds {
     }
 }
 
-pub(crate) fn image_url(block: &Value) -> Option<Value> {
+/// Recover the URL and its nearest explicit detail from edited image wrappers.
+pub(crate) fn image_url(block: &Value) -> Option<(Cow<'_, str>, Option<&str>)> {
+    let supported = |s: &&str| matches!(*s, "auto" | "low" | "high");
+    let mut detail = field(block, "detail").filter(supported);
     if block["type"] == "image" {
         let source = &block["source"];
         if !crate::anthropic::valid_source(source) {
             return None;
         }
-        if let Some(url) = field(source, "url").filter(|_| source["type"] == "url") {
-            return Some(json!(url));
-        }
-        return Some(json!(format!(
-            "data:{};base64,{}",
-            field(source, "media_type")?,
-            field(source, "data")?
-        )));
+        let url = if source["type"] == "url" {
+            Cow::Borrowed(field(source, "url")?)
+        } else {
+            Cow::Owned(format!(
+                "data:{};base64,{}",
+                field(source, "media_type")?,
+                field(source, "data")?
+            ))
+        };
+        return Some((url, detail));
     }
     let mut raw = &block["image_url"];
     while raw.is_object() {
-        if let Some(url) = field(raw, "url") {
-            return Some(json!(url));
+        if let Some(value) = raw.get("detail") {
+            detail = value.as_str().filter(supported);
+        }
+        if field(raw, "url").is_some() {
+            raw = &raw["url"];
+            break;
         }
         raw = &raw["image_url"];
     }
-    raw.as_str().filter(|s| !s.is_empty()).map(|_| raw.clone())
+    let url = raw.as_str().filter(|s| crate::images::image_url(s))?;
+    Some((Cow::Borrowed(url), detail))
+}
+
+pub(crate) fn image_part(url: &str, detail: Option<&str>) -> Value {
+    let mut image = json!({"url":url});
+    if let Some(level) = detail {
+        image["detail"] = json!(level);
+    }
+    json!({"type":"image_url","image_url":image})
 }
 
 fn normalize(block: &mut Value) {
@@ -126,18 +145,17 @@ fn normalize(block: &mut Value) {
         Some("input_text" | "output_text") if block["text"].is_string() => {
             json!({"type":"text","text":block["text"]})
         }
-        Some("image_url") if field(&block["image_url"], "url").is_some() => return,
+        Some("image_url")
+            if field(&block["image_url"], "url").is_some_and(crate::images::image_url)
+                && block.get("detail").is_none()
+                && block.get("path").is_none()
+                && block["image_url"].get("path").is_none() =>
+        {
+            return;
+        }
         Some("image_url" | "input_image" | "image") => {
-            if let Some(url) = image_url(block) {
-                let mut image = json!({"url":url});
-                let mut raw = &*block;
-                while raw.is_object() {
-                    if let Some(detail @ ("auto" | "low" | "high")) = field(raw, "detail") {
-                        image["detail"] = json!(detail);
-                    }
-                    raw = &raw["image_url"];
-                }
-                json!({"type":"image_url","image_url":image})
+            if let Some((url, detail)) = image_url(block) {
+                image_part(&url, detail)
             } else {
                 json!({"type":"text","text":"[harness] image not sent: missing or invalid image URL or source."})
             }

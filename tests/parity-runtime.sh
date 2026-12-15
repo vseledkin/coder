@@ -5,7 +5,7 @@ work=$(mktemp -d /tmp/coder-runtime.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/home"
 cp -R external/FreeHand-main/src external/FreeHand-main/tests "$work/"
-cp tests/task_bridge.py "$work/tests/"
+cp tests/task_bridge.py tests/private_images.py "$work/tests/"
 binary=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/coder
 test -x "$binary"
 export UV_CACHE_DIR="$PWD/target/uv-cache"
@@ -56,14 +56,31 @@ for suite in $suites; do
         -e 's/freehand\.__version__/__import__("task_bridge").VERSION/g' \
         "tests/test_$suite.py" > "tests/test_coder_$suite.py"
 done
+# The original fixture requires sending file:///tmp/diagnostic-image.png.
+# Run that contract unchanged against Freehand. Both implementations also
+# face the same rejection with an HTTPS URL and every original assertion.
+# Check Coder's local-file behavior independently in private_images.py.
+for prefix in '' coder_; do
+    source="tests/test_${prefix}image_recovery.py"
+    grep -Fq 'bad_url = "file:///tmp/diagnostic-image.png"' "$source"
+    sed 's|bad_url = "file:///tmp/diagnostic-image.png"|bad_url = "https://example.invalid/diagnostic-image.png"|' \
+        "$source" > "tests/test_${prefix}remote_recovery.py"
+done
 for prefix in '' coder_; do
     set --
-    if [ -n "$prefix" ]; then set -- -p task_bridge; fi
-    for suite in $suites; do set -- "$@" "tests/test_${prefix}$suite.py"; done
+    if [ -n "$prefix" ]; then
+        set -- -p task_bridge tests/private_images.py
+    else
+        set -- tests/test_image_recovery.py
+    fi
+    for suite in $suites; do
+        if [ "$suite" = image_recovery ]; then suite=remote_recovery; fi
+        set -- "$@" "tests/test_${prefix}$suite.py"
+    done
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
         venv/bin/python -m pytest --tb=short -q "$@" \
-        -k "unhandled_runtime_error_is_recorded or requests_are_rebuilt_exactly or streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
+        -k "unhandled_runtime_error_is_recorded or requests_are_rebuilt_exactly or private_image_uri or streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
             main_leaves_a_busy_session or main_does_not_truncate or \
             login_vertex or gemini_on_vertex or claude_on_vertex or \
             tier_reaches_the_wire or rejected_tier_does_not_retry or a_websocket_that_only_pings or \

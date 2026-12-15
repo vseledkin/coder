@@ -381,7 +381,7 @@ impl<'a> Transport<'a> {
         self.parallel_tools = cfg["parallel_tool_calls"] != false;
         self.deployment = self.route.deployment(&cfg["accounts"]);
         self.reasoning_summary = field(cfg, "reasoning_summary").map(str::to_owned);
-        self.output_cap = cfg["max_output_tokens"].as_u64();
+        self.output_cap = cfg["max_output_tokens"].as_u64().filter(|&n| n > 0);
         self.request_extra = cfg["request_extra"].clone();
         self.send_reasoning = cfg["send_reasoning"].clone();
         self.service_tier = cfg["service_tier"].as_str().map(str::to_owned);

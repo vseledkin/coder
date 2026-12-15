@@ -956,6 +956,12 @@ Freehand's `gitflow.merge_back` replaced the local bytes. Coder [checks the
 prospective tree](tests/cli/git_parity.rs) before moving the main branch,
 including collisions between files and directories.
 
+On macOS with `core.precomposeunicode=false`, an incoming tracked name
+using `e` plus a combining acute accent replaced an ignored `é` in
+`gitflow.merge_back`. Git's `--no-overwrite-ignore` alone did not protect
+the bytes. Coder accounts for Unicode normalization on macOS and also
+checks the actual checkout when `core.ignorecase` is stale.
+
 ## FH-057 · Removing a worktree can delete ignored files
 
 **Impact** · Local settings and generated files can be lost with the checkout.
@@ -1404,3 +1410,77 @@ exited 120 after a write to the closed terminal failed in `ui.py`.
 Coder previously exited 101 in full-screen mode. The [terminal tests](tests/cli/terminal.rs)
 exercise cancellation and immediate resume, editor shutdown and ordinary
 pipe EOF separately.
+
+## FH-102 · A misspelled allowlist restores full shell inheritance
+
+**Impact** · A command can receive environment variables the user meant to omit.
+
+Pass a single synthetic `EXAMPLE_TOKEN` to `runtime.shellenv.filter_env`
+with `{"include-only":["PATH"]}` or `{"inherit":null}`. Both returned
+the token. Coder [rejects unknown fields and invalid filter values](tests/cli/hook_parity.rs)
+before starting a command or its preflight hooks.
+
+## FH-103 · Invalid hook settings can silently disable a blocking rule
+
+**Impact** · A user can believe that every Bash command requires a check
+when the check never runs.
+
+Use `{"hooks":{"pre-bash":"exit 7"}}` or `{"hooks":["exit 7"]}`.
+Freehand's `hooks.configured("pre_bash")` returned an empty list.
+With `pre_bash` set to a list containing a valid command and a Boolean,
+only the valid command remained. Coder [validates the entire blocking
+list](src/hooks/plan.rs) before launching its first command. Observers
+continue past invalid entries.
+
+## FH-104 · Git index flags can hide edits during worktree removal
+
+**Impact** · A clean status can conceal local edits that removal deletes.
+
+In a linked checkout, mark a tracked file with `git update-index
+--assume-unchanged -- file` or `--skip-worktree`, then replace its contents.
+The workbench's `git worktree remove -- PATH` command returned success and
+discarded the edit with Git 2.54. Coder [checks against a temporary
+index](src/git.rs) before merge or removal without changing index flags.
+
+## FH-105 · A redirected worktree directory changes where Git writes
+
+**Impact** · New linked checkouts can appear outside the configured home.
+
+Make `$FREEHAND_HOME/worktrees` a symlink to another temporary directory.
+Freehand's `gitflow.new_worktree` followed the link and created a checkout
+there. Coder [refuses redirected storage and removal by a symlink
+alias](tests/cli/git_parity.rs).
+
+## FH-106 · Image conversion can lose detail or the whole message
+
+**Impact** · Switching gateways can silently change how an image is
+interpreted, or leave a user message empty.
+
+Convert an inline Responses image with `detail=high` to Chat, or a Chat
+image with `detail=low` to Responses. Freehand's `providers.convert` lost
+the detail in both directions. A missing URL could leave empty content.
+`Anthropic.materialize_images` left foreign wrappers inside tool results.
+Coder [retains supported detail](src/conversion.rs), converts compatible
+wrappers and emits a text explanation for missing images.
+
+## FH-107 · Image requests can include a local filename
+
+**Impact** · A provider can receive a private path unrelated to the image bytes.
+
+Give an inline Anthropic image or a native Chat image an extra `path`
+field. Both `Anthropic.params` and `Chat.normalize_parts` retained the path.
+`Responses.body` also sent it alongside a file ID and sent a local
+`file://` address verbatim. Freehand's own image recovery fixture expects
+that address to reach its server. Coder [checks the request separately
+from the saved transcript](tests/cli/runtime.rs). The [standalone
+cases](tests/private_images.py) also verify that a later inline image works.
+
+## FH-108 · Auto theme treats bright xterm grays as dark
+
+**Impact** · Fallback colors can be difficult to read on a light background.
+
+With no background reply, set `style._asked[:] = [None]` and try
+`COLORFGBG=15;231`, `15;244` and `15;255`. Freehand's
+`style.detect("auto")` chose dark for all three. Coder [distinguishes
+dark and light grays](src/terminal/theme.rs) and tests appearance changes
+while a draft is active.

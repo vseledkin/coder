@@ -214,7 +214,7 @@ impl Server {
         }
         let broker = crate::mcp::editor::Broker::start(&session, &servers, &mut settings)
             .map_err(|_| FAILED)?;
-        crate::hooks::start(&session);
+        crate::hooks::start(&session, None);
         self.chats.insert(
             sid.clone(),
             Chat {
@@ -469,7 +469,7 @@ impl Turn {
         if answer.is_err() || status == "interrupted" {
             session.stopped(&route, control, status)?;
         }
-        crate::hooks::finish(session, status, started);
+        crate::hooks::finish(session, status, started, None);
         session.result(status, &summary, true)?;
         session.log(json!({"type":"result","status":status,"summary":summary}))?;
         match status {

@@ -809,7 +809,7 @@ fn parallel_tool_images_follow_all_results_across_gateway_switches() {
         json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"checking"}]}),
         json!({"type":"function_call","call_id":"b","name":"bash","arguments":"{}"}),
         json!({"type":"function_call_output","call_id":"a","output":[
-            {"type":"input_text","text":"chart"},{"type":"input_image","image_url":url}
+            {"type":"input_text","text":"chart"},{"type":"input_image","image_url":url,"detail":"high"}
         ]}),
         json!({"type":"function_call_output","call_id":"b","output":"table"}),
     ]);
@@ -835,6 +835,7 @@ fn parallel_tool_images_follow_all_results_across_gateway_switches() {
     assert_eq!(sent[first + 1]["content"], "table");
     assert_eq!(sent[first + 2]["role"], "user");
     assert_eq!(sent[first + 2]["content"][0]["image_url"]["url"], url);
+    assert_eq!(sent[first + 2]["content"][0]["image_url"]["detail"], "high");
 
     // A transcript editor can put the image directly in a Chat tool result.
     // Send it after both results but retain the original editable blocks.
