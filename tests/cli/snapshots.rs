@@ -452,51 +452,71 @@ fn diff_compares_live_files_filters_both_ranges_and_hides_patch_headers() {
 
 #[test]
 fn checkpoint_overlaps_inference_but_tools_wait_for_it() {
-    use std::{os::unix::fs::PermissionsExt, thread, time::Duration};
+    use nix::{sys::stat::Mode, unistd::mkfifo};
+    use std::{
+        os::unix::fs::{OpenOptionsExt, PermissionsExt},
+        thread,
+        time::{Duration, Instant},
+    };
     let f = Fixture::new();
     let root = f.home.path().join("work");
     let bin = f.home.path().join("bin");
     fs::create_dir(&root).unwrap();
     fs::create_dir(&bin).unwrap();
+    let gate = f.home.path().join("release");
+    mkfifo(&gate, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
     let shim = bin.join("git");
     fs::write(
         &shim,
         r#"#!/bin/sh
 case " $* " in
   *" ls-files "*)
-    touch "$HOME/started"
-    for i in $(seq 1 400); do
-      test ! -e "$HOME/release" || break
-      test ! -e made.txt || touch "$HOME/ran-early"
-      sleep 0.025
-    done
-    test -e "$HOME/release" || exit 1 ;;
+    if test -p "$HOME/release"; then
+      read -r signal < "$HOME/release" || exit 1
+      test "$signal" = ready || exit 1
+      test ! -e made.txt || : > "$HOME/ran-early"
+    fi ;;
 esac
 exec /usr/bin/git "$@"
 "#,
     )
     .unwrap();
     fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
-    let child = f
+    let mut child = f
         .cmd(&["--api-base", &f.base, "--allow-bash", "-p", "make a file"])
         .current_dir(&root)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .spawn()
         .unwrap();
     let first = f.request("/responses");
-    for _ in 0..200 {
-        if f.home.path().join("started").exists() {
-            break;
+    // A nonblocking writer can only open once Git is waiting at the
+    // checkpoint. No fixed delay or second process is needed to signal it.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut release = loop {
+        match fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(nix::libc::O_NONBLOCK)
+            .open(&gate)
+        {
+            Ok(file) => break file,
+            Err(e) if e.raw_os_error() == Some(nix::libc::ENXIO) => {
+                assert!(
+                    child.try_wait().unwrap().is_none(),
+                    "Coder exited before the checkpoint"
+                );
+                assert!(
+                    Instant::now() < deadline,
+                    "Git never reached the checkpoint"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => panic!("opening the checkpoint pipe: {e}"),
         }
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(f.home.path().join("started").exists());
+    };
+    fs::remove_file(&gate).unwrap();
     reply(first, 200, bash("echo made > made.txt"));
     let pending = session(&f).join(".state/pending.json");
-    for _ in 0..200 {
-        if pending.is_file() {
-            break;
-        }
+    while !pending.is_file() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
     assert!(
@@ -504,7 +524,8 @@ exec /usr/bin/git "$@"
         "the model reply should already be recorded"
     );
     assert!(!root.join("made.txt").exists());
-    fs::write(f.home.path().join("release"), "").unwrap();
+    writeln!(release, "ready").unwrap();
+    drop(release);
     reply(f.request("/responses"), 200, text("ok"));
     success(child);
     assert!(!f.home.path().join("ran-early").exists());
