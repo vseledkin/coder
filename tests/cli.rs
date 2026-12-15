@@ -993,7 +993,6 @@ fn coder_home_precedence_and_legacy_credentials() {
         cmd.env_remove("CODER_HOME");
         cmd
     };
-    // Only an explicit environment override may select a Freehand home.
     fs::create_dir(&legacy).unwrap();
     fs::write(
         legacy.join("auth.json"),
@@ -1013,14 +1012,10 @@ fn coder_home_precedence_and_legacy_credentials() {
     let out = status().output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains(".coder/auth.json"));
-    let out = success(status().env("FREEHAND_HOME", &legacy).spawn().unwrap());
+    let out = success(status().env("CODER_HOME", &legacy).spawn().unwrap());
     assert!(out.contains(".freehand/auth.json"));
     assert!(out.contains("OPENAI_API_KEY: saved") && !out.contains("legacy-fixture"));
-    let out = status()
-        .env("CODER_HOME", &fresh)
-        .env("FREEHAND_HOME", &legacy)
-        .output()
-        .unwrap();
+    let out = status().env("CODER_HOME", "").output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains(".coder/auth.json"));
     for (dir, name) in [(&fresh, "personal"), (&legacy, "legacy")] {

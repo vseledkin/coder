@@ -1454,7 +1454,7 @@ index](src/git.rs) before merge or removal without changing index flags.
 
 **Impact** · New linked checkouts can appear outside the configured home.
 
-Make `$FREEHAND_HOME/worktrees` a symlink to another temporary directory.
+Make `worktrees` in the configured home a symlink to another temporary directory.
 Freehand's `gitflow.new_worktree` followed the link and created a checkout
 there. Coder [refuses redirected storage and removal by a symlink
 alias](tests/cli/git_parity.rs).

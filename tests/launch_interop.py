@@ -10,15 +10,15 @@ from fakes import FakeResponses, say
 
 
 @pytest.mark.parametrize("flag", ["-c", "--resume"])
-def test_print_continuation(tmp_path, flag):
+def test_print_continuation(tmp_path, isolated_home, flag):
     srv = FakeResponses([[say("first answer")], [say("second answer")]] * 2)
     try:
         for name, command in [("freehand", [sys.executable, "-m", "freehand"]),
                               ("coder", [os.environ["CODER_BIN"], "--allow-bash"])]:
-            home = tmp_path / name
+            home = isolated_home if name == "freehand" else tmp_path / name
             home.mkdir()
             (home / "config.json").write_text(json.dumps({"api_base": srv.url, "session_titles": "off"}))
-            env = dict(os.environ, FREEHAND_HOME=str(home), CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
+            env = dict(os.environ, CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
 
             def run(*args, stdin=""):
                 return subprocess.run([*command, *args], cwd=tmp_path, text=True, capture_output=True,
@@ -54,18 +54,18 @@ def test_print_continuation(tmp_path, flag):
     (["--effort", "low"], ("gpt-6.3-astra", "low")),
     (["--model", "gpt-6-astra", "--effort", "low"], ("gpt-6-astra", "low")),
 ])
-def test_resumed_flags_apply_to_one_run(tmp_path, flags, expected):
+def test_resumed_flags_apply_to_one_run(tmp_path, isolated_home, flags, expected):
     defaults = ("gpt-6.3-astra", "high")
     srv = FakeResponses([[say("done")] for _ in range(6)])
     try:
         for name, command in [("freehand", [sys.executable, "-m", "freehand"]),
                               ("coder", [os.environ["CODER_BIN"], "--allow-bash"])]:
-            home = tmp_path / name
+            home = isolated_home if name == "freehand" else tmp_path / name
             home.mkdir()
             cfg = {"api_base": srv.url, "model": defaults[0], "reasoning_effort": defaults[1],
                    "session_titles": "off"}
             (home / "config.json").write_text(json.dumps(cfg))
-            env = dict(os.environ, FREEHAND_HOME=str(home), CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
+            env = dict(os.environ, CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
             routes = []
             for args in [[], ["-c", *flags], ["--resume"]]:
                 task = f"step {len(routes)}"
@@ -86,7 +86,7 @@ def test_resumed_flags_apply_to_one_run(tmp_path, flags, expected):
 
 
 @pytest.mark.parametrize("trusted", [False, True])
-def test_skills_without_an_instruction_file(tmp_path, trusted):
+def test_skills_without_an_instruction_file(tmp_path, isolated_home, trusted):
     work = tmp_path / "work"
     skill = work / ".agents" / "skills" / "internal"
     skill.mkdir(parents=True)
@@ -95,12 +95,12 @@ def test_skills_without_an_instruction_file(tmp_path, trusted):
     try:
         for name, command in [("freehand", [sys.executable, "-m", "freehand"]),
                               ("coder", [os.environ["CODER_BIN"], "--allow-bash"])]:
-            home = tmp_path / name
+            home = isolated_home if name == "freehand" else tmp_path / name
             home.mkdir()
             cfg = {"api_base": srv.url, "session_titles": "off",
                    "projects": {str(work.resolve()): "trusted" if trusted else "untrusted"}}
             (home / "config.json").write_text(json.dumps(cfg))
-            env = dict(os.environ, FREEHAND_HOME=str(home), CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
+            env = dict(os.environ, CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
             listing = subprocess.run([*command, "skills"], cwd=work, env=env, capture_output=True,
                                      check=True, text=True, timeout=15)
             assert ("private fixture" in listing.stdout) == trusted
@@ -115,7 +115,7 @@ def test_skills_without_an_instruction_file(tmp_path, trusted):
 
 
 @pytest.mark.parametrize("scenario", ["quoted", "resume", "budget"])
-def test_retry_preferences_apply_at_creation(tmp_path, scenario):
+def test_retry_preferences_apply_at_creation(tmp_path, isolated_home, scenario):
     from http.server import BaseHTTPRequestHandler
     from test_runtime import serve
     from fakes import send_json
@@ -136,10 +136,10 @@ def test_retry_preferences_apply_at_creation(tmp_path, scenario):
     try:
         for name, command in [("freehand", [sys.executable, "-m", "freehand"]),
                               ("coder", [os.environ["CODER_BIN"], "--allow-bash"])]:
-            home = tmp_path / name
+            home = isolated_home if name == "freehand" else tmp_path / name
             home.mkdir()
             cfg = home / "config.json"
-            env = dict(os.environ, FREEHAND_HOME=str(home), CODER_HOME=str(home), OPENAI_API_KEY="fixture")
+            env = dict(os.environ, CODER_HOME=str(home), OPENAI_API_KEY="fixture")
             hits = []
 
             def run(*flags):

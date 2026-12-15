@@ -5,7 +5,7 @@
 use super::{
     Screen,
     input::COMMANDS,
-    theme::{blend, fit},
+    theme::fit,
     transcript::{self, duration},
 };
 use ratatui::{
@@ -15,6 +15,7 @@ use ratatui::{
     text::Line,
     widgets::Paragraph,
 };
+use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -346,8 +347,7 @@ impl Screen {
         };
         let elapsed = start.elapsed();
         let countdown;
-        let phase = if let Some((at, delay, reason)) = &self.retry_wait {
-            let seconds = delay.saturating_sub(at.elapsed()).as_secs_f64().ceil() as u64;
+        let phase = if let Some((seconds, reason)) = self.retry_countdown(Instant::now()) {
             countdown = if seconds == 0 {
                 format!("Retrying now · {reason}")
             } else {
@@ -364,21 +364,11 @@ impl Screen {
         } else {
             "Thinking"
         };
-        let t = elapsed.as_secs_f64();
-        let dot = blend(
-            p.dim,
-            p.accent,
-            0.675 + 0.325 * (t * std::f64::consts::TAU / 2.6).sin(),
-        );
-        let mut line = Row::from(" ● ".fg(dot));
+        let mut line = Row::from(" ● ".fg(p.accent));
         let clock = format!("  {}", duration(elapsed.as_secs()));
         let room = w.saturating_sub(line.width() + clock.width());
         let label = fit(&format!("{}…", phase.trim_end_matches('…')), room);
-        let center = (t / 3.).fract() * (label.width() + 8) as f64 - 4.;
-        for (i, c) in label.graphemes(true).enumerate() {
-            let lit = (1. - (center - i as f64).abs() / 5.).max(0.).powf(1.2);
-            line.push_span(c.to_string().fg(blend(p.dim, p.text, lit)));
-        }
+        line.push_span(label.fg(p.text));
         line.push_span(clock.fg(p.dim));
         let tokens = self.streamed.saturating_add(2) / 4;
         if tokens > 0 {

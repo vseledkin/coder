@@ -41,7 +41,7 @@ fn streams_reasoning_and_reuses_the_adapter_through_tools_and_cutoffs() {
         &f,
         r#"
 if env | grep -qE '^(COPILOT_PROVIDER|COPILOT_API_URL|GITHUB_COPILOT_API_TOKEN)'; then exit 2; fi
-test "$CODER_HOME" = "$FREEHAND_HOME"
+test "$CODER_HOME" -ef "$HOME"
 IFS= read -r request
 printf '%s\n' "$request" > first
 printf '%s\n' '{"event":"response.reasoning_summary_text.delta","data":{"delta":"Working"}}'

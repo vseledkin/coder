@@ -5,7 +5,7 @@ work=$(mktemp -d /tmp/coder-runtime.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/home"
 cp -R external/FreeHand-main/src external/FreeHand-main/tests "$work/"
-cp tests/task_bridge.py tests/private_images.py "$work/tests/"
+cp tests/parity_home.py tests/task_bridge.py tests/private_images.py "$work/tests/"
 cp tests/retry_interop.py "$work/tests/test_retry_interop.py"
 cp tests/shell_interop.py "$work/tests/test_shell_interop.py"
 binary=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/coder
@@ -82,7 +82,7 @@ for prefix in '' coder_; do
     done
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
-        venv/bin/python -m pytest --tb=short -q "$@" \
+        venv/bin/python -m pytest -p parity_home --tb=short -q "$@" \
         -k "shell_interop or reply_retry_decisions or unhandled_runtime_error_is_recorded or requests_are_rebuilt_exactly or private_image_uri or streamed_image_rejection or provider_http_user_agent_passes or pre_and_post_bash_hooks_block or \
             main_leaves_a_busy_session or main_does_not_truncate or \
             login_vertex or gemini_on_vertex or claude_on_vertex or \

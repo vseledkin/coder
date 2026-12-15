@@ -9,7 +9,7 @@ import sys
 from freehand import export, session
 
 
-def test_html_recovers_clipped_history_and_keeps_the_active_branch(tmp_path):
+def test_html_recovers_clipped_history_and_keeps_the_active_branch(tmp_path, isolated_home):
     saved = session.create(tmp_path, interactive=True)
     (saved / "log").mkdir(exist_ok=True)
     answer = "🌲" * 4000 + " **restored reply**"
@@ -34,17 +34,18 @@ def test_html_recovers_clipped_history_and_keeps_the_active_branch(tmp_path):
     (saved / "log" / "journal.jsonl").write_text("\n".join(map(json.dumps, events)))
     html = subprocess.check_output(
         [os.environ["CODER_BIN"], "sessions", "export", saved.name, "--html"],
-        env=dict(os.environ, CODER_HOME=os.environ["FREEHAND_HOME"]),
         text=True,
         timeout=10,
     )
     pages = [export.export_html(saved), html]
-    for client, command in (("freehand", [sys.executable, "-m", "freehand"]),
-                            ("coder", [os.environ["CODER_BIN"]])):
-        home = tmp_path / client
+    # Remove the copy first, then the reference session itself.
+    for client, command in (("coder", [os.environ["CODER_BIN"]]),
+                            ("freehand", [sys.executable, "-m", "freehand"])):
+        home = isolated_home if client == "freehand" else tmp_path / client
         active = home / "sessions" / saved.name
-        shutil.copytree(saved, active)
-        env = dict(os.environ, FREEHAND_HOME=str(home), CODER_HOME=str(home))
+        if client == "coder":
+            shutil.copytree(saved, active)
+        env = dict(os.environ, CODER_HOME=str(home))
         sessions = [*command, "sessions"]
         # With no HTML extension the option itself must select the format.
         output = home / "export.txt"
@@ -94,7 +95,7 @@ def test_exports_limit_saved_command_lines_separately_from_exit_status(tmp_path)
     for reference, flags, half in [(session.export_markdown, [], 30), (export.export_html, ["--html"], 200)]:
         native = subprocess.check_output(
             [os.environ["CODER_BIN"], "sessions", "export", saved.name, *flags],
-            env=dict(os.environ, CODER_HOME=os.environ["FREEHAND_HOME"]), text=True, timeout=10,
+            text=True, timeout=10,
         )
         for page in (reference(saved), native):
             assert "exit 0" in page and "full output:" not in page
@@ -121,7 +122,7 @@ def test_trace_decimal_ties_and_edited_prefixes_rebuild_in_both_clients(tmp_path
         def run(*flags):
             return subprocess.check_output(
                 [*command, "trace", saved.name, *flags],
-                env=dict(os.environ, CODER_HOME=os.environ["FREEHAND_HOME"]), text=True, timeout=10,
+                text=True, timeout=10,
             )
 
         assert "2 of 2" in run("--verify")

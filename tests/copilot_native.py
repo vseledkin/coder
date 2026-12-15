@@ -67,7 +67,7 @@ else:
 
     @pytest.mark.parametrize("runner", ["freehand", "coder"])
     @pytest.mark.parametrize("managed", [False, True])
-    def test_native_copilot_turns(tmp_path, runner, managed, monkeypatch):
+    def test_native_copilot_turns(tmp_path, isolated_home, runner, managed, monkeypatch):
         h = fakes.make_session(tmp_path, "https://api.githubcopilot.com", provider="copilot",
                                model="offline-model", max_turns=3, request_max_retries=0,
                                stream_max_retries=0, stream_idle_timeout_ms=30000)
@@ -79,15 +79,16 @@ else:
             ("bash", {"command": "printf hello > hello.txt && printf observed"})]},
             {"content": "Completed."}])
         try:
-            for name in ("HOME", "CODER_HOME", "FREEHAND_HOME"):
-                monkeypatch.setenv(name, str(tmp_path))
+            monkeypatch.setenv("HOME", str(tmp_path))
+            monkeypatch.setenv("CODER_HOME", str(isolated_home))
             for prefix in ("CODER", "FREEHAND"):
                 monkeypatch.setenv(prefix + "_COPILOT_PYTHON", str(launcher))
             monkeypatch.setenv("COPILOT_CLI_EXTRACT_DIR", os.environ["FREEHAND_TEST_COPILOT_RUNTIME"])
             monkeypatch.setenv("FIXTURE_ENDPOINT", srv.url)
             if managed:
                 monkeypatch.setenv("FIXTURE_MANAGED", "1")
-            (tmp_path / "copilot-status.json").write_text(json.dumps({"authenticated": True}))
+            isolated_home.mkdir(exist_ok=True)
+            (isolated_home / "copilot-status.json").write_text(json.dumps({"authenticated": True}))
             if runner == "freehand":
                 done = fakes.run_runner(h, timeout=60)
             else:

@@ -13,10 +13,10 @@ import pytest
 
 
 @pytest.mark.parametrize("agent", ["coder", "freehand"])
-def test_neovim(agent, tmp_path):
+def test_neovim(agent, tmp_path, isolated_home):
     work = tmp_path / "project"
     work.mkdir()
-    home = tmp_path / "state"
+    home = isolated_home
     home.mkdir()
     worker = tmp_path / "counter.py"
     worker.write_text(WORKER)
@@ -31,7 +31,7 @@ def test_neovim(agent, tmp_path):
     ])
     (home / "config.json").write_text(json.dumps({"model": "local", "auth": "none",
         "api_base": srv.url, "session_titles": "off"}))
-    env = dict(os.environ, CODER_HOME=str(home), FREEHAND_HOME=str(home), HOME=str(tmp_path),
+    env = dict(os.environ, CODER_HOME=str(home), HOME=str(tmp_path),
                AGENT_COMMAND=json.dumps(command), PYTHON=sys.executable,
                COUNTER=str(worker))
 

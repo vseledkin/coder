@@ -25,13 +25,12 @@ def verify_execution():
 
 def plan_fixture():
     # A subprocess cannot see monkeypatches to the Python token method.
-    fakes.signed_in_store(Path(os.environ["FREEHAND_HOME"]), access="fixture-plan-token")
+    fakes.signed_in_store(Path(os.environ["CODER_HOME"]), access="fixture-plan-token")
 
 
 def login(*args):
     global _runs
     result = subprocess.run([os.environ["CODER_BIN"], "login", *args], stdin=subprocess.DEVNULL,
-                            env=dict(os.environ, CODER_HOME=os.environ["FREEHAND_HOME"]),
                             capture_output=True, text=True, timeout=10)
     _runs += 1
     sys.stdout.write(result.stdout)
@@ -77,7 +76,7 @@ def run_runner(directory, *args):
     global _runs
     result = subprocess.run(
         [os.environ["CODER_BIN"], "run-session", "--allow-bash", "--json", str(directory), *args],
-        timeout=25, env=dict(os.environ, CODER_HOME=os.environ["FREEHAND_HOME"]),
+        timeout=25,
         capture_output=True, text=True)
     _runs += 1
     sys.stderr.write(result.stderr)

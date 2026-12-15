@@ -1,7 +1,6 @@
 """Compare requests, replies and prices with the copied runtime, entirely offline."""
 
 import json
-import os
 from pathlib import Path
 import shutil
 import sys
@@ -215,7 +214,6 @@ def pricing(agent, root):
 
 
 with tempfile.TemporaryDirectory() as temp:
-    os.environ["FREEHAND_HOME"] = str(Path(temp) / "home")
     runtime = Path(temp) / "runtime"
     shutil.copytree("external/FreeHand-main/src/freehand/runtime", runtime,
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))

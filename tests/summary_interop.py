@@ -15,7 +15,7 @@ from fakes import FakeResponses, say
     ("gpt-6-astra", (300_000, 200_000, 0, 1_000), False, 2.475),
     ("gpt-6-astra", (10_000, 6_000, 3_000, 100), True, 0.051),
 ])
-def test_summary_titles_and_cache_prices(tmp_path, monkeypatch, model, counts, flat, cost):
+def test_summary_titles_and_cache_prices(tmp_path, isolated_home, monkeypatch, model, counts, flat, cost):
     normal = fakes.stream_events
     inp, cached, written, out = counts
 
@@ -41,17 +41,20 @@ def test_summary_titles_and_cache_prices(tmp_path, monkeypatch, model, counts, f
     try:
         for program, cmd in [("freehand", [sys.executable, "-m", "freehand"]),
                              ("coder", [os.environ["CODER_BIN"], "--allow-bash"])]:
-            home = tmp_path / program
+            home = isolated_home if program == "freehand" else tmp_path / program
             home.mkdir()
             config = {"api_base": srv.url, "model": model, "session_titles": "off"}
             (home / "config.json").write_text(json.dumps(config))
-            env = dict(os.environ, FREEHAND_HOME=str(home), CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
+            env = dict(os.environ, CODER_HOME=str(home), OPENAI_API_KEY="sk-test")
             if flat:
                 # Freehand only accepts custom rates in a session's runtime config.
                 # Seed both clients identically, then let each perform the first paid request.
                 seed = """
+import os
 from pathlib import Path
 from freehand import session
+from freehand.runtime import auth
+auth.home = lambda: Path(os.environ["CODER_HOME"])
 session.create(Path.cwd(), interactive=False, overrides={
     "pricing_per_token": {"input": 1e-5, "cached_input": 1e-6, "output": 5e-5}
 })

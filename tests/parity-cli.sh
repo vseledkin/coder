@@ -6,7 +6,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/home"
 cp -R external/FreeHand-main/src "$work/"
 cp -R external/FreeHand-main/tests "$work/"
-cp tests/mcp_interop.py tests/export_interop.py tests/summary_interop.py tests/launch_interop.py "$work/tests/"
+cp tests/parity_home.py tests/mcp_interop.py tests/export_interop.py tests/summary_interop.py tests/launch_interop.py "$work/tests/"
 binary=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/coder
 test -x "$binary"
 export UV_CACHE_DIR="$PWD/target/uv-cache"
@@ -26,7 +26,7 @@ import io, os, subprocess, sys
 def export_markdown(saved):
     return subprocess.check_output(
         [os.environ["CODER_BIN"], "sessions", "export", saved.name],
-        env=dict(os.environ, CODER_HOME=os.environ["FREEHAND_HOME"]), text=True, timeout=10)
+        text=True, timeout=10)
 
 def main(args):
     stdin = sys.stdin.read() if isinstance(sys.stdin, io.StringIO) else ""
@@ -34,7 +34,7 @@ def main(args):
     if "-p" in args:
         command += ["--allow-bash"]
     result = subprocess.run(command + args, capture_output=True, text=True, input=stdin,
-                            timeout=20, env=dict(os.environ, CODER_HOME=os.environ["FREEHAND_HOME"]))
+                            timeout=20)
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
     if result.returncode == 2 and "Usage:" in result.stderr:
@@ -56,7 +56,7 @@ grep -Fq 'subprocess.run([os.environ["CODER_BIN"], "models"]' tests/test_coder_m
 for prefix in '' coder_; do
     env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
         CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
-        venv/bin/python -m pytest --tb=short -q "tests/test_${prefix}azure.py" "tests/test_${prefix}bedrock.py" \
+        venv/bin/python -m pytest -p parity_home --tb=short -q "tests/test_${prefix}azure.py" "tests/test_${prefix}bedrock.py" \
         "tests/test_${prefix}setup.py" "tests/test_${prefix}trust.py" \
         "tests/test_${prefix}mcp.py" "tests/test_${prefix}failures.py" "tests/test_${prefix}calltrace.py" \
         "tests/test_${prefix}hardening.py" "tests/test_${prefix}ux_matrix.py" \
@@ -84,4 +84,4 @@ for prefix in '' coder_; do
 done
 env -i HOME="$work/home" TMPDIR="$work" PATH="$work/venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
     CODER_BIN="$binary" PYTHONPATH="$work/src:$work/tests" PYTHONDONTWRITEBYTECODE=1 \
-    venv/bin/python -m pytest --tb=short -q tests/mcp_interop.py tests/export_interop.py tests/summary_interop.py tests/launch_interop.py
+    venv/bin/python -m pytest -p parity_home --tb=short -q tests/mcp_interop.py tests/export_interop.py tests/summary_interop.py tests/launch_interop.py

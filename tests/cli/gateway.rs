@@ -531,7 +531,7 @@ fn default_home_is_shared_with_child_commands_even_if_freehand_exists() {
     reply(
         f.request("/responses"),
         200,
-        bash(r#"test "$CODER_HOME" = "$FREEHAND_HOME" && printf '%s' "$CODER_HOME" > home.txt"#),
+        bash(r#"printf '%s' "$CODER_HOME" > home.txt"#),
     );
     reply(f.request("/responses"), 200, text("ok"));
     success(child);

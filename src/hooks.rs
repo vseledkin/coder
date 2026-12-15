@@ -31,7 +31,6 @@ const CORE: &[&str] = &[
     "TMPDIR",
     "USER",
     "TZ",
-    "FREEHAND_HOME",
     "FREEHAND_SESSION",
     "CODER_HOME",
     "CODER_SESSION",

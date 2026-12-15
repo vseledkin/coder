@@ -19,8 +19,13 @@ uv pip install -q --python venv/bin/python pytest rich prompt_toolkit
 if [ "$(uname -s)" = Linux ]; then
     CODER_BIN="$binary" PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/linux_image_paths.py
 fi
-sed 's/sys.executable, "-m", "freehand", \*args/os.environ["CODER_BIN"], "--allow-bash", *args/' \
-    tests/pty_driver.py >tests/pty_coder.py
+sed -e 's/sys.executable, "-m", "freehand", \*args/os.environ["CODER_BIN"], "--allow-bash", *args/' \
+    -e '/^def environment(/,$d' tests/pty_driver.py >tests/pty_coder.py
+cat >>tests/pty_coder.py <<'PY'
+def environment(home, state, **extra):
+    import pty_driver
+    return pty_driver.environment(home, state, CODER_HOME=str(state), **extra)
+PY
 sed -e 's/from pty_driver import/from pty_coder import/' -e 's/Set up Freehand/Set up Coder/' \
     tests/test_fullscreen.py >tests/test_coder_fullscreen.py
 sed 's/from pty_driver import/from pty_coder import/' \

@@ -29,6 +29,7 @@ mod vt;
 
 use crate::{config::Route, session::Session};
 use crossterm::{
+    SynchronizedUpdate,
     cursor::{Hide, Show},
     event::{
         self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
@@ -1103,6 +1104,31 @@ impl Screen {
         true
     }
 
+    fn retry_countdown(&self, now: Instant) -> Option<(u64, &str)> {
+        let (at, delay, reason) = self.retry_wait.as_ref()?;
+        let left = delay.saturating_sub(now.duration_since(*at));
+        Some((left.as_secs_f64().ceil() as u64, reason))
+    }
+
+    // Between events, repaint only when a displayed clock changes. The
+    // context edit bar is the only activity that needs subsecond frames.
+    fn activity_tick(&self, drawn: Instant, now: Instant) -> bool {
+        if self.edit.is_some() {
+            return now.duration_since(drawn) >= Duration::from_millis(50);
+        }
+        let Some(start) = self.busy else {
+            return false;
+        };
+        let tick = |at| now.duration_since(at).as_secs() != drawn.duration_since(at).as_secs();
+        tick(start)
+            || self
+                .log
+                .running()
+                .and_then(|step| step.started)
+                .is_some_and(tick)
+            || self.retry_countdown(now) != self.retry_countdown(drawn)
+    }
+
     fn run(
         &mut self,
         rx: mpsc::Receiver<Update>,
@@ -1197,13 +1223,14 @@ impl Screen {
             // path. Still process each key through the active input mode.
             let typing = matches!(pending.front(), Some(Event::Key(k))
                 if k.code.as_char().is_some() && !k.modifiers.intersects(event::KeyModifiers::CONTROL | event::KeyModifiers::ALT));
+            let now = Instant::now();
             if dirty && (!typing || pending.len().is_multiple_of(512))
-                || (self.busy.is_some() || self.edit.is_some())
-                    && drawn.elapsed() >= Duration::from_millis(50)
+                || self.activity_tick(drawn, now)
             {
-                term.draw(|f| self.render(f))?;
+                // Present the changed cells and restored input cursor together.
+                io::stdout().sync_update(|_| term.draw(|f| self.render(f)))??;
                 dirty = false;
-                drawn = Instant::now();
+                drawn = now;
             }
             let first_in_batch = pending.is_empty();
             if first_in_batch {

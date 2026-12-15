@@ -110,7 +110,7 @@ fn clear(account: &mut Value) {
 
 impl Store {
     pub fn new() -> Result<Self> {
-        let root = match crate::app_env("HOME") {
+        let root = match env::var_os("CODER_HOME").filter(|path| !path.is_empty()) {
             Some(path) => PathBuf::from(path),
             None => env::home_dir().context("Set CODER_HOME")?.join(".coder"),
         };

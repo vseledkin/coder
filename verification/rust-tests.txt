@@ -440,6 +440,7 @@ core terminal::terminal_output_rejects_control_sequences_from_replies_and_tools
 core terminal::termination_restores_the_terminal_before_exit
 core terminal::picker::tests::model_picker_discards_results_from_previous_connections_and_logins pickerScope
 core terminal::tests::activity_keeps_the_timer_and_streamed_count_on_narrow_screens
+core terminal::tests::activity_stays_steady_between_clock_ticks
 core terminal::tests::attachments::a_switched_session_releases_images_pastes_and_history_recovery
 core terminal::tests::attachments::abandoning_an_edit_to_history_preserves_the_separately_cleared_draft
 core terminal::tests::attachments::attachment_history_and_recovery_matrix drafts

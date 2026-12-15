@@ -1644,6 +1644,33 @@ fn find_counts_individual_matches_and_marks_only_the_matching_glyphs() {
 }
 
 #[test]
+fn activity_stays_steady_between_clock_ticks() {
+    use std::time::{Duration, Instant};
+
+    let start = Instant::now();
+    let mut s = Screen {
+        busy: Some(start),
+        ..Default::default()
+    };
+    assert!(!s.activity_tick(start, start + Duration::from_millis(999)));
+    assert!(s.activity_tick(start, start + Duration::from_secs(1)));
+
+    let frame = draw(&mut s, 100, 24);
+    let y = lines(&frame)
+        .iter()
+        .position(|l| l.starts_with(" ● Thinking…"))
+        .unwrap() as u16;
+    assert_eq!(frame[(1, y)].fg, s.theme.accent);
+    for x in 3..12 {
+        assert_eq!(frame[(x, y)].fg, s.theme.text);
+    }
+
+    // A retry can reach zero between ticks of the overall timer.
+    s.retry_wait = Some((start, Duration::from_millis(400), "HTTP 429".into()));
+    assert!(s.activity_tick(start, start + Duration::from_millis(400)));
+}
+
+#[test]
 fn activity_keeps_the_timer_and_streamed_count_on_narrow_screens() {
     use std::time::{Duration, Instant};
 

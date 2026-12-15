@@ -300,7 +300,6 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         .env("CODER_SESSION", session)
         .env("CODER_HOME", home)
         .env("FREEHAND_SESSION", session)
-        .env("FREEHAND_HOME", home)
         .arg(&args.command)
         .stdin(Stdio::null())
         .stdout(file.try_clone()?)

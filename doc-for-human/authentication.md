@@ -37,9 +37,9 @@ To select a specific directory, set `CODER_HOME` before starting Coder.
 export CODER_HOME="$HOME/.coder"
 ```
 
-Coder accepts `FREEHAND_HOME`, `FREEHAND_AUTH_BASE` and `FREEHAND_COPILOT_PYTHON`
-as fallbacks for the corresponding `CODER_*` variables. Bash commands receive
-both names for the home and session directories. Trusted projects can keep
+Coder accepts `FREEHAND_AUTH_BASE` and `FREEHAND_COPILOT_PYTHON` as fallbacks
+for the corresponding `CODER_*` variables. Bash commands receive `CODER_HOME`
+and both `CODER_SESSION` and `FREEHAND_SESSION`. Trusted projects can keep
 using `.freehand/skills` and `.freehand/commands`. Matching entries in `.coder`
 take precedence in the same directory.
 

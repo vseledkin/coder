@@ -4,6 +4,11 @@ A Rust port of Microsoft Freehand for macOS and Linux. Chat in the terminal,
 give an agent a coding task, or connect an editor over ACP. Resume the same
 conversation across clients and inspect the requests behind each turn.
 
+Partway through the Rust port, we started using **Coder to write and test
+its own code**. [Lean verification](verification/README.md) currently covers
+only part of Coder. We prove selected properties of the design model in Lean,
+then test whether the Rust implementation matches the model in specific scenarios.
+
 [All guides](doc-for-human/README.md) · [Keyboard shortcuts](doc-for-human/shortcuts.md) · [Compatibility](PARITY.md) · [Lean verification](verification/README.md)
 
 ## Quick start

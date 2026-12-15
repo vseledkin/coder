@@ -870,7 +870,6 @@ fn reference_parity_for_streamed_bash_turn() {
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap())
         .env("HOME", f.home.path())
-        .env("FREEHAND_HOME", f.home.path())
         .env("FREEHAND_SESSION", &copy)
         .current_dir(&copy)
         .args(["-B", "src/agent.py"])
@@ -1287,11 +1286,13 @@ fn reference_command(f: &Fixture, script: &str) -> Command {
     command
         .env_clear()
         .env("HOME", f.home.path())
-        .env("FREEHAND_HOME", f.home.path().canonicalize().unwrap())
         .env("PATH", std::env::var_os("PATH").unwrap())
         .env("BASE", &f.base)
         .current_dir(f.home.path())
-        .args(["-B", "-c", script])
+        .args(["-B", "-c"])
+        .arg(format!(
+            "from pathlib import Path\nfrom freehand.runtime import auth\nauth.home = Path.cwd\n{script}"
+        ))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

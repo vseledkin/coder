@@ -180,10 +180,19 @@ impl Adapter {
             command.process_group(0);
         }
         let identity = identity(store);
+        // Keep the Python adapter's SDK state in the same store as its status file.
+        let bridge = r#"
+import os
+from pathlib import Path
+from freehand import copilot_bridge
+from freehand.runtime import auth
+
+auth.home = lambda: Path(os.environ["CODER_HOME"])
+copilot_bridge.main()
+"#;
         let child = command
             .env("CODER_HOME", &store.0)
-            .env("FREEHAND_HOME", &store.0)
-            .args(["-I", "-u", "-m", "freehand.copilot_bridge"])
+            .args(["-I", "-u", "-c", bridge])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

@@ -64,8 +64,7 @@ that checkout.
   For small windows Coder scales the default reserve and retention. It
   validates the active model budget before accepting a prompt or changing
   models. A threshold without an explicit opt-out activates the custom limit.
-- Coder uses `~/.coder` by default. It leaves the previous Freehand home alone.
-  Explicit `CODER_HOME` takes priority over `FREEHAND_HOME`.
+- Coder uses `~/.coder` unless `CODER_HOME` specifies another directory.
 - When the Unix socket path would exceed 96 bytes, Coder uses a private
   `/tmp/coder-mcp-…` directory keyed by home. Freehand uses a per-user
   temporary path. The two programs can share a running worker through a
