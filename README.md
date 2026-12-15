@@ -1523,8 +1523,12 @@ make lean-verify-implementation-conform-to-model
 ```
 
 The first command checks the design and its proofs without Cargo. The
-second builds and tests Coder against the model, including an 11-launch
-journey through one task with retries, permission changes and recovery.
+second builds and tests Coder against the model. It follows a standalone
+task across 11 launches and a terminal conversation across four turns.
+The terminal test drops a screenshot, interrupts a streamed reply, submits
+the recovered draft and resumes the conversation in a fresh process.
+The [CI workflow](.github/workflows/verification.yml) runs the two commands
+as separate jobs on pushes and pull requests.
 `make prove` runs the second command. `make check` adds formatting and Clippy.
 Lean checks every compiled
 test name and result against the [test plan](verification/rust-tests.txt).

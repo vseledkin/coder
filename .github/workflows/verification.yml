@@ -1,0 +1,82 @@
+name: Lean verification
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    name: Lean model without Rust
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 20
+    env:
+      CARGO: "false"
+    steps:
+      - name: Install tools for checkout and Lean
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git make zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Makefile
+            /verification/
+      - name: Install the Lean toolchain pinned by verification/lean-toolchain
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: verification
+          auto-config: "false"
+          use-github-cache: "false"
+          use-mathlib-cache: "false"
+      - name: Audit the model in isolation
+        run: |
+          if command -v cargo || command -v rustc || test -e Cargo.toml || test -e src; then
+            echo "The model job must run without Rust tools or sources." >&2
+            exit 1
+          fi
+          make lean-verify-model
+
+  conformance:
+    name: Rust conformance and mutation checks
+    # Include the macOS clipboard case in the platform-specific test plan.
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Lean toolchain pinned by verification/lean-toolchain
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: verification
+          auto-config: "false"
+          use-github-cache: "false"
+          use-mathlib-cache: "false"
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustc --version
+      - name: Compare Rust results and reject changed predictions
+        shell: bash
+        run: |
+          if [[ -d external/FreeHand-main ]]; then
+            echo "Optional Freehand reference suite selected."
+          else
+            echo "Optional Freehand reference suite skipped because the checkout is absent."
+          fi | tee -a "$GITHUB_STEP_SUMMARY"
+          log="$RUNNER_TEMP/conformance.log"
+          make lean-verify-implementation-conform-to-model | tee "$log"
+          # Surface the checked counts and one failed prediction from check.sh.
+          {
+            grep '^Lean checked .* Rust results,' "$log"
+            grep -F 'Lean rejected an extra execution on a denied launch as expected.' "$log"
+            grep '^Conformance passed\.' "$log"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -20,7 +20,16 @@ exists, conformance also runs the reference tests using Python 3. The runner
 reports their omission in a standalone build. Harbor trials require a separate
 environment and remain optional.
 
+The [CI workflow](../.github/workflows/verification.yml) runs both commands
+independently on pushes and pull requests. The model job checks out the
+Makefile and verification directory in an Ubuntu container without Rust.
+The macOS job includes the platform-specific clipboard case. Its summary
+reports whether Freehand was present and confirms rejection of a changed
+prediction. A standard checkout omits the optional reference tree.
+
 ## Product conformance
+
+### Standalone task
 
 ```text
 Product.journey     one task, 11 separate launches
@@ -55,10 +64,40 @@ of IDs include their lengths. Lean compares every row again with the fresh
 `productRuns` observation. An extra write during a denied launch must fail
 this comparison.
 
-This journey covers a standalone HTTP session with a scripted local provider
-and a writable task directory. Interactive terminal use, ACP, authentication,
-compaction and Harbor have separate evidence. They are outside this journey.
-The comparison establishes agreement on the observed paths. A proof of
+### Terminal conversation
+
+The [interactive model](Coder/Interactive.lean) uses the same product
+history and call accounting, plus [draft recovery](Coder/Draft.lean).
+It proves that the sequence of user messages in the terminal transcript
+agrees with product history across arbitrary lists of modeled turns.
+It also proves that interruption restores the queued text and leaves the
+completed call count unchanged. Restart clears the unsent draft and
+preserves the saved session.
+
+```text
+Process 1   hey → completed reply
+            escaped screenshot path → partial reply → queue follow-up → Ctrl+C
+            Enter on restored draft → completed reply → quit
+Process 2   coder --allow-bash -c → another question in the same session
+```
+
+The [PTY test](../tests/cli/terminal_product.rs) drives the compiled CLI
+against a loopback Responses provider. It overwrites the screenshot after
+capture and verifies the original PNG bytes in requests and on disk.
+It submits the recovered draft without retyping it. Titles, status lines
+and mid-turn steering are disabled to isolate the conversation.
+
+[Scenarios.lean](Scenarios.lean) writes `terminal.txt` for comparison with
+the [terminal fixture](../tests/terminal-scenarios.json). Each input names
+the restart flag, typed prompt, dropped image, reply and queued prompt.
+Zero for the typed prompt means Enter on the existing draft. Each observed
+row starts with completed call count and current draft ID. Then come the
+outgoing and saved messages, each sequence prefixed by its length. Every
+message records role, text ID and attachment ID. An interrupt has its own
+role. A changed screenshot ID in the resumed request must fail replay.
+
+Both journeys use scripted local services. ACP, authentication, compaction
+and Harbor have separate evidence. A proof of
 the complete compiled program would also need to connect the Rust semantics
 and external effects to the model.
 
@@ -204,7 +243,8 @@ Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. For the larger source strings, `by decide +kernel` lets the
 kernel reduce the comparison directly. [The audit](Audit.lean) checks transitive dependencies against
 `propext`, `Classical.choice` and `Quot.sound`. Model logs and predictions are under
-`target/verification/model.*/`. The 87 negative controls require Lean to reject
+`target/verification/model.*/`. The 88 negative controls require Lean to reject
+a substituted screenshot in the resumed terminal request,
 a filtered sh starting a login profile, a forwarding instruction using the wrong port, a fork following a linked prompt,
 an extra Bash write during a denied launch, a terminal fault marked retryable,
 lost retry advice, a reversed hook policy, an early hook invocation before a
