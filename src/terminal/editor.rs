@@ -61,6 +61,7 @@ impl Screen {
         let edited = clean(text.strip_suffix('\n').unwrap_or(&text));
         if edited != self.input {
             self.checkpoint(false);
+            self.edits.marks.clear();
             self.input = edited;
         }
         self.cursor = self.input.len();

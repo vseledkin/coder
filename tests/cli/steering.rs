@@ -145,7 +145,12 @@ fn run(mask: u64, end: End) -> Vec<u64> {
         } else {
             "response.steer.failed"
         };
-        send(&mut ws, json!({"type":kind}));
+        let mut ack = json!({"type":kind});
+        if kind == "response.steer.failed" && i != 0 {
+            // The error belongs to this steer, not the model's reply.
+            ack["error"] = json!({"code":"invalid_request_error","message":"already finishing"});
+        }
+        send(&mut ws, ack);
     }
     if end == End::Tool {
         complete(&mut ws, bash("printf tool-output"));

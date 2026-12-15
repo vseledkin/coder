@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::oauth::{self, OpenAi};
+use crate::oauth::{self, Grant, OpenAi};
 
 pub const RESOURCE: &str = "https://api.openai.com/v1";
 
@@ -79,6 +79,12 @@ fn has_tokens(account: &Value) -> bool {
     ["access_token", "id_token", "refresh_token"]
         .iter()
         .any(|name| !account[*name].is_null())
+}
+
+fn same_issuer(account: &Value, api: &OpenAi) -> bool {
+    account
+        .get("issuer")
+        .is_none_or(|issuer| issuer == &api.base)
 }
 
 pub fn field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -207,7 +213,9 @@ impl Store {
     ) -> Result<(Value, bool)> {
         let host = self.host_id()?;
         let data = self.load()?;
-        let existing = if new_account { None } else { data.account() };
+        let existing = data
+            .account()
+            .filter(|a| !new_account && same_issuer(a, api));
         let (claims, client, tokens) = api.authorize(existing, &host, port, open)?;
         let sub = field(&claims, "sub").context("ID token has no subject")?;
         ensure!(
@@ -220,13 +228,13 @@ impl Store {
         let mut data = self.load()?;
         let account = data.accounts.entry(sub.into()).or_insert_with(|| json!({}));
         ensure!(account.is_object(), "Invalid account record in auth.json");
-        let first = field(account, "client_id").is_none();
+        let first = !same_issuer(account, api) || field(account, "client_id").is_none();
         account["subject"] = json!(sub);
         account["issuer"] = claims["iss"].clone();
         account["email"] = claims["email"].clone();
         account["client_id"] = json!(client);
         account["ext_agent_host_id"] = json!(host);
-        oauth::apply(account, tokens)?;
+        oauth::apply(account, tokens, Grant::Login)?;
         let result = account.clone();
         data.active = Some(sub.into());
         self.save(&data)?;
@@ -234,14 +242,25 @@ impl Store {
     }
 
     /// Recheck expiry under the process lock before using a rotating refresh token.
-    pub fn token(&self, api: &OpenAi, rejected: Option<&str>) -> Result<String> {
+    pub fn token(&self, api: &OpenAi, subject: &str, rejected: Option<&str>) -> Result<String> {
         let _guard = self.lock("auth.lock")?;
         let mut data = self.load()?;
+        ensure!(
+            data.active.as_deref() == Some(subject),
+            "ChatGPT account changed. Retry with the intended account."
+        );
         let account = data
-            .active
-            .as_ref()
-            .and_then(|id| data.accounts.get_mut(id))
+            .accounts
+            .get_mut(subject)
             .context("To sign in with ChatGPT, run `coder login`.")?;
+        ensure!(
+            same_issuer(account, api),
+            "Sign-in issuer changed. Run coder login."
+        );
+        ensure!(
+            account["plan_usage"] == true,
+            "Plan usage is not enabled. Run coder login again."
+        );
         let refresh = field(account, "refresh_token").context("Run coder login.")?;
         let client =
             field(account, "client_id").context("Missing registration. Run coder login.")?;
@@ -252,20 +271,22 @@ impl Store {
         {
             return Ok(token.into());
         }
-        ensure!(
-            field(account, "issuer").is_none_or(|issuer| issuer == api.base),
-            "Sign-in issuer changed. Run coder login."
-        );
         let Some(tokens) = api.refresh(client, refresh)? else {
             clear(account);
             self.save(&data)?;
             bail!("ChatGPT sign-in is no longer valid. Run coder login.");
         };
-        oauth::apply(account, tokens)?;
+        oauth::apply(account, tokens, Grant::Refresh)?;
         let token = field(account, "access_token")
             .context("Missing access token")?
             .to_owned();
+        // Keep a rotated refresh token for logout even if the new grant no
+        // longer permits inference or discovery.
         self.save(&data)?;
+        ensure!(
+            data.signed_in(),
+            "Plan usage is no longer enabled. Run coder login again."
+        );
         Ok(token)
     }
 
@@ -284,7 +305,7 @@ impl Store {
         }
         // A damaged or partial sign-in may only have an access or ID token.
         // Clear it locally even when remote revocation is impossible.
-        let revoked = field(account, "issuer").is_none_or(|issuer| issuer == api.base)
+        let revoked = same_issuer(account, api)
             && field(account, "client_id")
                 .zip(field(account, "refresh_token"))
                 .is_some_and(|(id, refresh)| api.revoke(id, refresh));

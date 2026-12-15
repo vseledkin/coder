@@ -472,6 +472,51 @@ fn folded_prefix_dispatch_matrix() {
 }
 
 #[test]
+fn identical_pastes_keep_their_own_numbers_through_edits_and_undo() {
+    let mut s = Screen::default();
+    load(&mut s, "one");
+    let body = format!("!private {}", "x".repeat(1501));
+    let label = |n| format!("[Pasted text #{n} +1 lines]");
+    s.paste(&body);
+    assert_eq!(s.display_draft().0, label(1));
+    press(&mut s, K::Backspace, M::NONE);
+    s.paste(&body);
+    assert_eq!(s.display_draft().0, label(2));
+    press(&mut s, K::Home, M::NONE);
+    s.paste(&body);
+    let pair = format!("{}{}", label(3), label(2));
+    assert_eq!(s.display_draft().0, pair);
+    press(&mut s, K::Backspace, M::NONE);
+    assert_eq!(s.display_draft().0, label(2));
+    press(&mut s, K::Char('_'), M::CONTROL);
+    assert_eq!(s.display_draft().0, pair);
+    press(&mut s, K::Char('_'), M::ALT);
+    assert_eq!(s.display_draft().0, label(2));
+    press(&mut s, K::Char('_'), M::CONTROL);
+    press(&mut s, K::Delete, M::NONE);
+    assert_eq!(s.display_draft().0, label(3));
+    s.paste(&body);
+    press(&mut s, K::Char('w'), M::CONTROL);
+    assert_eq!(s.display_draft().0, label(3));
+    press(&mut s, K::Char('y'), M::CONTROL);
+    s.insert(" question");
+    let expected = format!("{}{} question", label(3), label(4));
+    assert_eq!(s.display_draft().0, expected);
+    let sent = enter(&mut s);
+    assert!(sent.local_text().is_none());
+    assert_eq!(sent.prompt(), format!("{body}{body} question"));
+    assert_eq!(s.history.last().unwrap(), sent.prompt());
+    s.history(true);
+    assert_eq!(s.display_draft().0, expected);
+    assert!(s.pasted_message());
+    enter(&mut s);
+    load(&mut s, "two");
+    assert!(s.pastes.is_empty());
+    s.paste(&body);
+    assert_eq!(s.display_draft().0, label(1));
+}
+
+#[test]
 fn folded_edits_preserve_contents_and_session_numbering() {
     let mut rows = vec![];
     for multiline in [false, true] {

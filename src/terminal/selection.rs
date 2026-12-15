@@ -18,14 +18,15 @@ impl Screen {
         let ((y1, x1), (y2, x2)) = (a.min(b), a.max(b));
         let area = f.area();
         let buf = f.buffer_mut();
+        let mut glyphs = Vec::new();
         for y in y1..=y2.min(area.height - 1) {
             let info = self
                 .copy_rows
                 .get(usize::from(y))
                 .copied()
                 .unwrap_or_default();
-            let mut start = if y == y1 { x1 } else { 0 }.max(info.prefix);
-            let mut end = if y == y2 {
+            let start = if y == y1 { x1 } else { 0 }.max(info.prefix);
+            let end = if y == y2 {
                 x2.min(area.width - 1)
             } else {
                 area.width - 1
@@ -33,40 +34,47 @@ impl Screen {
             if start > end {
                 continue;
             }
-            let blank = |x| buf[(x, y)].symbol().trim().is_empty();
+            // The trailing cells of a wide glyph look like spaces in the
+            // frame. Hit-test whole glyphs before trimming or expanding.
+            glyphs.clear();
+            let mut x = info.prefix;
+            while x < area.width {
+                let width = u16::try_from(buf[(x, y)].symbol().width()).unwrap_or(u16::MAX);
+                let next = x.saturating_add(width.max(1)).min(area.width);
+                glyphs.push(x..next);
+                x = next;
+            }
+            let mut first = glyphs.partition_point(|g| g.end <= start);
+            let mut last = glyphs.partition_point(|g| g.start <= end);
+            let symbol = |i: usize| buf[(glyphs[i].start, y)].symbol();
             if self.select_word && a == b {
-                if blank(start) {
+                // Include path and URL punctuation, excluding delimiters
+                // like quotes, parentheses and commas around the token.
+                let word = |i| {
+                    symbol(i).starts_with(|c: char| c.is_alphanumeric() || "_./~:@%+=-".contains(c))
+                };
+                if !word(first) {
                     return;
                 }
-                while start > info.prefix && !blank(start - 1) {
-                    start -= 1;
+                while first > 0 && word(first - 1) {
+                    first -= 1;
                 }
-                while end + 1 < area.width && !blank(end + 1) {
-                    end += 1;
+                while last < glyphs.len() && word(last) {
+                    last += 1;
                 }
             }
-            while start <= end && blank(end) {
-                if end == 0 {
-                    break;
-                }
-                end -= 1;
-            }
-            let mut line = String::new();
-            let mut skip = 0;
-            for x in start..=end {
-                let cell = &mut buf[(x, y)];
-                cell.set_style(Style::default().reversed());
-                if skip > 0 {
-                    skip -= 1;
-                } else {
-                    line.push_str(cell.symbol());
-                    skip = cell.symbol().width().saturating_sub(1);
-                }
+            while first < last && symbol(last - 1).trim().is_empty() {
+                last -= 1;
             }
             if y > y1 {
                 self.selection.push_str(info.before);
             }
-            self.selection.push_str(line.trim_end());
+            for glyph in &glyphs[first..last] {
+                self.selection.push_str(buf[(glyph.start, y)].symbol());
+                for x in glyph.clone() {
+                    buf[(x, y)].set_style(Style::default().reversed());
+                }
+            }
         }
     }
 }

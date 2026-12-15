@@ -100,6 +100,7 @@ impl Screen {
             self.vi.registers.insert(name, (text, linewise));
         } else {
             self.killed = text;
+            self.labels.cut.clear();
             self.vi.linewise = linewise;
         }
         if action == 'y' {
@@ -115,7 +116,7 @@ impl Screen {
             }
         }
         self.cursor = cut.start;
-        self.input.replace_range(cut, "");
+        self.replace_text(cut, "");
         if action == 'c' {
             self.normal = false;
             self.edits.typing = true;
@@ -209,8 +210,7 @@ impl Screen {
                         end = self.after(end);
                     }
                     self.checkpoint(false);
-                    self.input
-                        .replace_range(self.cursor..end, &key.to_string().repeat(count));
+                    self.replace_text(self.cursor..end, &key.to_string().repeat(count));
                     self.cursor += (count - 1) * key.len_utf8();
                 }
                 _ => {}
@@ -365,7 +365,7 @@ impl Screen {
                 text.extend(ch.to_uppercase());
             }
         }
-        self.input.replace_range(self.cursor..end, &text);
+        self.replace_text(self.cursor..end, &text);
         self.cursor += text.len();
     }
 
@@ -379,7 +379,7 @@ impl Screen {
                 self.checkpoint(false);
             }
             let next = self.first_nonblank(self.line_at(end + 1));
-            self.input.replace_range(end..next, " ");
+            self.replace_text(end..next, " ");
             self.cursor = end;
         }
     }

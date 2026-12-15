@@ -1484,3 +1484,79 @@ With no background reply, set `style._asked[:] = [None]` and try
 `style.detect("auto")` chose dark for all three. Coder [distinguishes
 dark and light grays](src/terminal/theme.rs) and tests appearance changes
 while a draft is active.
+
+## FH-109 · A retry can cross accounts or reuse a removed key
+
+**Impact** · A request may go out under credentials the user has changed.
+
+Switch ChatGPT accounts between the first read and the locked read in
+`Store.access_token(force_refresh=True)`. The second account was refreshed
+and used for the retry. In a separate `Agent.call_model` run, deleting
+the saved API key after a 503 still let the next request use that key.
+Coder checks [account identity](src/auth.rs) and [retry credentials](src/transport.rs).
+[Loopback tests](tests/cli/setup.rs) change the store during a call.
+
+## FH-110 · Issuer changes and reduced grants leave stale login state
+
+**Impact** · An old grant can reach another issuer or authorize a request
+after the plan scope was removed.
+
+With a stored issuer and a different `FREEHAND_AUTH_BASE`, Freehand
+returned a cached token, used the old client and hint for login and passed
+the old refresh token to a mocked endpoint on the new base. A refresh
+returning only `openid profile` supplied an access token despite
+`has_login` returning false. An empty scope retained the old plan grant.
+Coder [checks the known issuer](src/auth.rs) and distinguishes an omitted
+refresh scope from an explicit reduction in [token processing](src/oauth.rs).
+
+## FH-111 · Different MCP names can share one process
+
+**Impact** · Private mutable tool state can cross server registrations.
+
+Register the same counter under `persistent-server-000001` and
+`persistent-server-000002`. Calls returned the same PID and counts 1 and 2.
+On a case-insensitive volume, `Counter` and `counter` also collided.
+Coder [preserves the full name in the socket identity](src/mcp/persistent.rs)
+when shortening or folding could lose information.
+
+## FH-112 · MCP startup and streaming can outlast the requested timeout
+
+**Impact** · A slow server can delay the next invocation.
+
+Delay initialization by four seconds. A call with `--timeout 0.2` timed
+out but left a worker behind. The next call with `--timeout 0.3` spent
+1.907 seconds waiting and reused it. An HTTP stream with 14 comments
+50 milliseconds apart also returned success after a 200 millisecond limit.
+Coder [tests the deadlines](tests/cli/mcp.rs) across initialization and reads.
+
+## FH-113 · Automatic titles can expose expanded commands
+
+**Impact** · An extra model request can contain template text and credentials.
+
+Submit `/audit exports --token PRIVATE-KEY` with a private command template.
+After a successful local reply, `session.auto_title` sent the expansion
+and test key in a second request with Bash available. Coder uses
+[bounded text without tools](src/hints.rs) and [tests literal commands and
+common credential arguments](tests/cli/runtime.rs). Arbitrary secrets in
+prose can still reach a model.
+
+## FH-114 · Terminal clipping splits displayed characters
+
+**Impact** · Mouse selections and clipped text can lose parts of a character.
+
+In `tui.cells`, clipping `中文` from column 1 returned only `文`.
+Selecting the first cell of a decomposed accented e dropped its mark.
+Selecting the first two cells of `👩‍💻X` returned only `👩`.
+Coder uses [grapheme boundaries](src/terminal/selection.rs) for selection.
+
+## FH-115 · Nested error fields can change the retry decision
+
+**Impact** · The runner can repeat a terminal request or miss a permitted retry.
+
+Return a successful HTTP status with a top-level `quota_exceeded` and
+nested error message with zero delay, or with the quota code under
+`response.failed` → `response.error`. Both produced two requests.
+Conversely, JSON overload with a `Retry-After` header and streamed
+overload with string delay advice both stopped after one request despite
+available budget. Coder [collects evidence across layers](src/transport/failure.rs)
+and [checks the decision against Lean](verification/Coder/Faults.lean).

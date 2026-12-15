@@ -1090,3 +1090,141 @@ fn invalid_retry_limits_fail_before_inference() {
         assert!(last.to_string().contains(key), "{last}");
     }
 }
+
+#[test]
+fn reply_error_envelopes_preserve_terminal_codes_and_wait_advice() {
+    use std::time::{Duration, Instant};
+    use tiny_http::{Header, Response};
+
+    let mut rows = vec![];
+    for stream in [false, true] {
+        let cases = [
+            (
+                json!({"type":"error","code":"quota_exceeded","error":{"message":"hidden"}}),
+                Some("0"),
+                None,
+            ),
+            (
+                json!({"type":"error","code":"invalid_api_key","error":{"message":"hidden"}}),
+                Some("0"),
+                None,
+            ),
+            (
+                json!({"type":"error","error":{"code":"server_overloaded","retry_after_ms":" 10 "}}),
+                None,
+                Some(10),
+            ),
+            (
+                json!({"type":"error","error":{"code":"policy_capacity_unavailable"}}),
+                Some("0.02"),
+                Some(20),
+            ),
+            (
+                json!({"type":"error","error":{"code":"server_overloaded"}}),
+                None,
+                None,
+            ),
+            (
+                json!({"type":"error","error":{"code":"server_overloaded","retry_after_ms":"NaN"}}),
+                None,
+                None,
+            ),
+            (
+                json!({"type":"error","error":{"code":"server_overloaded","retry_after_ms":"100"}}),
+                None,
+                None,
+            ),
+            (
+                json!({"type":"response.failed","response":{"error":{"code":"quota_exceeded"}}}),
+                Some("0"),
+                None,
+            ),
+            (
+                json!({"type":"response.failed","response":{"error":{"code":"server_overloaded","retry_after_ms":25}}}),
+                None,
+                Some(25),
+            ),
+            (
+                json!({"type":"error","error":{"code":"server_overloaded","retry_after_ms":0}}),
+                None,
+                Some(0),
+            ),
+            (
+                json!({"type":"error","error":{"code":"server_overloaded","retry_after_ms":"30"}}),
+                Some("0.01"),
+                Some(30),
+            ),
+            (
+                json!({"type":"error","code":"server_overloaded","retry_after_ms":15,"error":{"message":"hidden"}}),
+                None,
+                Some(15),
+            ),
+        ];
+        for (n, (mut event, header, expected_ms)) in cases.into_iter().enumerate() {
+            let f = Fixture::new();
+            fs::write(f.home.path().join("config.json"), json!({
+                "stream":stream,"stream_max_retries":1,"retry_budget_s":0.05,"request_max_retries":0
+            }).to_string()).unwrap();
+            let mut child = f.task(&["--json"]);
+            let mut first = f.request("/responses");
+            let original = body(&mut first);
+            event["request_id"] = json!("not-for-diagnostics");
+            let payload = if stream {
+                format!("data: {event}\n\n")
+            } else {
+                event.to_string()
+            };
+            let mime = if stream {
+                "text/event-stream"
+            } else {
+                "application/json"
+            };
+            let mut response = Response::from_string(payload)
+                .with_header(Header::from_bytes("Content-Type", mime).unwrap());
+            if let Some(h) = header {
+                response.add_header(Header::from_bytes("Retry-After", h).unwrap());
+            }
+            first.respond(response).unwrap();
+            let mut calls = 1;
+            let start = Instant::now();
+            while child.try_wait().unwrap().is_none() {
+                assert!(start.elapsed() < Duration::from_secs(6));
+                if let Some(mut req) = f.server.recv_timeout(Duration::from_millis(15)).unwrap() {
+                    calls += 1;
+                    assert_eq!(body(&mut req), original);
+                    reply(req, 200, text("recovered"));
+                }
+            }
+            let out = child.wait_with_output().unwrap();
+            let stdout = String::from_utf8(out.stdout).unwrap();
+            let stderr = String::from_utf8(out.stderr).unwrap();
+            assert!(
+                !stdout.contains("not-for-diagnostics") && !stderr.contains("not-for-diagnostics")
+            );
+            let events = stdout
+                .lines()
+                .map(|s| serde_json::from_str::<Value>(s).unwrap())
+                .collect::<Vec<_>>();
+            let mut row = vec![
+                u64::from(stream),
+                n as u64,
+                calls,
+                u64::from(out.status.success()),
+            ];
+            for retry in events.iter().filter(|e| e["type"] == "retry") {
+                assert_eq!(retry["layer"], "stream");
+                row.push((retry["wait_s"].as_f64().unwrap() * 1000.).round() as u64);
+            }
+            let mut expected = vec![
+                u64::from(stream),
+                n as u64,
+                1 + u64::from(expected_ms.is_some()),
+                u64::from(expected_ms.is_some()),
+            ];
+            expected.extend(expected_ms);
+            assert_eq!(row, expected, "{event} {stderr}");
+            rows.push(row);
+        }
+    }
+    super::design::observe("replyFaults.json", &rows);
+}

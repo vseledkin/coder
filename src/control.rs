@@ -134,6 +134,12 @@ impl Control {
         signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&cancelled))?;
         Self::build(cli, cancelled, None, None, false)
     }
+    pub(crate) fn preview(cancelled: Arc<AtomicBool>, deadline: Instant) -> Self {
+        Self {
+            deadline: Cell::new(Some(deadline)),
+            ..Self::base(cancelled)
+        }
+    }
     fn build(
         cli: &Cli,
         cancelled: Arc<AtomicBool>,

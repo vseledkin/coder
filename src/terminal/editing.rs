@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::Screen;
+use super::{Screen, paste_labels::Mark};
 use std::{collections::VecDeque, mem};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,10 +22,13 @@ pub(super) struct Saved {
     scroll: usize,
 }
 
+type Snapshot = (String, usize, Vec<Mark>);
+
 #[derive(Default)]
 pub(super) struct Edits {
-    undo: VecDeque<(String, usize)>,
-    redo: Vec<(String, usize)>,
+    undo: VecDeque<Snapshot>,
+    redo: Vec<Snapshot>,
+    pub(super) marks: Vec<Mark>,
     pub(super) typing: bool,
     pub(super) drop_path: Option<super::input::DropPath>,
 }
@@ -37,22 +40,24 @@ impl Screen {
             edits.redo.clear();
             // Retain one large draft, but avoid multiplying it on every edit.
             let mut bytes = self.input.len();
-            for (text, _) in &edits.undo {
+            for (text, _, _) in &edits.undo {
                 bytes += text.len();
             }
             while edits.undo.len() >= 100 || bytes > 4 * 1024 * 1024 {
-                let Some((old, _)) = edits.undo.pop_front() else {
+                let Some((old, _, _)) = edits.undo.pop_front() else {
                     break;
                 };
                 bytes -= old.len();
             }
-            edits.undo.push_back((self.input.clone(), self.cursor));
+            edits
+                .undo
+                .push_back((self.input.clone(), self.cursor, edits.marks.clone()));
         }
     }
 
     pub(super) fn undo(&mut self, redo: bool) {
         let edits = &mut self.edits;
-        let Some((text, cursor)) = (if redo {
+        let Some((text, cursor, marks)) = (if redo {
             edits.redo.pop()
         } else {
             edits.undo.pop_back()
@@ -62,6 +67,7 @@ impl Screen {
         let prior = (
             mem::replace(&mut self.input, text),
             mem::replace(&mut self.cursor, cursor),
+            mem::replace(&mut edits.marks, marks),
         );
         if redo {
             edits.undo.push_back(prior);
@@ -113,6 +119,7 @@ impl Screen {
         self.draft = Default::default();
         if !self.input.is_empty() {
             self.cleared_drops = Some((self.history.len(), mem::take(&mut self.drops)));
+            self.remember_marks();
             self.history.push(mem::take(&mut self.input));
         }
         self.set_input(String::new());

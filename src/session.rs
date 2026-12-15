@@ -933,7 +933,12 @@ impl Session {
         if self.items.is_empty() {
             self.dir.write("task.md", task.as_bytes())?;
             if self.record.title.is_empty() {
-                self.record.title = history::clip_title(text);
+                // Keep command templates and captured output out of the session list.
+                let draft = images.recall.as_deref().unwrap_or(match delivery {
+                    Delivery::Command(original) => original,
+                    _ => text,
+                });
+                self.record.title = history::clip_title(&crate::hints::public_text(draft));
             }
         }
         let count = pictures.len() as u64;

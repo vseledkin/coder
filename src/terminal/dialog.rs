@@ -4,12 +4,13 @@
 
 use super::{
     Update, clean, send,
-    theme::{Theme, fit},
+    theme::{Theme, fit, suffix},
     transcript::wrap,
 };
 use crossterm::event::{Event, KeyCode as K, KeyEventKind, KeyModifiers as M};
 use ratatui::{Frame, layout::Position, style::Stylize, text::Line, widgets::Paragraph};
 use std::sync::mpsc;
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 pub(crate) type Choice = (String, String);
@@ -190,7 +191,9 @@ impl Dialog {
                         self.selected = 0;
                     }
                     K::Backspace if editable => {
-                        self.value.pop();
+                        if let Some((i, _)) = self.value.grapheme_indices(true).next_back() {
+                            self.value.truncate(i);
+                        }
                         self.selected = 0;
                     }
                     K::Char(c)
@@ -236,17 +239,9 @@ impl Dialog {
         rows.push(Line::default());
         if editable {
             let field = if matches!(self.field, Field::Password) {
-                "•".repeat(self.value.chars().count().min(width))
+                "•".repeat(self.value.graphemes(true).take(width).count())
             } else {
-                let mut visible = self.value.as_str();
-                let mut cells = visible.width();
-                while cells > width {
-                    let ch = visible.chars().next().expect("nonempty field");
-                    visible = &visible[ch.len_utf8()..];
-                    cells = cells
-                        .saturating_sub(unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0));
-                }
-                visible.to_owned()
+                suffix(&self.value, width).to_owned()
             };
             frame.set_cursor_position(Position::new((3 + field.width()) as u16, rows.len() as u16));
             rows.push(Line::from(format!(" › {field}")).fg(theme.text));
@@ -301,5 +296,45 @@ impl Dialog {
         });
         rows.push(Line::from(format!("  {}", fit(hint, width))).fg(theme.dim));
         frame.render_widget(Paragraph::new(rows), area);
+    }
+}
+
+#[test]
+fn dialog_clips_and_erases_whole_graphemes() {
+    use crossterm::event::KeyEvent;
+    use ratatui::{Terminal, backend::TestBackend};
+    let mut terminal = Terminal::new(TestBackend::new(12, 10)).unwrap();
+    for field in [Field::Text, Field::Password] {
+        let masked = matches!(field, Field::Password);
+        let (reply, result) = mpsc::channel();
+        let mut dialog = Dialog {
+            title: "Value".into(),
+            hint: String::new(),
+            field,
+            value: String::new(),
+            selected: 0,
+            reply,
+        };
+        // Only one spare cell. The leading two-cell glyph cannot fit.
+        dialog.event(Event::Paste("👩‍💻payload".into()));
+        let frame = terminal
+            .draw(|f| dialog.render(f, Theme::default()))
+            .unwrap();
+        let shown: String = (3..12).map(|x| frame.buffer[(x, 2)].symbol()).collect();
+        assert_eq!(
+            shown.trim_end(),
+            if masked {
+                "••••••••"
+            } else {
+                "payload"
+            }
+        );
+
+        dialog.event(Event::Paste("e\u{301}👨‍💻".into()));
+        let key = |code| Event::Key(KeyEvent::new(code, M::NONE));
+        dialog.event(key(K::Backspace));
+        dialog.event(key(K::Backspace));
+        assert!(dialog.event(key(K::Enter)));
+        assert_eq!(result.recv().unwrap().as_deref(), Some("👩‍💻payload"));
     }
 }

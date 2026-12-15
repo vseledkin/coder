@@ -473,3 +473,103 @@ read -r again"#;
         assert!(req["params"]["arguments"]["data"] == payload["data"]);
     }
 }
+
+#[test]
+fn persistent_servers_with_colliding_names_keep_separate_state() {
+    let f = Fixture {
+        home: tempfile::tempdir_in("/tmp").unwrap(),
+        ..Fixture::new()
+    };
+    let root = f.home.path();
+    let worker = r#"echo $$ >> starts
+read -r init
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r ready
+id=1
+while read -r request; do
+    id=$((id+1))
+    printf '{"jsonrpc":"2.0","id":%d,"result":{"content":[{"type":"text","text":"%d/%d"}]}}\n' "$id" "$$" "$((id-1))"
+done"#;
+    let spec = json!({"command":"/bin/sh","args":["-c",worker],"persistent":true});
+    let names = [
+        "persistent-server-000001",
+        "persistent-server-000002",
+        "Counter",
+        "counter",
+    ];
+    let mut cfg = json!({"mcp_servers":{}});
+    for name in names {
+        cfg["mcp_servers"][name] = spec.clone();
+    }
+    fs::write(root.join("config.json"), cfg.to_string()).unwrap();
+    let call = |name: &str| {
+        success(
+            f.cmd(&["mcp", "call", name, "count", "--timeout", "3"])
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let first = names.map(call);
+    let second = names.map(call);
+    for name in names {
+        success(f.cmd(&["mcp", "remove", name]).spawn().unwrap());
+    }
+    assert_eq!(
+        fs::read_to_string(root.join("starts"))
+            .unwrap()
+            .lines()
+            .count(),
+        names.len()
+    );
+    for (before, after) in first.iter().zip(second) {
+        let pid = before.strip_suffix("/1\n").unwrap();
+        assert_eq!(after, format!("{pid}/2\n"));
+    }
+}
+
+#[test]
+fn persistent_initialize_uses_the_callers_deadline_and_allows_immediate_restart() {
+    let f = Fixture {
+        home: tempfile::tempdir_in("/tmp").unwrap(),
+        ..Fixture::new()
+    };
+    let worker = r#"echo $$ >> starts
+read -r init
+if [ ! -e first ]; then
+    : > first
+    exec sleep 5
+fi
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r ready
+read -r request
+echo '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"ready"}]}}'
+read -r again"#;
+    let cfg = json!({"mcp_servers":{"slow":{"command":"/bin/sh","args":["-c",worker],"persistent":true}}});
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let invoke = |seconds: &str| {
+        f.cmd(&["mcp", "tools", "slow", "--timeout", seconds, "--json"])
+            .output()
+            .unwrap()
+    };
+    let blocked = invoke("0.4");
+    let retry = invoke("1");
+    success(f.cmd(&["mcp", "remove", "slow"]).spawn().unwrap());
+    assert_eq!(blocked.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&blocked.stderr)
+            .contains("no answer from the server in 0.4 seconds"),
+        "{blocked:?}"
+    );
+    assert!(retry.status.success(), "{retry:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&retry.stdout).unwrap(),
+        json!([{"name":"ready"}])
+    );
+    assert_eq!(
+        fs::read_to_string(f.home.path().join("starts"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+}

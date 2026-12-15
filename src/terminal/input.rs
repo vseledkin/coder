@@ -23,7 +23,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 /// Byte range of a possible unbracketed drop in this edit. A burst means
 /// that at least two consecutive characters arrived in one terminal read.
@@ -251,24 +251,41 @@ impl Screen {
         self.input = s;
         self.selected = 0;
     }
-    fn recall_input(&mut self, text: String, stored: bool) {
+    fn recall_input(&mut self, text: String, index: Option<usize>) {
         // After a restart the journal contains the original text, without
         // the transient fold. Rebuild it before interpreting the prefix.
-        if stored
-            && text.starts_with(['!', '/'])
-            && paste::large(&text)
-            && !text.starts_with("!!")
-            && !paste::literal(&text, &self.pastes)
-        {
-            self.pastes.push(text.clone());
-        }
         self.set_input(text);
+        if index.is_some_and(|i| i < self.stored_inputs)
+            && self.input.starts_with(['!', '/'])
+            && paste::large(&self.input)
+            && !self.input.starts_with("!!")
+            && !paste::literal(&self.input, &self.pastes)
+        {
+            self.register_paste(0..self.input.len());
+        } else if let Some(index) = index {
+            self.restore_marks(index);
+        }
+    }
+
+    // An edit can join the text on either side of it into a single glyph.
+    // Keep the cursor after that glyph, even when it extends into the suffix.
+    fn align_cursor(&mut self) {
+        if self.cursor == 0 || self.cursor == self.input.len() {
+            return;
+        }
+        let mut at = GraphemeCursor::new(self.cursor, self.input.len(), true);
+        if at.is_boundary(&self.input, 0) == Ok(false)
+            && let Ok(Some(end)) = at.next_boundary(&self.input, 0)
+        {
+            self.cursor = end;
+        }
     }
 
     pub(super) fn insert(&mut self, s: &str) {
         self.column = None;
-        self.input.insert_str(self.cursor, s);
+        self.replace_text(self.cursor..self.cursor, s);
         self.cursor += s.len();
+        self.align_cursor();
         self.selected = 0;
     }
     fn paste_image(&mut self, text: &str) -> bool {
@@ -329,10 +346,11 @@ impl Screen {
         } else if !self.paste_image(text) {
             self.checkpoint(false);
             let text = clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
-            if paste::large(&text) && !self.pastes.contains(&text) {
-                self.pastes.push(text.clone());
-            }
+            let start = self.cursor;
             self.insert(&text);
+            if paste::large(&text) {
+                self.register_paste(start..start + text.len());
+            }
         }
     }
 
@@ -373,7 +391,7 @@ impl Screen {
             && raw.trim_start_matches(['"', '\'']).starts_with('/')
             && let Some(file) = crate::images::pasted_path(raw)
         {
-            self.input.drain(path.start..self.cursor);
+            self.replace_text(path.start..self.cursor, "");
             self.cursor = path.start;
             self.insert_images(vec![file]);
             // The inserted reference includes its separator. Dispatch Enter.
@@ -512,12 +530,8 @@ impl Screen {
             }
             self.drops = Default::default();
             self.draft = Default::default();
-            let stored = self
-                .history
-                .iter()
-                .rposition(|row| row == value)
-                .is_some_and(|i| i < self.stored_inputs);
-            self.recall_input(value.into(), stored);
+            let index = self.history.iter().rposition(|row| row == value);
+            self.recall_input(value.into(), index);
             self.index = None;
         } else if let Some(path) = value.strip_prefix('@') {
             self.checkpoint(false);
@@ -534,7 +548,7 @@ impl Screen {
             } else {
                 value
             };
-            self.input.replace_range(at..self.cursor, value);
+            self.replace_text(at..self.cursor, value);
             self.cursor = at + value.len();
             self.selected = 0;
             if !value.ends_with('/') && !self.input[self.cursor..].starts_with(char::is_whitespace)
@@ -545,7 +559,7 @@ impl Screen {
             self.checkpoint(false);
             let tail = &self.input[self.cursor..];
             let end = self.cursor + tail.find(char::is_whitespace).unwrap_or(tail.len());
-            self.input.replace_range(..end, value);
+            self.replace_text(0..end, value);
             self.cursor = value.len();
             self.selected = 0;
         } else {
@@ -567,6 +581,7 @@ impl Screen {
         // that row access to the bytes captured for this draft.
         if self.index.is_none() {
             self.draft.text = std::mem::take(&mut self.input);
+            self.draft.marks = std::mem::take(&mut self.edits.marks);
             self.draft.drops = std::mem::take(&mut self.drops);
         } else if let Some((at, drops)) = &mut self.cleared_drops
             && *at == index
@@ -581,6 +596,7 @@ impl Screen {
             let draft = std::mem::take(&mut self.draft);
             self.drops = draft.drops;
             self.set_input(draft.text);
+            self.edits.marks = draft.marks;
             return;
         }
         if let Some((at, drops)) = &mut self.cleared_drops
@@ -588,7 +604,7 @@ impl Screen {
         {
             self.drops = std::mem::take(drops);
         }
-        self.recall_input(self.history[next].clone(), next < self.stored_inputs);
+        self.recall_input(self.history[next].clone(), Some(next));
     }
     fn forward_word(&self) -> usize {
         let tail = &self.input[self.cursor..];
@@ -673,7 +689,9 @@ impl Screen {
         tx: &mpsc::Sender<super::Input>,
         cancel: &AtomicBool,
     ) -> bool {
-        self.key_with_clipboard(k, tx, cancel, crate::images::clipboard)
+        let keep_running = self.key_with_clipboard(k, tx, cancel, crate::images::clipboard);
+        self.align_cursor();
+        keep_running
     }
 
     pub(super) fn key_with_clipboard(
@@ -927,7 +945,7 @@ impl Screen {
             K::Char('u') if ctrl => {
                 let start = self.line_at(self.cursor).start;
                 self.vi.linewise = false;
-                self.killed = self.input.drain(start..self.cursor).collect();
+                self.killed = self.cut_text(start..self.cursor);
                 self.cursor = start;
             }
             K::Char('w') if ctrl => {
@@ -938,26 +956,24 @@ impl Screen {
                     .map_or(0, |(i, _)| i);
                 let start = self.edge(start, false);
                 self.vi.linewise = false;
-                self.killed = self.input.drain(start..self.cursor).collect();
+                self.killed = self.cut_text(start..self.cursor);
                 self.cursor = start;
             }
-            K::Char('y') if ctrl => self.insert(&self.killed.clone()),
+            K::Char('y') if ctrl => self.yank_text(),
             K::Char('d') if ctrl => {
                 self.vi.linewise = false;
-                self.killed = self.input.drain(self.cursor..next).collect();
+                self.killed = self.cut_text(self.cursor..next);
             }
             K::Char('k') if ctrl => {
                 let end = self.line_at(self.cursor).end;
                 self.vi.linewise = false;
-                self.killed = self
-                    .input
-                    .drain(self.cursor..if end == self.cursor { next } else { end })
-                    .collect();
+                self.killed =
+                    self.cut_text(self.cursor..if end == self.cursor { next } else { end });
             }
             K::Char('d') if alt => {
                 let end = self.forward_word();
                 self.vi.linewise = false;
-                self.killed = self.input.drain(self.cursor..end).collect();
+                self.killed = self.cut_text(self.cursor..end);
             }
             K::Char('j') if ctrl => self.insert("\n"),
             K::Enter if alt || k.modifiers.intersects(M::SHIFT | M::CONTROL) => self.insert("\n"),
@@ -1019,7 +1035,7 @@ impl Screen {
                     return true;
                 }
                 if k.code == K::Enter && self.input[..self.cursor].ends_with('\\') {
-                    self.input.replace_range(self.cursor - 1..self.cursor, "\n");
+                    self.replace_text(self.cursor - 1..self.cursor, "\n");
                     return true;
                 }
                 if k.code == K::Enter && !self.input.trim().is_empty() {
@@ -1033,7 +1049,6 @@ impl Screen {
                     };
                     let text = std::mem::take(&mut self.input);
                     self.draft = Default::default();
-                    self.edits = Default::default();
                     self.index = None;
                     self.selected = 0;
                     self.cursor = 0;
@@ -1044,8 +1059,13 @@ impl Screen {
                     crate::images::retain_referenced(&mut drops, &text);
                     let recall = drops.recall(&text);
                     if !recall.trim().is_empty() {
+                        if recall == text {
+                            self.remember_marks();
+                        }
                         self.history.push(recall);
                     }
+                    let marks = std::mem::take(&mut self.edits.marks);
+                    self.edits = Default::default();
                     let local = expanded.is_none();
                     if local && self.local(&text) {
                         return true;
@@ -1063,6 +1083,7 @@ impl Screen {
                         self.queued.lines().push_back(super::Input {
                             text,
                             drops,
+                            marks,
                             expanded,
                             origin: super::Origin::Queued,
                         });
@@ -1084,6 +1105,7 @@ impl Screen {
                         .send(super::Input {
                             text,
                             drops,
+                            marks,
                             expanded,
                             origin: super::Origin::Draft,
                         })
@@ -1098,12 +1120,12 @@ impl Screen {
             K::End => self.cursor = self.line_at(self.cursor).end,
             K::Up | K::Down if jump => self.jump = Some(k.code == K::Down),
             K::Backspace => {
-                self.input.drain(prev..self.cursor);
+                self.replace_text(prev..self.cursor, "");
                 self.cursor = prev;
                 self.selected = 0;
             }
             K::Delete => {
-                self.input.drain(self.cursor..next);
+                self.replace_text(self.cursor..next, "");
                 self.selected = 0;
             }
             K::Up
@@ -1115,7 +1137,8 @@ impl Screen {
                 let withdrawn = self.queued.withdraw();
                 if let Some(input) = withdrawn {
                     self.drops = input.drops;
-                    self.set_input(input.text)
+                    self.set_input(input.text);
+                    self.edits.marks = input.marks;
                 } else {
                     self.history(true)
                 }

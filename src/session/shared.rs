@@ -49,6 +49,7 @@ fn saved_config(dir: &Store) -> Result<Value> {
     let config = session_json(dir, "config.json", Value::Null)?;
     ensure!(config.is_object(), "Expected a session config.json object");
     validate_progress(&config)?;
+    crate::compaction::validate_settings(&config["compaction"])?;
     Ok(config)
 }
 

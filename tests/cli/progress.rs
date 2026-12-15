@@ -371,7 +371,7 @@ fn terminal_stays_open_after_three_invisible_first_replies() {
 #[test]
 fn unsafe_or_invalid_session_config_blocks_submission_but_allows_help_and_repair() {
     use std::{os::unix::fs::symlink, process::Command};
-    for kind in ["fifo", "link", "invalid"] {
+    for kind in ["fifo", "link", "invalid", "compaction"] {
         let f = Fixture::new();
         let mut t =
             super::terminal::Terminal::sized(&f, &["--plain", "--api-base", &f.base], 30, 125);
@@ -395,15 +395,19 @@ fn unsafe_or_invalid_session_config_blocks_submission_but_allows_help_and_repair
             }
             _ => {
                 let mut cfg: Value = serde_json::from_slice(&fs::read(&backup).unwrap()).unwrap();
-                cfg["progress_updates"] = json!("no");
+                if kind == "compaction" {
+                    cfg["compaction"] = json!({"threshold_tokens":0});
+                } else {
+                    cfg["progress_updates"] = json!("no");
+                }
                 fs::write(&config, cfg.to_string()).unwrap();
             }
         }
         t.send("blocked request\r");
-        t.wait(if kind == "invalid" {
-            "progress_updates must be true or false"
-        } else {
-            "regular session file at config.json"
+        t.wait(match kind {
+            "invalid" => "progress_updates must be true or false",
+            "compaction" => "Invalid compaction.threshold_tokens",
+            _ => "regular session file at config.json",
         });
         t.send("/help\r");
         t.wait("/new /resume ID");

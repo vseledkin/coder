@@ -617,11 +617,16 @@ pub(crate) fn preview(
     store: &Store,
     client: &reqwest::blocking::Client,
     route: &Route,
+    options: &Value,
+    control: &Control,
     instructions: &str,
     text: &str,
 ) -> Result<String> {
+    control.check()?;
     let oauth = OpenAi::new(client);
     let mut http = Transport::new(store, route, &oauth, None)?;
+    http.preview = Some(control);
+    http.configure_request(options);
     http.summary_cap = Some(512);
     let input = [crate::session::message(&route.provider, "user", text)];
     let result = request(
@@ -633,6 +638,7 @@ pub(crate) fn preview(
         &[],
     )?
     .decode(&input, &mut Vec::new())?;
+    control.check()?;
     ensure!(result.cutoff.is_none(), "Incomplete preview response");
     ensure!(result.calls.is_empty(), "Unexpected tool call");
     Ok(result.text)

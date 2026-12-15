@@ -456,6 +456,88 @@ fn terminal_output_rejects_control_sequences_from_replies_and_tools() {
 }
 
 #[test]
+fn mouse_copy_includes_wide_glyphs_and_only_the_clicked_path() {
+    use base64::engine::general_purpose::STANDARD;
+    use unicode_width::UnicodeWidthStr;
+
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off","mouse":true}"#,
+    )
+    .unwrap();
+    // A remote terminal writes OSC 52 to the test PTY instead of the host clipboard.
+    let mut t = Terminal::run(
+        f.cmd(&["--api-base", &f.base])
+            .env("SSH_CONNECTION", "fixture"),
+        24,
+        98,
+    );
+    t.wait("Ask anything");
+    t.send("list files\r");
+    let path = "中文/cafe\u{301}.rs";
+    reply(
+        f.request("/responses"),
+        200,
+        text(&format!("See ({path}), please.")),
+    );
+    t.wait("please.");
+    let visible = t.visible();
+    let (y, prefix) = visible
+        .lines()
+        .enumerate()
+        .find_map(|(y, line)| Some((y + 1, line.split_once("中文")?.0)))
+        .unwrap();
+    let x = prefix.width() + 1;
+    let down = |x| format!("\x1b[<0;{x};{y}M");
+    let up = |x| format!("\x1b[<0;{x};{y}m");
+    // Double click the trailing cell of 中. Then drag backwards over both
+    // glyphs, and finally move on release without a separate motion event.
+    t.send(&format!("{}{}", down(x + 1), up(x + 1)).repeat(2));
+    t.send(&format!(
+        "{}\x1b[<32;{};{y}M{}",
+        down(x + 3),
+        x + 1,
+        up(x + 1)
+    ));
+    t.send(&format!("{}{}", down(x), up(x + 2)));
+    let raw = t.finish();
+    let copies = raw
+        .split("\x1b]52;c;")
+        .skip(1)
+        .map(|s| {
+            String::from_utf8(STANDARD.decode(s.split_once('\x07').unwrap().0).unwrap()).unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(copies, [path, "中文", "中文"]);
+}
+
+#[test]
+fn composer_keeps_the_cursor_on_a_grapheme_boundary_after_paste() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        r#"{"session_titles":"off"}"#,
+    )
+    .unwrap();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    // Paste a prefix that joins the first glyph into a single emoji. One
+    // Backspace should remove the whole emoji, keeping the suffix intact.
+    t.send("\x1b[200~💻 suffix\x1b[201~\x01\x1b[200~👩‍\x1b[201~\x7fkeep");
+    // Removing a newline can join the two halves in the same way.
+    t.send("\x1b[200~👩‍\n💻\x1b[201~\x01\x7f\x7f\r");
+    let mut request = f.request("/responses");
+    assert_eq!(
+        body(&mut request)["input"][0]["content"][0]["text"],
+        "keep suffix"
+    );
+    reply(request, 200, text("Received."));
+    t.wait("Received.");
+    t.finish();
+}
+
+#[test]
 fn auto_theme_keeps_the_active_palette_until_a_report() {
     let f = Fixture::new();
     fs::write(f.home.path().join("config.json"), r#"{"theme":"light"}"#).unwrap();
@@ -1939,6 +2021,46 @@ fn terminal_appearance_subscription_restores_only_owned_modes() {
         rows.push(row);
     }
     super::design::observe("terminalModes.json", &rows);
+}
+
+#[test]
+fn repeated_paste_labels_survive_withdrawal_but_never_reach_the_model() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"api_base": f.base, "session_titles": "off", "mid_turn_steering": false})
+            .to_string(),
+    )
+    .unwrap();
+    let mut t = Terminal::open(&f, &[]);
+    t.wait("Ask anything");
+    t.send("hold this turn\r");
+    let first = f.request("/responses");
+    t.wait("esc to interrupt");
+    let text_body = format!("/quit {}", "x".repeat(1501));
+    let paste = format!("\x1b[200~{text_body}\x1b[201~");
+    t.send(&paste);
+    t.wait("[Pasted text #1 +1 lines]");
+    t.send(&format!("\x7f{paste}{paste}"));
+    let pair = "[Pasted text #2 +1 lines][Pasted text #3 +1 lines]";
+    t.wait(pair);
+    t.send("\r");
+    t.wait_for("↳", pair);
+    t.send("\x1b[A");
+    t.wait(pair);
+    t.send(" question\r");
+    t.wait_for("↳", pair);
+    reply(first, 200, text("Ready."));
+    let mut next = f.request("/responses");
+    let request = body(&mut next);
+    let last = request["input"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        last["content"][0]["text"],
+        format!("{text_body}{text_body} question")
+    );
+    reply(next, 200, text("Received."));
+    t.wait("Received.");
+    t.finish();
 }
 
 #[test]

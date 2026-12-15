@@ -2639,6 +2639,251 @@ fn screenshot_meridiem_spacing_uses_literal_path_first_and_deduplicates() {
 }
 
 #[test]
+fn slash_command_hints_preserve_the_deployment_and_hide_private_expansions() {
+    let f = Fixture::new();
+    let root = f.home.path();
+    fs::create_dir(root.join("commands")).unwrap();
+    fs::write(
+        root.join("commands/audit.md"),
+        "PRIVATE template $ARGUMENTS",
+    )
+    .unwrap();
+    fs::write(
+        root.join("config.json"),
+        json!({
+            "api_base":f.base,"model":"team-demo","accounts":{"team-":"work"},
+            "prompt_cache_key":false,"stream":false,"next_question":true,"mid_turn_steering":false
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut term = super::terminal::Terminal::open(&f, &[]);
+    term.wait("Ask anything");
+    term.send("/audit exports --token PRIVATE-KEY\r");
+    let mut req = f.request("/responses");
+    let main = body(&mut req);
+    assert_eq!(main["model"], "team/demo@work");
+    assert!(
+        main["input"]
+            .to_string()
+            .contains("PRIVATE template exports --token PRIVATE-KEY")
+    );
+    let info = session(&f).join("session.json");
+    let saved = || serde_json::from_slice::<Value>(&fs::read(&info).unwrap()).unwrap();
+    let fallback = saved()["title"].as_str().unwrap().to_owned();
+    assert!(
+        fallback.starts_with("/audit exports") && !fallback.contains("PRIVATE"),
+        "{fallback}"
+    );
+    reply(req, 200, measured("Checked exports"));
+    let mut titles = 0;
+    for _ in 0..2 {
+        let mut request = f.request("/responses");
+        let hint = body(&mut request);
+        assert_eq!(hint["tools"], json!([]));
+        assert_eq!(hint["model"], main["model"]);
+        assert_eq!(hint["stream"], false);
+        assert!(hint.get("prompt_cache_key").is_none() && header(&request, "session_id").is_none());
+        let packed = hint["input"][0]["content"][0]["text"].as_str().unwrap();
+        assert!(packed.contains("/audit exports") && packed.contains("Checked exports"));
+        assert!(!packed.contains("PRIVATE"), "{packed}");
+        if hint["instructions"].as_str().unwrap().starts_with("Name") {
+            titles += 1;
+            reply(request, 200, text("Export audit"));
+        } else {
+            reply(request, 200, text("Check imports next?"));
+        }
+    }
+    assert_eq!(titles, 1);
+    term.wait("Check imports next?");
+    let start = Instant::now();
+    while saved()["title"] != "Export audit" {
+        assert!(start.elapsed() < Duration::from_secs(4));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    term.finish();
+    let printed = f
+        .cmd(&["-p", "/audit reports --password=PRIVATE-ARGUMENT"])
+        .spawn()
+        .unwrap();
+    let mut req = f.request("/responses");
+    assert!(
+        body(&mut req)["input"]
+            .to_string()
+            .contains("PRIVATE template reports")
+    );
+    reply(req, 200, measured("Checked reports"));
+    success(printed);
+    let rows = success(f.cmd(&["sessions", "list", "--all"]).spawn().unwrap());
+    assert!(
+        rows.contains("/audit reports") && !rows.contains("PRIVATE"),
+        "{rows}"
+    );
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn suggestions_bound_history_and_reject_tool_calls() {
+    let f = Fixture::new();
+    let root = f.home.path();
+    fs::write(
+        root.join("config.json"),
+        json!({
+            "api_base":f.base,"next_question":true,"session_titles":"off","mid_turn_steering":false,
+            "projects":{(root.canonicalize().unwrap().to_str().unwrap()):"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut term = super::terminal::Terminal::open(&f, &["--allow-bash"]);
+    term.wait("Ask anything");
+    for i in 0..9 {
+        term.send(&format!("question-{i}\r"));
+        let padding = if i < 5 {
+            String::new()
+        } else {
+            "x".repeat(3200)
+        };
+        reply(
+            f.request("/responses"),
+            200,
+            measured(&format!("{padding}answer-{i}")),
+        );
+        let mut request = f.request("/responses");
+        let hint = body(&mut request);
+        assert_eq!(hint["tools"], json!([]));
+        let packed = hint["input"][0]["content"][0]["text"].as_str().unwrap();
+        assert!(packed.chars().count() <= 10000);
+        let context: Vec<Value> = serde_json::from_str(packed).unwrap();
+        assert!((1..=8).contains(&context.len()));
+        assert!(
+            context
+                .iter()
+                .all(|e| e["text"].as_str().unwrap().chars().count() <= 3000)
+        );
+        assert!(packed.contains(&format!("answer-{i}")));
+        if i >= 4 {
+            assert!(!packed.contains("question-0"));
+        }
+        if i == 8 {
+            let mut response = bash("touch UNEXPECTED");
+            response["output"]
+                .as_array_mut()
+                .unwrap()
+                .push(text("Run suggested tool?")["output"][0].clone());
+            reply(request, 200, response);
+        } else {
+            let next = format!("Try step {i}?");
+            reply(request, 200, text(&next));
+            term.wait(&next);
+        }
+    }
+    term.wait("shortcuts");
+    std::thread::sleep(Duration::from_millis(250));
+    let raw = term.finish();
+    assert!(!raw.contains("Run suggested tool?") && !root.join("UNEXPECTED").exists());
+    assert!(f.server.try_recv().unwrap().is_none());
+    let dir = session(&f);
+    let meta: Value =
+        serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap();
+    assert_eq!(meta["model_calls"], 9);
+    assert_eq!(meta["tool_calls"], 0);
+    let history = fs::read_to_string(dir.join("transcript.json")).unwrap();
+    assert!(!history.contains("UNEXPECTED") && !history.contains("Try step"));
+}
+
+#[test]
+fn rewind_picker_drops_deleted_turns_from_followup_suggestions() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base,"next_question":true,"session_titles":"off","mid_turn_steering":false
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut t = super::terminal::Terminal::open(&f, &[]);
+    t.wait("Ask anything");
+    t.send("old request\r");
+    reply(f.request("/responses"), 200, measured("Discarded answer"));
+    reply(f.request("/responses"), 200, text("Do more?"));
+    t.wait("Do more?");
+    t.send("/rewind\r");
+    t.wait("❯ 1  old request");
+    t.send("\r");
+    t.wait("Restore conversation");
+    t.send("\x1b[B\r");
+    t.wait("Rewound to before");
+    t.wait("› old request");
+    t.send(" revised\r");
+    reply(f.request("/responses"), 200, measured("Current answer"));
+    let mut req = f.request("/responses");
+    let hint = body(&mut req)["input"].to_string();
+    assert!(
+        hint.contains("Current answer") && !hint.contains("Discarded answer"),
+        "{hint}"
+    );
+    reply(req, 200, text("What next?"));
+    t.wait("What next?");
+    t.finish();
+}
+
+#[test]
+fn dismissing_a_suggestion_closes_the_outstanding_request() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":format!("http://{}",server.local_addr().unwrap()),
+            "next_question":true,"session_titles":"off","mid_turn_steering":false
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let request = || {
+        let mut reader = BufReader::new(steering_connection(&server));
+        let mut len = 0;
+        for line in reader.by_ref().lines() {
+            let line = line.unwrap().to_ascii_lowercase();
+            if line.is_empty() {
+                break;
+            }
+            if let Some(size) = line.strip_prefix("content-length:") {
+                len = size.trim().parse::<usize>().unwrap();
+            }
+        }
+        let mut data = vec![0; len];
+        reader.read_exact(&mut data).unwrap();
+        (
+            reader.into_inner(),
+            serde_json::from_slice::<Value>(&data).unwrap(),
+        )
+    };
+    let mut t = super::terminal::Terminal::open(&f, &[]);
+    t.wait("Ask anything");
+    t.send("first request\r");
+    let (mut tcp, _) = request();
+    let data = measured("First answer").to_string();
+    write!(tcp,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",data.len()).unwrap();
+    drop(tcp);
+    let (mut pending, body) = request();
+    assert!(
+        body["instructions"]
+            .as_str()
+            .unwrap()
+            .starts_with("Predict")
+    );
+    t.wait("shortcuts");
+    t.send("/help\r");
+    t.wait("show shortcuts");
+    assert_eq!(pending.read(&mut [0]).unwrap(), 0);
+    t.finish();
+}
+
+#[test]
 fn fullscreen_title_suggestion_correction_and_scrollback() {
     let f = Fixture::new();
     let config = f.home.path().join("config.json");

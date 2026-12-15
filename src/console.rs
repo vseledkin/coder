@@ -36,6 +36,7 @@ struct Console<'a> {
     client: &'a Client,
     oauth: &'a OpenAi<'a>,
     control: Control,
+    hints: crate::hints::Hints,
     receipt: Option<&'static str>,
 }
 
@@ -228,6 +229,7 @@ pub fn run(
         client,
         oauth,
         control,
+        hints: Default::default(),
         receipt: None,
         cli,
     };
@@ -254,7 +256,11 @@ pub fn run(
             skills::expand(store, session.project_sources(store)?.as_ref(), prompt)?
                 .unwrap_or_else(|| prompt.to_owned())
         };
-        return match driver.turn(&mut session, &route, &expanded, None)?.answer {
+        let draft = (expanded != prompt).then(|| crate::terminal::Input::from(prompt.to_owned()));
+        return match driver
+            .turn(&mut session, &route, &expanded, draft.as_ref())?
+            .answer
+        {
             Ok(answer) => {
                 if !driver.cli.json {
                     ui_println!("{answer}");
@@ -279,7 +285,7 @@ pub fn run(
         };
     }
     'chat: loop {
-        let mut hints = crate::hints::Hints::default();
+        driver.hints = Default::default();
         crate::hooks::start(&session, None);
         driver
             .control
@@ -327,7 +333,8 @@ pub fn run(
                     if !crate::terminal::enabled() {
                         ui_eprint!("coder> ");
                     }
-                    let Some(input) = driver.control.line_with(|| hints.poll(&mut session)) else {
+                    let Some(input) = driver.control.line_with(|| driver.hints.poll(&mut session))
+                    else {
                         break 'chat;
                     };
                     if matches!(input.local_text(), Some("/quit" | "/exit")) {
@@ -377,7 +384,7 @@ pub fn run(
                         continue;
                     }
                 } else if matches!(refresh, Refresh::Reloaded) {
-                    hints = Default::default();
+                    driver.hints = Default::default();
                     route = session.record.route.clone();
                     driver
                         .control
@@ -405,7 +412,7 @@ pub fn run(
                 continue;
             }
             let line = input.text.trim_end();
-            hints.dismiss(line);
+            driver.hints.dismiss(line);
             if line.is_empty() {
                 continue;
             }
@@ -447,16 +454,11 @@ pub fn run(
                 continue;
             }
             let line = input.expanded.as_deref().unwrap_or(line);
-            let first_exchange = session.items.is_empty() && session.record.title.is_empty();
-            match driver
+            if let Err(error) = driver
                 .turn(&mut session, &route, line, Some(&input))
                 .and_then(|turn| turn.answer)
             {
-                Err(error) => ui_eprintln!("{error:#}"),
-                Ok(answer) if crate::terminal::enabled() && driver.control.cost_limit.is_none() => {
-                    hints.complete(store, client, &session, first_exchange, &input, &answer);
-                }
-                Ok(_) => (),
+                ui_eprintln!("{error:#}");
             }
         }
     }
@@ -519,12 +521,15 @@ impl Console<'_> {
         }
         self.control.begin();
         self.receipt = Some("error");
+        let first_exchange = s.items.is_empty() && s.record.title.is_empty();
         s.user(
             self.store,
             &self.settings,
             route,
             prompt,
-            input.and_then(crate::terminal::Input::attachments),
+            input
+                .filter(|_| self.control.interactive)
+                .and_then(crate::terminal::Input::attachments),
             match input {
                 Some(crate::terminal::Input {
                     origin: crate::terminal::Origin::Followup(lines),
@@ -592,6 +597,13 @@ impl Console<'_> {
             ui_eprintln!("{warning}");
         }
         self.receipt = Some(status);
+        if crate::terminal::enabled()
+            && self.control.cost_limit.is_none()
+            && let (Some(input), Ok(answer)) = (input, &result)
+        {
+            self.hints
+                .complete(self.store, self.client, s, first_exchange, input, answer);
+        }
         Ok(LoggedTurn { answer: result })
     }
 

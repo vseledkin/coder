@@ -23,6 +23,7 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
+use wait_timeout::ChildExt;
 
 const PROTOCOL: &str = "2025-06-18";
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -478,6 +479,7 @@ pub fn tools(
 
 struct Process {
     child: Child,
+    shutdown_grace: Duration,
     rx: mpsc::Receiver<Value>,
     output_closed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     errors: mpsc::Receiver<String>,
@@ -494,6 +496,13 @@ impl Process {
 impl Drop for Process {
     fn drop(&mut self) {
         self.child.stdin.take();
+        // EOF lets a responsive worker flush state. A stalled request or
+        // a partial write must release the worker immediately.
+        if !self.shutdown_grace.is_zero()
+            && matches!(self.child.wait_timeout(self.shutdown_grace), Ok(Some(_)))
+        {
+            return;
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -537,11 +546,14 @@ impl<'a> Rpc<'a> {
             });
             return Ok(rpc);
         }
-        if spec["persistent"] == true && spec["command"].is_string() {
+        // Older registrations can retain stale stdio fields after switching
+        // to HTTP. Use the URL shown by the server listing in that case.
+        let command = field(spec, "command").filter(|_| field(spec, "url").is_none());
+        if spec["persistent"] == true && command.is_some() {
             rpc.proxy = Some(persistent::connect(name, spec, timeout)?);
             return Ok(rpc);
         }
-        if let Some(cmd) = field(spec, "command") {
+        if let Some(cmd) = command {
             let mut command = Command::new(cmd);
             if let Some(cwd) = field(spec, "cwd") {
                 command.current_dir(cwd);
@@ -601,6 +613,7 @@ impl<'a> Rpc<'a> {
             });
             rpc.process = Some(Process {
                 child,
+                shutdown_grace: Duration::ZERO,
                 rx,
                 errors,
                 output_closed,
@@ -635,6 +648,7 @@ impl<'a> Rpc<'a> {
                 .context("Server closed input")?;
             if let Err(error) = input::send(stdin, packet, deadline) {
                 // A partial frame would corrupt the next request on a reused worker.
+                process.shutdown_grace = Duration::ZERO;
                 self.process.take();
                 if error.kind() == std::io::ErrorKind::TimedOut {
                     bail!(
@@ -750,6 +764,9 @@ impl<'a> Rpc<'a> {
         } else if message["id"] == self.id
             && (message.get("result").is_some() || !message["error"].is_null())
         {
+            if let Some(process) = &mut self.process {
+                process.shutdown_grace = self.timeout.min(Duration::from_secs(3));
+            }
             if let Some(error) = message.get("error").filter(|e| !e.is_null()) {
                 let message = field(error, "message")
                     .or_else(|| error.as_str())
@@ -818,6 +835,9 @@ impl<'a> Rpc<'a> {
             req["params"] = params;
         }
         let deadline = Instant::now() + self.timeout;
+        if let Some(process) = &mut self.process {
+            process.shutdown_grace = Duration::ZERO;
+        }
         if let Some(response) = self.send(&req, deadline)? {
             let stream = response
                 .headers()

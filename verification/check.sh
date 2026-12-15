@@ -46,6 +46,7 @@ fi
 echo 'Lean rejected the missing Rust result as expected.'
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
+cp ../src/transport/faults.rs "$dir/faults.rs"
 cp ../src/hooks/plan.rs "$dir/hooks.rs"
 cp ../src/invocation.rs "$dir/invocation.rs"
 cp ../src/chat/choice.rs "$dir/choice.rs"
@@ -93,6 +94,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedChoiceSource : (include_str "choice.rs") = Coder.Choice.source := by decide
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedChoiceSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedFaultsSource : (include_str "faults.rs") = Coder.Faults.source := by decide
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedFaultsSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -248,6 +254,7 @@ reject_changed_source() {
     echo "Lean rejected $label as expected."
 }
 reject_changed_source TraceDelta delta 's/keep <= len/keep >= len/' 'a prefix longer than the previous request'
+reject_changed_source Faults faults 's/!terminal \&\&/terminal \&\&/' 'retrying terminal provider faults'
 reject_changed_source Hooks hooks 's/if blocking/if !blocking/' 'an inverted blocking hook policy'
 reject_changed_source Invocation invocation 's/print || session/print \&\& session/' 'a subcommand overriding a print task'
 reject_changed_source Choice choice 's/if index == 0/if index == 1/' 'routing a tool call from choice one'
@@ -297,6 +304,7 @@ reject_changed_observation() {
 
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'
+reject_changed_observation replyFaults 'a lost stream delay' 's/\[1,2,2,1,10\]/[1,2,2,1,0]/'
 reject_changed_observation hookLists 'a valid hook run before a malformed entry' 's/\[1,18,0\]/[1,18,0,0]/'
 reject_changed_observation launchConflicts 'a trust change during a rejected launch' 's/\[0,2,1,1\]/[0,2,0,1]/'
 reject_changed_observation choicePackets 'accepting two primary choices' 's/\[0,3,0,0,2,1/[2,3,0,0,2,1/'

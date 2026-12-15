@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+use super::faults::{self, Kind};
 use crate::{auth::field, config::Route};
 use regex::Regex;
 use reqwest::{Response, StatusCode};
@@ -18,6 +19,58 @@ pub(super) async fn body(mut response: Response) -> String {
         }
     }
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Some gateways report a failed model call inside a successful transport.
+/// Inspect both the envelope and its error. Only use the error itself for
+/// text heuristics so echoed input cannot look like an invalid image or edit.
+pub(super) fn reply<T>(event: &Value, header: Option<f64>) -> anyhow::Result<T> {
+    use super::{Cause, InvalidImage, InvalidInput, Overflow, Retry};
+    let detail = Detail::parse(event)?;
+    if detail.quota {
+        anyhow::bail!("Provider has no credit or quota left.");
+    }
+    let error = event["response"]
+        .get("error")
+        .filter(|e| !e.is_null())
+        .or_else(|| event.get("error").filter(|e| !e.is_null()))
+        .unwrap_or(event);
+    let message = error.to_string().to_ascii_lowercase();
+    super::check_reasoning(&message)?;
+    if super::invalid_image(&message) {
+        return Err(InvalidImage(StatusCode::OK).into());
+    }
+    if super::overflow(&message) {
+        return Err(Overflow.into());
+    }
+    if matches!(
+        field(error, "code").or_else(|| field(event, "code")),
+        Some("validation_error" | "invalid_request_error")
+    ) && (detail.rejects_history()
+        || [
+            "tool call",
+            "tool_call",
+            "tool_use",
+            "function call",
+            "input_image",
+            "invalid image",
+        ]
+        .iter()
+        .any(|s| message.contains(s)))
+    {
+        return Err(InvalidInput(StatusCode::OK).into());
+    }
+    let delay = detail.delay.or(header);
+    if !faults::retryable(detail.terminal(), detail.capacity, delay.is_some()) {
+        anyhow::bail!("Provider rejected the model request");
+    }
+    Err(Retry {
+        cause: Cause::Stream,
+        delay,
+        status: Some(200),
+        reason: "Provider stream failed".into(),
+    }
+    .into())
 }
 
 #[derive(Default)]
@@ -51,9 +104,6 @@ impl Detail {
     pub fn terminal(&self) -> bool {
         self.permanent || self.quota || self.key || self.model
     }
-    pub fn requires_advice(&self) -> bool {
-        self.capacity && self.delay.is_none()
-    }
     pub fn parse(value: &Value) -> Result<Self, super::PlanLimit> {
         let mut detail = Self::default();
         detail.visit(value, 0);
@@ -71,8 +121,10 @@ impl Detail {
             self.visit(first, depth + 1);
             return;
         }
-        if let Some(ms) = value["retry_after_ms"]
+        let advice = &value["retry_after_ms"];
+        if let Some(ms) = advice
             .as_f64()
+            .or_else(|| advice.as_str()?.trim().parse::<f64>().ok())
             .filter(|n| n.is_finite() && *n >= 0.0)
         {
             self.delay = Some(ms / 1000.0);
@@ -82,27 +134,15 @@ impl Detail {
             .filter_map(|k| field(value, k))
             .chain(value.as_str())
         {
-            match code.to_ascii_lowercase().as_str() {
-                "insufficient_quota" | "quota_exceeded" | "billing_hard_limit_reached" => {
-                    self.quota = true
-                }
-                "model_not_found" => self.model = true,
-                "rate_limit_exceeded" | "rate_limit_error" => self.rate_limited = true,
-                "server_overloaded" | "policy_capacity_unavailable" => self.capacity = true,
-                "subscription_sharing_usage_limit_exceeded" => self.plan_limit = true,
-                "subscription_sharing_user_not_eligible"
-                | "subscription_sharing_unsupported_capability"
-                | "subscription_sharing_route_not_supported"
-                | "subscription_sharing_invalid_user"
-                | "chatpass_v2_scope_not_authorized"
-                | "chatpass_v2_invalid_authorization_context"
-                | "permission_error"
-                | "usage_limit_reached"
-                | "invalid_request_error"
-                | "context_length_exceeded"
-                | "content_policy_violation" => self.permanent = true,
-                "invalid_api_key" | "authentication_error" => self.key = true,
-                _ => {}
+            match faults::classify(&code.to_ascii_lowercase()) {
+                Kind::Quota => self.quota = true,
+                Kind::Model => self.model = true,
+                Kind::Rate => self.rate_limited = true,
+                Kind::Capacity => self.capacity = true,
+                Kind::Plan => self.plan_limit = true,
+                Kind::Key => self.key = true,
+                Kind::Permanent => self.permanent = true,
+                Kind::Other => {}
             }
         }
         if let Some(msg) = field(value, "message").or_else(|| field(value, "detail")) {
@@ -117,6 +157,9 @@ impl Detail {
             } else {
                 self.message = msg.into();
             }
+        }
+        if let Some(error) = value["response"].get("error") {
+            self.visit(error, depth + 1);
         }
         if let Some(error) = value.get("error") {
             self.visit(error, depth + 1);

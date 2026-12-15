@@ -2,9 +2,9 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Control, InvalidImage, Overflow, Route, interrupted, invalid_image, overflow};
+use super::{Control, Route, interrupted};
 use crate::{auth::field, config::RESPONSES, stream::Decoder};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -190,10 +190,12 @@ async fn exchange(
             continue;
         }
         let event: Value = serde_json::from_str(msg.to_text()?)?;
-        let kind = if !event["error"].is_null() {
-            "error"
-        } else {
-            field(&event, "type").unwrap_or_default()
+        // A rejected steer often carries an error object. It acknowledges
+        // one queued message and does not invalidate the current response.
+        let kind = match field(&event, "type") {
+            Some(kind @ ("response.steer.failed" | "response.steer.accepted")) => kind,
+            _ if !event["error"].is_null() => "error",
+            kind => kind.unwrap_or_default(),
         };
         if matches!(kind, "ping" | "keepalive") {
             continue;
@@ -209,32 +211,7 @@ async fn exchange(
                 current = field(&event["response"], "id").map(str::to_owned);
                 decoder = Decoder::default();
             }
-            "error" | "response.failed" => {
-                let detail = super::failure::Detail::parse(
-                    event["response"].get("error").unwrap_or(&event),
-                )?;
-                if detail.quota {
-                    bail!("Provider has no credit or quota left.");
-                }
-                let error = event.to_string().to_ascii_lowercase();
-                super::check_reasoning(&error)?;
-                if invalid_image(&error) {
-                    return Err(InvalidImage(reqwest::StatusCode::OK).into());
-                }
-                if overflow(&error) {
-                    return Err(Overflow.into());
-                }
-                if detail.terminal() || detail.requires_advice() {
-                    bail!("WebSocket model response failed")
-                }
-                return Err(super::Retry {
-                    cause: super::Cause::Stream,
-                    delay: detail.delay,
-                    status: Some(200),
-                    reason: "WebSocket model response failed".into(),
-                }
-                .into());
-            }
+            "error" | "response.failed" => return super::failure::reply(&event, None),
             _ => {
                 if let Some(data) = decoder.push(kind, &event, Some(control))? {
                     completed = Some(data)

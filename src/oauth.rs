@@ -93,7 +93,12 @@ fn claims(tokens: &Value, issuer: &str, client: &str, nonce: &str) -> Result<Val
     Ok(data)
 }
 
-pub fn apply(account: &mut Value, mut tokens: Value) -> Result<()> {
+pub enum Grant {
+    Login,
+    Refresh,
+}
+
+pub fn apply(account: &mut Value, mut tokens: Value, grant: Grant) -> Result<()> {
     for name in ["access_token", "refresh_token"] {
         ensure!(
             field(&tokens, name).is_some(),
@@ -105,20 +110,16 @@ pub fn apply(account: &mut Value, mut tokens: Value) -> Result<()> {
         .or_else(|| field(&tokens, "expires_in")?.parse().ok())
         .filter(|n| n.is_finite() && *n > 0.0)
         .context("Invalid expires_in in token response")?;
-    let scopes: Vec<_> = field(&tokens, "scope")
-        .unwrap_or("")
-        .split_whitespace()
-        .collect();
-    if !scopes.is_empty() {
+    // Only a refresh with an omitted scope inherits a previous grant. A new
+    // login, or an explicit empty or invalid scope, must establish its own.
+    if matches!(grant, Grant::Login) || tokens.get("scope").is_some() {
+        let scopes: Vec<_> = field(&tokens, "scope")
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect();
+        account["plan_usage"] = json!(scopes.contains(&PLAN));
         account["scopes"] = json!(scopes);
-    } else if account["scopes"].is_null() {
-        account["scopes"] = json!([]);
     }
-    account["plan_usage"] = json!(
-        account["scopes"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(|v| v == PLAN))
-    );
     account["token_type"] = json!(field(&tokens, "token_type").unwrap_or("Bearer"));
     account["expires_at"] = json!(now() + lifetime);
     account["saved_at"] =

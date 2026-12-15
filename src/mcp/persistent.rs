@@ -6,7 +6,10 @@ mod framing;
 
 use self::framing::exchange;
 use super::{Rpc, TIMEOUT, expand};
-use crate::{auth::Store, config};
+use crate::{
+    auth::{Store, field},
+    config,
+};
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
@@ -143,6 +146,23 @@ fn endpoint(store: &Store, name: &str, sig: &str) -> Result<PathBuf> {
         "MCP socket directory must be private: {}",
         dir.display()
     );
+    // Keep the shared socket spelling for lossless names. Distinct server
+    // registrations can otherwise share mutable state when names are cut at
+    // 20 characters, sanitized, or folded by a case-insensitive filesystem.
+    let case_alias = name.bytes().any(|b| b.is_ascii_uppercase())
+        && dir.file_name().is_some_and(|leaf| {
+            dir.with_file_name(leaf.to_ascii_uppercase())
+                .symlink_metadata()
+                .is_ok_and(|other| (other.dev(), other.ino()) == (meta.dev(), meta.ino()))
+        });
+    if short != name || case_alias {
+        let digest = Sha256::new()
+            .chain_update(sig)
+            .chain_update(name)
+            .finalize();
+        let key = crate::session::hex(&digest);
+        return Ok(dir.join(format!("{short}-{}.sock", &key[..12])));
+    }
     Ok(dir.join(file))
 }
 
@@ -207,10 +227,15 @@ pub(super) fn connect(name: &str, spec: &Value, timeout: Duration) -> Result<Pro
     let store = Store::new()?;
     let sig = signature(spec)?;
     let path = endpoint(&store, name, &sig)?;
-    let _guard = store.lock(&format!("mcp-{sig}.lock"))?;
+    let lock = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .context("Invalid MCP socket name")?;
+    let _guard = store.lock(&format!("mcp-{lock}.lock"))?;
+    let ping = json!({"op":"ping", "timeout":timeout.as_secs_f64()});
     if let Some(original) = identity(&path)? {
         match UnixStream::connect(&path) {
-            Ok(stream) => match exchange(stream, &json!({"op":"ping"}), timeout) {
+            Ok(stream) => match exchange(stream, &ping, timeout) {
                 Ok(reply) if reply["ok"] == true => return Ok(Proxy::Server(path)),
                 Ok(reply) => ensure!(
                     reply["error"] == "the server stopped",
@@ -241,7 +266,10 @@ pub(super) fn connect(name: &str, spec: &Value, timeout: Duration) -> Result<Pro
         if identity(&path)?.is_some()
             && let Ok(stream) = UnixStream::connect(&path)
         {
-            let reply = exchange(stream, &json!({"op":"ping"}), timeout)?;
+            let reply = exchange(stream, &ping, timeout)?;
+            if let Some(message) = reply["error"].as_str() {
+                bail!("{}", crate::terminal::clean(message));
+            }
             ensure!(reply["ok"] == true, "Persistent MCP server failed to start");
             return Ok(Proxy::Server(path));
         }
@@ -265,11 +293,15 @@ fn live(rpc: &mut Rpc<'_>) -> Result<bool> {
     }
 }
 
-fn dispatch(req: &mut Value, rpc: &mut Rpc<'_>) -> Result<Value> {
-    rpc.timeout = req["timeout"]
+fn request_timeout(req: &Value) -> Duration {
+    req["timeout"]
         .as_f64()
         .and_then(|t| super::parse_timeout(&t.to_string()).ok())
-        .unwrap_or(TIMEOUT);
+        .unwrap_or(TIMEOUT)
+}
+
+fn dispatch(req: &mut Value, rpc: &mut Rpc<'_>) -> Result<Value> {
+    rpc.timeout = request_timeout(req);
     match req["op"].as_str() {
         Some("ping") => {
             ensure!(live(rpc)?, "the server stopped");
@@ -296,18 +328,21 @@ pub(super) fn serve(
     let sig = signature(spec)?;
     ensure!(
         spec["persistent"] == true
-            && spec["command"].is_string()
+            && field(spec, "command").is_some()
+            && field(spec, "url").is_none()
             && expected.is_none_or(|s| s == sig),
         "Invalid persistent server"
     );
     let mut local = cfg.clone();
     local["mcp_servers"][name]["persistent"] = json!(false);
     let socket = Bound::bind(endpoint(store, name, &sig)?)?;
-    let mut rpc = Rpc::open(&local, client, name, TIMEOUT)?;
+    let mut rpc = None;
     let mut last = Instant::now();
     let mut checked = last;
     // Retire idle workers after five minutes, and changed registrations promptly.
-    while last.elapsed() < Duration::from_secs(300) && live(&mut rpc)? {
+    while last.elapsed() < Duration::from_secs(300)
+        && rpc.as_mut().map(live).transpose()? != Some(false)
+    {
         if checked.elapsed() > Duration::from_millis(400) {
             if config::settings(store)?["mcp_servers"][name] != *spec {
                 break;
@@ -324,9 +359,17 @@ pub(super) fn serve(
                 let Ok(mut req) = read_line(&mut BufReader::new(&stream)) else {
                     continue;
                 };
-                let result =
-                    dispatch(&mut req, &mut rpc).unwrap_or_else(|e| json!({"error":e.to_string()}));
-                let done = req["op"] == "stop" || !live(&mut rpc)?;
+                // Initialize on the first ping so its timeout also governs
+                // the handshake. A failed handshake retires the socket before
+                // reporting the error, allowing an immediate fresh attempt.
+                let result = match &mut rpc {
+                    Some(worker) => dispatch(&mut req, worker),
+                    None if req["op"] == "stop" => Ok(json!({"ok":true})),
+                    None => Rpc::open(&local, client, name, request_timeout(&req))
+                        .and_then(|worker| dispatch(&mut req, rpc.insert(worker))),
+                }
+                .unwrap_or_else(|e| json!({"error":e.to_string()}));
+                let done = req["op"] == "stop" || rpc.as_mut().map(live).transpose()? != Some(true);
                 if done {
                     socket.release();
                 }

@@ -102,16 +102,7 @@ impl Theme {
         }
         let mut folder = path.to_string();
         if folder.width() > room {
-            let mut n = 1;
-            let mut at = path.len();
-            for (i, ch) in path.grapheme_indices(true).rev() {
-                n += ch.width();
-                if n > room {
-                    break;
-                }
-                at = i;
-            }
-            folder = format!("…{}", &path[at..]);
+            folder = format!("…{}", suffix(path, room.saturating_sub(1)));
         }
         let mut title = Line::from("Coder").fg(self.text);
         let version = concat!("  v", env!("CARGO_PKG_VERSION"));
@@ -132,6 +123,20 @@ impl Theme {
             })
             .collect()
     }
+}
+
+/// Keep the longest suffix of whole graphemes that fits in the available cells.
+pub(super) fn suffix(s: &str, width: usize) -> &str {
+    let mut cells = 0;
+    let mut start = s.len();
+    for (i, glyph) in s.grapheme_indices(true).rev() {
+        cells += glyph.width();
+        if cells > width {
+            break;
+        }
+        start = i;
+    }
+    &s[start..]
 }
 
 pub(super) fn fit(s: &str, width: usize) -> String {

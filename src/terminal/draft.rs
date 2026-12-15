@@ -29,19 +29,7 @@ impl Screen {
         if self.prompt().is_some() || self.expanded || self.command_draft() {
             return vec![];
         }
-        let mut spans = vec![];
-        for (n, body) in self.pastes.iter().enumerate() {
-            for (i, _) in self.input.match_indices(body) {
-                spans.push((
-                    i..i + body.len(),
-                    format!(
-                        "[Pasted text #{} +{} lines]",
-                        n + 1,
-                        body.trim_end_matches('\n').matches('\n').count() + 1
-                    ),
-                ))
-            }
-        }
+        let mut spans = self.paste_spans();
         if !self.drops.is_empty() {
             for m in self.drops.output_markers(&self.input) {
                 spans.push((m.range(), m.as_str().to_owned()));
@@ -107,8 +95,12 @@ impl Screen {
             .map(str::to_owned)
             .collect();
         let mut next = 0;
-        let mut parts = Vec::with_capacity(count);
-        for input in restored {
+        let mut text = String::new();
+        let mut marks = Vec::new();
+        for (i, input) in restored.into_iter().enumerate() {
+            if i > 0 {
+                text.push_str("\n\n");
+            }
             let shell = input.shell_output();
             self.drops.extend(input.drops);
             if shell {
@@ -119,19 +111,26 @@ impl Screen {
                         break label;
                     }
                 };
-                self.drops.outputs.insert(marker.clone(), input.text);
-                parts.push(marker);
+                text.push_str(&marker);
+                self.drops.outputs.insert(marker, input.text);
             } else {
-                parts.push(input.text);
+                marks.extend(input.marks.into_iter().map(|mark| mark.shift(text.len())));
+                text.push_str(&input.text);
             }
         }
-        let mut text = parts.join("\n\n");
         let cursor = text.len();
         if !self.input.trim().is_empty() {
             text.push_str("\n\n");
+            marks.extend(
+                self.edits
+                    .marks
+                    .drain(..)
+                    .map(|mark| mark.shift(text.len())),
+            );
             text.push_str(&self.input);
         }
         self.set_input(text);
+        self.edits.marks = marks;
         self.cursor = cursor;
         self.index = None;
         count

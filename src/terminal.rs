@@ -15,6 +15,7 @@ mod markdown;
 mod notify;
 mod origin;
 mod paste;
+mod paste_labels;
 mod picker;
 mod ruler;
 mod selection;
@@ -518,6 +519,7 @@ pub(crate) struct Input {
     /// Keep the original draft for withdrawal and recovery.
     pub expanded: Option<String>,
     pub drops: crate::images::Drops,
+    marks: Vec<paste_labels::Mark>,
 }
 impl Input {
     pub(crate) fn local_text(&self) -> Option<&str> {
@@ -730,6 +732,7 @@ struct Screen {
     busy: Option<Instant>,
     queued: Queue,
     pastes: Vec<String>,
+    labels: paste_labels::Labels,
     files_loaded: Option<Instant>,
     models: picker::Models,
     expanded: bool,
@@ -968,8 +971,7 @@ impl Screen {
                     // A login or deleted-session recovery can already have
                     // restored the pending input. Keep only what it references.
                     self.foreground = None;
-                    self.pastes
-                        .retain(|body| self.input.contains(body.as_str()));
+                    self.reset_pastes();
                     crate::images::retain_referenced(&mut self.drops, &self.input);
                     self.next_clipboard = 0;
                     self.suggestion = None;
@@ -979,6 +981,7 @@ impl Screen {
                 self.log = Log::from(log);
                 self.stored_inputs = h.len();
                 self.history = h;
+                self.labels.clear_history();
                 self.cleared_drops = None;
                 self.last_escape = None;
                 self.commands = c;
@@ -1022,7 +1025,11 @@ impl Screen {
             Update::Input(text) => self.set_input(clean(&text)),
             Update::Restore(mut input) => {
                 self.waiting_for_question = false;
-                input.text = clean(&input.text);
+                let text = clean(&input.text);
+                if text != input.text {
+                    input.marks.clear();
+                    input.text = text;
+                }
                 if matches!(self.log.entries.back(), Some(Entry::User(s)) if s == &input.text) {
                     self.log.entries.pop_back();
                     self.log.invalidate();
@@ -1270,6 +1277,15 @@ impl Screen {
                         }
                     }
                     MouseEventKind::Up(MouseButton::Left) => {
+                        // The release can move past the last motion event or
+                        // be the only event after the initial press.
+                        if let Some((_, end)) = &mut self.drag
+                            && *end != (m.row, m.column)
+                        {
+                            *end = (m.row, m.column);
+                            self.select_word = false;
+                            term.draw(|f| self.render(f))?;
+                        }
                         if self.drag.take().is_some() && !self.selection.is_empty() {
                             let text = std::mem::take(&mut self.selection);
                             if let Err(err) = Self::clipboard(&text) {

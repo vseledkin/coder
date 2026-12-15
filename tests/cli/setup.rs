@@ -5,6 +5,142 @@
 use super::terminal::Terminal;
 use super::*;
 
+#[track_caller]
+fn refused_without_request(f: &Fixture, mut child: Child, expected: &str) {
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if let Some(req) = f.server.recv_timeout(Duration::from_millis(20)).unwrap() {
+            let path = req.url().to_owned();
+            reply(req, 403, json!({}));
+            let _ = child.wait();
+            panic!("Unexpected request to {path}");
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "Coder did not exit"
+        );
+    }
+    let out = child.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains(expected), "{err}");
+}
+
+#[test]
+fn sign_in_does_not_reuse_plan_scope_from_an_older_grant() {
+    let f = Fixture::new();
+    f.seed(0);
+    let (child, p) = f.browser(&[]);
+    f.grant(&p, "u", &p["nonce"], "");
+    refused_without_request(&f, child, "Plan usage was not granted");
+    let account = &f.read("auth.json")["accounts"]["u"];
+    assert_eq!(account["scopes"], json!([]));
+    assert_eq!(account["plan_usage"], false);
+}
+
+#[test]
+fn issuer_change_requires_a_fresh_registration_even_before_expiry() {
+    let f = Fixture::new();
+    f.seed(4_102_444_800);
+    let mut data = f.read("auth.json");
+    data["accounts"]["u"]["issuer"] = json!("https://old.invalid");
+    data["accounts"]["u"]["email"] = json!("old@example.com");
+    fs::write(f.home.path().join("auth.json"), data.to_string()).unwrap();
+    refused_without_request(&f, f.task(&["--auth", "chatgpt"]), "issuer changed");
+    let (login, p) = f.browser(&[]);
+    assert_eq!(p["client_id"], "dynamic_agent_client");
+    assert!(!p.contains_key("login_hint"));
+    f.grant(&p, "new", &p["nonce"], &p["scope"]);
+    success(login);
+    let data = f.read("auth.json");
+    assert_eq!(data["active"], "new");
+    assert_eq!(data["accounts"]["u"]["issuer"], "https://old.invalid");
+}
+
+#[test]
+fn discovery_keeps_rotated_credentials_but_stops_on_plan_scope_loss() {
+    for scope in ["openid profile", ""] {
+        let f = Fixture::new();
+        f.seed(0);
+        let discover = || {
+            f.cmd(&["--auth", "chatgpt", "--api-base", &f.base, "models"])
+                .spawn()
+                .unwrap()
+        };
+        let child = discover();
+        reply(
+            f.request("/api/accounts/oauth/token"),
+            200,
+            json!({"refresh_token":"rotated","access_token":"fresh","expires_in":3600,"scope":scope}),
+        );
+        refused_without_request(&f, child, "coder login");
+        let account = &f.read("auth.json")["accounts"]["u"];
+        assert_eq!(account["refresh_token"], "rotated");
+        assert_eq!(account["plan_usage"], false);
+        refused_without_request(&f, discover(), "coder login");
+        assert!(!f.home.path().join("models.json").exists());
+    }
+}
+
+#[test]
+fn a_401_cannot_resend_a_prompt_under_a_new_chatgpt_account() {
+    let f = Fixture::new();
+    f.seed(4_102_444_800);
+    let child = f.task(&["--auth", "chatgpt"]);
+    let req = f.request("/responses");
+    assert_eq!(header(&req, "Authorization"), Some("Bearer old"));
+    let (login, p) = f.browser(&["--new-account"]);
+    f.grant(&p, "other", &p["nonce"], &p["scope"]);
+    success(login);
+    reply(req, 401, json!({}));
+    refused_without_request(&f, child, "account changed");
+    let data = f.read("auth.json");
+    assert_eq!(data["active"], "other");
+    assert_eq!(data["accounts"]["u"]["access_token"], "old");
+    assert_eq!(data["accounts"]["other"]["access_token"], "access");
+}
+
+#[test]
+fn simultaneous_401s_share_one_rotation_for_the_same_chatgpt_account() {
+    let f = Fixture::new();
+    f.seed(4_102_444_800);
+    let start = || {
+        let child = f.task(&["--auth", "chatgpt"]);
+        let req = f.request("/responses");
+        assert_eq!(header(&req, "Authorization"), Some("Bearer old"));
+        (child, req)
+    };
+    let (first, a) = start();
+    let (second, b) = start();
+    reply(a, 401, json!({}));
+    reply(
+        f.request("/api/accounts/oauth/token"),
+        200,
+        json!({"refresh_token":"rotated","access_token":"fresh","expires_in":3600}),
+    );
+    let finish = |child| {
+        let req = f.request("/responses");
+        assert_eq!(header(&req, "Authorization"), Some("Bearer fresh"));
+        reply(req, 200, text("ok"));
+        assert_eq!(success(child), "ok\n");
+    };
+    finish(first);
+    // The delayed rejection describes the old token, not the new one on disk.
+    reply(b, 401, json!({}));
+    finish(second);
+}
+
+#[test]
+fn logout_stops_pending_server_retries_for_a_saved_key() {
+    let f = Fixture::new();
+    f.save(&["login", "openai"], "fixture-key");
+    let child = f.task(&["--auth", "api_key", "--api-key-env", "OPENAI_API_KEY"]);
+    let req = f.request("/responses");
+    assert_eq!(header(&req, "Authorization"), Some("Bearer fixture-key"));
+    success(f.cmd(&["logout", "openai"]).spawn().unwrap());
+    reply(req, 503, json!({}));
+    refused_without_request(&f, child, "credentials changed");
+}
+
 #[test]
 fn first_run_respects_folder_choice_and_uses_azure_deployment_immediately() {
     let f = Fixture::new();

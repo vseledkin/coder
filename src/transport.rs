@@ -3,6 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 mod failure;
+mod faults;
 pub(crate) use failure::clean as safe_message;
 mod live;
 mod proxy;
@@ -113,8 +114,9 @@ fn invalid_image(error: &str) -> bool {
         && error.contains("image")
 }
 
+#[derive(PartialEq)]
 enum Credential {
-    Plan,
+    Plan(String),
     Google,
     Key(String),
     None,
@@ -127,9 +129,6 @@ pub fn preflight(store: &Store, route: &Route) -> Result<()> {
     if route.provider == "copilot" {
         ensure!(sdk::ready(store), "Run coder login copilot.");
     } else if route.own() || route.regional_service()?.is_some() {
-        if route.mode == "chatgpt" {
-            ensure!(store.load()?.signed_in(), "Run coder login.");
-        }
         select(store, route)?;
     }
     Ok(())
@@ -178,7 +177,7 @@ pub fn credential_label(store: &Store, route: &Route) -> String {
                 "API key".into()
             }
         }
-        Ok(Credential::Plan) => "ChatGPT plan".into(),
+        Ok(Credential::Plan(_)) => "ChatGPT plan".into(),
         Ok(Credential::Google) if sdk::google_ready().is_ok() => "Google Cloud".into(),
         Ok(Credential::None) => "No API key".into(),
         _ => "Not signed in".into(),
@@ -195,7 +194,7 @@ pub(crate) fn check_credentials(store: &Store, route: &Route) -> Result<()> {
 }
 
 pub(crate) fn uses_plan(store: &Store, route: &Route) -> bool {
-    matches!(select(store, route), Ok(Credential::Plan))
+    matches!(select(store, route), Ok(Credential::Plan(_)))
 }
 
 fn select(store: &Store, route: &Route) -> Result<Credential> {
@@ -212,7 +211,11 @@ fn select(store: &Store, route: &Route) -> Result<Credential> {
         && (route.mode == "chatgpt"
             || (route.mode == "auto" && route.own() && !named && data.signed_in()))
     {
-        return Ok(Credential::Plan);
+        ensure!(
+            data.signed_in(),
+            "To sign in with ChatGPT, run `coder login`."
+        );
+        return Ok(Credential::Plan(data.active.context("Run coder login.")?));
     }
     ensure!(
         matches!(route.mode.as_str(), "auto" | "api_key"),
@@ -299,6 +302,8 @@ pub struct Transport<'a> {
     pub route: &'a Route,
     pub oauth: &'a OpenAi<'a>,
     pub control: Option<&'a Control>,
+    /// Background requests share cancellation support, without turn retries or UI events.
+    pub(crate) preview: Option<&'a Control>,
     pub summary_cap: Option<u64>,
     pub output_cap: Option<u64>,
     pub service_tier: Option<String>,
@@ -341,6 +346,7 @@ impl<'a> Transport<'a> {
             route,
             oauth,
             control,
+            preview: None,
             summary_cap: None,
             output_cap: None,
             service_tier: None,
@@ -400,7 +406,7 @@ impl<'a> Transport<'a> {
             let result = self.clients.copilot.call(
                 self.store,
                 body,
-                self.control,
+                self.control.or(self.preview),
                 self.summary_cap.is_some(),
             );
             if let Err(e) = &result
@@ -448,19 +454,30 @@ impl<'a> Transport<'a> {
         body: Option<&Value>,
         session: Option<&str>,
     ) -> Result<Value> {
-        self.with_retries(path, body, || self.attempt(path, body, session, None))
+        // Re-read credentials after a retry delay. A token may rotate for
+        // the same account, but logout or an account switch stops replay.
+        let mut first = None;
+        self.with_retries(path, body, || {
+            let source = select(self.store, self.route)?;
+            ensure!(
+                first.as_ref().is_none_or(|old| old == &source),
+                "Provider credentials changed. Retry with the intended account."
+            );
+            self.attempt(first.get_or_insert(source), path, body, session, None)
+        })
     }
 
     /// Limit every page to the time left for the entire model list.
     pub(crate) fn model_page(&self, path: &str, deadline: std::time::Instant) -> Result<Value> {
-        self.attempt(path, None, None, Some(deadline))
+        let source = select(self.store, self.route)?;
+        self.attempt(&source, path, None, None, Some(deadline))
     }
 
     fn with_retries(
         &self,
         path: &str,
         body: Option<&Value>,
-        attempt: impl Fn() -> Result<Value>,
+        mut attempt: impl FnMut() -> Result<Value>,
     ) -> Result<Value> {
         let Some(control) = self.control else {
             return attempt();
@@ -473,7 +490,7 @@ impl<'a> Transport<'a> {
                 && path == "/responses"
                 && body.is_some()
                 && control.can_steer();
-            let send = || {
+            let mut send = || {
                 let start = std::time::Instant::now();
                 let result = attempt()?;
                 self.timing.set(Timing {
@@ -507,16 +524,16 @@ impl<'a> Transport<'a> {
 
     fn attempt(
         &self,
+        source: &Credential,
         path: &str,
         body: Option<&Value>,
         session: Option<&str>,
         list_deadline: Option<std::time::Instant>,
     ) -> Result<Value> {
         let r = self.route;
-        let source = select(self.store, r)?;
         self.timing.set(Timing {
             auth: Some(match source {
-                Credential::Plan => "chatgpt",
+                Credential::Plan(_) => "chatgpt",
                 Credential::Google => "google",
                 Credential::Key(_) => "api_key",
                 Credential::None => "none",
@@ -557,12 +574,14 @@ impl<'a> Transport<'a> {
             {
                 req = req.header("x-session-id", self.session_id.to_string());
             }
-            let token = match &source {
-                Credential::Plan => Some(self.store.token(self.oauth, rejected.as_deref())?),
+            let token = match source {
+                Credential::Plan(subject) => {
+                    Some(self.store.token(self.oauth, subject, rejected.as_deref())?)
+                }
                 Credential::Google => Some(
                     self.clients
                         .google
-                        .token(rejected.is_some(), self.control)?,
+                        .token(rejected.is_some(), self.control.or(self.preview))?,
                 ),
                 Credential::Key(key) => Some(key.clone()),
                 Credential::None => None,
@@ -576,8 +595,13 @@ impl<'a> Transport<'a> {
                 req = req.bearer_auth(key);
             }
 
-            let refresh =
-                rejected.is_none() && matches!(source, Credential::Plan | Credential::Google);
+            // Credential acquisition may have blocked after a preview was dismissed.
+            if let Some(preview) = self.preview {
+                preview.check()?;
+            }
+            let refresh = self.preview.is_none()
+                && rejected.is_none()
+                && matches!(source, Credential::Plan(_) | Credential::Google);
             if self.steering
                 && self.summary_cap.is_none()
                 && path == "/responses"
@@ -626,7 +650,7 @@ impl<'a> Transport<'a> {
                 self.runtime.block_on(discovery(req, refresh))?
             } else {
                 self.runtime.block_on(Control::cancellable(
-                    self.control,
+                    self.control.or(self.preview),
                     self.exchange(req, token.as_deref(), refresh),
                 ))?
             };
@@ -765,28 +789,7 @@ fn validate_reply(path: &str, value: &mut Value) -> Result<()> {
         return Ok(());
     }
     if !value["error"].is_null() {
-        let detail = failure::Detail::parse(&value["error"])?;
-        if detail.quota {
-            bail!("Provider has no credit or quota left.");
-        }
-        let message = value["error"].to_string().to_ascii_lowercase();
-        check_reasoning(&message)?;
-        if invalid_image(&message) {
-            return Err(InvalidImage(StatusCode::OK).into());
-        }
-        if overflow(&message) {
-            return Err(Overflow.into());
-        }
-        if detail.terminal() || detail.requires_advice() {
-            bail!("Provider rejected the model request");
-        }
-        return Err(Retry {
-            cause: Cause::Stream,
-            delay: detail.delay,
-            status: Some(200),
-            reason: "Provider stream failed".into(),
-        }
-        .into());
+        return failure::reply(value, None);
     }
     let complete = if messages {
         field(value, "stop_reason").is_some() && value["content"].is_array()
@@ -881,13 +884,18 @@ async fn decode(
                     .any(|field| start.starts_with(field.as_bytes()));
             }
         } else if !sse {
-            return serde_json::from_slice(&bytes).map_err(|_| {
+            let value: Value = serde_json::from_slice(&bytes).map_err(|_| {
                 Retry::new(
                     Cause::Malformed,
                     "The provider response could not be parsed.",
                 )
-                .into()
-            });
+            })?;
+            if !value["error"].is_null()
+                || matches!(field(&value, "type"), Some("response.failed" | "error"))
+            {
+                return failure::reply(&value, retry_after);
+            }
+            return Ok(value);
         } else {
             bytes.extend_from_slice(b"\n\n");
         }
@@ -922,52 +930,7 @@ async fn decode(
                     progress = tokio::time::Instant::now();
                 }
                 match kind {
-                    "response.failed" | "error" => {
-                        let error = packet["response"]
-                            .get("error")
-                            .or_else(|| packet.get("error"))
-                            .unwrap_or(&packet);
-                        let detail = failure::Detail::parse(error)?;
-                        if detail.quota {
-                            bail!("Provider has no credit or quota left.");
-                        }
-                        let message = error.to_string().to_ascii_lowercase();
-                        check_reasoning(&message)?;
-                        if invalid_image(&message) {
-                            return Err(InvalidImage(StatusCode::OK).into());
-                        }
-                        if overflow(&message) {
-                            return Err(Overflow.into());
-                        }
-                        if matches!(
-                            field(error, "code"),
-                            Some("validation_error" | "invalid_request_error")
-                        ) && [
-                            "tool call",
-                            "tool_call",
-                            "tool_use",
-                            "function call",
-                            "input_image",
-                            "invalid image",
-                        ]
-                        .iter()
-                        .any(|s| message.contains(s))
-                        {
-                            return Err(InvalidInput(StatusCode::OK).into());
-                        }
-                        if !detail.terminal()
-                            && (!detail.requires_advice() || retry_after.is_some())
-                        {
-                            return Err(Retry {
-                                cause: Cause::Stream,
-                                delay: detail.delay.or(retry_after),
-                                status: Some(200),
-                                reason: "Provider stream failed".into(),
-                            }
-                            .into());
-                        }
-                        bail!("Model response failed or was cut off");
-                    }
+                    "response.failed" | "error" => return failure::reply(&packet, retry_after),
                     _ => {
                         if let Some(done) = decoder.push(kind, &packet, control)? {
                             if kind == "message_stop" {
