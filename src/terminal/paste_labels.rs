@@ -3,6 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 use super::Screen;
+use crossterm::event::KeyCode;
 use std::{collections::HashMap, ops::Range};
 
 #[derive(Clone)]
@@ -158,6 +159,36 @@ impl Screen {
         }
         self.move_marks(&range, 0);
         self.input.drain(range).collect()
+    }
+
+    pub(super) fn cut_word(&mut self, to: usize, key: KeyCode, last_cut: Option<KeyCode>) {
+        if to == self.cursor {
+            return;
+        }
+        let backwards = to < self.cursor;
+        let range = self.cursor.min(to)..self.cursor.max(to);
+        self.cursor = range.start;
+        self.vi.linewise = false;
+        self.edits.last_cut = Some(key);
+        if last_cut != Some(key) {
+            self.killed = self.cut_text(range);
+            return;
+        }
+        // Adjacent cuts form one yank in the original draft order.
+        let mut head = std::mem::take(&mut self.labels.cut);
+        let mut tail = self.cut_text(range);
+        if backwards {
+            std::mem::swap(&mut self.killed, &mut tail);
+            std::mem::swap(&mut head, &mut self.labels.cut);
+        }
+        head.extend(
+            self.labels
+                .cut
+                .drain(..)
+                .map(|m| m.shift(self.killed.len())),
+        );
+        self.labels.cut = head;
+        self.killed.push_str(&tail);
     }
 
     pub(super) fn yank_text(&mut self) {

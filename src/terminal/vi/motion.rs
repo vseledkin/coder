@@ -20,7 +20,7 @@ struct Run {
 }
 
 impl Screen {
-    fn vi_runs(&self, row: Range<usize>, big: bool) -> Vec<Run> {
+    fn word_runs(&self, row: Range<usize>, big: bool) -> Vec<Run> {
         let mut runs: Vec<Run> = Vec::new();
         let mut from = row.start;
         for (span, _) in self
@@ -73,7 +73,7 @@ impl Screen {
         big: bool,
         count: usize,
     ) -> Option<Range<usize>> {
-        let runs = self.vi_runs(self.line_at(self.cursor), big);
+        let runs = self.word_runs(self.line_at(self.cursor), big);
         let i = runs.iter().position(|r| r.span.contains(&self.cursor))?;
         let mut span = runs[i].span.clone();
         let mut rest = runs[i + 1..].iter().peekable();
@@ -93,14 +93,27 @@ impl Screen {
         Some(span)
     }
 
-    pub(super) fn word_motion(&self, key: char, op: Option<char>, count: usize) -> usize {
+    // The regular editor stops after the word. Vim's e stops on its last glyph.
+    pub(in crate::terminal) fn forward_word(&self) -> usize {
+        self.word_runs(0..self.input.len(), false)
+            .into_iter()
+            .find(|run| run.kind != Kind::Space && run.span.end > self.cursor)
+            .map_or(self.input.len(), |run| run.span.end)
+    }
+
+    pub(in crate::terminal) fn word_motion(
+        &self,
+        key: char,
+        op: Option<char>,
+        count: usize,
+    ) -> usize {
         let row = self.line_at(self.cursor);
         let range = if op.is_none() {
             0..self.input.len()
         } else {
             row
         };
-        let runs = self.vi_runs(range.clone(), key.is_ascii_uppercase());
+        let runs = self.word_runs(range.clone(), key.is_ascii_uppercase());
         let words = runs.iter().filter(|r| r.kind != Kind::Space);
         let at = self.cursor;
         match key.to_ascii_lowercase() {

@@ -9,12 +9,16 @@ cp -R external/FreeHand-main/tests "$work/"
 cp tests/terminal_editing.py "$work/tests/test_editing.py"
 cp tests/terminal_queue.py "$work/tests/test_queue.py"
 cp tests/terminal_notifications.py "$work/tests/test_notifications.py"
+cp tests/linux_image_paths.py "$work/tests/"
 binary=$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/coder
 test -x "$binary"
 export UV_CACHE_DIR="$PWD/target/uv-cache"
 cd "$work"
 uv venv -q --python 3.13 venv
 uv pip install -q --python venv/bin/python pytest rich prompt_toolkit
+if [ "$(uname -s)" = Linux ]; then
+    CODER_BIN="$binary" PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/linux_image_paths.py
+fi
 sed 's/sys.executable, "-m", "freehand", \*args/os.environ["CODER_BIN"], "--allow-bash", *args/' \
     tests/pty_driver.py >tests/pty_coder.py
 sed -e 's/from pty_driver import/from pty_coder import/' -e 's/Set up Freehand/Set up Coder/' \

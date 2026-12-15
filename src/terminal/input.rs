@@ -23,7 +23,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
+use unicode_segmentation::GraphemeCursor;
 
 /// Byte range of a possible unbracketed drop in this edit. A burst means
 /// that at least two consecutive characters arrived in one terminal read.
@@ -336,6 +336,7 @@ impl Screen {
     }
 
     pub(super) fn paste(&mut self, text: &str) {
+        self.edits.last_cut = None;
         if self.prompt().is_some() {
             self.checkpoint(false);
             self.insert(&clean(
@@ -606,12 +607,6 @@ impl Screen {
         }
         self.recall_input(self.history[next].clone(), Some(next));
     }
-    fn forward_word(&self) -> usize {
-        let tail = &self.input[self.cursor..];
-        let word = tail.trim_start();
-        let end = word.find(char::is_whitespace).unwrap_or(word.len());
-        self.edge(self.input.len() - word.len() + end, true)
-    }
     pub(super) fn run_external(&mut self, command: &mut Command) -> io::Result<()> {
         use wait_timeout::ChildExt;
         let exit_signal = self.exit_signal.clone();
@@ -711,6 +706,7 @@ impl Screen {
             self.ctrl_c = None;
         }
         let ctrl_x = std::mem::take(&mut self.ctrl_x);
+        let last_cut = self.edits.last_cut.take();
         let jump = alt || ctrl && matches!(k.code, K::Up | K::Down);
         let mut k = k;
         if ctrl {
@@ -748,17 +744,8 @@ impl Screen {
         if self.session_key(k, tx) {
             return true;
         }
-        let prev = self.input[..self.cursor]
-            .grapheme_indices(true)
-            .next_back()
-            .map_or(0, |(i, _)| i);
-        let next = self.cursor
-            + self.input[self.cursor..]
-                .graphemes(true)
-                .next()
-                .map_or(0, str::len);
-        let prev = self.edge(prev, false);
-        let next = self.edge(next, true);
+        let prev = self.before(self.cursor);
+        let next = self.after(self.cursor);
         if self.help {
             match k.code {
                 K::Esc | K::Char('?') => {
@@ -948,16 +935,21 @@ impl Screen {
                 self.killed = self.cut_text(start..self.cursor);
                 self.cursor = start;
             }
+            K::Char('b') if ctrl => self.cursor = prev,
+            K::Char('t') if ctrl && !self.normal => self.transpose(prev, next),
+            K::Char('b') | K::Left if alt || ctrl => {
+                self.cursor = self.word_motion('b', None, 1);
+            }
+            K::Char('f') | K::Right if alt || ctrl => {
+                self.cursor = self.forward_word();
+            }
             K::Char('w') if ctrl => {
-                let start = self.input[..self.cursor]
-                    .trim_end()
-                    .split_word_bound_indices()
-                    .next_back()
-                    .map_or(0, |(i, _)| i);
-                let start = self.edge(start, false);
-                self.vi.linewise = false;
-                self.killed = self.cut_text(start..self.cursor);
-                self.cursor = start;
+                let start = self.word_motion('B', None, 1);
+                self.cut_word(start, k.code, last_cut);
+            }
+            K::Backspace if alt || ctrl => {
+                let start = self.word_motion('b', None, 1);
+                self.cut_word(start, k.code, last_cut);
             }
             K::Char('y') if ctrl => self.yank_text(),
             K::Char('d') if ctrl => {
@@ -970,10 +962,9 @@ impl Screen {
                 self.killed =
                     self.cut_text(self.cursor..if end == self.cursor { next } else { end });
             }
-            K::Char('d') if alt => {
+            K::Char('d') | K::Delete if alt || ctrl => {
                 let end = self.forward_word();
-                self.vi.linewise = false;
-                self.killed = self.cut_text(self.cursor..end);
+                self.cut_word(end, k.code, last_cut);
             }
             K::Char('j') if ctrl => self.insert("\n"),
             K::Enter if alt || k.modifiers.intersects(M::SHIFT | M::CONTROL) => self.insert("\n"),
@@ -1115,8 +1106,10 @@ impl Screen {
             K::Char(c) if !ctrl && !alt => self.insert(&c.to_string()),
             K::Left => self.cursor = prev,
             K::Right => self.cursor = next,
+            K::Home if ctrl => self.cursor = 0,
             K::Home => self.cursor = self.line_at(self.cursor).start,
             K::End if self.scroll > 0 => self.scroll = 0,
+            K::End if ctrl => self.cursor = self.input.len(),
             K::End => self.cursor = self.line_at(self.cursor).end,
             K::Up | K::Down if jump => self.jump = Some(k.code == K::Down),
             K::Backspace => {

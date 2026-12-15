@@ -26,7 +26,7 @@ pub(super) struct Pending {
 }
 
 impl Screen {
-    fn before(&self, at: usize) -> usize {
+    pub(super) fn before(&self, at: usize) -> usize {
         self.edge(
             self.input[..at]
                 .grapheme_indices(true)
@@ -36,7 +36,7 @@ impl Screen {
         )
     }
 
-    fn after(&self, at: usize) -> usize {
+    pub(super) fn after(&self, at: usize) -> usize {
         self.edge(
             at + self.input[at..].graphemes(true).next().map_or(0, str::len),
             true,

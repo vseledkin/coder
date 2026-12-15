@@ -29,11 +29,41 @@ pub(super) struct Edits {
     undo: VecDeque<Snapshot>,
     redo: Vec<Snapshot>,
     pub(super) marks: Vec<Mark>,
+    pub(super) last_cut: Option<crossterm::event::KeyCode>,
     pub(super) typing: bool,
     pub(super) drop_path: Option<super::input::DropPath>,
 }
 
 impl Screen {
+    // Ctrl-T moves the previous glyph past the cursor. At the end of a
+    // line, swap the last pair. Treat every folded paste as one glyph.
+    pub(super) fn transpose(&mut self, prev: usize, next: usize) {
+        let line = self.line_at(self.cursor);
+        let (mid, end) = if self.cursor == line.end {
+            (prev, self.cursor)
+        } else {
+            (self.cursor, next)
+        };
+        if mid <= line.start {
+            return;
+        }
+        self.checkpoint(false);
+        let start = self.before(mid);
+        let swapped = format!("{}{}", &self.input[mid..end], &self.input[start..mid]);
+        self.input.replace_range(start..end, &swapped);
+        let boundary = start + (end - mid);
+        for mark in &mut self.edits.marks {
+            if mark.range == (start..mid) {
+                mark.range = boundary..end;
+            } else if mark.range == (mid..end) {
+                mark.range = start..boundary;
+            }
+        }
+        self.edits.marks.sort_by_key(|mark| mark.range.start);
+        self.cursor = end;
+        self.selected = 0;
+    }
+
     pub(super) fn checkpoint(&mut self, typing: bool) {
         let edits = &mut self.edits;
         if !mem::replace(&mut edits.typing, typing) || !typing {

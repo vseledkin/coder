@@ -1086,6 +1086,75 @@ fn type_keys(s: &mut Screen, keys: &str) {
 }
 
 #[test]
+fn word_shortcuts_respect_graphemes_folded_pastes_and_undo() {
+    let mut s = Screen::default();
+    s.insert("cafe\u{301}.txt");
+    press(&mut s, K::Left, M::CONTROL);
+    assert_eq!(&s.input[s.cursor..], "txt");
+    press(&mut s, K::Char('b'), M::ALT);
+    assert_eq!(&s.input[s.cursor..], ".txt");
+    press(&mut s, K::Backspace, M::ALT);
+    assert_eq!(s.input, ".txt");
+    press(&mut s, K::Char('y'), M::CONTROL);
+    assert_eq!(s.input, "cafe\u{301}.txt");
+    press(&mut s, K::Char('f'), M::ALT);
+    assert_eq!(&s.input[s.cursor..], "txt");
+    press(&mut s, K::Right, M::CONTROL);
+    assert_eq!(s.cursor, s.input.len());
+    press(&mut s, K::Char('w'), M::CONTROL);
+    assert!(s.input.is_empty());
+
+    let body = "line\n".repeat(24);
+    s.paste(&body);
+    s.paste(&body);
+    let labels = "[Pasted text #1 +24 lines][Pasted text #2 +24 lines]";
+    for (code, mods) in [(K::Char('w'), M::CONTROL), (K::Delete, M::CONTROL)] {
+        if code == K::Delete {
+            press(&mut s, K::Home, M::CONTROL);
+        }
+        press(&mut s, code, mods);
+        assert_eq!(s.input, body);
+        press(&mut s, code, mods);
+        assert!(s.input.is_empty());
+        press(&mut s, K::Char('y'), M::CONTROL);
+        assert_eq!(s.display_draft().0, labels);
+        press(&mut s, K::Char('_'), M::CONTROL);
+        assert!(s.input.is_empty());
+        press(&mut s, K::Char('_'), M::ALT);
+        assert_eq!(s.display_draft().0, labels);
+    }
+}
+
+#[test]
+fn transpose_moves_whole_graphemes_and_folded_pastes() {
+    let mut s = Screen::default();
+    for glyph in ["👩‍💻", "e\u{301}", "🇨🇦"] {
+        s.set_input(format!("A{glyph}"));
+        press(&mut s, K::Char('t'), M::CONTROL);
+        assert_eq!(s.input, format!("{glyph}A"));
+        press(&mut s, K::Char('_'), M::CONTROL);
+        assert_eq!(s.input, format!("A{glyph}"));
+    }
+    s.set_input("first\n".into());
+    press(&mut s, K::Char('t'), M::CONTROL);
+    assert_eq!(s.input, "first\n");
+    let a = "a".repeat(1501);
+    let b = "b".repeat(1501);
+    s.paste(&a);
+    s.paste(&b);
+    press(&mut s, K::Left, M::NONE);
+    press(&mut s, K::Char('t'), M::CONTROL);
+    assert_eq!(s.input, format!("first\n{b}{a}"));
+    assert_eq!(s.cursor, s.input.len());
+    assert_eq!(
+        s.display_draft().0,
+        "first\n[Pasted text #2 +1 lines][Pasted text #1 +1 lines]"
+    );
+    press(&mut s, K::Char('_'), M::CONTROL);
+    assert_eq!(s.input, format!("first\n{a}{b}"));
+}
+
+#[test]
 fn vertical_motion_remembers_a_grapheme_column_across_shorter_lines() {
     let mut s = Screen::default();
     s.history.push("earlier".into());

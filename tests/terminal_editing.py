@@ -66,6 +66,22 @@ def test_multiline_movement(run):
     run([("first\x0asecond\x1b[A\x05!\x1b[B\x01>", None)], "first!\n>second")
 
 
+@pytest.mark.parametrize("keys,expected", [
+    ("left right\x1b[1;5D>\x1b[1;5C!", "left >right!"),
+    ("first second\x1bb>\x1bf!", "first >second!"),
+    ("first\x0asecond\x1b[1;5H>\x1b[1;5F!", ">first\nsecond!"),
+    ("one two\x02!", "one tw!o"),
+    ("left src/file-name\x17ok", "left ok"),
+    ("left file.name\x1b\x7fnew", "left file.new"),
+    ("file.name\x01\x1b[3;5~new", "new.name"),
+    ("first.word\x01\x1bdother", "other.word"),
+    ("red blue green\x17\x17\x19!", "red blue green!"),
+    ("abdc\x14", "abcd"),
+])
+def test_draft_keyboard_shortcuts(run, keys, expected):
+    run([(keys, None)], expected)
+
+
 def test_find_keeps_the_draft_and_cursor(run):
     run([("abcd\x1b[D\x06needle\x06", None), ("\x03!", None)], "abc!d")
 
