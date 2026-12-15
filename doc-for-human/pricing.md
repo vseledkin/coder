@@ -1,0 +1,117 @@
+# Token usage and cost estimates
+
+[All guides](README.md)
+
+Use `/usage` for the current session or `coder stats` for a local comparison across sessions. The context ruler tracks only the latest input.
+
+## Read session totals
+
+`/usage` reports calls, input, cache hits, output and estimated cost for the
+current session. For ChatGPT plans it also gives the usage dashboard link.
+If any call lacks input or output counts, `/status`, `/usage` and session
+exports show `total tokens unknown`. A provider quote can still supply the
+cost. A reported zero remains visible.
+
+## Compare activity across clients
+
+`coder stats` compares active Coder sessions with local Codex and Claude Code
+logs in `~/.codex/sessions` and `~/.claude/projects`. It reads these files
+locally and prints aggregate usage. `--days` accepts fractions, so `--days 0.5`
+selects the last 12 hours. Coder uses journal timestamps. External logs are
+selected by file modification time and counted for the whole session.
+For Codex, each increase in cumulative usage counts toward the model active
+at that snapshot. If counters decrease, Coder keeps the latest totals and
+marks them partial and unpriced. For Claude Code, it deduplicates entries by
+message and request ID and counts anonymous calls individually. If several
+records describe the same message, the latest complete usage wins.
+Repeated identical Codex counters count once, including across model switches.
+Coder labels partial counts and omits their cache percentage. This includes
+saved cache reads and writes that exceed the input total. A recorded charge
+remains visible. Coder applies long-context rates to individual calls and
+labels API price estimates. New journals record the billing mode per call.
+For older events Coder uses the session's last recorded mode. It sums recorded charges and counts unpriced
+records separately. It leaves missing historical charges unpriced even
+when a rate for the current model is available.
+
+## What the colored bands mean
+
+The [context ruler](context.md#compare-input-rates) compares the price of
+ordinary input at different request lengths. Green is the cheaper region
+for that model. Red is the more expensive one. The colors compare two
+rates for the same model, so green on one model can cost more than red
+on another.
+
+| Bundled threshold | Example model | Input rate above the threshold |
+| ---: | --- | ---: |
+| 100,000 | `claude-haiku-5-5` | 5× |
+| 200,000 | `gemini-2.5-pro` | 2× |
+| 272,000 | `gpt-6.3-astra` | 2× |
+| 512,000 | `minimax-m3` | 2× |
+
+The [bundled profiles](../src/models.json) support one base rate and
+one optional long-context rate. The cutoff is inclusive for the base
+rate. A model can have a long-context price above its default window.
+In that case the ruler stays neutral unless the active window is larger.
+Cache and output rates can change by different factors.
+
+## Resolve a price profile
+
+Coder calculates the session total using the first available source in
+this order.
+
+1. Custom `pricing_per_token` rates in the session's `config.json`.
+2. The [bundled rates](../src/models.json) for models priced by Freehand.
+3. Synced rates in the local `models.json` cache.
+4. The cost reported by the provider.
+5. Additional Coder estimates, including GPT-6.3 Astra.
+
+Gateway prefixes, account suffixes and deployment versions are stripped
+for price lookup. The journal records per-call amounts and session totals
+round to six decimal places after each call. A provider quote is retained
+separately as `provider_cost_usd` in the usage event.
+
+## Account for cached input and missing rates
+
+Rates must be finite and nonnegative. Catalog sync skips an invalid price
+table and can still import the model's capabilities. Cache reads and writes
+must fit within the total input. A 12-hour write is part of the write count.
+Coder adds separate Anthropic cache counters to uncached input first.
+When a Chat Completions gateway reports zero cached tokens but supplies
+`prompt_cache_hit_tokens`, Coder uses the latter count.
+
+Inconsistent counters make the token totals incomplete. If either the
+counters or rates are invalid, Coder can still use a valid provider quote.
+
+## Enforce spending limits
+
+For `--max-cost-usd`, Coder counts a higher provider quote against the limit
+and carries amounts smaller than the displayed precision across requests.
+The additional amount used by the limit is saved as `cost_limit_extra_usd`
+so reopening a session keeps the same protection. If a call cannot be priced,
+the session retains its known subtotal and sets `cost_known` to false.
+A capped run then stops before the next request.
+
+## ChatGPT plans
+
+For ChatGPT plan sessions, `/usage`, `/status` and exports mark the
+API equivalent with `≈` and “at API prices”. This is an estimate, and
+does not indicate a separate API charge.
+
+## Astra rate estimate
+
+GPT-6.3 Astra Standard rates in USD per million tokens, checked December 13,
+2026 against the [OpenAI model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+and [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching).
+
+| Input tokens in one request | Input | Cached read | 30 min write | 12 h write | Output |
+|---|---:|---:|---:|---:|---:|
+| Up to 272,000 | $8 | $0.40 | $10 | $20 | $40 |
+| Above 272,000 | $16 | $0.80 | $20 | $40 | $60 |
+
+The higher rate applies to the whole request. The meter subtracts cache
+reads and writes from ordinary input and counts each write once. Other
+bundled model rates come from the Freehand reference snapshot.
+
+---
+
+[Read the context ruler](context.md) · [Models, gateways and request settings](models.md) · [Script a task and set limits](scripting.md)

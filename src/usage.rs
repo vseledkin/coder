@@ -5,7 +5,7 @@
 pub(crate) mod evidence;
 mod partition;
 mod pricing;
-pub(crate) use pricing::{Input, context_input};
+pub(crate) use pricing::{Input, PriceBreak, context_input};
 
 use crate::{auth::Store, history::grouped};
 use serde_json::{Value, json};

@@ -81,34 +81,67 @@ impl Input {
     }
 
     pub(crate) fn estimate(&self, pricing: &Value, output: u64) -> Option<f64> {
-        let tier = if !pricing["long"].is_null()
-            && self.total
-                > pricing
-                    .get("long_above")
-                    .map_or(Some(272_000), Value::as_u64)?
-        {
+        let tier = if !pricing["long"].is_null() && self.total > threshold(pricing)? {
             &pricing["long"]
         } else {
             pricing
         };
-        let [plain, read, write, out] = if tier.is_array() {
-            per_million(tier)?
-        } else if let Some(array) = tier.get("per_million") {
-            per_million(array)?
-        } else {
-            let plain = amount(&tier["input"])?;
-            [
-                plain,
-                tier.get("cached_input").map_or(Some(0.0), amount)?,
-                tier.get("cache_write").map_or(Some(plain), amount)?,
-                amount(&tier["output"])?,
-            ]
-        };
-        // A 12-hour write defaults to twice the 30-minute rate.
-        let extended = tier
-            .get("cache_write_12h")
-            .map_or(Some(2.0 * write), amount)?;
-        partition::charge(self.parts, output, [plain, read, write, extended, out])
+        partition::charge(self.parts, output, rates(tier)?)
+    }
+}
+
+fn threshold(pricing: &Value) -> Option<u64> {
+    pricing
+        .get("long_above")
+        .map_or(Some(272_000), Value::as_u64)
+}
+
+fn rates(tier: &Value) -> Option<[f64; 5]> {
+    let [plain, read, write, out] = if tier.is_array() {
+        per_million(tier)?
+    } else if let Some(array) = tier.get("per_million") {
+        per_million(array)?
+    } else {
+        let plain = amount(&tier["input"])?;
+        [
+            plain,
+            tier.get("cached_input").map_or(Some(0.0), amount)?,
+            tier.get("cache_write").map_or(Some(plain), amount)?,
+            amount(&tier["output"])?,
+        ]
+    };
+    // A 12-hour write defaults to twice the 30-minute rate.
+    let extended = tier
+        .get("cache_write_12h")
+        .map_or(Some(2.0 * write), amount)?;
+    Some([plain, read, write, extended, out])
+}
+
+/// The rate for ordinary input changes for the entire request above this count.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PriceBreak {
+    pub(crate) above: u64,
+    pub(crate) increases: bool,
+    pub(crate) multiplier: Option<f64>,
+}
+
+impl super::Meter {
+    pub(crate) fn price_break(&self) -> Option<PriceBreak> {
+        let long = self.pricing.get("long")?;
+        let above = threshold(&self.pricing)?;
+        if above == 0 || above >= self.window? {
+            return None;
+        }
+        let base = rates(&self.pricing)?[0];
+        let next = rates(long)?[0];
+        if base == next {
+            return None;
+        }
+        Some(PriceBreak {
+            above,
+            increases: next > base,
+            multiplier: (base > 0.).then(|| next / base).filter(|v| v.is_finite()),
+        })
     }
 }
 

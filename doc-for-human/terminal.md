@@ -1,0 +1,170 @@
+# Chat in the terminal
+
+[All guides](README.md)
+
+Start with `coder`. Type `?` on an empty draft for keyboard help or `/` to find a command. Press Ctrl+C to interrupt work and use `/quit` to leave.
+
+## Read the screen
+
+Run `coder` in a terminal for the full-screen conversation. Ratatui
+renders the screen and Crossterm handles terminal events and raw mode.
+The plain text header shows the version, model, connection and working
+directory. The UI and OpenAI chat run in Rust without Python. The input stays visible
+as replies and Bash output arrive. Replies support Markdown, tables and
+syntax highlighting for completed code blocks. The footer shows the
+model, reasoning effort, context usage and estimated cost when space allows. Use
+`coder --plain` for a line prompt. Redirecting a standard stream or
+setting `TERM=dumb` also selects plain mode.
+
+Consecutive model commands share a summary such as “Read 2 files, ran
+1 shell command”. The activity line shows what is running and its last
+four lines of output. Failed commands keep their status and output tail
+in view. Press Ctrl+O to expand commands, including multiline scripts and
+their output, then PgUp or PgDn to scroll. Large live previews retain
+the first and last 64 KiB. The saved command log holds the full output.
+Collapsed failures show the exit status and any explicit timeout alongside
+a shortened command. A long manual command preview shows both ends of its output.
+
+After a turn of at least 30 seconds, Coder rings the terminal bell.
+Set `"notify": "off"` in `~/.coder/config.json` to silence it. Use
+`"notify": "system"` for macOS notifications. Other platforms use the
+terminal bell for this setting.
+
+See [Read the context ruler](context.md) for the color bands and the compaction marker.
+
+## Send or withdraw a follow-up
+
+While the model works, send a text follow-up to steer it. Press Up on an
+empty draft to take back the newest queued message you typed. Up skips
+shell results. A queued message stays text even if an image named in it
+appears on disk before the next model call. On
+interruption or failure, Coder restores unsent messages in order, separated
+by blank lines, with the cursor at the end of the returned messages.
+For a custom command, Coder captures the expanded prompt at submission.
+Taking it back restores the command and arguments so you can edit them.
+
+After a final answer in full-screen chat, Coder combines the messages still
+waiting into one new prompt, separated by blank lines. It gets a fresh
+`--max-turns` budget and its own rewind point. During a tool call or a
+cutoff, queued messages go into the current turn if another step remains.
+If the turn runs out of steps, the editor returns unsent messages to you.
+
+If a turn stops while shared shell output is waiting, the editor shows
+a removable `[Command output #1]` marker. Enter sends the captured output
+as text in a regular message. Backspace removes the whole marker. File
+paths and image markers printed by the command cannot attach images.
+You can still add an image yourself alongside the marker. History recall
+keeps your typed text and leaves captured command output behind.
+
+## Interrupt a turn or exit
+
+In full-screen chat, `/help`, `/status`, `/usage`, `/skills`, `/diff`, `/copy`,
+`/theme`, `/thinking`, `/vim` and `/mouse` work during a turn. Usage reflects
+the latest reported totals. Commands such as `/new` and messages with images
+stay in the draft. Press Enter again after the turn finishes to submit them.
+Piped lines run sequentially. Ctrl+C interrupts the model request, retry
+wait or Bash process group. Use `/quit` or EOF to exit.
+On SIGTERM or SIGHUP the full-screen UI restores shell input modes and
+stops active work. An editor that leaves echo or line editing disabled
+cannot change the shell modes that Coder restores. When writing to a
+terminal, print mode filters control sequences from provider replies.
+Pipes receive the original reply, and parsed JSON preserves its contents.
+On exit, the full-screen UI writes up to 5,000 rendered lines to terminal
+scrollback. This can include command output. Unknown slash commands return
+to the draft for correction when the input is empty.
+
+## Control automatic titles and suggestions
+
+By default, after the first successful exchange in a new full-screen chat,
+Coder asks the same model for a short title in the background. Set
+`"session_titles": "off"` in `config.json` to keep the first line as the title.
+A manual `/rename` takes priority. Enable `"next_question": true` to suggest
+a follow-up after each successful exchange. Press Tab to put it in the
+draft, edit it, then press Enter to send it. Esc dismisses the suggestion.
+
+These optional requests can incur charges. They use bounded conversation
+text without Bash logs, instructions, image data or tool definitions. They
+use the typed words of queued follow-ups, excluding shell output and
+expanded command templates. Coder masks common credential arguments in
+command titles. Avoid typing secrets into prompts. Dismissing a suggestion
+cancels pending generation. These requests stay out of the transcript and session
+usage totals. Coder skips them
+when a cost cap is active and in plain, print and ACP modes.
+
+## Steer a live response
+
+Interactive OpenAI Responses sessions with GPT-6 or newer try live steering
+over WebSocket. Set `"mid_turn_steering": true` for a compatible gateway
+or `false` to use HTTP. If the handshake fails, Coder uses HTTP for the
+rest of the connection. Text follow-ups in sessions with a cost limit
+wait for the next step. A message handed to the live
+transport can no longer be withdrawn with Up. Steering honors `HTTPS_PROXY`,
+`HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`, including lowercase spellings.
+The WebSocket and HTTP model transports bypass the proxy for localhost,
+loopback addresses and matching `NO_PROXY` entries. A throttled CONNECT
+request honors the proxy's `Retry-After` delay before retrying the tunnel.
+
+You can send several follow-ups before the service acknowledges the first.
+Coder tracks them by submission order, so identical messages stay separate.
+When a continuation starts, Coder shows the accepted messages together.
+Refused messages and those still waiting at a tool call keep their order
+for the next step. Until the exchange finishes, the replies and follow-ups
+on screen are provisional. If the continuation disconnects or you press
+Escape, the full-screen terminal removes those entries and returns the
+messages to the queue. Output from commands you ran stays visible. If the
+turn stops, the editor restores unsent messages as you typed them.
+
+If Coder needs credentials before it can send a message, the full-screen
+editor offers sign-in and restores your draft, including any dropped
+images. Press Enter again when you want to send it.
+
+## Choose a connection
+
+Use `/mcp` to pick a configured server and inspect its tools. `/status` shows
+credential sources, context size, session totals, cache hits, skills, MCP
+server count and session location. It also works during a request.
+
+Use `/login` to add credentials or `/logout` to choose a saved credential
+to remove. An empty session that lacks usable credentials can switch to
+the newly configured service. Existing conversations keep their provider.
+`/new` uses the current default and honors command-line overrides.
+Choosing a different model or effort in chat replaces the corresponding
+launch override for later sessions in the same process.
+
+## Change display and input settings
+
+Display and input preferences persist in `config.json`. Auto theme checks
+the terminal background at startup and follows appearance notifications
+when supported. At startup, if the terminal gives no answer, Coder uses
+`COLORFGBG` or defaults to dark. Switching back to `/theme auto` keeps
+the current palette until a new terminal report arrives. Coder keeps delayed
+appearance replies out of your prompt. If a reply ends after a color
+value and you start typing after a pause, Coder keeps your draft editable.
+Long picker labels wrap on narrow screens. A position indicator appears
+when more choices are available. A single action taller than the available
+space shows only its visible portion. Coder keeps common Chinese and
+Japanese punctuation with the adjacent text when wrapping a reply.
+Drag to copy text without the conversation guides, or double-click a word to copy it.
+Use `/mouse off` for the terminal's own selection.
+The Vim option supports basic navigation and editing. Press Esc for
+normal mode and `i` to resume typing. The usual keys return with `/vim off`.
+New interactive sessions request provider summaries by default. The session
+keeps its `reasoning_summary` setting when resumed, including with `-p`. Set
+it to `null` in the session's `config.json` to disable the request. Providers
+vary in which summaries they support.
+
+## Show or hide reasoning summaries
+
+`/thinking` controls how Coder displays the summaries it receives. The
+default `titles` shows the current step in the activity line. `full` adds
+each title and its paragraphs to the conversation and replay. `off` hides
+them. Completed steps read “Checked tests” and interrupted steps keep
+“Checking tests”. In print mode, `-p` writes step titles to stderr and
+leaves stdout for the answer. `-p --json` streams structured events.
+For summaries without a bold heading, the activity line and print preview
+use up to 100 characters of the first line. Full mode keeps the entire
+first line, including when reopening a session.
+
+---
+
+[Keyboard shortcuts and slash commands](shortcuts.md) · [Attach screenshots and paste text](images.md) · [Resume, fork and export conversations](sessions.md)

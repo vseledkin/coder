@@ -605,6 +605,115 @@ fn ruler_shows_context_counts_and_theme_colors_at_each_boundary() {
 }
 
 #[test]
+fn ruler_prices_the_active_model_and_keeps_the_usage_overlay() {
+    use crate::{auth::Store, usage::Meter};
+    use serde_json::{Value, json};
+
+    let home = tempfile::tempdir().unwrap();
+    let store = Store(home.path().to_owned());
+    let mut meter = Meter::new(&store, "openai/gpt-6.3-astra@work", &Value::Null);
+    let tier = meter.price_break().unwrap();
+    assert_eq!(tier.above, 272_000);
+    for (count, rate) in [(272_000_u64, 8.), (272_001, 16.)] {
+        let bill = meter.record(&json!({"input_tokens":count,"output_tokens":0}), false);
+        assert!((bill.cost.unwrap() - count as f64 * rate / 1e6).abs() < 1e-9);
+    }
+    for theme in ["dark", "light"] {
+        let mut s = Screen {
+            theme: super::Theme::new(theme),
+            ..Screen::default()
+        };
+        let p = s.theme;
+        s.status.price_break = Some(tier);
+        for used in [809, 272_000, 272_001, 420_000] {
+            s.status.budget = Some(astra_budget(used));
+            let buf = draw(&mut s, 100, 24);
+            let rows = lines(&buf);
+            // 85 track cells, of which the first 22 fall in the lower tier.
+            assert_eq!(buf[(26, 21)].bg, super::theme::blend(p.band, p.ok, 0.18));
+            assert_eq!(buf[(27, 21)].bg, super::theme::blend(p.band, p.err, 0.18));
+            assert_eq!(buf[(5, 21)].fg, p.accent);
+            assert!(rows[21].ends_with("┊░┤ 1.05M"));
+            let label = rows[22].find("2× input rate above 272k").unwrap();
+            let x = rows[22][..label].chars().count() as u16;
+            assert_eq!(
+                buf[(x, 22)].fg,
+                if used > tier.above { p.err } else { p.dim }
+            );
+            assert!(rows[22].ends_with("16k reserve"));
+        }
+        for width in 12..=140 {
+            let rows = s.ruler(width, astra_budget(809));
+            assert!(rows.iter().all(|row| row.width() <= width));
+        }
+        let narrow = lines(&draw(&mut s, 32, 24));
+        assert!(!narrow[22].contains("rate"));
+        assert!(narrow[22].contains("40%"));
+        s.status.price_break = None;
+        let flat = draw(&mut s, 100, 24);
+        assert_eq!(flat[(60, 21)].fg, p.rule);
+        assert!(!lines(&flat)[22].contains("rate"));
+    }
+}
+
+#[test]
+fn ruler_suppresses_unknown_flat_and_unreachable_rates_and_honors_overrides() {
+    use crate::{auth::Store, usage::Meter};
+    use serde_json::{Value, json};
+
+    let home = tempfile::tempdir().unwrap();
+    let store = Store(home.path().to_owned());
+    for model in ["unknown", "gpt-6-astra", "claude-opus-4-8"] {
+        assert!(
+            Meter::new(&store, model, &Value::Null)
+                .price_break()
+                .is_none()
+        );
+    }
+    let custom = |pricing| {
+        Meter::new(
+            &store,
+            "gpt-6.3-astra",
+            &json!({"pricing_per_token":pricing}),
+        )
+        .price_break()
+    };
+    for long in [json!(null), json!([2, 0, 2, 9]), json!([3, -1, 3, 5])] {
+        assert!(custom(json!({"per_million":[2,0,2,5],"long":long})).is_none());
+    }
+    let discount = custom(json!({"input":2,"output":3,"long_above":100_001,
+        "long":{"input":1,"output":3}}))
+    .unwrap();
+    assert_eq!(discount.above, 100_001);
+    assert!(!discount.increases);
+    let mut s = Screen::default();
+    s.status.price_break = Some(discount);
+    s.status.budget = Some(astra_budget(0));
+    let buf = draw(&mut s, 100, 24);
+    assert_eq!(
+        buf[(5, 21)].bg,
+        super::theme::blend(s.theme.band, s.theme.err, 0.18)
+    );
+    assert_eq!(
+        buf[(60, 21)].bg,
+        super::theme::blend(s.theme.band, s.theme.ok, 0.18)
+    );
+    assert!(lines(&buf)[22].contains("lower input rate above 100,001"));
+    // Synced prices override the Astra fallback. Do not retain a stale band.
+    store
+        .write(
+            "models.json",
+            br#"{"models":{"gpt-6.3-astra":{"pricing":{"input":1,"output":3}}}}"#,
+        )
+        .unwrap();
+    assert!(
+        Meter::new(&store, "gpt-6.3-astra", &Value::Null)
+            .price_break()
+            .is_none()
+    );
+}
+
+#[test]
 fn ruler_distinguishes_early_compaction_from_reserved_space() {
     let mut s = Screen::default();
     s.status.budget = Some(Budget {

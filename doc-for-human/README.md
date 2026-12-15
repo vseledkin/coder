@@ -1,7 +1,44 @@
-# Coder documentation
+# Coder guides
 
-- [Install Coder and start a conversation](../README.md#coder)
-- [Compare Coder with Freehand](../PARITY.md#coverage-by-feature)
-- [Understand the Lean model and conformance checks](../verification/README.md)
-- [See open work from the readiness review](../doc-for-agent/backlog/README.md)
-- [Follow the Codex sign-in state machine](codex-auth.md)
+[Project home](../README.md) · [Set up Coder](getting-started.md) · [Troubleshoot a connection](diagnostics.md)
+
+## First run
+
+1. [Install Coder](getting-started.md) and confirm that the command is on your path.
+2. [Choose a provider](authentication.md) or [reuse a Codex login](codex-auth.md).
+3. [Start a conversation](terminal.md). Enable [Bash access](agents.md) only in a trusted environment.
+
+## Work in the terminal
+
+| I want to… | Read |
+| --- | --- |
+| Edit a draft, copy code or find a command | [Keyboard shortcuts and slash commands](shortcuts.md) |
+| Drop a screenshot or paste a long message | [Images and pastes](images.md) |
+| Continue, branch, rewind or export a chat | [Sessions](sessions.md) |
+| Inspect a request or edit the model's history | [Transcripts and session files](transcripts.md) |
+| Review changes, undo edits or isolate work on a branch | [Git and worktrees](git.md) |
+
+## Understand a request
+
+| Question | Guide |
+| --- | --- |
+| Where do model limits come from? | [Models, gateways and request settings](models.md) |
+| Why did a short message use hundreds of tokens? | [Context ruler, price bands and compaction](context.md) |
+| What do cache hits and plan estimates mean? | [Token usage and costs](pricing.md) |
+| Which credentials are active? | [Sign-in and storage](authentication.md) · [Codex account transitions](codex-auth.md) |
+| Why did the connection fail? | [Diagnostics and request traces](diagnostics.md) |
+
+## Connect tools and automate tasks
+
+- [Run bounded tasks and process JSON output](scripting.md)
+- [Add skills and MCP servers](skills-mcp.md)
+- [Connect an editor with ACP](acp.md)
+- [Run a standalone task directory](task-directories.md)
+- [Run a Harbor benchmark](harbor.md)
+
+## Develop and verify Coder
+
+- [Build, test and maintain the guides](development.md)
+- [Run comparisons with Freehand](parity-tests.md) · [Coverage and intentional differences](../PARITY.md)
+- [Lean model and conformance checks](../verification/README.md)
+- [Readiness backlog](../doc-for-agent/backlog/README.md)

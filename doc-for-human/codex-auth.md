@@ -1,5 +1,7 @@
 # Codex authentication in Coder
 
+[All guides](README.md)
+
 Choose **Continue with ChatGPT (codex)** or run `coder login codex`.
 Only the credential source changes. Coder uses its own prompt, models,
 Responses client, tools, sessions and traces.
@@ -57,7 +59,26 @@ Neither command signs out standalone Codex. Check the selected source
 and private file with `coder status`. A disconnected link stays disconnected
 until explicit sign-in.
 
+## Storage and refresh
+
+Coder stores the account and workspace fingerprint and the source in
+`~/.coder/auth.json`. It restricts the delegated bearer to the Responses
+and model-list routes under `https://chatgpt.com/backend-api/codex`.
+An ordinary valid file login can be used without starting Codex. Fresh
+sign-in and refresh require the `codex` CLI on `PATH`. For keyring access,
+managed authentication settings and token refresh, Coder asks the local
+[Codex app server](https://learn.chatgpt.com/docs/app-server) over stdio
+using its legacy `getAuthStatus` method. See OpenAI's
+[authentication guide](https://learn.chatgpt.com/docs/auth) for storage
+options and shared session behavior.
+
+## Verification
+
 The [Lean model](../verification/Coder/Login.lean) covers sign-in outcomes,
 source selection and cleanup. The [CLI tests](../tests/cli/codex.rs)
 compare 8 sign-in cases and 12 lifecycle cases with Lean. The remote
 OAuth service and OS keyring are outside the model.
+
+---
+
+[Sign in and manage credentials](authentication.md) · [Read the context ruler](context.md) · [Diagnose connections and inspect traces](diagnostics.md)

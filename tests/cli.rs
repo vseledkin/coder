@@ -14,6 +14,8 @@ mod compaction;
 mod copilot;
 #[path = "cli/design.rs"]
 mod design;
+#[path = "cli/docs.rs"]
+mod docs;
 #[path = "cli/gateway.rs"]
 mod gateway;
 #[path = "cli/git_parity.rs"]

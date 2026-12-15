@@ -326,7 +326,7 @@ integer amounts and classifies fields as absent, valid or invalid. JSON
 decoding, floating point conversion, formatting and the Rust compiler
 remain outside the proof.
 
-With [Harbor and Docker](../README.md#run-a-harbor-benchmark) installed,
+With [Harbor and Docker](../doc-for-human/harbor.md) installed,
 `make prove-harbor` runs seven trials. [The exporter](../tests/harbor_results.py)
 compares saved metadata with Harbor's published results and writes one
 numeric row per trial. Each optional total uses zero for absence and the

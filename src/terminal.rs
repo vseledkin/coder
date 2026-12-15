@@ -73,6 +73,7 @@ struct Status {
     auth: String,
     cwd: String,
     budget: Option<crate::compaction::Budget>,
+    price_break: Option<crate::usage::PriceBreak>,
     cost: Option<String>,
 }
 enum Update {
@@ -426,6 +427,7 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
         auth: clean(&auth),
         cwd: clean(&cwd.to_string_lossy()),
         budget: crate::compaction::budget(s, r),
+        price_break: s.meter.price_break(),
         cost: s
             .meter
             .known_cost()
