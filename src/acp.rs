@@ -205,8 +205,11 @@ impl Server {
             false,
         )
         .map_err(|_| BUSY)?;
-        session.set_bash(self.cli.allow_bash).map_err(|_| FAILED)?;
+        // Save the reserved MCP names with the mode that produced the
+        // existing history. The next prompt reopens this session and needs
+        // to see a chat-to-Bash transition to add the project context.
         session.record.save_info(&session.dir).map_err(|_| FAILED)?;
+        session.set_bash(self.cli.allow_bash).map_err(|_| FAILED)?;
         if load {
             self.sink(&sid, cwd.clone())
                 .replay(&session.dir, crate::images::limit(&session.record.config))

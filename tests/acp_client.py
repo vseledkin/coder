@@ -411,3 +411,56 @@ def test_sdk_interruption_and_rewind_keep_result_with_last_command(agent, tmp_pa
         asyncio.run(asyncio.wait_for(run(), 25))
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize("agent", ["freehand", "coder"])
+def test_sdk_stdio_worker_releases_its_files_on_disconnect(agent, tmp_path, monkeypatch):
+    """Check real worker lifetime, including literal multiline settings, without polling a PID."""
+    from acp.schema import EnvVariable, McpServerStdio
+    from mcp_interop import WORKER
+
+    srv = setup_provider(monkeypatch, [])
+    worker = tmp_path / "locked.py"
+    worker.write_text("""
+import fcntl
+held = open("worker.lock", "w")
+fcntl.flock(held, fcntl.LOCK_EX)
+""" + WORKER)
+    literal = "line-one\n${HOME}\r\nline-three"
+    spec = McpServerStdio(name="counter", command=sys.executable, args=[str(worker)],
+                          env=[EnvVariable(name="TAG", value=literal)])
+
+    async def run():
+        cwd = str(tmp_path.resolve())
+        async with connect(agent) as (client, _):
+            sid = (await client.new_session(cwd=cwd, mcp_servers=[spec])).session_id
+            directory = session.sessions_dir() / sid
+            marker = directory / ".state/acp-mcp.json"
+            socket = json.loads(marker.read_text())["socket"]
+            assert os.path.exists(socket)
+            proc = await asyncio.create_subprocess_exec(
+                os.environ["CODER_BIN"], "mcp", "call", "counter", "increment", '{"delta":1}', "--timeout", "3",
+                cwd=cwd, env=dict(os.environ, CODER_SESSION=str(directory), FREEHAND_SESSION=str(directory)),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            stdout, stderr = await proc.communicate()
+            assert proc.returncode == 0, stderr
+            assert json.loads(stdout)[1:] == [1, cwd, literal]
+            with (tmp_path / "worker.lock").open() as probe:
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert all(b"line-three" not in p.read_bytes() for p in directory.rglob("*") if p.is_file())
+        assert not os.path.exists(socket)
+        with (tmp_path / "worker.lock").open() as probe:
+            async with asyncio.timeout(3):
+                while True:
+                    try:
+                        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        await asyncio.sleep(.02)
+        assert not srv.requests
+
+    try:
+        asyncio.run(asyncio.wait_for(run(), 15))
+    finally:
+        srv.close()

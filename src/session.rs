@@ -12,7 +12,7 @@ pub(crate) use shared::Refresh;
 pub(crate) mod task;
 
 use self::recovery::Recovery;
-use crate::history::{self, Record};
+use crate::history::{self, Record, files, session_json};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -171,7 +171,7 @@ const STATE: &str = ".state/checkpoint.json";
 const PENDING: &str = ".state/pending.json";
 
 fn read<T: serde::de::DeserializeOwned>(dir: &Store, path: &str) -> Result<T> {
-    let raw = fs::read(dir.0.join(path)).with_context(|| format!("Cannot read {path}"))?;
+    let raw = files::read(dir, path).with_context(|| format!("Cannot read {path}"))?;
     serde_json::from_slice(&raw).with_context(|| format!("Invalid {path}"))
 }
 
@@ -271,7 +271,7 @@ impl Session {
                 &self.template,
                 self.record.config["progress_updates"] == true,
             )?;
-            let mut messages: Vec<Value> = self.dir.read("messages.json", vec![])?;
+            let mut messages: Vec<Value> = session_json(&self.dir, "messages.json", vec![])?;
             let mut items = crate::conversion::convert(
                 &self.items,
                 &old.provider,
@@ -431,6 +431,7 @@ impl Session {
             Some(file) => file,
             None => history::lock(&dir)?,
         };
+        history::validate_layout(&dir)?;
         let resume = !new
             && (!task
                 || dir.0.join(TRANSCRIPT).try_exists()?
@@ -533,11 +534,15 @@ impl Session {
             record.config["project_instructions"] =
                 json!(project::Project::at(&record.cwd)?.trusted(settings));
         }
-        let stored = (resume || task)
-            .then(|| dir.0.join("prompt.md"))
-            .filter(|path| path.is_file())
-            .map(fs::read_to_string)
-            .transpose()?;
+        let stored = if resume || task {
+            match files::text(&dir, "prompt.md") {
+                Ok(template) => Some(template),
+                Err(e) if e.kind() == ErrorKind::NotFound => None,
+                Err(e) => return Err(e.into()),
+            }
+        } else {
+            None
+        };
         let template = if let Some(template) =
             stored.filter(|s| task || s.trim_end() != CHAT_PROMPT)
         {
@@ -734,15 +739,21 @@ impl Session {
         copy.write_prompt()?;
         crate::snapshots::fork(&self.dir, &copy.dir)?;
         for path in ["messages.json", "log/journal.jsonl", "snapshots.json"] {
-            if self.dir.0.join(path).is_file() {
-                fs::copy(self.dir.0.join(path), copy.dir.0.join(path))?;
+            match files::reader(&self.dir, path) {
+                Ok(mut source) => {
+                    let mut target = tempfile::NamedTempFile::new_in(&copy.dir.0)?;
+                    std::io::copy(&mut source, target.as_file_mut())?;
+                    target.persist(copy.dir.0.join(path))?;
+                }
+                Err(e) if e.kind() == ErrorKind::NotFound => (),
+                Err(e) => return Err(e.into()),
             }
         }
         copy.log(json!({"type":"fork_origin"}))?;
         copy.items = self.items.clone();
         copy.rollback = self.rollback.clone();
         copy.context_estimate = self.context_estimate;
-        if let Ok(bytes) = fs::read(self.dir.0.join("task.md")) {
+        if let Ok(bytes) = files::read(&self.dir, "task.md") {
             copy.dir.write("task.md", &bytes)?;
         }
         copy.log(json!({"type":"fork","parent":self.record.id}))?;
@@ -835,7 +846,10 @@ impl Session {
         )?;
         match delivery {
             Delivery::Command(original) => {
-                images.recall = attachments.map(|drops| drops.recall(original));
+                images.recall = Some(attachments.map_or_else(
+                    || crate::hints::public_text(original),
+                    |drops| drops.recall(original),
+                ));
             }
             Delivery::Queued { shell: true, .. } => images.recall = Some(String::new()),
             Delivery::Followup(lines) => {
@@ -950,7 +964,8 @@ impl Session {
         if self.record.agent {
             let path = self.dir.0.join("prompt.md");
             if !path.try_exists()?
-                || self.needs_context && fs::read_to_string(path)?.trim_end() == CHAT_PROMPT
+                || self.needs_context
+                    && files::text(&self.dir, "prompt.md")?.trim_end() == CHAT_PROMPT
             {
                 self.write_prompt()?;
             }
@@ -958,7 +973,7 @@ impl Session {
         let queued = matches!(delivery, Delivery::Queued { .. });
         let steered = matches!(delivery, Delivery::Queued { steered: true, .. });
         if !queued {
-            let mut messages: Vec<Value> = self.dir.read("messages.json", vec![])?;
+            let mut messages: Vec<Value> = session_json(&self.dir, "messages.json", vec![])?;
             let mut entry = json!({
                 "items": self.items.len(), "commit": null, "text":text,"time": crate::auth::now()
             });
@@ -1061,13 +1076,13 @@ impl Session {
     }
 
     fn load_shared(&mut self, fork: bool, task: bool) -> Result<()> {
-        let mut meta: Value = match self.dir.read(".state/meta.json", json!({})) {
+        let mut meta: Value = match session_json(&self.dir, ".state/meta.json", json!({})) {
             Ok(value) if value.is_object() => value,
             Err(e) if !fork || e.is::<std::io::Error>() => return Err(e),
             _ if fork => json!({}),
             _ => anyhow::bail!("Invalid session metadata"),
         };
-        let raw = match fs::read(self.dir.0.join(TRANSCRIPT)) {
+        let raw = match files::read(&self.dir, TRANSCRIPT) {
             Ok(bytes) => Some(bytes),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
@@ -1353,7 +1368,7 @@ impl Session {
     }
 
     fn edit(&mut self, when: &str, tail: usize) -> Result<Option<String>> {
-        let raw = match fs::read(self.dir.0.join(TRANSCRIPT)) {
+        let raw = match files::read(&self.dir, TRANSCRIPT) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 return Ok(Some(
@@ -1580,7 +1595,7 @@ impl Session {
         estimate: u64,
     ) -> Result<std::path::PathBuf> {
         ensure!(
-            Sha256::digest(fs::read(self.dir.0.join(TRANSCRIPT))?)[..] == self.hash,
+            Sha256::digest(files::read(&self.dir, TRANSCRIPT)?)[..] == self.hash,
             "Transcript changed during compaction"
         );
         let path = format!(

@@ -19,7 +19,7 @@ pub(crate) struct Point {
 
 impl Session {
     pub(crate) fn rewind_points(&self) -> Result<Vec<Point>> {
-        let records: Vec<Value> = self.dir.read("messages.json", vec![])?;
+        let records: Vec<Value> = history::session_json(&self.dir, "messages.json", vec![])?;
         let users: Vec<_> = history::timeline(&self.dir)?
             .into_iter()
             .filter(|e| {
@@ -115,7 +115,7 @@ impl Session {
 
     pub(crate) fn check_rewind(&self) -> Result<()> {
         ensure!(
-            Sha256::digest(std::fs::read(self.dir.0.join(TRANSCRIPT))?)[..] == self.hash,
+            Sha256::digest(history::files::read(&self.dir, TRANSCRIPT)?)[..] == self.hash,
             "Transcript changed since the last turn. Reopen the session before rewinding."
         );
         Ok(())
@@ -128,7 +128,7 @@ impl Session {
         at: usize,
         files_kept: bool,
     ) -> Result<()> {
-        let mut records: Vec<Value> = self.dir.read("messages.json", vec![])?;
+        let mut records: Vec<Value> = history::session_json(&self.dir, "messages.json", vec![])?;
         self.dir.write(
             &format!("log/outputs/rewind-{}.json", uuid::Uuid::new_v4()),
             &serde_json::to_vec(&Snapshot { items: &self.items })?,

@@ -89,6 +89,45 @@ fn worktree_removal_preserves_saved_conversations() {
 }
 
 #[test]
+fn worktree_removal_preserves_the_project_of_a_nested_checkout() {
+    let f = Fixture::new();
+    let root = repo(&f, "repo");
+    let parent = ok(&f, &root, &["worktree", "add", "task/parent"]);
+    let parent = parent.strip_suffix('\n').unwrap();
+    let child = f
+        .cmd(&[
+            "--api-base",
+            &f.base,
+            "--worktree",
+            "task/nested",
+            "-p",
+            "ask",
+        ])
+        .current_dir(parent)
+        .spawn()
+        .unwrap();
+    super::reply(f.request("/responses"), 200, super::text("first"));
+    super::success(child);
+    let saved = super::runtime::session(&f);
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(saved.join("session.json")).unwrap()).unwrap();
+    assert_ne!(record["cwd"], parent);
+    assert_eq!(record["project"], parent);
+    let out = run(&f, &root, &["worktree", "remove", parent]);
+    assert!(
+        !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("session"),
+        "{out:?}"
+    );
+    let child = f
+        .cmd(&["-c", "-p", "again"])
+        .current_dir(parent)
+        .spawn()
+        .unwrap();
+    super::reply(f.request("/responses"), 200, super::text("second"));
+    assert_eq!(super::success(child), "second\n");
+}
+
+#[test]
 fn first_push_tracks_only_an_unambiguous_remote() {
     let f = Fixture::new();
     let root = repo(&f, "repo");
@@ -420,7 +459,13 @@ fn worktree_operations_refuse_redirected_paths_before_writing() {
 
 #[test]
 fn ignored_unicode_aliases_survive_worktree_merges() {
-    for incoming in ["e\u{301}", "É"] {
+    for (local, incoming) in [
+        ("é", "e\u{301}"),
+        ("é", "É"),
+        ("ς", "Σ"),
+        ("µ", "Μ"),
+        ("ß", "SS"),
+    ] {
         let f = Fixture::new();
         let root = repo(&f, "repo");
         git(&root, &["config", "core.precomposeunicode", "false"]);
@@ -439,10 +484,14 @@ fn ignored_unicode_aliases_survive_worktree_merges() {
         fs::write(checkout.join(incoming), "incoming").unwrap();
         git(checkout, &["add", "-f", "--", incoming]);
         git(checkout, &["commit", "-m", "feature"]);
-        fs::write(root.join("é"), "personal").unwrap();
+        fs::write(root.join(local), "personal").unwrap();
         let before = git(&root, &["rev-parse", "HEAD"]);
         let out = run(&f, checkout, &["worktree", "merge"]);
-        assert_eq!(fs::read(root.join("é")).unwrap(), b"personal");
+        assert_eq!(
+            fs::read(root.join(local)).unwrap(),
+            b"personal",
+            "{local} vs {incoming}"
+        );
         assert!(!out.status.success(), "{out:?}");
         assert!(
             String::from_utf8_lossy(&out.stderr).contains("ignored"),

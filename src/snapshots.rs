@@ -9,7 +9,7 @@ mod restore;
 pub(crate) use diff::diff;
 pub(crate) use restore::{Plan, rewind, undo};
 
-use crate::{auth::Store, project::Project};
+use crate::{auth::Store, history::session_json, project::Project};
 use anyhow::{Context, Result, ensure};
 use nix::{
     sys::signal::{Signal, killpg},
@@ -410,16 +410,15 @@ fn finish(dir: &Store, before: String, position: usize) -> Result<()> {
     {
         return Ok(());
     }
-    let mut changes: Vec<Change> = dir.read(INDEX, Vec::new())?;
-    let mut records: Vec<Value> = dir.read("messages.json", vec![])?;
+    let mut changes: Vec<Change> = session_json(dir, INDEX, Vec::new())?;
+    let mut records: Vec<Value> = session_json(dir, "messages.json", vec![])?;
     let mut fields = serde_json::Map::new();
     if let Some(last) = records.get_mut(position) {
+        let draft = crate::history::recall(last, last["text"].as_str().unwrap_or_default());
         fields.insert(
             "label".into(),
             json!(
-                last["text"]
-                    .as_str()
-                    .unwrap_or_default()
+                crate::hints::public_text(&draft)
                     .chars()
                     .take(200)
                     .collect::<String>()

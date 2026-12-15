@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub(crate) mod files;
 mod playback;
 mod selection;
 mod timeline;
@@ -105,7 +106,7 @@ pub(crate) fn clip_title(text: &str) -> String {
 }
 
 fn first_title(dir: &Store) -> Option<String> {
-    let transcript: Value = dir.read("transcript.json", Value::Null).ok()?;
+    let transcript: Value = session_json(dir, "transcript.json", Value::Null).ok()?;
     let messages = transcript.get("items").unwrap_or(&transcript).as_array()?;
     let content = &messages.iter().find(|m| m["role"] == "user")?["content"];
     let text = match content.as_str() {
@@ -128,29 +129,71 @@ fn first_title(dir: &Store) -> Option<String> {
 // Optional files may be absent from older sessions. Never follow imported
 // links or wait for a writer on a named pipe while listing their contents.
 fn check_file(dir: &Store, name: &str) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
     match fs::symlink_metadata(dir.0.join(name)) {
-        Ok(meta) => ensure!(meta.is_file(), "Expected a regular session file at {name}"),
+        Ok(meta) => {
+            ensure!(meta.is_file(), "Expected a regular session file at {name}");
+            if matches!(name, files::JOURNAL | "log/harness.log") {
+                ensure!(
+                    meta.nlink() == 1,
+                    "Expected a private session log at {name}"
+                );
+            }
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(e.into()),
     }
     Ok(())
 }
 
+/// Validate the layout under the session lock before creating outputs,
+/// recovering state or copying any part of an imported session.
+pub(crate) fn validate_layout(dir: &Store) -> Result<()> {
+    for name in [".state", "log", "log/outputs"] {
+        match fs::symlink_metadata(dir.0.join(name)) {
+            Ok(meta) => ensure!(meta.is_dir(), "Invalid session directory at {name}"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    for name in [
+        "session.json",
+        "config.json",
+        "messages.json",
+        "transcript.json",
+        "prompt.md",
+        "task.md",
+        "snapshots.json",
+        ".state/meta.json",
+        ".state/pending.json",
+        ".state/checkpoint.json",
+        ".state/transcript.last_good.json",
+        files::JOURNAL,
+        "log/harness.log",
+    ] {
+        check_file(dir, name)?;
+    }
+    Ok(())
+}
+
 /// Read regular session settings or metadata without following replacement links.
-pub(crate) fn session_json(dir: &Store, name: &str, missing: Value) -> Result<Value> {
+pub(crate) fn session_json<T: serde::de::DeserializeOwned>(
+    dir: &Store,
+    name: &str,
+    missing: T,
+) -> Result<T> {
     read_json(dir, name, missing, false)
 }
 
 // Only optional display data can fall back on a malformed JSON document.
 // File safety checks and I/O errors are enforced for every reader.
-fn read_json(dir: &Store, name: &str, missing: Value, optional: bool) -> Result<Value> {
-    // A replacement can race the directory scan. Check the descriptor we
-    // actually opened, and never wait for a writer if the file became a pipe.
-    let file = match fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-        .open(dir.0.join(name))
-    {
+fn read_json<T: serde::de::DeserializeOwned>(
+    dir: &Store,
+    name: &str,
+    missing: T,
+    optional: bool,
+) -> Result<T> {
+    let file = match files::reader(dir, name) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(missing),
         Err(e) if e.raw_os_error() == Some(nix::libc::ELOOP) => {
@@ -158,10 +201,6 @@ fn read_json(dir: &Store, name: &str, missing: Value, optional: bool) -> Result<
         }
         Err(e) => return Err(e).with_context(|| format!("Cannot open {name}")),
     };
-    ensure!(
-        file.metadata()?.is_file(),
-        "Expected a regular session file at {name}"
-    );
     match serde_json::from_reader(std::io::BufReader::new(file)) {
         Ok(value) => Ok(value),
         Err(error) if optional && !error.is_io() => Ok(missing),
@@ -294,16 +333,14 @@ impl Record {
                 }
             }
         };
-        let messages: Vec<Value> = dir.read("messages.json", vec![]).unwrap_or_default();
+        let messages: Vec<Value> = session_json(dir, "messages.json", vec![]).unwrap_or_default();
         let asked = messages.last().and_then(|v| {
             v["time"]
                 .as_f64()
                 .or_else(|| v["time"].as_str()?.parse().ok())
                 .filter(|t| t.is_finite())
         });
-        let meta: Value = dir
-            .read(".state/meta.json", Value::Null)
-            .unwrap_or_default();
+        let meta: Value = session_json(dir, ".state/meta.json", Value::Null).unwrap_or_default();
         let active = asked.is_some() || meta["turn"].as_u64().unwrap_or_default() > 0;
         let updated = asked
             .filter(|t| *t != 0.0)
@@ -445,11 +482,7 @@ pub(crate) fn lock(dir: &Store) -> Result<SessionLock> {
 }
 
 pub fn journal(dir: &Store, event: &Value) -> Result<()> {
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .open(dir.0.join("log/journal.jsonl"))?;
+    let mut file = files::append(dir, files::JOURNAL)?;
     let mut line = serde_json::to_vec(event)?;
     line.push(b'\n');
     file.write_all(&line)?;
@@ -508,7 +541,7 @@ pub(crate) fn inputs(store: &Store, current: &Record) -> Vec<String> {
     let mut lines = vec![];
     for record in old {
         let dir = Store(store.0.join("sessions").join(record.id));
-        let messages: Vec<Value> = dir.read("messages.json", vec![]).unwrap_or_default();
+        let messages: Vec<Value> = session_json(&dir, "messages.json", vec![]).unwrap_or_default();
         for m in messages.iter().rev() {
             if let Some(text) = m["text"].as_str().filter(|s| !s.is_empty()) {
                 let recalled = crate::terminal::clean(&recall(m, text));
@@ -1068,14 +1101,7 @@ fn render_export(dir: &Store, format: Format, output: &mut impl Write) -> Result
         Format::Markdown => export_markdown(dir, output)?,
         Format::Html => crate::html::export(output, dir)?,
         Format::Json => {
-            let mut transcript = fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-                .open(dir.0.join("transcript.json"))?;
-            ensure!(
-                transcript.metadata()?.is_file(),
-                "Invalid session transcript"
-            );
+            let mut transcript = files::reader(dir, "transcript.json")?;
             std::io::copy(&mut transcript, output)?;
         }
     }

@@ -87,6 +87,102 @@ fn snapshots_in_plain_folders_ignore_large_files_and_unborn_repositories() {
 }
 
 #[test]
+fn snapshot_labels_use_the_public_command_and_hide_credential_arguments() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(f.home.path().join("commands")).unwrap();
+    fs::write(
+        f.home.path().join("commands/audit.md"),
+        "PRIVATE template $ARGUMENTS",
+    )
+    .unwrap();
+    let child = f
+        .cmd(&[
+            "--api-base",
+            &f.base,
+            "--allow-bash",
+            "-p",
+            "/audit reports --token PRIVATE-KEY",
+        ])
+        .current_dir(&root)
+        .spawn()
+        .unwrap();
+    reply(f.request("/responses"), 200, bash("echo change > file"));
+    reply(f.request("/responses"), 200, text("ok"));
+    success(child);
+    let changes = fs::read_to_string(session(&f).join("snapshots.json")).unwrap();
+    let diff = chat(&f, &root, "/diff");
+    for output in [changes, diff] {
+        assert!(
+            output.contains("/audit reports") && !output.contains("PRIVATE"),
+            "{output}"
+        );
+    }
+}
+
+#[test]
+fn oversized_names_remain_excluded_after_shrinking_without_hiding_neighbors() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join(".gitignore"), "!large\n").unwrap();
+    for name in ["library\nnotes", "carriage\rreturn", "large"] {
+        fs::write(root.join(name), vec![b'a'; 1024 * 1024 + 1]).unwrap();
+    }
+    for name in ["library", "notes"] {
+        fs::write(root.join(name), "original\n").unwrap();
+    }
+    task(
+        &f,
+        &root,
+        "echo small > 'library\nnotes'; echo small > 'carriage\rreturn'; echo small > large; echo edited > library; echo edited > notes",
+    );
+    let log = chat(&f, &root, "/diff\n/undo --yes");
+    for name in ["library\nnotes", "carriage\rreturn", "large"] {
+        assert!(
+            fs::read(root.join(name)).is_ok_and(|bytes| bytes == b"small\n"),
+            "Undo changed or removed {name:?}"
+        );
+    }
+    for name in ["library", "notes"] {
+        assert_eq!(fs::read(root.join(name)).unwrap(), b"original\n");
+    }
+    assert!(log.contains("2 files changed"), "{log}");
+}
+
+#[test]
+fn snapshot_diff_reports_type_changes_once_and_aligns_following_files() {
+    let f = Fixture::new();
+    let root = f.home.path().join("work");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("file"), "regular\n").unwrap();
+    fs::write(root.join("second"), "before\n").unwrap();
+    task(
+        &f,
+        &root,
+        "rm file && ln -s target file && echo after > second",
+    );
+    let log = chat(&f, &root, "/diff\n/undo --yes");
+    assert!(
+        log.contains("2 files changed") && log.contains("T  file"),
+        "{log}"
+    );
+    let patch = log.split_once("\nfile\n").unwrap().1;
+    let (file, second) = patch.split_once("\nsecond\n").unwrap();
+    assert!(
+        file.contains("-regular") && file.contains("+target"),
+        "{log}"
+    );
+    assert!(
+        second.contains("-before") && second.contains("+after"),
+        "{log}"
+    );
+    assert_eq!(fs::read(root.join("file")).unwrap(), b"regular\n");
+    assert_eq!(fs::read(root.join("second")).unwrap(), b"before\n");
+}
+
+#[test]
 fn stale_shadow_lock_recovery_leaves_user_index_and_other_locks_intact() {
     let f = Fixture::new();
     let root = f.home.path().join("work");
@@ -385,6 +481,18 @@ fn another_sessions_overlapping_checkpoint_blocks_ambiguous_restores_but_a_fork_
         assert_eq!(fs::read(root.join("file")).unwrap(), b"edit\n");
     }
     entries[0]["owner"] = owner;
+    let index = other.join("snapshots.json");
+    let elsewhere = other.join("moved.json");
+    fs::rename(&index, &elsewhere).unwrap();
+    fs::write(&elsewhere, entries.to_string()).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &index).unwrap();
+    let log = chat(&f, &root, "/undo --yes");
+    assert!(
+        log.contains("regular session file at snapshots.json"),
+        "{log}"
+    );
+    assert_eq!(fs::read(root.join("file")).unwrap(), b"edit\n");
+    fs::remove_file(index).unwrap();
     fs::write(other.join("snapshots.json"), entries.to_string()).unwrap();
     let log = chat(&f, &root, "/undo --yes");
     assert!(!root.join("file").exists(), "{log}");

@@ -79,7 +79,7 @@ h1{line-height:1.2;overflow-wrap:anywhere;margin-bottom:.4rem}
     if dir.0.join("log/journal.jsonl").try_exists()? {
         render_events(out, dir, images::limit(&record.config))?;
     } else {
-        let transcript = dir.read("transcript.json", Value::Null)?;
+        let transcript = history::session_json(dir, "transcript.json", Value::Null)?;
         render_transcript(out, &transcript)?;
     }
     write!(

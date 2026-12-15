@@ -84,3 +84,125 @@ fn exports_never_publish_linked_session_data() {
         assert!(link.is_symlink(), "{name}");
     }
 }
+
+#[test]
+fn reopen_rejects_redirected_or_blocking_artifacts() {
+    use nix::{sys::stat::Mode, unistd::mkfifo};
+    use std::time::{Duration, Instant};
+
+    let mut rows = Vec::new();
+    for fork in [false, true] {
+        // Missing logs are allowed for older sessions.
+        for (case, (name, kind)) in [
+            ("log", "link"),
+            ("log/journal.jsonl", "link"),
+            ("prompt.md", "link"),
+            ("log/outputs", "link"),
+            ("task.md", "link"),
+            ("log/journal.jsonl", "fifo"),
+            ("prompt.md", "fifo"),
+            ("transcript.json", "fifo"),
+            (".state/checkpoint.json", "fifo"),
+            (".state/pending.json", "link"),
+            (".state/transcript.last_good.json", "link"),
+            ("log/journal.jsonl", "alias"),
+            ("log", "absent"),
+            ("log/journal.jsonl", "regular"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let f = Fixture::new();
+            let root = f.home.path();
+            let dir = saved(
+                &f,
+                "saved",
+                json!([{"text":"previous"}]),
+                json!({}),
+                json!({"items":[{"role":"user","content":[{"type":"input_text","text":"previous"}]}]}),
+            );
+            let other = root.join("unrelated");
+            let path = dir.join(name);
+            let folder = matches!(name, "log" | "log/outputs");
+            if kind != "regular" {
+                if path.exists() {
+                    fs::rename(&path, root.join("original")).unwrap();
+                }
+                if folder {
+                    fs::create_dir(&other).unwrap();
+                } else {
+                    fs::write(&other, b"{\"text\":\"foreign history\"}\n").unwrap();
+                }
+                match kind {
+                    "link" => symlink(&other, &path).unwrap(),
+                    "alias" => fs::hard_link(&other, &path).unwrap(),
+                    "fifo" => mkfifo(&path, Mode::S_IRUSR | Mode::S_IWUSR).unwrap(),
+                    "absent" => (),
+                    _ => unreachable!(),
+                }
+            }
+            let data = || {
+                ["session.json", "messages.json", ".state/meta.json"]
+                    .map(|p| fs::read(dir.join(p)).unwrap())
+            };
+            let prior = data();
+            let mut child = if fork {
+                f.cmd(&["--resume", "saved", "--fork"])
+            } else {
+                f.cmd(&[
+                    "run-session",
+                    "sessions/saved",
+                    "--json",
+                    "--message",
+                    "new turn",
+                ])
+            }
+            .spawn()
+            .unwrap();
+            let start = Instant::now();
+            let mut requests = 0;
+            while child.try_wait().unwrap().is_none() {
+                if start.elapsed() > Duration::from_secs(6) {
+                    let _ = child.kill();
+                    panic!("stalled on {name} {kind}: {:?}", child.wait_with_output());
+                }
+                if let Some(req) = f.server.recv_timeout(Duration::from_millis(10)).unwrap() {
+                    requests += 1;
+                    super::reply(req, 200, super::text("done"));
+                }
+            }
+            let out = child.wait_with_output().unwrap();
+            let accepted = matches!(kind, "absent" | "regular");
+            assert_eq!(
+                out.status.success(),
+                accepted,
+                "{name} {kind} fork={fork} {out:?}"
+            );
+            let branches = fs::read_dir(root.join("sessions")).unwrap().count() - 1;
+            if !accepted {
+                assert!(!format!("{out:?}").contains("foreign history"));
+                assert_eq!(data(), prior, "{name}");
+                if folder {
+                    assert_eq!(fs::read_dir(other).unwrap().count(), 0);
+                } else {
+                    assert_eq!(
+                        fs::read(other).unwrap(),
+                        b"{\"text\":\"foreign history\"}\n"
+                    );
+                }
+            }
+            let mut row = vec![
+                u64::from(fork),
+                case as u64,
+                u64::from(out.status.success()),
+                requests,
+                branches as u64,
+                u64::from(data() != prior),
+                u64::from(dir.join(".state/last_error.txt").try_exists().unwrap()),
+            ];
+            row.extend(name.chars().map(u64::from));
+            rows.push(row);
+        }
+    }
+    crate::design::observe("sessionFiles.json", &rows);
+}

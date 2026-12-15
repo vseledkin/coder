@@ -6,7 +6,11 @@ use crate::auth::Store;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, fs, io::ErrorKind};
+use std::{
+    collections::BTreeSet,
+    io::{BufReader, ErrorKind},
+    os::unix::fs::MetadataExt,
+};
 
 const MARKER: &str = ".state/acp-mcp.json";
 pub(crate) const UNREADABLE: &str =
@@ -24,8 +28,14 @@ impl Binding {
     fn load(dir: &Store, info: &Value, reconnect: bool) -> Result<Option<Self>> {
         ensure!(info.is_object(), UNREADABLE);
         let historic = info.get("acp_mcp_names");
-        let mut binding: Self = match fs::read(dir.0.join(MARKER)) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!(UNREADABLE))?,
+        // A link could select a different editor's live broker, and a
+        // named pipe could stall every session on the ACP connection.
+        let mut binding: Self = match crate::history::files::reader(dir, MARKER) {
+            Ok(file) => {
+                ensure!(file.metadata().is_ok_and(|m| m.nlink() == 1), UNREADABLE);
+                serde_json::from_reader(BufReader::new(file))
+                    .map_err(|_| anyhow::anyhow!(UNREADABLE))?
+            }
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 if historic.is_none() {
                     return Ok(None);
@@ -118,8 +128,7 @@ pub(super) fn publish(
 pub(crate) fn bind(cfg: &mut Value) -> Result<()> {
     if let Some(path) = crate::app_env("SESSION") {
         let dir = Store(path.into());
-        let info = dir
-            .read("session.json", json!({}))
+        let info = crate::history::session_json(&dir, "session.json", json!({}))
             .map_err(|_| anyhow::anyhow!(UNREADABLE))?;
         if let Some(binding) = Binding::load(&dir, &info, false)? {
             binding.apply(cfg, true)?;

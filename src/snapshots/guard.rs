@@ -6,10 +6,10 @@ use super::{Store, run, shadow};
 use anyhow::{Result, ensure};
 use icu_normalizer::ComposingNormalizer;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     ffi::{OsStr, OsString},
     fs,
-    io::{ErrorKind, Write},
+    io::{ErrorKind, Seek, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::MetadataExt,
@@ -107,8 +107,24 @@ fn exclude(path: &OsStr) -> OsString {
     OsString::from_vec(bytes)
 }
 
-/// Keep repeated checkpoints from staging files that shrink later. Gitignore
-/// uses lines, so names containing newlines are excluded by pathspec only.
+// A name containing LF cannot be encoded in info/exclude, and a project's
+// .gitignore can override that file. Persist exact path bytes in the shared
+// private repository so shrinking a skipped file never makes it look new.
+const LARGE_PATHS: &str = "coder-large-paths";
+fn large_paths(repo: &Store) -> Result<BTreeSet<OsString>> {
+    let names = match crate::history::files::read(repo, LARGE_PATHS) {
+        Ok(names) => names,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(e) => return Err(e.into()),
+    };
+    ensure!(names.ends_with(&[0]), "Incomplete snapshot exclusions");
+    Ok(names
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| OsStr::from_bytes(p).to_owned())
+        .collect())
+}
+
 pub(super) fn stage(dir: &Store, repo: &Store, home: Option<&Path>) -> Result<()> {
     let mut exclusions = vec![exclude(OsStr::new("external")), exclude(OsStr::new(".git"))];
     if let Some(home) = home {
@@ -134,7 +150,8 @@ pub(super) fn stage(dir: &Store, repo: &Store, home: Option<&Path>) -> Result<()
             ".",
         ])
         .args(&exclusions))?;
-    let mut patterns = Vec::new();
+    let mut large = large_paths(repo)?;
+    let known = large.len();
     for name in others.split(|b| *b == 0).filter(|s| !s.is_empty()) {
         let path = Path::new(OsStr::from_bytes(name));
         if let Some(folder) = name.strip_suffix(b"/") {
@@ -153,35 +170,33 @@ pub(super) fn stage(dir: &Store, repo: &Store, home: Option<&Path>) -> Result<()
                 exclusions.push(exclude(OsStr::from_bytes(folder)));
             }
         } else if fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() > 1024 * 1024) {
-            if name.contains(&b'\n') || name.contains(&b'\r') {
-                exclusions.push(exclude(path.as_os_str()));
-                continue;
-            }
-            patterns.extend(b"\n/");
-            for &b in name {
-                if b"*?[]\\!# ".contains(&b) {
-                    patterns.push(b'\\');
-                }
-                patterns.push(b);
-            }
+            large.insert(path.as_os_str().to_owned());
         }
     }
-    if !patterns.is_empty() {
-        patterns.push(b'\n');
-        let info = repo.0.join("info");
-        let file = info.join("exclude");
-        ensure!(
-            !info.is_symlink() && !file.is_symlink(),
-            "Invalid snapshot exclusions"
-        );
-        fs::create_dir_all(info)?;
-        fs::OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(file)?
-            .write_all(&patterns)?;
+    if large.len() != known {
+        let mut data = tempfile::NamedTempFile::new_in(&repo.0)?;
+        for name in &large {
+            data.write_all(name.as_bytes())?;
+            data.write_all(&[0])?;
+        }
+        data.persist(repo.0.join(LARGE_PATHS))?;
     }
-    run(scan()?.args(["add", "-A", "--", "."]).args(exclusions))?;
+    // Keep arbitrarily many literal exclusions out of the argument vector.
+    let mut paths = tempfile::tempfile()?;
+    paths.write_all(b".\0")?;
+    for spec in exclusions
+        .into_iter()
+        .chain(large.iter().map(|n| exclude(n)))
+    {
+        paths.write_all(spec.as_bytes())?;
+        paths.write_all(&[0])?;
+    }
+    paths.rewind()?;
+    super::checked(super::timed_input(
+        scan()?.args(["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"]),
+        std::time::Duration::from_secs(30),
+        paths.into(),
+    )?)?;
     Ok(())
 }
 

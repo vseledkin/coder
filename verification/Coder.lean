@@ -36,6 +36,7 @@ import Coder.Launch
 import Coder.Invocation
 import Coder.Binding
 import Coder.Startup
+import Coder.SessionFiles
 import Coder.Discovery
 import Coder.Design
 import Coder.Effort
@@ -61,6 +62,7 @@ def replyFaults := Faults.runs
 def retryLayers := Retry.runs
 def folderTrust := Trust.runs
 def loginCallbacks := Login.runs
+def sessionFiles := SessionFiles.runs
 def taskStart := Startup.taskRuns
 def traceResume := TraceDelta.resume
 def traceEdits := TraceDelta.edits

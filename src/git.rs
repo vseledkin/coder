@@ -424,19 +424,19 @@ fn check_sessions(store: &Store, checkout: &Path) -> Result<()> {
         if !entry.file_type()?.is_dir() {
             continue;
         }
-        let path = entry.path().join("session.json");
-        match path.symlink_metadata() {
-            Ok(meta) => ensure!(meta.is_file(), "Invalid session metadata"),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
-        }
-        let session: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)
-            .with_context(|| format!("Cannot verify {}", path.display()))?;
-        if let Some(cwd) = session["cwd"].as_str() {
-            let cwd = Path::new(cwd);
+        let dir = Store(entry.path());
+        let session = crate::history::session_json(&dir, "session.json", serde_json::Value::Null)
+            .with_context(|| format!("Cannot verify {}", dir.0.display()))?;
+        // A nested checkout still uses its originating project to verify
+        // the Git registration when the conversation is reopened.
+        for path in ["cwd", "project"]
+            .into_iter()
+            .filter_map(|key| session[key].as_str())
+        {
+            let path = Path::new(path);
             ensure!(
-                !cwd.starts_with(checkout)
-                    && !cwd.canonicalize().is_ok_and(|p| p.starts_with(checkout)),
+                !path.starts_with(checkout)
+                    && !path.canonicalize().is_ok_and(|p| p.starts_with(checkout)),
                 "Move session {} to trash before removing its worktree",
                 entry.file_name().to_string_lossy()
             );

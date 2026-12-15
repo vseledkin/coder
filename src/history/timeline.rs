@@ -61,7 +61,7 @@ pub(crate) fn timeline(dir: &Store) -> Result<Vec<Value>> {
     }
     let mut last_picture = 0;
     let mut offsets = vec![];
-    let file = match fs::File::open(dir.0.join("log/journal.jsonl")) {
+    let file = match super::files::reader(dir, super::files::JOURNAL) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(entries),
         Err(e) => return Err(e.into()),

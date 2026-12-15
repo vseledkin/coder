@@ -49,15 +49,14 @@ pub(crate) fn after(previous: u64, event: &Value) -> u64 {
 fn reserved(dir: &Store) -> Result<u64> {
     // A deleted final attachment can still be named by a saved message.
     // Consult the untrimmed journal once per batch, including rewound turns.
-    let path = dir.0.join("log/journal.jsonl");
-    ensure!(!dir.0.join("log").is_symlink(), "Invalid session log");
-    match path.symlink_metadata() {
-        Ok(meta) => ensure!(meta.is_file(), "Invalid session journal"),
+    use crate::history::files;
+    let journal = match files::reader(dir, files::JOURNAL) {
+        Ok(file) => file,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
         Err(e) => return Err(e.into()),
-    }
+    };
     let mut last = 0;
-    for line in BufReader::new(fs::File::open(path)?).lines() {
+    for line in BufReader::new(journal).lines() {
         if let Ok(event) = serde_json::from_str::<Value>(&line?)
             && crate::history::kind(&event) == Some("user")
             && event["context_only"] != true

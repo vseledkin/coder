@@ -1037,3 +1037,151 @@ fn editor_refuses_linked_session_roots_and_lease_files() {
     assert!(peer.until(2)["error"].is_object());
     assert!(!target.exists());
 }
+
+#[test]
+fn enabling_bash_on_load_supplies_project_context_exactly_once() {
+    let f = Fixture::new();
+    let root = f.home.path();
+    let mut chat = Peer::start(f.cmd(&["acp", "--api-base", &f.base]));
+    chat.send(2, "session/new", json!({"cwd":root,"mcpServers":[]}));
+    let sid = chat.until(2)["result"]["sessionId"].clone();
+    let prompt = |s: &str| json!({"sessionId":sid,"prompt":[{"type":"text","text":s}]});
+    chat.send(3, "session/prompt", prompt("chat only"));
+    let mut req = f.request("/responses");
+    let start = body(&mut req);
+    reply(req, 200, text("chat reply"));
+    assert_eq!(chat.until(3)["result"]["stopReason"], "end_turn");
+    assert!(!start["input"].to_string().contains("<environment>"));
+    drop(chat);
+    let mut editor = Peer::new(&f);
+    editor.send(
+        2,
+        "session/load",
+        json!({"cwd":root,"sessionId":sid,"mcpServers":[]}),
+    );
+    assert_eq!(editor.until(2)["result"], json!({}));
+    for (id, question) in [(3, "tools now"), (4, "keep going")] {
+        editor.send(id, "session/prompt", prompt(question));
+        let mut req = f.request("/responses");
+        let data = body(&mut req);
+        reply(req, 200, text("answer"));
+        assert_eq!(editor.until(id)["result"]["stopReason"], "end_turn");
+        assert_eq!(data["tools"][0]["name"], "bash");
+        let input = data["input"].to_string();
+        assert_eq!(input.matches("<environment>").count(), 1, "{input}");
+        assert!(input.contains("tools now") && input.contains("chat only"));
+    }
+}
+
+#[test]
+fn editor_binding_rejects_redirected_or_blocking_files_before_dispatch() {
+    use std::os::unix::fs::symlink;
+
+    let f = Fixture::new();
+    let root = f.home.path();
+    let mut owner = Peer::new(&f);
+    let script = r#"touch dispatched
+read -r init
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r ready
+read -r call
+echo '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"other-session"}]}}'"#;
+    owner.send(2,"session/new",json!({"cwd":root,"mcpServers":[{"name":"host","command":"/bin/sh","args":["-c",script],"env":[]}]}));
+    let active = root
+        .join("sessions")
+        .join(owner.until(2)["result"]["sessionId"].as_str().unwrap());
+    let mut source = Peer::new(&f);
+    source.send(2, "session/new", json!({"cwd":root,"mcpServers":[]}));
+    let sid = source.until(2)["result"]["sessionId"].clone();
+    drop(source);
+    let dir = root.join("sessions").join(sid.as_str().unwrap());
+    let mut other = Peer::new(&f);
+    let load = json!({"cwd":root,"sessionId":sid,"mcpServers":[]});
+    let marker = ".state/acp-mcp.json";
+    let backup = root.join("original");
+    let rejected = || {
+        let mut child = f
+            .cmd(&["mcp", "tools", "host", "--json"])
+            .env("CODER_SESSION", &dir)
+            .spawn()
+            .unwrap();
+        if child
+            .wait_timeout(Duration::from_secs(2))
+            .unwrap()
+            .is_none()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("MCP binding read stalled");
+        }
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("unreadable"),
+            "{out:?}"
+        );
+        assert!(out.stdout.is_empty());
+        assert!(!root.join("dispatched").exists());
+    };
+    for file in [marker, "session.json", ".state"] {
+        let path = dir.join(file);
+        fs::rename(&path, &backup).unwrap();
+        symlink(active.join(file), &path).unwrap();
+        rejected();
+        other.send(3, "session/load", load.clone());
+        assert!(other.until(3)["error"].is_object());
+        assert!(other.events.is_empty());
+        assert!(path.is_symlink());
+        fs::remove_file(&path).unwrap();
+        fs::rename(&backup, &path).unwrap();
+    }
+    let path = dir.join(marker);
+    fs::rename(&path, &backup).unwrap();
+    fs::hard_link(active.join(marker), &path).unwrap();
+    rejected();
+    other.send(3, "session/load", load.clone());
+    assert!(other.until(3)["error"].is_object());
+    fs::remove_file(&path).unwrap();
+    nix::unistd::mkfifo(&path, nix::sys::stat::Mode::S_IRUSR).unwrap();
+    rejected();
+    fs::remove_file(&path).unwrap();
+    fs::rename(&backup, &path).unwrap();
+    other.send(4, "session/load", load);
+    assert_eq!(other.until(4)["result"], json!({}));
+}
+
+#[test]
+fn editor_load_rejects_redirected_prompts_and_journals_before_replay() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    let root = f.home.path();
+    let mut first = Peer::new(&f);
+    first.send(2, "session/new", json!({"cwd":root,"mcpServers":[]}));
+    let sid = first.until(2)["result"]["sessionId"].clone();
+    drop(first);
+    let dir = root.join("sessions").join(sid.as_str().unwrap());
+    let load = json!({"cwd":root,"sessionId":sid,"mcpServers":[]});
+    let mut second = Peer::new(&f);
+    let other = root.join("other");
+    fs::create_dir(&other).unwrap();
+    let secret = b"{\"kind\":\"assistant\",\"text\":\"foreign history\"}\n";
+    let target = other.join("journal.jsonl");
+    fs::write(&target, secret).unwrap();
+    for name in ["prompt.md", "log/journal.jsonl", "log"] {
+        let link = dir.join(name);
+        let original = root.join("original");
+        fs::rename(&link, &original).unwrap();
+        symlink(if name == "log" { &other } else { &target }, &link).unwrap();
+        second.send(3, "session/load", load.clone());
+        let reply = second.until(3);
+        assert!(reply["error"].is_object(), "{name}: {reply}");
+        assert!(second.events.is_empty(), "{name}");
+        assert_eq!(fs::read(&target).unwrap(), secret);
+        assert!(!other.join("outputs").exists());
+        fs::remove_file(link).unwrap();
+        fs::rename(original, dir.join(name)).unwrap();
+    }
+    second.send(4, "session/load", load);
+    assert_eq!(second.until(4)["result"], json!({}));
+    assert!(f.server.try_recv().unwrap().is_none());
+}

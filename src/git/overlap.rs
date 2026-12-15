@@ -12,7 +12,13 @@ pub(super) fn collide(incoming: &str, ignored: &str, fold: bool) -> bool {
     // for another. Even case-sensitive macOS volumes can alias the two.
     let nfc = ComposingNormalizer::new_nfc();
     let key = |s: &str| {
-        let name = if fold { s.to_lowercase() } else { s.to_owned() };
+        // Match the snapshot alias check. Lowercase alone keeps Greek
+        // final sigma distinct and misses multi-letter mappings such as ß.
+        let name = if fold {
+            s.to_lowercase().to_uppercase()
+        } else {
+            s.to_owned()
+        };
         if !name.is_ascii() && (fold || cfg!(target_os = "macos")) {
             nfc.normalize(&name).into_owned()
         } else {

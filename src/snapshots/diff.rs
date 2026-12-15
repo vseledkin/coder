@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Change, INDEX, Store, capture, run, shadow, validate};
+use super::{Change, INDEX, Store, capture, run, session_json, shadow, validate};
 use crate::terminal::clean;
 use anyhow::{Context, Result, ensure};
 use std::{collections::HashMap, fmt::Write};
@@ -30,17 +30,21 @@ fn scope(base: &Change, all: bool, multiple: bool) -> String {
     range
 }
 
-fn details(text: &str, names: &[String], summary: &mut String) -> Result<()> {
+fn details(text: &str, names: &[(String, bool)], summary: &mut String) -> Result<()> {
     let mut names = names.iter();
+    let mut continuation = false;
     let mut hunk = false;
     let mut shown = 0;
     for line in text.lines() {
         if line.starts_with("diff --git ") {
-            writeln!(
-                summary,
-                "\n{}",
-                names.next().context("Missing diff filename")?
-            )?;
+            // A type change has one numstat row and two patches (delete + add).
+            if continuation {
+                continuation = false;
+            } else {
+                let (name, type_change) = names.next().context("Missing diff filename")?;
+                writeln!(summary, "\n{name}")?;
+                continuation = *type_change;
+            }
             hunk = false;
             continue;
         }
@@ -64,7 +68,7 @@ fn details(text: &str, names: &[String], summary: &mut String) -> Result<()> {
 }
 
 pub(crate) fn diff(dir: &Store, filter: &str) -> Result<()> {
-    let changes: Vec<Change> = dir.read(INDEX, vec![])?;
+    let changes: Vec<Change> = session_json(dir, INDEX, vec![])?;
     if changes.is_empty() {
         ui_println!("Nothing to compare with yet. Send a message to record a checkpoint.");
         return Ok(());
@@ -150,7 +154,7 @@ pub(crate) fn diff(dir: &Store, filter: &str) -> Result<()> {
             }
         }
         summary.push('\n');
-        names.push(name);
+        names.push((name, *mark == "T"));
     }
     ensure!(names.len() == marks.len(), "Incomplete diff");
     let n = names.len();

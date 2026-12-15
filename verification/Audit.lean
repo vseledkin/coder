@@ -99,6 +99,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Launch.picker_first,
   ``Binding.private_name, ``Binding.invalid_needs_reconnect, ``Binding.ownership_survives,
   ``Login.ignores_foreign, ``Login.final, ``Login.requires_registration, ``Login.requires_nonce,
+  ``SessionFiles.reject, ``SessionFiles.reject_redirects, ``SessionFiles.append_private,
+  ``SessionFiles.refusal, ``SessionFiles.parent_unchanged,
   ``Startup.only_loaded_failures, ``Startup.retry_keeps_input, ``Startup.busy_no_effect,
   ``Startup.preserves, ``Startup.valid_history, ``Startup.released,
   ``Startup.refresh, ``Startup.only_confirmed,

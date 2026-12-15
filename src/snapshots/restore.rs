@@ -3,8 +3,8 @@
 // Rust guideline compliant 2026-08-12
 
 use super::{
-    Change, INDEX, Locked, Store, capture, checked, guard, output, repository, run, shadow,
-    timed_input, validate,
+    Change, INDEX, Locked, Store, capture, checked, guard, output, repository, run, session_json,
+    shadow, timed_input, validate,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -172,10 +172,11 @@ fn check_overlap(dir: &Store, selected: &[&Change]) -> Result<()> {
             continue;
         }
         let other = Store(entry.path());
-        if !other.0.join(INDEX).is_file() {
+        if matches!(other.0.join(INDEX).symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        {
             continue;
         }
-        let Ok(config) = other.read("config.json", Value::Null) else {
+        let Ok(config) = session_json(&other, "config.json", Value::Null) else {
             continue;
         };
         if config["workdir"]
@@ -187,7 +188,7 @@ fn check_overlap(dir: &Store, selected: &[&Change]) -> Result<()> {
             continue;
         }
         let owner = entry.file_name();
-        let changes: Vec<Change> = other.read(INDEX, vec![])?;
+        let changes: Vec<Change> = session_json(&other, INDEX, vec![])?;
         for change in changes {
             if change.fields.get("owner").and_then(Value::as_str) == owner.to_str()
                 && !selected.iter().any(|c| c.before == change.before)
@@ -488,7 +489,7 @@ impl Plan {
 }
 
 pub(crate) fn undo(dir: &Store) -> Result<Plan> {
-    let mut changes: Vec<Change> = dir.read(INDEX, vec![])?;
+    let mut changes: Vec<Change> = session_json(dir, INDEX, vec![])?;
     let last = changes.pop().context("No recorded file changes")?;
     let put_back = last.fields.get("overwritten") == Some(&Value::Bool(true));
     let restore = prepare(dir, &[&last])?;
@@ -496,8 +497,8 @@ pub(crate) fn undo(dir: &Store) -> Result<Plan> {
 }
 
 pub(crate) fn rewind(dir: &Store, index: usize) -> Result<Option<Plan>> {
-    let mut changes: Vec<Change> = dir.read(INDEX, vec![])?;
-    let records: Vec<Value> = dir.read("messages.json", vec![])?;
+    let mut changes: Vec<Change> = session_json(dir, INDEX, vec![])?;
+    let records: Vec<Value> = session_json(dir, "messages.json", vec![])?;
     let commits: HashSet<_> = records
         .iter()
         .skip(index)

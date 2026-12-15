@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::ExitCode,
     sync::atomic::Ordering,
@@ -104,7 +103,7 @@ fn start(
 ) -> Result<ExitCode> {
     // Validate home settings for user hooks, but take the route from the task.
     crate::config::settings(home)?;
-    let mut settings: Value = dir.read("config.json", Value::Null)?;
+    let mut settings: Value = history::session_json(dir, "config.json", Value::Null)?;
     ensure!(
         settings.is_object(),
         "Expected a config.json object in the task directory"
@@ -169,12 +168,7 @@ fn execute(
         home: home.0.clone(),
         workdir,
         message: prompt.is_some(),
-        log: fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .custom_flags(nix::libc::O_NOFOLLOW)
-            .open(dir.0.join("log/harness.log"))?,
+        log: history::files::append(dir, "log/harness.log")?,
     };
     let action = if session.resumed {
         "resumed"
@@ -200,8 +194,7 @@ fn execute(
                 session.log(json!({"type":"user","text":text,"images":0}))?;
                 session.save("running")?;
             } else if !session.resumed {
-                let task =
-                    fs::read_to_string(dir.0.join("task.md")).context("Cannot read task.md")?;
+                let task = history::files::text(dir, "task.md").context("Cannot read task.md")?;
                 session.items.push(message(&route.provider, "user", &task));
                 session.save("running")?;
             }
