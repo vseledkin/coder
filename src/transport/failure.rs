@@ -177,6 +177,9 @@ impl Detail {
         let mut hint = String::new();
         let issue = if self.quota || code == 402 {
             "has no credit or quota left"
+        } else if route.mode == "codex" && (self.key || code == 401) {
+            hint = " Run coder login codex --new-account to reconnect.".into();
+            "did not accept the Codex ChatGPT sign-in"
         } else if route.mode == "google" && (self.key || code == 401) {
             hint = " Run gcloud auth application-default login.".into();
             "did not accept the Google Cloud sign-in"

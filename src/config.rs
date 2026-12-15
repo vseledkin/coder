@@ -402,6 +402,17 @@ impl Route {
         } else {
             json!({})
         };
+        if field(&cfg, "auth") == Some("codex")
+            && cli.auth.as_deref().is_some_and(|auth| auth != "codex")
+        {
+            cfg = json!({});
+        }
+        if cli.auth.as_deref() == Some("codex")
+            && cli.api_base.is_none()
+            && field(&cfg, "api_base").is_none()
+        {
+            cfg["api_base"] = json!(crate::auth::codex::BASE);
+        }
         // A saved key or sign-in belongs to the configured endpoint. Name
         // credentials explicitly when redirecting this run to another service.
         let saved_base = field(&cfg, "api_base").unwrap_or(defaults(provider).0);
@@ -411,13 +422,13 @@ impl Route {
             .is_some_and(|base| base.trim_end_matches('/') != saved_base.trim_end_matches('/'))
         {
             cfg["api_key_env"] = Value::Null;
-            if matches!(field(&cfg, "auth"), Some("chatgpt" | "google")) {
+            if matches!(field(&cfg, "auth"), Some("chatgpt" | "codex" | "google")) {
                 cfg["auth"] = Value::Null;
             }
         }
         let gateway = if cli.provider.is_none()
             && cli.api_base.is_none()
-            && !matches!(cli.auth.as_deref(), Some("chatgpt" | "google"))
+            && !matches!(cli.auth.as_deref(), Some("chatgpt" | "codex" | "google"))
         {
             let mut gw = gateway_config(settings);
             if gw.is_object()
@@ -476,6 +487,15 @@ impl Route {
             .as_deref()
             .or_else(|| field(&cfg, "auth"))
             .unwrap_or("auto");
+        if mode == "codex" {
+            ensure!(
+                provider == RESPONSES
+                    && base == crate::auth::codex::BASE
+                    && gateway.is_null()
+                    && key.is_none(),
+                "Codex sign-in requires the Codex Responses endpoint without a gateway or API key."
+            );
+        }
         if provider == "copilot" {
             ensure!(
                 base == own && mode == "auto",

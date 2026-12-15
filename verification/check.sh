@@ -441,6 +441,10 @@ reject_changed_observation usageQuotes 'a provider quote dropped from the spendi
     's/15000000,25000000/15000000,0/'
 reject_changed_observation roundedUsage 'a positive sub-microdollar charge rounded away' \
     's/0,300,1,1/0,0,1,1/'
+reject_changed_observation codexLifecycle 'automatic adoption of a different Codex user' \
+    's/\[2,0,1,1,1,1,1\]/[2,0,2,2,1,1,1]/'
+reject_changed_observation codexLogin 'a cancelled Codex login replacing the active profile' \
+    's/\[1,0,0,0,0\]/[1,0,0,0,1]/'
 reject_changed_observation loginCallbacks 'forwarding a busy port instead of the listener' \
     's/\[1,5,1,404,400,200,1,1,1\]/[1,5,0,404,400,200,1,1,1]/'
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

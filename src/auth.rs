@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub(crate) mod codex;
+
 use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File, OpenOptions};

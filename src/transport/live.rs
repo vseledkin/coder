@@ -96,6 +96,7 @@ pub(super) async fn request(
     control: &Control,
     url: &str,
     token: Option<&str>,
+    workspace: Option<&str>,
     session: Option<&str>,
     body: &Value,
     continued: &super::Continuations,
@@ -107,7 +108,7 @@ pub(super) async fn request(
         }
     };
     tokio::select! {
-        value=exchange(control,url,token,session,body,continued)=>value,
+        value=exchange(control,url,token,workspace,session,body,continued)=>value,
         value=cancel=>value,
     }
 }
@@ -115,6 +116,7 @@ async fn exchange(
     control: &Control,
     url: &str,
     token: Option<&str>,
+    workspace: Option<&str>,
     session: Option<&str>,
     body: &Value,
     continued: &super::Continuations,
@@ -123,6 +125,11 @@ async fn exchange(
     let mut req = url.into_client_request()?;
     if let Some(id) = session {
         req.headers_mut().insert("session_id", id.parse()?);
+    }
+    if let Some(account) = workspace {
+        req.headers_mut()
+            .insert("chatgpt-account-id", account.parse()?);
+        req.headers_mut().insert("originator", "coder".parse()?);
     }
     if let Some(key) = token {
         req.headers_mut()

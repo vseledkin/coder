@@ -126,13 +126,13 @@ struct Cli {
     api_base: Option<String>,
     #[arg(long)]
     api_key_env: Option<String>,
-    #[arg(long,value_parser=["auto","api_key","chatgpt","none","google"])]
+    #[arg(long,value_parser=["auto","api_key","chatgpt","codex","none","google"])]
     auth: Option<String>,
 }
 
 #[derive(Args, Default)]
 struct Login {
-    /// chatgpt, openai, anthropic, copilot, or a service preset
+    /// chatgpt, codex, openai, anthropic, copilot, or a service preset
     #[arg(default_value = "chatgpt")]
     service: String,
     #[arg(long)]
@@ -236,10 +236,9 @@ enum Action {
     Login(Login),
     /// List credential sources without showing secrets
     Status,
-    /// Revoke ChatGPT sign-in or remove a saved key
+    /// Revoke ChatGPT sign-in, disconnect Codex or remove a saved key
     Logout {
-        #[arg(default_value = "chatgpt")]
-        service: String,
+        service: Option<String>,
         #[arg(long)]
         key_env: Option<String>,
     },
@@ -366,6 +365,13 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     }
     // Removing a credential does not depend on model or project settings.
     if let Some(Action::Logout { service, key_env }) = &cli.command {
+        let service = service.as_deref().unwrap_or_else(|| {
+            if config::settings(&store).is_ok_and(|s| s["auth"] == "codex") {
+                "codex"
+            } else {
+                "chatgpt"
+            }
+        });
         logout(&store, &oauth, service, key_env.as_deref())?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -434,6 +440,13 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
 }
 
 fn login(store: &Store, api: &oauth::OpenAi, settings: &Value, args: &Login) -> Result<()> {
+    if args.service == "codex" {
+        ensure!(
+            args.key_env.is_none(),
+            "Codex uses its own ChatGPT sign-in. Omit --key-env."
+        );
+        return auth::codex::login(store, args);
+    }
     let spec = &SERVICES[&args.service];
     if let Some(name) = args
         .key_env
@@ -459,8 +472,10 @@ fn login(store: &Store, api: &oauth::OpenAi, settings: &Value, args: &Login) -> 
             line
         };
         let data = store.load()?;
-        let others =
-            data.signed_in() || config::names().any(|n| data.key(n).is_some()) || sdk::ready(store);
+        let others = data.signed_in()
+            || data.codex_link().is_some()
+            || config::names().any(|n| data.key(n).is_some())
+            || sdk::ready(store);
         store.set_key(name, Some(key.trim().to_owned()))?;
         ui_println!(
             "Saved in {}. Used when {name} is unset.",
@@ -522,7 +537,7 @@ fn login(store: &Store, api: &oauth::OpenAi, settings: &Value, args: &Login) -> 
                 ui_println!("Coder requests count toward your ChatGPT plan usage.");
             }
             ui_println!("Using ChatGPT plan · Manage usage at https://chatgpt.com/settings/usage");
-            if args.default {
+            if args.default || settings["auth"] == "codex" {
                 config::switch(store, json!({"provider":RESPONSES}), "OpenAI")?;
             }
             Ok(())
@@ -538,6 +553,10 @@ fn logout(store: &Store, api: &oauth::OpenAi, service: &str, key_env: Option<&st
         } else {
             ui_println!("No {name} key is saved.");
         }
+    } else if service == "codex" {
+        auth::codex::unlink(store)?;
+    } else if service == "codex-local" {
+        auth::codex::forget_private(store)?;
     } else if service == "copilot" {
         sdk::logout(store)?;
     } else {
@@ -603,8 +622,11 @@ fn credentials(store: &Store, settings: &Value, route: &config::Route) -> Result
         found.push(format!(
             "ChatGPT sign-in ({}){plan}{}",
             identity(a),
-            marker(transport::uses_plan(store, route))
+            marker(route.mode != "codex" && transport::uses_plan(store, route))
         ));
+    }
+    if data.codex_link().is_some() {
+        found.push(format!("ChatGPT (codex){}", marker(route.mode == "codex")));
     }
     if sdk::ready(store) {
         found.push(format!(
@@ -652,9 +674,10 @@ fn status(store: &Store, settings: &Value) -> Result<bool> {
             "expired".into()
         };
         ui_println!("Access token: {state} (refreshed automatically)");
-    } else {
+    } else if data.codex_link().is_none() {
         ui_println!("Not signed in with ChatGPT (coder login).");
     }
+    found |= auth::codex::status(store, &data);
     let sources = key_sources(&data, settings, None);
     let keys = !sources.is_empty();
     for (name, source) in sources {

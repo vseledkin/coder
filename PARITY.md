@@ -15,8 +15,8 @@ that checkout.
 | Command | Evidence | Limits |
 |---|---|---|
 | `make check` | Formatting, Clippy and `make prove`, including PTYs, isolated homes, loopback providers, snapshots and real shell commands | Eleven reference tests run when the checkout is present. |
-| `make lean-verify-model` | Build the design, generate both product journeys and audit 331 Lean declarations | No Rust execution or reference checkout required. |
-| `make lean-verify-implementation-conform-to-model` (also `make prove`) | [Lean design](verification/README.md), every Rust test result against the checked-in plan, TLS with and without Vertex, 91 observation comparisons including an 11-launch task journey, a four-turn terminal journey, shell, input, spending, request and compaction policies, and 88 negative controls | The kernel checks model proofs, observation equality and 28 complete rendered Rust files. The Lean test runner checks test identities and outcomes. |
+| `make lean-verify-model` | Build the design, generate both product journeys and audit 339 Lean declarations | No Rust execution or reference checkout required. |
+| `make lean-verify-implementation-conform-to-model` (also `make prove`) | [Lean design](verification/README.md), every Rust test result against the checked-in plan, TLS with and without Vertex, 93 observation comparisons including an 11-launch task journey, a four-turn terminal journey, shell, input, spending, request and compaction policies, and 90 negative controls | The kernel checks model proofs, observation equality and 28 complete rendered Rust files. The Lean test runner checks test identities and outcomes. |
 | `make parity` | 1,656 request bodies and 34 decoded replies across three APIs, 215 pricing checks, 5,148 context windows, 7,853 effort lookups, streamed output limits, tool effects, shared locks, alternating turns with a live Freehand agent, custom prompt reloads, both directions of session handoff, compaction, snapshots, replay and trace verification | Uses scripted replies and a local Python runtime. |
 | `make parity-cli` | 71 selected upstream cases per executable including eight discovery errors and timeouts, four [cross-client MCP tests](tests/mcp_interop.py), three [export and trace comparisons](tests/export_interop.py), ten [print continuation, preference, skill and retry comparisons](tests/launch_interop.py) and three [summary and price comparisons](tests/summary_interop.py) | The bridge maps product names and home paths and enables Bash for agent tasks. It selects tests that can invoke another process. |
 | `make parity-runtime` | 222 shared cases per implementation including eight [shell comparisons](tests/shell_interop.py) and 21 [provider retry cases](tests/retry_interop.py) covering byte-exact standalone request replay, Vertex AI setup and inference, standalone tasks, locks, damaged metadata, HTTP headers, follow-ups, resume, hooks, tool effects, rejected edits, images, service tiers, WebSockets, token refresh, limits and retries | Local providers and temporary homes. The [bridge](tests/task_bridge.py) seeds some sessions using Python, checks each program's own version and requires a Rust process invocation for every Coder case. One case sends the Rust event stream to Freehand's retry renderer. Another uses Python to simulate a crash and verifies the recovering runner's next request. Four shared image rejection cases use an HTTPS URL. The original four file URI cases run on Freehand. Two [Coder cases](tests/private_images.py) require local omission on edit and resume. |
@@ -76,6 +76,11 @@ that checkout.
 - Folded blocks starting with `!` or `/` are messages. A leading `!!`
   stays visible in private shell mode even for large pastes.
   See [FH-023](freehand-bugs.md#fh-023--large-private-shell-pastes-reach-the-model).
+- Coder adds **Continue with ChatGPT (codex)** as a separate credential
+  source for its native Responses client. Only authentication uses the
+  Codex credential store and CLI. [Login tests](tests/cli/codex.rs) cover the menu,
+  private and shared accounts, prompt isolation, cancellation, endpoint
+  restrictions and disconnection.
 - The welcome screen uses the product name without a logo. Coder uses
   Ratatui for the terminal. Layout, status messages and statistics formatting
   can differ, including exact token counts in place of rounded millions.

@@ -43,6 +43,7 @@ imagesize = { version = "0.15", default-features = false, features = ["png", "jp
 uuid = { version = "1", features = ["v4"] }
 wait-timeout = "0.2"
 webbrowser = "1"
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 
 [dev-dependencies]
 vt100 = "0.16"

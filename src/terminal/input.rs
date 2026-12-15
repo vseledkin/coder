@@ -447,7 +447,7 @@ impl Screen {
                         .flat_map(|m| m.iter())
                         .filter(|(_, v)| command == "/login" || v["api_key_env"].is_string())
                         .map(|(id, _)| id.as_str());
-                    return ["chatgpt", "copilot"]
+                    return ["chatgpt", "copilot", "codex"]
                         .into_iter()
                         .chain(services)
                         .chain((command == "/login").then_some("gateway"))

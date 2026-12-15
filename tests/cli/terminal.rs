@@ -66,7 +66,7 @@ impl Terminal {
         (child, keys, slave, flags)
     }
 
-    fn run(command: &mut Command, rows: u16, cols: u16) -> Self {
+    pub(super) fn run(command: &mut Command, rows: u16, cols: u16) -> Self {
         let (child, keys, slave, flags) = Self::launch(command, rows, cols);
         let mut reader = keys.try_clone().unwrap();
         let (tx, output) = mpsc::channel();

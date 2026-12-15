@@ -10,7 +10,7 @@ mod proxy;
 mod retry;
 use crate::control::Control;
 use crate::{
-    auth::{Store, field},
+    auth::{Store, codex, field},
     config::{ANTHROPIC, RESPONSES, Route},
     oauth::OpenAi,
     sdk,
@@ -117,6 +117,7 @@ fn invalid_image(error: &str) -> bool {
 #[derive(PartialEq)]
 enum Credential {
     Plan(String),
+    Codex(String),
     Google,
     Key(String),
     None,
@@ -128,7 +129,7 @@ pub fn preflight(store: &Store, route: &Route) -> Result<()> {
     }
     if route.provider == "copilot" {
         ensure!(sdk::ready(store), "Run coder login copilot.");
-    } else if route.own() || route.regional_service()?.is_some() {
+    } else if route.mode == "codex" || route.own() || route.regional_service()?.is_some() {
         select(store, route)?;
     }
     Ok(())
@@ -178,6 +179,7 @@ pub fn credential_label(store: &Store, route: &Route) -> String {
             }
         }
         Ok(Credential::Plan(_)) => "ChatGPT plan".into(),
+        Ok(Credential::Codex(_)) => "ChatGPT (codex)".into(),
         Ok(Credential::Google) if sdk::google_ready().is_ok() => "Google Cloud".into(),
         Ok(Credential::None) => "No API key".into(),
         _ => "Not signed in".into(),
@@ -194,12 +196,30 @@ pub(crate) fn check_credentials(store: &Store, route: &Route) -> Result<()> {
 }
 
 pub(crate) fn uses_plan(store: &Store, route: &Route) -> bool {
-    matches!(select(store, route), Ok(Credential::Plan(_)))
+    matches!(
+        select(store, route),
+        Ok(Credential::Plan(_) | Credential::Codex(_))
+    )
 }
 
 fn select(store: &Store, route: &Route) -> Result<Credential> {
     // Resumed sessions and the gateway discovery route can bypass Route::new.
     crate::config::check_address(&route.base)?;
+    if route.mode == "codex" {
+        ensure!(
+            route.base == codex::BASE
+                && route.provider == RESPONSES
+                && route.gateway.is_null()
+                && route.key.is_none(),
+            "Codex credentials can only be used with the Codex Responses endpoint."
+        );
+        let link = store
+            .load()?
+            .codex_link()
+            .context("Run coder login codex to link your ChatGPT session.")?
+            .to_owned();
+        return Ok(Credential::Codex(link));
+    }
     if route.mode == "none" {
         return Ok(Credential::None);
     }
@@ -538,7 +558,7 @@ impl<'a> Transport<'a> {
         let r = self.route;
         self.timing.set(Timing {
             auth: Some(match source {
-                Credential::Plan(_) => "chatgpt",
+                Credential::Plan(_) | Credential::Codex(_) => "chatgpt",
                 Credential::Google => "google",
                 Credential::Key(_) => "api_key",
                 Credential::None => "none",
@@ -579,7 +599,23 @@ impl<'a> Transport<'a> {
             {
                 req = req.header("x-session-id", self.session_id.to_string());
             }
+            let mut workspace = None;
             let token = match source {
+                Credential::Codex(link) => {
+                    ensure!(
+                        matches!(path, "/responses" | "/models"),
+                        "Unsupported Codex request."
+                    );
+                    let grant = codex::token(
+                        self.store,
+                        link,
+                        rejected.as_deref(),
+                        self.control.or(self.preview),
+                    )?;
+                    req = grant.authorize(req, path);
+                    workspace = Some(grant.workspace);
+                    Some(grant.bearer)
+                }
                 Credential::Plan(subject) => {
                     Some(self.store.token(self.oauth, subject, rejected.as_deref())?)
                 }
@@ -596,7 +632,9 @@ impl<'a> Transport<'a> {
                 if let Some(key) = &token {
                     req = req.header("x-api-key", key);
                 }
-            } else if let Some(key) = &token {
+            } else if !matches!(source, Credential::Codex(_))
+                && let Some(key) = &token
+            {
                 req = req.bearer_auth(key);
             }
 
@@ -606,7 +644,10 @@ impl<'a> Transport<'a> {
             }
             let refresh = self.preview.is_none()
                 && rejected.is_none()
-                && matches!(source, Credential::Plan(_) | Credential::Google);
+                && matches!(
+                    source,
+                    Credential::Plan(_) | Credential::Codex(_) | Credential::Google
+                );
             if self.steering
                 && self.summary_cap.is_none()
                 && path == "/responses"
@@ -617,6 +658,7 @@ impl<'a> Transport<'a> {
                     control,
                     &url,
                     token.as_deref(),
+                    workspace.as_deref(),
                     session,
                     body,
                     &self.continued,

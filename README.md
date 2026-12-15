@@ -10,7 +10,8 @@ binary. Cargo installs it at `~/.cargo/bin/coder` by default. With
 `~/.cargo/bin` on your `PATH`, run `coder` from any directory.
 
 On a first launch without credentials, the full-screen chat offers sign-in.
-Choose ChatGPT, an API key, another provider or GitHub Copilot. Press Esc
+Choose ChatGPT, an API key, another provider or GitHub Copilot. To reuse
+a Codex sign-in or create a private one, choose **Continue with ChatGPT (codex)**. Press Esc
 to skip setup and use `/login` when ready. Paste keys only into the masked
 field. Coder stores saved API keys in `~/.coder/auth.json` with mode `0600`.
 
@@ -1330,6 +1331,9 @@ and `host_id` atomically with mode 0600. Credentials are stored in plaintext.
 | Command | Behavior |
 | --- | --- |
 | `coder login` | Continue with ChatGPT in the browser. Reuse the issued client ID on later sign-ins with the same issuer. |
+| `coder login codex` | Use the active Codex ChatGPT sign-in, reuse a private login or create one. Select this connection for new Coder sessions. |
+| `coder login codex --no-browser` | Use Codex device authorization if sign-in is needed. |
+| `coder login codex --new-account` | Create or replace Coder's private Codex login without switching the standalone account. |
 | `coder login --new-account` | Register another account and make it active. |
 | `coder login --no-browser --port 1455` | Print the browser link and listen on IPv4 loopback. A busy port falls back to an available one. |
 | `coder login openai` | Save an OpenAI key from hidden input or the first line of stdin. |
@@ -1337,14 +1341,47 @@ and `host_id` atomically with mode 0600. Credentials are stored in plaintext.
 | `coder login --key-env GATEWAY_KEY` | Save a key for a named environment variable. |
 | `coder status` | Show the active account, key sources and provider, without displaying secrets. |
 | `coder models` | Ask the selected provider for its visible models, when supported. |
-| `coder logout` | Attempt to revoke the active ChatGPT token, clear local tokens, and retain the registration. |
+| `coder logout` | Disconnect the Codex link if that profile is selected. Otherwise perform `coder logout chatgpt`. |
+| `coder logout codex` | Remove Coder's link. Leave the Codex session and other credentials intact. |
+| `coder logout codex-local` | Delete only Coder's private Codex credential file and disconnect it if active. A shared Codex link stays active. |
+| `coder logout chatgpt` | Attempt to revoke Coder's direct ChatGPT token, clear local tokens, and retain the registration. |
 | `coder logout openai` | Remove the saved key. An environment key still applies. |
 
-For SSH sign-in, use the port in the forwarding instructions that Coder
+**Codex sign-in** is optional. Choose **Continue with ChatGPT (codex)**,
+use `/login codex` or run `coder login codex`. Only authentication uses Codex.
+Coder keeps its own system prompt, model settings, tools, agent loop, history
+and traces. The ordinary **Continue with ChatGPT** option works independently.
+
+| Situation | What Coder does |
+| --- | --- |
+| An active ChatGPT login exists in `$CODEX_HOME` (default `~/.codex`) | Read the active access grant from `auth.json`. The shared refresh token stays with Codex. |
+| Neither a shared nor a private login exists | Run `codex login` in an isolated temporary home. Only a successful sign-in publishes `~/.coder/codex/auth.json` with mode 0600. |
+| A matching shared login appears later | On the next credential request, use the shared login when both user and workspace match. Keep the private file until explicitly removed. |
+| A different shared user or workspace appears | Keep using the private login. To choose the shared account explicitly, run `coder login codex`. |
+| The linked shared login disappears or changes identity | Stop and ask to reconnect. A saved private login is never silently reactivated. |
+
+Run `coder status` to see which source is linked and whether a private file
+is present. `coder logout codex` disconnects the link and keeps both caches.
+Run `coder logout codex-local` to remove the private credentials. Neither
+command signs out the standalone client. If Codex uses an API key, use
+`coder login codex --new-account` for a separate ChatGPT login.
+
+Coder stores the account and workspace fingerprint and the source in
+`~/.coder/auth.json`. It restricts the delegated bearer to the Responses
+and model-list routes under `https://chatgpt.com/backend-api/codex`.
+An ordinary valid file login can be used without starting Codex. Fresh
+sign-in and refresh require the `codex` CLI on `PATH`. For keyring access,
+managed authentication settings and token refresh, Coder asks the local
+[Codex app server](https://learn.chatgpt.com/docs/app-server) over stdio
+using its legacy `getAuthStatus` method. See OpenAI's
+[authentication guide](https://learn.chatgpt.com/docs/auth) for storage
+options and shared session behavior.
+
+For direct ChatGPT SSH sign-in, use the port in the forwarding instructions that Coder
 prints after opening its listener. This may differ from the requested
 port when that port was busy or you specified `--port 0`.
 
-ChatGPT sign-in uses a loopback callback, PKCE, state, and nonce. The CLI checks
+Direct ChatGPT sign-in uses a loopback callback, PKCE, state, and nonce. The CLI checks
 ID token claims on the response received directly from the issuer. It refreshes
 within five minutes of expiry and retries once after HTTP 401. Refreshes share
 an interprocess lock. A terminal grant error clears the tokens. A transient

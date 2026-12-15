@@ -64,6 +64,7 @@ fn choose(missing: bool) -> Option<String> {
             ("anthropic", "Paste an Anthropic API key"),
             ("other", "Another service"),
             ("copilot", "Continue with GitHub Copilot"),
+            ("codex", "Continue with ChatGPT (codex)"),
         ]),
         false,
     )?;
@@ -108,10 +109,24 @@ pub(crate) fn sign_in(
 ) -> Result<SignIn> {
     let _questions = Questions;
     let missing = transport::preflight(store, route).is_err();
+    let selected;
+    let service = if requested.is_empty() {
+        let Some(choice) = choose(missing) else {
+            return Ok(SignIn::notice(if missing {
+                "Use /login when you're ready to sign in."
+            } else {
+                "Sign-in canceled."
+            }));
+        };
+        selected = choice;
+        selected.as_str()
+    } else {
+        requested
+    };
     let signed_in = |mut message: String| -> Result<SignIn> {
         // Saving one key can make the old resource usable as well as the
         // selected one. Rebuild the initial route from the user's choice.
-        if empty && missing {
+        if empty && (missing || service == "codex" || route.mode == "codex") {
             let settings = config::settings(store)?;
             let mut next = Route::new(cli, &settings)?;
             if transport::preflight(store, &next).is_ok() {
@@ -128,26 +143,18 @@ pub(crate) fn sign_in(
         }
         Ok(SignIn::notice(message))
     };
-    let selected;
-    let service = if requested.is_empty() {
-        let Some(choice) = choose(missing) else {
-            return Ok(SignIn::notice(if missing {
-                "Use /login when you're ready to sign in."
-            } else {
-                "Sign-in canceled."
-            }));
-        };
-        selected = choice;
-        selected.as_str()
-    } else {
-        requested
-    };
     match service {
         "gateway" => {
             return Ok(SignIn::notice(format!(
                 "Set api_base and provider in {} or configure gateway for multiple APIs. Save an optional key with coder login --key-env NAME.",
                 store.0.join("config.json").display()
             )));
+        }
+        "codex" => {
+            if !crate::auth::codex::link_existing(store)? {
+                terminal::login(service, store)?;
+            }
+            return signed_in("Linked ChatGPT (codex) for new sessions.".into());
         }
         "chatgpt" | "copilot" => {
             if service == "copilot"
@@ -191,8 +198,10 @@ pub(crate) fn sign_in(
         return Ok(SignIn::notice("No key given. Nothing was saved."));
     };
     let data = store.load()?;
-    let others =
-        data.signed_in() || config::names().any(|n| data.key(n).is_some()) || sdk::ready(store);
+    let others = data.signed_in()
+        || data.codex_link().is_some()
+        || config::names().any(|n| data.key(n).is_some())
+        || sdk::ready(store);
     store.set_key(name, Some(key))?;
     let mut message = format!(
         "{label} API key saved in {}.",
@@ -245,8 +254,14 @@ pub(crate) fn sign_out(store: &Store, api: &OpenAi, route: &Route, service: &str
     if store.read("copilot-status.json", serde_json::Value::Null)?["authenticated"] == true {
         entries.push(("copilot".into(), "GitHub Copilot sign-in".into()));
     }
+    if data.codex_link().is_some() {
+        entries.push((
+            "codex".into(),
+            "ChatGPT (codex) · disconnect Coder only".into(),
+        ));
+    }
     let id = match service {
-        "chatgpt" | "copilot" => service.to_string(),
+        "chatgpt" | "copilot" | "codex" => service.to_string(),
         "" => match entries.as_slice() {
             [] => {
                 ui_println!("No saved credentials to remove.");
