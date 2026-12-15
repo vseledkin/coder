@@ -68,6 +68,8 @@ mod task_start;
 mod task_trace;
 #[path = "cli/terminal.rs"]
 mod terminal;
+#[path = "cli/terminal_product.rs"]
+mod terminal_product;
 #[path = "cli/trace_listing.rs"]
 mod trace_listing;
 #[cfg(feature = "vertex")]

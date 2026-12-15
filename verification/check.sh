@@ -14,6 +14,7 @@ git status --porcelain > "$dir/changes" 2>/dev/null || :
 (cd verification && lake build && lake env lean --version > "$dir/toolchain")
 cat "$dir/toolchain"
 (cd verification && lake env lean -DwarningAsError=true --run Scenarios.lean > "$dir/scenarios.txt")
+(cd verification && lake env lean -DwarningAsError=true --run Scenarios.lean terminal > "$dir/terminal.txt")
 if test "$phase" = model; then
     (cd verification && lake env lean -DwarningAsError=true Audit.lean) > "$dir/model.log" 2>&1 ||
         { cat "$dir/model.log"; exit 1; }
@@ -24,6 +25,10 @@ fi
 # Replay also audits all model declarations alongside the observed equalities.
 cmp "$dir/scenarios.txt" tests/product-scenarios.json || {
     echo "Review the Lean journey in $dir/scenarios.txt and update tests/product-scenarios.json." >&2
+    exit 1
+}
+cmp "$dir/terminal.txt" tests/terminal-scenarios.json || {
+    echo "Review the Lean journey in $dir/terminal.txt and update tests/terminal-scenarios.json." >&2
     exit 1
 }
 export CODER_TEST_RECEIPTS="$dir"
@@ -327,6 +332,8 @@ reject_changed_observation() {
 
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'
+reject_changed_observation terminalJourney 'a different screenshot in the resumed terminal request' \
+    's/\[3,0,8,1,1,0,2,1,0,1,2,1,/[3,0,8,1,1,0,2,1,0,1,2,2,/'
 reject_changed_observation productRuns 'an extra execution on a denied launch' \
     's/\[4,0,1,1,2,0,5,2,1,1,/[4,0,1,1,2,0,5,2,1,2,/'
 reject_changed_observation replyFaults 'a lost stream delay' 's/\[1,2,2,1,10\]/[1,2,2,1,0]/'
