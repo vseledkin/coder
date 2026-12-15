@@ -60,11 +60,11 @@ fn choose(missing: bool) -> Option<String> {
         "Choose how to connect. Use /login to reopen this menu.",
         options([
             ("chatgpt", "Continue with ChatGPT"),
+            ("codex", "Continue with ChatGPT (codex)"),
             ("openai", "Paste an OpenAI API key"),
             ("anthropic", "Paste an Anthropic API key"),
             ("other", "Another service"),
             ("copilot", "Continue with GitHub Copilot"),
-            ("codex", "Continue with ChatGPT (codex)"),
         ]),
         false,
     )?;
