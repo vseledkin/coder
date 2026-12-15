@@ -164,8 +164,6 @@ See also [sources and licenses](doc-for-human/development.md#data-sources-and-li
 
 ## License
 
-Coder is available under the [MIT License](LICENSE). Copyright © 2026
-Viacheslav Seledkin. This independent port is not affiliated with or endorsed
-by Microsoft. See the [third-party notices](THIRD_PARTY_NOTICES.md) for
+Coder is available under the [MIT License](LICENSE). See the [third-party notices](THIRD_PARTY_NOTICES.md) for
 upstream credits and the [release guide](doc-for-human/development.md#package-a-release)
 for distributing binaries.
