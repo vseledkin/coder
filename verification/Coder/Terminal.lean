@@ -98,6 +98,16 @@ def afterSplit (wire draft : List Nat) (i : Nat) :=
 theorem split (wire draft : List Nat) (i : Nat) : afterSplit wire draft i = draft := by
   simp [afterSplit]
 
+inductive Theme | dark | light | auto
+
+def startupTheme (saved : Option Theme) (lightBackground : Bool) : Bool × Bool :=
+  match saved.getD .dark with
+  | .dark => (false, false)
+  | .light => (true, false)
+  | .auto => (lightBackground, true)
+
+example (lightBackground : Bool) : startupTheme none lightBackground = (false, false) := rfl
+
 def learn (old : Option Nat) (mode : Nat) := old.orElse fun _ => some mode
 def subscribed (mode : Nat) := decide (1 ≤ mode ∧ mode ≤ 3)
 def owns (mode : Nat) := mode == 2

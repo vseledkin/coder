@@ -595,6 +595,37 @@ fn composer_keeps_the_cursor_on_a_grapheme_boundary_after_paste() {
 }
 
 #[test]
+fn default_theme_is_dark_unless_overridden() {
+    let mut rows = Vec::new();
+    for theme in [None, Some("dark"), Some("light"), Some("auto")] {
+        let f = Fixture::new();
+        if let Some(name) = theme {
+            fs::write(
+                f.home.path().join("config.json"),
+                json!({"theme": name}).to_string(),
+            )
+            .unwrap();
+        }
+        let mut term = Terminal::run(
+            f.cmd(&["--api-base", &f.base]).env("COLORFGBG", "0;15"),
+            24,
+            96,
+        );
+        term.wait("Ask anything");
+        let raw = term.finish();
+        let dark = raw.contains("38;2;156;156;161");
+        let light = raw.contains("38;2;102;102;107");
+        let query = raw.contains("\x1b]11;?");
+        assert_eq!(dark, matches!(theme, None | Some("dark")), "{theme:?}");
+        assert_eq!(light, !dark);
+        assert_eq!(query, theme == Some("auto"));
+        assert_eq!(raw.contains("\x1b[?2031$p"), query);
+        rows.push(vec![dark.into(), light.into(), query.into()]);
+    }
+    super::design::observe("terminalThemes.json", &rows);
+}
+
+#[test]
 fn auto_theme_keeps_the_active_palette_until_a_report() {
     let f = Fixture::new();
     fs::write(f.home.path().join("config.json"), r#"{"theme":"light"}"#).unwrap();
@@ -624,7 +655,7 @@ fn auto_theme_uses_the_actual_gray_background_and_preserves_a_busy_draft() {
         let f = Fixture::new();
         fs::write(
             f.home.path().join("config.json"),
-            r#"{"session_titles":"off"}"#,
+            r#"{"session_titles":"off","theme":"auto"}"#,
         )
         .unwrap();
         let mut terminal = Terminal::run(
@@ -672,6 +703,7 @@ fn auto_theme_uses_the_actual_gray_background_and_preserves_a_busy_draft() {
 #[test]
 fn failed_editor_restores_the_original_shell_modes() {
     let f = Fixture::new();
+    fs::write(f.home.path().join("config.json"), r#"{"theme":"auto"}"#).unwrap();
     let mut t = Terminal::run(
         f.cmd(&["--api-base", &f.base])
             .env("VISUAL", "/bin/sh -c 'stty -icanon -echo; exit 1'"),
@@ -715,7 +747,7 @@ fn termination_restores_the_terminal_before_exit() {
         let f = Fixture::new();
         fs::write(
             f.home.path().join("config.json"),
-            json!({"api_base":f.base,"session_titles":"off","projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}}).to_string(),
+            json!({"theme":"auto","api_base":f.base,"session_titles":"off","projects":{(f.home.path().canonicalize().unwrap().to_str().unwrap()):"trusted"}}).to_string(),
         ).unwrap();
         let mut t = Terminal::run(
             f.cmd(&["--allow-bash"]).env(
@@ -2057,6 +2089,7 @@ fn terminal_appearance_subscription_restores_only_owned_modes() {
     let mut rows = Vec::new();
     for mode in [0, 1, 2, 3, 4, 9] {
         let f = Fixture::new();
+        fs::write(f.home.path().join("config.json"), r#"{"theme":"auto"}"#).unwrap();
         let mut term = Terminal::open(&f, &["--api-base", &f.base]);
         term.wait("Ask anything");
         term.send(&format!("\x1b[?2031;{mode}$y\x1b[?2031;2$ydraft remains"));

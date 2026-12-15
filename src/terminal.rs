@@ -325,7 +325,7 @@ pub fn help() {
 pub fn preferences(settings: &Value) {
     if enabled() {
         send(Update::Preferences {
-            theme: settings["theme"].as_str().unwrap_or("auto").into(),
+            theme: settings["theme"].as_str().unwrap_or("dark").into(),
             thinking: settings["show_thinking"]
                 .as_str()
                 .unwrap_or("titles")

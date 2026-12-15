@@ -246,6 +246,13 @@ def firstMessage : List (List Nat) :=
   -- Count the first user message and any Ctrl+G that would open an editor.
   prompts.zipIdx.map fun (p,i) => [i,1,p.count 7] ++ p
 
+-- On a light terminal, measure dark theme, light theme and background query.
+open Terminal in
+def terminalThemes : List (List Nat) :=
+  [none, some Theme.dark, some Theme.light, some Theme.auto].map fun saved =>
+    let (light, query) := startupTheme saved true
+    [(!light).toNat, light.toNat, query.toNat]
+
 open Terminal in
 def terminalModes : List (List Nat) :=
   [0,1,2,3,4,9].map fun n =>

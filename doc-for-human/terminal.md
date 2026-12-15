@@ -133,8 +133,11 @@ launch override for later sessions in the same process.
 
 ## Change display and input settings
 
-Display and input preferences persist in `config.json`. Auto theme checks
-the terminal background at startup and follows appearance notifications
+Coder defaults to the dark theme. Use `/theme light` for a light terminal
+or `/theme auto` to follow the terminal background. Display and input
+preferences persist in `config.json`.
+
+Auto mode checks the background at startup and follows appearance notifications
 when supported. At startup, if the terminal gives no answer, Coder uses
 `COLORFGBG` or defaults to dark. Switching back to `/theme auto` keeps
 the current palette until a new terminal report arrives. Coder keeps delayed
