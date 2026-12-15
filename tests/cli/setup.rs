@@ -10,15 +10,15 @@ fn refused_without_request(f: &Fixture, mut child: Child, expected: &str) {
     let start = std::time::Instant::now();
     while child.try_wait().unwrap().is_none() {
         if let Some(req) = f.server.recv_timeout(Duration::from_millis(20)).unwrap() {
-            let path = req.url().to_owned();
-            reply(req, 403, json!({}));
+            let _ = child.kill();
             let _ = child.wait();
-            panic!("Unexpected request to {path}");
+            panic!("Unexpected request to {}", req.url());
         }
-        assert!(
-            start.elapsed() < Duration::from_secs(5),
-            "Coder did not exit"
-        );
+        if start.elapsed() >= Duration::from_secs(5) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("Coder did not exit");
+        }
     }
     let out = child.wait_with_output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
@@ -615,6 +615,7 @@ fn first_direct_key_replaces_an_uncredentialed_regional_endpoint() {
 fn regional_inputs_are_validated_before_secret_storage() {
     let f = Fixture::new();
     let long = "a".repeat(64);
+    let long_region = format!("us-{}-1", "a".repeat(59));
     for args in [
         vec!["azure", "--resource", &long],
         vec!["azure", "--resource", "demo", "--deployment", " "],
@@ -626,6 +627,7 @@ fn regional_inputs_are_validated_before_secret_storage() {
             "prod\nother",
         ],
         vec!["bedrock", "--region", "us-east-1.example.com"],
+        vec!["bedrock-openai", "--region", &long_region],
     ] {
         let mut child = f
             .cmd(&["login"])
@@ -639,6 +641,184 @@ fn regional_inputs_are_validated_before_secret_storage() {
         assert!(!f.home.path().join("auth.json").exists());
         assert!(!f.home.path().join("config.json").exists());
     }
+}
+
+#[test]
+fn regional_templates_must_be_resolved_before_discovery() {
+    let f = Fixture::new();
+    for (base, place) in [
+        ("https://{resource}.openai.azure.com/openai/v1", "resource"),
+        (
+            "https://{resource}.services.ai.azure.com/anthropic",
+            "resource",
+        ),
+        (
+            "https://bedrock-runtime.{region}.amazonaws.com/anthropic",
+            "region",
+        ),
+    ] {
+        let child = f
+            .cmd(&["--api-base", base, "models"])
+            .env("HTTPS_PROXY", &f.base)
+            .spawn()
+            .unwrap();
+        refused_without_request(&f, child, place);
+    }
+    assert!(!f.home.path().join("models.json").exists());
+}
+
+#[test]
+fn check_reuses_only_the_selected_azure_resource_and_provider() {
+    for (service, key) in [
+        ("azure", "AZURE_OPENAI_API_KEY"),
+        ("azure-claude", "ANTHROPIC_FOUNDRY_API_KEY"),
+    ] {
+        let f = Fixture::new();
+        f.save(
+            &[
+                "login",
+                service,
+                "--resource",
+                "demo",
+                "--deployment",
+                "my-deploy",
+            ],
+            "private-key",
+        );
+        let cfg = f.read("config.json");
+        let base = cfg["api_base"].as_str().unwrap();
+        // A matching profile with an unavailable key should name the missing key.
+        fs::rename(
+            f.home.path().join("auth.json"),
+            f.home.path().join("backup"),
+        )
+        .unwrap();
+        for extra in [vec![], vec!["--api-base", base]] {
+            let child = f
+                .cmd(&["check", service])
+                .args(extra)
+                .env("HTTPS_PROXY", &f.base)
+                .spawn()
+                .unwrap();
+            refused_without_request(&f, child, &format!("Missing {key}"));
+        }
+        fs::rename(
+            f.home.path().join("backup"),
+            f.home.path().join("auth.json"),
+        )
+        .unwrap();
+        let different_api = if service == "azure" {
+            "anthropic"
+        } else {
+            "openai-responses"
+        };
+        let child = f
+            .cmd(&["check", service, "--provider", different_api])
+            .env("HTTPS_PROXY", &f.base)
+            .spawn()
+            .unwrap();
+        refused_without_request(&f, child, "--api-base");
+        let changed = base.replace("demo.", "other.");
+        let child = f
+            .cmd(&["check", service, "--api-base", &changed])
+            .env("HTTPS_PROXY", &f.base)
+            .spawn()
+            .unwrap();
+        refused_without_request(&f, child, &format!("--api-key-env {key}"));
+        let child = f
+            .cmd(&[
+                "check",
+                service,
+                "--provider",
+                "openai-chat",
+                "--api-base",
+                &f.base,
+            ])
+            .spawn()
+            .unwrap();
+        let req = f.request("/models");
+        assert!(header(&req, "Authorization").is_none() && header(&req, "x-api-key").is_none());
+        reply(req, 200, json!({"data":[]}));
+        assert!(!child.wait_with_output().unwrap().status.success());
+        assert_eq!(f.read("config.json"), cfg);
+    }
+}
+
+#[test]
+fn regional_endpoint_overrides_require_a_key_without_forwarding_inherited_credentials() {
+    let f = Fixture::new();
+    for (service, base, key) in [
+        (
+            "azure",
+            "https://demo.openai.azure.com/openai/v1",
+            "AZURE_OPENAI_API_KEY",
+        ),
+        (
+            "azure",
+            "https://DEMO.openai.azure.com.:443/openai/v1/",
+            "AZURE_OPENAI_API_KEY",
+        ),
+        (
+            "azure-claude",
+            "https://demo.services.ai.azure.com/anthropic",
+            "ANTHROPIC_FOUNDRY_API_KEY",
+        ),
+        (
+            "bedrock",
+            "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic",
+            "AWS_BEARER_TOKEN_BEDROCK",
+        ),
+        (
+            "bedrock-openai",
+            "https://bedrock-runtime.eu-north-1.amazonaws.com/openai/v1",
+            "AWS_BEARER_TOKEN_BEDROCK",
+        ),
+    ] {
+        let child = f
+            .cmd(&["check", service, "--api-base", base])
+            .env("HTTPS_PROXY", &f.base)
+            .env(key, "old-account")
+            .spawn()
+            .unwrap();
+        refused_without_request(&f, child, &format!("--api-key-env {key}"));
+    }
+}
+
+fn regional_discovery(f: &Fixture, cfg: &Value, suffix: &str, model: &str) {
+    let base = format!("{}{suffix}", f.base);
+    let messages = suffix == "/anthropic";
+    let path = if messages {
+        "/anthropic/v1/models?limit=1000"
+    } else {
+        "/openai/v1/models"
+    };
+    for explicit in [false, true] {
+        let mut cmd = f.cmd(&["--api-base", &base]);
+        if explicit {
+            cmd.args(["--api-key-env", cfg["api_key_env"].as_str().unwrap()]);
+        }
+        let child = cmd.arg("models").spawn().unwrap();
+        let req = f.request(path);
+        assert_eq!(
+            header(&req, "Authorization"),
+            (explicit && !messages).then_some("Bearer fake-regional-key")
+        );
+        assert_eq!(
+            header(&req, "x-api-key"),
+            (explicit && messages).then_some("fake-regional-key")
+        );
+        reply(
+            req,
+            200,
+            json!({"data":[{"id":model,"display_name":"Regional","max_input_tokens":43210}]}),
+        );
+        assert_eq!(success(child), format!("{model}  (Regional)\n"));
+        assert_eq!(
+            f.read("models.json")["models"][model]["context_window"],
+            43210
+        );
+    }
+    assert_eq!(f.read("config.json"), *cfg);
 }
 
 #[test]
@@ -682,7 +862,7 @@ fn regional_presets_send_the_selected_model_and_service_key() {
             }
         }
         let mut child = command
-            .env("AWS_REGION", "bad region")
+            .env("AWS_REGION", format!("us-{}-1", "a".repeat(59)))
             .env("AWS_DEFAULT_REGION", "eu-west-1")
             .stdin(Stdio::piped())
             .spawn()
@@ -691,6 +871,7 @@ fn regional_presets_send_the_selected_model_and_service_key() {
         assert!(!success(child).contains("fake-regional-key"));
         let mut cfg = f.read("config.json");
         assert_eq!(cfg["api_base"], format!("https://{host}{suffix}"));
+        regional_discovery(&f, &cfg, suffix, model);
         // A missing preset key should reopen setup before accepting a prompt.
         let auth = f.home.path().join("auth.json");
         let backup = f.home.path().join("old-auth.json");

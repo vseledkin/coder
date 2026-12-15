@@ -148,12 +148,18 @@ impl<'a> OpenAi<'a> {
         existing: Option<&Value>,
         host: &str,
         port: u16,
-        open: impl FnOnce(&str),
+        open: impl FnOnce(&str, u16),
     ) -> Result<(Value, String, Value)> {
         let server = Server::http(("127.0.0.1", port))
             .or_else(|_| Server::http(("127.0.0.1", 0)))
             .map_err(|e| anyhow::anyhow!("Cannot listen for sign-in callback: {e}"))?;
-        let redirect = format!("http://{}{CALLBACK}", server.server_addr());
+        // A busy port or --port 0 lets the OS select the listener. The
+        // forwarding hint and OAuth redirect must use that same address.
+        let bound = server
+            .server_addr()
+            .to_ip()
+            .context("Missing callback address")?;
+        let redirect = format!("http://{bound}{CALLBACK}");
         let (state, nonce, verifier) = (random()?, random()?, random()?);
         let challenge = B64.encode(Sha256::digest(verifier.as_bytes()));
         let client = existing.and_then(|a| field(a, "client_id"));
@@ -179,7 +185,7 @@ impl<'a> OpenAi<'a> {
         } else if let Some(email) = existing.and_then(|a| field(a, "email")) {
             url.query_pairs_mut().append_pair("login_hint", email);
         }
-        open(url.as_str());
+        open(url.as_str(), bound.port());
         let result = callback(&server, &state)?;
         drop(server);
         let issued = result.get("client_id").map(String::as_str);

@@ -403,6 +403,9 @@ pub(crate) fn check(
     // Resolve both positions of --api-base before validating template fields.
     // Route::new clears inherited credentials when the address changes.
     let cfg = match args.service {
+        Some(ref service) if config::checks_saved_deployment(service, &cli, settings)? => {
+            settings.clone()
+        }
         Some(service) if cli.api_base.is_none() => config::resolve_preset(
             &crate::Login {
                 service,

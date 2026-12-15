@@ -32,6 +32,8 @@ mod listing;
 mod maintenance;
 #[path = "cli/mcp.rs"]
 mod mcp;
+#[path = "cli/oauth.rs"]
+mod oauth;
 #[path = "cli/options.rs"]
 mod options;
 #[path = "cli/pairs.rs"]
@@ -238,7 +240,11 @@ impl Fixture {
         (child, p)
     }
     fn grant(&self, p: &Params, sub: &str, nonce: &str, scope: &str) {
-        let mut req = self.request("/api/accounts/oauth/token");
+        let req = self.request("/api/accounts/oauth/token");
+        self.exchange_grant(req, p, sub, nonce, scope);
+    }
+    fn exchange_grant(&self, mut req: Request, p: &Params, sub: &str, nonce: &str, scope: &str) {
+        assert_eq!(req.url(), "/api/accounts/oauth/token");
         let fields = form(&mut req);
         assert_eq!(fields["code"], "real");
         assert_eq!(fields["grant_type"], "authorization_code");

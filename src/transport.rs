@@ -198,6 +198,8 @@ pub(crate) fn uses_plan(store: &Store, route: &Route) -> bool {
 }
 
 fn select(store: &Store, route: &Route) -> Result<Credential> {
+    // Resumed sessions and the gateway discovery route can bypass Route::new.
+    crate::config::check_address(&route.base)?;
     if route.mode == "none" {
         return Ok(Credential::None);
     }
@@ -224,10 +226,13 @@ fn select(store: &Store, route: &Route) -> Result<Credential> {
     if let Some(key) = key {
         return Ok(Credential::Key(key));
     }
-    if let Some(name) = route.key.as_deref()
-        && let Some(service) = route.regional_service()?
-    {
-        bail!("Missing {name}. Run coder login {service} or set {name}.");
+    if let Some(service) = route.regional_service()? {
+        if let Some(name) = route.key.as_deref() {
+            bail!("Missing {name}. Run coder login {service} or set {name}.");
+        }
+        let name = field(&crate::config::SERVICES[service], "api_key_env")
+            .context("Missing service key name")?;
+        bail!("No key selected for {service}. Pass --api-key-env {name} for this address.");
     }
     if route.provider == ANTHROPIC
         && let Some(name) = route.key.as_deref()

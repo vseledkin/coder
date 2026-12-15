@@ -53,8 +53,27 @@ pub fn read_line(prompt: &str, offered: &str) -> Result<String> {
 // Validate the same substitutions when prompting and recognizing a saved address.
 const REGION: &str = r"[a-z]{2}(?:-[a-z]+)+-[0-9]{1,2}";
 const PROJECT: &str = r"[a-z][a-z0-9-]{4,28}[a-z0-9]";
-// An Azure resource fills a single DNS label (63 bytes at most).
 const RESOURCE_NAME: &str = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+
+// Azure resources and AWS regions each occupy one DNS label. The region
+// grammar alone allows arbitrarily long values, including from AWS_REGION.
+fn valid_place(pattern: &Regex, value: &str) -> bool {
+    let value = value.trim();
+    value.len() <= 63 && pattern.is_match(value)
+}
+
+pub(crate) fn check_address(base: &str) -> Result<()> {
+    if !base.contains('{') {
+        return Ok(());
+    }
+    for place in ["region", "resource", "project"] {
+        ensure!(
+            !base.contains(&format!("{{{place}}}")),
+            "Fill in the {place} in the service address before connecting."
+        );
+    }
+    Ok(())
+}
 
 pub fn preset(args: &Login) -> Result<Value> {
     let spec = &SERVICES[&args.service];
@@ -112,13 +131,13 @@ pub(crate) fn resolve_preset(
         let offered = vars
             .iter()
             .filter_map(|n| env::var(n).ok())
-            .find(|v| re.is_match(v.trim()))
+            .find(|v| valid_place(&re, v))
             .unwrap_or_else(|| field(spec, place).unwrap_or_default().into());
         let value = match provided {
             Some(v) => v.clone(),
             None => prompt(place, offered.trim())?,
         };
-        if !re.is_match(value.trim()) {
+        if !valid_place(&re, &value) {
             anyhow::bail!(match place {
                 "resource" if !value.trim().is_empty() => {
                     "Invalid Azure resource. Enter a resource name like my-resource."
@@ -196,14 +215,15 @@ fn connection_label(cfg: &Value) -> Result<&'static str> {
     let (own, key, _) = defaults(provider);
     let base = field(cfg, "api_base").unwrap_or(own).trim_end_matches('/');
     let key = field(cfg, "api_key_env").or_else(|| (base == own && !own.is_empty()).then_some(key));
-    Ok(service(provider, base, key)?
+    Ok(service(provider, base)?
+        .filter(|id| field(&SERVICES[*id], "api_key_env") == key)
         .and_then(|id| field(&SERVICES[id], "label"))
         .unwrap_or("Current connection"))
 }
 
-fn service(provider: &str, base: &str, key: Option<&str>) -> Result<Option<&'static str>> {
+fn service(provider: &str, base: &str) -> Result<Option<&'static str>> {
     for (id, spec) in SERVICES.as_object().into_iter().flatten() {
-        if spec["provider"] != provider || field(spec, "api_key_env") != key {
+        if spec["provider"] != provider {
             continue;
         }
         let template = field(spec, "api_base").unwrap_or(defaults(provider).0);
@@ -221,6 +241,20 @@ fn service(provider: &str, base: &str, key: Option<&str>) -> Result<Option<&'sta
         }
     }
     Ok(None)
+}
+
+/// Azure deployments belong to one resource. A named check can reuse the
+/// selected deployment only when its endpoint, API and key still match.
+pub(crate) fn checks_saved_deployment(name: &str, cli: &Cli, cfg: &Value) -> Result<bool> {
+    let spec = &SERVICES[name];
+    if spec["deployment"] != true
+        || field(cfg, "api_key_env") != field(spec, "api_key_env")
+        || !cfg["gateway"].is_null()
+    {
+        return Ok(false);
+    }
+    let route = Route::new(cli, cfg)?;
+    Ok(route.matches_connection(cfg) && route.regional_service()? == Some(name))
 }
 
 pub fn switch(store: &Store, cfg: Value, label: &str) -> Result<()> {
@@ -429,6 +463,7 @@ impl Route {
             .unwrap_or(own)
             .trim_end_matches('/');
         ensure!(!base.is_empty(), "Set --api-base for this provider");
+        check_address(base)?;
         let key = cli
             .api_key_env
             .as_deref()
@@ -567,13 +602,24 @@ impl Route {
         store.write("config.json", &serde_json::to_vec_pretty(&data)?)
     }
 
-    // A custom endpoint may allow anonymous requests even if its key name
-    // matches a cloud preset. Require the exact service address and key.
+    // A cloud endpoint still requires a key when an address override has
+    // correctly detached the previous key. Never infer the secret from a URL.
     pub(crate) fn regional_service(&self) -> Result<Option<&'static str>> {
         if !self.gateway.is_null() || !matches!(self.mode.as_str(), "auto" | "api_key") {
             return Ok(None);
         }
-        Ok(service(&self.provider, &self.base, self.key.as_deref())?
+        let Ok(url) = reqwest::Url::parse(&self.base) else {
+            return Ok(None);
+        };
+        let host = crate::catalog::service_host(&url).unwrap_or_default();
+        if url.scheme() != "https"
+            || url.port().is_some()
+            || !(host.ends_with(".azure.com") || host.ends_with(".amazonaws.com"))
+        {
+            return Ok(None);
+        }
+        let base = format!("https://{host}{}", url.path().trim_end_matches('/'));
+        Ok(service(&self.provider, &base)?
             .filter(|id| matches!(*id, "azure" | "azure-claude" | "bedrock" | "bedrock-openai")))
     }
 

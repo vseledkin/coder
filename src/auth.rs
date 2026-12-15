@@ -209,7 +209,7 @@ impl Store {
         api: &OpenAi,
         new_account: bool,
         port: u16,
-        open: impl FnOnce(&str),
+        open: impl FnOnce(&str, u16),
     ) -> Result<(Value, bool)> {
         let host = self.host_id()?;
         let data = self.load()?;

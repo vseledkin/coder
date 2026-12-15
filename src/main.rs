@@ -490,22 +490,26 @@ fn login(store: &Store, api: &oauth::OpenAi, settings: &Value, args: &Login) -> 
         "copilot" => sdk::login(store, args),
         "vertex" | "vertex-claude" => sdk::vertex(store, args),
         "chatgpt" => {
-            let remote = env::var_os("SSH_CONNECTION").is_some()
-                || env::var_os("SSH_TTY").is_some()
-                || ["/.dockerenv", "/run/.containerenv"]
-                    .iter()
-                    .any(|p| std::path::Path::new(p).exists());
-            if remote {
-                ui_eprintln!(
-                    "Forward the callback port on 127.0.0.1 to this host before opening the link.\nFor SSH, use ssh -L {0}:127.0.0.1:{0} user@host",
-                    args.port
-                );
-            }
-            let (account, first) = store.login(api, args.new_account, args.port, |url| {
+            let ssh = ["SSH_CONNECTION", "SSH_TTY"]
+                .iter()
+                .any(|key| env::var_os(key).is_some_and(|v| !v.is_empty()));
+            let container = ["/.dockerenv", "/run/.containerenv"]
+                .iter()
+                .any(|p| std::path::Path::new(p).exists());
+            let (account, first) = store.login(api, args.new_account, args.port, |url, port| {
+                if ssh {
+                    ui_eprintln!(
+                        "Forward the callback port to this host before opening the link.\nFor SSH, use ssh -L {port}:127.0.0.1:{port} user@host"
+                    );
+                } else if container {
+                    ui_eprintln!(
+                        "The sign-in callback listens on 127.0.0.1:{port} inside this container. Open the link on a machine that can reach that listener."
+                    );
+                }
                 ui_println!(
                     "Continue with ChatGPT in your browser. If it does not open, visit:\n{url}"
                 );
-                if !remote && !args.no_browser {
+                if !ssh && !container && !args.no_browser {
                     let _ = webbrowser::open(url);
                 }
             })?;

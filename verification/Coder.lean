@@ -31,6 +31,7 @@ import Coder.Manual
 import Coder.Draft
 import Coder.Switch
 import Coder.Preferences
+import Coder.Login
 import Coder.Launch
 import Coder.Invocation
 import Coder.Binding
@@ -59,6 +60,7 @@ def productRuns := Product.runs
 def replyFaults := Faults.runs
 def retryLayers := Retry.runs
 def folderTrust := Trust.runs
+def loginCallbacks := Login.runs
 def taskStart := Startup.taskRuns
 def traceResume := TraceDelta.resume
 def traceEdits := TraceDelta.edits

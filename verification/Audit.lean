@@ -98,6 +98,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Launch.newest, ``Launch.fresh_iff, ``Launch.terminal_scope, ``Launch.print_equivalent,
   ``Launch.picker_first,
   ``Binding.private_name, ``Binding.invalid_needs_reconnect, ``Binding.ownership_survives,
+  ``Login.ignores_foreign, ``Login.final, ``Login.requires_registration, ``Login.requires_nonce,
   ``Startup.only_loaded_failures, ``Startup.retry_keeps_input, ``Startup.busy_no_effect,
   ``Startup.preserves, ``Startup.valid_history, ``Startup.released,
   ``Startup.refresh, ``Startup.only_confirmed,
