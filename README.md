@@ -1,8 +1,8 @@
 # Coder
 
-Coder is a terminal coding agent for macOS and Linux, ported to Rust from
-[Microsoft Freehand](https://github.com/microsoft/FreeHand). It follows
-Freehand's approach to finishing more tasks in less time and at lower cost.
+Coder is a terminal coding agent that began as a Rust port of
+[Microsoft Freehand](https://github.com/microsoft/FreeHand). It builds on
+Freehand’s approach to completing more tasks in less time and at lower cost.
 
 Partway through the Rust port, we started using **Coder to write and test
 its own code**. Our [Lean model](#what-is-modeled-in-lean) has **360 audited
