@@ -8,8 +8,7 @@ Partway through the Rust port, we started using **Coder to write and test
 its own code**. Our [Lean model](#what-is-modeled-in-lean) has **360 audited
 theorems** across 49 files. They cover selected behaviors, from preventing
 duplicate tool calls to enforcing spending limits. We test the Rust
-implementation against the model in specific scenarios. The proofs do not
-cover the entire Rust program.
+implementation against the model in specific scenarios.
 
 ## What is modeled in Lean?
 
