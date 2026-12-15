@@ -22,7 +22,20 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{collections::HashSet, time::Instant};
 
-pub fn models(store: &Store, route: &Route, oauth: &OpenAi) -> Result<()> {
+pub fn models(store: &Store, route: &Route, oauth: &OpenAi, metadata: bool) -> Result<()> {
+    if metadata {
+        let rows = visible_models(store, route, oauth)?;
+        let public: Vec<_> = rows
+            .iter()
+            .map(|(id, row)| {
+                let mut fields = crate::catalog::metadata::public_fields(row);
+                fields["id"] = json!(id);
+                fields
+            })
+            .collect();
+        ui_println!("{}", json!(public));
+        return Ok(());
+    }
     for (id, name) in discover_models(store, route, oauth)? {
         match name {
             Some(name) if name != id => ui_println!("{id}  ({name})"),
@@ -36,7 +49,15 @@ pub(crate) fn discover_models(
     route: &Route,
     oauth: &OpenAi,
 ) -> Result<Vec<(String, Option<String>)>> {
+    Ok(visible_models(store, route, oauth)?
+        .into_iter()
+        .map(|(id, row)| (id, crate::catalog::discovered_name(&row)))
+        .collect())
+}
+
+fn visible_models(store: &Store, route: &Route, oauth: &OpenAi) -> Result<Vec<(String, Value)>> {
     let route = route.discovery();
+    let scope = crate::transport::model_scope(store, &route);
     if route.mode == "google" {
         sdk::google_ready()?;
         bail!(
@@ -54,18 +75,20 @@ pub(crate) fn discover_models(
         };
         crate::catalog::take_models(&mut result)?
     };
-    if let Err(error) = crate::catalog::discovered(store, &items) {
+    if scope == crate::transport::model_scope(store, &route)
+        && let Err(error) = crate::catalog::discovered(store, &scope, &items)
+    {
         ui_eprintln!("Could not save model metadata: {error}");
     }
     let mut names = vec![];
-    for item in &items {
+    for item in items {
         if item.get("visibility").is_some_and(|v| v != "list") {
             continue;
         }
-        if let Some(id) = field(item, "slug").or_else(|| field(item, "id"))
+        if let Some(id) = field(&item, "slug").or_else(|| field(&item, "id"))
             && !id.chars().any(char::is_control)
         {
-            names.push((id.to_string(), crate::catalog::discovered_name(item)));
+            names.push((id.to_string(), item));
         }
     }
     Ok(names)

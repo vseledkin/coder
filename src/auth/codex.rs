@@ -22,6 +22,9 @@ use std::{
 };
 
 pub(crate) const BASE: &str = "https://chatgpt.com/backend-api/codex";
+// Codex filters the model list by client compatibility. Coder's own
+// package version is unrelated and can make every model invisible.
+const MODELS_CLIENT_VERSION: &str = "0.177.4";
 const PRIVATE: &str = "codex_private";
 const LINK: &str = "codex_account_fingerprint";
 const RETRY: &str = "Codex ChatGPT sign-in is unavailable. Run coder login codex.";
@@ -159,7 +162,7 @@ impl Grant {
             .header("ChatGPT-Account-Id", &self.workspace)
             .header("originator", "coder");
         if path == "/models" {
-            req.query(&[("client_version", env!("CARGO_PKG_VERSION"))])
+            req.query(&[("client_version", MODELS_CLIENT_VERSION)])
         } else {
             req.header("accept", "text/event-stream")
         }
@@ -405,7 +408,7 @@ mod tests {
             if path == "/models" {
                 assert_eq!(
                     request.url().as_str(),
-                    format!("{url}?client_version={}", env!("CARGO_PKG_VERSION"))
+                    format!("{url}?client_version=0.177.4")
                 );
             } else {
                 assert_eq!(request.url().as_str(), url);

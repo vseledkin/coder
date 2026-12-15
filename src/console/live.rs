@@ -16,6 +16,7 @@ pub(crate) fn supported(cmd: &str) -> bool {
             | "/skills"
             | "/diff"
             | "/usage"
+            | "/model-info"
             | "/status"
             | "/help"
     )
@@ -31,6 +32,7 @@ pub(crate) struct Live {
     context: String,
     tokens: String,
     usage: String,
+    model_info: String,
 }
 
 impl Live {
@@ -45,6 +47,9 @@ impl Live {
             context: session.meter.context_status(session.context_estimate),
             tokens: session.meter.token_status(true),
             usage: session.meter.session_usage(),
+            model_info: session
+                .meter
+                .model_info(&session.record.route, &session.record.config),
         }
     }
 
@@ -100,6 +105,25 @@ impl Live {
                 );
             }
             "/help" if crate::terminal::enabled() => crate::terminal::help(),
+            "/model-info" => {
+                ensure!(
+                    matches!(args, "" | "--offline"),
+                    "Use /model-info [--offline] for the current model"
+                );
+                ui_println!(
+                    "Model  {} · {} · {}",
+                    crate::terminal::clean(&route.model),
+                    route.effort,
+                    route.provider
+                );
+                ui_println!("Connection  {}", transport::credential_label(store, route));
+                ui_println!("Context  {}", self.context);
+                ui_println!("{}", self.model_info);
+                ui_println!(
+                    "Coder efforts  {}",
+                    crate::catalog::efforts(store, route).join(" · ")
+                );
+            }
             "/status" => {
                 let settings = crate::config::settings(store)?;
                 ui_println!(

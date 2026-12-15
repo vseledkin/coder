@@ -115,7 +115,11 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Startup.preserves, ``Startup.valid_history, ``Startup.released,
   ``Startup.refresh, ``Startup.only_confirmed,
   ``Startup.busy_untouched, ``Startup.diagnostic_only, ``Startup.failed_attempts_preserve,
+  ``Catalog.entries_valid, ``Catalog.ids_unique, ``Catalog.documented_only,
+  ``Catalog.valid_override, ``Catalog.trigger_safe,
+  ``Catalog.fresh_iff, ``Catalog.authoritative_first, ``Catalog.rejected_skipped, ``Catalog.never_stale_when_fresh,
   ``Discovery.switch_invariant, ``Discovery.no_implicit_key, ``Discovery.native_header_scope,
+  ``Discovery.offered_by_active_login, ``Discovery.no_fallback,
   ``Design.preserves, ``Design.valid_history,
   ``Design.returns_ready, ``Design.failure_preserves_calls, ``Design.projection, ``Design.executions_agree,
   ``Effort.optimal, ``Effort.offered, ``Effort.preserved, ``Effort.positive, ``Effort.tie_up, ``Effort.nearest,
@@ -125,3 +129,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Journal.preserves, ``Journal.at_most_once, ``Journal.no_replay,
   ``Journal.permission_on_resume, ``Journal.completed_prefix, ``Journal.stale_ignored,
   ``Journal.legacy_counts, ``Journal.recovered_prefix, ``Journal.once, ``Journal.repeated_resume]
+
+-- The conformance runner appends a 250-case source selection matrix.
+set_option maxRecDepth 8192
+set_option maxHeartbeats 2500000

@@ -5,6 +5,7 @@
 pub(crate) mod evidence;
 mod partition;
 mod pricing;
+mod report;
 pub(crate) use pricing::{Input, PriceBreak, context_input};
 
 use crate::{auth::Store, history::grouped};
@@ -33,7 +34,8 @@ pub struct Meter {
     start: Instant,
     elapsed: f64,
     window: Option<u64>,
-    pricing: Value,
+    pub(crate) profile: crate::catalog::metadata::Profile,
+    pub(crate) pricing: Value,
     fallback_pricing: bool,
     turn: u32,
     calls: u64,
@@ -113,44 +115,99 @@ fn base_model(model: &str) -> String {
 
 impl Meter {
     pub fn new(store: &Store, model: &str, settings: &Value) -> Self {
+        Self::resolve_at(store, model, settings, None, crate::auth::now() as u64)
+    }
+
+    pub(crate) fn for_route(store: &Store, route: &crate::config::Route, settings: &Value) -> Self {
+        Self::resolve_at(
+            store,
+            &route.model,
+            settings,
+            Some(route),
+            crate::auth::now() as u64,
+        )
+    }
+
+    pub(crate) fn resolve_at(
+        store: &Store,
+        model: &str,
+        settings: &Value,
+        route: Option<&crate::config::Route>,
+        now: u64,
+    ) -> Self {
         let cache = store.read("models.json", Value::Null).unwrap_or_default();
         let base = base_model(model);
         let lower = base.to_ascii_lowercase();
         let bundled = &CATALOG[&lower];
-        let cached = |key: &str| {
-            [model, &base, &lower]
-                .into_iter()
-                .find_map(|id| cache["models"].get(id)?.get(key).filter(|v| !v.is_null()))
-                .unwrap_or(&Value::Null)
-        };
-        let window = settings["context_window"]
-            .as_u64()
-            .filter(|n| *n > 0)
-            .or_else(|| {
-                if settings["benchmark"] == true {
-                    None
-                } else {
-                    crate::catalog::window(model, &base, &cache, bundled)
-                }
-            });
+        let mut profile = crate::catalog::metadata::Profile::resolve(
+            store,
+            route,
+            settings,
+            crate::catalog::metadata::Snapshot { cache: &cache, now },
+            model,
+            &base,
+            bundled,
+        );
+        let window = profile.selected;
         let configured = &settings["pricing_per_token"];
-        let synced = cached("pricing");
-        let (pricing, fallback_pricing) = if configured.as_object().is_some_and(|m| !m.is_empty()) {
-            (configured, false)
-        } else if bundled["per_million"].is_array() && bundled["fallback_pricing"] != true {
-            (bundled, false)
-        } else if synced.is_object() {
-            (synced, false)
-        } else {
-            // Rates for additional models can estimate missing provider quotes.
-            (bundled, true)
-        };
+        let synced = [model, &base, &lower].into_iter().find_map(|id| {
+            let rates = &cache["models"][id]["pricing"];
+            rates
+                .is_object()
+                .then_some((rates, cache["price_times"][id].as_u64()))
+        });
+        let index = crate::catalog::metadata::indexed(route, &cache, model);
+        let api = &crate::catalog::metadata::OPENAI[model];
+        let official = profile
+            .reviewed
+            .then(|| (api, api["verified_at"].as_u64().unwrap_or_default()));
+        let indexed = index["pricing"].is_object().then(|| {
+            (
+                &index["pricing"],
+                index["observed_at"].as_u64().unwrap_or_default(),
+            )
+        });
+        let trusted = crate::catalog::trust::pick(now, None, official, indexed, None);
+        let (pricing, fallback_pricing, source, timestamp) =
+            if configured.as_object().is_some_and(|m| !m.is_empty()) {
+                profile.reference = false;
+                (configured, false, "configured rates", None)
+            } else if let Some(best) = trusted {
+                profile.price_stale = best.stale;
+                let label = if best.source == crate::catalog::trust::Source::Official {
+                    "OpenAI API Standard"
+                } else if index["models_dev"] == true {
+                    "models.dev"
+                } else {
+                    "provider catalog"
+                };
+                (best.value, profile.plan, label, best.at)
+            } else if bundled["per_million"].is_array() && bundled["fallback_pricing"] != true {
+                (
+                    bundled,
+                    false,
+                    "bundled reference",
+                    bundled["snapshot_at"].as_u64(),
+                )
+            } else if let Some((rates, at)) = synced {
+                (rates, false, "synced catalog", at)
+            } else {
+                (
+                    bundled,
+                    true,
+                    "bundled reference",
+                    bundled["snapshot_at"].as_u64(),
+                )
+            };
+        profile.price_source = source;
+        profile.price_time = timestamp;
         Self {
             timing: Default::default(),
             last_latency_s: 0.0,
             start: Instant::now(),
             elapsed: 0.0,
             window,
+            profile,
             pricing: pricing.clone(),
             fallback_pricing,
             turn: 0,
@@ -170,6 +227,13 @@ impl Meter {
 
     pub(crate) fn model_pricing(store: &Store, model: &str) -> Value {
         Self::new(store, model, &Value::Null).pricing
+    }
+
+    pub(crate) fn update_profile(&mut self, next: Self) {
+        self.window = next.window;
+        self.profile = next.profile;
+        self.pricing = next.pricing;
+        self.fallback_pricing = next.fallback_pricing;
     }
 
     pub fn resume(&mut self, meta: &Value, items: &[Value]) {
@@ -294,7 +358,7 @@ impl Meter {
     }
 
     pub(crate) fn plan_pricing(&self) -> bool {
-        self.timing.auth == Some("chatgpt")
+        self.profile.plan || self.timing.auth == Some("chatgpt")
     }
 
     pub(crate) fn context(&self) -> Option<u64> {

@@ -13,6 +13,7 @@ git rev-parse HEAD > "$dir/revision" 2>/dev/null || echo unknown > "$dir/revisio
 git status --porcelain > "$dir/changes" 2>/dev/null || :
 (cd verification && lake build && lake env lean --version > "$dir/toolchain")
 cat "$dir/toolchain"
+(cd verification && lake env lean -DwarningAsError=true --run CheckCatalog.lean "$dir")
 (cd verification && lake env lean -DwarningAsError=true --run Scenarios.lean > "$dir/scenarios.txt")
 (cd verification && lake env lean -DwarningAsError=true --run Scenarios.lean terminal > "$dir/terminal.txt")
 if test "$phase" = model; then
@@ -36,6 +37,10 @@ export CODER_TEST_RECEIPTS="$dir"
 # Both profiles share the proof cache. Neither can replace target/debug/coder
 # while a parity suite or a developer is using it.
 export CARGO_TARGET_DIR="$PWD/target/verification/build"
+if test "${CODER_VERIFY_CODEX:-0}" = 1; then
+    "${CARGO:-cargo}" build --locked --all-features
+fi
+python3 verification/catalog_evidence.py "$dir" "$CARGO_TARGET_DIR/debug/coder"
 run_tests() {
     report=$1
     shift
@@ -317,6 +322,8 @@ reject_changed_observation() {
     change=$3
     {
         echo 'import Coder'
+        echo 'set_option maxRecDepth 8192'
+        echo 'set_option maxHeartbeats 2500000'
         sed -n "/^theorem ${name}Agrees /${change}p" "$dir/Replay.lean"
     } > "$dir/${name}Mutation.lean"
     log="$dir/$name-mutation.log"
@@ -385,6 +392,8 @@ reject_changed_observation rulerLabels 'bold text in the usage count' \
     's/\[0,100,0,0,20,4\]/[0,100,0,11,20,4]/'
 reject_changed_observation rulerLabels 'an early reserve label covering usage' \
     's/\[4,40,809,0,2,11\]/[4,40,809,0,2,2]/'
+reject_changed_observation windowRuler 'a Codex default hiding the full price band' \
+    's/\[19,80,255616,16384,69,22,22,20,22,0\]/[19,80,255616,16384,69,0,69,65,69,0]/'
 reject_changed_observation windowRuler 'an 8192-token window with only one usable token' \
     's/\[7,80,6144,2048,71,0,71,53,71,18\]/[7,80,1,8191,71,0,71,0,71,18]/'
 reject_changed_observation windowRuler 'accepting a reserve that consumes the entire window' \
@@ -461,6 +470,12 @@ reject_changed_observation usageQuotes 'a provider quote dropped from the spendi
     's/15000000,25000000/15000000,0/'
 reject_changed_observation roundedUsage 'a positive sub-microdollar charge rounded away' \
     's/0,300,1,1/0,0,1,1/'
+reject_changed_observation sourceTrust "a stale provider winning over fresh documentation" \
+    's/\[2,1,0,0,2,0\]/[2,1,0,0,1,1]/'
+reject_changed_observation resolvedCatalog 'a stale OpenAI context limit' \
+    's/1050000,0,128000/272000,0,128000/'
+reject_changed_observation pickerScope 'a stale login supplying suggestions' \
+    's/\[0,1,2,0,0\]/[0,1,2,0,1]/'
 reject_changed_observation codexLifecycle 'automatic adoption of a different Codex user' \
     's/\[2,0,1,1,1,1,1\]/[2,0,2,2,1,1,1]/'
 reject_changed_observation codexLogin 'a cancelled Codex login replacing the active profile' \

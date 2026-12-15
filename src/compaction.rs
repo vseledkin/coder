@@ -97,7 +97,7 @@ impl Policy {
         let threshold = budget("threshold_tokens").filter(|_| config["enabled"] != false);
         // A configured threshold or opt-out takes precedence over the price
         // policy. Keep the physical window intact for the ruler and recovery.
-        let price_ceiling = meter
+        let mut price_ceiling = meter
             .price_break()
             .filter(|tier| tier.increases && threshold.is_none() && config["enabled"] != false)
             .map(|tier| tier.above);
@@ -123,7 +123,11 @@ impl Policy {
             .map(|n| n - reserve)
             .into_iter()
             .chain(threshold)
+            .chain(meter.profile.input_limit)
             .min();
+        if limit.is_some_and(|n| price_ceiling.is_some_and(|p| n + reserve < p)) {
+            price_ceiling = None;
+        }
         let keep = budget("keep_recent_tokens")
             .unwrap_or_else(|| limit.map_or(20_000, |n| 20_000.min(n / 2)));
         if let Some(n) = limit {
@@ -140,6 +144,25 @@ impl Policy {
             reserve,
             keep,
         })
+    }
+
+    pub(crate) fn description(&self) -> String {
+        let Some(limit) = self.limit else {
+            return "no automatic threshold".into();
+        };
+        let mode = if self.price_ceiling.is_some() {
+            "lower rate"
+        } else if self.enabled {
+            "configured"
+        } else {
+            "window fallback"
+        };
+        format!(
+            "above {} · {} reserve · {} kept · {mode}",
+            crate::history::grouped(limit),
+            crate::history::grouped(self.reserve),
+            crate::history::grouped(self.keep)
+        )
     }
 
     pub(crate) fn budget(&self, used: u64) -> Option<Budget> {

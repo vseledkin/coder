@@ -51,10 +51,12 @@ leaves 16,384 tokens of headroom. Both columns count input tokens.
 | `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.3-astra` | 255,616 | 272,000 | 2× |
 | `minimax-m3` | 495,616 | 512,000 | 2× |
 
-Six more profiles double the input rate above 272,000, exactly where
-their default window ends. They already compact above 255,616 tokens.
-These are `gpt-5.6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-6-astra`,
-`gpt-6-luna` and `gpt-6-sol`.
+Six more profiles double the input rate above 272,000 and compact above
+255,616 tokens. These are `gpt-5.6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
+`gpt-6-astra`, `gpt-6-luna` and `gpt-6-sol`. Their [direct OpenAI API
+profiles](../src/catalog/openai.json) have a 1,050,000-token window.
+The generic offline table uses a conservative 272,000-token window
+for these six, so the higher price band can disappear on other routes.
 
 The [bundled profiles](../src/models.json) support one base rate and
 one optional long-context rate. The cutoff is inclusive for the base
@@ -64,14 +66,17 @@ Cache and output rates can change by different factors.
 
 ## Resolve a price profile
 
-Coder calculates the session total using the first available source in
-this order.
+Explicit `pricing_per_token` settings come first. Coder considers
+[reviewed OpenAI Standard rates](../src/catalog/openai.json) and matched
+provider catalog rates using the [source and freshness rules](models.md#find-the-context-window-and-price-profile).
+The general fallback uses bundled rates, legacy synced data and available
+provider quotes. An unknown price never implies a free request.
 
-1. Custom `pricing_per_token` rates in the session's `config.json`.
-2. The [bundled rates](../src/models.json) for models priced by Freehand.
-3. Synced rates in the local `models.json` cache.
-4. The cost reported by the provider.
-5. Additional Coder estimates, including GPT-6.3 Astra.
+Catalog sync reads a single context breakpoint from `cost.tiers`. Invalid
+rates or multiple context breakpoints make that price profile unusable.
+The rate table remains separate from account access. The [OpenAI model
+listing](https://developers.openai.com/api/reference/resources/models/methods/list)
+can confirm availability without returning a price.
 
 Gateway prefixes, account suffixes and deployment versions are stripped
 for price lookup. The journal records per-call amounts and session totals
@@ -102,12 +107,15 @@ A capped run then stops before the next request.
 ## ChatGPT plans
 
 For ChatGPT plan sessions, `/usage`, `/status` and exports mark the
-API equivalent with `≈` and “at API prices”. This is an estimate, and
-does not indicate a separate API charge.
+API equivalent with `≈` and “at API prices”. The ruler labels the rate
+change as an API estimate. Plan charges can differ. For example, the
+[Enterprise rate card](https://help.openai.com/en/articles/20001415-chatgpt-rate-card-enterprise-token-based-pricing)
+exempts Codex traffic authenticated through ChatGPT from the API long-context
+multiplier. Coder keeps its conservative compaction trigger independently.
 
 ## Astra rate estimate
 
-GPT-6.3 Astra Standard rates in USD per million tokens, checked December 13,
+GPT-6.3 Astra Standard rates in USD per million tokens, checked December 15,
 2026 against the [OpenAI model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
 and [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching).
 
@@ -117,8 +125,7 @@ and [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-
 | Above 272,000 | $16 | $0.80 | $20 | $40 | $60 |
 
 The higher rate applies to the whole request. The meter subtracts cache
-reads and writes from ordinary input and counts each write once. Other
-bundled model rates come from the Freehand reference snapshot.
+reads and writes from ordinary input and counts each write once. Run `/model-info` for the source and date of the selected profile.
 
 ---
 

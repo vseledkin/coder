@@ -477,3 +477,107 @@ fn discovery_keeps_the_rotated_login_after_a_slow_refresh() {
     );
     finish(discover());
 }
+
+#[test]
+fn model_info_uses_the_selected_connection_and_never_runs_inference() {
+    let f = Fixture::new();
+    let args = [
+        "--api-base",
+        &f.base,
+        "--model",
+        "team-model",
+        "--api-key-env",
+        "TEAM_KEY",
+    ];
+    let run = |key: &str| {
+        let mut cmd = f.cmd(&args);
+        cmd.env("TEAM_KEY", key);
+        cmd
+    };
+    let child = run("first-key")
+        .args(["models", "--metadata"])
+        .spawn()
+        .unwrap();
+    reply(
+        f.request("/models"),
+        200,
+        json!({"data":[
+            {"id":"team-model","context_window":272000,"max_context_window":872000,
+             "effective_context_window_percent":95,"max_output_tokens":8192,
+             "input_modalities":["text","image"],"model_messages":{"hidden":"service-secret"}},
+            {"id":"invisible","visibility":"hide"}
+        ]}),
+    );
+    let public = success(child);
+    assert!(!public.contains("invisible") && !public.contains("service-secret"));
+    let cache = f.read("models.json");
+    assert!(!cache.to_string().contains("first-key"));
+    let inspect = |key| {
+        let mut child = run(key).stdin(Stdio::piped()).spawn().unwrap();
+        writeln!(child.stdin.take().unwrap(), "/model-info --offline\n/quit").unwrap();
+        success(child)
+    };
+    let summary = inspect("first-key");
+    for expected in [
+        "872,000",
+        "828,400",
+        "272,000",
+        "8,192",
+        "Discovery",
+        "UTC",
+        "image",
+        "Pricing  unknown",
+    ] {
+        assert!(
+            summary.contains(expected),
+            "{expected} missing from {summary}"
+        );
+    }
+    assert!(!summary.contains("first-key"));
+    let other = inspect("second-key");
+    assert!(
+        !other.contains("872,000") && !other.contains("828,400"),
+        "{other}"
+    );
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn model_info_is_a_terminal_command_and_checks_explicit_limits() {
+    let f = Fixture::new();
+    let mut t = super::terminal::Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("/model-info\r");
+    reply(
+        f.request("/models"),
+        200,
+        json!({"data":[{"id":"gpt-6.3-astra","context_window":272000,"max_context_window":872000,"max_output_tokens":128000}]}),
+    );
+    t.wait("Price snapshot");
+    assert!(t.visible().contains("872,000"), "{}", t.visible());
+    assert!(t.visible().contains("255,616"));
+    t.finish();
+    let cache = f.read("models.json");
+    let mut t = super::terminal::Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("/model-info\r");
+    reply(f.request("/models"), 403, json!({"error":"not available"}));
+    t.wait("showing local evidence");
+    t.wait("872,000");
+    t.finish();
+    assert_eq!(cache, f.read("models.json"));
+    assert!(f.server.try_recv().unwrap().is_none());
+    for (key, n) in [("context_window", 872001), ("max_output_tokens", 128001)] {
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({"api_base":f.base,(key):n}).to_string(),
+        )
+        .unwrap();
+        let out = f.cmd(&[]).output().unwrap();
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && error.contains("connection maximum"),
+            "{error}"
+        );
+    }
+}

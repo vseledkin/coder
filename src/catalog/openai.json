@@ -1,0 +1,13 @@
+{
+  "gpt-5.6-luna": {"context_window":1050000,"max_output_tokens":128000,"per_million":[0.2,0.02,0.25,1.2],"long":[0.4,0.04,0.5,1.8],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-5.6-sol": {"context_window":1050000,"max_output_tokens":128000,"per_million":[5,0.5,6.25,30],"long":[10,1,12.5,45],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-5.6-terra": {"context_window":1050000,"max_output_tokens":128000,"per_million":[2,0.2,2.5,12],"long":[4,0.4,5,18],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-6-astra": {"context_window":1050000,"max_output_tokens":128000,"per_million":[10,1,12.5,50],"long":[20,2,25,75],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-6-luna": {"context_window":1050000,"max_output_tokens":128000,"per_million":[0.1,0.01,0.125,0.5],"long":[0.2,0.02,0.25,0.75],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-6-sol": {"context_window":1050000,"max_output_tokens":128000,"per_million":[2,0.2,2.5,10],"long":[4,0.4,5,15],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-6.1-sol": {"context_window":1050000,"max_output_tokens":128000,"per_million":[2,0.1,2.5,10],"long":[4,0.2,5,15],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-6.1-terra": {"context_window":1050000,"max_output_tokens":128000,"per_million":[1,0.05,1.25,5],"long":[2,0.1,2.5,7.5],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-6.2-astra": {"context_window":1050000,"max_output_tokens":128000,"max_input_tokens":922000,"per_million":[8,0.4,10,40],"long":[16,0.8,20,60],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-6.2-sol": {"context_window":1050000,"max_output_tokens":128000,"max_input_tokens":922000,"codex":{"context_window":500000,"max_context_window":872000},"per_million":[2,0.1,2.5,10],"long":[4,0.2,5,15],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037},
+  "gpt-6.3-astra": {"context_window":1050000,"max_output_tokens":128000,"max_input_tokens":922000,"codex":{"context_window":272000,"max_context_window":872000},"per_million":[8,0.4,10,40],"long":[16,0.8,20,60],"long_above":272000,"snapshot_at":1797325037,"verified_at":1797325037}
+}

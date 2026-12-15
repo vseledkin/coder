@@ -332,6 +332,45 @@ fn status_and_server_picker_name_the_active_key_without_exposing_secrets() {
 }
 
 #[test]
+fn model_picker_only_shows_live_connection_results() {
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    for (status, body, listed) in [
+        (403, json!({"error":"denied"}), false),
+        (200, json!({"data":[]}), false),
+        (
+            200,
+            json!({"data":[{"id":"allowed-model"},{"id":"hidden-model","visibility":"hide"}]}),
+            true,
+        ),
+    ] {
+        t.send("\x1bp");
+        let req = f.request("/models");
+        t.wait("Loading models for this connection");
+        assert!(!t.visible().contains("❯ /model "));
+        reply(req, status, body);
+        if listed {
+            t.wait("❯ /model allowed-model");
+            assert!(!t.visible().contains("hidden-model"));
+        } else {
+            t.wait("No models listed for this connection");
+            assert!(!t.visible().contains("❯ /model "));
+        }
+        t.send("\x1b");
+        t.wait("shortcuts");
+    }
+    t.send("/model ");
+    t.wait("❯ /model allowed-model");
+    t.send("claude");
+    t.wait_for("No matching models", "allowed-model");
+    t.send("\x15");
+    t.wait("shortcuts");
+    let raw = t.finish();
+    assert!(!raw.contains("/model claude-") && !raw.contains("/model gpt-"));
+}
+
+#[test]
 fn model_picker_uses_the_saved_list_only_for_the_matching_connection() {
     let f = Fixture::new();
     let cfg = json!({"api_base":f.base,"active_connection":"test","connections":{"test":{

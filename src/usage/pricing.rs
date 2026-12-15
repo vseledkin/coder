@@ -90,13 +90,13 @@ impl Input {
     }
 }
 
-fn threshold(pricing: &Value) -> Option<u64> {
+pub(super) fn threshold(pricing: &Value) -> Option<u64> {
     pricing
         .get("long_above")
         .map_or(Some(272_000), Value::as_u64)
 }
 
-fn rates(tier: &Value) -> Option<[f64; 5]> {
+pub(super) fn rates(tier: &Value) -> Option<[f64; 5]> {
     let [plain, read, write, out] = if tier.is_array() {
         per_million(tier)?
     } else if let Some(array) = tier.get("per_million") {
@@ -123,6 +123,7 @@ pub(crate) struct PriceBreak {
     pub(crate) above: u64,
     pub(crate) increases: bool,
     pub(crate) multiplier: Option<f64>,
+    pub(crate) reference: bool,
 }
 
 impl super::Meter {
@@ -140,6 +141,7 @@ impl super::Meter {
         Some(PriceBreak {
             above,
             increases: next > base,
+            reference: self.profile.reference,
             multiplier: (base > 0.).then(|| next / base).filter(|v| v.is_finite()),
         })
     }

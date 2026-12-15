@@ -4,6 +4,35 @@
 
 Use `coder models` to list visible models, `/model` to switch, and `/effort` to adjust reasoning. Run `coder status` to see the active connection.
 
+## Inspect the current model
+
+Run `/model-info` in chat. When idle, Coder requests the provider's model
+list, then resolves the active model again. This sends no conversation
+content. A failed listing keeps the last successful observation and its
+timestamp. During a running turn, or with `/model-info --offline`, the
+command reads the session snapshot. Use `coder models --metadata` for
+machine-readable public fields from a fresh listing.
+
+The report distinguishes provider-supported reasoning levels from the
+levels Coder can send. It also shows the selected context window,
+compaction trigger, reserve, retained history, available input and output
+limits, rates and evidence dates. A missing value is unknown. A model
+that appears in a price table may be unavailable to your account.
+
+## Which models appear in the picker?
+
+`/model` and Alt+P show models listed by the current session's connection.
+With [ChatGPT via Codex](codex-auth.md), reopening the picker checks the
+linked account again. Changing connections or signing in again discards
+pending results from the previous login. If discovery fails or returns
+no visible models, reopen the picker to retry. The bundled pricing tables
+and cached model metadata never supply suggestions.
+
+Custom gateways can also use an explicit `connections.<id>.models` list
+for the matching profile. These entries are configured locally and can
+fall out of date. You can still enter a model ID manually for services
+that lack a listing endpoint.
+
 ## Set the model and effort
 
 `/model NAME` and `/effort LEVEL` also update the defaults for new sessions
@@ -13,31 +42,38 @@ and `--effort` overrides apply only to the session.
 
 ## Find the context window and price profile
 
-`coder models` and the terminal picker cache discovered context windows,
-display names and input capabilities in `models.json`. A refresh preserves
-catalog pricing, reasoning levels and entries for other providers.
+The context ruler, compaction policy and `/model-info` share the same
+session profile. Explicit settings select a window within the known
+connection maximum. Coder checks each field against applicable evidence.
 
-The executable embeds [capabilities.json](../src/capabilities.json) for
-offline context-window lookup and [models.json](../src/models.json) for
-fixed windows and bundled rates. An explicit context window takes priority,
-then the exact ID in the local cache, then a fixed model window, then the
-offline capability lookup by exact ID or base name. The [cost meter](pricing.md)
-selects the price profile used by the ruler.
+| Order | Source | What it can establish |
+| --- | --- | --- |
+| 1 | Provider listing for the endpoint, authentication and model | Visible IDs, reported limits, capabilities and account defaults |
+| 2 | [Reviewed OpenAI profiles](../src/catalog/openai.json) | Published API limits and Standard rates, documented Codex limits where available |
+| 3 | `coder models --sync` | Provider-specific [models.dev](https://models.dev/) data or a configured catalog |
+| 4 | [Bundled table](../src/models.json) and [offline capabilities](../src/capabilities.json) | Reference estimates and compatibility fallbacks |
 
-Catalog sync uses the smallest valid limit reported for an ID across hosts.
-An exact capability record takes priority over a short-name alias.
+For each supported field, fresh evidence wins first. Coder considers
+provider observations fresh for 24 hours and published or synced data
+fresh for 30 days. If every dated source is stale, Coder prefers the
+highest-ranked dated value before using offline estimates. Zero and
+future timestamps are invalid. The age rules are Coder policy. Running
+a check leaves the bundled verification dates unchanged.
 
-| Source | Purpose |
-| --- | --- |
-| [`src/capabilities.json`](../src/capabilities.json) | Offline snapshot of context limits, maximum output, reasoning support and input formats. Coder uses its context limits as a fallback. |
-| [`src/models.json`](../src/models.json) | Fixed model windows and optional rate tables, including long-context thresholds. |
-| [`src/efforts.json`](../src/efforts.json) | Offline reasoning levels for the selected provider and model. |
-| `~/.coder/models.json` | Local cache updated by discovery and `coder models --sync`. |
+For example, [Codex](https://learn.chatgpt.com/docs/models) can advertise
+a 272k default and 872k maximum for Astra. The [direct API](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+documents 1.05M total and separate input and output limits. Coder uses
+the Codex maximum for the Codex ruler. If the account advertises a usable
+percentage or input cap, Coder respects that limit alongside its reserve.
+An API-equivalent price band on a ChatGPT plan carries an `≈` label.
+See [cost estimates](pricing.md) for the billing distinctions.
 
-The three files under `src/` are compiled into the executable. Editing
-those files requires rebuilding Coder. Discovery can update a window
-without knowing a price. Catalog sync imports flat rates, so a synced
-price alone cannot supply a long-context threshold.
+The local `~/.coder/models.json` stores scoped provider observations and
+separate synchronization dates. An unrelated refresh cannot make a price
+look newer. The legacy catalog combines conflicting limits conservatively.
+Model selection and capability discovery stay separate. The four bundled
+JSON files, including [efforts.json](../src/efforts.json), ship in the executable.
+Rebuild Coder after editing them.
 
 ## Route through a gateway
 
@@ -73,8 +109,7 @@ their original endpoint.
 
 ## Choose a reasoning level
 
-The `/effort` picker uses the selected provider and model. The synced
-catalog takes priority over bundled Freehand effort metadata. Changing
+The `/effort` picker uses the selected provider and model. Provider discovery takes priority over synced and bundled effort metadata. Changing
 models keeps an available level or selects the closest positive level,
 preferring the higher level on ties. Use `/effort off` where supported.
 For a simple toggle, `/effort on` selects `high`. The picker uses the same

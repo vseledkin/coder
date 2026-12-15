@@ -58,7 +58,7 @@ keeps your typed text and leaves captured command output behind.
 
 ## Interrupt a turn or exit
 
-In full-screen chat, `/help`, `/status`, `/usage`, `/skills`, `/diff`, `/copy`,
+In full-screen chat, `/help`, `/status`, `/usage`, [`/model-info`](models.md#inspect-the-current-model), `/skills`, `/diff`, `/copy`,
 `/theme`, `/thinking`, `/vim` and `/mouse` work during a turn. Usage reflects
 the latest reported totals. Commands such as `/new` and messages with images
 stay in the draft. Press Enter again after the turn finishes to submit them.

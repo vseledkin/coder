@@ -27,15 +27,17 @@ changes the rate for the whole request. On ChatGPT plans the colors show
 estimated API pricing. A flat rate, missing prices or a threshold outside
 the full context window leaves the track neutral.
 
-For GPT-6.3 Astra, the bundled estimate uses the lower rate through
+For GPT-6.3 Astra, the Standard API estimate uses the lower rate through
 272,000 input tokens. At 272,001 tokens the higher rate applies to all
-input in that request. A 1.05M window puts the change about 26% across
-the ruler. See the [rate table](pricing.md#astra-rate-estimate).
+input in that request. When [Codex discovery](models.md#find-the-context-window-and-price-profile)
+reports a 272k default and an 872k maximum, the ruler spans 872k and the
+price changes about 31% across. The direct API’s 1.05M window puts the same
+boundary at 26%. Both use the same [rate table](pricing.md#astra-rate-estimate).
 
 ```text
-0▕──────────────────────────────────────────────────────────▏1.05M
-               │ └─ 272,000 · price change and end of reserve
-               └─── 255,616 · compaction threshold
+0▕──────────────────▏───────────────────────────────────────▏872k
+                   │└─ 272,000 · price change and end of reserve
+                   └── 255,616 · compaction threshold
 ```
 
 Changing only the reserve moves its start and leaves the divider at 272k.
@@ -124,7 +126,8 @@ the budget. A smaller window can change both the reserve and the trigger.
 
 | Astra settings | Reserve | Compact above | End of reserve |
 | --- | ---: | ---: | ---: |
-| Default 1,050,000-token window | 16,384 | 255,616 | 272,000 |
+| Direct API window of 1,050,000 tokens | 16,384 | 255,616 | 272,000 |
+| Codex maximum of 872,000 tokens | 16,384 | 255,616 | 272,000 |
 | `threshold_tokens` of 50,000 | 16,384 | 50,000 | 66,384 |
 | `reserve_tokens` of 64,000 | 64,000 | 208,000 | 272,000 |
 | `context_window` of 8,192 | 2,048 | 6,144 | 8,192 |

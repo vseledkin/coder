@@ -39,6 +39,7 @@ import Coder.Binding
 import Coder.Startup
 import Coder.SessionFiles
 import Coder.Discovery
+import Coder.Catalog
 import Coder.Design
 import Coder.Effort
 
@@ -383,6 +384,16 @@ def Coder.pickerActions : List (List Nat) :=
     [busy.toNat, confirmed.toNat, (!moved).toNat, moved.toNat, (!moved).toNat]
 
 open Coder.Discovery in
+def Coder.pickerScope : List (List Nat) :=
+  [0, 1].flatMap fun switched =>
+  [0, 1].flatMap fun relogin =>
+  [0, 1, 2].map fun outcome =>
+    let listed := if outcome = 0 then none else if outcome = 1 then some [] else some [1]
+    let active := (switched, relogin)
+    [switched, relogin, outcome, (suggestions (0, 0) (0, 0) none).length,
+     (suggestions (0, 0) active listed).length]
+
+open Coder.Discovery in
 def Coder.discovery : List (List Nat) :=
   [false, true].flatMap fun gateway =>
   [Protocol.messages, .chat, .responses].flatMap fun p =>
@@ -676,6 +687,8 @@ def rulerLabels : List (List Nat) :=
           (if reserve = 0 then 0 else label.length)
         [i, width, used, 0, s.reserve, s.used]
 
+def sourceTrust := Catalog.trustCases
+def resolvedCatalog := Catalog.openai.map Catalog.resolution
 def windowRuler := ContextUI.windowCases
 
 def compaction : List (List Nat) :=

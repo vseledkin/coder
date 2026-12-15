@@ -244,6 +244,9 @@ enum Action {
     },
     /// List available models
     Models {
+        /// Print public capabilities returned by live discovery as JSON
+        #[arg(long, conflicts_with = "sync")]
+        metadata: bool,
         /// Refresh pricing, model limits and reasoning options
         #[arg(long)]
         sync: bool,
@@ -426,10 +429,12 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
-        Some(Action::Models { provider, .. }) => {
+        Some(Action::Models {
+            provider, metadata, ..
+        }) => {
             cli.provider = provider.or(cli.provider);
             let route = Route::new(&cli, &settings)?;
-            if let Err(error) = agent::models(&store, &route, &oauth) {
+            if let Err(error) = agent::models(&store, &route, &oauth, metadata) {
                 ui_eprintln!("{error}");
                 return Ok(ExitCode::FAILURE);
             }

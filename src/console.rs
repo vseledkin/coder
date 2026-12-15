@@ -673,6 +673,20 @@ impl Console<'_> {
         let line = input.text.trim_end();
         let (cmd, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let args = args.trim();
+        if cmd == "/model-info" && args.is_empty() {
+            let client = Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(std::time::Duration::from_secs(8))
+                .build()?;
+            match crate::agent::discover_models(self.store, route, &OpenAi::new(&client)) {
+                Ok(rows) if !rows.iter().any(|(id, _)| id == &route.model) => {
+                    ui_println!("Current ID absent from this listing · access unconfirmed")
+                }
+                Err(_) => ui_println!("Provider lookup unavailable · showing local evidence"),
+                Ok(_) => (),
+            }
+            s.refresh_profile(self.store, route)?;
+        }
         if live_command(cmd) && (cmd != "/help" || crate::terminal::enabled()) {
             Live::new(s).run(self.store, route, cmd, args)?;
             return Ok(false);
@@ -685,7 +699,7 @@ impl Console<'_> {
                 crate::setup::sign_out(self.store, self.oauth, route, args)?;
             }
             "/help" => ui_println!(
-                "/new /resume ID /fork /rewind [NUMBER] /sessions /rename TITLE /export FILE /quit\n/model NAME /effort LEVEL /usage /status /context /compact\n/skills /mcp [SERVER] /init /review /git /diff [all] [PATH] /undo /worktree /theme [auto|dark|light]"
+                "/new /resume ID /fork /rewind [NUMBER] /sessions /rename TITLE /export FILE /quit\n/model NAME /model-info /effort LEVEL /usage /status /context /compact\n/skills /mcp [SERVER] /init /review /git /diff [all] [PATH] /undo /worktree /theme [auto|dark|light]"
             ),
             "/sessions" => history::list(self.store, true)?,
             "/resume" if args.is_empty() && crate::terminal::enabled() => {

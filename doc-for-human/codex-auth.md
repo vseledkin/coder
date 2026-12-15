@@ -3,8 +3,12 @@
 [All guides](README.md)
 
 Choose **Continue with ChatGPT (codex)** or run `coder login codex`.
-Only the credential source changes. Coder uses its own prompt, models,
-Responses client, tools, sessions and traces.
+Coder keeps its own prompt, Responses client, tools, sessions and traces.
+The [model picker](models.md#which-models-appear-in-the-picker) and
+`coder --auth codex models` use the linked workspace's visible models.
+The Codex service filters this list by client version. Coder identifies
+itself as `coder` and sends a fixed Codex compatibility version
+(`0.177.4`) only when listing models.
 
 ## Sign-in
 

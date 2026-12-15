@@ -28,6 +28,7 @@ Press `/` for commands, `?` for shortcuts or `/login` to return to setup.
 | Continue the last chat here | `coder -c` |
 | Choose a saved session | `coder --resume` |
 | Check local setup without making a model request | `coder doctor` |
+| Inspect the active model, limits and [price sources](doc-for-human/models.md#inspect-the-current-model) | `/model-info` |
 
 **Bash is opt-in and unsandboxed.** With `--allow-bash`, commands run with
 your permissions and their output can reach the provider. Read the

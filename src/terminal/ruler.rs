@@ -61,6 +61,15 @@ fn price_caption(tier: PriceBreak, space: usize) -> Option<String> {
         _ if tier.increases => "higher".into(),
         _ => "lower".into(),
     };
+    if tier.reference {
+        return [
+            format!(" · ≈{rate} API input above {threshold}"),
+            format!(" · ≈{rate} API >{threshold}"),
+            format!(" · ≈{rate} API"),
+        ]
+        .into_iter()
+        .find(|s| s.width() <= space);
+    }
     [
         format!(" · {rate} input rate above {threshold}"),
         format!(" · {rate} above {threshold}"),

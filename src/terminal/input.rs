@@ -73,6 +73,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("git", "inspect status or diff"),
     ("worktree", "list linked worktrees"),
     ("model", "switch the model"),
+    (
+        "model-info",
+        "current model limits, pricing, capabilities and sources",
+    ),
     ("effort", "reasoning effort"),
     ("usage", "this session's tokens and cost"),
     ("login", "choose a provider and sign in or save an API key"),
@@ -401,6 +405,14 @@ impl Screen {
             self.edits.drop_path = Some(path);
         }
         false
+    }
+
+    pub(super) fn picking_model(&self) -> bool {
+        !self.menu_closed
+            && self.input[..self.cursor].starts_with("/model ")
+            && !matches!(self.prompt(), Some(Prompt::History | Prompt::Find))
+            && self.session_picker.edit.is_none()
+            && !self.pasted_message()
     }
 
     pub(super) fn choices(&mut self) -> Vec<String> {

@@ -29,4 +29,19 @@ theorem native_header_scope (gateway : Bool) (p : Protocol) (key : Credential) :
     gateway = false ∧ p = .messages ∧ key = .named := by
   cases gateway <;> cases p <;> cases key <;> decide
 
+-- A live request captures the connection and the revision of its login.
+-- Pending and failed requests have no list. Empty results stay empty.
+abbrev Scope := Nat × Nat
+
+def suggestions (requested active : Scope) (listed : Option (List Nat)) : List Nat :=
+  if requested = active then listed.getD [] else []
+
+theorem offered_by_active_login (requested active : Scope) (listed : Option (List Nat))
+    (model : Nat) (h : model ∈ suggestions requested active listed) :
+    requested = active ∧ model ∈ listed.getD [] := by
+  by_cases same : requested = active <;> simp_all [suggestions]
+
+theorem no_fallback (requested active : Scope) :
+    suggestions requested active none = [] := by simp [suggestions]
+
 end Coder.Discovery

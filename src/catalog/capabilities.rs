@@ -40,8 +40,8 @@ pub(super) fn modalities(value: &Value) -> Option<BTreeSet<String>> {
 
 /// A direct provider discovery applies to the exact ID. The local model
 /// table records fixed windows which supersede generic catalog suggestions.
-pub(crate) fn window(model: &str, base: &str, cache: &Value, fixed: &Value) -> Option<u64> {
-    limit(&cache["models"][model]["context_window"])
+pub(crate) fn window(model: &str, base: &str, discovered: &Value, fixed: &Value) -> Option<u64> {
+    limit(discovered)
         .or_else(|| limit(&fixed["context_window"]))
         .or_else(|| BUNDLED.get(model)?.context_window)
         .or_else(|| BUNDLED.get(base)?.context_window)

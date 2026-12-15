@@ -25,6 +25,10 @@ jobs:
           sparse-checkout: |
             /Makefile
             /verification/
+            /src/models.json
+            /src/catalog/openai.json
+            /src/capabilities.json
+            /src/efforts.json
       - name: Install the Lean toolchain pinned by verification/lean-toolchain
         uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
@@ -34,7 +38,7 @@ jobs:
           use-mathlib-cache: "false"
       - name: Audit the model in isolation
         run: |
-          if command -v cargo || command -v rustc || test -e Cargo.toml || test -e src; then
+          if command -v cargo || command -v rustc || test -e Cargo.toml || test -n "$(find src -name '*.rs' -print -quit)"; then
             echo "The model job must run without Rust tools or sources." >&2
             exit 1
           fi
@@ -76,6 +80,7 @@ jobs:
           make lean-verify-implementation-conform-to-model | tee "$log"
           # Surface the checked counts and one failed prediction from check.sh.
           {
+            grep '^Lean matched .* OpenAI API profiles' "$log"
             grep '^Lean checked .* Rust results,' "$log"
             grep -F 'Lean rejected an extra execution on a denied launch as expected.' "$log"
             grep '^Conformance passed\.' "$log"

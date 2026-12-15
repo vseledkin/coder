@@ -6,6 +6,63 @@ use super::{Modifier, Screen, draw, lines};
 use crate::{auth::Store, compaction::Policy, terminal::theme::blend, usage::Meter};
 use serde_json::json;
 
+// Exercise the on-disk path used after opening /model and starting a new
+// session. A pre-fix cache already holds the Codex default as a generic limit.
+fn discovered_windows(store: &Store, model: &str) -> Vec<(u64, Meter)> {
+    use crate::{auth::codex, catalog, config};
+
+    let route = config::Route {
+        model: model.into(),
+        provider: config::RESPONSES.into(),
+        mode: "codex".into(),
+        base: codex::BASE.into(),
+        key: None,
+        effort: "high".into(),
+        gateway: json!(null),
+    };
+    let gateway = config::Route {
+        mode: "api_key".into(),
+        base: "https://example.invalid".into(),
+        ..route.clone()
+    };
+    let empty = json!({});
+    let codex_meter = || Meter::for_route(store, &route, &empty);
+    let old = json!({"models":{(model):{"context_window":272000}}});
+    store
+        .write("models.json", old.to_string().as_bytes())
+        .unwrap();
+    let mut cases = vec![(872_000, codex_meter())];
+    let offer = json!({"slug":model,"context_window":272000,"max_context_window":872000});
+    catalog::discovered(
+        store,
+        &crate::transport::model_scope(store, &route),
+        &[offer],
+    )
+    .unwrap();
+    cases.push((872_000, codex_meter()));
+    cases.push((
+        128_000,
+        Meter::for_route(store, &route, &json!({"context_window":128000})),
+    ));
+    catalog::discovered(
+        store,
+        &crate::transport::model_scope(store, &gateway),
+        &[json!({"id":model,"context_window":512000})],
+    )
+    .unwrap();
+    cases.push((872_000, codex_meter()));
+    let fallback = json!({"slug":model,"context_window":500000,"max_context_window":0});
+    catalog::discovered(
+        store,
+        &crate::transport::model_scope(store, &route),
+        &[fallback],
+    )
+    .unwrap();
+    cases.push((872_000, codex_meter()));
+    cases.push((512_000, Meter::for_route(store, &gateway, &empty)));
+    cases
+}
+
 #[test]
 fn ruler_window_matrix() {
     let home = tempfile::tempdir().unwrap();
@@ -35,8 +92,19 @@ fn ruler_window_matrix() {
         (8192, Some(8193), None, None, 0),
         (1_050_000, None, Some(272_000), None, 0),
     ];
-    for (i, &(window, threshold, reserve, keep, used)) in cases.iter().enumerate() {
-        let meter = Meter::new(&store, model, &json!({"context_window":window}));
+    let configured = cases.iter().map(|&case| {
+        (
+            case,
+            Meter::new(&store, model, &json!({"context_window":case.0})),
+        )
+    });
+    let discovered = discovered_windows(&store, model)
+        .into_iter()
+        .map(|(window, meter)| ((window, None, None, None, 0), meter));
+    for (i, ((window, threshold, reserve, keep, used), meter)) in
+        configured.chain(discovered).enumerate()
+    {
+        assert_eq!(meter.meta()["context_window"], window, "case {i}");
         let mut cfg = json!({});
         for (key, setting) in [
             ("threshold_tokens", threshold),
@@ -48,7 +116,7 @@ fn ruler_window_matrix() {
             }
         }
         let result = Policy::resolve(&cfg, "openai-responses", model, &meter);
-        assert_eq!(result.is_ok(), i < 14, "case {i}");
+        assert_eq!(result.is_ok(), !(14..18).contains(&i), "case {i}");
         let Ok(policy) = result else {
             rows.push(vec![i as u64]);
             continue;

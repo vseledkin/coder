@@ -227,7 +227,24 @@ fn checked_meter(store: &Store, route: &Route, config: &Value) -> Result<Meter> 
         window.is_null() || window.as_u64().is_some_and(|n| (1..(1 << 53)).contains(&n)),
         "context_window must be a positive integer below 2^53 or null"
     );
-    let meter = Meter::new(store, &route.model, config);
+    let meter = Meter::for_route(store, route, config);
+    if let (Some(selected), Some(maximum)) = (window.as_u64(), meter.profile.maximum) {
+        ensure!(
+            selected <= maximum,
+            "context_window ({selected}) exceeds the connection maximum ({maximum}) for {}",
+            route.model
+        );
+    }
+    if let (Some(output), Some(maximum)) = (
+        config["max_output_tokens"].as_u64(),
+        meter.profile.fields["max_output_tokens"].as_u64(),
+    ) {
+        ensure!(
+            output <= maximum,
+            "max_output_tokens ({output}) exceeds the connection maximum ({maximum}) for {}",
+            route.model
+        );
+    }
     crate::compaction::Policy::resolve(
         &config["compaction"],
         &route.provider,
@@ -238,6 +255,21 @@ fn checked_meter(store: &Store, route: &Route, config: &Value) -> Result<Meter> 
 }
 
 impl Session {
+    /// Re-read limits after discovery without resetting charges or conversation state.
+    pub(crate) fn refresh_profile(&mut self, store: &Store, route: &Route) -> Result<()> {
+        let mut settings = self.record.config.clone();
+        if settings["inferred_context_window"] == true {
+            settings["context_window"] = Value::Null;
+        }
+        let meter = checked_meter(store, route, &settings)?;
+        if settings["context_window"].is_null() {
+            self.record.config["context_window"] = meter.meta()["context_window"].clone();
+            self.record.config["inferred_context_window"] = json!(true);
+        }
+        self.meter.update_profile(meter);
+        Ok(())
+    }
+
     /// Persist just the selected effort, even while using a temporary model.
     pub(crate) fn change_effort(&mut self, effort: &str) -> Result<()> {
         let mut saved: Value = read(&self.dir, "config.json")?;
@@ -346,6 +378,7 @@ impl Session {
         let totals = self.meter.meta();
         self.meter = meter;
         self.meter.resume(&totals, &self.items);
+        cfg["inferred_context_window"] = json!(cfg["context_window"].is_null());
         cfg["context_window"] = self.meter.meta()["context_window"].clone();
         self.record.route = route.clone();
         // Converted transcripts must reopen with the matching protocol.
@@ -582,11 +615,16 @@ impl Session {
             &template,
             record.config["progress_updates"] == true,
         )?;
+        // A saved automatic resolution is not an explicit override on resume.
+        if resume && record.config["inferred_context_window"] == true {
+            record.config["context_window"] = Value::Null;
+        }
         let meter = checked_meter(store, route, &record.config)?;
         let status_line = record.config["status_line"] != false;
         let extra = json!({"t0":crate::auth::now(),"session_id":uuid::Uuid::new_v4().simple().to_string(),"tool_calls":0,"bash_calls":0,
             "images":0,"patches":0,"restarts":0,"crashes":0,"config_reloads":0,"prompt_reloads":0});
         if record.config["context_window"].is_null() {
+            record.config["inferred_context_window"] = json!(true);
             record.config["context_window"] = meter.meta()["context_window"].clone();
         }
         let mut s = Self {

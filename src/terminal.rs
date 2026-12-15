@@ -1185,7 +1185,7 @@ impl Screen {
                 self.edit = None;
                 dirty = true;
             }
-            if self.models.poll() {
+            if self.models.poll(self.status.source.as_deref()) {
                 if let Some(error) = self.models.error.take()
                     && self.input.starts_with("/model")
                 {

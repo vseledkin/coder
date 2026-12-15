@@ -98,7 +98,14 @@ impl Screen {
             );
         }
         let values = self.choices();
+        let picking = self.picking_model();
+        if !picking {
+            self.models.closed();
+        }
         if values.is_empty() {
+            if picking && self.status.source.is_some() {
+                rows.push(Row::from(format!("  {}", self.models.hint())).fg(p.dim));
+            }
             return rows;
         }
         let n = values.len();

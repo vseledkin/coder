@@ -14,8 +14,14 @@ make lean-verify-model
 make lean-verify-implementation-conform-to-model
 ```
 
-The first command checks the design and its proofs without Cargo. The
-second builds and tests Coder against the model. It follows a standalone
+The first command checks the design, its proofs and the bundled catalog
+without Cargo or network access. The second needs Python 3, curl and HTTPS
+access to OpenAI and models.dev. Set `CODER_VERIFY_CODEX=1` on the second
+command to compare the visible models of an existing Codex sign-in as well.
+See [catalog verification](../verification/README.md#model-catalog-and-external-evidence)
+for source timestamps, evidence files and how to review changed rates.
+
+The second command builds and tests Coder against the model. It follows a standalone
 task across 11 launches and a terminal conversation across four turns.
 The terminal test drops a screenshot, interrupts a streamed reply, submits
 the recovered draft and resumes the conversation in a fresh process.

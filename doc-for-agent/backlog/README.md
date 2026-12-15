@@ -110,6 +110,22 @@ Lean prediction with an observed run through the relevant product interface.
   claimed implementation scope is covered. See the
   [proof boundary](../../verification/README.md#replay-and-trust-boundary).
 
+## Catalog evidence
+
+- [ ] **CODER-021** — Extend [provider verification](../../verification/README.md#model-catalog-and-external-evidence)
+  beyond OpenAI. On 2026-12-15 the Google records for `gemini-2.5-pro`,
+  `gemini-4-argon` and `gemini-4-carbon` in [models.dev](https://models.dev/)
+  disagreed with the generic table on base input and output rates.
+  Moonshot AI differed for `kimi-k2.6`, `kimi-k2.7-code` and `kimi-k3`.
+  Verify the specific endpoint, region, service tier, effective dates and
+  context breakpoints against each publisher. Add reviewed profiles and
+  Lean comparisons for the applicable routes. Preserve gateway estimates
+  separately. An ID match alone gives no assurance about the rate.
+- [ ] **CODER-022** — Represent more than one context price breakpoint.
+  The current sync rejects a price with multiple context breakpoints.
+  Test a three-region schedule at each boundary and one token above it
+  across cost estimates, compaction and the terminal ruler.
+
 ## Evidence at the review baseline
 
 The agent loop, image attachments, cross-client session recovery, MCP,

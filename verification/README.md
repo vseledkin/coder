@@ -22,10 +22,54 @@ environment and remain optional.
 
 The [CI workflow](../.github/workflows/verification.yml) runs both commands
 independently on pushes and pull requests. The model job checks out the
-Makefile and verification directory in an Ubuntu container without Rust.
+Makefile, verification directory and four JSON data files in an Ubuntu container without Rust.
 The macOS job includes the platform-specific clipboard case. Its summary
 reports whether Freehand was present and confirms rejection of a changed
 prediction. A standard checkout omits the optional reference tree.
+
+## Model catalog and external evidence
+
+`make lean-verify-model` checks the [typed catalog](Coder/Catalog.lean)
+offline. Rates use thousandths of a US dollar per million tokens. Each row
+has a snapshot time. The checked time is absent for inherited data with
+no independent price review. Kernel proofs check identifiers, rate shapes,
+tier order, dates and capacity bounds. [CheckCatalog.lean](CheckCatalog.lean)
+renders both model tables and compares the exact JSON used at build time.
+It also validates the shape and inventory of 5,142 capability entries
+and 7,853 provider effort sets.
+
+`make lean-verify-implementation-conform-to-model` needs Python 3, curl
+and HTTPS access. The [evidence collector](catalog_evidence.py) reads
+OpenAI model pages, Codex documentation and the models.dev API. It saves
+the original responses, UTC fetch times, SHA-256 digests, exact ID coverage
+and the numeric Lean replay below the run's `catalog/` directory. All 11
+reviewed API profiles are checked against both sources. The comparison
+covers windows, reported input and output caps, Standard rates and long
+tiers. The models.dev comparison includes input capacity derived from
+the combined window and output. ID matches alone give no pricing assurance.
+
+To include your linked account, run the same command with an environment
+variable. This lists models without sending a conversation or making an
+inference call. It requires at least one visible documented Codex profile.
+
+```sh
+CODER_VERIFY_CODEX=1 make lean-verify-implementation-conform-to-model
+```
+
+A successful run checks the recorded facts. It relies on HTTPS, the
+publisher, the parser and the account used. It cannot prove future prices
+or a subscription invoice. A missing page or unrecognized price format
+fails the check. Inspect the captured files, review effective dates and
+units, then update the relevant typed rows and their timestamps. Use the
+rendered `.expected` files to review the Rust data changes. Never advance
+a verified date solely because a fetch succeeded.
+
+The `sourceTrust` receipt checks the three lifetimes in seconds, then compares
+250 combinations of source availability,
+expiry, clock errors and offline fallback with Rust. The `resolvedCatalog`
+receipt compares Rust's operational limits, trigger, tiers, checked dates
+and Codex limits with Lean. Mutation checks deliberately prefer stale
+information over fresh documentation and substitute a wrong window.
 
 ## Product conformance
 
@@ -121,7 +165,9 @@ shows the expected budgets. Two models connect those numbers to the UI.
 The Rust tests read the actual Ratatui buffer. The `priceRuler` receipt
 checks the horizontal stroke and the divider's leading edge in half cells.
 `rulerLabels` checks regular weight and both label positions. `windowRuler`
-checks alternative window sizes, current usage and invalid budgets.
+checks alternative window sizes, current usage and invalid budgets. It
+also covers a legacy Codex cache, discovery of a larger maximum, explicit
+settings and gateway updates for the same model ID.
 Run `cargo test --locked ruler_` to exercise these cases quickly, then
 use the two Lean commands above to check the proofs and compare receipts.
 
@@ -153,7 +199,7 @@ User prompt and connection settings
 ├── Retry              select a retry layer and enforce a shared wait limit
 ├── Trust              remember a folder choice without changing adjacent keys
 ├── Startup            lock the task before loading saved state
-├── Discovery          choose the model list endpoint and credential header
+├── Discovery          scope model suggestions to the active connection and login
 ├── Binding            resolve an MCP name against the editor's saved history
 ├── TraceDelta         recover a request from retained and appended items
 ├── Selection          resolve explicit session IDs before reading their metadata
@@ -208,7 +254,7 @@ equals the number of executions of the corresponding journal slot.
 | [Terminal](Coder/Terminal.lean) bounds discarded input at the recognized prefix and any earlier pause. It separates replies from paste and key events and tracks ownership of appearance notifications. | [Reader](../src/terminal/vt.rs) checks 64 splits, 93 paste chunk sizes and mixed keyboard and mouse events. [Process tests](../tests/cli/terminal.rs) check 11 first prompts and six notification modes. |
 | [Playback](Coder/Playback.lean) consumes each matched result once and rejects ambiguous legacy endings. | [Replay](../tests/cli/playback.rs) checks 18 ID and tool combinations, 11 boundaries, two terminal histories and seven sets of clipped prefixes. [Imported output](../tests/cli/runtime.rs) covers a moved file, an unreadable link and an interrupted command. |
 | [Pairs](Coder/Pairs.lean) accounts for every result exactly once, proves that a second resume preserves recovered slots and selects the latest eligible cut with no open call. | [Tool histories](../tests/cli/pairs.rs) compare 48 two-resume histories, 15 compaction cases, three mid-turn edits and three duplicate replies. The [legacy checkpoint test](../tests/cli/runtime.rs) checks preservation of prior usage and absence of execution. |
-| [Context ruler](Coder/ContextUI.lean) places the default divider at the price change and the reserve immediately before it. An earlier explicit threshold moves the divider and the start of the reserve together, independently of the color transition. | [Terminal tests](../src/terminal/tests.rs) compare 44 rendered rows with Lean across eleven settings and four widths. They read the marker column, its leading edge in half cells, the first red cell, the tinted interval and the number of horizontal strokes from the terminal buffer. Another 32 cases check label positions and regular usage weight. The [window matrix](../src/terminal/tests/context.rs) compares 42 rows across seven context windows and four rejected combinations. |
+| [Context ruler](Coder/ContextUI.lean) places the default divider at the price change and the reserve immediately before it. An earlier explicit threshold moves the divider and the start of the reserve together, independently of the color transition. | [Terminal tests](../src/terminal/tests.rs) compare 44 rendered rows with Lean across eleven settings and four widths. They read the marker column, its leading edge in half cells, the first red cell, the tinted interval and the number of horizontal strokes from the terminal buffer. Another 32 cases check label positions and regular usage weight. The [window matrix](../src/terminal/tests/context.rs) compares 60 rows across eight context windows and four rejected combinations. |
 | [Compaction](Coder/Compaction.lean) proves the default limit leaves the reserve below the higher rate when it fits. An explicit limit takes priority. Summary batches leave the main turn count and context unchanged. A failed batch retains charges and cannot replace history. | [CLI tests](../tests/cli/compaction.rs) compare 22 price boundary decisions, exercise 36 compaction paths across three APIs and check nine unusable replies followed by a capped resume. [Runtime tests](../tests/cli/runtime.rs) capture the message order after overflow, a concurrent edit, an unexpected tool, a cutoff or an oversized summary. |
 | [Spending](Coder/Spending.lean) characterizes admission and proves that a blocked session stays unchanged under a fixed cap. A charge can cross the limit once. Missing usage stops further submissions. | [Process tests](../tests/cli/spending.rs) compare 21 ACP, task and print cases plus ten cases with invalid settings, damaged totals or missing counters. They check requests, results, model call counts, the transcript, the journal, saved messages and image files. |
 | [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check thirteen histories covering all eight acknowledgement patterns for three messages, a tool call, failed HTTP fallback, two continuations, Escape and refusal. They compare visible replies with the journal and check resubmission of restored drafts. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
@@ -238,6 +284,7 @@ equals the number of executions of the corresponding journal slot.
 | [Trust](Coder/Trust.lean) accepts only explicit grants, remembers refusals and preserves every other folder's decision over a sequence of writes. The model assumes canonical path keys and JSON decoding. | [CLI and terminal](../tests/cli/setup.rs) check malformed settings, refusal on restart and 16 choices across adjacent repositories with similar names. Lean also checks the [complete decision and update module](../src/project/trust.rs). |
 | [Startup](Coder/Startup.lean) preserves saved contents across any sequence of busy and failed loads. A busy session retains its previous diagnostic. | [Standalone CLI](../tests/cli/history.rs) checks eight combinations of lock ownership, valid or malformed metadata, and text or JSON reporting. It checks exit codes, diagnostic creation and byte-for-byte preservation on failure. [Startup retries](../tests/cli/task_start.rs) compare crash counts and initial prompt delivery across lock contention, failed setup and recovery in both output modes. |
 | [Discovery](Coder/Discovery.lean) keeps the gateway list route independent of the inference protocol. Only a named credential can produce an authentication header. Only direct Messages discovery uses the native key header. | [Discovery](../tests/cli/gateway.rs) checks the URL and headers at a loopback service for 18 combinations of direct or gateway routing, three protocols and three key settings. The model covers custom endpoints with a fixture key, a missing key name or explicitly disabled authentication. |
+| [Picker](Coder/Discovery.lean) proves that every live suggestion belongs to the active connection and login's list. A missing result yields no suggestions. | [Picker](../src/terminal/picker.rs) records loading and result counts for 12 combinations of connection change, login change and provider outcome. [Terminal tests](../tests/cli/setup.rs) cover errors, empty lists, hidden models, retries and matching custom profiles. |
 | [Transport](Coder/Transport.lean) preserves an installed TLS backend and excludes the modeled crash over arbitrary event histories. Eligible upgrade rejection disables further upgrades for that connection. | [Terminal](../tests/cli/terminal.rs) launches `coder --allow-bash`, sends `hey`, rejects two TLS ClientHellos, runs `/status`, checks zero model calls and quits normally. [Runtime](../tests/cli/runtime.rs) independently observes GET, POST, POST across two prompts after a rejected upgrade. |
 | [Agent](Coder/Agent.lean) bounds model calls, tool requests and executions for arbitrary reply lists. Incomplete calls cannot increment executions. Terminal states are stable. | [CLI histories](../tests/cli/design.rs) record the scripted inputs, final status, persisted model and tool counts, and bytes appended by Bash. Cases include refused permission, incomplete arguments marked by the provider, a cutoff, empty replies and a reset of the empty-reply count. |
 | [Journal](Coder/Journal.lean) bounds each reserved slot to one launch, preserves completed counts and ignores stale checkpoints. | [Crash recovery](../tests/cli/pairs.rs) kills a real process during its second Bash command on three APIs. Twelve observations cover legacy and current forks, parent recovery and a stale checkpoint. They include tool availability, interrupted results, appended bytes and tool, Bash and model counts. |
@@ -276,7 +323,7 @@ Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. For the larger source strings, `by decide +kernel` lets the
 kernel reduce the comparison directly. [The audit](Audit.lean) checks transitive dependencies against
 `propext`, `Classical.choice` and `Quot.sound`. Model logs and predictions are under
-`target/verification/model.*/`. The 100 negative controls require Lean to reject
+`target/verification/model.*/`. The 104 negative controls require Lean to reject
 overlapping labels, a one-token default budget, an impossible reserve, a misplaced reserve label, bold usage, a half-cell shift or a gap at the price divider, a custom reserve stranded at the end of the window, a misplaced default divider at the start of the reserve, delayed compaction for Astra, automatic adoption of another Codex user, a cancelled Codex login replacing the active connection,
 a substituted screenshot in the resumed terminal request,
 a filtered sh starting a login profile, a forwarding instruction using the wrong port, a fork following a linked prompt,

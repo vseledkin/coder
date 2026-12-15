@@ -3,7 +3,6 @@
 // Rust guideline compliant 2026-08-12
 
 use crate::{auth::Store, config::Route, oauth::OpenAi};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs,
@@ -124,6 +123,16 @@ pub(super) fn matches(paths: &[String], part: &str) -> Vec<String> {
         .collect()
 }
 
+// The endpoint alone cannot identify a model list. Profiles can share a
+// gateway, and a login or logout can replace credentials for the same URL.
+#[derive(PartialEq)]
+struct Scope {
+    home: PathBuf,
+    connection: Option<String>,
+    route: String,
+    credentials: Option<(u64, SystemTime)>,
+}
+
 pub(super) struct Source {
     pub home: PathBuf,
     pub route: Route,
@@ -143,13 +152,41 @@ impl Source {
         }
     }
 
+    fn scope(&self) -> Scope {
+        let r = &self.route;
+        let route = if r.gateway.is_object() {
+            format!("gateway:{}:{}", r.mode, r.gateway)
+        } else {
+            format!("{}:{}:{:?}:{}", r.provider, r.base, r.key, r.mode)
+        };
+        let auth = if r.provider == "copilot" {
+            "copilot-status.json"
+        } else {
+            "auth.json"
+        };
+        Scope {
+            home: self.home.clone(),
+            connection: self.connection.clone(),
+            route,
+            credentials: fs::metadata(self.home.join(auth))
+                .ok()
+                .and_then(|m| Some((m.ino(), m.modified().ok()?))),
+        }
+    }
+
     // A profile can change while the composer is idle. Check both atomic
     // replacement and in-place edits without parsing settings on every key.
     fn saved_models(&mut self) -> Option<&[String]> {
+        // Only custom endpoints can supply explicit profile lists. Hosted
+        // accounts must discover their models with the current credentials.
+        if self.route.own() || matches!(self.route.mode.as_str(), "codex" | "chatgpt" | "google") {
+            return None;
+        }
         let meta = fs::metadata(self.home.join("config.json")).ok()?;
         let revision = (meta.ino(), meta.modified().ok()?);
         if self.revision != Some(revision) {
-            let settings = crate::config::settings(&Store(self.home.clone())).ok()?;
+            let store = Store(self.home.clone());
+            let settings = crate::config::settings(&store).ok()?;
             // Legacy profiles without an active ID store the current route
             // under "current". Never borrow another active profile on resume.
             let id = self
@@ -161,7 +198,12 @@ impl Source {
             self.saved = profile["models"]
                 .as_array()
                 .filter(|names| {
-                    !names.is_empty() && config.is_object() && self.route.matches_connection(config)
+                    !names.is_empty()
+                        && config.is_object()
+                        && self.route.matches_connection(config)
+                        && crate::transport::check_credentials(&store, &self.route).is_ok()
+                        && (self.route.key.is_none()
+                            || crate::transport::key_in_use(&store, &self.route).is_some())
                 })
                 .and_then(|names| {
                     names
@@ -181,10 +223,10 @@ impl Source {
 
 #[derive(Default)]
 pub(super) struct Models {
-    listed: bool,
+    closed: bool,
     pub(super) waiting: Option<mpsc::Sender<Option<Vec<String>>>>,
     names: Vec<String>,
-    key: String,
+    scope: Option<Scope>,
     last: Option<Instant>,
     pub(super) error: Option<String>,
     rx: Option<mpsc::Receiver<Result<Vec<String>, String>>>,
@@ -195,7 +237,8 @@ impl Models {
         source: Option<&mut Source>,
         reply: mpsc::Sender<Option<Vec<String>>>,
     ) {
-        self.list(source);
+        // Validate the submitted name against the same list the user saw.
+        self.load(source);
         self.waiting = Some(reply);
         self.answer();
     }
@@ -203,96 +246,89 @@ impl Models {
         if self.rx.is_none()
             && let Some(reply) = self.waiting.take()
         {
-            let _ = reply.send(Some(if self.listed {
-                self.names.clone()
-            } else {
-                Vec::new()
-            }));
+            let _ = reply.send(Some(self.names.clone()));
         }
     }
-    pub(super) fn poll(&mut self) -> bool {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(result) => {
-                    match result {
-                        Ok(names) if !names.is_empty() => {
-                            self.names = names;
-                            self.listed = true;
-                        }
-                        Ok(_) => {}
-                        Err(error) => self.error = Some(error),
-                    }
-                    self.rx = None;
-                    self.answer();
-                    return true;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.rx = None;
-                    self.answer();
-                    return true;
-                }
-                _ => (),
-            }
-        }
-        false
-    }
-    pub(super) fn list(&mut self, source: Option<&mut Source>) -> &[String] {
-        let Some(source) = source else {
-            return &self.names;
+
+    pub(super) fn poll(&mut self, source: Option<&Source>) -> bool {
+        let Some(rx) = &self.rx else { return false };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => Err("Could not list models.".into()),
         };
-        if let Some(names) = source.saved_models() {
-            if self.names != names || self.key != "profile" {
-                *self = Self {
-                    names: names.to_vec(),
-                    key: "profile".into(),
-                    listed: true,
-                    ..Default::default()
-                };
-            }
-            return &self.names;
+        if self.scope != source.map(Source::scope) {
+            // Dropping the old reply channel cancels any selection for it.
+            *self = Self::default();
+            return true;
         }
-        let route = &source.route;
-        let key = if route.gateway.is_object() {
-            format!("gateway:{}:{}", route.mode, route.gateway)
+        self.rx = None;
+        match result {
+            Ok(names) => self.names = names,
+            Err(error) => self.error = Some(error),
+        }
+        self.answer();
+        true
+    }
+
+    pub(super) fn hint(&self) -> &'static str {
+        if self.rx.is_some() {
+            "Loading models for this connection…"
+        } else if self.names.is_empty() {
+            "No models listed for this connection"
         } else {
-            format!(
-                "{}:{}:{:?}:{}:{}",
-                route.provider, route.base, route.key, route.mode, route.gateway
-            )
+            "No matching models"
+        }
+    }
+
+    pub(super) fn closed(&mut self) {
+        self.closed = true;
+    }
+
+    pub(super) fn list(&mut self, source: Option<&mut Source>) -> &[String] {
+        // A shared Codex login can change outside Coder. Ask again on
+        // reopening, and always retry a failed or empty list on reopen.
+        if std::mem::take(&mut self.closed)
+            && self.rx.is_none()
+            && (self.names.is_empty() || source.as_ref().is_some_and(|s| s.route.mode == "codex"))
+        {
+            self.last = None;
+        }
+        self.load(source)
+    }
+
+    fn load(&mut self, source: Option<&mut Source>) -> &[String] {
+        let Some(source) = source else {
+            *self = Self::default();
+            return &self.names;
         };
-        if self.key != key {
+        let scope = source.scope();
+        if self.scope.as_ref() != Some(&scope) {
             *self = Self {
-                key,
-                ..Default::default()
+                scope: Some(scope),
+                ..Self::default()
             };
-            let bundled: serde_json::Value =
-                serde_json::from_str(include_str!("../models.json")).unwrap_or_default();
-            self.names = bundled
-                .as_object()
-                .into_iter()
-                .flat_map(|m| m.keys().cloned())
-                .collect();
-            if !self.names.contains(&route.model) {
-                self.names.insert(0, route.model.clone());
+            source.revision = None;
+        }
+        if let Some(names) = source.saved_models() {
+            if self.names != names {
+                self.names = names.to_vec();
             }
+            self.rx = None;
+            self.last = None;
+            self.answer();
+            return &self.names;
         }
         if self.rx.is_none()
             && self
                 .last
                 .is_none_or(|t| t.elapsed() > Duration::from_secs(600))
         {
-            let cache = format!(
-                "model-list-{}.json",
-                crate::session::hex(&Sha256::digest(&self.key))
-            );
+            // Only a live connection can supply suggestions. A bundled
+            // catalog or an endpoint-only disk cache proves no access.
+            self.names.clear();
             let store = Store(source.home.clone());
-            if let Ok(names) = store.read::<Vec<String>>(&cache, vec![])
-                && !names.is_empty()
-            {
-                self.names = names;
-                self.listed = true;
-            }
-            let route = route.clone();
+            let route = source.route.clone();
             let (tx, rx) = mpsc::channel();
             self.rx = Some(rx);
             self.last = Some(Instant::now());
@@ -304,19 +340,10 @@ impl Models {
                 else {
                     return;
                 };
-                let result = crate::agent::discover_models(&store, &route, &OpenAi::new(&client));
-                let names = result
-                    .map(|models| {
-                        let names: Vec<_> = models.into_iter().map(|(id, _)| id).collect();
-                        if !names.is_empty()
-                            && let Ok(data) = serde_json::to_vec(&names)
-                        {
-                            let _ = store.write(&cache, &data);
-                        }
-                        names
-                    })
+                let result = crate::agent::discover_models(&store, &route, &OpenAi::new(&client))
+                    .map(|models| models.into_iter().map(|(id, _)| id).collect())
                     .map_err(|e| e.to_string());
-                let _ = tx.send(names);
+                let _ = tx.send(result);
             });
         }
         &self.names
@@ -449,5 +476,69 @@ impl super::Screen {
             return true;
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn model_picker_discards_results_from_previous_connections_and_logins() {
+        let home = tempfile::tempdir().unwrap();
+        let store = Store(home.path().into());
+        let route = Route {
+            provider: crate::config::RESPONSES.into(),
+            base: crate::auth::codex::BASE.into(),
+            mode: "codex".into(),
+            model: "gpt-6.3-astra".into(),
+            key: None,
+            effort: "high".into(),
+            gateway: serde_json::Value::Null,
+        };
+        let cfg = json!({"connections":{"a":{"config":{"api_base":route.base, "auth":"codex"},
+            "models":["previous-account-model"]}}});
+        store
+            .write("config.json", cfg.to_string().as_bytes())
+            .unwrap();
+        let mut rows = Vec::new();
+        for switched in 0..=1 {
+            for relogin in 0..=1 {
+                for outcome in 0..=2 {
+                    let mut src = Source::new(&store, &route, &json!("a"));
+                    let (tx, rx) = mpsc::channel();
+                    let mut models = Models {
+                        scope: Some(src.scope()),
+                        rx: Some(rx),
+                        last: Some(Instant::now()),
+                        ..Models::default()
+                    };
+                    let loading = models.list(Some(&mut src)).len();
+                    assert_eq!(loading, 0);
+                    if switched == 1 {
+                        src.connection = Some("b".into());
+                    }
+                    if relogin == 1 {
+                        store.write("auth.json", b"{}").unwrap();
+                    }
+                    tx.send(match outcome {
+                        0 => Err("denied".into()),
+                        1 => Ok(vec![]),
+                        _ => Ok(vec!["listed-model".into()]),
+                    })
+                    .unwrap();
+                    assert!(models.poll(Some(&src)));
+                    if (switched, relogin, outcome) == (0, 0, 2) {
+                        assert_eq!(models.names, ["listed-model"]);
+                    } else {
+                        assert!(models.names.is_empty());
+                    }
+                    rows.push([switched, relogin, outcome, loading, models.names.len()]);
+                    assert!(models.list(None).is_empty());
+                }
+            }
+        }
+        crate::receipts::observe("pickerScope.json", &rows);
     }
 }

@@ -202,6 +202,40 @@ pub(crate) fn uses_plan(store: &Store, route: &Route) -> bool {
     )
 }
 
+/// Partition discovery by the endpoint and the identity used to list models.
+/// Only the digest is persisted. A gateway can serve multiple inference protocols.
+pub(crate) fn model_scope(store: &Store, route: &Route) -> String {
+    use sha2::{Digest, Sha256};
+    let route = route.discovery();
+    let mut digest = Sha256::new();
+    digest.update(
+        json!([
+            route.provider,
+            route.base,
+            route.mode,
+            route.key,
+            route.gateway
+        ])
+        .to_string(),
+    );
+    match select(store, &route) {
+        Ok(Credential::Plan(id)) => digest.update(format!("plan:{id}")),
+        Ok(Credential::Codex(id)) => digest.update(format!("codex:{id}")),
+        Ok(Credential::Key(key)) => {
+            digest.update(b"key:");
+            digest.update(key);
+        }
+        _ if route.provider == "copilot" => {
+            let revision = std::fs::metadata(store.0.join("copilot-status.json"))
+                .and_then(|m| m.modified())
+                .ok();
+            digest.update(format!("copilot:{revision:?}"));
+        }
+        _ => (),
+    }
+    crate::session::hex(&digest.finalize())
+}
+
 fn select(store: &Store, route: &Route) -> Result<Credential> {
     // Resumed sessions and the gateway discovery route can bypass Route::new.
     crate::config::check_address(&route.base)?;

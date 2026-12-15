@@ -4,8 +4,10 @@
 
 mod capabilities;
 mod discovery;
+pub(crate) mod metadata;
 #[cfg(test)]
 mod tests;
+pub(crate) mod trust;
 pub(crate) use capabilities::window;
 pub(crate) use discovery::{anthropic_models, take_models};
 
@@ -47,6 +49,17 @@ pub(crate) fn efforts(store: &Store, route: &Route) -> Vec<&'static str> {
         serde_json::from_str(include_str!("efforts.json")).expect("valid bundled efforts")
     });
     let cache = store.read("models.json", Value::Null).unwrap_or_default();
+    if let Some(levels) =
+        metadata::observed(store, route, &cache)["supported_reasoning_levels"].as_array()
+    {
+        let supported: Vec<_> = LEVELS
+            .into_iter()
+            .filter(|l| levels.iter().any(|v| v == *l))
+            .collect();
+        if !supported.is_empty() {
+            return supported;
+        }
+    }
     let url = Url::parse(&route.base).ok();
     let host = url.as_ref().and_then(service_host).unwrap_or_default();
     let plain = route.model.split('@').next().unwrap_or_default();
@@ -146,19 +159,38 @@ fn add_details(entry: &mut serde_json::Map<String, Value>, info: &Value) {
             json!(crate::history::single_line(name)),
         );
     }
-    let cost = &info["cost"];
-    if let (Some(input), Some(output)) = (amount(&cost["input"]), amount(&cost["output"]))
-        && let Some(read) = cost.get("cache_read").map_or(Some(0.0), amount)
-        && let Some(write) = cost.get("cache_write").map_or(Some(input), amount)
-    {
-        entry.insert(
-            "pricing".into(),
-            json!({
-                "input":input/1e6, "output":output/1e6,
-                "cached_input":read/1e6, "cache_write":write/1e6
-            }),
-        );
+    if let Some(rates) = catalog_prices(&info["cost"]) {
+        entry.insert("pricing".into(), rates);
     }
+}
+
+fn catalog_prices(cost: &Value) -> Option<Value> {
+    fn rates(cost: &Value) -> Option<Value> {
+        let input = amount(&cost["input"])?;
+        let output = amount(&cost["output"])?;
+        let read = cost.get("cache_read").map_or(Some(0.0), amount)?;
+        let write = cost.get("cache_write").map_or(Some(input), amount)?;
+        Some(
+            json!({"input":input/1e6, "output":output/1e6, "cached_input":read/1e6,"cache_write":write/1e6}),
+        )
+    }
+    let mut price = rates(cost)?;
+    // A second breakpoint cannot be represented by the two-band meter.
+    // Do not silently turn it into a flat price or guess from legacy aliases.
+    if let Some(tiers) = cost.get("tiers") {
+        let mut bands = tiers
+            .as_array()?
+            .iter()
+            .filter(|t| t["tier"]["type"] == "context");
+        if let Some(tier) = bands.next() {
+            if bands.next().is_some() {
+                return None;
+            }
+            price["long_above"] = json!(capabilities::limit(&tier["tier"]["size"])?);
+            price["long"] = rates(tier)?;
+        }
+    }
+    Some(price)
 }
 
 pub(crate) fn sync(
@@ -198,6 +230,8 @@ pub(crate) fn sync(
     let providers = raw.as_object().context("Expected provider catalog")?;
     let updates = capabilities::build(providers);
     let mut efforts = json!({});
+    let mut profiles = json!({});
+    let fetched = crate::auth::now() as u64;
     for (name, p) in providers {
         let Some(models) = p["models"].as_object() else {
             continue;
@@ -207,6 +241,12 @@ pub(crate) fn sync(
         for (slug, info) in models {
             if !info.is_object() || slug.is_empty() {
                 continue;
+            }
+            if SERVICES.iter().any(|(_, id)| name == id) {
+                let mut entry = metadata::catalog_fields(info);
+                entry["observed_at"] = json!(fetched);
+                entry["models_dev"] = json!(target == "https://models.dev/api.json");
+                profiles[name][slug] = entry;
             }
             if let Some(mut offered) = levels(&info["reasoning_options"]) {
                 if let Some(prev) = efforts[service][slug].as_str() {
@@ -225,7 +265,7 @@ pub(crate) fn sync(
         count > 0 || efforts != json!({}),
         "No model metadata in catalog"
     );
-    save_models(store, updates, Some(efforts))?;
+    save_models(store, updates, Some((efforts, profiles)), None)?;
     ui_println!("Synced {count} models.");
     Ok(())
 }
@@ -237,7 +277,7 @@ pub(crate) fn discovered_name(item: &Value) -> Option<String> {
 }
 
 /// Refresh service metadata without replacing pricing or catalog effort levels.
-pub(crate) fn discovered(store: &Store, items: &[Value]) -> Result<()> {
+pub(crate) fn discovered(store: &Store, scope: &str, items: &[Value]) -> Result<()> {
     let mut updates = serde_json::Map::new();
     for item in items {
         let Some(id) = field(item, "slug")
@@ -247,40 +287,20 @@ pub(crate) fn discovered(store: &Store, items: &[Value]) -> Result<()> {
             continue;
         };
         let entry = updates.entry(id).or_insert_with(|| json!({}));
-        if let Some(name) = discovered_name(item) {
-            entry["display_name"] = json!(name);
-        }
-        if let Some(window) = [
-            &item["context_window"],
-            &item["context_length"],
-            &item["max_input_tokens"],
-            &item["max_model_len"],
-            &item["input_token_limit"],
-            &item["top_provider"]["context_length"],
-        ]
-        .into_iter()
-        .filter_map(Value::as_u64)
-        .find(|n| (1..=100_000_000).contains(n))
-        {
-            entry["context_window"] = json!(window);
-        }
-        if let Some(visibility) = field(item, "visibility") {
-            entry["visibility"] = json!(visibility);
-        }
-        if let Some(inputs) = capabilities::modalities(&item["input_modalities"]) {
-            entry["input_modalities"] = json!(inputs);
+        if let Value::Object(fields) = metadata::public_fields(item) {
+            for (key, value) in fields {
+                entry[key] = value;
+            }
         }
     }
-    if !updates.is_empty() {
-        save_models(store, updates, None)?;
-    }
-    Ok(())
+    save_models(store, updates, None, Some(scope))
 }
 
 fn save_models(
     store: &Store,
     updates: serde_json::Map<String, Value>,
-    efforts: Option<Value>,
+    catalog: Option<(Value, Value)>,
+    scope: Option<&str>,
 ) -> Result<()> {
     let _lock = store.lock("config.lock")?;
     let mut cache = store.read("models.json", json!({}))?;
@@ -288,7 +308,44 @@ fn save_models(
     if !cache["models"].is_object() {
         cache["models"] = json!({});
     }
-    for (slug, entry) in updates {
+    let now = crate::auth::now() as u64;
+    let mut updates = updates;
+    if let Some(scope) = scope {
+        for entry in updates.values_mut() {
+            entry["observed_at"] = json!(now);
+        }
+        if !cache["discovery"].is_object() {
+            cache["discovery"] = json!({});
+        }
+        cache["discovery"][scope] = json!({"fetched":now,"models":updates});
+    }
+    // Keep the legacy catalog projection for existing readers. A provenance
+    // marker prevents other connections from consuming its discovered limits.
+    if !cache["discovered_ids"].is_object() {
+        cache["discovered_ids"] = json!({});
+    }
+    if !cache["price_times"].is_object() {
+        cache["price_times"] = json!({});
+    }
+    for (slug, mut entry) in updates {
+        if entry.get("pricing").is_some() {
+            cache["price_times"][&slug] = json!(now);
+        }
+        if scope.is_some() {
+            if entry["context_window"].is_number() {
+                cache["discovered_ids"][&slug] = json!(true);
+            }
+            if let Some(obj) = entry.as_object_mut() {
+                obj.retain(|key, _| {
+                    matches!(
+                        key.as_str(),
+                        "display_name" | "context_window" | "visibility" | "input_modalities"
+                    )
+                });
+            }
+        } else if entry["context_window"].is_number() {
+            cache["discovered_ids"][&slug] = json!(false);
+        }
         let dest = &mut cache["models"][slug];
         if !dest.is_object() {
             *dest = json!({});
@@ -307,7 +364,8 @@ fn save_models(
         }
     }
     cache["fetched"] = json!(crate::auth::now());
-    if let Some(efforts) = efforts {
+    if let Some((efforts, profiles)) = catalog {
+        cache["profiles"] = profiles;
         if efforts != json!({}) {
             cache["efforts"] = efforts;
         }

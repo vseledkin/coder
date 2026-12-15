@@ -70,12 +70,13 @@ The `f`, `F`, `t` and `T` motions search the current line. Use `gg` or
 
 Up and Ctrl+R recall the current conversation, then earlier inputs from
 this folder, then other folders. The history includes up to 1,000 messages
-from other sessions. Alt+P opens the model picker. It picks up edits to a
-saved list while the session still matches the connection profile.
-With no active connection ID it also checks the legacy `connections.current`
-profile. Model display names stay on one line.
-Otherwise it shows cached or bundled names during discovery. The picker
-and `coder models` use the gateway's shared `api_base` for discovery, even
+from other sessions.
+
+Alt+P opens the [model picker](models.md#which-models-appear-in-the-picker).
+While the current connection loads, the picker shows a loading message.
+It picks up edits to a matching custom profile's saved list, including
+the legacy `connections.current` profile when there is no active ID.
+The picker and `coder models` use the gateway's shared `api_base` for discovery, even
 when a Claude model uses a separate `anthropic_api_base` for inference.
 Changing protocols on the same gateway reuses the list. If the service lists models and
 a typed name is missing, Coder offers close matches. You can use the typed

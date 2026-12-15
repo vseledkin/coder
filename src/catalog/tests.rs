@@ -43,3 +43,122 @@ fn effort_selection_matrix() {
     }
     crate::receipts::observe("effort.json", &rows);
 }
+
+#[test]
+fn reviewed_catalog_drives_sessions_and_compaction() {
+    use crate::{auth, compaction::Policy, usage::Meter};
+    let home = tempfile::tempdir().unwrap();
+    let store = Store(home.path().to_owned());
+    let mut rows = vec![];
+    for id in metadata::OPENAI.as_object().unwrap().keys() {
+        let mut route = Route {
+            provider: crate::config::RESPONSES.into(),
+            base: auth::RESOURCE.into(),
+            model: id.clone(),
+            mode: "api_key".into(),
+            key: None,
+            gateway: Value::Null,
+            effort: "high".into(),
+        };
+        let now = metadata::OPENAI[id]["verified_at"].as_u64().unwrap();
+        let meter = Meter::resolve_at(&store, id, &Value::Null, Some(&route), now);
+        let p = &meter.profile;
+        let b = Policy::resolve(&Value::Null, &route.provider, id, &meter)
+            .unwrap()
+            .budget(0)
+            .unwrap();
+        let mut row = vec![
+            b.window,
+            p.fields["max_input_tokens"].as_u64().unwrap_or_default(),
+            p.fields["max_output_tokens"].as_u64().unwrap(),
+            meter.price_break().unwrap().above,
+            b.limit,
+        ];
+        route.mode = "codex".into();
+        route.base = auth::codex::BASE.into();
+        let codex = Meter::resolve_at(&store, id, &Value::Null, Some(&route), now);
+        row.extend([
+            codex.profile.fields["context_window"]
+                .as_u64()
+                .unwrap_or_default(),
+            codex.profile.maximum.unwrap_or_default(),
+            p.price_time.unwrap(),
+        ]);
+        assert!(codex.profile.reference && !p.reference);
+        for key in ["per_million", "long"] {
+            row.extend(
+                meter.pricing[key]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| (v.as_f64().unwrap() * 1000.0).round() as u64),
+            );
+        }
+        rows.push(row);
+    }
+    crate::receipts::observe("resolvedCatalog.json", &rows);
+}
+
+#[test]
+fn provider_rank_and_tier_fallback_respect_scope_and_age() {
+    use crate::{auth, compaction::Policy, usage::Meter};
+    let home = tempfile::tempdir().unwrap();
+    let store = Store(home.path().into());
+    let mut route = Route {
+        provider: crate::config::RESPONSES.into(),
+        base: auth::RESOURCE.into(),
+        model: "gpt-6.3-astra".into(),
+        mode: "api_key".into(),
+        key: None,
+        gateway: Value::Null,
+        effort: "high".into(),
+    };
+    let model = route.model.clone();
+    let scope = crate::transport::model_scope(&store, &route);
+    let now = metadata::OPENAI[&model]["verified_at"].as_u64().unwrap();
+    let catalog = json!({"limit":{"context":400000,"input":350000,"output":50000},
+        "cost":{"input":1,"output":4,"cache_read":0.5,
+          "tiers":[{"tier":{"type":"context","size":200000},"input":3,"output":6}]}});
+    let mut data = metadata::catalog_fields(&catalog);
+    data["observed_at"] = json!(now);
+    let mut cache = json!({"profiles":{"openai":{(model.clone()):data}},
+        "discovery":{(scope.clone()):{"models":{(model.clone()):{"observed_at":now,"context_window":600000,"max_output_tokens":4096}}}}});
+    let get = |route: &Route, cache: &Value| {
+        store
+            .write("models.json", cache.to_string().as_bytes())
+            .unwrap();
+        Meter::resolve_at(&store, &route.model, &Value::Null, Some(route), now)
+    };
+    let initial = get(&route, &cache);
+    assert_eq!(initial.profile.maximum, Some(600000));
+    assert_eq!(initial.profile.fields["max_output_tokens"], 4096);
+    assert_eq!(initial.price_break().unwrap().above, 272000);
+    cache["discovery"][&scope]["models"][&model]["observed_at"] = json!(now - 86401);
+    let old = get(&route, &cache);
+    assert_eq!(old.profile.maximum, Some(1050000));
+    assert_eq!(old.profile.fields["max_output_tokens"], 128000);
+    // A later catalog sync takes over one second after documentation expires.
+    let expiry = now + 30 * 86400;
+    cache["profiles"]["openai"][&model]["observed_at"] = json!(expiry);
+    store
+        .write("models.json", cache.to_string().as_bytes())
+        .unwrap();
+    let at = |t| Meter::resolve_at(&store, &route.model, &Value::Null, Some(&route), t);
+    assert_eq!(at(expiry).profile.maximum, Some(1050000));
+    assert_eq!(at(expiry + 1).profile.maximum, Some(400000));
+    assert_eq!(at(expiry + 1).price_break().unwrap().above, 200000);
+    route.model = "new-model".into();
+    cache["profiles"]["openai"]["new-model"] = data.clone();
+    let fallback = get(&route, &cache);
+    let budget = Policy::resolve(&Value::Null, &route.provider, &route.model, &fallback)
+        .unwrap()
+        .budget(0)
+        .unwrap();
+    assert_eq!((budget.limit, budget.window), (183616, 400000));
+    assert_eq!(fallback.price_break().unwrap().multiplier, Some(3.0));
+    route.base = "https://example.invalid".into();
+    assert!(get(&route, &cache).price_break().is_none());
+    let mut bad = catalog;
+    bad["cost"]["tiers"][0]["input"] = json!(-1);
+    assert!(metadata::catalog_fields(&bad).get("pricing").is_none());
+}

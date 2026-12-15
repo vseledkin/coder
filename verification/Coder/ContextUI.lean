@@ -141,7 +141,15 @@ def windowCases : List (List Nat) :=
     ⟨8192,9,some 3000,some 512,some 3000,0⟩,
     ⟨8192,9,none,some 8192,none,0⟩,
     ⟨8192,9,some 8193,none,none,0⟩,
-    ⟨1050000,12,none,some 272000,none,0⟩]
+    ⟨1050000,12,none,some 272000,none,0⟩,
+    -- Legacy cache, Codex maximum, explicit setting, isolated gateway
+    -- update, invalid maximum with documented fallback, gateway unchanged.
+    ⟨872000,11,none,none,none,0⟩,
+    ⟨872000,11,none,none,none,0⟩,
+    ⟨128000,11,none,none,none,0⟩,
+    ⟨872000,11,none,none,none,0⟩,
+    ⟨872000,11,none,none,none,0⟩,
+    ⟨512000,11,none,none,none,0⟩]
   scenarios.zipIdx.flatMap fun (s,i) =>
     let green := min s.window 272000
     match Compaction.resolve s.window green s.threshold s.reserve s.keep with
