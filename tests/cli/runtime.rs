@@ -2369,7 +2369,8 @@ fn update_rebuilds_the_recorded_checkout_with_cargo() {
     let coder = bin.join("coder");
     fs::copy(env!("CARGO_BIN_EXE_coder"), &coder).unwrap();
     let key = format!(
-        "coder 0.1.0 (path+{})",
+        "coder {} (path+{})",
+        env!("CARGO_PKG_VERSION"),
         reqwest::Url::from_file_path(&source).unwrap()
     );
     fs::write(

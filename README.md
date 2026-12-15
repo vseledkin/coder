@@ -1,8 +1,8 @@
 # Coder
 
-A Rust port of Microsoft Freehand for macOS and Linux. Chat in the terminal,
-give an agent a coding task, or connect an editor over ACP. Resume the same
-conversation across clients and inspect the requests behind each turn.
+Coder is a terminal coding agent for macOS and Linux, ported to Rust from
+[Microsoft Freehand](https://github.com/microsoft/FreeHand). It follows
+Freehand's approach to finishing more tasks in less time and at lower cost.
 
 Partway through the Rust port, we started using **Coder to write and test
 its own code**. Our [Lean model](#what-is-modeled-in-lean) has **360 audited
@@ -74,18 +74,58 @@ and [incorrect retries](freehand-bugs.md#fh-115--nested-error-fields-can-change-
 
 [All guides](doc-for-human/README.md) · [Keyboard shortcuts](doc-for-human/shortcuts.md) · [Freehand comparisons](doc-for-human/parity-tests.md) · [Lean verification](verification/README.md)
 
+## Main features
+
+- **Chat or delegate.** Ask a question, paste a screenshot, or give the agent
+  Bash access to edit code and run tests.
+- **Stay in control.** Interrupt a turn, steer the agent, undo edits, or
+  fork a saved conversation to try another approach.
+- **Track time and cost.** See elapsed time, context usage and estimated
+  cost as you work. Set [spending and turn limits](doc-for-human/scripting.md#limit-turns-and-spending)
+  for unattended tasks.
+- **Work across clients.** Resume a terminal session in an [ACP editor](doc-for-human/acp.md),
+  inspect the requests behind a turn, or script a task with JSON output.
+
+## Why this design can be faster and cheaper
+
+What makes Freehand excellent is how much it leaves to the model. In agent
+mode, Coder follows the same design with a short [prompt](src/prompt.md),
+one Bash tool and feedback on time, cost and context. The model can run a
+build and filter its output in one command, then trim the log from its
+history. That can save model calls and reduce the input billed on later turns.
+
+[Microsoft's Freehand study](https://arxiv.org/abs/2612.02442) compared
+agents using the same underlying models.
+
+| Measure | Freehand result | Comparison |
+| --- | --- | --- |
+| Task score | **5.1 points higher** on average | Model providers' own agents across [11 frontier-model comparisons](https://github.com/microsoft/FreeHand#results) |
+| Cost per task | **45% lower** on average | Same 11 comparisons |
+| Time to finish | Other agents took **17–62% longer** on average | [Controlled rerun on 44 tasks](https://arxiv.org/html/2612.02442v1#A8.SS2) |
+
+These are Freehand's results. We haven't established the same gains for
+the Rust port. On smaller models, the providers' own agents scored higher.
+See [how to compare agents with Coder](doc-for-human/harbor.md#compare-agents).
+
 ## Quick start
 
-With Rust, Cargo and Make installed, run these commands from the repository root.
+With a recent stable Rust toolchain, Cargo and Make, run these commands from
+the repository root. You can build and run Coder without Freehand or Lean.
 
 ```sh
 make install
 coder
 ```
 
-Choose a [sign-in method](doc-for-human/authentication.md). To reuse a ChatGPT
-session from Codex, choose [Continue with ChatGPT (codex)](doc-for-human/codex-auth.md).
-Press `/` for commands, `?` for shortcuts or `/login` to return to setup.
+Choose a [provider](doc-for-human/authentication.md) and send a message.
+Press `/` for commands, `?` for shortcuts or use `/login` to return to setup.
+By default, Coder keeps settings and sessions in `~/.coder` and leaves
+`~/.freehand` alone.
+
+Most live testing has been with **OpenAI**. We expect all
+[providers and models supported by Freehand](https://github.com/microsoft/FreeHand#models-and-providers)
+to work, but the others remain untested against live services. See
+[how to check your connection](doc-for-human/models.md#check-provider-compatibility).
 
 ## Choose how to work
 
@@ -101,6 +141,19 @@ Press `/` for commands, `?` for shortcuts or `/login` to return to setup.
 **Bash is opt-in and unsandboxed.** With `--allow-bash`, commands run with
 your permissions and their output can reach the provider. Read the
 [agent guide](doc-for-human/agents.md) before enabling it.
+
+## What Coder inherits from Freehand
+
+Coder ports Freehand's terminal and agent workflows. Freehand's browser and
+desktop apps are outside the scope of this port.
+
+| Project | What carries over to Coder |
+| --- | --- |
+| [models.dev](https://models.dev/) | Freehand bundles a snapshot of model limits and reasoning options. Coder ships those tables and can refresh metadata and prices directly with `coder models --sync`. |
+| [Pi (pi-mono)](https://github.com/earendil-works/pi) | Freehand adapted Pi's context compaction. Coder ports that logic to Rust to summarize older turns while keeping recent messages intact. |
+
+The [Freehand issue log](freehand-bugs.md) records bugs we reproduced.
+See also [sources and licenses](doc-for-human/development.md#data-sources-and-licenses).
 
 ## Find a guide
 

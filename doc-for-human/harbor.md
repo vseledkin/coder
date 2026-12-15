@@ -4,6 +4,23 @@
 
 The optional Harbor adapter runs Coder inside a benchmark environment. You can test the adapter locally before running container trials.
 
+## Compare agents
+
+The [Freehand study](https://arxiv.org/html/2612.02442v1#A8.SS2) measured
+how long agents took to finish tasks. The offline trials below check that
+Coder runs tasks and reports usage correctly. They use scripted replies,
+so they can't measure how well a model solves a problem.
+
+For a comparison with another agent, use the same tasks, model, reasoning
+effort, provider endpoint, machine resources and time limits. Record three
+results separately.
+
+| Measure | How to compare |
+| --- | --- |
+| Task success | Grade every attempt with the same verifier. A normal process exit alone doesn't mean the task passed. |
+| Time to finish | Time the agent from launch to exit on the same completed tasks. Report timeouts separately and exclude container setup and grading. |
+| Cost per attempt | Use the same token rates and cache discounts. Include failed attempts and flag missing usage so it can't count as free. |
+
 ## Understand the adapter
 
 [Harbor's optional Python adapter](../coder_harbor.py) stages a Rust executable

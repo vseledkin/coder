@@ -212,7 +212,8 @@ fn update_does_not_rebuild_unrelated_cargo_installations() {
     fs::create_dir(&tools).unwrap();
     fs::write(root.join("Cargo.toml"), "").unwrap();
     let key = format!(
-        "coder 0.1.0 (path+{})",
+        "coder {} (path+{})",
+        env!("CARGO_PKG_VERSION"),
         reqwest::Url::from_file_path(&root).unwrap()
     );
     let cargo = bin.join("cargo");

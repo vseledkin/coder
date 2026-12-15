@@ -5,7 +5,7 @@
 ## First run
 
 1. [Install Coder](getting-started.md) and confirm that the command is on your path.
-2. [Choose a provider](authentication.md) or [reuse a Codex login](codex-auth.md).
+2. [Choose a provider](authentication.md) and [check your connection](models.md#check-provider-compatibility).
 3. [Start a conversation](terminal.md). Enable [Bash access](agents.md) only in a trusted environment.
 
 ## Work in the terminal
@@ -25,7 +25,7 @@
 | Where do model limits come from? | [Models, gateways and request settings](models.md) |
 | Why did a short message use hundreds of tokens? | [Context ruler, price bands and compaction](context.md) |
 | What do cache hits and plan estimates mean? | [Token usage and costs](pricing.md) |
-| Which credentials are active? | [Sign-in and storage](authentication.md) · [Codex account transitions](codex-auth.md) |
+| Which credentials are active? | [Sign-in and storage](authentication.md) · [Shared and private accounts](codex-auth.md) |
 | Why did the connection fail? | [Diagnostics and request traces](diagnostics.md) |
 
 ## Connect tools and automate tasks
@@ -39,6 +39,8 @@
 ## Develop and verify Coder
 
 - [Build, test and maintain the guides](development.md)
+- [Where the code and model data come from](development.md#data-sources-and-licenses)
 - [Run comparisons with Freehand](parity-tests.md)
+- [Issues reproduced in Freehand](../freehand-bugs.md)
 - [Lean model and conformance checks](../verification/README.md)
 - [Readiness backlog](../doc-for-agent/backlog/backlog.md)

@@ -96,12 +96,50 @@ package, all four reports and a Linux release archive on pushes and pull request
 
 ## Data sources and licenses
 
-Ported behavior, service presets and the bundled data in `src/efforts.json`
-and `src/capabilities.json` come from Microsoft Freehand. The two files
-contain the effort and model tables from its offline models.dev snapshot
-(upstream source SHA-256 `54c11b505e87be6cc09a8a40dd19a85f3767652624e5c27e7299f79942755a36`).
-See [the models.dev MIT license](../LICENSE-models.dev).
-See [the upstream MIT license](../LICENSE-Freehand) and [the pi-mono license](../LICENSE-pi-mono) for compaction.
+[Microsoft Freehand](https://github.com/microsoft/FreeHand) supplies the
+agent design, CLI behavior and service presets. Coder builds and runs
+independently. The [comparison suites](parity-tests.md) use temporary
+copies of the reference checkout. The [issue log](../freehand-bugs.md)
+documents defects found in that checkout and the behavior Coder should
+preserve. See the [Freehand MIT license](../LICENSE-Freehand).
+
+```text
+models.dev ── model data ───────┐
+                                ├─ Freehand (Python) ──► Coder (Rust)
+pi-mono ───── compaction logic ─┘
+
+models.dev ── optional catalog refresh ───────────────► coder models --sync
+```
+
+### Model data
+
+Freehand's [snapshot script](https://github.com/microsoft/FreeHand/blob/main/scripts/model-metadata.py)
+reads the [models.dev catalog](https://models.dev/) and writes
+`src/freehand/model-metadata.json`. Coder bundles its `efforts` table as
+[`efforts.json`](../src/efforts.json) and its `models` table as
+[`capabilities.json`](../src/capabilities.json). The snapshot records
+SHA-256 `54c11b505e87be6cc09a8a40dd19a85f3767652624e5c27e7299f79942755a36`
+for the original catalog download.
+
+Running [`coder models --sync`](../src/catalog.rs) fetches fresh metadata
+and prices directly from models.dev by default. It updates the local cache
+and leaves the bundled tables intact. See [how Coder selects a value](models.md#find-the-context-window-and-price-profile)
+and the [models.dev MIT license](../LICENSE-models.dev).
+
+### Context compaction
+
+Freehand [credits pi-mono](https://github.com/microsoft/FreeHand/blob/main/THIRD_PARTY_NOTICES.md)
+for the rules that choose where to split a conversation, estimate tokens
+and summarize older messages. The [pi-mono repository](https://github.com/badlogic/pi-mono)
+now lives at [earendil-works/pi](https://github.com/earendil-works/pi).
+Pi also uses models.dev in [its own catalog](https://github.com/earendil-works/pi/blob/main/packages/ai/README.md).
+Coder gets its bundled data through Freehand.
+
+Coder's [Rust implementation](../src/compaction.rs) adapts Freehand's
+Python version but changes when compaction runs. By default, Coder tries
+to compact before crossing into
+a higher input price tier. See [compaction settings](context.md#configure-automatic-compaction)
+and the [pi-mono MIT license](../LICENSE-pi-mono).
 
 ---
 

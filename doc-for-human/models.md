@@ -4,6 +4,22 @@
 
 Use `coder models` to list visible models, `/model` to switch, and `/effort` to adjust reasoning. Run `coder status` to see the active connection.
 
+## Check provider compatibility
+
+Most live testing has been with **OpenAI**. Coder aims to work with every
+[Freehand provider and model](https://github.com/microsoft/FreeHand#models-and-providers).
+Other providers remain untested with live accounts. The
+[compatibility tests](parity-tests.md#requests-responses-and-accounting)
+use scripted replies to check OpenAI Responses, Chat Completions and
+Anthropic Messages. They cannot confirm your deployment, permissions or billing.
+
+1. Run `coder status` to confirm the selected provider and credential source.
+2. Run `coder models` if your provider supports model discovery. A catalog
+   entry alone doesn't tell you which models your account can use.
+3. To test a live request, run `coder -p "Reply with OK"`. For streaming and
+   tool checks, see [`coder check`](diagnostics.md#choose-a-diagnostic-command).
+   Both can incur charges.
+
 ## Inspect the current model
 
 Run `/model-info` in chat. When idle, Coder requests the provider's model
