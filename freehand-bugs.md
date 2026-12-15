@@ -1560,3 +1560,76 @@ Conversely, JSON overload with a `Retry-After` header and streamed
 overload with string delay advice both stopped after one request despite
 available budget. Coder [collects evidence across layers](src/transport/failure.rs)
 and [checks the decision against Lean](verification/Coder/Faults.lean).
+
+## FH-116 · An editor binding can select another session’s tools
+
+**Impact** · One session can reach another editor’s private MCP server.
+
+In two isolated sessions, replace B's `.state/acp-mcp.json` with a symlink
+or hard link to A's live marker. Running `mcp tools host --json` with B as
+`FREEHAND_SESSION` returned A's private tool. A named pipe in that position
+stalled `mcp list`. Coder [requires a single regular file](src/mcp/editor/binding.rs)
+and [tests dispatch and editor reload](tests/cli/acp.rs).
+
+## FH-117 · Session replay follows a journal outside the selected directory
+
+**Impact** · An editor can receive unrelated conversation history.
+
+Link `log/journal.jsonl` to a synthetic journal with the assistant text
+`foreign history`. Freehand's ACP `session/load` succeeded and emitted that
+message. Coder [opens each path component without following links](src/history/files.rs).
+[Task and fork tests](tests/cli/history/links.rs) also exercise missing
+legacy logs, linked prompts, named pipes and a journal with two hard links.
+
+## FH-118 · Transpose can split one displayed character
+
+**Impact** · Ctrl+T changes the contents of a draft.
+
+In a pseudo-terminal, enter `A👩‍💻`, transpose and submit. The model received
+`A👩💻` followed by a zero-width joiner. With `A`, `e` and a combining acute
+accent, the accent moved to the A. Coder [transposes complete graphemes and
+folded pastes](src/terminal/editing.rs).
+
+## FH-119 · A skipped large file can displace a different snapshot entry
+
+**Impact** · Undo can leave an edited file behind or restore an oversized file.
+
+Start with an ordinary file named `library` and a 1,048,577-byte file named
+`library` followed by a newline and `notes`. Freehand wrote two exclusion
+lines, dropped the ordinary file and staged the large file. After shrinking
+the latter and editing the former, undo restored the large file and missed
+the ordinary file. A project rule `!large` also overrode the size exclusion.
+Coder [persists the literal paths with NUL delimiters](src/snapshots/guard.rs)
+and [checks restore after shrinking](tests/cli/snapshots.rs).
+
+## FH-120 · Merging a worktree can overwrite an ignored file
+
+**Impact** · A successful merge can discard local data.
+
+On a case-insensitive macOS volume, set the main checkout's local exclude
+pattern to `*`, disable Git's case and composition options, and commit
+`Σ` in a task worktree. Create an ignored `ς` with personal contents in the
+main checkout. Freehand's `gitflow.merge_back` replaced the personal bytes.
+The same loss occurred with identical names. Coder [checks path collisions](src/git/overlap.rs)
+and [tests Unicode aliases](tests/cli/git_parity.rs).
+
+## FH-121 · Regional setup can accept an invalid region or lose a deployment
+
+**Impact** · A saved profile can fail its own connectivity check.
+
+A 64-byte region made from `us-`, 59 lowercase a characters and `-1`
+was accepted by `login bedrock-openai` and won over a valid fallback
+region. Separately, after `login azure --resource demo --deployment my-deploy`,
+`check azure` required an address and an explicit matching address still
+selected a default model. Coder [checks regional settings](src/config.rs)
+and [tests the selected deployment and override behavior](tests/cli/setup.rs).
+
+## FH-122 · Remote sign-in can advertise the wrong callback port
+
+**Impact** · Following the SSH instructions can leave the login waiting.
+
+In an SSH environment, run `login --no-browser --port 0` or request a port
+already held by another loopback listener. Freehand printed the requested
+port for forwarding in both cases. The actual redirect used another port.
+Coder builds both values from the [bound address](src/oauth.rs) and
+[tests the redirect with a local callback](tests/cli/oauth.rs).

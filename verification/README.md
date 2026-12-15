@@ -127,6 +127,8 @@ equals the number of executions of the corresponding journal slot.
 
 | Model and contract | Rust evidence required by the replay |
 |---|---|
+| [SessionFiles](Coder/SessionFiles.lean) proves that an unsafe entry rejects the layout, refusal makes no request or branch, and a fork leaves the parent metadata unchanged. | [Reopen tests](../tests/cli/history/links.rs) check 28 task and fork outcomes with missing or regular logs, links, named pipes and a journal with two hard links. The model assumes correct filesystem classification. |
+| [Login](Coder/Login.lean) proves that unrelated callbacks preserve the pending state and only a real registration and a matching nonce can save a new login under its stated assumptions. | [SSH sign-in](../tests/cli/oauth.rs) compares 12 real callback sequences with loopback authorization and token servers. The port is OS-assigned or occupied. The test checks the SSH hint against the redirect URI, HTTP responses, exchanges, exit and saved credentials. |
 | [Faults](Coder/Faults.lean) proves code uniqueness, terminal precedence and bounds on retry waits. | Lean renders the [classifier](../src/transport/faults.rs). [Gateway tests](../tests/cli/gateway.rs) compare 24 error and delay observations. |
 | [Summary](Coder/Summary.lean) proves the preview length, its stability after 100 characters and preservation of the suffix in full mode. | `summaryModes` checks five Unicode line lengths across hidden, title and full modes. `summaryText` observes print output, the journal and live full output. [Terminal replay](../tests/cli/summaries.rs) checks the same suffix on screen. |
 | [Pricing](Coder/Pricing.lean) proves that cache categories conserve input, flat prices are independent of the split, and invalid estimates without a quote block capped requests. | [Spending](../tests/cli/spending.rs) records the price, flags, second request and transcript in 20 sessions across three APIs. [Catalog sync](../tests/cli/catalog.rs) checks four proposed price tables. |
@@ -199,9 +201,11 @@ working-tree status, toolchain information, proof source and logs under
 `target/verification/implementation.*/`. A missing receipt fails the check.
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
-multiplicity. [The audit](Audit.lean) checks transitive dependencies against
+multiplicity. For the larger source strings, `by decide +kernel` lets the
+kernel reduce the comparison directly. [The audit](Audit.lean) checks transitive dependencies against
 `propext`, `Classical.choice` and `Quot.sound`. Model logs and predictions are under
-`target/verification/model.*/`. The 84 negative controls require Lean to reject
+`target/verification/model.*/`. The 86 negative controls require Lean to reject
+a forwarding instruction using the wrong port, a fork following a linked prompt,
 an extra Bash write during a denied launch, a terminal fault marked retryable,
 lost retry advice, a reversed hook policy, an early hook invocation before a
 malformed entry, a subcommand overriding a task, a changed home on rejection,

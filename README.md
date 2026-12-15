@@ -175,13 +175,17 @@ images. Press Enter again when you want to send it.
 | Ctrl+F | Find text in the conversation. Enter steps back, then `n` and `N` move between results. Esc restores the draft |
 | Alt+Up / Alt+Down or Ctrl+Up / Ctrl+Down | Jump between your messages |
 | Ctrl+A / Ctrl+E | Move to the beginning or end of the current line |
+| Ctrl+Home / Ctrl+End | Move to the beginning or end of the draft |
+| Ctrl+Left / Ctrl+Right, Alt+B / Alt+F | Move by word |
+| Ctrl+B / Ctrl+T | Move back one character or swap adjacent characters. Folded pastes stay intact |
 | Esc | Close the menu or interrupt a running turn |
 | Esc twice while idle | Clear a draft (Up restores it), or show rewind points on an empty draft |
 | Ctrl+C | Interrupt a turn, clear an idle draft, or press twice on empty input to quit |
 | Ctrl+Z | Suspend Coder in a shell with job control. Run `fg` to resume |
 | Ctrl+V | Paste a PNG image reference into the draft |
 | Ctrl+W, Ctrl+U, Ctrl+K | Cut a word, cut to the start of this line, or cut to its end |
-| Ctrl+Y | Restore the last cut, including folded pastes |
+| Alt+Backspace / Alt+D or Ctrl+Delete | Cut to the previous or next word boundary |
+| Ctrl+Y | Restore consecutive word cuts together, including folded pastes |
 | Ctrl+_ or Ctrl+X Ctrl+U | Undo the last draft edit. Alt+_ redoes it |
 | Ctrl+D | Delete the next character or folded block. On an empty draft, exit while idle or press twice within three seconds to stop work and quit |
 
@@ -463,6 +467,10 @@ follow-ups delivered while it runs.
 For an explicit session ID, supply a nonblank prefix matching exactly one
 session directory. A second match makes the prefix ambiguous even if its
 metadata is damaged. Coder rejects linked session roots and lock files.
+On resume and fork, Coder checks the prompt, journal, transcript, state
+and log directories before loading them. Missing optional files in older
+sessions are allowed. Symlinks and named pipes in those locations prevent
+the session from opening. Journal appends also require a single hard link.
 Use `--all` and `--limit` only for listing. Options can precede or follow
 their action, so `coder sessions --yes rm ID` also moves a session to trash.
 
@@ -764,6 +772,8 @@ connection. If an HTTP session expires, the next explicit request opens
 a fresh one. Coder never silently repeats the failed tool call. A busy server rejects overlapping requests while
 other servers in the same session remain available. Both CLIs can use the
 same active session broker. A second editor cannot take over a live binding.
+The binding file must be a regular file unique to the session. Enabling
+Bash when loading a chat adds project context on the next turn.
 Cancellation closes the session broker before the cancellation reply.
 A later prompt can reconnect. The client resupplies its configuration on load.
 Coder passes connection details privately to a local broker and saves only
@@ -1188,7 +1198,8 @@ Coder checks for edits hidden by `assume-unchanged` or `skip-worktree`
 without changing those flags. It refuses redirected worktree directories
 when creating a checkout and requires the directory itself for removal.
 Removal requires a clean checkout, including untracked and ignored files,
-and no saved session pointing into it. Move local files out and move those
+and no saved session using it as its working directory or originating
+project. Move local files out and move those
 sessions to trash first.
 
 Agent tasks share a private Git store per working directory under
@@ -1202,6 +1213,8 @@ wait for that initial capture attempt to finish. Coder takes best-effort
 snapshots, including untracked, non-ignored files. It skips
 `external/`, the Coder home beneath the working directory, Git metadata,
 common build caches and newly encountered files larger than 1 MiB.
+The private store remembers each skipped large file by its exact path,
+including newlines, so shrinking it later cannot make undo treat it as new.
 Checkpoints are disabled in the filesystem root, your home and Coder home.
 
 Coder clears a stale snapshot index lock only while holding the private
@@ -1319,6 +1332,10 @@ and `host_id` atomically with mode 0600. Credentials are stored in plaintext.
 | `coder logout` | Attempt to revoke the active ChatGPT token, clear local tokens, and retain the registration. |
 | `coder logout openai` | Remove the saved key. An environment key still applies. |
 
+For SSH sign-in, use the port in the forwarding instructions that Coder
+prints after opening its listener. This may differ from the requested
+port when that port was busy or you specified `--port 0`.
+
 ChatGPT sign-in uses a loopback callback, PKCE, state, and nonce. The CLI checks
 ID token claims on the response received directly from the issuer. It refreshes
 within five minutes of expiry and retries once after HTTP 401. Refreshes share
@@ -1344,7 +1361,10 @@ The [service catalog](src/services.json) lists the supported key presets,
 regional templates and model defaults. For example, use `login azure --resource
 my-resource --deployment my-deployment` or `login bedrock --region us-east-1`.
 An explicit deployment change updates the selected Azure profile for new
-sessions. Rotating just the key keeps its model. Coder checks for the
+sessions. Rotating just the key keeps its model. The commands `coder check
+azure` and `coder check azure-claude` reuse the selected deployment only
+when the API, resource and key setting match. Select a key explicitly with
+`--api-key-env` after changing the regional endpoint. Coder checks for the
 configured service key before sending a prompt to an Azure or Bedrock
 preset. Custom endpoints can still accept anonymous requests.
 Use `--model` and `--effort` to set the initial session preferences without
@@ -1577,8 +1597,12 @@ No GitHub account or paid inference is required.
 full-screen and theme tests against both executables in pseudo-terminals.
 They cover setup, help paging, initial prompts, terminal restoration and
 appearance notifications. Paired editing tests also split appearance replies
-across several reads while typing the first prompt. Seven Vim comparisons
-check the message sent after editing. Other cases check clipboard contents,
+across several reads while typing the first prompt. Ten shortcut cases
+compare word movement, cuts, transpose and multiline navigation.
+Seven Vim comparisons check the message sent after editing. On Linux,
+[30 image requests](tests/linux_image_paths.py) use a simulated `wslpath`
+to check Windows drive and UNC paths, quoting and failed conversion.
+Other cases check clipboard contents,
 merging local edits, overwrite confirmation, recovery and the next model
 request. Two cases hold a response open to check immediate `!` and `!!`
 execution and inspect the next model request. Five [queue comparisons](tests/terminal_queue.py)
@@ -1596,7 +1620,8 @@ only the executable invocations and enables Bash for the agent tests.
 It also runs [independent ACP SDK checks](tests/acp_client.py) with
 `agent-client-protocol` 1.1.0. These check session handoff in both
 directions, history replay, retries, locks, turn limits, and access to
-stateful MCP servers. [HTTP server tests](tests/acp_http.py) exercise
+stateful MCP servers, including worker shutdown and file release on
+disconnect. [HTTP server tests](tests/acp_http.py) exercise
 isolation, credential handling, replacement, cancellation and validation
 through both ACP processes. The upstream 0.8.1 SDK smoke test runs separately
 against both executables. Python-only internal unit tests are excluded.
