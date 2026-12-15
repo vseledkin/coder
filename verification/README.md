@@ -101,6 +101,35 @@ and Harbor have separate evidence. A proof of
 the complete compiled program would also need to connect the Rust semantics
 and external effects to the model.
 
+### Context ruler
+
+The [settings guide](../doc-for-human/context.md#check-your-settings)
+shows the expected budgets. Two models connect those numbers to the UI.
+
+1. [Compaction.resolve](Coder/Compaction.lean) checks a known window
+   after the provider and model overrides have been resolved. For a valid
+   budget, the retained history is smaller than the trigger and the
+   trigger plus reserve fits the window. With automatic pricing it also
+   fits the lower rate. The defaults fit every positive supported window
+   with a positive price ceiling.
+2. [ContextUI](Coder/ContextUI.lean) maps those boundaries to terminal
+   cells. The default divider meets the price change. A custom threshold
+   moves the trigger and reserve together. The label proofs establish
+   that a countdown which fits its slot stays within it and that the
+   three accepted label slots do not overlap.
+
+The Rust tests read the actual Ratatui buffer. The `priceRuler` receipt
+checks the horizontal stroke and the divider's leading edge in half cells.
+`rulerLabels` checks regular weight and both label positions. `windowRuler`
+checks alternative window sizes, current usage and invalid budgets.
+Run `cargo test --locked ruler_` to exercise these cases quickly, then
+use the two Lean commands above to check the proofs and compare receipts.
+
+These comparisons cover terminal cells and style attributes. A terminal
+emulator controls glyph rasterization and strikethrough rendering. The
+proofs cover token budgets given the supplied counts. A provider can
+tokenize a request differently from Coder's local estimate.
+
 ## Component models
 
 ```text
@@ -137,6 +166,7 @@ User prompt and connection settings
 ├── Playback           associate journal output with a command and restore legacy text
 ├── Pairs              recover interrupted calls and keep tool groups together
 ├── Compaction         account for summaries before deciding whether to replace history
+├── ContextUI          project token budgets onto price bands, the divider and labels
 ├── Pricing            partition cache counters and reject invalid rates
 ├── Accounting         accumulate subtotals and report token and price completeness separately
 ├── Spending           check the session total before a prompt can enter history
@@ -178,7 +208,8 @@ equals the number of executions of the corresponding journal slot.
 | [Terminal](Coder/Terminal.lean) bounds discarded input at the recognized prefix and any earlier pause. It separates replies from paste and key events and tracks ownership of appearance notifications. | [Reader](../src/terminal/vt.rs) checks 64 splits, 93 paste chunk sizes and mixed keyboard and mouse events. [Process tests](../tests/cli/terminal.rs) check 11 first prompts and six notification modes. |
 | [Playback](Coder/Playback.lean) consumes each matched result once and rejects ambiguous legacy endings. | [Replay](../tests/cli/playback.rs) checks 18 ID and tool combinations, 11 boundaries, two terminal histories and seven sets of clipped prefixes. [Imported output](../tests/cli/runtime.rs) covers a moved file, an unreadable link and an interrupted command. |
 | [Pairs](Coder/Pairs.lean) accounts for every result exactly once, proves that a second resume preserves recovered slots and selects the latest eligible cut with no open call. | [Tool histories](../tests/cli/pairs.rs) compare 48 two-resume histories, 15 compaction cases, three mid-turn edits and three duplicate replies. The [legacy checkpoint test](../tests/cli/runtime.rs) checks preservation of prior usage and absence of execution. |
-| [Compaction](Coder/Compaction.lean) proves that summary batches leave the main turn count and context unchanged. A failed batch retains charges and cannot replace history. | [Three provider APIs](../tests/cli/compaction.rs) exercise 36 compaction paths and nine unusable replies followed by a capped resume. [Runtime tests](../tests/cli/runtime.rs) capture the message order after overflow, a concurrent edit, an unexpected tool, a cutoff or an oversized summary. |
+| [Context ruler](Coder/ContextUI.lean) places the default divider at the price change and the reserve immediately before it. An earlier explicit threshold moves the divider and the start of the reserve together, independently of the color transition. | [Terminal tests](../src/terminal/tests.rs) compare 44 rendered rows with Lean across eleven settings and four widths. They read the marker column, its leading edge in half cells, the first red cell, the tinted interval and the number of horizontal strokes from the terminal buffer. Another 32 cases check label positions and regular usage weight. The [window matrix](../src/terminal/tests/context.rs) compares 42 rows across seven context windows and four rejected combinations. |
+| [Compaction](Coder/Compaction.lean) proves the default limit leaves the reserve below the higher rate when it fits. An explicit limit takes priority. Summary batches leave the main turn count and context unchanged. A failed batch retains charges and cannot replace history. | [CLI tests](../tests/cli/compaction.rs) compare 22 price boundary decisions, exercise 36 compaction paths across three APIs and check nine unusable replies followed by a capped resume. [Runtime tests](../tests/cli/runtime.rs) capture the message order after overflow, a concurrent edit, an unexpected tool, a cutoff or an oversized summary. |
 | [Spending](Coder/Spending.lean) characterizes admission and proves that a blocked session stays unchanged under a fixed cap. A charge can cross the limit once. Missing usage stops further submissions. | [Process tests](../tests/cli/spending.rs) compare 21 ACP, task and print cases plus ten cases with invalid settings, damaged totals or missing counters. They check requests, results, model call counts, the transcript, the journal, saved messages and image files. |
 | [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check thirteen histories covering all eight acknowledgement patterns for three messages, a tool call, failed HTTP fallback, two continuations, Escape and refusal. They compare visible replies with the journal and check resubmission of restored drafts. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
 | [Transcript](Coder/Transcript.lean) proves the ordered deletion algorithm keeps exactly the durable rows, preserves command positions after reindexing and shifts pending indices correctly when the oldest entry expires. | The [retry test](../src/terminal/tests.rs) records 32 outcomes at the 10,000-entry limit. Each case updates both running commands after committing or discarding a mix of provisional and durable rows. |
@@ -245,8 +276,8 @@ Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. For the larger source strings, `by decide +kernel` lets the
 kernel reduce the comparison directly. [The audit](Audit.lean) checks transitive dependencies against
 `propext`, `Classical.choice` and `Quot.sound`. Model logs and predictions are under
-`target/verification/model.*/`. The 90 negative controls require Lean to reject
-automatic adoption of another Codex user, a cancelled Codex login replacing the active connection,
+`target/verification/model.*/`. The 100 negative controls require Lean to reject
+overlapping labels, a one-token default budget, an impossible reserve, a misplaced reserve label, bold usage, a half-cell shift or a gap at the price divider, a custom reserve stranded at the end of the window, a misplaced default divider at the start of the reserve, delayed compaction for Astra, automatic adoption of another Codex user, a cancelled Codex login replacing the active connection,
 a substituted screenshot in the resumed terminal request,
 a filtered sh starting a login profile, a forwarding instruction using the wrong port, a fork following a linked prompt,
 an extra Bash write during a denied launch, a terminal fault marked retryable,

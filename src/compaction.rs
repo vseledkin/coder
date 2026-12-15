@@ -25,11 +25,12 @@ const SYSTEM: &str = "You are a context summarization assistant. Read the suppli
 const FORMAT: &str = "Produce a concise checkpoint for another assistant to continue this work:\n## Goal\n## Constraints & Preferences\n## Progress\n### Done\n### In Progress\n### Blocked\n## Key Decisions\n## Next Steps\n## Critical Context\nPreserve exact file paths, function names, error messages, user requirements and unresolved requests.\nIf a previous summary is supplied, update it with the new conversation; preserve still-relevant facts.\nInclude read-files and modified-files lists when supported by the conversation. Do not invent file operations.\nOnly summarize information present in the input. Omit obsolete or redundant details.";
 const SPLIT_FORMAT: &str = "Summarize the beginning of this user task so the retained later messages can be understood. Use headings: Original Request, Early Progress, Context Needed to Continue. Preserve exact paths, decisions, constraints and pending work. Do not infer later messages.";
 
-struct Policy {
+pub(crate) struct Policy {
     enabled: bool,
     limit: Option<u64>,
     keep: u64,
     window: Option<u64>,
+    price_ceiling: Option<u64>,
     reserve: u64,
 }
 
@@ -53,7 +54,9 @@ fn validate(cfg: &Value, override_only: bool) -> Result<()> {
                     .context("Expected compaction.model_overrides object")?
                 {
                     ensure!(
-                        name.contains('/'),
+                        name.split_once('/')
+                            .is_some_and(|(provider, model)| !provider.trim().is_empty()
+                                && !model.trim().is_empty()),
                         "Use provider/model for compaction overrides"
                     );
                     validate(values, true)?;
@@ -73,24 +76,81 @@ fn validate(cfg: &Value, override_only: bool) -> Result<()> {
 
 impl Policy {
     fn new(s: &Session, r: &Route) -> Result<Self> {
-        let config = &s.record.config["compaction"];
+        Self::resolve(
+            &s.record.config["compaction"],
+            &r.provider,
+            &r.model,
+            &s.meter,
+        )
+    }
+
+    pub(crate) fn resolve(
+        config: &Value,
+        provider: &str,
+        model: &str,
+        meter: &crate::usage::Meter,
+    ) -> Result<Self> {
         validate_settings(config)?;
-        let local = &config["model_overrides"][format!("{}/{}", r.provider, r.model)];
+        let local = &config["model_overrides"][format!("{provider}/{model}")];
         let budget = |k: &str| local.get(k).unwrap_or(&config[k]).as_u64();
-        let enabled = config["enabled"] == true;
-        let window = s.meter.meta()["context_window"].as_u64();
-        let reserve = budget("reserve_tokens").unwrap_or(16384);
-        let limit = window
-            .map(|n| n.saturating_sub(reserve).max(1))
+        let window = meter.meta()["context_window"].as_u64();
+        let threshold = budget("threshold_tokens").filter(|_| config["enabled"] != false);
+        // A configured threshold or opt-out takes precedence over the price
+        // policy. Keep the physical window intact for the ruler and recovery.
+        let price_ceiling = meter
+            .price_break()
+            .filter(|tier| tier.increases && threshold.is_none() && config["enabled"] != false)
+            .map(|tier| tier.above);
+        let enabled = config["enabled"] == true || threshold.is_some() || price_ceiling.is_some();
+        let ceiling = price_ceiling.or(window);
+        // Small windows must leave room for input and for history to summarize.
+        // Scale defaults only. Report impossible user values before a turn.
+        let reserve = budget("reserve_tokens")
+            .unwrap_or_else(|| ceiling.map_or(16_384, |n| 16_384.min(n / 4)));
+        if let Some(n) = ceiling {
+            ensure!(
+                reserve < n,
+                "compaction.reserve_tokens ({reserve}) must be below the active ceiling ({n}) for {model}"
+            );
+            if let Some(t) = threshold {
+                ensure!(
+                    t <= n,
+                    "compaction.threshold_tokens ({t}) exceeds context_window ({n}) for {model}"
+                );
+            }
+        }
+        let limit = ceiling
+            .map(|n| n - reserve)
             .into_iter()
-            .chain(budget("threshold_tokens").filter(|_| enabled))
+            .chain(threshold)
             .min();
+        let keep = budget("keep_recent_tokens")
+            .unwrap_or_else(|| limit.map_or(20_000, |n| 20_000.min(n / 2)));
+        if let Some(n) = limit {
+            ensure!(
+                keep < n,
+                "compaction.keep_recent_tokens ({keep}) must be below the compaction limit ({n}) for {model}"
+            );
+        }
         Ok(Self {
             enabled,
             limit,
             window,
+            price_ceiling,
             reserve,
-            keep: budget("keep_recent_tokens").unwrap_or(20000),
+            keep,
+        })
+    }
+
+    pub(crate) fn budget(&self, used: u64) -> Option<Budget> {
+        let window = self.window.filter(|&w| w > 0)?;
+        let limit = self.limit?;
+        Some(Budget {
+            used,
+            window,
+            price_ceiling: self.price_ceiling,
+            reserve: self.reserve,
+            limit,
         })
     }
 }
@@ -100,13 +160,22 @@ impl Policy {
 pub(crate) struct Budget {
     pub used: u64,
     pub window: u64,
+    /// The lower-rate ceiling only when it determines automatic compaction.
+    pub price_ceiling: Option<u64>,
     pub reserve: u64,
     pub limit: u64,
 }
 
+impl Budget {
+    /// Mark the end of automatic headroom or an explicit earlier trigger.
+    pub(crate) fn marker(self) -> Option<u64> {
+        self.price_ceiling
+            .or_else(|| (self.limit + self.reserve < self.window).then_some(self.limit))
+    }
+}
+
 pub(crate) fn budget(s: &Session, r: &Route) -> Option<Budget> {
     let policy = Policy::new(s, r).ok()?;
-    let window = policy.window.filter(|&w| w > 0)?;
     let used = if s.items.is_empty() {
         0
     } else if let Some(estimate) = s.context_estimate {
@@ -118,12 +187,7 @@ pub(crate) fn budget(s: &Session, r: &Route) -> Option<Budget> {
     } else {
         s.meter.meta()["last_context_tokens"].as_u64()?
     };
-    Some(Budget {
-        used,
-        window,
-        reserve: policy.reserve.min(window - 1),
-        limit: policy.limit?,
-    })
+    policy.budget(used)
 }
 
 fn chars(v: &Value) -> u64 {
@@ -265,7 +329,7 @@ struct Plan {
     cut: usize,
     tasks: Vec<(String, bool)>,
 }
-fn plan(provider: &str, items: &[Value], keep: u64) -> Option<Plan> {
+fn plan(provider: &str, items: &[Value], keep: u64, ceiling: Option<u64>) -> Option<Plan> {
     let first = text(&items.first()?["content"]);
     let previous = first
         .strip_prefix(PREFIX)
@@ -319,10 +383,10 @@ fn plan(provider: &str, items: &[Value], keep: u64) -> Option<Plan> {
     let (cut, turn) = cut?;
     let mut tasks = Vec::new();
     if turn > start || previous.is_some() {
-        tasks.push((prompt(&items[start..turn], previous, false), false));
+        tasks.extend(prompts(&items[start..turn], previous, false, ceiling));
     }
     if turn < cut {
-        tasks.push((prompt(&items[turn..cut], None, true), true));
+        tasks.extend(prompts(&items[turn..cut], None, true, ceiling));
     }
     Some(Plan { cut, tasks })
 }
@@ -354,7 +418,12 @@ fn call(v: &Value) -> String {
         });
     format!("[Assistant tool call]: {name}({args})")
 }
-fn prompt(items: &[Value], previous: Option<&str>, split: bool) -> String {
+fn prompts(
+    items: &[Value],
+    previous: Option<&str>,
+    split: bool,
+    ceiling: Option<u64>,
+) -> Vec<(String, bool)> {
     let mut lines = Vec::new();
     for v in items {
         if v["type"] == "reasoning" {
@@ -402,17 +471,40 @@ fn prompt(items: &[Value], previous: Option<&str>, split: bool) -> String {
             lines.push(call(&c["function"]));
         }
     }
-    let mut output = format!(
-        "<conversation>\n{}\n</conversation>\n\n",
-        lines.join("\n\n")
-    );
-    if let Some(prev) = previous {
-        output.push_str(&format!(
-            "<previous-summary>\n{prev}\n</previous-summary>\n\n"
-        ));
+    let format = if split { SPLIT_FORMAT } else { FORMAT };
+    let mut conversation = lines.join("\n\n");
+    // An imported history or a large tool turn can jump past the cheap tier.
+    // Bound chunks by bytes to leave extra room for multibyte text compared
+    // with the meter's four-character estimate. Reserve space for framing,
+    // instructions and the summary. compact() checks spending on each part.
+    let max_bytes = ceiling.map_or(usize::MAX, |n| {
+        let headroom = (n / 4).clamp(2048, 16_384).min(n / 2);
+        usize::try_from((n - headroom).saturating_mul(4)).unwrap_or(usize::MAX)
+    });
+    let prev = previous
+        .map(|s| format!("<previous-summary>\n{s}\n</previous-summary>\n\n"))
+        .unwrap_or_default();
+    if conversation.len() + prev.len() <= max_bytes || max_bytes < 4 {
+        return vec![(
+            format!("<conversation>\n{conversation}\n</conversation>\n\n{prev}{format}"),
+            split,
+        )];
     }
-    output.push_str(if split { SPLIT_FORMAT } else { FORMAT });
-    output
+    if !prev.is_empty() {
+        conversation.insert_str(0, &prev);
+    }
+    let mut chunks = Vec::new();
+    let mut rest = conversation.as_str();
+    while !rest.is_empty() {
+        let end = rest.floor_char_boundary(max_bytes);
+        let (chunk, tail) = rest.split_at(end);
+        let prompt = format!(
+            "<conversation>\n{chunk}\n</conversation>\n\nSummarize this part of the conversation.\n{format}"
+        );
+        chunks.push((prompt, split));
+        rest = tail;
+    }
+    chunks
 }
 
 pub fn compact(
@@ -428,10 +520,13 @@ pub fn compact(
     if force.is_none() && policy.limit.is_none_or(|limit| before <= limit) {
         return Ok(false);
     }
-    let Some(plan) = plan(&r.provider, &s.items, policy.keep) else {
+    let ceiling = policy.price_ceiling.filter(|_| force != Some("manual"));
+    let Some(plan) = plan(&r.provider, &s.items, policy.keep, ceiling) else {
         return Ok(false);
     };
-    let reason = force.unwrap_or(if policy.enabled {
+    let reason = force.unwrap_or(if policy.price_ceiling.is_some() {
+        "price_threshold"
+    } else if policy.enabled {
         "threshold"
     } else {
         "fallback"
@@ -446,7 +541,7 @@ pub fn compact(
             agent::check_cost(s, control)?;
             let input = [message(&r.provider, "user", &prompt)];
             let mut cap = http.output_cap.unwrap_or(16384);
-            if let Some(window) = policy.window {
+            if let Some(window) = ceiling.or(policy.window) {
                 cap = cap.min(
                     window
                         .saturating_sub(tokens(&input) + (SYSTEM.len() as u64).div_ceil(4) + 1024),

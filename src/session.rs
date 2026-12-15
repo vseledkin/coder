@@ -221,6 +221,22 @@ fn apply_model(config: &mut Value, model: &str) {
     }
 }
 
+fn checked_meter(store: &Store, route: &Route, config: &Value) -> Result<Meter> {
+    let window = &config["context_window"];
+    ensure!(
+        window.is_null() || window.as_u64().is_some_and(|n| (1..(1 << 53)).contains(&n)),
+        "context_window must be a positive integer below 2^53 or null"
+    );
+    let meter = Meter::new(store, &route.model, config);
+    crate::compaction::Policy::resolve(
+        &config["compaction"],
+        &route.provider,
+        &route.model,
+        &meter,
+    )?;
+    Ok(meter)
+}
+
 impl Session {
     /// Persist just the selected effort, even while using a temporary model.
     pub(crate) fn change_effort(&mut self, effort: &str) -> Result<()> {
@@ -261,6 +277,10 @@ impl Session {
         selection: ModelSelection,
     ) -> Result<()> {
         let old = self.record.route.clone();
+        // Validate the destination before converting or saving the transcript.
+        let mut candidate = self.record.config.clone();
+        apply_model(&mut candidate, &route.model);
+        let meter = checked_meter(store, route, &candidate)?;
         let switching = old.provider != route.provider;
         if switching {
             self.prepare(&old)?;
@@ -305,8 +325,8 @@ impl Session {
             self.extra["compaction_usage"] = Value::Null;
             self.context_estimate = None;
         }
+        self.record.config = candidate;
         let cfg = &mut self.record.config;
-        apply_model(cfg, &route.model);
         // Fit the durable effort independently so /model cannot pin --effort.
         if self.run_options.effort.is_some()
             && let Some(saved) = cfg["reasoning_effort"].as_str()
@@ -324,7 +344,7 @@ impl Session {
         }
         crate::catalog::fit(store, route);
         let totals = self.meter.meta();
-        self.meter = Meter::new(store, &route.model, cfg);
+        self.meter = meter;
         self.meter.resume(&totals, &self.items);
         cfg["context_window"] = self.meter.meta()["context_window"].clone();
         self.record.route = route.clone();
@@ -562,7 +582,7 @@ impl Session {
             &template,
             record.config["progress_updates"] == true,
         )?;
-        let meter = Meter::new(store, &route.model, &record.config);
+        let meter = checked_meter(store, route, &record.config)?;
         let status_line = record.config["status_line"] != false;
         let extra = json!({"t0":crate::auth::now(),"session_id":uuid::Uuid::new_v4().simple().to_string(),"tool_calls":0,"bash_calls":0,
             "images":0,"patches":0,"restarts":0,"crashes":0,"config_reloads":0,"prompt_reloads":0});

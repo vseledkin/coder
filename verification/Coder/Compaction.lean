@@ -2,6 +2,47 @@ import Coder.Spending
 
 namespace Coder.Compaction
 
+-- A price ceiling is present only for a higher input rate inside the
+-- active window, when the user has not opted out of early compaction.
+def priceLimit (window reserve : Nat) (green explicitLimit : Option Nat) : Nat :=
+  let hard := max 1 (window - reserve)
+  match explicitLimit with
+  | some n => min hard n
+  | none => min hard (max 1 (green.getD window - reserve))
+
+theorem before_surcharge (window reserve green : Nat) (h : reserve < green) :
+    priceLimit window reserve (some green) none + reserve ≤ green := by
+  simp [priceLimit] <;> omega
+
+theorem explicit_priority (window reserve green n : Nat) :
+    priceLimit window reserve (some green) (some n) = min (max 1 (window - reserve)) n := rfl
+
+-- The settings have passed the JSON type checks. An absent threshold
+-- enables the model's lower price ceiling, unless the user opted out.
+structure Budget where
+  limit : Nat
+  reserve : Nat
+  keep : Nat
+
+def resolve (window green : Nat) (threshold reserve keep : Option Nat) : Option Budget :=
+  let ceiling := if threshold.isSome then window else min window green
+  let headroom := reserve.getD (min 16384 (ceiling / 4))
+  let limit := min (ceiling - headroom) (threshold.getD ceiling)
+  let recent := keep.getD (min 20000 (limit / 2))
+  if 0 < window ∧ window < 2^53 ∧ threshold.getD ceiling ≤ window ∧ recent < limit then
+    some ⟨limit, headroom, recent⟩
+  else none
+
+theorem feasible_budget (window green : Nat) (t r k : Option Nat) (b : Budget)
+    (h : resolve window green t r k = some b) :
+    b.keep < b.limit ∧ b.limit + b.reserve ≤ window ∧
+    (t = none → b.limit + b.reserve ≤ green) := by
+  cases t <;> simp [resolve] at h <;> rw [← h.2] <;> simp <;> omega
+
+theorem default_fits (window green : Nat) (hw : 0 < window) (hs : window < 2^53)
+    (hg : 0 < green) : (resolve window green none none none).isSome := by
+  simp [resolve, hw, hs] <;> omega
+
 -- Overrides cannot replace the chosen conversation or grant a tool.
 def reserved := ["model", "messages", "tools", "tool_choice", "functions", "function_call"]
 def summaryOnly := ["parallel_tool_calls", "input", "system", "instructions", "max_tokens",

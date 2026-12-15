@@ -495,6 +495,8 @@ fn invalid_compaction_settings_never_commit_a_prompt() {
         json!({"reserve_tokens": false}),
         json!({"keep_recent_tokens": -1}),
         json!({"model_overrides": {"unqualified": {}}}),
+        json!({"model_overrides": {"provider/": {}}}),
+        json!({"model_overrides": {"/model": {}}}),
         json!({"model_overrides": {"other/model": {"enabled": true}}}),
         json!({"model_overrides": {"other/model": {"threshold_tokens": 1.5}}}),
         json!({"keep_tokens": 1}),
@@ -514,6 +516,75 @@ fn invalid_compaction_settings_never_commit_a_prompt() {
         assert_eq!(f.read("task/.state/meta.json"), meta);
         let error = fs::read_to_string(f.home.path().join("task/.state/last_error.txt")).unwrap();
         assert!(error.contains("compaction"), "{error}");
+        assert!(f.server.try_recv().unwrap().is_none());
+    }
+}
+
+#[test]
+fn incompatible_context_settings_leave_the_session_untouched() {
+    for (window, settings, field) in [
+        (json!(0), json!({}), "context_window"),
+        (json!(-1), json!({}), "context_window"),
+        (json!("8192"), json!({}), "context_window"),
+        (json!(8192.5), json!({}), "context_window"),
+        (json!(1u64 << 53), json!({}), "context_window"),
+        (
+            json!(8192),
+            json!({"reserve_tokens":8192}),
+            "reserve_tokens",
+        ),
+        (
+            json!(8192),
+            json!({"threshold_tokens":8193}),
+            "threshold_tokens",
+        ),
+        (
+            json!(8192),
+            json!({"keep_recent_tokens":6144}),
+            "keep_recent_tokens",
+        ),
+        (
+            Value::Null,
+            json!({"reserve_tokens":272000}),
+            "reserve_tokens",
+        ),
+        (
+            Value::Null,
+            json!({"threshold_tokens":30000,"keep_recent_tokens":30000}),
+            "keep_recent_tokens",
+        ),
+        (
+            Value::Null,
+            json!({"model_overrides":{"openai-responses/gpt-6.3-astra":
+            {"keep_recent_tokens":255617}}}),
+            "keep_recent_tokens",
+        ),
+    ] {
+        let f = Fixture::new();
+        let original = seed(&f, "openai-responses", Outcome::Resume);
+        let meta = f.read("task/.state/meta.json");
+        let mut cfg = f.read("task/config.json");
+        cfg["model"] = json!("gpt-6.3-astra");
+        cfg["context_window"] = window;
+        cfg["compaction"] = settings;
+        fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+        let out = f
+            .cmd(&[
+                "--timeout-s",
+                "2",
+                "run-session",
+                "task",
+                "--message",
+                "do not save",
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{cfg}");
+        let error = fs::read_to_string(f.home.path().join("task/.state/last_error.txt")).unwrap();
+        assert!(error.contains(field), "{field}: {error}");
+        assert_eq!(f.read("task/transcript.json"), original);
+        assert_eq!(f.read("task/.state/meta.json"), meta);
         assert!(f.server.try_recv().unwrap().is_none());
     }
 }
@@ -712,4 +783,103 @@ fn overflow_recovery_recognizes_gateway_errors_and_stops_after_one_retry() {
             assert_eq!(saved["items"][1], original["items"][2]);
         }
     }
+}
+
+#[test]
+fn default_compaction_respects_model_prices_and_explicit_settings() {
+    let mut rows = Vec::new();
+    let cases = [
+        ("claude-haiku-5-5", 83_616, Value::Null),
+        ("gemini-2.5-pro", 183_616, Value::Null),
+        ("grok-4.7", 183_616, Value::Null),
+        ("minimax-m3", 495_616, Value::Null),
+        ("gpt-6.3-astra", 255_616, Value::Null),
+        ("gpt-6.1-terra", 255_616, Value::Null),
+        ("gpt-6-astra", 255_616, Value::Null),
+        ("claude-opus-4-8", 983_616, Value::Null),
+        ("gpt-6.3-astra", 1_033_616, json!({"enabled":false})),
+        (
+            "gpt-6.3-astra",
+            450_000,
+            json!({"enabled":true,"threshold_tokens":450_000}),
+        ),
+        (
+            "gpt-6.3-astra",
+            264_000,
+            json!({"model_overrides":{"openai-responses/gpt-6.3-astra":{"reserve_tokens":8000}}}),
+        ),
+    ];
+    for (index, (model, limit, settings)) in cases.into_iter().enumerate() {
+        for used in [limit, limit + 1] {
+            let f = Fixture::new();
+            let mut original = seed(&f, "openai-responses", Outcome::Resume);
+            let mut cfg = f.read("task/config.json");
+            cfg["max_cost_usd"] = json!(100);
+            cfg["model"] = json!(model);
+            cfg["status_line"] = json!(false);
+            if settings.is_null() {
+                cfg.as_object_mut().unwrap().remove("compaction");
+            } else {
+                cfg["compaction"] = settings.clone();
+            }
+            // Keep a complete recent turn with the default 20k retention.
+            original["items"][2]["content"] =
+                json!(format!("latest request {}", "x".repeat(81_000)));
+            let task = f.home.path().join("task");
+            fs::write(task.join("config.json"), cfg.to_string()).unwrap();
+            fs::write(task.join("transcript.json"), original.to_string()).unwrap();
+            let first = resume(&f);
+            let req = f.request("/responses");
+            let mut response = answer("openai-responses", Outcome::Resume, true);
+            response["usage"]["input_tokens"] = json!(used);
+            reply(req, 200, response);
+            super::success(first);
+            fs::write(task.join("transcript.json"), original.to_string()).unwrap();
+            let seen = requests(&f, "openai-responses", &[]);
+            assert_eq!(
+                seen.first(),
+                Some(&(used > limit)),
+                "{model} {used} {settings}"
+            );
+            rows.push(vec![index as u64, used, seen[0].into()]);
+        }
+    }
+    observe("priceCompaction.json", &rows);
+}
+
+#[test]
+fn oversized_history_uses_bounded_summary_requests() {
+    let f = Fixture::new();
+    let mut original = seed(&f, "openai-responses", Outcome::Resume);
+    let mut cfg = f.read("task/config.json");
+    cfg["model"] = json!("gpt-6.3-astra");
+    cfg["max_cost_usd"] = json!(100);
+    cfg.as_object_mut().unwrap().remove("compaction");
+    original["items"][1]["content"] = json!("x".repeat(1_120_000));
+    original["items"][2]["content"] = json!(format!("latest request {}", "y".repeat(81_000)));
+    let task = f.home.path().join("task");
+    fs::write(task.join("config.json"), cfg.to_string()).unwrap();
+    fs::write(task.join("transcript.json"), original.to_string()).unwrap();
+    let child = resume(&f);
+    let mut total = 0;
+    for _ in 0..2 {
+        let mut req = f.request("/responses");
+        let input = body(&mut req);
+        assert_eq!(input["tools"], json!([]));
+        let prompt = input["input"].to_string();
+        assert!(!prompt.contains("latest request"));
+        assert!(
+            prompt.len().div_ceil(4) + input["max_output_tokens"].as_u64().unwrap() as usize + 1024
+                <= 272_000
+        );
+        total += prompt.matches("xxxxxxxxxx").count();
+        reply(req, 200, answer("openai-responses", Outcome::Resume, false));
+    }
+    assert!(total >= 111_999);
+    let mut req = f.request("/responses");
+    let main = body(&mut req);
+    assert!(main["input"].to_string().contains("latest request"));
+    assert!(main["input"].to_string().contains("checkpoint"));
+    reply(req, 200, answer("openai-responses", Outcome::Resume, true));
+    super::success(child);
 }

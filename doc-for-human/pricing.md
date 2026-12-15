@@ -41,12 +41,20 @@ for that model. Red is the more expensive one. The colors compare two
 rates for the same model, so green on one model can cost more than red
 on another.
 
-| Bundled threshold | Example model | Input rate above the threshold |
-| ---: | --- | ---: |
-| 100,000 | `claude-haiku-5-5` | 5× |
-| 200,000 | `gemini-2.5-pro` | 2× |
-| 272,000 | `gpt-6.3-astra` | 2× |
-| 512,000 | `minimax-m3` | 2× |
+The [default compaction threshold](context.md#configure-automatic-compaction)
+leaves 16,384 tokens of headroom. Both columns count input tokens.
+
+| Models | Compact above | Higher rate above | Input multiplier |
+| --- | ---: | ---: | ---: |
+| `claude-haiku-5-5` | 83,616 | 100,000 | 5× |
+| `gemini-2.5-pro`, `grok-4.7` | 183,616 | 200,000 | 2× |
+| `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.3-astra` | 255,616 | 272,000 | 2× |
+| `minimax-m3` | 495,616 | 512,000 | 2× |
+
+Six more profiles double the input rate above 272,000, exactly where
+their default window ends. They already compact above 255,616 tokens.
+These are `gpt-5.6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-6-astra`,
+`gpt-6-luna` and `gpt-6-sol`.
 
 The [bundled profiles](../src/models.json) support one base rate and
 one optional long-context rate. The cutoff is inclusive for the base

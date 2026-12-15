@@ -154,9 +154,7 @@ fn setup_and_logout_leave_codex_in_control() {
     setup(&f, "chatgpt");
     let mut t = Terminal::run(&mut cmd(&f, &[]), 25, 105);
     t.wait("Set up Coder");
-    t.wait("Continue with ChatGPT (codex)");
-    t.send(&"\x1b[B".repeat(5));
-    t.wait("❯ Continue with ChatGPT (codex)");
+    t.focus_login("Continue with ChatGPT (codex)");
     t.send("\r");
     t.wait("Ask anything");
     t.send("/status\r");

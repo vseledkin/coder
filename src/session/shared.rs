@@ -101,9 +101,12 @@ impl Session {
         // through the same guarded reload as an idle edit.
         if let Some(before) = before
             && revision(&self.dir)? == before
-            && ["progress_updates", "status_line"]
-                .iter()
-                .all(|key| saved.get(key) == self.record.config.get(key))
+            // A temporary --model can legitimately use a different window.
+            && (self.run_options.model.is_some()
+                || saved["context_window"] == self.record.config["context_window"])
+            && ["progress_updates", "status_line", "compaction", "pricing_per_token"]
+            .iter()
+            .all(|key| saved.get(key) == self.record.config.get(key))
         {
             let info = session_json(&self.dir, "session.json", Value::Null)?;
             if let Some(title) = info["title"].as_str() {
@@ -120,6 +123,9 @@ impl Session {
             self.record.route.permits_refresh(&record.route),
             "The session connection changed. Reopen the session to use its new settings."
         );
+        if let Err(error) = super::checked_meter(store, &record.route, &record.config) {
+            return Ok(Refresh::InvalidConfig(error));
+        }
         if self.record.config["project_instructions"] == false {
             record.config["project_instructions"] = Value::Bool(false);
         }

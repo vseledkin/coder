@@ -20,7 +20,7 @@ import Coder.Accounting
 import Coder.ImageBoundary
 import Coder.Playback
 import Coder.Pairs
-import Coder.Compaction
+import Coder.ContextUI
 import Coder.Framing
 import Coder.Pagination
 import Coder.ToolResult
@@ -625,6 +625,58 @@ def summaryCases : List (List Part) :=
   [[rejected], [missing], [rejected], [full], [.reply (some 1) false],
    [full, half], [half, half], [.reply (some 2) false 1], [.failed], [.failed],
    [half], [half, missing]]
+
+-- Probe the last allowed input and the next token for each active policy.
+def priceCompaction : List (List Nat) :=
+  let limits := [
+    priceLimit 1000000 16384 (some 100000) none,
+    priceLimit 1048576 16384 (some 200000) none,
+    priceLimit 500000 16384 (some 200000) none,
+    priceLimit 1000000 16384 (some 512000) none,
+    priceLimit 1050000 16384 (some 272000) none,
+    priceLimit 1050000 16384 (some 272000) none,
+    priceLimit 272000 16384 none none,
+    priceLimit 1000000 16384 none none,
+    priceLimit 1050000 16384 none none,
+    priceLimit 1050000 16384 (some 272000) (some 450000),
+    priceLimit 1050000 8000 (some 272000) none]
+  limits.zipIdx.flatMap fun (limit, i) =>
+    [limit, limit + 1].map fun n => [i, n, (decide (n > limit)).toNat]
+
+-- Compare actual terminal cells after resolving global and per-model settings.
+def priceRuler : List (List Nat) :=
+  let cases : List (Nat × Bool × Option Nat) := [
+    (16384, true, none), (16384, true, some 100000), (16384, true, some 450000),
+    (16384, false, none), (0, true, none), (32768, true, none),
+    (16384, true, some 500000), (16384, true, some 1050000),
+    (16384, true, some 260000), (0, true, some 100000), (1, true, some 1)]
+  cases.zipIdx.flatMap fun ((reserve, enabled, threshold), i) =>
+    [40, 81, 100, 121].map fun width =>
+      let cells := width - 12
+      let r := ContextUI.ruler 1050000 cells 272000 reserve enabled threshold
+      -- Every track cell, including the divider, carries a horizontal stroke.
+      -- The divider's leading edge is measured in half cells.
+      [i, cells, r.limit, r.marker, r.red, r.reserveStart, r.reserveEnd, cells, 2 * r.marker]
+
+-- The narrow case uses abbreviated labels. A very early reserve
+-- moves usage to the right, preserving both values.
+def rulerLabels : List (List Nat) :=
+  let cases : List (Nat × Bool × Option Nat) := [
+    (16384, true, none), (16384, true, some 450000),
+    (16384, false, none), (0, true, none), (16384, true, some 50000)]
+  cases.zipIdx.flatMap fun ((reserve, enabled, threshold), i) =>
+    let widths := if i = 4 then [40, 81, 100, 121] else [81, 100, 121]
+    widths.flatMap fun width =>
+      let r := ContextUI.ruler 1050000 (width - 12) 272000 reserve enabled threshold
+      let label := if width = 40 then "16k res" else "16k reserve"
+      let usage := if width = 40 then [(0, "0 (0%)"), (809, "809 (<1%)")]
+                   else [(0, "0 used (0%)"), (809, "809 used (<1%)")]
+      usage.map fun (used, text) =>
+        let s := ContextUI.slots width (4 + r.reserveStart) (4 + r.reserveEnd) text.length
+          (if reserve = 0 then 0 else label.length)
+        [i, width, used, 0, s.reserve, s.used]
+
+def windowRuler := ContextUI.windowCases
 
 def compaction : List (List Nat) :=
   (List.range 3).flatMap fun api =>

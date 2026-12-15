@@ -567,6 +567,7 @@ fn astra_budget(used: u64) -> Budget {
     Budget {
         used,
         window: 1_050_000,
+        price_ceiling: None,
         reserve: 16_384,
         limit: 1_033_616,
     }
@@ -590,12 +591,12 @@ fn ruler_shows_context_counts_and_theme_colors_at_each_boundary() {
             s.status.budget = Some(astra_budget(used));
             let buf = draw(&mut s, 100, 24);
             let rows = lines(&buf);
-            assert!(rows[21].starts_with("  0 ├━"));
-            assert!(rows[21].ends_with("┊░┤ 1.05M"));
-            assert_eq!(buf[(5, 21)].fg, ink);
+            assert!(rows[21].starts_with("  0▕─"));
+            assert!(rows[21].ends_with("──▏1.05M"));
+            assert_eq!(buf[(4, 21)].fg, ink);
             assert_eq!(buf[(4, 22)].fg, ink);
             if used == 420_000 {
-                assert_eq!(rows[21].matches('━').count(), 34);
+                assert_eq!((4..91).take_while(|&x| buf[(x, 21)].fg == ink).count(), 35);
                 assert!(rows[22].contains("420k used (40%)"));
                 assert!(rows[22].contains("614k available"));
                 assert!(rows[22].ends_with("16k reserve"));
@@ -625,15 +626,22 @@ fn ruler_prices_the_active_model_and_keeps_the_usage_overlay() {
         };
         let p = s.theme;
         s.status.price_break = Some(tier);
-        for used in [809, 272_000, 272_001, 420_000] {
+        for used in [0, 809, 272_000, 272_001, 420_000] {
             s.status.budget = Some(astra_budget(used));
             let buf = draw(&mut s, 100, 24);
             let rows = lines(&buf);
-            // 85 track cells, of which the first 22 fall in the lower tier.
-            assert_eq!(buf[(26, 21)].bg, super::theme::blend(p.band, p.ok, 0.18));
-            assert_eq!(buf[(27, 21)].bg, super::theme::blend(p.band, p.err, 0.18));
-            assert_eq!(buf[(5, 21)].fg, p.accent);
-            assert!(rows[21].ends_with("┊░┤ 1.05M"));
+            // 23 lower-rate cells, then 65 higher-rate cells including the reserve.
+            for x in 4..91 {
+                let rate = if x < 27 { p.ok } else { p.err };
+                assert_eq!(buf[(x, 21)].bg, super::theme::blend(p.band, rate, 0.18));
+            }
+            assert_eq!(buf[(91, 21)].bg, super::theme::blend(p.band, p.err, 0.30));
+            assert_eq!(buf[(91, 21)].fg, buf[(90, 21)].fg);
+            assert_eq!(rows[21].matches('─').count(), 88);
+            assert_eq!(buf[(4, 21)].fg == p.accent, used > 0);
+            assert!(rows[21].starts_with("  0▕─"));
+            assert!(!rows[21].contains('━'));
+            assert!(rows[21].ends_with("──▏1.05M"));
             let label = rows[22].find("2× input rate above 272k").unwrap();
             let x = rows[22][..label].chars().count() as u16;
             assert_eq!(
@@ -645,6 +653,31 @@ fn ruler_prices_the_active_model_and_keeps_the_usage_overlay() {
         for width in 12..=140 {
             let rows = s.ruler(width, astra_budget(809));
             assert!(rows.iter().all(|row| row.width() <= width));
+            let mut budget = astra_budget(0);
+            budget.price_ceiling = Some(tier.above);
+            budget.limit = tier.above - budget.reserve;
+            let rows = s.ruler(width, budget);
+            assert!(rows.iter().all(|row| row.width() <= width));
+            if let Some(track) = rows.first() {
+                let red = super::theme::blend(p.band, p.err, 0.18);
+                let cells = &track.spans[1..track.spans.len() - 1];
+                let split = cells.iter().position(|c| c.style.bg == Some(red)).unwrap();
+                for (x, c) in cells.iter().enumerate() {
+                    assert_eq!(c.content, if x == split { "▏" } else { " " });
+                    assert!(c.style.add_modifier.contains(Modifier::CROSSED_OUT));
+                }
+                assert_eq!(
+                    cells[split].style.fg,
+                    Some(super::theme::blend(p.rule, p.err, 0.36))
+                );
+                budget.used = 630_000;
+                let filled = s.ruler(width, budget);
+                let junction = &filled[0].spans[split + 1];
+                assert_eq!(junction.content, "▏");
+                assert!(junction.style.add_modifier.contains(Modifier::CROSSED_OUT));
+                assert_eq!(junction.style.bg, Some(red));
+                assert_eq!(junction.style.fg, Some(p.accent));
+            }
         }
         let narrow = lines(&draw(&mut s, 32, 24));
         assert!(!narrow[22].contains("rate"));
@@ -652,8 +685,195 @@ fn ruler_prices_the_active_model_and_keeps_the_usage_overlay() {
         s.status.price_break = None;
         let flat = draw(&mut s, 100, 24);
         assert_eq!(flat[(60, 21)].fg, p.rule);
+        assert_eq!(flat[(91, 21)].fg, p.rule);
+        assert_eq!(flat[(91, 21)].bg, super::theme::blend(p.band, p.dim, 0.30));
         assert!(!lines(&flat)[22].contains("rate"));
     }
+}
+
+#[test]
+fn ruler_labels_follow_the_reserve_without_bold_usage() {
+    use crate::{auth::Store, compaction::Policy, usage::Meter};
+    use serde_json::{Value, json};
+
+    let home = tempfile::tempdir().unwrap();
+    let model = "gpt-6.3-astra";
+    let meter = Meter::new(&Store(home.path().to_owned()), model, &Value::Null);
+    let mut rows = Vec::new();
+    for (case, settings) in [
+        Value::Null,
+        json!({"enabled":true,"threshold_tokens":450_000}),
+        json!({"enabled":false}),
+        json!({"reserve_tokens":0}),
+        json!({"threshold_tokens":50_000}),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let policy = Policy::resolve(settings, "openai-responses", model, &meter).unwrap();
+        let mut screen = Screen::default();
+        screen.status.price_break = meter.price_break();
+        for width in [40, 81, 100, 121] {
+            if width == 40 && case != 4 {
+                continue;
+            }
+            for used in [0, 809] {
+                screen.status.budget = policy.budget(used);
+                let buf = draw(&mut screen, width, 24);
+                let label = &lines(&buf)[22];
+                let usage = match (width, used) {
+                    (40, 0) => "0 (0%)",
+                    (40, _) => "809 (<1%)",
+                    (_, 0) => "0 used (0%)",
+                    _ => "809 used (<1%)",
+                };
+                let x = label.find(usage).unwrap_or_else(|| panic!("{label}")) as u16;
+                let bold = (x..x + usage.len() as u16)
+                    .filter(|&x| buf[(x, 22)].modifier.contains(Modifier::BOLD))
+                    .count();
+                assert_eq!(bold, 0);
+                let pos = label
+                    .find(if width == 40 {
+                        "16k res"
+                    } else {
+                        "16k reserve"
+                    })
+                    .map(|x| label[..x].chars().count());
+                assert_eq!(pos.is_some(), case != 3);
+                rows.push([
+                    case,
+                    width as usize,
+                    used as usize,
+                    bold,
+                    pos.unwrap_or(0),
+                    x as usize,
+                ]);
+            }
+        }
+    }
+    crate::receipts::observe("rulerLabels.json", &rows);
+}
+
+#[test]
+fn ruler_projects_compaction_settings() {
+    use crate::{auth::Store, compaction::Policy, usage::Meter};
+    use serde_json::{Value, json};
+
+    let home = tempfile::tempdir().unwrap();
+    let store = Store(home.path().to_owned());
+    let model = "gpt-6.3-astra";
+    let meter = Meter::new(&store, model, &Value::Null);
+    let mut rows = Vec::new();
+    for (i, config) in [
+        Value::Null,
+        json!({"enabled":true,"threshold_tokens":100_000}),
+        json!({"enabled":true,"threshold_tokens":450_000}),
+        json!({"enabled":false}),
+        json!({"reserve_tokens":0}),
+        json!({"model_overrides":{"openai-responses/gpt-6.3-astra":{"reserve_tokens":32_768}}}),
+        json!({"enabled":true,"threshold_tokens":100_000,
+            "model_overrides":{"openai-responses/gpt-6.3-astra":{"threshold_tokens":500_000}}}),
+        json!({"enabled":true,"threshold_tokens":1_050_000}),
+        json!({"enabled":true,"threshold_tokens":260_000}),
+        json!({"enabled":true,"threshold_tokens":100_000,"reserve_tokens":0}),
+        json!({"enabled":true,"threshold_tokens":1,"reserve_tokens":1}),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let budget = Policy::resolve(config, "openai-responses", model, &meter)
+            .unwrap()
+            .budget(0)
+            .unwrap();
+        let mut s = Screen::default();
+        s.status.budget = Some(budget);
+        s.status.price_break = meter.price_break();
+        let p = s.theme;
+        let tint = |ink, alpha| super::theme::blend(p.band, ink, alpha);
+        for width in [40, 81, 100, 121] {
+            let buf = draw(&mut s, width, 24);
+            let line = &buf.content[21 * width as usize..22 * width as usize];
+            let end = line.iter().rposition(|c| c.symbol() == "▏").unwrap();
+            let track = &line[4..end];
+            let n = track.len();
+            let mut tick = 0;
+            let mut red = n;
+            let mut start = n;
+            let mut stop = n;
+            for (x, cell) in track.iter().enumerate() {
+                if cell.symbol() == "▏" {
+                    assert_eq!(tick, 0);
+                    tick = x;
+                } else {
+                    assert_eq!(
+                        cell.symbol(),
+                        if budget.marker().is_some() {
+                            " "
+                        } else {
+                            "─"
+                        }
+                    );
+                }
+                assert_eq!(
+                    cell.modifier.contains(Modifier::CROSSED_OUT),
+                    budget.marker().is_some()
+                );
+                let high = [tint(p.err, 0.18), tint(p.err, 0.30)].contains(&cell.bg);
+                if high {
+                    red = red.min(x);
+                }
+                assert_eq!(high, x >= red);
+                let ink = if high { p.err } else { p.ok };
+                assert_eq!(cell.fg, super::theme::blend(p.rule, ink, 0.36));
+                if cell.bg == tint(ink, 0.30) {
+                    assert!(start == n || stop == x);
+                    start = start.min(x);
+                    stop = x + 1;
+                } else {
+                    assert_eq!(cell.bg, tint(ink, 0.18), "unexpected background at {x}");
+                }
+            }
+            if i == 0 {
+                assert_eq!((tick, stop), (red, red));
+                assert!(lines(&buf)[22].contains("256k to compact"));
+            }
+            if budget.reserve == 0 {
+                assert_eq!((start, stop), (n, n));
+            } else if budget.price_ceiling.is_some() {
+                assert_eq!(stop, tick);
+            } else if tick != 0 {
+                assert_eq!(start, tick);
+                assert!(stop > start);
+            }
+            let strokes = track
+                .iter()
+                .filter(|c| c.symbol() == "─" || c.modifier.contains(Modifier::CROSSED_OUT))
+                .count();
+            // Measure the leading edge in half cells so a centered junction
+            // in the correct column cannot pass as an aligned divider.
+            let edge = track
+                .iter()
+                .enumerate()
+                .find_map(|(x, c)| match c.symbol() {
+                    "▏" => Some(2 * x),
+                    "┼" => Some(2 * x + 1),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            rows.push([
+                i,
+                n,
+                budget.limit as usize,
+                tick,
+                red,
+                start,
+                stop,
+                strokes,
+                edge,
+            ]);
+        }
+    }
+    crate::receipts::observe("priceRuler.json", &rows);
 }
 
 #[test]
@@ -691,6 +911,10 @@ fn ruler_suppresses_unknown_flat_and_unreachable_rates_and_honors_overrides() {
     s.status.budget = Some(astra_budget(0));
     let buf = draw(&mut s, 100, 24);
     assert_eq!(
+        buf[(91, 21)].bg,
+        super::theme::blend(s.theme.band, s.theme.ok, 0.30)
+    );
+    assert_eq!(
         buf[(5, 21)].bg,
         super::theme::blend(s.theme.band, s.theme.err, 0.18)
     );
@@ -699,6 +923,8 @@ fn ruler_suppresses_unknown_flat_and_unreachable_rates_and_honors_overrides() {
         super::theme::blend(s.theme.band, s.theme.ok, 0.18)
     );
     assert!(lines(&buf)[22].contains("lower input rate above 100,001"));
+    s.status.price_break = Meter::new(&store, "claude-haiku-5-5", &Value::Null).price_break();
+    assert!(lines(&draw(&mut s, 100, 24))[22].contains("5× input rate above 100k"));
     // Synced prices override the Astra fallback. Do not retain a stale band.
     store
         .write(
@@ -718,16 +944,22 @@ fn ruler_distinguishes_early_compaction_from_reserved_space() {
     let mut s = Screen::default();
     s.status.budget = Some(Budget {
         window: 100_000,
+        price_ceiling: None,
         used: 25_000,
         limit: 50_000,
         reserve: 10_000,
     });
-    // 94 columns leave 80 cells between the endpoints, excluding the marker.
-    let rows = lines(&draw(&mut s, 94, 24));
-    assert_eq!(rows[21].chars().position(|c| c == '┊'), Some(45));
-    assert_eq!(rows[21].matches('░').count(), 8);
+    // 94 columns leave 83 cells between the labels, including the marker.
+    let buf = draw(&mut s, 94, 24);
+    let rows = lines(&buf);
+    let reserve = super::theme::blend(s.theme.band, s.theme.dim, 0.30);
+    assert_eq!(buf[(46, 21)].symbol(), "▏");
+    assert!(buf[(46, 21)].modifier.contains(Modifier::CROSSED_OUT));
+    assert_eq!(buf[(46, 21)].fg, s.theme.rule);
+    let shaded = (0..94).filter(|&x| buf[(x, 21)].bg == reserve);
+    assert!(shaded.eq(46..54));
     assert!(rows[22].contains("25k to compact"));
-    assert!(rows[22].ends_with("10k reserve"));
+    assert_eq!(rows[22].find("10k reserve"), Some(44));
     s.update(Update::Edit {
         live: None,
         note: "Context compacted".into(),
@@ -781,6 +1013,8 @@ fn ruler_adapts_to_tiny_terminals_menus_and_empty_sessions() {
     let mut s = Screen::default();
     s.status.budget = Some(astra_budget(0));
     let start = lines(&draw(&mut s, 100, 24));
+    assert!(start[21].starts_with("  0▕─"));
+    assert!(start[21].ends_with("──▏1.05M"));
     assert!(!start[21].contains('━'));
     assert!(start[22].contains("0 used (0%)"));
     s.status.budget = Some(astra_budget(970_000));
@@ -789,11 +1023,11 @@ fn ruler_adapts_to_tiny_terminals_menus_and_empty_sessions() {
     assert!(narrow[22].contains("92%"));
     let short = lines(&draw(&mut s, 64, 10));
     assert!(short[9].contains("92%"));
-    assert!(!short.join("").contains('┊'));
+    assert!(!short.join("").contains('┼'));
     s.insert("/");
     let menu = lines(&draw(&mut s, 100, 24));
     assert!(menu[15].starts_with(" ❯ /diff"));
-    assert!(!menu.join("").contains('┊'));
+    assert!(!menu.join("").contains('┼'));
     s.set_input(String::new());
     for w in 12..=140 {
         for used in [0, 1, 500, 1000, 2000] {
@@ -802,13 +1036,14 @@ fn ruler_adapts_to_tiny_terminals_menus_and_empty_sessions() {
                 Budget {
                     used,
                     window: 1000,
+                    price_ceiling: None,
                     limit: 1000,
                     reserve: 0,
                 },
             );
             assert!(
                 rows.iter()
-                    .all(|l| l.width() <= w && !l.to_string().contains('┊'))
+                    .all(|l| l.width() <= w && !l.to_string().contains('┼'))
             );
         }
     }
@@ -1666,6 +1901,7 @@ fn reasoning_picker_shows_on_only_for_a_toggle() {
 }
 
 mod attachments;
+mod context;
 mod wrapping;
 
 #[test]

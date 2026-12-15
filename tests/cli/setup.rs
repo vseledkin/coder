@@ -160,7 +160,8 @@ fn first_run_respects_folder_choice_and_uses_azure_deployment_immediately() {
     t.send("\x1b[B\r");
     t.wait("Set up Coder");
     // Submit several fields together. A pasted key must never reach the composer.
-    t.send("\x1b[B\x1b[B\x1b[B\razure openai\rcontoso-ai\r\x15prod-gpt\r\x1b[200~ /fake-private-key\n\x1b[201~\r");
+    t.focus_login("Another service");
+    t.send("\razure openai\rcontoso-ai\r\x15prod-gpt\r\x1b[200~ /fake-private-key\n\x1b[201~\r");
     t.wait("Ask anything");
     assert_eq!(
         f.read("auth.json")["api_keys"]["AZURE_OPENAI_API_KEY"],
@@ -218,14 +219,17 @@ fn cancel_masked_key_then_sign_in_and_remove_only_the_selected_key() {
     let f = Fixture::new();
     let mut t = Terminal::open(&f, &[]);
     t.wait("Set up Coder");
-    t.send("\x1b[B\r\x1b[200~cancelled-key\x1b[201~");
+    t.focus_login("Paste an OpenAI API key");
+    t.send("\r\x1b[200~cancelled-key\x1b[201~");
     t.wait("•");
     t.send("\x1b");
     t.wait("Ask anything");
     assert!(!f.home.path().join("auth.json").exists());
     t.send("/login openai\r\x1b[200~first-private-key\x1b[201~\r");
     t.wait("saved in");
-    t.send("/login\r\x1b[B\x1b[B\r\x1b[200~second-private-key\x1b[201~\r");
+    t.send("/login\r");
+    t.focus_login("Paste an Anthropic API key");
+    t.send("\r\x1b[200~second-private-key\x1b[201~\r");
     t.wait("change the default");
     t.send("\x1b[B\r");
     t.wait("Anthropic API key saved");
@@ -366,7 +370,8 @@ fn lost_credentials_keep_a_draft_and_never_submit_it_after_sign_in() {
     success(f.cmd(&["logout", "openai"]).spawn().unwrap());
     t.send("unsent draft\r");
     t.wait("Set up Coder");
-    t.send("\x1b[B\x1b[B\r\x1b[200~replacement-anthropic-key\x1b[201~\r");
+    t.focus_login("Paste an Anthropic API key");
+    t.send("\r\x1b[200~replacement-anthropic-key\x1b[201~\r");
     t.wait("Enter sends it");
     t.send("\x0c");
     t.wait("unsent draft");

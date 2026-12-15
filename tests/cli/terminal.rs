@@ -99,6 +99,21 @@ impl Terminal {
         self.screen.screen().contents()
     }
 
+    /// Resolve a login choice from the displayed menu before sending credentials.
+    pub(super) fn focus_login(&mut self, label: &str) {
+        self.wait(label);
+        let menu = self.visible();
+        let steps = menu
+            .lines()
+            .skip_while(|line| !line.contains("❯ "))
+            .position(|line| line.trim_end().ends_with(label))
+            .expect("login choice below the initial selection");
+        if steps > 0 {
+            self.send(&"\x1b[B".repeat(steps));
+        }
+        self.wait(&format!("❯ {label}"));
+    }
+
     #[track_caller]
     pub(super) fn wait(&mut self, needle: &str) {
         self.wait_for(needle, "");

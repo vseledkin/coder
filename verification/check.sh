@@ -371,6 +371,26 @@ reject_changed_observation followups 'a follow-up charged to the completed turn'
     's/\[2,0,3,2,0,1,1,1\]/[2,0,2,1,0,0,2]/'
 reject_changed_observation spending 'a blocked ACP prompt saved in the transcript' \
     's/\[0,1,2,0,0,1,0,0,0,0\]/[0,1,2,0,0,1,1,0,0,0]/'
+reject_changed_observation priceRuler 'the divider at the start of the green reserve' \
+    's/\[0,88,255616,23,23,21,23,88,46\]/[0,88,255616,21,23,21,23,88,42]/'
+reject_changed_observation priceRuler 'a custom reserve stranded at the end of the physical window' \
+    's/\[1,88,100000,8,23,8,10,88,16\]/[1,88,100000,8,23,87,88,88,16]/'
+reject_changed_observation priceRuler 'a missing horizontal stroke at the price divider' \
+    's/\[0,88,255616,23,23,21,23,88,46\]/[0,88,255616,23,23,21,23,87,46]/'
+reject_changed_observation priceRuler 'a divider half a cell inside the higher rate' \
+    's/\[0,88,255616,23,23,21,23,88,46\]/[0,88,255616,23,23,21,23,88,47]/'
+reject_changed_observation rulerLabels 'a reserve label pinned to the end of the full window' \
+    's/\[0,100,0,0,20,4\]/[0,100,0,0,85,4]/'
+reject_changed_observation rulerLabels 'bold text in the usage count' \
+    's/\[0,100,0,0,20,4\]/[0,100,0,11,20,4]/'
+reject_changed_observation rulerLabels 'an early reserve label covering usage' \
+    's/\[4,40,809,0,2,11\]/[4,40,809,0,2,2]/'
+reject_changed_observation windowRuler 'an 8192-token window with only one usable token' \
+    's/\[7,80,6144,2048,71,0,71,53,71,18\]/[7,80,1,8191,71,0,71,0,71,18]/'
+reject_changed_observation windowRuler 'accepting a reserve that consumes the entire window' \
+    's/\[15\]/[15,80,1,8192,71,0,71,0,71,0]/'
+reject_changed_observation priceCompaction 'delayed Astra compaction at the lower input rate' \
+    's/\[4,255617,1\]/[4,255617,0]/'
 reject_changed_observation compaction 'an unbilled refusal followed by another request' \
     's/\[0,0,1,0,1,0,2,1,2,71,1,2\]/[0,0,1,1,0,0,1,2,2,42,1,1]/'
 reject_changed_observation discarded 'a stale summary replacing a concurrent edit' \
