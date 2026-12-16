@@ -525,15 +525,14 @@ impl Screen {
             Some((w, h, entry, n - self.log.starts[entry]))
         });
         self.matches = count;
-        self.copy_rows.clear();
         let visible: Vec<_> = (top..end)
             .map(|i| {
                 let info = if i < banner.len() {
                     transcript::CopyText::default()
                 } else if i < banner.len() + cached.len() {
-                    self.log.rows.copy[i - banner.len()]
+                    self.log.rows.copy[i - banner.len()].clone()
                 } else {
-                    partial.copy[i - banner.len() - cached.len()]
+                    partial.copy[i - banner.len() - cached.len()].clone()
                 };
                 self.copy_rows.push(info);
                 row(i).clone()
@@ -556,6 +555,7 @@ impl Screen {
     }
 
     pub(super) fn render(&mut self, f: &mut Frame<'_>) {
+        self.copy_rows.clear();
         let area = f.area();
         let (w, h) = (area.width as usize, area.height as usize);
         if w < 12 || h < 6 {

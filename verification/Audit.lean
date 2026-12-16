@@ -59,7 +59,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``ImageBoundary.split, ``ImageBoundary.typed,
   ``Terminal.wait_valid, ``Terminal.bounded, ``Terminal.no_loss, ``Terminal.control_boundary,
   ``Terminal.report_isolation, ``Terminal.paste_isolation, ``Terminal.split, ``Terminal.original,
-  ``Terminal.restore_only_owned,
+  ``Terminal.restore_only_owned, ``Terminal.click_only,
   ``Playback.compatible, ``Playback.closes, ``Playback.rejected, ``Playback.latest,
   ``Playback.fold_equiv, ``Playback.fold_common, ``Playback.conflict_sticks,
   ``Playback.consumed, ``Playback.bounded, ``Playback.sound, ``Playback.conflict, ``Playback.missing,

@@ -735,6 +735,7 @@ struct Screen {
     scroll_anchor: Option<(usize, usize, usize, usize)>,
     jump: Option<bool>,
     copy_rows: Vec<transcript::CopyText>,
+    pressed_link: Option<Arc<str>>,
     last_click: Option<(Instant, u16, u16)>,
     select_word: bool,
     matches: usize,
@@ -1318,10 +1319,12 @@ impl Screen {
                             (y, x) == at && when.elapsed() < Duration::from_millis(450)
                         });
                         self.last_click = Some((Instant::now(), m.row, m.column));
+                        self.press_link(at);
                         self.drag = Some((at, at));
                         self.selection.clear();
                     }
                     MouseEventKind::Drag(MouseButton::Left) => {
+                        self.pressed_link = None;
                         self.select_word = false;
                         if let Some((_, end)) = &mut self.drag {
                             *end = (m.row, m.column);
@@ -1336,6 +1339,15 @@ impl Screen {
                             *end = (m.row, m.column);
                             self.select_word = false;
                             term.draw(|f| self.render(f))?;
+                        }
+                        if let Some(url) = self.release_link((m.row, m.column))
+                            && webbrowser::open(&url).is_err()
+                        {
+                            self.log.push(Entry::Note(
+                                "Could not open link in browser. Use /copy to copy the reply."
+                                    .into(),
+                                true,
+                            ));
                         }
                         if self.drag.take().is_some() && !self.selection.is_empty() {
                             let text = std::mem::take(&mut self.selection);

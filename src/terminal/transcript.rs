@@ -51,10 +51,11 @@ impl Entry {
     }
 }
 
-/// Metadata for copying text independently of decorations and soft wraps.
-#[derive(Clone, Copy)]
+/// Mouse targets and copy boundaries for one physical row.
+#[derive(Clone)]
 pub(super) struct CopyText {
     pub prefix: u16,
+    pub links: Vec<markdown::Link>,
     pub before: &'static str,
 }
 
@@ -62,6 +63,7 @@ impl Default for CopyText {
     fn default() -> Self {
         Self {
             prefix: 0,
+            links: Vec::new(),
             before: "\n",
         }
     }
@@ -80,7 +82,11 @@ impl Rows {
 
     fn part(&mut self, row: Row, prefix: u16, before: &'static str) {
         self.lines.push(row);
-        self.copy.push(CopyText { prefix, before });
+        self.copy.push(CopyText {
+            prefix,
+            before,
+            links: Vec::new(),
+        });
     }
 }
 
@@ -207,11 +213,19 @@ fn cjk(c: char) -> bool {
 /// Preserve style boundaries while keeping opening punctuation with the
 /// following word and closing punctuation with the preceding one.
 pub(super) fn wrap(line: Row, limit: usize) -> Vec<(Row, &'static str)> {
+    let mut out = vec![];
+    wrap_each(line, limit, |row, before, _| out.push((row, before)));
+    out
+}
+
+/// Track source columns, including whitespace discarded at a soft wrap.
+fn wrap_each(line: Row, limit: usize, mut emit: impl FnMut(Row, &'static str, usize)) {
+    let mut start = 0;
     const OPEN: &str = "（「『【《〈〔［｛“‘";
     const CLOSE: &str = "，。、；：！？）」』】》〉〕］｝”’…—·％";
     let mut before = "\n";
     if line.width() <= limit {
-        return vec![(line, before)];
+        return emit(line, before, start);
     }
     let mut pieces = Vec::new();
     for span in &line.spans {
@@ -226,7 +240,6 @@ pub(super) fn wrap(line: Row, limit: usize) -> Vec<(Row, &'static str)> {
         }
     }
 
-    let mut out = vec![];
     let mut row = Row::default();
     let mut cells = 0;
     for group in pieces.chunk_by(|(left, _), (right, _)| {
@@ -240,10 +253,12 @@ pub(super) fn wrap(line: Row, limit: usize) -> Vec<(Row, &'static str)> {
                     .spans
                     .last()
                     .is_some_and(|s| s.content.ends_with(char::is_whitespace));
-            out.push((std::mem::take(&mut row), before));
+            emit(std::mem::take(&mut row), before, start);
+            start += cells;
             before = if space { " " } else { "" };
             cells = 0;
             if blank {
+                start += width;
                 continue;
             }
         }
@@ -261,7 +276,8 @@ pub(super) fn wrap(line: Row, limit: usize) -> Vec<(Row, &'static str)> {
                             .spans
                             .last()
                             .is_some_and(|s| s.content.ends_with(char::is_whitespace));
-                        out.push((std::mem::take(&mut row), before));
+                        emit(std::mem::take(&mut row), before, start);
+                        start += cells;
                         before = if space { " " } else { "" };
                         cells = 0;
                     }
@@ -272,9 +288,8 @@ pub(super) fn wrap(line: Row, limit: usize) -> Vec<(Row, &'static str)> {
         }
     }
     if !row.spans.is_empty() {
-        out.push((row, before));
+        emit(row, before, start);
     }
-    out
 }
 
 pub fn reply(s: &str, width: usize, p: Theme, streaming: bool, out: &mut Rows) {
@@ -282,7 +297,7 @@ pub fn reply(s: &str, width: usize, p: Theme, streaming: bool, out: &mut Rows) {
     let mut first = true;
     out.part(Row::from(" │".fg(p.rule)), 2, "\n");
     for line in markdown::render(s, p, w, streaming) {
-        for (mut row, before) in wrap(line, w) {
+        wrap_each(line.row, w, |mut row, before, start| {
             let lead = if first {
                 " ├─ "
             } else if row.spans.is_empty() {
@@ -290,10 +305,27 @@ pub fn reply(s: &str, width: usize, p: Theme, streaming: bool, out: &mut Rows) {
             } else {
                 " │  "
             };
+            let mut info = CopyText {
+                prefix: 4,
+                before,
+                links: Vec::new(),
+            };
+            if !line.links.is_empty() {
+                let end = start + row.width();
+                let i = line.links.partition_point(|l| l.cells.end <= start);
+                for link in line.links[i..].iter().take_while(|l| l.cells.start < end) {
+                    info.links.push(markdown::Link {
+                        cells: 4 + link.cells.start.saturating_sub(start)
+                            ..4 + link.cells.end.min(end) - start,
+                        url: std::sync::Arc::clone(&link.url),
+                    });
+                }
+            }
             row.spans.insert(0, lead.fg(p.rule));
-            out.part(row, 4, before);
+            out.lines.push(row);
+            out.copy.push(info);
             first = false;
-        }
+        });
     }
 }
 fn render(e: &Entry, width: usize, height: usize, expanded: bool, p: Theme, out: &mut Rows) {

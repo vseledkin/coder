@@ -5,7 +5,7 @@ Coder is a terminal coding agent that began as a Rust port of
 Freehand’s approach to completing more tasks in less time and at lower cost.
 
 Partway through the Rust port, we started using **Coder to write and test
-its own code**. Our [Lean model](#what-is-modeled-in-lean) has **360 audited
+its own code**. Our [Lean model](#what-is-modeled-in-lean) has **361 audited
 theorems** across 49 files. They cover selected behaviors, from preventing
 duplicate tool calls to enforcing spending limits. We test the Rust
 implementation against the model in specific scenarios.
@@ -62,7 +62,7 @@ and [incorrect retries](freehand-bugs.md#fh-115--nested-error-fields-can-change-
 | [Steering.lean](verification/Coder/Steering.lean) | 14 | A queued message is consumed at most once. Unconsumed messages return in their original order. |
 | [Summary.lean](verification/Coder/Summary.lean) | 3 | A preview stops changing after 100 characters, while the full view preserves the remaining text. |
 | [Switch.lean](verification/Coder/Switch.lean) | 5 | A fork inherits the existing conversation. A new chat starts with an empty history. |
-| [Terminal.lean](verification/Coder/Terminal.lean) | 9 | Terminal appearance reports stay separate from keystrokes and pasted text. |
+| [Terminal.lean](verification/Coder/Terminal.lean) | 10 | Terminal appearance reports stay separate from keystrokes and pasted text. |
 | [ToolResult.lean](verification/Coder/ToolResult.lean) | 5 | Malformed tool replies produce no partial output or media files. |
 | [TraceDelta.lean](verification/Coder/TraceDelta.lean) | 10 | Stored request differences reconstruct the original input without duplicating items on retry. |
 | [Transcript.lean](verification/Coder/Transcript.lean) | 8 | Rolling back a partial reply preserves the order of permanent transcript entries. |

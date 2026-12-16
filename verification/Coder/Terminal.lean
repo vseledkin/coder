@@ -124,4 +124,14 @@ theorem restore_only_owned (mode : Nat) :
   simp [owns,subscribed]
   omega
 
+-- The renderer supplies the hit-test result. A press and release over a
+-- different cell or a replaced URL must not activate the new destination.
+def followLink (enabled selecting moved changed : Bool) : Bool :=
+  enabled && !(selecting || moved || changed)
+
+theorem click_only (enabled selecting moved changed : Bool) :
+    followLink enabled selecting moved changed = true ↔
+      enabled = true ∧ selecting = false ∧ moved = false ∧ changed = false := by
+  simp [followLink, and_assoc]
+
 end Coder.Terminal

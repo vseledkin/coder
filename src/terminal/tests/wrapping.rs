@@ -87,3 +87,93 @@ fn narrow_dialog_wraps_choices_and_keeps_the_selected_action_visible() {
     );
     assert_eq!(answer.recv().unwrap().as_deref(), Some("restore"));
 }
+
+#[test]
+fn link_click_requires_a_stable_target_and_no_selection() {
+    let mut observations = Vec::new();
+    for enabled in [false, true] {
+        for selection in [false, true] {
+            for moved in [false, true] {
+                for changed in [false, true] {
+                    let mut s = Screen {
+                        mouse: enabled,
+                        select_word: selection,
+                        ..Default::default()
+                    };
+                    s.log.partial = "[Label](https://example.org/one)".into();
+                    let shown = lines(&draw(&mut s, 48, 16));
+                    let y = shown.iter().position(|l| l.contains("Label")).unwrap() as u16;
+                    let at = (y, 4);
+                    s.press_link(at);
+                    s.drag = Some((at, at));
+                    if changed {
+                        s.log.partial = "[Label](https://example.org/two)".into();
+                    }
+                    draw(&mut s, 48, 16);
+                    let url = s.release_link((y, 4 + u16::from(moved)));
+                    let expected = enabled && !selection && !moved && !changed;
+                    assert_eq!(
+                        url.as_deref(),
+                        expected.then_some("https://example.org/one")
+                    );
+                    assert!(s.release_link(at).is_none());
+                    observations
+                        .push([enabled, selection, moved, changed, url.is_some()].map(u8::from));
+                }
+            }
+        }
+    }
+    crate::receipts::observe("linkClicks.json", &observations);
+}
+
+#[test]
+fn web_links_follow_wrapped_cells_and_exclude_non_web_content() {
+    let mut s = Screen {
+        mouse: true,
+        ..Default::default()
+    };
+    let text = concat!(
+        "前 [**界** long `label` here](https://example.org/first) (https://example.org/a_(b)?c=1&d=2).\n\n",
+        "[bad](javascript:alert) [file](file:///tmp/a) [private](https://a:b@example.org/) `https://example.org/code`\n\n",
+        "| Page |\n|---|\n| [Docs](http://example.org/docs) |\n\n",
+        "```\nhttps://example.org/fence\n```\n\n",
+        "![Image](https://example.org/image) [![View](https://example.org/thumb)](https://example.org/full)"
+    );
+    s.log.push(transcript::Entry::Reply(text.into()));
+    for w in [80, 16, 22, 44] {
+        let frame = draw(&mut s, w, 40);
+        let mut labels: [String; 5] = Default::default();
+        for y in 0..40 {
+            for x in 0..w {
+                let at = (y, x);
+                s.press_link(at);
+                s.drag = Some((at, at));
+                if let Some(url) = s.release_link(at) {
+                    let i = match &*url {
+                        "https://example.org/first" => 0,
+                        "https://example.org/a_(b)?c=1&d=2" => 1,
+                        "http://example.org/docs" => 2,
+                        "https://example.org/image" => 3,
+                        "https://example.org/full" => 4,
+                        _ => panic!("unexpected target {url}"),
+                    };
+                    assert!(x >= 4);
+                    labels[i].push_str(frame[(x, y)].symbol().trim());
+                }
+                s.drag = None;
+            }
+        }
+        assert_eq!(
+            labels,
+            [
+                "界longlabelhere",
+                "https://example.org/a_(b)?c=1&d=2",
+                "Docs",
+                "Image",
+                "View"
+            ]
+        );
+    }
+    draw(&mut s, 10, 5);
+    assert!(s.copy_rows.is_empty());
+}

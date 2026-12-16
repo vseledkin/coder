@@ -813,3 +813,12 @@ def toolGroups : List (List Nat) :=
         if compact then all.map label else []
 
 end Coder
+
+-- Compare the TUI's actual hit tests after redrawing a streamed link.
+def Coder.linkClicks : List (List Nat) :=
+  [false, true].flatMap fun enabled =>
+  [false, true].flatMap fun selecting =>
+  [false, true].flatMap fun moved =>
+  [false, true].map fun changed =>
+    [enabled, selecting, moved, changed,
+     Terminal.followLink enabled selecting moved changed].map Bool.toNat
