@@ -294,15 +294,18 @@ equals the number of executions of the corresponding journal slot.
 
 [Suite.lean](Suite.lean) compares [the test plan](rust-tests.txt) to
 libtest discovery, then checks the name and outcome of each test in
-the fresh reports. The first column is `core`, `macos` or `reference`.
+the fresh reports. The first column is `core`, `macos`, `editor` or `reference`.
 The second column names the Rust test. The optional third column names
 its semantic observation file and matching definition in [Coder.lean](Coder.lean).
 The [Rust writer](../src/receipts.rs) checks that the libtest thread owns
 the observation in the plan and opens a new file exclusively. A second
 writer fails before changing the first result. The Lean runner checks the
 exact sets of compiled tests, outcomes and observation files.
-Only reference tests may be ignored in the primary run. The runner checks
-them separately when Freehand is present.
+The primary run ignores reference tests, checked separately when Freehand
+is present. The `editor` case must pass if the pinned Neovim fixture was
+provisioned before the run; otherwise it must be reported as ignored. The
+runner records that prerequisite in `neovim-ready` independently of the
+Cargo output. See [editor setup](../doc-for-human/parity-tests.md#neovim).
 
 The inventory check is a Lean program that reads Cargo reports. It trusts
 the assertions in each ordinary Rust test. Semantic replay additionally

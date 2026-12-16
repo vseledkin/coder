@@ -48,6 +48,11 @@ run_tests() {
     cat "$report"
 }
 "${CARGO:-cargo}" test --locked --all-features -- --list --format terse > "$dir/compiled.log"
+# Snapshot the editor prerequisite independently of the test result. The
+# reference-only pass must never provision external tools on a cold checkout.
+editor=bundled
+if test "${NVIM_BIN+x}" = x; then editor=custom; fi
+if test -d "target/neovim/v1/$editor"; then touch "$dir/neovim-ready"; fi
 run_tests "$dir/all.log" --all-features -- --format pretty --color never
 mkdir "$dir/minimal"
 CODER_TEST_RECEIPTS="$dir/minimal" run_tests "$dir/minimal/run.log" --no-default-features \
@@ -56,13 +61,14 @@ cmp "$dir/tls.json" "$dir/minimal/tls.json"
 mode=standalone
 if test -d external/FreeHand-main; then
     mode=reference
-    run_tests "$dir/reference.log" --all-features -- --ignored --format pretty --color never
+    run_tests "$dir/reference.log" --all-features -- --ignored --skip neovim:: --format pretty --color never
 fi
 cd verification
 lake env lean -DwarningAsError=true --run "$PWD/Suite.lean" "$dir" "$mode"
 # Dropping one passing test must fail even though all remaining tests passed.
 mkdir "$dir/missing"
 cp "$dir/compiled.log" "$dir/missing/"
+if test -f "$dir/neovim-ready"; then touch "$dir/missing/neovim-ready"; fi
 sed '/^test terminal::foreground_shell_during_inference \.\.\. ok$/d' "$dir/all.log" > "$dir/missing/all.log"
 if lake env lean --run "$PWD/Suite.lean" "$dir/missing" "$mode" > "$dir/missing.log" 2>&1 ||
     ! grep -Fq 'Missing [terminal::foreground_shell_during_inference]' "$dir/missing.log"; then

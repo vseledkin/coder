@@ -106,13 +106,31 @@ against both executables. Python-only internal unit tests are excluded.
 
 ## Neovim
 
-`make parity-neovim` runs both agents through CodeCompanion's ACP
-client inside headless Neovim. It creates a temporary project, writes a
+`cargo test` includes `neovim::codecompanion_acp`. On a fresh checkout it
+reports **ignored** instead of downloading tools. To prepare the editor and
+run the test once, use `make parity-neovim-coder` or:
+
+```sh
+cargo test --locked --test neovim -- --include-ignored
+```
+
+Subsequent `cargo test` runs reuse the pinned tools in `target/neovim/`.
+Run `cargo test --locked --offline --test neovim` to check only this scenario.
+After `cargo clean`, repeat setup. No Python or Freehand checkout is needed.
+`make parity-neovim` also tests Freehand using `uv` and Python 3.13.
+
+The [Rust harness](../tests/neovim/driver.rs) drives Neovim over a private
+MessagePack-RPC pipe. Small `nvim_exec_lua` calls access CodeCompanion's Lua
+objects and callbacks. Rust hosts the loopback model and MCP counter, controls
+cancellation and checks the results. No Lua runtime is linked into Coder.
+
+Each run creates a temporary project, writes a
 file, calls an editor-supplied MCP tool, cancels a running command,
 restarts the agent, reloads history and continues. The test downloads
 pinned CodeCompanion and plenary revisions and verifies the Neovim 0.12.1
 archive checksum. Set `NVIM_BIN` to the absolute path of a local Neovim
-0.12 or newer to skip the editor download. Your editor profile and
+0.12 or newer to skip the editor download. This uses a separate plugin cache;
+keep the override set for subsequent runs. Your editor profile and
 credentials are excluded from the test environment.
 
 ---

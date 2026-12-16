@@ -54,6 +54,7 @@ help:
 		'  make parity-copilot Compare native SDK calls with a local model' \
 		'  make parity-acp     Run upstream ACP process tests against both CLIs' \
 		'  make parity-neovim  Run ACP inside headless Neovim with CodeCompanion' \
+		'  make parity-neovim-coder  Run the same check without Freehand or Python' \
 		'  make test-harbor-adapter  Check the native adapter with a loopback provider' \
 		'  make parity-harbor  Run non-root Linux trials with Harbor and Docker' \
 		'  make prove-harbor   Run the Harbor trials and check their accounting in Lean' \
@@ -120,9 +121,12 @@ lean-verify-model:
 lean-verify-implementation-conform-to-model:
 	CARGO="$(CARGO)" sh verification/check.sh implementation
 
-.PHONY: parity-cli parity-acp parity-terminal parity-runtime parity-copilot parity-neovim
-parity-neovim: build
-	sh tests/parity-neovim.sh
+.PHONY: parity-cli parity-acp parity-terminal parity-runtime parity-copilot parity-neovim parity-neovim-coder
+parity-neovim:
+	CODER_NEOVIM_REFERENCE=1 $(CARGO) test --locked --test neovim -- --include-ignored
+
+parity-neovim-coder:
+	$(CARGO) test --locked --test neovim -- --include-ignored
 
 parity-copilot: build
 	sh tests/parity-copilot.sh

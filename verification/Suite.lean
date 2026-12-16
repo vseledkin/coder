@@ -5,7 +5,7 @@ import Std
 
 structure Case where
   name : String
-  reference : Bool
+  kind : String
   observation : Option String
 
 def readPlan : IO (List Case) := do
@@ -13,13 +13,13 @@ def readPlan : IO (List Case) := do
   for line in (include_str "rust-tests.txt").splitOn "\n" do
     if line.isEmpty then continue
     let kind :: name :: rest := line.splitOn " " | throw (IO.userError s!"Invalid test: {line}")
-    unless ["core", "macos", "reference"].contains kind && !name.isEmpty && rest.length ≤ 1 do
+    unless ["core", "macos", "reference", "editor"].contains kind && !name.isEmpty && rest.length ≤ 1 do
       throw (IO.userError s!"Invalid test: {line}")
     if kind == "macos" && !System.Platform.isOSX then continue
     if let some obs := rest.head? then
       unless kind == "core" && !obs.isEmpty && obs.toList.all Char.isAlpha do
         throw (IO.userError s!"Invalid observation: {line}")
-    cases := ⟨name, kind == "reference", rest.head?⟩ :: cases
+    cases := ⟨name, kind, rest.head?⟩ :: cases
   return cases.reverse
 
 def exactNames (label : String) (expected found : List String) : IO Unit := do
@@ -35,6 +35,7 @@ def checkLog (path : System.FilePath) (required skipped : List String) : IO Unit
     match line.splitOn " " with
     | ["test", name, "...", "ok"] => passed := name :: passed
     | "test" :: name :: "..." :: "ignored," :: _ => ignored := name :: ignored
+    | ["test", name, "...", "ignored"] => ignored := name :: ignored
     | _ => pure ()
   exactNames s!"{path} passed" required passed
   exactNames s!"{path} ignored" skipped ignored
@@ -48,9 +49,11 @@ def main (args : List String) : IO Unit := do
     unless line.endsWith ": test" do throw (IO.userError s!"Unexpected libtest entry {line}")
     compiled := (line.dropEnd 6).toString :: compiled
   exactNames "compiled inventory" (cases.map (·.name)) compiled
-  let core := (cases.filter (!·.reference)).map (·.name)
-  let refs := (cases.filter (·.reference)).map (·.name)
-  checkLog (root / "all.log") core refs
+  let editorReady ← (root / "neovim-ready").pathExists
+  let refs := (cases.filter (·.kind == "reference")).map (·.name)
+  let skipped := refs ++ (cases.filter fun c => c.kind == "editor" && !editorReady).map (·.name)
+  let core := (cases.map (·.name)).filter (!skipped.contains ·)
+  checkLog (root / "all.log") core skipped
   let tls := (cases.filter (·.observation == some "tls")).map (·.name)
   unless tls.length == 1 do throw (IO.userError "Missing unique TLS witness")
   checkLog (root / "minimal" / "run.log") tls []
