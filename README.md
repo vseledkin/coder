@@ -121,6 +121,37 @@ Press `/` for commands, `?` for shortcuts or use `/login` to return to setup.
 By default, Coder keeps settings and sessions in `~/.coder` and leaves
 `~/.freehand` alone.
 
+You can pass your first question as a quoted argument. Coder sends it right
+away and keeps the chat open for follow-up questions:
+
+```sh
+coder "How does git bisect work?"
+```
+
+For a single answer, use `-p` to print the reply and exit:
+
+```sh
+coder -p "How does git bisect work?"
+```
+
+Coder starts without shell access. To let the agent inspect files, edit code
+and run tests, start it in a trusted project directory:
+
+```sh
+coder --allow-bash
+```
+
+You can also include a question about the project:
+
+```sh
+coder --allow-bash "How do I run the tests in this project?"
+```
+
+**Bash is unsandboxed.** Commands run with your permissions, and their output
+can reach the provider. The flag grants [shell access](doc-for-human/agents.md)
+only for this run. Pass it again when resuming a session if you want the agent
+to run commands.
+
 Most live testing has been with **OpenAI**. We expect all
 [providers and models supported by Freehand](https://github.com/microsoft/FreeHand#models-and-providers)
 to work, but the others remain untested against live services. See
@@ -136,10 +167,6 @@ to work, but the others remain untested against live services. See
 | Choose a saved session | `coder --resume` |
 | Check local setup without making a model request | `coder doctor` |
 | Inspect the active model, limits and [price sources](doc-for-human/models.md#inspect-the-current-model) | `/model-info` |
-
-**Bash is opt-in and unsandboxed.** With `--allow-bash`, commands run with
-your permissions and their output can reach the provider. Read the
-[agent guide](doc-for-human/agents.md) before enabling it.
 
 ## What Coder inherits from Freehand
 
