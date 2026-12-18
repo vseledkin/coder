@@ -16,6 +16,7 @@ import Coder.Paste
 import Coder.Summary
 import Coder.Pricing
 import Coder.Terminal
+import Coder.Rendering
 import Coder.Accounting
 import Coder.ImageBoundary
 import Coder.Playback
@@ -81,6 +82,12 @@ def pasteDispatch := Paste.dispatch
 def pasteDelivery := Paste.delivery
 def summaryModes := Summary.modes
 def summaryText := Summary.streamed
+def thinkingFrames := Summary.thinkingFrames
+def activityRows := Terminal.activityRows
+def activityDelay := Terminal.activityDelay
+def frameWrites := Terminal.frameWrites
+def streamCache := Rendering.streamCache
+def previewHold := Rendering.previewHold
 
 open Pricing in
 def cachePrices : List (List Nat) :=

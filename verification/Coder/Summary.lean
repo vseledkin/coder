@@ -42,4 +42,46 @@ def streamed :=
     [i, (shown.take 100).length, (shown.drop 100 == "KEEP THIS ENDING".toList).toNat,
       (body m "Last paragraph.".toList == "Last paragraph.".toList).toNat]
 
+-- During a busy turn, isolate summary events from edits and clock ticks.
+-- The heading parser supplies complete title IDs; zero denotes “Thinking”.
+inductive Step | pending | heading (id : Nat) | finish | retry
+
+structure Activity where
+  title : Nat
+  notes : Nat
+  deriving DecidableEq
+
+def advance (mode : Mode) (a : Activity) : Step → Activity
+  | .pending => a
+  | .heading id => match mode with
+    | .hidden => a
+    | _ => { a with title := id }
+  | .finish => match mode with
+    | .full => ⟨0, a.notes + 1⟩
+    | _ => a
+  | .retry => ⟨0, 0⟩
+
+-- A new heading replaces the old one directly even across an arbitrary
+-- number of body chunks, part boundaries and incomplete heading fragments.
+theorem steady_title (a : Activity) (steps : List Step)
+    (quiet : ∀ s ∈ steps, s = .pending ∨ s = .finish) :
+    steps.foldl (advance .titles) a = a := by
+  induction steps with
+  | nil => rfl
+  | cons s rest ih =>
+    simp only [List.forall_mem_cons] at quiet
+    rcases quiet.1 with rfl | rfl <;> exact ih quiet.2
+
+def frames (mode : Mode) (a : Activity) : List Step → List (List Nat)
+  | [] => []
+  | step :: rest =>
+    let b := advance mode a step
+    -- Retry invalidates provisional transcript rows even in hidden mode.
+    let dirty := match step with | .retry => true | _ => decide (b ≠ a)
+    [b.title, b.notes, dirty.toNat] :: frames mode b rest
+
+def thinkingFrames := [Mode.titles, .hidden, .full].flatMap fun mode =>
+  frames mode ⟨0, 0⟩ [.pending, .heading 1, .pending, .pending, .finish,
+    .pending, .heading 2, .pending, .finish, .heading 3, .retry]
+
 end Coder.Summary

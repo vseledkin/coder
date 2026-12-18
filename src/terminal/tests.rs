@@ -9,8 +9,18 @@ use ratatui::{Terminal, backend::TestBackend, buffer::Buffer, style::Modifier};
 use std::sync::{atomic::AtomicBool, mpsc};
 
 fn draw(screen: &mut Screen, w: u16, h: u16) -> Buffer {
+    // Existing layout snapshots inspect the settled view. Timing tests below
+    // drive the same refresh and paint operations at explicit boundaries.
+    let now = std::time::Instant::now();
+    screen.refresh_activity(now, true);
+    let settled = now + super::ACTIVITY_DELAY;
+    screen.refresh_activity(settled, false);
+    draw_at(screen, w, h, settled)
+}
+
+fn draw_at(screen: &mut Screen, w: u16, h: u16, now: std::time::Instant) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
-    terminal.draw(|frame| screen.render(frame)).unwrap();
+    terminal.draw(|frame| screen.render(frame, now)).unwrap();
     terminal.backend().buffer().clone()
 }
 
@@ -1644,6 +1654,96 @@ fn find_counts_individual_matches_and_marks_only_the_matching_glyphs() {
 }
 
 #[test]
+fn thinking_repaints_only_when_the_visible_step_changes() {
+    let (updates, rx) = mpsc::channel();
+    let (input, _) = mpsc::channel();
+    let mut rows = Vec::new();
+    for mode in ["titles", "off", "full"] {
+        let mut s = Screen {
+            thinking: mode.into(),
+            ..Default::default()
+        };
+        s.update(Update::Active(true));
+        for update in [
+            Update::Thought("**Read".into()),
+            Update::Thought("ing files**".into()),
+            Update::Thought("\n\nDetails".into()),
+            Update::ThoughtReady,
+            Update::ThoughtEnd(true),
+            Update::Thought("**Check".into()),
+            Update::Thought("ing tests**".into()),
+            Update::ThoughtReady,
+            Update::Thought("Plain title".into()),
+            Update::ThoughtReady,
+            Update::Retry,
+        ] {
+            updates.send(update).unwrap();
+            let mut dirty = false;
+            assert!(s.apply_updates(&rx, &input, &mut dirty));
+            let frame = lines(&draw(&mut s, 100, 24));
+            let activity = frame.iter().find(|line| line.starts_with(" ● ")).unwrap();
+            let title = ["Thinking", "Reading files", "Checking tests", "Plain title"]
+                .iter()
+                .position(|label| activity.starts_with(&format!(" ● {label}…")))
+                .unwrap();
+            let notes = frame.iter().filter(|line| line.contains('◇')).count();
+            rows.push([title, notes, usize::from(dirty)]);
+        }
+    }
+    assert_eq!(
+        rows[2],
+        [1, 0, 0],
+        "hidden text must not repaint the cursor"
+    );
+    assert_eq!(rows[5], [1, 0, 0], "no Thinking flash between headings");
+    assert_eq!(rows[10], [0, 0, 1], "retry drops the provisional title");
+    crate::receipts::observe("thinkingFrames.json", &rows);
+}
+
+#[test]
+fn short_commands_do_not_bounce_the_transcript() {
+    let mut rows = Vec::new();
+    for height in [6, 8, 12, 24] {
+        let mut s = Screen::default();
+        s.log
+            .push(super::Entry::Note("history\n".repeat(50), false));
+        s.update(Update::Active(true));
+        for update in [
+            None,
+            Some(Update::Tool(super::Step::new(
+                "ls".into(),
+                String::new(),
+                false,
+            ))),
+            Some(Update::ToolProgress("a\nb\nc\nd\ne\n".into())),
+            Some(Update::ToolEnd("[exit 0]".into())),
+        ] {
+            if let Some(update) = update {
+                s.update(update);
+            }
+            let frame = lines(&draw(&mut s, 100, height));
+            let y = frame
+                .iter()
+                .position(|line| line.starts_with(" ● "))
+                .unwrap();
+            assert!(frame[y + 1].starts_with('─'));
+            assert_eq!(y, usize::from(height) - 5);
+            if height == 24
+                && let Some(step) = s.log.running()
+            {
+                if step.output.is_empty() {
+                    assert!(frame[y - 1].contains("$ ls"));
+                } else {
+                    assert!(frame[y - 1].ends_with('e'));
+                }
+            }
+            rows.push([usize::from(height), s.height, y]);
+        }
+    }
+    crate::receipts::observe("activityRows.json", &rows);
+}
+
+#[test]
 fn activity_stays_steady_between_clock_ticks() {
     use std::time::{Duration, Instant};
 
@@ -1652,8 +1752,8 @@ fn activity_stays_steady_between_clock_ticks() {
         busy: Some(start),
         ..Default::default()
     };
-    assert!(!s.activity_tick(start, start + Duration::from_millis(999)));
-    assert!(s.activity_tick(start, start + Duration::from_secs(1)));
+    assert!(!s.activity_tick(start, start + Duration::from_millis(999), 100));
+    assert!(s.activity_tick(start, start + Duration::from_secs(1), 100));
 
     let frame = draw(&mut s, 100, 24);
     let y = lines(&frame)
@@ -1667,7 +1767,7 @@ fn activity_stays_steady_between_clock_ticks() {
 
     // A retry can reach zero between ticks of the overall timer.
     s.retry_wait = Some((start, Duration::from_millis(400), "HTTP 429".into()));
-    assert!(s.activity_tick(start, start + Duration::from_millis(400)));
+    assert!(s.activity_tick(start, start + Duration::from_millis(400), 100));
 }
 
 #[test]
@@ -2024,4 +2124,129 @@ fn vim_objects_respect_folded_boundaries_and_leave_absent_targets_alone() {
     assert_eq!(s.input, format!("{folded} word"));
     type_keys(&mut s, "d$");
     assert_eq!(s.input, "");
+}
+
+#[test]
+fn transient_activity_waits_but_results_and_input_do_not() {
+    use std::time::{Duration, Instant};
+    let mut rows = Vec::new();
+    for expanded in [false, true] {
+        let mut s = Screen {
+            expanded,
+            ..Default::default()
+        };
+        s.update(Update::Active(true));
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let frame = |s: &mut Screen, ms| lines(&draw_at(s, 100, 24, at(ms))).join("\n");
+        s.refresh_activity(start, true);
+        s.insert("editable");
+        for ms in [0, 199, 200] {
+            let changed = s.refresh_activity(at(ms), ms == 199);
+            let shown = frame(&mut s, ms);
+            assert!(shown.contains("editable") && shown.contains("enter queues a message"));
+            rows.push([ms, shown.contains("Thinking…").into(), changed.into()]);
+        }
+        // A later phase must earn its own delay, even in a long-running turn.
+        s.update(Update::Thought("**Brief**".into()));
+        s.refresh_activity(at(300), true);
+        s.update(Update::Delta("real answer".into()));
+        s.refresh_activity(at(499), true);
+        let shown = frame(&mut s, 500);
+        assert!(
+            shown.contains("real answer")
+                && shown.contains("Thinking…")
+                && !shown.contains("Brief")
+        );
+        assert!(s.refresh_activity(at(699), false));
+        assert!(frame(&mut s, 699).contains("Writing…"));
+        s.update(Update::End);
+        s.refresh_activity(at(700), true);
+        s.refresh_activity(at(900), false);
+        for (offset, duration) in [(1000, 199), (2000, 201)] {
+            let mut step = super::Step::new("echo sample".into(), "Working now".into(), false);
+            step.started = Some(at(offset));
+            s.update(Update::Tool(step));
+            for ms in [0, 199, 200, 201] {
+                if ms == duration {
+                    s.update(Update::ToolEnd(format!("failure-{duration}\n[exit 1]")));
+                } else if ms < duration {
+                    s.update(Update::ToolProgress("preview".into()));
+                }
+                let changed = s.refresh_activity(at(offset + ms), ms != 200);
+                let shown = frame(&mut s, offset + ms);
+                let running = shown.contains("Running…");
+                assert_eq!(shown.contains("preview"), running);
+                assert_eq!(
+                    shown.contains(&format!("failure-{duration}")),
+                    ms >= duration
+                );
+                assert_eq!(running, (200..duration).contains(&ms));
+                rows.push([ms, running.into(), changed.into()]);
+            }
+        }
+        s.update(Update::Receipt("done".into()));
+        s.refresh_activity(at(2500), true);
+        let done = frame(&mut s, 2500);
+        assert!(!done.contains(" ● ") && done.contains("Worked for"));
+        assert!(done.contains("failure-199") && done.contains("failure-201"));
+    }
+    crate::receipts::observe("activityDelay.json", &rows);
+}
+
+#[test]
+fn preview_space_survives_bursts_but_never_keeps_previous_output() {
+    use std::time::{Duration, Instant};
+    let mut rows = Vec::new();
+    for height in [6, 8, 12, 24] {
+        let mut s = Screen::default();
+        s.log
+            .push(super::Entry::Note("history\n".repeat(50), false));
+        s.update(Update::Active(true));
+        let start = Instant::now();
+        s.refresh_activity(start, true);
+        for ms in [
+            200, 300, 500, 510, 520, 530, 729, 730, 929, 930, 940, 1139, 1140,
+        ] {
+            let now = start + Duration::from_millis(ms);
+            let update = match ms {
+                300 | 730 => {
+                    let mut step = super::Step::new("show".into(), String::new(), false);
+                    step.started = Some(now);
+                    Some(Update::Tool(step))
+                }
+                500 => Some(Update::ToolProgress("old-1".into())),
+                510 => Some(Update::ToolProgress("old-1\nold-2\nold-3\nold-4".into())),
+                520 => Some(Update::ToolProgress("old-5".into())),
+                530 | 940 => Some(Update::ToolEnd("[exit 0]".into())),
+                930 => Some(Update::ToolProgress("new-1".into())),
+                _ => None,
+            };
+            let dirty = update.is_some();
+            if let Some(update) = update {
+                s.update(update);
+            }
+            let changed = s.refresh_activity(now, dirty);
+            let screen = lines(&draw_at(&mut s, 100, height, now));
+            let y = screen
+                .iter()
+                .position(|row| row.starts_with(" ● "))
+                .unwrap();
+            if ms >= 530 {
+                assert!(!screen.iter().any(|line| line.contains("old-")));
+            }
+            if ms >= 940 {
+                assert!(!screen.iter().any(|line| line.contains("new-")));
+            }
+            let preview = screen
+                .iter()
+                .filter(|line| line.contains("old-") || line.contains("new-"))
+                .count();
+            rows.push([ms as usize, s.height, y, preview]);
+            if ms == 1140 {
+                assert!(changed, "the timer must repaint after the quiet interval");
+            }
+        }
+    }
+    crate::receipts::observe("previewHold.json", &rows);
 }

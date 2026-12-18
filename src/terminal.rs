@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod activity;
 mod copy;
 pub(crate) mod dialog;
 mod draft;
@@ -14,6 +15,7 @@ pub(crate) use input::reserved;
 mod markdown;
 mod notify;
 mod origin;
+mod output;
 mod paste;
 mod paste_labels;
 mod picker;
@@ -28,8 +30,8 @@ mod view;
 mod vt;
 
 use crate::{config::Route, session::Session};
+use activity::{ACTIVITY_DELAY, Activity};
 use crossterm::{
-    SynchronizedUpdate,
     cursor::{Hide, Show},
     event::{
         self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
@@ -39,7 +41,6 @@ use crossterm::{
     style::ResetColor,
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
-use ratatui::{Terminal, backend::CrosstermBackend};
 use serde_json::Value;
 use std::{
     cell::RefCell,
@@ -56,6 +57,8 @@ use std::{
 };
 use theme::Theme;
 use transcript::{Entry, Log, Step};
+
+const PREVIEW_LINES: usize = 4;
 
 macro_rules! ui_println {($($a:tt)*)=>{{ $crate::terminal::output(format_args!($($a)*),false,true) }}}
 macro_rules! ui_eprintln {($($a:tt)*)=>{{ $crate::terminal::output(format_args!($($a)*),true,true) }}}
@@ -636,7 +639,10 @@ impl Guard {
             ..Default::default()
         };
         let worker = thread::Builder::new().spawn(move || {
-            let result = screen.run(rx, tx, cancel.clone());
+            let started = Instant::now();
+            let mut metrics = (env::var_os("CODER_TUI_METRICS").as_deref() == Some("1".as_ref()))
+                .then(output::Metrics::default);
+            let result = screen.run(rx, tx, cancel.clone(), metrics.as_mut());
             if result.is_err() {
                 // A turn can still be starting on the main thread. Unlike
                 // Ctrl+C, a disconnect must survive the next Control::begin.
@@ -644,7 +650,11 @@ impl Guard {
                 cancel.store(true, Ordering::Relaxed);
             }
             screen.appearance.close();
+            let elapsed = started.elapsed();
             drop(scope);
+            if let Some(metrics) = metrics {
+                let _ = writeln!(io::stderr().lock(), "{}", metrics.report(elapsed));
+            }
             if screen.exit_signal.load(Ordering::Relaxed) != 0 {
                 cancel.store(true, Ordering::Relaxed);
             } else if let Err(e) = result {
@@ -756,6 +766,7 @@ struct Screen {
     status: Status,
     theme: Theme,
     busy: Option<Instant>,
+    activity: Activity,
     queued: Queue,
     pastes: Vec<String>,
     labels: paste_labels::Labels,
@@ -779,6 +790,7 @@ struct Screen {
     normal: bool,
     thought: String,
     thought_ready: bool,
+    last_title: Option<String>,
     streamed: usize,
     compacting: bool,
     edit: Option<(Instant, f64, f64)>,
@@ -841,7 +853,25 @@ impl Screen {
         }
     }
 
+    fn thought_title(&self) -> Option<&str> {
+        if self.thinking == "off" {
+            return None;
+        }
+        crate::reasoning::split(&self.thought, self.thought_ready)
+            .map(|(title, _)| title)
+            .or(self.last_title.as_deref())
+    }
+
     fn finish_thought(&mut self, finished: bool) {
+        // In titles mode, keep the last step visible until its replacement
+        // has a complete heading. Full mode moves the step into the log.
+        if !finished {
+            self.last_title = None;
+        } else if self.thinking == "titles"
+            && let Some((title, _)) = crate::reasoning::split(&self.thought, true)
+        {
+            self.last_title = Some(title.to_owned());
+        }
         if self.thinking == "full"
             && let Some(note) = crate::reasoning::note(&self.thought, finished, true)
         {
@@ -877,6 +907,7 @@ impl Screen {
                 }
             }
             Update::Tool(step) => {
+                self.last_title = None;
                 self.log.close();
                 self.log.add_step(step);
             }
@@ -886,6 +917,7 @@ impl Screen {
                 if !self.thought.is_empty() {
                     self.finish_thought(true);
                 }
+                self.last_title = None;
                 self.streamed += s.chars().count();
                 self.log.partial.push_str(&s);
             }
@@ -900,6 +932,8 @@ impl Screen {
             Update::RetryWait(wait) => self.retry_wait = wait,
             Update::Retry => {
                 self.streamed = self.streamed.saturating_sub(self.log.rollback());
+                self.activity = Activity::default();
+                self.last_title = None;
                 self.thought.clear();
                 self.thought_ready = false;
             }
@@ -908,6 +942,7 @@ impl Screen {
                     self.edit = None;
                 }
                 self.finish_thought(true);
+                self.last_title = None;
                 self.log.close();
                 if let Update::Continuation(messages) = u {
                     for line in messages {
@@ -919,6 +954,7 @@ impl Screen {
             }
             Update::Receipt(status) => {
                 self.edit = None;
+                self.activity = Activity::default();
                 self.quit_warning = None;
                 if !matches!(status.as_str(), "done" | "idle" | "replied") {
                     let count = self.restore_queue();
@@ -976,6 +1012,10 @@ impl Screen {
                 vim,
                 mouse,
             } => {
+                if thinking != self.thinking {
+                    self.activity = Activity::default();
+                    self.last_title = None;
+                }
                 self.thinking = thinking;
                 self.vim = vim;
                 self.normal &= vim;
@@ -1072,8 +1112,10 @@ impl Screen {
             }
             Update::Active(busy) => {
                 self.busy = busy.then(Instant::now);
+                self.activity = Activity::default();
                 self.quit_warning = None;
                 self.streamed = 0;
+                self.last_title = None;
                 self.thought.clear();
                 self.thought_ready = false;
             }
@@ -1096,38 +1138,29 @@ impl Screen {
                 self.log.push(Entry::User(line.text.clone()));
                 let _ = tx.send(line);
             }
+            // Retain the complete preview for expansion even when the visible
+            // tail is unchanged or the command has not yet been revealed.
+            if let Update::ToolProgress(output) = update {
+                *dirty |= self.log.progress_changes(&output);
+                self.log.update_step(output, false);
+                continue;
+            }
+            // Hidden summary text must not cause cursor writes on every token.
+            // A completed step in full mode can also add transcript rows.
+            let title_only = match &update {
+                Update::ThoughtReady => true,
+                Update::Thought(_) => !self.thought_ready || self.thinking != "full",
+                Update::ThoughtEnd(_) => self.thought.is_empty() || self.thinking != "full",
+                _ => false,
+            };
+            let before = (title_only && !*dirty).then(|| self.thought_title().map(str::to_owned));
             if !self.update(update) {
                 return false;
             }
-            *dirty = true;
+            *dirty |= before.is_none_or(|title| title.as_deref() != self.thought_title());
         }
         *dirty |= self.poll_manual(tx);
         true
-    }
-
-    fn retry_countdown(&self, now: Instant) -> Option<(u64, &str)> {
-        let (at, delay, reason) = self.retry_wait.as_ref()?;
-        let left = delay.saturating_sub(now.duration_since(*at));
-        Some((left.as_secs_f64().ceil() as u64, reason))
-    }
-
-    // Between events, repaint only when a displayed clock changes. The
-    // context edit bar is the only activity that needs subsecond frames.
-    fn activity_tick(&self, drawn: Instant, now: Instant) -> bool {
-        if self.edit.is_some() {
-            return now.duration_since(drawn) >= Duration::from_millis(50);
-        }
-        let Some(start) = self.busy else {
-            return false;
-        };
-        let tick = |at| now.duration_since(at).as_secs() != drawn.duration_since(at).as_secs();
-        tick(start)
-            || self
-                .log
-                .running()
-                .and_then(|step| step.started)
-                .is_some_and(tick)
-            || self.retry_countdown(now) != self.retry_countdown(drawn)
     }
 
     fn run(
@@ -1135,9 +1168,9 @@ impl Screen {
         rx: mpsc::Receiver<Update>,
         tx: mpsc::Sender<Input>,
         cancel: Arc<AtomicBool>,
+        mut metrics: Option<&mut output::Metrics>,
     ) -> io::Result<()> {
-        let mut term = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-        execute!(io::stdout(), terminal::Clear(terminal::ClearType::All))?;
+        let mut term = output::Output::fullscreen(io::stdout(), metrics.is_some())?;
         let mut dirty = true;
         let mut captured = false;
         let mut pending = std::collections::VecDeque::new();
@@ -1175,9 +1208,8 @@ impl Screen {
                 }
             }
             if self.clear {
-                // A fresh framebuffer avoids a cursor-position query on PTYs that never answer one.
-                execute!(io::stdout(), terminal::Clear(terminal::ClearType::All))?;
-                term = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+                term = output::Output::fullscreen(io::stdout(), metrics.is_some())?;
+                dirty = true;
                 self.clear = false;
                 captured = false;
             }
@@ -1225,11 +1257,15 @@ impl Screen {
             let typing = matches!(pending.front(), Some(Event::Key(k))
                 if k.code.as_char().is_some() && !k.modifiers.intersects(event::KeyModifiers::CONTROL | event::KeyModifiers::ALT));
             let now = Instant::now();
+            dirty |= self.refresh_activity(now, dirty);
             if dirty && (!typing || pending.len().is_multiple_of(512))
-                || self.activity_tick(drawn, now)
+                || self.activity_tick(drawn, now, size.0.into())
             {
-                // Present the changed cells and restored input cursor together.
-                io::stdout().sync_update(|_| term.draw(|f| self.render(f)))??;
+                let started = metrics.as_ref().map(|_| Instant::now());
+                term.draw(|f| self.render(f, now))?;
+                if let (Some(metrics), Some(started)) = (&mut metrics, started) {
+                    metrics.record(term.backend_mut(), started.elapsed());
+                }
                 dirty = false;
                 drawn = now;
             }
@@ -1257,10 +1293,13 @@ impl Screen {
                     continue;
                 }
             }
-            dirty = true;
             let Some(event) = pending.pop_front() else {
                 continue;
             };
+            if matches!(&event, Event::Mouse(m) if m.kind == MouseEventKind::Moved) {
+                continue;
+            }
+            dirty = true;
             // The agent can begin a request while poll is waiting for a key.
             // Apply the new busy state before deciding what Ctrl-C should do.
             if !self.apply_updates(&rx, &tx, &mut dirty) {
@@ -1338,7 +1377,10 @@ impl Screen {
                         {
                             *end = (m.row, m.column);
                             self.select_word = false;
-                            term.draw(|f| self.render(f))?;
+                            // Recompute the copied text without briefly displaying
+                            // a highlight that the next frame would remove.
+                            self.render(&mut term.get_frame(), Instant::now());
+                            term.current_buffer_mut().reset();
                         }
                         if let Some(url) = self.release_link((m.row, m.column))
                             && webbrowser::open(&url).is_err()
@@ -1356,7 +1398,6 @@ impl Screen {
                             }
                         }
                     }
-                    MouseEventKind::Moved => dirty = false,
                     MouseEventKind::ScrollUp => self.scroll = self.scroll.saturating_add(3),
                     MouseEventKind::ScrollDown => self.scroll = self.scroll.saturating_sub(3),
                     _ => {}

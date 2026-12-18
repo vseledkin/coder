@@ -3,6 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 mod commands;
+mod stream;
 pub(super) use commands::Step;
 
 use super::{markdown, theme::Theme};
@@ -52,7 +53,7 @@ impl Entry {
 }
 
 /// Mouse targets and copy boundaries for one physical row.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct CopyText {
     pub prefix: u16,
     pub links: Vec<markdown::Link>,
@@ -93,7 +94,7 @@ impl Rows {
 #[derive(Default)]
 pub(super) struct Log {
     pub entries: VecDeque<Entry>,
-    pub partial: String,
+    pub partial: stream::Reply,
     // Sorted positions owned by the current attempt. Notices and manual
     // commands can arrive between two responses and survive a retry.
     pending: Vec<usize>,
@@ -140,7 +141,7 @@ impl Log {
     }
     pub fn close(&mut self) {
         if !self.partial.is_empty() {
-            let reply = std::mem::take(&mut self.partial);
+            let reply = self.partial.take();
             self.stream_entry(Entry::Reply(reply));
         }
     }
@@ -152,8 +153,7 @@ impl Log {
         self.pending.clear();
     }
     pub fn rollback(&mut self) -> usize {
-        let mut chars = self.partial.chars().count();
-        self.partial.clear();
+        let mut chars = self.partial.take().chars().count();
         if self.pending.is_empty() {
             return chars;
         }
@@ -294,9 +294,18 @@ fn wrap_each(line: Row, limit: usize, mut emit: impl FnMut(Row, &'static str, us
 
 pub fn reply(s: &str, width: usize, p: Theme, streaming: bool, out: &mut Rows) {
     let w = width.saturating_sub(4).max(1);
-    let mut first = true;
     out.part(Row::from(" │".fg(p.rule)), 2, "\n");
-    for line in markdown::render(s, p, w, streaming) {
+    append_lines(markdown::render(s, p, w, streaming), w, p, true, out);
+}
+
+fn append_lines(
+    lines: Vec<markdown::RichLine>,
+    w: usize,
+    p: Theme,
+    mut first: bool,
+    out: &mut Rows,
+) {
+    for line in lines {
         wrap_each(line.row, w, |mut row, before, start| {
             let lead = if first {
                 " ├─ "

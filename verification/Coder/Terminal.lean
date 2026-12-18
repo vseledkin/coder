@@ -134,4 +134,89 @@ theorem click_only (enabled selecting moved changed : Bool) :
       enabled = true ∧ selecting = false ∧ moved = false ∧ changed = false := by
   simp [followLink, and_assoc]
 
+-- A busy screen keeps one history row, then fits the connector or
+-- command and its preview above the status. `below` includes both rules.
+def activityLayout (height below details : Nat) : Nat × Nat :=
+  let shown := min details (height - below - 2)
+  let history := height - below - shown - 1
+  (history, history + shown)
+
+theorem status_anchored (height below details : Nat) (room : below + 2 ≤ height) :
+    let (history, status) := activityLayout height below details
+    1 ≤ history ∧ status + 1 + below = height := by
+  simp only [activityLayout]
+  omega
+
+-- Single-line input, two rules and a footer. Idle tool slot, command,
+-- command with four preview rows, then back to thinking.
+def activityRows := [6,8,12,24].flatMap fun h =>
+  [1,1,5,1].map fun details =>
+    let (history, status) := activityLayout h 4 details
+    [h, history, status]
+
+-- Times are milliseconds from the start of each distinct activity. An
+-- observed completion wins over a deadline in the same poll.
+def transient (duration elapsed : Nat) : Bool :=
+  decide (200 ≤ elapsed ∧ elapsed < duration)
+
+theorem short_hidden (duration elapsed : Nat) (short : duration ≤ 200) :
+    transient duration elapsed = false := by
+  simp [transient]; omega
+
+theorem reveal_only_live (duration elapsed : Nat) :
+    transient duration elapsed = true ↔ 200 ≤ elapsed ∧ elapsed < duration := by
+  simp [transient]
+
+-- The final column records the first poll requiring an extra paint.
+def polls (duration : Nat) (times : List Nat) (previous := false) : List (List Nat) :=
+  match times with
+  | [] => []
+  | t :: rest =>
+    let shown := transient duration t
+    [t, shown.toNat, (shown && !previous).toNat] :: polls duration rest shown
+
+def activityDelay := [false, true].flatMap fun _expanded =>
+  polls 900 [0,199,200] ++ polls 199 [0,199,200,201] ++ polls 201 [0,199,200,201]
+
+-- A frame identity includes the cells and the visible cursor position.
+-- A fresh or invalidated display has no previous frame.
+abbrev Display := Nat × Option Nat
+
+def writeNeeded (prev : Option Display) (next : Display) := decide (prev ≠ some next)
+
+theorem skip_iff_unchanged (prev : Option Display) (next : Display) :
+    writeNeeded prev next = false ↔ prev = some next := by simp [writeNeeded]
+
+structure Totals where
+  requested : Nat := 0
+  written : Nat := 0
+  cells : Nat := 0
+  micros : Nat := 0
+
+def record (s : Totals) (write : Bool) (cells micros : Nat) : Totals :=
+  ⟨s.requested + 1, s.written + write.toNat, s.cells + cells, s.micros + micros⟩
+
+theorem counts_bounded (s : Totals) (ok : s.written ≤ s.requested)
+    (write : Bool) (cells micros : Nat) :
+    let t := record s write cells micros
+    t.written ≤ t.requested := by
+  cases write <;> simp [record] <;> omega
+
+theorem skipped_cost (s : Totals) (micros : Nat) :
+    record s false 0 micros = { s with requested := s.requested + 1, micros := s.micros + micros } := by
+  simp [record]
+
+-- The backend fixture changes one ASCII cell or only the cursor. Charge a
+-- deterministic three microseconds per draw, even if no output was needed.
+def writes (prev : Option Display) (s : Totals) : List Display → List (List Nat)
+  | [] => []
+  | next :: rest =>
+    let write := writeNeeded prev next
+    let cells := if prev.map Prod.fst = some next.1 then 0 else 1
+    let t := record s write cells 3
+    [write.toNat, t.requested, t.written, t.cells, t.micros] :: writes (some next) t rest
+
+def frameWrites := writes none {} [(1, some 1), (1, some 1), (1, some 0), (2, some 0),
+  (2, none), (2, none), (3, none), (3, some 0)]
+
 end Coder.Terminal

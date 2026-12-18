@@ -3,7 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 use super::{Entry, Log, Row, Rows, Theme, duration, wrap};
-use crate::terminal::theme::fit;
+use crate::terminal::{ACTIVITY_DELAY, PREVIEW_LINES, theme::fit};
 use ratatui::style::{Color, Stylize};
 use std::{sync::LazyLock, time::Instant};
 use unicode_width::UnicodeWidthStr;
@@ -13,6 +13,7 @@ pub(in crate::terminal) struct Step {
     pub description: String,
     pub output: String,
     pub started: Option<Instant>,
+    revealed: bool,
     manual: bool,
     timeout: Option<u64>,
 }
@@ -22,6 +23,7 @@ impl Step {
         Self {
             command,
             description,
+            revealed: false,
             manual,
             timeout: None,
             started: Some(Instant::now()),
@@ -98,14 +100,61 @@ impl Log {
         self.foreground_step = Some(self.entries.len() - 1);
     }
 
+    // Keep the real step in place from the start so completion, retry and
+    // interleaved notices cannot reorder it. Only its presentation waits.
+    pub fn reveal_steps(&mut self, now: Instant) -> bool {
+        let mut changed = false;
+        for index in [self.active_step, self.foreground_step]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(Entry::Commands(group)) = self.entries.get_mut(index)
+                && let Some(step) = group.last_mut()
+                && !step.revealed
+                && step
+                    .started
+                    .is_some_and(|start| now.duration_since(start) >= ACTIVITY_DELAY)
+            {
+                step.revealed = true;
+                self.changed(index);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn command_pending(&self) -> bool {
+        self.active_step.is_some() || self.foreground_step.is_some()
+    }
+
     pub fn running(&self) -> Option<&Step> {
-        let Entry::Commands(group) = self
-            .entries
-            .get(self.foreground_step.or(self.active_step)?)?
+        [self.foreground_step, self.active_step]
+            .into_iter()
+            .flatten()
+            .find_map(|index| {
+                let Entry::Commands(group) = self.entries.get(index)? else {
+                    return None;
+                };
+                group.last().filter(|step| step.revealed)
+            })
+    }
+
+    pub fn progress_changes(&self, next: &str) -> bool {
+        let Some(Entry::Commands(steps)) = self.active_step.and_then(|i| self.entries.get(i))
         else {
-            return None;
+            return false;
         };
-        group.last()
+        steps.last().is_some_and(|step| {
+            step.revealed
+                && (step.manual
+                    || self.expanded
+                    || step
+                        .output
+                        .lines()
+                        .rev()
+                        .take(PREVIEW_LINES)
+                        .ne(next.lines().rev().take(PREVIEW_LINES)))
+        })
     }
 
     pub fn update_step(&mut self, output: String, finished: bool) {
@@ -140,7 +189,7 @@ impl Log {
             } else {
                 step.output = output;
             }
-            if self.expanded || finished || step.manual {
+            if finished || step.revealed && (self.expanded || step.manual) {
                 self.changed(index);
             }
         }
@@ -354,6 +403,14 @@ pub(super) fn render(
     p: Theme,
     out: &mut Rows,
 ) {
+    // Only the last command in a group can still be running.
+    let steps = match steps.split_last() {
+        Some((step, rest)) if step.started.is_some() && !step.revealed => rest,
+        _ => steps,
+    };
+    if steps.is_empty() {
+        return;
+    }
     out.part(Row::from(" │".fg(p.rule)), 2, "\n");
     if expanded || steps[0].manual {
         for step in steps {

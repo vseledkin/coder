@@ -3,7 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 use super::{
-    Screen,
+    PREVIEW_LINES, Screen,
     input::COMMANDS,
     theme::fit,
     transcript::{self, duration},
@@ -43,7 +43,7 @@ pub(super) const SHORTCUTS: [(&str, &str); 18] = [
 ];
 
 impl Screen {
-    fn menu(&mut self, w: usize, h: usize) -> Vec<Row> {
+    fn menu(&mut self, w: usize, h: usize, now: Instant) -> Vec<Row> {
         let p = self.theme;
         let mut rows = vec![];
         if self.help {
@@ -104,7 +104,7 @@ impl Screen {
             self.models.closed();
         }
         if values.is_empty() {
-            if picking && self.status.source.is_some() {
+            if picking && self.status.source.is_some() && !self.models.loading_hidden(now) {
                 rows.push(Row::from(format!("  {}", self.models.hint())).fg(p.dim));
             }
             return rows;
@@ -319,14 +319,15 @@ impl Screen {
         row
     }
 
-    fn activity(&self, w: usize) -> Vec<Row> {
+    fn activity(&self, w: usize, limit: usize, now: Instant) -> Vec<Row> {
         let p = self.theme;
         let mut rows = vec![];
-        if let Some((start, before, after)) = self.edit {
-            let t = (start.elapsed().as_secs_f64() / 1.6).min(1.);
-            let share = before + (t * t * (3. - 2. * t)) * (after - before);
-            let n = w.saturating_sub(12).min(48);
-            let filled = ((n as f64 * share).round() as usize).min(n);
+        if limit == 0 {
+            return rows;
+        }
+        if let Some((_, before, after)) = self.edit
+            && let Some((filled, empty)) = self.edit_bar(now, w)
+        {
             rows.push(
                 Row::from(format!(
                     " ◆ Context window · {:.1}% → {:.1}%",
@@ -338,16 +339,17 @@ impl Screen {
             rows.push(Row::from(vec![
                 "   ".into(),
                 "━".repeat(filled).fg(p.accent),
-                "━".repeat(n - filled).fg(p.rule),
+                "━".repeat(empty).fg(p.rule),
             ]));
+            rows.truncate(limit);
             return rows;
         }
-        let Some(start) = self.busy else {
+        let (Some(start), Some(label)) = (self.busy, self.activity.label.as_deref()) else {
             return rows;
         };
-        let elapsed = start.elapsed();
+        let elapsed = now.duration_since(start);
         let countdown;
-        let phase = if let Some((seconds, reason)) = self.retry_countdown(Instant::now()) {
+        let phase = if let Some((seconds, reason)) = self.retry_countdown(now) {
             countdown = if seconds == 0 {
                 format!("Retrying now · {reason}")
             } else {
@@ -356,13 +358,8 @@ impl Screen {
             countdown.as_str()
         } else if self.log.running().is_some() {
             "Running"
-        } else if !self.log.partial.is_empty() {
-            "Writing"
-        } else if self.thinking != "off" && !self.thought.is_empty() {
-            crate::reasoning::split(&self.thought, self.thought_ready)
-                .map_or("Thinking", |(title, _)| title)
         } else {
-            "Thinking"
+            label
         };
         let mut line = Row::from(" ● ".fg(p.accent));
         let clock = format!("  {}", duration(elapsed.as_secs()));
@@ -386,10 +383,10 @@ impl Screen {
         if line.width() + stop.width() <= w {
             line.push_span(stop.fg(p.dim));
         }
-        rows.push(Row::from(" ┆".fg(p.rule)));
-        rows.push(line);
+        // Keep the status next to the composer. A short command replaces
+        // the connector above it rather than moving the transcript.
         if let Some(step) = self.log.running() {
-            let clock = duration(step.started.unwrap_or(start).elapsed().as_secs());
+            let clock = duration(now.duration_since(step.started.unwrap_or(start)).as_secs());
             let label = if step.description.is_empty() {
                 step.command.trim().lines().next().unwrap_or_default()
             } else {
@@ -406,7 +403,7 @@ impl Screen {
                     .output
                     .lines()
                     .rev()
-                    .take(4)
+                    .take(PREVIEW_LINES)
                     .collect::<Vec<_>>()
                     .into_iter()
                     .rev()
@@ -416,7 +413,11 @@ impl Screen {
                     );
                 }
             }
+        } else {
+            rows.push(Row::from(" ┆".fg(p.rule)));
         }
+        // Use otherwise empty preview space for queued drafts on short screens.
+        let details = rows.len();
         let lines = self.queued.lines();
         let mut drafts = lines.iter().filter(|line| line.withdrawable()).peekable();
         while let Some(text) = drafts.next() {
@@ -435,6 +436,15 @@ impl Screen {
                 .fg(p.dim),
             ]));
         }
+        if self.activity.reserves_preview() {
+            let padding = (1 + PREVIEW_LINES - details).min(limit.saturating_sub(1 + rows.len()));
+            rows.splice(
+                details..details,
+                std::iter::repeat_with(Row::default).take(padding),
+            );
+        }
+        rows.truncate(limit.saturating_sub(1));
+        rows.push(line);
         rows
     }
 
@@ -443,16 +453,19 @@ impl Screen {
         let w = usize::from(area.width);
         let h = usize::from(area.height);
         self.height = h;
+        let finding = self.prompt() == Some(super::Prompt::Find);
         let s = &self.status;
         let banner = p.banner(w, &s.model, &s.provider, &s.auth, &s.cwd);
-        let mut partial = transcript::Rows::default();
         // Accumulate streamed text during the edit animation. A completed
         // response is immediately visible, even on a very fast connection.
-        if self.edit.is_none() && !self.log.partial.is_empty() {
-            transcript::reply(&self.log.partial, w, p, true, &mut partial);
-        }
         self.log
             .layout(w, usize::from(f.area().height), self.expanded, p);
+        let empty = transcript::Rows::default();
+        let partial = if self.edit.is_none() && !self.log.partial.is_empty() {
+            self.log.partial.layout(w, p)
+        } else {
+            &empty
+        };
         let cached = &self.log.rows.lines;
         let total = banner.len() + cached.len() + partial.lines.len();
         if self.scroll > 0
@@ -492,7 +505,7 @@ impl Screen {
         let mut hits = vec![];
         let mut count = 0;
         let mut current = 0;
-        let needle = if self.prompt() == Some(super::Prompt::Find) {
+        let needle = if finding {
             self.input.to_lowercase()
         } else {
             String::new()
@@ -554,7 +567,7 @@ impl Screen {
         count
     }
 
-    pub(super) fn render(&mut self, f: &mut Frame<'_>) {
+    pub(super) fn render(&mut self, f: &mut Frame<'_>, now: Instant) {
         self.copy_rows.clear();
         let area = f.area();
         let (w, h) = (area.width as usize, area.height as usize);
@@ -562,7 +575,7 @@ impl Screen {
             f.render_widget(Paragraph::new("Coder"), area);
             return;
         }
-        if self.models.waiting.is_some() {
+        if self.models.waiting.is_some() && !self.models.loading_hidden(now) {
             f.render_widget(Paragraph::new("  Listing models…  Esc to cancel"), area);
             return;
         }
@@ -571,7 +584,7 @@ impl Screen {
             return;
         }
         let menu_height = h.saturating_sub(if self.help { 5 } else { 6 });
-        let mut menu = self.menu(w, menu_height);
+        let mut menu = self.menu(w, menu_height, now);
         menu.truncate(menu_height);
         let (draft, cx, cy) = self.composer(w);
         // Keep the draft and activity visible on short terminals.
@@ -586,12 +599,14 @@ impl Screen {
         let panel_height = menu.len().max(1 + ruler.len());
         let size = draft.len().min((h - menu.len() - 4).clamp(1, 12));
         let offset = (cy + 1).saturating_sub(size);
-        let mut activity = self.activity(w);
-        activity.truncate(h.saturating_sub(panel_height + size + 4));
+        let gap = usize::from(self.activity.label.is_none() || self.edit_bar(now, w).is_some());
+        // Leave room for both input rules and at least one history row.
+        let limit = h.saturating_sub(panel_height + size + 3 + gap);
+        let activity = self.activity(w, limit, now);
         let [history, working, _, top, input, bottom, panel] = Layout::vertical([
             Constraint::Min(0),
             Constraint::Length(activity.len() as u16),
-            Constraint::Length(1),
+            Constraint::Length(gap as u16),
             Constraint::Length(1),
             Constraint::Length(size as u16),
             Constraint::Length(1),

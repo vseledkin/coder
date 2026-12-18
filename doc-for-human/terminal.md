@@ -19,7 +19,12 @@ setting `TERM=dumb` also selects plain mode.
 Consecutive model commands share a summary such as “Read 2 files, ran
 1 shell command”. The activity line shows what is running and its last
 four lines of output. Failed commands keep their status and output tail
-in view. Press Ctrl+O to expand commands, including multiline scripts and
+in view. To avoid flashes, temporary activity labels and command previews
+appear only after 200 ms. Once live output appears, the preview reserves
+up to four rows. Between commands, the text clears immediately but the
+space stays open for 200 ms so the conversation doesn't bounce. Finishing
+the turn releases the space immediately.
+Press Ctrl+O to expand commands, including multiline scripts and
 their output, then PgUp or PgDn to scroll. Large live previews retain
 the first and last 64 KiB. The saved command log holds the full output.
 Collapsed failures show the exit status and any explicit timeout alongside
@@ -171,3 +176,14 @@ first line, including when reopening a session.
 ---
 
 [Keyboard shortcuts and slash commands](shortcuts.md) · [Attach screenshots and paste text](images.md) · [Resume, fork and export conversations](sessions.md)
+
+## Measure rendering
+
+For development, run `CODER_TUI_METRICS=1 coder` in a terminal. After
+leaving full-screen mode, Coder prints one line to standard error. It counts
+completed draws (`requested`), frames sent (`written`), changed cells
+(`cells`), frame bytes including synchronization markers (`bytes`), total
+draw time including output (`draw_us`), and average frame bytes per second
+across the session (`bytes_per_second`). A cursor-only update counts as a
+frame but changes no cells. The counters exclude terminal setup, teardown
+and the scrollback copy. They record no prompts or screen text.

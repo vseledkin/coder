@@ -18,7 +18,7 @@ use unicode_width::UnicodeWidthStr;
 type Row = Line<'static>;
 
 /// A destination is metadata, never a terminal escape in the text stream.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Link {
     pub cells: Range<usize>,
     pub url: Arc<str>,

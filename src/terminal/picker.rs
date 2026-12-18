@@ -271,6 +271,13 @@ impl Models {
         true
     }
 
+    pub(super) fn loading_hidden(&self, now: Instant) -> bool {
+        self.rx.is_some()
+            && self
+                .last
+                .is_some_and(|at| now.duration_since(at) < super::ACTIVITY_DELAY)
+    }
+
     pub(super) fn hint(&self) -> &'static str {
         if self.rx.is_some() {
             "Loading models for this connection…"

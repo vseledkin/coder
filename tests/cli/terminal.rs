@@ -513,6 +513,58 @@ fn help_and_slash_menu_expose_every_builtin_and_search_steps_through_hits() {
 }
 
 #[test]
+fn thinking_redraws_clear_and_restore_the_cursor_inside_one_frame() {
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("start\r");
+    let mut req = f.request("/responses");
+    body(&mut req);
+    let mut stream = req.into_writer();
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+    )
+    .unwrap();
+    let mut send = |event: Value| {
+        let chunk = format!("data: {event}\n\n");
+        write!(stream, "{:x}\r\n{chunk}\r\n", chunk.len()).unwrap();
+        stream.flush().unwrap();
+    };
+    let thought = |delta| json!({"type":"response.reasoning_summary_text.delta", "delta":delta});
+    t.wait("Thinking…");
+    send(thought("**Reading files**"));
+    t.wait("Reading files…");
+    send(thought("\n\nBody text"));
+    send(json!({"type":"response.reasoning_summary_part.done"}));
+    send(json!({"type":"response.reasoning_summary_part.added"}));
+    send(thought("**Checking"));
+    // A draft edit forces a frame before the second heading is complete.
+    t.send("draft");
+    t.wait("› draft");
+    assert!(t.visible().contains("Reading files…"));
+    send(thought(" tests**"));
+    t.wait("Checking tests…");
+    t.send("\x0c\x15");
+    t.wait("Write to the model");
+    t.send("\x1b");
+    t.wait("Interrupted");
+    drop(stream);
+    let raw = t.finish();
+    assert!(!raw.contains("Body text"));
+    let mut clears = 0;
+    for part in raw.split("\x1b[?2026l") {
+        let (outside, frame) = part.split_once("\x1b[?2026h").unwrap_or((part, ""));
+        assert!(!outside.contains("\x1b[2J"), "clear outside a frame");
+        if frame.contains("\x1b[2J") {
+            clears += 1;
+            assert!(frame.contains("Coder") && frame.ends_with('H'));
+        }
+    }
+    assert_eq!(clears, 2, "startup and Ctrl+L");
+}
+
+#[test]
 fn mouse_copy_includes_wide_glyphs_and_only_the_clicked_path() {
     use base64::engine::general_purpose::STANDARD;
     use unicode_width::UnicodeWidthStr;
@@ -559,6 +611,10 @@ fn mouse_copy_includes_wide_glyphs_and_only_the_clicked_path() {
     ));
     t.send(&format!("{}{}", down(x), up(x + 2)));
     let raw = t.finish();
+    for part in raw.split("\x1b[?2026l") {
+        let outside = part.split("\x1b[?2026h").next().unwrap();
+        assert!(!outside.contains("\x1b[7m"), "unsynchronized selection");
+    }
     let copies = raw
         .split("\x1b]52;c;")
         .skip(1)
@@ -2358,4 +2414,52 @@ fn shell_summary_distinguishes_quoted_arguments_from_file_redirections() {
         "{screen}"
     );
     t.finish();
+}
+
+#[test]
+fn opt_in_tui_metrics_count_actual_frames_without_printing_content() {
+    let f = Fixture::new();
+    for enabled in [false, true] {
+        let mut cmd = f.cmd(&["--api-base", &f.base]);
+        cmd.env_remove("CODER_TUI_METRICS");
+        if enabled {
+            cmd.env("CODER_TUI_METRICS", "1");
+        }
+        let mut t = Terminal::run(&mut cmd, 22, 98);
+        drop(cmd);
+        t.wait("Ask anything");
+        // The last backspace can be coalesced with the following typing burst.
+        t.send("\x7f\x7f\x7f\x7f\x7f\x7fprivate-draft");
+        t.wait("› private-draft");
+        t.send("\x15\x0c");
+        t.wait("Ask anything");
+        let raw = t.finish();
+        assert_eq!(raw.contains("TUI metrics:"), enabled);
+        if !enabled {
+            continue;
+        }
+        let (before, report) = raw.split_once("TUI metrics: ").unwrap();
+        assert!(before.contains("\x1b[?1049l"));
+        let stats: std::collections::HashMap<_, _> = report
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .map(|field| {
+                let (key, value) = field.split_once('=').unwrap();
+                (key, value.parse::<usize>().unwrap())
+            })
+            .collect();
+        let frames: Vec<_> = before
+            .split_inclusive("\x1b[?2026l")
+            .filter_map(|part| {
+                part.split_once("\x1b[?2026h")
+                    .map(|(_, frame)| frame.len() + 8)
+            })
+            .collect();
+        assert_eq!(stats["written"], frames.len());
+        assert_eq!(stats["bytes"], frames.iter().sum::<usize>());
+        assert!(stats["requested"] >= stats["written"] + 3, "{stats:?}");
+        assert!(stats["cells"] > 0 && stats["draw_us"] > 0 && stats["bytes_per_second"] > 0);
+    }
 }
