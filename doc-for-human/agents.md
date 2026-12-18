@@ -17,7 +17,10 @@ make agent PROMPT="Run cargo test and summarize the results."
 
 In a new folder, full-screen `coder --allow-bash` asks whether to load
 project instructions and skills. The answer is saved per project. Bash
-access is a separate decision made by passing `--allow-bash`.
+access is a separate decision. `--allow-bash` is [remembered for that
+interactive terminal chat](sessions.md#remember-or-revoke-bash-access).
+Use `coder --resume ID --no-bash` to revoke it. For scripts, including `-p`,
+pass `--allow-bash` each time.
 
 Run `make trust` once to include project instructions automatically, or
 `make untrust` to exclude them. Both update the current repository's entry

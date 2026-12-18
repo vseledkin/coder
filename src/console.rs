@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod bash;
 mod live;
 mod rewind;
 pub(crate) use live::{Live, supported as live_command};
@@ -236,7 +237,9 @@ pub fn run(
     driver
         .control
         .configure(&driver.cli, &session.record.config)?;
-    session.set_bash(driver.cli.allow_bash)?;
+    if prompt.is_some() {
+        session.set_bash(driver.cli.allow_bash)?;
+    }
     if resumed {
         session.apply_run_options(
             store,
@@ -284,7 +287,12 @@ pub fn run(
             Err(e) => Err(e),
         };
     }
+    let mut launch = true;
     'chat: loop {
+        let enabled = bash::resolve(store, &session, &driver.cli, launch)?;
+        launch = false;
+        session.set_bash(enabled)?;
+        driver.control.allow_bash = enabled;
         driver.hints = Default::default();
         crate::hooks::start(&session, None);
         driver
@@ -652,7 +660,7 @@ impl Console<'_> {
         settings: &Value,
         limit: Option<u32>,
     ) -> Result<Session> {
-        let mut record = Record::new(next, s.record.agent, s.record.project.clone(), "")?;
+        let mut record = Record::new(next, false, s.record.project.clone(), "")?;
         record.info["interactive"] = json!(true);
         record.info["worktree"] = s.record.info["worktree"].clone();
         if s.no_project() {
@@ -709,9 +717,8 @@ impl Console<'_> {
             "/resume" => {
                 let record =
                     history::find(self.store, Some(args))?.context("No matching session")?;
-                let mut next =
+                let next =
                     Session::open(self.store, &self.settings, record, OpenMode::Resume, false)?;
-                next.set_bash(self.control.allow_bash)?;
                 env::set_current_dir(&next.record.cwd)?;
                 *route = next.record.route.clone();
                 *s = next;

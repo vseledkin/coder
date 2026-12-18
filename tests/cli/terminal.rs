@@ -2463,3 +2463,140 @@ fn opt_in_tui_metrics_count_actual_frames_without_printing_content() {
         assert!(stats["cells"] > 0 && stats["draw_us"] > 0 && stats["bytes_per_second"] > 0);
     }
 }
+
+fn grant_fixture() -> Fixture {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "session_titles":"off", "api_base":f.base,
+            "projects":{f.home.path().canonicalize().unwrap().to_str().unwrap():"trusted"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    f
+}
+
+fn offered_bash(f: &Fixture) -> bool {
+    let mut req = f.request("/responses");
+    let tools = body(&mut req)["tools"].clone();
+    reply(req, 200, text("permission checked"));
+    tools
+        .as_array()
+        .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "bash"))
+}
+
+fn check_chat(f: &Fixture, args: &[&str], expected: bool) -> Vec<u64> {
+    let mut t = Terminal::open(f, args);
+    t.wait("shortcuts");
+    t.send("check permission\r");
+    let offered = offered_bash(f);
+    t.wait("shortcuts");
+    let shown = t.visible().contains("Bash enabled");
+    assert_eq!((offered, shown), (expected, expected), "{args:?}");
+    t.finish();
+    vec![offered.into(), shown.into()]
+}
+
+#[test]
+fn bash_grants_follow_the_selected_terminal_session_only() {
+    let f = grant_fixture();
+    let mut rows = vec![check_chat(&f, &["--allow-bash"], true)];
+    let folder = super::runtime::session(&f);
+    let id = folder.file_name().unwrap().to_str().unwrap();
+    rows.push(check_chat(&f, &["-c"], true));
+    rows.push(check_chat(&f, &["--resume", id], true));
+    for print in [true, false] {
+        let mut cmd = f.cmd(&["--resume", id]);
+        if print {
+            cmd.args(["-p", "headless"]);
+        } else {
+            cmd.arg("--plain").stdin(Stdio::piped());
+        }
+        let mut child = cmd.spawn().unwrap();
+        if !print {
+            writeln!(child.stdin.take().unwrap(), "piped\n/quit").unwrap();
+        }
+        let offered = offered_bash(&f);
+        assert!(!offered);
+        success(child);
+        rows.push(vec![offered.into(), 0]);
+    }
+    rows.push(check_chat(&f, &["--resume", id, "--fork"], false));
+    rows.push(check_chat(&f, &[], false));
+    rows.push(check_chat(&f, &["--resume", id], true));
+    rows.push(check_chat(&f, &["--resume", id, "--no-bash"], false));
+    // Neither an old agent flag nor a fabricated config preference is consent.
+    for (file, key) in [("session.json", "agent"), ("config.json", "allow_bash")] {
+        let path = folder.join(file);
+        let mut v: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        v[key] = json!(true);
+        fs::write(path, v.to_string()).unwrap();
+    }
+    rows.push(check_chat(&f, &["--resume", id], false));
+    rows.push(check_chat(&f, &["--resume", id, "--allow-bash"], true));
+    rows.push(check_chat(&f, &["--resume", id], true));
+    assert_eq!(
+        f.cmd(&["--allow-bash", "--no-bash"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+    super::design::observe("bashGrants.json", &rows);
+}
+
+#[test]
+fn bash_grants_never_follow_a_changed_folder_or_connection() {
+    let f = grant_fixture();
+    check_chat(&f, &["--allow-bash"], true);
+    let folder = super::runtime::session(&f);
+    let id = folder.file_name().unwrap().to_str().unwrap();
+    for (file, key, new) in [
+        ("session.json", "cwd", json!(folder)),
+        ("config.json", "connection_id", json!("different")),
+    ] {
+        let path = folder.join(file);
+        let saved = fs::read(&path).unwrap();
+        let mut v: Value = serde_json::from_slice(&saved).unwrap();
+        v[key] = new;
+        fs::write(&path, v.to_string()).unwrap();
+        check_chat(&f, &["--resume", id], false);
+        fs::write(path, saved).unwrap();
+    }
+    let replacement = f.home.path().join("copy");
+    fs::rename(&folder, &replacement).unwrap();
+    fs::create_dir(&folder).unwrap();
+    for item in fs::read_dir(replacement).unwrap() {
+        let item = item.unwrap();
+        fs::rename(item.path(), folder.join(item.file_name())).unwrap();
+    }
+    check_chat(&f, &["--resume", id], false);
+}
+
+#[test]
+fn bash_grants_restore_manual_shell_and_switch_with_the_picker() {
+    let f = grant_fixture();
+    check_chat(&f, &["--allow-bash"], true);
+    let mut t = Terminal::open(&f, &["--resume"]);
+    t.wait("check permission");
+    t.send("\r");
+    t.wait("Bash enabled");
+    t.send("!!printf 'shell-%s' restored\r");
+    t.wait("shell-restored");
+    t.send("/new\r");
+    t.wait_for("New session", "Bash enabled");
+    t.send("!!echo blocked > should-not-run\r");
+    t.wait("Start with --allow-bash");
+    assert!(!f.home.path().join("should-not-run").exists());
+    t.send("/resume\r");
+    t.wait("check permission");
+    t.send("\r");
+    t.wait("Bash enabled");
+    t.send("again\r");
+    assert!(offered_bash(&f));
+    t.wait("shortcuts");
+    t.finish();
+}

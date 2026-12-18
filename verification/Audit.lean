@@ -130,6 +130,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Transport.step_safe, ``Transport.history_safe, ``Transport.no_reupgrade,
   ``Transport.recover, ``Agent.preserves, ``Agent.valid_history,
   ``Agent.incomplete_never_executes, ``Agent.terminal_stable,
+  ``BashGrants.restore_iff, ``BashGrants.remember, ``BashGrants.revoked, ``BashGrants.headless,
+  ``BashGrants.isolation, ``BashGrants.shell_agrees, ``BashGrants.no_replay,
   ``Journal.preserves, ``Journal.at_most_once, ``Journal.no_replay,
   ``Journal.permission_on_resume, ``Journal.completed_prefix, ``Journal.stale_ignored,
   ``Journal.legacy_counts, ``Journal.recovered_prefix, ``Journal.once, ``Journal.repeated_resume]

@@ -36,6 +36,7 @@ import Coder.Preferences
 import Coder.Login
 import Coder.Launch
 import Coder.Invocation
+import Coder.BashGrants
 import Coder.Binding
 import Coder.Startup
 import Coder.SessionFiles
@@ -55,6 +56,7 @@ def vimCounts := Vim.runs
 def progressNotes := Progress.requests
 def hookLists := Hooks.runs
 def launchConflicts := Invocation.runs
+def bashGrants := BashGrants.runs
 def choicePackets := Choice.packets
 def primaryChoice := Choice.runs
 def timedNotes := Progress.timed

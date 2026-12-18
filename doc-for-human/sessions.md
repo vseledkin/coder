@@ -2,7 +2,7 @@
 
 [All guides](README.md)
 
-Run `coder -c` to continue the latest local chat. Use `coder --resume` to choose one. Pass `--allow-bash` again on every invocation that should grant shell access.
+Run `coder -c` to continue the latest local chat. Use `coder --resume` to choose one.
 
 ## Choose a conversation
 
@@ -46,9 +46,36 @@ between Coder and Freehand. Forks receive a fresh UUID.
 Resume reopens the saved working directory and resolves credentials again
 using the saved service settings. Coder warns and ignores `--provider`,
 `--api-base` and `--api-key-env` when resuming. An explicit `--auth`
-override stops the resume. Use `--allow-bash` on each invocation that
-should run commands, even on resume. Earlier messages and tool output
-remain in the conversation.
+override stops the resume. Earlier messages and tool output remain in the
+conversation.
+
+## Remember or revoke Bash access
+
+A terminal chat remembers an explicit `--allow-bash` for that session.
+`-c`, `--resume ID`, the picker and `/resume` restore it. Look for **Bash
+enabled** in the footer. Shell commands run as you, without a sandbox.
+
+```sh
+coder --resume ID --allow-bash  # enable and remember for this chat
+coder -c                        # continue the latest chat with its own permission
+coder --resume ID --no-bash     # disable Bash and forget this chat's grant
+```
+
+The flags target the session you open at launch. `--no-bash` also suppresses
+restoration if you switch chats during that run, without revoking those other
+grants. It does not stop commands or revoke access in an already open terminal.
+New chats and forks do not inherit another chat's grant.
+
+Grants live under `$CODER_HOME/bash-grants`, not in the transferable session
+files. Older chats need one explicit grant. Changing the working directory,
+replacing the session folder or changing the saved connection can prevent
+restoration. Keep your Coder home private. You can remove the grant files to
+forget all saved grants.
+
+Only interactive chats with terminal input, output and error streams use
+saved grants, including `--plain` in a terminal. Print mode, redirected
+streams, standalone tasks and ACP do not read or change those grants. They
+still require explicit `--allow-bash` for each invocation.
 
 ## Override a model for one run
 

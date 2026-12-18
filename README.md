@@ -134,7 +134,7 @@ For a single answer, use `-p` to print the reply and exit:
 coder -p "How does git bisect work?"
 ```
 
-Coder starts without shell access. To let the agent inspect files, edit code
+New chats start without shell access. To let the agent inspect files, edit code
 and run tests, start it in a trusted project directory:
 
 ```sh
@@ -148,9 +148,10 @@ coder --allow-bash "How do I run the tests in this project?"
 ```
 
 **Bash is unsandboxed.** Commands run with your permissions, and their output
-can reach the provider. The flag grants [shell access](doc-for-human/agents.md)
-only for this run. Pass it again when resuming a session if you want the agent
-to run commands.
+can reach the provider. Interactive terminal chats remember [shell access](doc-for-human/agents.md)
+when you resume with `coder -c` or `coder --resume`. Use `coder -c --no-bash`
+to continue the latest chat and revoke its grant. One-shot commands (`-p`)
+still require `--allow-bash` each time.
 
 Most live testing has been with **OpenAI**. We expect all
 [providers and models supported by Freehand](https://github.com/microsoft/FreeHand#models-and-providers)

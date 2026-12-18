@@ -117,9 +117,12 @@ struct Cli {
     /// Maximum model turns per task (default 1000 for -p, unlimited interactively)
     #[arg(long)]
     max_turns: Option<NonZeroU32>,
-    /// Let the model execute unsandboxed Bash commands as you
+    /// Allow unsandboxed Bash as you; remembered for this interactive terminal chat
     #[arg(long)]
     allow_bash: bool,
+    /// Disable Bash and forget the selected terminal chat's grant
+    #[arg(long, conflicts_with = "allow_bash")]
+    no_bash: bool,
     #[arg(long)]
     provider: Option<String>,
     #[arg(long)]

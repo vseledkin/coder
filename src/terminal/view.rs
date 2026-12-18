@@ -304,6 +304,9 @@ impl Screen {
             }
             right.push_span(cost.clone().fg(p.dim));
         }
+        if self.status.shell_dir.is_some() {
+            right.push_span("   Bash enabled".fg(p.accent));
+        }
         let room = w.saturating_sub(right.width() + 4);
         let model = &self.status.model;
         let left = if model.width() + hint.width() + 5 <= room {

@@ -723,7 +723,7 @@ impl Session {
         Ok(s)
     }
 
-    // Permission comes from this invocation. It must never be granted by the transcript.
+    // The caller resolves permission independently of the editable transcript.
     pub fn set_bash(&mut self, enabled: bool) -> Result<()> {
         if self.record.agent != enabled {
             self.needs_context = enabled;
