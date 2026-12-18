@@ -1547,7 +1547,7 @@ mv "$1.new" "$1"
         input.contains("manual revision") && !input.contains("original phrase"),
         "{input}"
     );
-    t.wait("Context edited · 2 → 2 items");
+    t.wait(" ├─ Context edited · 2 → 2 items");
     reply(req, 200, text("verified"));
     t.wait("verified");
     t.wait("shortcuts");
@@ -1556,6 +1556,9 @@ mv "$1.new" "$1"
         serde_json::from_slice(&fs::read(session.join(".state/meta.json")).unwrap()).unwrap();
     assert_eq!(meta["transcript_edits"], 1);
     t.finish();
+    let mut resumed = Terminal::open(&f, &["--resume", id]);
+    resumed.wait(" ├─ Context edited · 2 → 2 items");
+    resumed.finish();
 }
 
 #[test]

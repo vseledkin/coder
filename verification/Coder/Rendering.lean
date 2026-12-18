@@ -99,4 +99,81 @@ def streamCache := samples ⟨(0,0,0),[]⟩ [
   ⟨(20,0,0),[3,2,1]⟩, ⟨(20,1,0),[3,2,1]⟩, ⟨(20,1,0),[3,2,1]⟩,
   ⟨(20,1,0),[3,2,2]⟩, ⟨(20,1,1),[11]⟩]
 
+-- A context notice branches off the command rail. Every continuation keeps
+-- the rail, but selecting the content must not copy any of the gutter.
+def gutter (first : Bool) := if first then " ├─ ".toList else " │  ".toList
+
+theorem notice_gutter (first : Bool) (text : List Char) :
+    (gutter first).length = 4 ∧ (gutter first ++ text).drop 4 = text := by
+  have size : (gutter first).length = 4 := by cases first <;> decide
+  exact ⟨size, by rw [← size, List.drop_left]⟩
+
+-- All characters in this screenshot example occupy one cell. At the tested
+-- widths each word fits on its own. Greedily fill lines with whole words.
+private def fill (room used : Nat) : List String → List Nat
+  | [] => [used]
+  | word :: rest =>
+    let next := used + 1 + word.length
+    if next ≤ room then fill room next rest else used :: fill room word.length rest
+
+def contextGutter := [64,51,30,64].flatMap fun w =>
+  let words := ["edited", "·", "140.1K", "→", "≈112.7K", "tokens", "(-20%)"]
+  (fill (w - 4) "Context".length words).zipIdx.map fun (cells,i) =>
+    [w, (gutter (i == 0)).length, 4, cells]
+
+inductive Marker | title | branch | continuation | interrupted | indent | rail | plain
+
+def Marker.chars : Marker → List Char
+  | .title => gutter true ++ "◇ ".toList
+  | .branch => gutter true
+  | .continuation => gutter false
+  | .interrupted => " ╰─ × ".toList
+  | .indent => "      ".toList
+  | .rail => " │".toList
+  | .plain => []
+
+def Marker.offset : Marker → Nat
+  | .title | .interrupted | .indent => 6
+  | .branch | .continuation => 4
+  | .rail => 2
+  | .plain => 0
+
+theorem copy_notice (m : Marker) (text : List Char) :
+    (m.chars ++ text).drop m.offset = text := by
+  have h : m.chars.length = m.offset := by cases m <;> decide
+  rw [← h, List.drop_left]
+
+def noticeMarker (busy first : Bool) : Marker :=
+  if busy then (if first then .branch else .continuation) else .plain
+
+theorem fixed_margin (busy first : Bool) :
+    (noticeMarker busy first).offset = if busy then 4 else 0 := by
+  cases busy <;> cases first <;> rfl
+
+-- The only suppressed diagnostic is a bare interruption with a TUI receipt.
+def diagnostic (tui interrupted bare : Bool) := !(tui && interrupted && bare)
+
+theorem single_interrupt (tui : Bool) :
+    (diagnostic tui true true).toNat + tui.toNat = 1 := by cases tui <;> rfl
+
+theorem keep_detail (tui interrupted : Bool) : diagnostic tui interrupted false = true := by
+  simp [diagnostic]
+
+private def row (w : Nat) (m : Marker) (n : Nat) := [w, m.ctorIdx, m.offset, n]
+
+private def wrapped (w : Nat) (first : Bool) (words : List String) :=
+  let sizes := fill (w - 4) (words.headD "").length words.tail
+  sizes.zipIdx.map fun (size, i) => row w (noticeMarker true (first && i == 0)) size
+
+def noticeRows := [64,22,16,64].flatMap fun w =>
+  let room := w - Marker.interrupted.offset
+  let n := "Interrupted".length
+  [row w (noticeMarker false true) "Before".length, row w .title "Read files".length] ++
+  wrapped w false ["First", "line", "and", "some", "more", "text."] ++ wrapped w false ["Second", "line."] ++
+  wrapped w true ["Context", "warning:", "retry", "shortly."] ++ wrapped w false ["Next", "step"] ++
+  wrapped w true ["-failure", "detail"] ++
+  [row w .rail 0, row w .interrupted (min n room)] ++
+  (if n > room then [row w .indent (n - room)] else []) ++
+  [row w (noticeMarker false true) "After".length]
+
 end Coder.Rendering

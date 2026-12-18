@@ -995,6 +995,58 @@ fn ruler_distinguishes_early_compaction_from_reserved_space() {
 }
 
 #[test]
+fn context_edits_keep_the_command_gutter_and_copy_only_the_notice() {
+    use super::{Entry, Step};
+    let mut s = Screen::default();
+    for cmd in ["echo one", "echo two"] {
+        s.update(Update::Tool(Step::new(cmd.into(), String::new(), false)));
+        s.update(Update::ToolEnd("[exit 0]".into()));
+    }
+    let note = crate::history::edit_note(&serde_json::json!({
+        "tokens_before":140100, "tokens_after_est":112700
+    }));
+    assert_eq!(note, "Context edited · 140.1K → ≈112.7K tokens (-20%)");
+    s.update(Update::Edit {
+        live: None,
+        note: note.clone(),
+        counts: None,
+        animate: false,
+    });
+    s.log.push(Entry::Reply("Next reply".into()));
+    let mut observed = Vec::new();
+    for width in [64, 51, 30, 64] {
+        s.drag = None;
+        let screen = lines(&draw(&mut s, width, 24));
+        let first = screen
+            .iter()
+            .position(|line| line.contains("Context edited"))
+            .unwrap();
+        let end = screen
+            .iter()
+            .position(|line| line.contains("Next reply"))
+            .unwrap()
+            - 1;
+        assert_eq!(screen[first - 1], " ├─ Ran 2 shell commands");
+        assert_eq!(screen[end], " │");
+        for (i, line) in screen[first..end].iter().enumerate() {
+            let prefix = if i == 0 { " ├─ " } else { " │  " };
+            assert!(line.starts_with(prefix), "{line:?}");
+            let text = line.strip_prefix(prefix).unwrap();
+            observed.push([
+                usize::from(width),
+                line.chars().count() - text.chars().count(),
+                usize::from(s.copy_rows[first + i].prefix),
+                text.chars().count(),
+            ]);
+        }
+        s.drag = Some(((first as u16, 0), ((end - 1) as u16, width - 1)));
+        draw(&mut s, width, 24);
+        assert_eq!(s.selection, note);
+    }
+    crate::receipts::observe("contextGutter.json", &observed);
+}
+
+#[test]
 fn ruler_updates_every_edit_but_animates_only_substantial_text_changes() {
     let mut s = Screen::default();
     s.status.budget = Some(astra_budget(10_000));
@@ -2249,4 +2301,56 @@ fn preview_space_survives_bursts_but_never_keeps_previous_output() {
         }
     }
     crate::receipts::observe("previewHold.json", &rows);
+}
+
+#[test]
+fn notices_keep_their_turn_and_copy_boundaries_across_reflow() {
+    let mut s = Screen {
+        thinking: "full".into(),
+        ..Default::default()
+    };
+    s.update(Update::Output("Before".into(), true));
+    s.update(Update::Active(true));
+    s.update(Update::Thought(
+        "**Reading files**\n\nFirst line and some more text.\nSecond line.".into(),
+    ));
+    s.update(Update::ThoughtEnd(true));
+    s.update(Update::Output(
+        "Context warning: retry shortly.\nNext step".into(),
+        true,
+    ));
+    s.update(Update::Output("-failure detail".into(), false));
+    s.update(Update::Receipt("interrupted".into()));
+    s.update(Update::Output("After".into(), true));
+    let mut trace = Vec::new();
+    for width in [64, 22, 16, 64] {
+        s.drag = None;
+        let screen = lines(&draw(&mut s, width, 40));
+        let first = screen.iter().position(|r| r == "Before").unwrap();
+        let last = screen.iter().position(|r| r == "After").unwrap();
+        let rows = &screen[first..=last];
+        assert!(rows[1].starts_with(" ├─ ◇ Read"), "{rows:?}");
+        for (i, row) in rows.iter().enumerate() {
+            let (kind, prefix) = [" ├─ ◇ ", " ├─ ", " │  ", " ╰─ × ", "      ", " │", ""]
+                .into_iter()
+                .enumerate()
+                .find(|(_, p)| row.starts_with(p))
+                .unwrap();
+            let offset = usize::from(s.copy_rows[first + i].prefix);
+            assert_eq!(prefix.chars().count(), offset, "{row:?}");
+            trace.push([
+                usize::from(width),
+                kind,
+                offset,
+                row.chars().count() - offset,
+            ]);
+        }
+        s.drag = Some(((first as u16, 0), (last as u16, width - 1)));
+        draw(&mut s, width, 40);
+        assert_eq!(
+            s.selection,
+            "Before\nRead files\nFirst line and some more text.\nSecond line.\nContext warning: retry shortly.\nNext step\n-failure detail\n\nInterrupted\nAfter"
+        );
+    }
+    crate::receipts::observe("noticeRows.json", &trace);
 }

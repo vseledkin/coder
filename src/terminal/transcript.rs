@@ -32,6 +32,8 @@ pub(super) enum Entry {
     Attachments(Vec<String>),
     Reply(String),
     Note(String, bool),
+    Branch(String, bool),
+    Summary(String),
     Commands(Vec<Step>),
     Done(String, bool),
 }
@@ -299,7 +301,7 @@ pub fn reply(s: &str, width: usize, p: Theme, streaming: bool, out: &mut Rows) {
 }
 
 fn append_lines(
-    lines: Vec<markdown::RichLine>,
+    lines: impl IntoIterator<Item = markdown::RichLine>,
     w: usize,
     p: Theme,
     mut first: bool,
@@ -405,21 +407,55 @@ fn render(e: &Entry, width: usize, height: usize, expanded: bool, p: Theme, out:
                 }
             }
         }
+        Entry::Summary(text) => {
+            let mut lines = text.lines();
+            if let Some(title) = lines.next() {
+                // The diamond belongs to the gutter, not the copied title.
+                let start = out.copy.len();
+                append_lines(
+                    [Row::from(title.to_owned().fg(p.dim)).into()],
+                    width.saturating_sub(6).max(1),
+                    p,
+                    true,
+                    out,
+                );
+                if let Some(row) = out.lines.get_mut(start) {
+                    row.spans.insert(1, "◇ ".fg(p.dim));
+                    out.copy[start].prefix = 6;
+                }
+                append_lines(
+                    lines.map(|line| Row::from(line.to_owned().fg(p.dim)).into()),
+                    width.saturating_sub(4).max(1),
+                    p,
+                    false,
+                    out,
+                );
+            }
+        }
         Entry::Commands(steps) => commands::render(steps, width, height, expanded, p, out),
         Entry::Done(text, ok) => {
             out.part(Row::from(" │".fg(p.rule)), 2, "\n");
-            out.push(Row::from(vec![
-                " ╰─ ".fg(p.rule),
-                if *ok {
-                    "✓ ".fg(p.ok)
-                } else {
-                    "× ".fg(p.err)
+            let mark = if *ok {
+                "✓ ".fg(p.ok)
+            } else {
+                "× ".fg(p.err)
+            };
+            wrap_each(
+                Row::from(text.clone().fg(p.dim)),
+                width.saturating_sub(6).max(1),
+                |mut row, before, start| {
+                    if start == 0 {
+                        row.spans.insert(0, mark.clone());
+                        row.spans.insert(0, " ╰─ ".fg(p.rule));
+                    } else {
+                        row.spans.insert(0, "      ".into());
+                    }
+                    out.part(row, 6, before);
                 },
-                text.clone().fg(p.dim),
-            ]));
+            );
         }
-        Entry::Note(s, dim) => {
-            for line in s.lines() {
+        Entry::Note(s, dim) | Entry::Branch(s, dim) => {
+            let lines = s.lines().map(|line| {
                 let style = if *dim {
                     p.dim
                 } else if line.starts_with('+') {
@@ -429,11 +465,19 @@ fn render(e: &Entry, width: usize, height: usize, expanded: bool, p: Theme, out:
                 } else {
                     p.text
                 };
-                for (row, before) in wrap(
-                    Line::styled(line.to_owned(), Style::default().fg(style)),
-                    width,
-                ) {
-                    out.part(row, 0, before);
+                Line::styled(line.to_owned(), Style::default().fg(style))
+            });
+            if matches!(e, Entry::Branch(..)) {
+                append_lines(
+                    lines.map(Into::into),
+                    width.saturating_sub(4).max(1),
+                    p,
+                    true,
+                    out,
+                );
+            } else {
+                for line in lines {
+                    wrap_each(line, width, |row, before, _| out.part(row, 0, before));
                 }
             }
         }

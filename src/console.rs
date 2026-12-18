@@ -466,7 +466,15 @@ pub fn run(
                 .turn(&mut session, &route, line, Some(&input))
                 .and_then(|turn| turn.answer)
             {
-                ui_eprintln!("{error:#}");
+                // The TUI receipt already displays a bare interruption. Keep
+                // any additional diagnostics, and never hide plain-mode errors.
+                let message = format!("{error:#}");
+                if !crate::terminal::enabled()
+                    || driver.receipt != Some("interrupted")
+                    || message != "Interrupted"
+                {
+                    ui_eprintln!("{message}");
+                }
             }
         }
     }

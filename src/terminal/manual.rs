@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Entry, Input, Origin, Screen, UPDATES, Update};
+use super::{Input, Origin, Screen, UPDATES, Update};
 use std::{
     sync::{
         Arc,
@@ -41,10 +41,7 @@ impl Screen {
             self.status.shell_dir.clone(),
             self.session_id.clone(),
         ) else {
-            self.log.push(Entry::Note(
-                "Start with --allow-bash to run commands.".into(),
-                true,
-            ));
+            self.notice("Start with --allow-bash to run commands.".into(), true);
             return;
         };
         let cancel = Arc::new(AtomicBool::new(false));
@@ -88,8 +85,7 @@ impl Screen {
         match result {
             Err(_) => {
                 self.log.update_foreground("[stopped]".into(), true);
-                self.log
-                    .push(Entry::Note("Manual command failed".into(), true));
+                self.notice("Manual command failed".into(), true);
             }
             Ok(Some(text)) if !job.cancel.load(Ordering::Relaxed) => {
                 if self.busy.is_some() {
@@ -97,7 +93,7 @@ impl Screen {
                         origin: Origin::Shell,
                         ..text.into()
                     });
-                    self.log.push(Entry::Note("The model will see this output at its next step (!! runs without sharing).".into(), true));
+                    self.notice("The model will see this output at its next step (!! runs without sharing).".into(), true);
                 } else {
                     // The provider finished first. Reclaim the session lock on
                     // the main thread before writing any idle context.

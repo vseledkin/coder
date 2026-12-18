@@ -90,6 +90,8 @@ def activityDelay := Terminal.activityDelay
 def frameWrites := Terminal.frameWrites
 def streamCache := Rendering.streamCache
 def previewHold := Rendering.previewHold
+def contextGutter := Rendering.contextGutter
+def noticeRows := Rendering.noticeRows
 
 open Pricing in
 def cachePrices : List (List Nat) :=
