@@ -144,7 +144,8 @@ pub(super) fn tools(
         return Ok(());
     };
     let enabled = selected == "on";
-    if enabled == s.record.agent {
+    // Disable must retry a failed durable revocation even when locally off.
+    if enabled && s.record.agent {
         return Ok(());
     }
     // A failed write must not enable execution. A failed removal must not

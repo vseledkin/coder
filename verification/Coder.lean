@@ -60,6 +60,7 @@ def progressNotes := Progress.requests
 def hookLists := Hooks.runs
 def launchConflicts := Invocation.runs
 def bashGrants := BashGrants.runs
+def toolsRepair := BashGrants.repairRuns
 def toolsMenu := BashGrants.menuRuns
 def choicePackets := Choice.packets
 def primaryChoice := Choice.runs

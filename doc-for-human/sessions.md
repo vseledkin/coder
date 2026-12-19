@@ -83,7 +83,9 @@ the new provider gets a fresh request UUID.
 In an idle full-screen chat, type `/tools`, select **Enable Bash** or
 **Disable Bash** with the arrow keys, and press Enter. Esc keeps the current
 setting. This changes both the model's Bash tool and your `!` and `!!` commands
-without starting a new chat. It does not change project trust.
+without starting a new chat. It does not change project trust. If the saved
+permission cannot be removed, Bash stays off locally. Repair the grants
+folder and select **Disable Bash** again before closing the chat.
 
 An interactive terminal chat remembers this choice just like `--allow-bash`
 or `--no-bash`. If you open a print-mode session in the full-screen UI, the

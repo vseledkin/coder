@@ -2613,10 +2613,32 @@ fn tools_does_not_grant_from_text_or_failed_storage() {
     t.wait("Disable Bash");
     t.send("\x1b[A\r");
     t.wait_for("saved grant could not be removed", "Bash enabled");
-    t.send("check again\r");
-    assert!(!offered_bash(&f));
-    t.wait("shortcuts");
+    fs::remove_file(&grants).unwrap();
+    fs::rename(f.home.path().join("saved-grants"), &grants).unwrap();
+    let mut rows = Vec::new();
+    let mut inspect = |t: &mut Terminal, saved: bool| {
+        t.send("check again\r");
+        t.wait("esc to interrupt");
+        let offered = offered_bash(&f);
+        t.wait("shortcuts");
+        let exists = fs::read_dir(&grants).unwrap().next().is_some();
+        assert_eq!((offered, exists), (false, saved));
+        rows.push(vec![u64::from(offered), u64::from(exists)]);
+    };
+    inspect(&mut t, true);
+    for _ in 0..2 {
+        t.send("/tools\r");
+        t.wait("❯ Disable Bash");
+        t.send("\r");
+        t.wait_for("shortcuts", "Enable Bash");
+        inspect(&mut t, false);
+    }
     t.finish();
+    let mut t = Terminal::open(&f, &["-c"]);
+    t.wait("shortcuts");
+    inspect(&mut t, false);
+    t.finish();
+    super::design::observe("toolsRepair.json", &rows);
 }
 
 #[test]

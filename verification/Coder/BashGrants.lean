@@ -98,21 +98,33 @@ def menu (c : Chat) (k id : Nat) (eligible unlocked stored : Bool) (pick : Optio
   match pick with
   | none => c
   | some on =>
-    if !unlocked || on == c.active then c
+    if !unlocked || (on && c.active) then c
     else if eligible && !stored then ⟨c.grants, false⟩
     else ⟨write c.grants ⟨k,id,eligible,if on then .allow else .revoke⟩, on⟩
 
 theorem no_consent (c : Chat) (k id : Nat) (eligible unlocked stored : Bool) (pick : Option Bool)
-    (blocked : unlocked = false ∨ pick = none ∨ pick = some c.active) :
+    (blocked : unlocked = false ∨ pick = none ∨ (pick = some true ∧ c.active = true)) :
     menu c k id eligible unlocked stored pick = c := by
   rcases blocked with h|h|h
   · cases pick <;> simp [menu, h]
   · rw [h]; rfl
-  · simp [menu, h]
+  · simp [menu, h.1, h.2]
+
+-- Explicit Disable is a revocation even if a failed removal has already
+-- turned off the live session. It must not depend on the old identity.
+theorem repair (c : Chat) (k id nextId : Nat) :
+    let failed := menu c k id true true false (some false)
+    let off := menu failed k id true true true (some false)
+    failed.active = false ∧ failed.grants = c.grants ∧ off.active = false ∧
+      enabled off.grants ⟨k,nextId,true,.inheritGrant⟩ = false ∧
+      menu off k id true true true (some false) = off := by
+  simp [menu, enabled, write]
+  funext other
+  by_cases h : other = k <;> simp [write,h]
 
 theorem failed_change (c : Chat) (k id : Nat) (on : Bool) (changed : on ≠ c.active) :
     menu c k id true true false (some on) = ⟨c.grants,false⟩ := by
-  simp [menu, changed]
+  cases on <;> simp [menu, Ne.symm changed]
 
 theorem change_persists (c : Chat) (k id : Nat) (on : Bool) (changed : on ≠ c.active) :
     let next := menu c k id true true true (some on)
@@ -147,5 +159,14 @@ def menuRuns :=
   let off := menu restored 0 0 true true true (some false)
   let locked := menu (resume off) 0 0 true false true (some true)
   [start,granted,kept,restored,off,resume off,locked].map observeMenu
+
+def repairRuns :=
+  let start := menu ⟨fun _ => none,false⟩ 0 0 true true true (some true)
+  let disable (c : Chat) (stored : Bool) := menu c 0 0 true true stored (some false)
+  let failed := disable start false
+  let removed := disable failed true
+  let again := disable removed true
+  let resumed := {again with active := enabled again.grants ⟨0,0,true,.inheritGrant⟩}
+  [failed,removed,again,resumed].map fun c => [c.active.toNat,(c.grants 0).isSome.toNat]
 
 end Coder.BashGrants

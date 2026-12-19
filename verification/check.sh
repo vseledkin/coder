@@ -498,6 +498,8 @@ reject_changed_observation resolvedCatalog 'a stale OpenAI context limit' \
     's/1050000,0,128000/272000,0,128000/'
 reject_changed_observation pickerScope 'a stale login supplying suggestions' \
     's/\[0,1,2,0,0\]/[0,1,2,0,1]/'
+reject_changed_observation toolsRepair 'a stale grant after retrying Disable' \
+    's/0,1\],\[0,0/0,1],[0,1/'
 reject_changed_observation toolsMenu 'a manual command running after Bash was disabled' \
     's/1,1,1,1\],\[0,0,0,0/1,1,1,1],[0,0,1,0/'
 reject_changed_observation conversionPairs 'an encrypted provider record crossing endpoints' \
