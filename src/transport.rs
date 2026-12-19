@@ -1011,6 +1011,47 @@ fn overflow(message: &str) -> bool {
     !throttled(message) && OVERFLOW.is_match(message)
 }
 
+// Socket traffic restarts the idle wait. Heartbeats do not buy more time
+// against the separate four-interval limit on streams without reply data.
+struct StreamIdle {
+    idle: Duration,
+    progress: tokio::time::Instant,
+}
+
+impl StreamIdle {
+    fn remaining(&self, now: tokio::time::Instant) -> Duration {
+        (self.idle * 4)
+            .saturating_sub(now.duration_since(self.progress))
+            .min(self.idle)
+    }
+
+    fn packet(&mut self, kind: &str, now: tokio::time::Instant) {
+        if !matches!(kind, "ping" | "keepalive") {
+            self.progress = now;
+        }
+    }
+}
+
+#[test]
+fn heartbeat_deadlines_follow_reply_progress() {
+    let start = tokio::time::Instant::now();
+    let mut rows = Vec::new();
+    for kind in ["ping", "keepalive", "response.output_text.delta"] {
+        let mut stream = StreamIdle {
+            idle: Duration::from_millis(150),
+            progress: start,
+        };
+        let at = |ms| start + Duration::from_millis(ms);
+        for ms in [100, 200, 300, 400, 500] {
+            stream.packet(kind, at(ms));
+        }
+        let row = [500, 599, 600, 1099, 1100].map(|ms| stream.remaining(at(ms)).as_millis());
+        assert_eq!(row[2] > 0, kind == "response.output_text.delta");
+        rows.push(row);
+    }
+    crate::receipts::observe("heartbeatDeadlines.json", &rows);
+}
+
 async fn decode(
     mut response: reqwest::Response,
     control: Option<&Control>,
@@ -1033,12 +1074,13 @@ async fn decode(
     let mut event = String::new();
     let mut data = String::new();
     let mut decoder = crate::stream::Decoder::default();
-    // Bytes keep the socket alive. Only reply data extends the longer stall deadline.
-    let grace = idle * 4;
-    let mut progress = tokio::time::Instant::now();
+    let mut stream = StreamIdle {
+        idle,
+        progress: tokio::time::Instant::now(),
+    };
     loop {
         let remaining = if sse {
-            grace.saturating_sub(progress.elapsed()).min(idle)
+            stream.remaining(tokio::time::Instant::now())
         } else {
             idle
         };
@@ -1105,9 +1147,7 @@ async fn decode(
                 } else {
                     field(&packet, "type").unwrap_or(&event)
                 };
-                if !matches!(kind, "ping" | "keepalive") {
-                    progress = tokio::time::Instant::now();
-                }
+                stream.packet(kind, tokio::time::Instant::now());
                 // Only final usage is evidence: an Anthropic message_start
                 // or an intermediate delta can contain partial counters.
                 if let Some(state) = submission

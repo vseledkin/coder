@@ -46,6 +46,12 @@
 - `coder stats` counts a recovered charge once, on its original day, even if a
   session and its fork both recover it.
 
+### Session fixes
+
+- Coder now picks up edits to `prompt.md` on the next interactive turn even
+  when an editor preserves the file size and modification time. Placeholders
+  expand in the request without rewriting the template on disk.
+
 ### Upgrading
 
 - If you selected a key with `--api-key-env`, it must be available on every

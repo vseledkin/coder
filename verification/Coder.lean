@@ -74,6 +74,7 @@ def ignoredPaths := Worktree.runs
 def productRuns := Product.runs
 def terminalJourney := Product.Interactive.runs
 def replyFaults := Faults.runs
+def heartbeatDeadlines := Retry.Heartbeat.runs
 def retryLayers := Retry.runs
 def folderTrust := Trust.runs
 def loginCallbacks := Login.runs

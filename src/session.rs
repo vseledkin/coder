@@ -136,6 +136,7 @@ pub struct Session {
     generation: u64,
     pub extra: Value,
     template: String,
+    prompt_hash: Option<[u8; 32]>,
     saved_bytes: usize,
     /// Only for display until the next provider reply reports actual usage.
     pub(crate) context_estimate: Option<u64>,
@@ -203,6 +204,18 @@ const PENDING: &str = ".state/pending.json";
 fn read<T: serde::de::DeserializeOwned>(dir: &Store, path: &str) -> Result<T> {
     let raw = files::read(dir, path).with_context(|| format!("Cannot read {path}"))?;
     serde_json::from_slice(&raw).with_context(|| format!("Invalid {path}"))
+}
+
+fn stored_prompt(dir: &Store) -> Result<Option<String>> {
+    match files::text(dir, "prompt.md") {
+        Ok(template) => Ok(Some(template)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn prompt_hash(source: &str) -> [u8; 32] {
+    Sha256::digest(source.as_bytes()).into()
 }
 
 fn instructions(
@@ -680,14 +693,12 @@ impl Session {
                 json!(project::Project::at(&record.cwd)?.trusted(settings));
         }
         let stored = if resume || task {
-            match files::text(&dir, "prompt.md") {
-                Ok(template) => Some(template),
-                Err(e) if e.kind() == ErrorKind::NotFound => None,
-                Err(e) => return Err(e.into()),
-            }
+            stored_prompt(&dir)?
         } else {
             None
         };
+        // Track the file as read, before replacing chat defaults or placeholders.
+        let prompt_hash = stored.as_deref().map(prompt_hash);
         let template = if let Some(template) =
             stored.filter(|s| task || s.trim_end() != CHAT_PROMPT)
         {
@@ -736,6 +747,7 @@ impl Session {
             status_line,
             extra,
             template,
+            prompt_hash,
             saved_bytes: 0,
             context_estimate: None,
             needs_context: false,
@@ -1244,14 +1256,23 @@ impl Session {
         )
     }
 
-    fn write_prompt(&self) -> Result<()> {
+    fn write_prompt(&mut self) -> Result<()> {
         let prompt = if self.record.agent {
             &self.template
         } else {
             &self.instructions
         };
-        self.dir
-            .write("prompt.md", prompt.trim_end_matches('\n').as_bytes())
+        let source = prompt.trim_end_matches('\n');
+        self.dir.write("prompt.md", source.as_bytes())?;
+        // Store::write appends one newline, just as it does for the transcript.
+        self.prompt_hash = Some(
+            Sha256::new()
+                .chain_update(source.as_bytes())
+                .chain_update(b"\n")
+                .finalize()
+                .into(),
+        );
+        Ok(())
     }
 
     fn load_shared(&mut self, fork: bool, task: bool) -> Result<Option<Migration>> {

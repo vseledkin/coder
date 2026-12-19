@@ -363,7 +363,8 @@ reject_changed_observation scrollNotices 'a notice displacing the live reply' 's
 reject_changed_observation scrollRetention 'an eviction moving the anchored note' 's/10001,9978,9988/10001,9979,9989/'
 reject_changed_observation scrollAnchor 'a viewport drifting three lines as the agent writes' 's/45,21,30/45,24,33/'
 reject_changed_observation ptyGeometry 'the parent terminal overriding the fixture window' 's/22,98,22,98/22,98,24,80/'
-reject_changed_observation promptReload 'a duplicate progress section on the second reload' 's/\[1,1,1\]/[1,1,2]/'
+reject_changed_observation promptReload 'a stale prompt after a same-stamp edit' 's/101,32,49,32,60/101,32,48,32,60/'
+reject_changed_observation promptReload 'a duplicate progress section on the second reload' 's/\[1,1,1,1\]/[1,1,2,1]/'
 reject_changed_observation promptReload 'a rewritten placeholder on disk' 's/123,116,114,97,110/60,116,114,97,110/'
 reject_changed_observation progressNotes 'an invisible update resetting the reminder budget' 's/1,1,1,1,1,1,2/0,1,1,1,1,1,2/'
 reject_changed_observation timedNotes 'an early reminder after 59 seconds' 's/0,1,0,0,2/0,1,0,2,0/'
@@ -375,6 +376,7 @@ reject_changed_observation uniqueUsage 'a repeated snapshot billed as another ca
     's/\[1,20,1,1,1\]/[2,20,1,2,1]/'
 reject_changed_observation ignoredPaths 'an ignored file overwritten during merge' \
     's/\[0,0,0,1,0\]/[0,1,1,0,0]/'
+reject_changed_observation heartbeatDeadlines 'a heartbeat extending the stall deadline' 's/100,1,0,0,0/100,1,150,0,0/'
 reject_changed_observation retryLayers 'a second request after a zero wait budget' \
     's/\[1,1,0\]/[1,2,0]/'
 reject_changed_observation folderTrust 'a refusal also revoking trust in a neighboring folder' \

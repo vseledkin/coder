@@ -1715,12 +1715,32 @@ fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
     let path = dir.join("prompt.md");
     let config = dir.join("config.json");
     let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    use std::os::unix::fs::MetadataExt;
+    let stamp = |file: &std::path::Path| {
+        let m = fs::metadata(file).unwrap();
+        (m.ino(), m.len(), m.modified().unwrap())
+    };
     let mut observations = Vec::new();
     for (i, enabled) in [true, true, false].into_iter().enumerate() {
         let custom = format!("Template {i} {{transcript_path}} · {{image_part}}  ");
+        let before = [stamp(&path), stamp(&config)];
         fs::write(&path, &custom).unwrap();
         cfg["progress_updates"] = json!(enabled);
         fs::write(&config, cfg.to_string()).unwrap();
+        // Simulate an editor preserving mtimes on a same-length rewrite.
+        // Neither the template nor the unchanged config may give a stat hint.
+        if i == 1 {
+            for (file, old) in [&path, &config].into_iter().zip(before) {
+                fs::File::options()
+                    .write(true)
+                    .open(file)
+                    .unwrap()
+                    .set_modified(old.2)
+                    .unwrap();
+                assert_eq!(stamp(file), old);
+            }
+        }
+        let same_stamp = [stamp(&path), stamp(&config)] == before;
         t.send("continue\r");
         let mut req = f.request("/responses");
         let data = body(&mut req);
@@ -1729,7 +1749,10 @@ fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
             "Template {i} {} · an input_image part  ",
             dir.join("transcript.json").display()
         );
-        assert!(prompt.starts_with(&expected), "{prompt}");
+        assert!(
+            prompt.starts_with(&expected),
+            "wrong instructions for edit {i}"
+        );
         let sections = prompt.matches("## Progress updates").count();
         assert_eq!(sections, usize::from(enabled));
         if !enabled {
@@ -1748,7 +1771,12 @@ fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
             .split_once("\n## Progress updates")
             .map_or(prompt, |(body, _)| body);
         let normalized = body.replace(dir.to_str().unwrap(), "<session>");
-        observations.push(vec![i as u64, enabled.into(), sections as u64]);
+        observations.push(vec![
+            i as u64,
+            enabled.into(),
+            sections as u64,
+            same_stamp.into(),
+        ]);
         observations.push(normalized.chars().map(u64::from).collect());
         observations.push(saved.chars().map(u64::from).collect());
     }

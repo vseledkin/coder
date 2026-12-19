@@ -6,10 +6,12 @@ inductive Part where
   | text (s : String)
   | transcript
   | image
+  deriving DecidableEq
 
 structure Edit where
   template : List Part
   progress : Bool
+  deriving DecidableEq
 
 structure Result where
   body : String
@@ -27,6 +29,19 @@ def expand (path : String) := render path "an input_image part"
 
 def reload (path : String) (edit : Edit) : Result :=
   ⟨expand path edit.template, if edit.progress then [()] else [], source edit.template⟩
+
+-- Treat equal content fingerprints as equal parsed input. A stat match
+-- alone cannot justify reuse, even when the progress setting is unchanged.
+def refresh (path : String) (cached disk : Edit) (sameStamp : Bool) : Result :=
+  if sameStamp = true ∧ cached = disk then reload path cached else reload path disk
+
+theorem fresh (path : String) (cached disk : Edit) (sameStamp : Bool) :
+    refresh path cached disk sameStamp = reload path disk := by
+  unfold refresh
+  split
+  · rename_i h
+    rw [h.2]
+  · rfl
 
 /-- Each edit supplies the next request and survives on disk, in order. -/
 theorem history (path : String) (edits : List Edit) :
@@ -54,8 +69,10 @@ private def codes (s : String) := s.toList.map Char.toNat
 
 def runs : List (List Nat) :=
   [true, true, false].zipIdx.flatMap fun (enabled, i) =>
-    let parts := template ("Template " ++ toString i ++ " ") " · " "  "
-    let result := reload "<session>/transcript.json" ⟨parts, enabled⟩
-    [[i, enabled.toNat, result.sections.length], codes result.body, codes result.saved]
+    let edit := fun (n : Nat) (on : Bool) =>
+      Edit.mk (template ("Template " ++ toString n ++ " ") " · " "  ") on
+    let sameStamp := i == 1
+    let result := refresh "<session>/transcript.json" (edit (i - 1) true) (edit i enabled) sameStamp
+    [[i, enabled.toNat, result.sections.length, sameStamp.toNat], codes result.body, codes result.saved]
 
 end Coder.PromptReload

@@ -89,6 +89,33 @@ def runs : List (List Nat) :=
     let (events, ok) := run c r s cap 0 0 0 failures
     i :: (events.length / 2 + 1) :: ok.toNat :: events
 
+-- Milliseconds on a monotone clock. Each socket read can wait one idle
+-- interval, but only a non-heartbeat packet resets the stall deadline.
+namespace Heartbeat
+
+def remaining (idle last now : Nat) := min idle (last + 4 * idle - now)
+
+def packet (last : Nat) (event : Nat × Bool) := if event.2 then event.1 else last
+
+theorem stall (idle last now : Nat) (times : List Nat) (expired : last + 4 * idle ≤ now) :
+    remaining idle ((times.map (·, false)).foldl packet last) now = 0 := by
+  have unchanged : (times.map (·, false)).foldl packet last = last := by
+    induction times with
+    | nil => rfl
+    | cons t ts ih => simpa [packet] using ih
+  simp [unchanged, remaining, Nat.sub_eq_zero_of_le expired]
+
+theorem reset (idle last now : Nat) :
+    remaining idle (packet last (now, true)) now = idle := by
+  simp [packet, remaining]
+  omega
+
+def runs := [false, false, true].map fun reply =>
+  let last := [100, 200, 300, 400, 500].foldl (fun prev t => packet prev (t, reply)) 0
+  [500, 599, 600, 1099, 1100].map (remaining 150 last)
+
+end Heartbeat
+
 def Step.rust : Step → String
   | .request => "Step::Request"
   | .reconnect => "Step::Reconnect"

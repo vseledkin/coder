@@ -536,6 +536,7 @@ core trace_listing::trace_accepts_python_ties_and_previous_coder_rounding
 core trace_listing::trace_lists_turns_outcomes_and_edits_in_order
 core trace_listing::verification_reports_every_bad_request_without_exporting_it
 core transport::proxy::tests::proxy_bypass_and_authority
+core transport::heartbeat_deadlines_follow_reply_progress heartbeatDeadlines
 core transport::retry::tests::delay_parses_dates_and_finite_seconds
 core transport::retry::tests::reconnection_waits_level_off_after_a_minute
 core vertex::a_stalled_token_exchange_obeys_the_task_deadline
