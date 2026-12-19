@@ -336,7 +336,9 @@ fn select(store: &Store, route: &Route) -> Result<Credential> {
     if !route.own()
         && let Some(name) = &route.key
     {
-        bail!("Missing {name}. Set {name} or run coder login --key-env {name}.");
+        bail!(
+            "Missing {name}. Set {name}, run coder login --key-env {name}, or select another key with --api-key-env."
+        );
     }
     if !route.own() {
         return Ok(Credential::None);
