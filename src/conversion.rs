@@ -326,6 +326,37 @@ fn chat(item: &Value, out: &mut Vec<Value>) {
     }
 }
 
+// Rebuild Responses records even for another Responses endpoint. Never
+// forward an opaque record, annotation or file handle by cloning the item.
+fn portable_response(item: &Value) -> Option<Value> {
+    match field(item, "type") {
+        Some("function_call") => Some(json!({
+            "type":"function_call", "call_id":field(item,"call_id")?,
+            "name":field(item,"name")?, "arguments":field(item,"arguments").unwrap_or("{}")
+        })),
+        Some("function_call_output") => {
+            let output = &item["output"];
+            let body = if output.is_array() {
+                Value::Array(parts(output, RESPONSES, false))
+            } else {
+                json!(plain(output))
+            };
+            Some(
+                json!({"type":"function_call_output", "call_id":field(item,"call_id")?, "output":body}),
+            )
+        }
+        Some("message") | None => {
+            let role = field(item, "role")?;
+            if !matches!(role, "user" | "assistant" | "system" | "developer") {
+                return None;
+            }
+            let body = parts(&item["content"], RESPONSES, role == "assistant");
+            (!body.is_empty()).then(|| json!({"type":"message","role":role,"content":body}))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn convert(items: &[Value], src: &str, dst: &str, messages: &mut [Value]) -> Vec<Value> {
     let mut out = Vec::with_capacity(items.len());
     let mut offsets = Vec::with_capacity(items.len());
@@ -334,28 +365,15 @@ pub(crate) fn convert(items: &[Value], src: &str, dst: &str, messages: &mut [Val
         let start = out.len();
         for item in batch {
             offsets.push(out.len());
-            if src == RESPONSES && dst == RESPONSES {
-                // A different Responses service cannot reuse encrypted reasoning
-                // or provider item IDs. Keep call IDs paired with their outputs.
-                if item["type"] != "reasoning" {
-                    let mut visible = item.clone();
-                    if let Some(fields) = visible.as_object_mut() {
-                        fields.remove("id");
-                    }
-                    out.push(visible);
-                }
-            } else if dst == RESPONSES {
-                expand(item, &mut out);
+            if src == RESPONSES {
+                expanded.extend(portable_response(item));
             } else {
-                let emit = if dst == ANTHROPIC { anthropic } else { chat };
-                if src == RESPONSES {
-                    emit(item, &mut out);
-                } else {
-                    expand(item, &mut expanded);
-                    for v in expanded.drain(..) {
-                        emit(&v, &mut out);
-                    }
-                }
+                expand(item, &mut expanded);
+            }
+            match dst {
+                RESPONSES => out.append(&mut expanded),
+                ANTHROPIC => expanded.drain(..).for_each(|v| anthropic(&v, &mut out)),
+                _ => expanded.drain(..).for_each(|v| chat(&v, &mut out)),
             }
         }
         // Images extracted from results become user messages. Keep every result
@@ -424,6 +442,16 @@ mod tests {
                 assert_eq!(converted.len(), 4);
                 converted
             };
+            items[0]["id"] = json!("bound-data");
+            items[0]["content"][0]["annotations"] = json!([{"file_id":"bound-data"}]);
+            items[1]["encrypted_content"] = json!("bound-data");
+            if via == RESPONSES {
+                items[3]["encrypted_content"] = json!("bound-data");
+                items[5]["provider_metadata"] = json!("bound-data");
+                items.push(json!({"type":"compaction","encrypted_content":"bound-data"}));
+                items
+                    .push(json!({"type":"new_internal","role":"assistant","content":"bound-data"}));
+            }
             if via == CHAT {
                 items[1]["reasoning_content"] = json!("omit");
             } else if via == ANTHROPIC {
@@ -436,6 +464,7 @@ mod tests {
                 let other = convert(&items, via, next, &mut []);
                 let serialized = serde_json::to_string(&other).unwrap();
                 assert!(!serialized.contains("omit"));
+                assert!(!serialized.contains("bound-data"), "{via} -> {next}");
                 if next == RESPONSES {
                     assert_eq!(other, expected);
                 } else {
@@ -450,6 +479,7 @@ mod tests {
                     serialized.matches("look").count(),
                     serialized.matches("checking").count(),
                     serialized.matches("QUJD").count(),
+                    serialized.matches("bound-data").count(),
                 ];
                 // Read native slots with the same parser used by resume, not
                 // by converting back through the encoder under test.

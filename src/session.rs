@@ -445,7 +445,7 @@ impl Session {
                     &mut items,
                     route,
                     &format!(
-                        "[harness] The user switched from {} to {}. The transcript was converted to the {format} API format. Earlier reasoning was omitted.",
+                        "[harness] The user switched from {} to {}. The transcript was converted to the {format} API format. Earlier reasoning was omitted. Provider-only records and unsupported content were not transferred.",
                         old.model, route.model
                     ),
                 );

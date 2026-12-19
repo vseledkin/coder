@@ -1120,6 +1120,9 @@ fn resume_switch_checks_destination_and_resolves_each_request() {
             0,
             json!({"type":"reasoning","encrypted_content":"old-reasoning"}),
         );
+        answer["output"].as_array_mut().unwrap().push(json!({
+            "type":"compaction","id":"compact_id","encrypted_content":"opaque-payload"
+        }));
         reply(req, 200, answer);
         success(child);
         let dir = super::runtime::session(&f);
@@ -1129,6 +1132,7 @@ fn resume_switch_checks_destination_and_resolves_each_request() {
         let original = read("config.json");
         let before = read("transcript.json");
         assert!(before.to_string().contains("old-reasoning"));
+        assert!(before.to_string().contains("opaque-payload"));
         let first = read(".state/meta.json")["session_id"].clone();
         let target = if cross {
             "anthropic"
@@ -1218,6 +1222,7 @@ fn resume_switch_checks_destination_and_resolves_each_request() {
             let sent = body(&mut req);
             let history = sent[if cross { "messages" } else { "input" }].to_string();
             assert_eq!(sent["model"], "selected");
+            assert!(!history.contains("opaque-payload"));
             assert!(!history.contains("invalid") && !history.contains("unavailable"));
             reply(
                 req,

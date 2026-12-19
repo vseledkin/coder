@@ -72,8 +72,10 @@ not authorize the new connection.
 **Future requests can share the conversation with the new provider**, including
 prior messages, images and tool output. Use `/new` instead to start without
 history. Coder converts the transcript locally when moving between APIs,
-keeps tool calls paired with results, and omits provider-specific reasoning.
-Some images cannot be carried between APIs. Session usage totals carry over;
+keeps tool calls paired with results, and only carries portable message data.
+Encrypted compaction records, reasoning, provider IDs, annotations and unknown
+record types stay behind even between providers using the same API. An image
+that requires a provider file handle is replaced with an omission note. Session usage totals carry over;
 the new provider gets a fresh request UUID.
 
 ## Remember or revoke Bash access

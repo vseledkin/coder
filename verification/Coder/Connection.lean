@@ -20,10 +20,12 @@ structure Route where
 -- are not counted as text events. Reasoning is never portable.
 inductive Item
   | user (text : Nat) | answer (text : Nat) | call (id : Nat) | result (id : Nat)
-  | privateReasoning
+  | privateReasoning | opaqueState | image
   deriving DecidableEq
 
-def convert (xs : List Item) := xs.filter (· != .privateReasoning)
+-- Opaque records and provider-bound fields on otherwise visible records
+-- are distinct events. Neither survives the portable projection.
+def convert (xs : List Item) := xs.filter (fun i => i != .privateReasoning && i != .opaqueState)
 
 def events (id : Nat) (xs : List Item) : List Pairs.Event := xs.filterMap fun
   | .user _ => some .prompt
@@ -34,6 +36,9 @@ def events (id : Nat) (xs : List Item) : List Pairs.Event := xs.filterMap fun
 theorem portable (xs : List Item) : Item.privateReasoning ∉ convert xs ∧
     convert (convert xs) = convert xs := by
   simp [convert, List.filter_filter]
+
+theorem no_opaque (xs : List Item) : Item.opaqueState ∉ convert xs := by
+  simp [convert]
 
 theorem slots (id : Nat) (xs : List Item) : events id (convert xs) = events id xs := by
   induction xs with
@@ -182,16 +187,17 @@ def providerRuns := [false,true].flatMap fun cross =>
 -- pack those calls into one assistant row. Each result occupies its own row.
 def conversionRuns :=
   let protocols := [Protocol.responses, .chat, .messages].zipIdx
-  let visibleItems := convert [.user 0,.privateReasoning,.answer 1,.call 1,.call 2,.result 1,.result 2]
+  let visibleItems := convert [.user 0,.opaqueState,.image,.privateReasoning,.answer 1,.call 1,.call 2,.result 1,.result 2,.opaqueState]
   let tools := visibleItems.filterMap fun
     | .call id => some (10 + id)
     | .result id => some (20 + id)
     | _ => none
   let rows (p : Protocol) := (visibleItems.filter fun
+    | .image => false -- embedded in the user row
     | .call _ => decide (p = .responses)
     | _ => true).length
   protocols.flatMap fun (_,src) => protocols.map fun (p,dst) =>
     [src,dst,rows p,visibleItems.count Item.privateReasoning,visibleItems.count (Item.user 0),
-      visibleItems.count (Item.answer 1),1] ++ tools
+      visibleItems.count (Item.answer 1), visibleItems.count Item.image, visibleItems.count Item.opaqueState] ++ tools
 
 end Coder.Connection

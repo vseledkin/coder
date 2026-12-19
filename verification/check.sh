@@ -500,6 +500,8 @@ reject_changed_observation pickerScope 'a stale login supplying suggestions' \
     's/\[0,1,2,0,0\]/[0,1,2,0,1]/'
 reject_changed_observation toolsMenu 'a manual command running after Bash was disabled' \
     's/1,1,1,1\],\[0,0,0,0/1,1,1,1],[0,0,1,0/'
+reject_changed_observation conversionPairs 'an encrypted provider record crossing endpoints' \
+    's/0,0,6,0,1,1,1,0/0,0,6,0,1,1,1,1/'
 reject_changed_observation conversionPairs 'a result attached to the wrong tool call' \
     's/11,12,21,22/11,12,22,21/'
 reject_changed_observation terminalSwitch 'a login sending the restored draft' \
