@@ -5,3 +5,13 @@ tests/.DS_Store
 .DS_Store
 *.pdf
 *.zip
+
+# Local release materials must never be distributed with source.
+.env
+.env.local
+*.p8
+*.p12
+*.pfx
+*.keychain-db
+
+__pycache__/

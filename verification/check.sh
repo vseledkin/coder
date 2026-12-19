@@ -77,6 +77,10 @@ if lake env lean --run "$PWD/Suite.lean" "$dir/missing" "$mode" > "$dir/missing.
     exit 1
 fi
 echo 'Lean rejected the missing Rust result as expected.'
+# The release checker consumes Python 3.11+ and OpenSSH, not Cargo. Keep its
+# receipt separate from the exact Rust inventory audited in Suite.lean.
+(cd .. && python3 verification/release_evidence.py) > "$dir/releaseGate.json"
+echo releaseGate >> "$dir/observations"
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
 cp ../src/transport/faults.rs "$dir/faults.rs"
@@ -343,6 +347,7 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation releaseGate 'publishing without immutable releases' 's/\[1,0,/[1,1,/'
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'
 reject_changed_observation terminalJourney 'a different screenshot in the resumed terminal request' \

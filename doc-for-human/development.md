@@ -63,6 +63,9 @@ local links, headings and fenced JSON examples.
 
 ## Package a release
 
+`make dist` produces a local candidate only. Before distribution follow
+[the release gates](release.md).
+
 `make install` is for local use. To redistribute Coder, build an archive with
 its [MIT license](../LICENSE), [third-party notices](../THIRD_PARTY_NOTICES.md)
 and dependency license texts. Packaging requires Python 3.11+ and two Cargo

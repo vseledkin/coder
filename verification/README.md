@@ -13,6 +13,12 @@ make lean-verify-implementation-conform-to-model
 | `make lean-verify-model` | Lean builds the design, evaluates the product scenarios and audits the listed theorems for unexpected axioms. This works without Cargo, tests or Rust sources. |
 | `make lean-verify-implementation-conform-to-model` | The implementation passes the checked test plan. Lean checks the model proofs, the measured behavior, selected source files and the rejection of deliberate changes. This command works on its own. |
 
+The implementation gate also needs Python 3.11+ and OpenSSH with `ssh-keygen -Y`.
+[Release checks](../doc-for-human/release.md) compare observed archive and detached
+approval decisions against [the Lean policy](Coder/Release.lean). The fixtures use
+synthetic executables and a temporary key; GitHub, Git tag and platform trust
+responses are simulated. A passing fixture is not approval for a real draft.
+
 `make prove` is an alias for the second command. `make check` adds rustfmt
 and Clippy. `make test` runs the default Rust tests without Lean. Neither
 entry point needs a provider account or Freehand checkout. When the checkout

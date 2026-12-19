@@ -44,3 +44,5 @@
 - [Issues reproduced in Freehand](../freehand-bugs.md)
 - [Lean model and conformance checks](../verification/README.md)
 - [Readiness backlog](../doc-for-agent/backlog/backlog.md)
+
+- [Maintainer release gates](release.md) · [Security policy](../SECURITY.md)
