@@ -942,7 +942,15 @@ fn regional_presets_send_the_selected_model_and_service_key() {
         cfg["api_base"] = json!(format!("{}{suffix}", f.base));
         fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
         if service == "azure" {
-            let child = f.cmd(&["-p", "anonymous"]).spawn().unwrap();
+            refused_without_request(
+                &f,
+                f.cmd(&["-p", "missing"]).spawn().unwrap(),
+                "AZURE_OPENAI_API_KEY",
+            );
+            let child = f
+                .cmd(&["--auth", "none", "-p", "anonymous"])
+                .spawn()
+                .unwrap();
             let req = f.request(&format!("{suffix}{path}"));
             assert!(header(&req, "Authorization").is_none());
             reply(req, 200, text("ok"));
@@ -1242,6 +1250,17 @@ fn resume_switch_checks_destination_and_resolves_each_request() {
                 meta["model_calls"].as_u64().unwrap(),
             ]);
         }
+        fs::remove_file(f.home.path().join("auth.json")).unwrap();
+        let before_loss = read("transcript.json");
+        let child = f.cmd(&["-c", "-p", "must not send"]).spawn().unwrap();
+        refused_without_request(&f, child, "NEW_KEY");
+        let meta = read(".state/meta.json");
+        rows.push(vec![
+            cross.into(),
+            3,
+            meta["model_calls"].as_u64().unwrap(),
+            (read("transcript.json") != before_loss).into(),
+        ]);
     }
     super::design::observe("providerSwitch.json", &rows);
 }

@@ -132,7 +132,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Binding.private_name, ``Binding.invalid_needs_reconnect, ``Binding.ownership_survives,
   ``Connection.portable, ``Connection.slots, ``Connection.same_recovery,
   ``Connection.stays, ``Connection.requires_consent, ``Connection.replace,
-  ``Connection.history, ``Connection.no_grant_transfer, ``Connection.current_key, ``Connection.missing,
+  ``Connection.history, ``Connection.no_grant_transfer, ``Connection.current_key, ``Connection.missing, ``Connection.fails_closed,
   ``Login.Codex.adopt_iff, ``Login.Codex.no_fallback, ``Login.Codex.stays_disconnected,
   ``Login.Codex.unlink_all, ``Login.Codex.forget_owned_only,
   ``Login.Codex.reuse, ``Login.Codex.reject_key, ``Login.Codex.cancelled,

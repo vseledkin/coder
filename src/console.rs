@@ -165,7 +165,7 @@ pub fn run(
         crate::catalog::fit(store, &mut route);
     }
     if cli.switch_provider {
-        transport::check_destination(store, &route)?;
+        transport::check_credentials(store, &route)?;
     } else if prompt.is_some()
         && let Err(error) = transport::preflight(store, &route)
     {

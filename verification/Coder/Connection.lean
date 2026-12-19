@@ -134,6 +134,15 @@ theorem missing (r : Route) (keys : Keys) (env : keys.env r.key = none)
     (saved : keys.saved r.key = none) : credential r keys = none := by
   simp [credential, env, saved]
 
+-- Each attempt reads fresh sources. Anonymous access is an explicit policy,
+-- not a successful lookup with an empty result. No dispatch mutates history.
+def attempt (s : State) (keys : Keys) (anonymous : Bool) : State :=
+  if anonymous || (credential s.route keys).isSome then {s with calls := s.calls + 1} else s
+
+theorem fails_closed (s : State) (keys : Keys) (absent : credential s.route keys = none) :
+    attempt s keys false = s ∧ (attempt s keys true).calls = s.calls + 1 := by
+  simp [attempt, absent]
+
 private def initial : State := ⟨⟨0,.responses,0,true⟩,[.user 0,.answer 1],1,0,none⟩
 private def messages (r : Route) := decide (r.protocol = .messages)
 private def visible (s : State) := [(s.items.contains (.user 0)).toNat, (s.items.contains (.answer 1)).toNat]
@@ -163,8 +172,11 @@ def providerRuns := [false,true].flatMap fun cross =>
             ⟨dest,.explicitResume,true,true⟩].foldl step old
   let keys (saved : Nat) (env : Option Nat) : Keys :=
     ⟨fun k => if k = 1 then env else some 1, fun k => if k = 1 then some saved else none⟩
-  [keys 2 none, keys 3 none, keys 3 (some 4)].zipIdx.map fun (current,n) =>
-    observe cross {s with calls := s.calls + n} n current
+  let sources := [keys 2 none, keys 3 none, keys 3 (some 4)]
+  let done := sources.foldl (fun state k => attempt state k false) s
+  let lost := attempt done ⟨fun _ => none, fun _ => none⟩ false
+  (sources.zipIdx.map fun (current,n) => observe cross {s with calls := s.calls + n} n current) ++
+    [[cross.toNat, sources.length, lost.calls, (lost.items != done.items).toNat]]
 
 -- Responses separates the assistant text and both calls. Chat and Messages
 -- pack those calls into one assistant row. Each result occupies its own row.

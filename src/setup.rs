@@ -284,7 +284,7 @@ fn destination(
     empty: bool,
     mut message: String,
 ) -> Result<SignIn> {
-    transport::check_destination(store, &next)?;
+    transport::check_credentials(store, &next)?;
     if route.permits_refresh(&next) {
         // Rotating a key on this connection preserves the session's model.
         if message.is_empty() {

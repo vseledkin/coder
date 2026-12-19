@@ -500,6 +500,8 @@ reject_changed_observation conversionPairs 'a result attached to the wrong tool 
     's/11,12,21,22/11,12,22,21/'
 reject_changed_observation terminalSwitch 'a login sending the restored draft' \
     's/\[2,0,0,1,0,1,1,1,1\]/[2,0,0,1,0,0,1,1,2]/'
+reject_changed_observation providerSwitch 'anonymous fallback after credential loss' \
+    's/\[0,3,4,0\]/[0,3,5,1]/'
 reject_changed_observation providerSwitch 'a switched provider using the original key' \
     's/\[1,0,2,1,0,0,1,1,1,1,1,2\]/[1,0,1,1,0,0,1,1,1,1,1,2]/'
 reject_changed_observation codexLifecycle 'automatic adoption of a different Codex user' \

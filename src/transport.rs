@@ -165,7 +165,11 @@ pub fn preflight(store: &Store, route: &Route) -> Result<()> {
     }
     if route.provider == "copilot" {
         ensure!(sdk::ready(store), "Run coder login copilot.");
-    } else if route.mode == "codex" || route.own() || route.regional_service()?.is_some() {
+    } else if route.key.is_some()
+        || route.mode == "codex"
+        || route.own()
+        || route.regional_service()?.is_some()
+    {
         select(store, route)?;
     }
     Ok(())
@@ -229,19 +233,6 @@ pub(crate) fn check_credentials(store: &Store, route: &Route) -> Result<()> {
     }
     preflight(store, route)?;
     select(store, route).map(|_| ())
-}
-
-/// Do not move history to an anonymous fallback for a missing named key.
-pub(crate) fn check_destination(store: &Store, route: &Route) -> Result<()> {
-    preflight(store, route)?;
-    if route.provider != "copilot"
-        && select(store, route)? == Credential::None
-        && route.mode != "none"
-        && let Some(name) = &route.key
-    {
-        bail!("Missing {name}. Set the selected key before switching providers.");
-    }
-    Ok(())
 }
 
 pub(crate) fn uses_plan(store: &Store, route: &Route) -> bool {
@@ -341,6 +332,11 @@ fn select(store: &Store, route: &Route) -> Result<Credential> {
         && let Some(name) = route.key.as_deref()
     {
         bail!("No Anthropic API key. Run coder login anthropic or set {name}.");
+    }
+    if !route.own()
+        && let Some(name) = &route.key
+    {
+        bail!("Missing {name}. Set {name} or run coder login --key-env {name}.");
     }
     if !route.own() {
         return Ok(Credential::None);
@@ -572,7 +568,13 @@ impl<'a> Transport<'a> {
         // the same account, but logout or an account switch stops replay.
         let mut first = None;
         self.with_retries(path, body, || {
-            let source = select(self.store, self.route)?;
+            let source = select(self.store, self.route).map_err(|err| {
+                if first.is_some() {
+                    err.context("Provider credentials changed. Retry with the intended account.")
+                } else {
+                    err
+                }
+            })?;
             ensure!(
                 first.as_ref().is_none_or(|old| old == &source),
                 "Provider credentials changed. Retry with the intended account."
