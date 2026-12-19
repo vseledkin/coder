@@ -2356,7 +2356,7 @@ fn notices_keep_their_turn_and_copy_boundaries_across_reflow() {
 }
 
 #[test]
-fn session_economics_follow_usage_and_only_credit_observed_requests() {
+fn session_economics_show_cache_and_recorded_costs() {
     use crate::{auth::Store, usage::Meter};
     use serde_json::json;
     use unicode_width::UnicodeWidthStr;
@@ -2373,18 +2373,13 @@ fn session_economics_follow_usage_and_only_credit_observed_requests() {
     let mut snapshot = |m: &Meter| {
         let meta = m.meta();
         let ledger = &meta["economics"];
-        let charges = &ledger["ordinary"];
-        let mut row: Vec<_> = [
-            &meta["input_tokens"],
-            &meta["cached_tokens"],
-            &ledger["active"],
-            &charges["baseline"],
-            &charges["uncached"],
-            &charges["paid"],
-            &ledger["summaries"],
-        ]
-        .map(|n| n.as_u64().unwrap())
-        .into();
+        let mut row = vec![
+            meta["input_tokens"].as_u64().unwrap(),
+            meta["cached_tokens"].as_u64().unwrap(),
+            ledger["removed"].as_u64().unwrap(),
+            (m.known_cost().unwrap() * 1_000_000.).round() as u64,
+            ledger["summaries"].as_u64().unwrap(),
+        ];
         row.extend(m.cache_ratio().unwrap().chars().map(u64::from));
         rows.push(row);
     };
@@ -2394,28 +2389,10 @@ fn session_economics_follow_usage_and_only_credit_observed_requests() {
     m.begin_compaction();
     m.record(&usage(10000, 0, 1000), true);
     snapshot(&m);
-    let amounts = |note: &str| {
-        let mut prices = note.split('$').skip(1).map(|s| {
-            s.split_whitespace()
-                .next()
-                .unwrap()
-                .replace('.', "")
-                .parse::<u64>()
-                .unwrap()
-        });
-        vec![
-            prices.next().unwrap(),
-            u64::from(note.contains("extra cost")),
-            prices.next().unwrap(),
-        ]
-    };
-    let note = m.compacted(120000, 30000, false);
-    let mut notices = vec![amounts(&note)];
-    assert_eq!(
-        note,
-        "Compaction cost $0.130 · Est. net savings next step $0.130 (cold cache)"
-    );
-    assert_eq!(m.savings().as_deref(), Some("Est. saved $0.51"));
+    let notice = |note: &str| note.chars().map(u64::from).collect::<Vec<_>>();
+    let note = m.compacted(120000, 30000);
+    let mut notices = vec![notice(&note)];
+    assert_eq!(note, "Compaction cost $0.130");
     snapshot(&m);
     let mut resumed = new();
     resumed.resume(&m.meta(), &[]);
@@ -2423,18 +2400,17 @@ fn session_economics_follow_usage_and_only_credit_observed_requests() {
     let mut m = resumed;
     m.record(&usage(40000, 0, 1000), false);
     snapshot(&m);
-    assert!(m.economics_report().contains("Est. net savings $1.310"));
+    assert!(m.economics_report().ends_with("Summary cost $0.130"));
     let mut screen = Screen::default();
     screen.status.model = "fixture".into();
     screen.status.ratio = m.cache_ratio();
-    screen.status.savings = m.savings();
     screen.status.cost = m.known_cost().map(|cost| format!("${cost:.2}"));
     for width in 12..=128 {
         let line = &lines(&draw(&mut screen, width, 24))[23];
         assert!(line.ends_with("$0.95"), "{width} {line}");
         assert_eq!(line.width(), usize::from(width) - 2);
         if width >= 90 {
-            assert!(line.contains("fixture   Est. saved $1.31"));
+            assert!(line.starts_with("  fixture   ? for shortcuts"));
             assert!(line.ends_with("Cache-read ratio 53.3% · $0.95"));
         }
     }
@@ -2449,9 +2425,9 @@ fn session_economics_follow_usage_and_only_credit_observed_requests() {
         true,
     );
     snapshot(&m);
-    let note = m.compacted(60000, 20000, false);
-    notices.push(amounts(&note));
-    assert!(note.starts_with("Compaction cost $0.029 ·"), "{note}");
+    let note = m.compacted(60000, 20000);
+    notices.push(notice(&note));
+    assert_eq!(note, "Compaction cost $0.029");
     snapshot(&m);
     m.record(
         &json!({"prompt_tokens":30000,"prompt_cache_hit_tokens":20000,
@@ -2479,7 +2455,6 @@ fn session_economics_follow_usage_and_only_credit_observed_requests() {
         m.record(&usage(total - missing, read, 0), false);
         if missing > 0 {
             m.record(&json!({"input_tokens":missing,"output_tokens":0}), false);
-            assert!(m.savings().is_none());
         }
         rows.push(
             m.cache_ratio()
@@ -2494,16 +2469,10 @@ fn session_economics_follow_usage_and_only_credit_observed_requests() {
     m.record(&usage(10000, 10000, 0), false);
     m.begin_compaction();
     m.record(&usage(10000, 0, 1), true);
-    let loss = m.compacted(10000, 9000, false);
-    notices.push(amounts(&loss));
+    notices.push(notice(&m.compacted(10000, 9000)));
     rows.extend(notices);
     let frame = lines(&draw(&mut screen, 100, 24));
-    let footer = &frame[23];
-    rows.push(
-        ["Cache-read ratio", "$0.95"]
-            .map(|s| footer[..footer.find(s).unwrap()].width() as u64)
-            .into(),
-    );
+    rows.push(frame[23].chars().map(u64::from).collect());
     screen.status.model = "a-very-long-モデル-name · high".into();
     screen.status.shell_dir = Some(home.path().into());
     screen.status.cost = Some("≈$0.95".into());
@@ -2528,18 +2497,12 @@ fn session_economics_follow_usage_and_only_credit_observed_requests() {
         ]);
     }
     crate::receipts::observe("sessionEconomics.json", &rows);
-    assert!(
-        loss.contains("Est. net extra cost next step $0.170"),
-        "{loss}"
-    );
-    assert_eq!(m.savings().as_deref(), Some("Est. extra cost $0.02"));
-    m.invalidate_comparison();
     m.record(&usage(9000, 0, 0), false);
-    assert_eq!(m.savings().as_deref(), Some("Est. extra cost $0.02"));
+    assert_eq!(m.known_cost(), Some(0.21003));
     m.begin_compaction();
     m.record(&json!({}), true);
-    assert!(m.cache_ratio().is_none() && m.savings().is_none());
-    assert_eq!(m.compacted(9000, 1000, false), "Compaction cost unknown");
+    assert!(m.cache_ratio().is_none() && m.known_cost().is_none());
+    assert_eq!(m.compacted(9000, 1000), "Compaction cost unknown");
 
     let mut quoted = new();
     quoted.begin_compaction();
@@ -2547,6 +2510,6 @@ fn session_economics_follow_usage_and_only_credit_observed_requests() {
     let mut restored = new();
     restored.resume(&quoted.meta(), &[]);
     assert!(restored.cache_ratio().is_none());
-    assert_eq!(restored.savings().as_deref(), Some("Est. extra cost $0.03"));
+    assert_eq!(restored.known_cost(), Some(0.031));
     assert_eq!(restored.economics_report(), quoted.economics_report());
 }

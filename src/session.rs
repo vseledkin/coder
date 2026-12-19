@@ -491,9 +491,6 @@ impl Session {
         }
         self.meter = meter;
         self.meter.resume(&totals, &self.items);
-        if reconnect || switching || old.model != route.model {
-            self.meter.invalidate_comparison();
-        }
         cfg["inferred_context_window"] = json!(cfg["context_window"].is_null());
         cfg["context_window"] = self.meter.meta()["context_window"].clone();
         self.record.route = route.clone();
@@ -820,9 +817,7 @@ impl Session {
                         s.meter.apply_basis(current);
                         result?;
                     } else {
-                        s.meter.unknown_basis();
                         s.account(&origin, &pending.usage, None)?;
-                        s.meter.invalidate_comparison();
                     }
                 }
                 s.merge_turn(&route, pending.tail, false, reopened.take())?;
@@ -1360,14 +1355,6 @@ impl Session {
             }
         }
         self.meter.resume(&meta, &self.items);
-        if recovered
-            || meta["transcript_sha"]
-                .as_str()
-                .is_some_and(|v| v != hex(&self.hash))
-        {
-            // Rollback evidence can be missing even for a valid external edit.
-            self.meter.invalidate_comparison();
-        }
         self.edits = meta["transcript_edits"].as_u64().unwrap_or_default();
         self.generation = meta["generation"].as_u64().unwrap_or_default();
         self.extra
@@ -1422,7 +1409,6 @@ impl Session {
             self.extra["accepted_items"] = json!(previous.len());
         }
         self.context_estimate = event["tokens_after_est"].as_u64();
-        self.meter.invalidate_comparison();
         self.edits = self.edits.saturating_add(1);
         self.log(event.clone())?;
         crate::terminal::transcript_edit(self, &event);
@@ -1623,7 +1609,6 @@ impl Session {
             self.rollback = Some(old);
         }
         self.anthropic_ends.clear();
-        self.meter.invalidate_comparison();
         self.edits = self.edits.saturating_add(1);
         self.repair_pairs()?;
         self.log(event.clone())?;
@@ -1755,7 +1740,6 @@ impl Session {
             return Ok(false);
         };
         self.items = previous;
-        self.meter.invalidate_comparison();
         self.context_estimate = None;
         let reason = rejection_reason(status);
         note(
@@ -1822,7 +1806,6 @@ impl Session {
         items: Vec<Value>,
         before: u64,
         estimate: u64,
-        overflow: bool,
     ) -> Result<(std::path::PathBuf, String)> {
         ensure!(
             Sha256::digest(files::read(&self.dir, TRANSCRIPT)?)[..] == self.hash,
@@ -1850,7 +1833,7 @@ impl Session {
         self.anthropic_ends.clear();
         self.extra["compaction_usage"] = Value::Null;
         self.context_estimate = Some(estimate);
-        let economics = self.meter.compacted(before, estimate, overflow);
+        let economics = self.meter.compacted(before, estimate);
         self.save("running")?;
         Ok((self.dir.0.join(path), economics))
     }

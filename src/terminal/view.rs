@@ -355,15 +355,6 @@ impl Screen {
         }
         let room = w.saturating_sub(right.width() + 4);
         let mut left = model.clone();
-        if let Some(saved) = &self.status.savings
-            && !self.normal
-            && self.prompt().is_none()
-            && !self.shell_mode()
-            && left.width() + saved.width() + 5 <= room
-        {
-            left.push_str("   ");
-            left.push_str(saved);
-        }
         if left.width() + hint.width() + 5 <= room {
             left.push_str("   ");
             left.push_str(&hint);

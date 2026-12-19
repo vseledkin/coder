@@ -2785,34 +2785,32 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     assert!(body(&mut split).to_string().contains("second question"));
     reply(split, 200, answer("second summary", 1000, 0));
     t.wait("Compaction cost $0.170");
-    // The provider counted 30k input, but only ~12.6k of comparable
-    // transcript disappeared. Request overhead must not count as a saving.
-    t.wait("Est. net extra cost next step $0.044");
-    t.wait("Est. extra cost $0.09");
     t.wait("Cache-read ratio 16.4% · $0.65");
+    assert!(!t.visible().contains("Est. "));
     t.finish();
     let mut t = Terminal::sized(&f, &["-c"], 32, 140);
     t.wait("Compaction cost $0.170");
-    t.wait("Est. extra cost $0.09");
     t.wait("Cache-read ratio 16.4% · $0.65");
+    assert!(!t.visible().contains("Est. "));
     t.send("/usage\r");
     t.wait("10000 read / 61000 input tokens");
     t.wait("Summary cost $0.170");
+    assert!(!t.visible().contains("Est. net"));
     t.send("continue\r");
     let mut req = f.request("/responses");
     assert!(body(&mut req).to_string().contains("old summary"));
     reply(req, 200, answer("continued", 5000, 0));
     t.wait("Cache-read ratio 15.2% · $0.73");
-    t.wait("Est. saved $0.04");
+    assert!(!t.visible().contains("Est. saved"));
     t.finish();
     let dir = super::runtime::session(&f);
     let id = dir.file_name().unwrap().to_str().unwrap();
     let read_meta = || -> Value {
         serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap()
     };
-    assert!(read_meta()["economics"]["active"].as_u64().unwrap() > 0);
-    // Same provider: config.json changes but there is no protocol conversion
-    // or subsequent request to flush the invalidated projection.
+    let ledger = read_meta()["economics"].clone();
+    assert!(ledger["removed"].as_u64().unwrap() > 0);
+    // Changing the model must preserve the recorded usage without another call.
     let mut change = f
         .cmd(&["-c", "--plain"])
         .stdin(Stdio::piped())
@@ -2822,13 +2820,13 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     success(change);
     let saved = read_meta();
     assert_eq!(saved["economics_scope"][1], "gpt-6-astra");
-    assert_eq!(saved["economics"]["active"], 0);
-    assert!(saved["economics"]["last_read"].is_null());
+    assert_eq!(saved["economics"], ledger);
     let md = success(f.cmd(&["sessions", "export", id]).spawn().unwrap());
     assert!(
         md.contains("Compaction cost $0.170")
             && md.contains("15.2% cached")
-            && md.contains("Est. saved $0.04"),
+            && md.contains("$0.73")
+            && !md.contains("Est. "),
         "{md}"
     );
 }

@@ -142,7 +142,7 @@ impl Session {
 }
 
 #[test]
-fn changed_transcript_without_rollback_discards_projection() {
+fn changed_transcript_without_rollback_preserves_expenses() {
     use super::{OpenMode, Record, Store};
     use crate::config::{RESPONSES, Route};
     let tmp = tempfile::tempdir().unwrap();
@@ -164,11 +164,11 @@ fn changed_transcript_without_rollback_discards_projection() {
     session
         .account(&route, &json!({"cost_usd":0.13}), Some(id))
         .unwrap();
-    session.meter.compacted(100000, 20000, false);
+    session.meter.compacted(100000, 20000);
     session.save("idle").unwrap();
     let dir = Store(session.dir.0.clone());
     let saved = Record::load(&dir).unwrap();
-    assert_eq!(session.meter.meta()["economics"]["active"], 80000);
+    assert_eq!(session.meter.meta()["economics"]["removed"], 80000);
     drop(session);
     std::fs::remove_file(dir.0.join(super::GOOD)).unwrap();
     dir.write(
@@ -178,12 +178,13 @@ fn changed_transcript_without_rollback_discards_projection() {
     .unwrap();
     let reopened = Session::open(&store, &json!({}), saved, OpenMode::Resume, false).unwrap();
     let meta = reopened.meter.meta();
-    assert_eq!(meta["economics"]["active"], 0);
-    assert!(meta["economics"]["anchor"].is_null());
+    assert_eq!(meta["economics"]["removed"], 80000);
     assert_eq!(meta["cost_usd"], 0.13);
-    assert_eq!(
-        reopened.meter.savings().as_deref(),
-        Some("Est. extra cost $0.13")
+    assert!(
+        reopened
+            .meter
+            .economics_report()
+            .ends_with("Summary cost $0.130")
     );
 }
 

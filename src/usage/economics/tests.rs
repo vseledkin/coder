@@ -9,14 +9,13 @@ use serde_json::{Value, json};
 fn snapshot(meter: &Meter) -> Vec<u64> {
     let state = meter.meta();
     let ledger = &state["economics"];
-    let mut row = ["attempts", "summary_calls", "compacted", "active"]
+    let mut row = ["attempts", "summary_calls", "compacted", "removed"]
         .map(|key| ledger[key].as_u64().unwrap())
         .to_vec();
     row.extend([
         u64::from(ledger["summaries"].is_u64()),
         ledger["summaries"].as_u64().unwrap_or_default(),
-        u64::from(meter.savings().is_some()),
-        u64::from(meter.economics.net().is_some()),
+        u64::from(ledger["estimated"] == true),
     ]);
     row
 }
@@ -45,31 +44,22 @@ fn summary_evidence_recovery_and_route_changes() {
     rows.push(snapshot(&m));
     assert_eq!(m.calls(), 2);
     assert_eq!(m.known_cost(), Some(1.021));
-    assert_eq!(
-        m.compacted(99000, 88000, false),
-        "Compaction cost $0.031 · Est. net savings next step $0.079 (cold cache)"
-    );
+    assert_eq!(m.compacted(99000, 88000), "Compaction cost $0.031");
     rows.push(snapshot(&m));
     let saved: Value = serde_json::from_slice(&serde_json::to_vec(&m.meta()).unwrap()).unwrap();
     for model in ["first", "other"] {
         let mut restored = new(model);
         restored.resume(&saved, &[]);
         rows.push(snapshot(&restored));
-        assert_eq!(restored.savings(), m.savings());
+        assert_eq!(restored.economics_report(), m.economics_report());
         restored.record(&usage(98000), false);
         rows.push(snapshot(&restored));
-        // Only 1k of the 11k estimate survived the next measurement.
-        let expected = if model == "first" {
-            "Est. extra cost $0.02"
-        } else {
-            "Est. extra cost $0.03"
-        };
-        assert_eq!(restored.savings().as_deref(), Some(expected));
+        assert_eq!(restored.known_cost(), Some(2.001));
     }
     for path in [
         "/economics_version",
-        "/economics/ordinary/baseline",
-        "/economics/active",
+        "/economics/missing",
+        "/economics/removed",
         "/economics/summaries",
         "/cost_usd",
         "/output_tokens",
@@ -79,9 +69,8 @@ fn summary_evidence_recovery_and_route_changes() {
         *bad.pointer_mut(path).unwrap() = json!(42);
         let mut restored = new("first");
         restored.resume(&bad, &[]);
-        assert!(restored.savings().is_none(), "{path}");
-        assert_eq!(restored.meta()["economics"]["active"], 0);
-        assert!(super::saved_metrics(&bad).1.is_none());
+        assert_eq!(restored.meta()["economics"]["removed"], 0, "{path}");
+        assert_eq!(super::saved_cache_ratio(&bad), None, "{path}");
         rows.push(snapshot(&restored));
     }
     let mut failed = new("first");
@@ -110,13 +99,13 @@ fn summary_evidence_recovery_and_route_changes() {
         chained
             .record_summary(chained.summary_id(), &usage(1000))
             .unwrap();
-        chained.compacted(before, after, false);
+        chained.compacted(before, after);
         rows.push(snapshot(&chained));
     }
     let mut resumed = new("first");
     resumed.resume(&chained.meta(), &[]);
     resumed.record(&usage(85000), false);
-    assert_eq!(resumed.economics.active, 15000);
+    assert_eq!(resumed.economics.removed, 60000);
     rows.push(snapshot(&resumed));
     let mut estimated = new("first");
     estimated.record(&usage(99000), false);
@@ -127,12 +116,8 @@ fn summary_evidence_recovery_and_route_changes() {
             &json!({"input_tokens":10000,"output_tokens":1000}),
         )
         .unwrap();
-    assert_eq!(
-        estimated.compacted(99000, 88000, false),
-        "Compaction cost ≈$0.130"
-    );
+    assert_eq!(estimated.compacted(99000, 88000), "Compaction cost ≈$0.130");
     assert_eq!(estimated.known_cost(), Some(1.12));
-    assert!(estimated.savings().is_none());
     rows.push(snapshot(&estimated));
     resumed.resume(&estimated.meta(), &[]);
     assert!(resumed.economics_report().contains("Summary cost ≈$0.130"));
@@ -150,16 +135,13 @@ fn summary_evidence_recovery_and_route_changes() {
             &json!({"input_tokens":10000,"output_tokens":1000}),
         )
         .unwrap();
-    assert_eq!(
-        equal.compacted(99000, 86000, false),
-        "Compaction cost $0.130 · Est. break-even next step (cold cache)"
-    );
+    assert_eq!(equal.compacted(99000, 86000), "Compaction cost $0.130");
     rows.push(snapshot(&equal));
     crate::receipts::observe("economicRecovery.json", &rows);
 }
 
 #[test]
-fn unpublished_cache_rates_cannot_generate_savings() {
+fn unpublished_cache_rates_leave_cost_unknown() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store(temp.path().to_owned());
     for (read, write, available) in [
@@ -189,7 +171,6 @@ fn unpublished_cache_rates_cannot_generate_savings() {
         );
         assert_eq!(meter.cache_ratio().as_deref(), Some("50%"));
         assert_eq!(meter.known_cost().is_some(), available);
-        assert_eq!(meter.savings().is_some(), available);
     }
     let data = json!({"models":{"custom":{"pricing":{"input":0.00001,"output":0.00002}}}});
     store
@@ -204,7 +185,6 @@ fn unpublished_cache_rates_cannot_generate_savings() {
         );
         assert_eq!(meter.limit_cost(), None);
         assert_eq!(meter.known_cost(), None);
-        assert!(meter.savings().is_none());
     }
     let mut m = Meter::new(&store, "legacy", &Value::Null);
     for (hits, label) in [(0, None), (250, Some("≥25%"))] {
@@ -212,7 +192,39 @@ fn unpublished_cache_rates_cannot_generate_savings() {
             json!({"model_calls":1,"input_tokens":1000,"output_tokens":0,"cached_tokens":hits});
         m.resume(&old, &[]);
         assert_eq!(m.cache_ratio().as_deref(), label);
-        assert_eq!(super::saved_metrics(&old).0.as_deref(), label);
+        assert_eq!(super::saved_cache_ratio(&old).as_deref(), label);
         assert!(super::missing_reads(&old));
     }
+}
+
+#[test]
+fn legacy_ledger_keeps_cache_and_charges_only() {
+    // A version 1 snapshot with reordered keys and the original checksum.
+    let mut meta = json!({
+        "economics_version":1,"economics_scope":["fixture","first"],"turn":1,
+        "model_calls":2,"input_tokens":11000,"output_tokens":0,"cached_tokens":5000,
+        "cache_write_tokens":0,"reasoning_tokens":0,"cost_usd":0.07,"cost_known":true,
+        "usage_complete":true,"economics_checksum":"cf39d89f06c8e00a21fc68f99cbdb29882c247bbd713a1238e8d0311727e4d02",
+        "economics":{
+            "calls":2,"read":5000,"input":11000,"missing":0,"summaries":10000000000_u64,
+            "ordinary":{"paid":60000000000_u64,"baseline":100000000000_u64,"uncached":100000000000_u64},
+            "attempts":1,"summary_calls":1,"compacted":1,"removed":2000,"active":2000,
+            "anchor":10000,"last_read":null
+        }
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let mut m = Meter::new(&Store(temp.path().to_owned()), "first", &Value::Null);
+    m.resume(&meta, &[]);
+    assert_eq!(m.cache_ratio().as_deref(), Some("45.5%"));
+    assert_eq!(m.known_cost(), Some(0.07));
+    assert!(m.economics_report().ends_with("Summary cost $0.010"));
+    let upgraded = m.meta();
+    assert_eq!(upgraded["economics_version"], 2);
+    for key in ["ordinary", "active", "anchor", "last_read"] {
+        assert!(upgraded["economics"].get(key).is_none());
+    }
+    meta["economics"]["active"] = json!(0);
+    assert_eq!(super::saved_cache_ratio(&meta).as_deref(), Some("≥45.4%"));
+    let old = json!({"economics":"Compaction cost $0.010 · Est. net savings next step $0.020 (cold cache)"});
+    assert!(crate::history::compaction_note(&old).ends_with("Compaction cost $0.010"));
 }

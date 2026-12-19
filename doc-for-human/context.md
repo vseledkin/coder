@@ -87,7 +87,7 @@ provider reply counts even when the model refuses or the returned content
 cannot be used. A confirmed pre-send connection failure adds no model
 call. If a summary may have reached the provider but no usage comes back,
 Coder records an unknown charge rather than retrying it automatically.
-A failed compaction shows the expense of that attempt without a forecast.
+A failed compaction still shows the expense of that attempt.
 Silent summaries use the configured stream idle timeout. A rate-limit
 error mentioning context size does not trigger a summary. Reordering
 JSON object keys preserves saved usage estimates across clients. A

@@ -612,12 +612,7 @@ pub fn compact(
             .checked_sub(removed)
             .filter(|n| *n > 0)
             .unwrap_or_else(|| estimate(s, tools, &replacement));
-        let (path, economics) = s.replace_history(
-            replacement,
-            before,
-            after,
-            reason == "overflow" || removed >= before,
-        )?;
+        let (path, economics) = s.replace_history(replacement, before, after)?;
         let event = json!({"type":"compaction","economics":economics,"reason":reason,"archive":path,"tokens_before":before,"estimated_tokens_after":after,"old_items":old,"new_items":s.items.len(),"fallback":!policy.enabled});
         Ok(event)
     })();

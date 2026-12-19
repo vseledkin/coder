@@ -401,10 +401,10 @@ reject_changed_observation forkBilling 'billing an inherited receipt twice' \
     's/2,2,2,1,2/2,2,3,1,2/'
 reject_changed_observation summaryRecovery 'reappending an already journaled summary' \
     's/2,1,2,1,1,2/2,2,2,1,1,2/'
-reject_changed_observation economicRecovery 'restoring a reduction under a different model' \
-    's/2,1,1,0,1,31000000000/2,1,1,11000,1,31000000000/'
+reject_changed_observation economicRecovery 'losing the recorded reduction on resume' \
+    's/2,1,1,11000,1,31000000000/2,1,1,0,1,31000000000/'
 reject_changed_observation sessionEconomics 'counting a summary charge twice' \
-    's/390000000000,130000000000/390000000000,260000000000/'
+    's/520000,130000000000/520000,260000000000/'
 reject_changed_observation priceRuler 'the divider at the start of the green reserve' \
     's/\[0,88,255616,23,23,21,23,88,46\]/[0,88,255616,21,23,21,23,88,42]/'
 reject_changed_observation priceRuler 'a custom reserve stranded at the end of the physical window' \

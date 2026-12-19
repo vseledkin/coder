@@ -4,7 +4,7 @@
 
 mod economics;
 pub(crate) mod evidence;
-pub(crate) use economics::{SummaryId, missing_reads, ratio, saved_metrics};
+pub(crate) use economics::{SummaryId, missing_reads, ratio, saved_cache_ratio};
 mod partition;
 mod pricing;
 mod report;
@@ -257,9 +257,6 @@ impl Meter {
     }
 
     pub(crate) fn update_profile(&mut self, next: Self) {
-        if self.scope != next.scope {
-            self.invalidate_comparison();
-        }
         self.scope = next.scope;
         self.window = next.window;
         self.profile = next.profile;
@@ -280,11 +277,7 @@ impl Meter {
     }
 
     pub(crate) fn apply_basis(&mut self, basis: BillingBasis) {
-        let scope = (basis.provider, basis.model);
-        if self.scope != scope {
-            self.invalidate_comparison();
-        }
-        self.scope = scope;
+        self.scope = (basis.provider, basis.model);
         self.pricing = basis.pricing;
         self.fallback_pricing = basis.fallback;
         self.window = basis.window;
@@ -329,9 +322,6 @@ impl Meter {
         self.cost_known = evidence::priced(meta, empty);
         self.complete = complete(meta, empty);
         self.economics = economics::Ledger::restore(meta, empty);
-        if meta["economics_scope"] != json!(self.scope) {
-            self.invalidate_comparison();
-        }
         self.elapsed = meta["elapsed_s"].as_f64().unwrap_or_default();
     }
 

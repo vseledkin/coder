@@ -80,7 +80,6 @@ struct Status {
     price_break: Option<crate::usage::PriceBreak>,
     cost: Option<String>,
     ratio: Option<String>,
-    savings: Option<String>,
 }
 enum Update {
     ManualSettings(Option<crate::control::Manual>),
@@ -436,7 +435,6 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
         budget: crate::compaction::budget(s, r),
         price_break: s.meter.price_break(),
         ratio: s.meter.cache_ratio(),
-        savings: s.meter.savings(),
         cost: s.meter.known_cost().filter(|&v| v > 0.).map(|n| {
             if n < 0.01 {
                 format!("{prefix}<$0.01")

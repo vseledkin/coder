@@ -974,9 +974,9 @@ pub(crate) fn usage_summary(dir: &Store) -> Result<Option<String>> {
     let meta = read_json(dir, ".state/meta.json", Value::Null, true)?;
     if meta.is_object() {
         let n = |k: &str| meta[k].as_u64().unwrap_or_default();
-        let (ratio, saved) = crate::usage::saved_metrics(&meta);
-        let cached = ratio.map(|r| format!(" ({r} cached)")).unwrap_or_default();
-        let saved = saved.map(|text| format!(" · {text}")).unwrap_or_default();
+        let cached = crate::usage::saved_cache_ratio(&meta)
+            .map(|r| format!(" ({r} cached)"))
+            .unwrap_or_default();
         let tokens = if crate::usage::complete(&meta, false) {
             format!(
                 "input {} tokens{cached} · output {}",
@@ -991,7 +991,7 @@ pub(crate) fn usage_summary(dir: &Store) -> Result<Option<String>> {
             .map(|usd| crate::usage::display_cost(usd, meta["auth"] == "chatgpt"))
             .unwrap_or_else(|| "cost unknown".into());
         Ok(Some(format!(
-            "{} model calls · {} tool calls · {tokens} · {price}{saved}",
+            "{} model calls · {} tool calls · {tokens} · {price}",
             n("model_calls"),
             n("tool_calls")
         )))
@@ -1075,6 +1075,8 @@ pub(crate) fn compaction_note(event: &Value) -> String {
     let tokens = |key: &str| grouped(event[key].as_u64().unwrap_or_default());
     let detail = event["economics"]
         .as_str()
+        // Older compaction events appended a speculative next-step estimate.
+        .map(|s| s.split_once(" · Est. ").map_or(s, |(expense, _)| expense))
         .map(|s| format!(" · {s}"))
         .unwrap_or_default();
     if let Some(error) = event["error"].as_str() {

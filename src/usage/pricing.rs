@@ -93,8 +93,7 @@ impl Input {
     pub(super) fn bill(&self, pricing: &Value, output: u64, quoted: bool) -> Option<f64> {
         let tier = tier(pricing, self.total)?;
         // Preserve the legacy flat-rate billing contract. Synchronized
-        // placeholders, however, are not published prices. Comparisons
-        // require positive evidence even for legacy flat configurations.
+        // placeholders, however, are not published prices.
         if (self.cached() > 0 && tier["read_published"] == false)
             || (self.written() > 0 && tier["write_published"] == false)
         {
