@@ -1,0 +1,218 @@
+//! Check economic evidence across provider responses and persisted snapshots.
+
+// Rust guideline compliant 2026-08-12
+
+use super::Meter;
+use crate::auth::Store;
+use serde_json::{Value, json};
+
+fn snapshot(meter: &Meter) -> Vec<u64> {
+    let state = meter.meta();
+    let ledger = &state["economics"];
+    let mut row = ["attempts", "summary_calls", "compacted", "active"]
+        .map(|key| ledger[key].as_u64().unwrap())
+        .to_vec();
+    row.extend([
+        u64::from(ledger["summaries"].is_u64()),
+        ledger["summaries"].as_u64().unwrap_or_default(),
+        u64::from(meter.savings().is_some()),
+        u64::from(meter.economics.net().is_some()),
+    ]);
+    row
+}
+
+#[test]
+fn summary_evidence_recovery_and_route_changes() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store(temp.path().to_owned());
+    let settings = json!({"context_window": 250000,"pricing_per_token":{
+        "per_million":[10,2,12,30],"long_above":100000,"long":[20,4,24,40]}});
+    let new = |model| Meter::new(&store, model, &settings);
+    let mut m = new("first");
+    let usage =
+        |n| json!({"input_tokens":n,"input_tokens_details":{"cached_tokens":0},"output_tokens":0});
+    m.record(&usage(99000), false);
+    m.begin_compaction();
+    let stale = m.summary_id();
+    m.begin_compaction();
+    let quoted = json!({"input_tokens":10000,"output_tokens":1000,"cost_usd":0.031});
+    assert!(m.record_summary(stale, &quoted).is_none());
+    let mut rows = vec![snapshot(&m)];
+    let id = m.summary_id();
+    assert_eq!(m.record_summary(id, &quoted).unwrap().cost, Some(0.031));
+    rows.push(snapshot(&m));
+    assert!(m.record_summary(id, &quoted).is_none());
+    rows.push(snapshot(&m));
+    assert_eq!(m.calls(), 2);
+    assert_eq!(m.known_cost(), Some(1.021));
+    assert_eq!(
+        m.compacted(99000, 88000, false),
+        "Compaction cost $0.031 · Est. net savings next step $0.079 (cold cache)"
+    );
+    rows.push(snapshot(&m));
+    let saved: Value = serde_json::from_slice(&serde_json::to_vec(&m.meta()).unwrap()).unwrap();
+    for model in ["first", "other"] {
+        let mut restored = new(model);
+        restored.resume(&saved, &[]);
+        rows.push(snapshot(&restored));
+        assert_eq!(restored.savings(), m.savings());
+        restored.record(&usage(98000), false);
+        rows.push(snapshot(&restored));
+        // Only 1k of the 11k estimate survived the next measurement.
+        let expected = if model == "first" {
+            "Est. extra cost $0.02"
+        } else {
+            "Est. extra cost $0.03"
+        };
+        assert_eq!(restored.savings().as_deref(), Some(expected));
+    }
+    for path in [
+        "/economics_version",
+        "/economics/ordinary/baseline",
+        "/economics/active",
+        "/economics/summaries",
+        "/cost_usd",
+        "/output_tokens",
+        "/cache_write_tokens",
+    ] {
+        let mut bad = saved.clone();
+        *bad.pointer_mut(path).unwrap() = json!(42);
+        let mut restored = new("first");
+        restored.resume(&bad, &[]);
+        assert!(restored.savings().is_none(), "{path}");
+        assert_eq!(restored.meta()["economics"]["active"], 0);
+        assert!(super::saved_metrics(&bad).1.is_none());
+        rows.push(snapshot(&restored));
+    }
+    let mut failed = new("first");
+    failed.begin_compaction();
+    failed
+        .record_summary(failed.summary_id(), &Value::Null)
+        .unwrap();
+    rows.push(snapshot(&failed));
+    let mut restored = new("first");
+    restored.resume(&failed.meta(), &[]);
+    assert!(
+        restored
+            .economics_report()
+            .contains("Compactions 0 / 1 attempt · 1 summary call")
+    );
+    assert!(restored.economics_report().contains("Summary cost unknown"));
+    restored.begin_compaction();
+    restored
+        .record_summary(restored.summary_id(), &quoted)
+        .unwrap();
+    rows.push(snapshot(&restored));
+    let mut chained = new("first");
+    chained.record(&usage(100000), false);
+    for (before, after) in [(100000, 50000), (90000, 80000)] {
+        chained.begin_compaction();
+        chained
+            .record_summary(chained.summary_id(), &usage(1000))
+            .unwrap();
+        chained.compacted(before, after, false);
+        rows.push(snapshot(&chained));
+    }
+    let mut resumed = new("first");
+    resumed.resume(&chained.meta(), &[]);
+    resumed.record(&usage(85000), false);
+    assert_eq!(resumed.economics.active, 15000);
+    rows.push(snapshot(&resumed));
+    let mut estimated = new("first");
+    estimated.record(&usage(99000), false);
+    estimated.begin_compaction();
+    estimated
+        .record_summary(
+            estimated.summary_id(),
+            &json!({"input_tokens":10000,"output_tokens":1000}),
+        )
+        .unwrap();
+    assert_eq!(
+        estimated.compacted(99000, 88000, false),
+        "Compaction cost ≈$0.130"
+    );
+    assert_eq!(estimated.known_cost(), Some(1.12));
+    assert!(estimated.savings().is_none());
+    rows.push(snapshot(&estimated));
+    resumed.resume(&estimated.meta(), &[]);
+    assert!(resumed.economics_report().contains("Summary cost ≈$0.130"));
+    rows.push(snapshot(&resumed));
+    let mut equal = Meter::new(
+        &store,
+        "first",
+        &json!({"context_window":250000,"pricing_per_token":{"per_million":[10,10,12,30]}}),
+    );
+    equal.record(&usage(99000), false);
+    equal.begin_compaction();
+    equal
+        .record_summary(
+            equal.summary_id(),
+            &json!({"input_tokens":10000,"output_tokens":1000}),
+        )
+        .unwrap();
+    assert_eq!(
+        equal.compacted(99000, 86000, false),
+        "Compaction cost $0.130 · Est. break-even next step (cold cache)"
+    );
+    rows.push(snapshot(&equal));
+    crate::receipts::observe("economicRecovery.json", &rows);
+}
+
+#[test]
+fn unpublished_cache_rates_cannot_generate_savings() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store(temp.path().to_owned());
+    for (read, write, available) in [
+        (None, Some(true), false),
+        (Some(false), Some(true), false),
+        (Some(true), Some(true), true),
+        (Some(true), None, false),
+        (Some(true), Some(false), false),
+    ] {
+        let mut tier =
+            json!({"input":0.00001,"output":0.00002,"cached_input":0.0,"cache_write":0.00001});
+        if let Some(flag) = read {
+            tier["read_published"] = json!(flag);
+        }
+        if let Some(flag) = write {
+            tier["write_published"] = json!(flag);
+        }
+        let data = json!({"models":{"custom":{"pricing":tier}}});
+        store
+            .write("models.json", data.to_string().as_bytes())
+            .unwrap();
+        let mut meter = Meter::new(&store, "custom", &Value::Null);
+        meter.record(
+            &json!({"input_tokens":10000,"output_tokens":0,
+            "input_tokens_details":{"cached_tokens":5000,"cache_write_tokens":1000}}),
+            false,
+        );
+        assert_eq!(meter.cache_ratio().as_deref(), Some("50%"));
+        assert_eq!(meter.known_cost().is_some(), available);
+        assert_eq!(meter.savings().is_some(), available);
+    }
+    let data = json!({"models":{"custom":{"pricing":{"input":0.00001,"output":0.00002}}}});
+    store
+        .write("models.json", data.to_string().as_bytes())
+        .unwrap();
+    for (read, write) in [(10000, 0), (5000, 0), (0, 1000)] {
+        let mut meter = Meter::new(&store, "custom", &Value::Null);
+        meter.record(
+            &json!({"input_tokens":10000,"output_tokens":0,
+            "input_tokens_details":{"cached_tokens":read,"cache_write_tokens":write}}),
+            false,
+        );
+        assert_eq!(meter.limit_cost(), None);
+        assert_eq!(meter.known_cost(), None);
+        assert!(meter.savings().is_none());
+    }
+    let mut m = Meter::new(&store, "legacy", &Value::Null);
+    for (hits, label) in [(0, None), (250, Some("≥25%"))] {
+        let old =
+            json!({"model_calls":1,"input_tokens":1000,"output_tokens":0,"cached_tokens":hits});
+        m.resume(&old, &[]);
+        assert_eq!(m.cache_ratio().as_deref(), label);
+        assert_eq!(super::saved_metrics(&old).0.as_deref(), label);
+        assert!(super::missing_reads(&old));
+    }
+}

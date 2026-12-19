@@ -674,13 +674,25 @@ pub fn summary(
     system: &str,
     cap: u64,
 ) -> Result<String> {
+    let id = session.submit_summary()?;
+    use crate::transport::Submission;
+    http.submission.replace(Submission::Unsent);
     http.summary_cap = Some(cap);
     let result = request(http, input, system, &[], &session.record.cwd, &[]);
     http.summary_cap = None;
     session.meter.observe(http.timing.take());
-    let reply = result?;
-    session.account(http.route, reply.usage(), true)?;
-    session.save_meta("running")?;
+    let reply = match result {
+        Ok(reply) => reply,
+        Err(error) => {
+            match http.submission.take() {
+                Submission::Unsent | Submission::Rejected => session.reject_summary()?,
+                Submission::Uncertain => session.account(http.route, &Value::Null, Some(id))?,
+                Submission::Reported(usage) => session.account(http.route, &usage, Some(id))?,
+            }
+            return Err(error);
+        }
+    };
+    session.account(http.route, reply.usage(), Some(id))?;
     let turn = reply.decode(input, &mut Vec::new())?;
     ensure!(
         turn.cutoff.is_none() && turn.calls.is_empty() && progress::visible(&turn.text),
@@ -853,7 +865,7 @@ pub fn run(
                         json!({"type":"refusal","category":category,"discarded_blocks":discarded}),
                     )?;
                 } else {
-                    session.account(route, &usage, false)?;
+                    session.account(route, &usage, None)?;
                     session.save_meta("running")?;
                 }
             }

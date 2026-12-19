@@ -291,31 +291,87 @@ impl Screen {
         } else {
             "? for shortcuts".into()
         };
+        // Reserve the price before optional indicators, including when the
+        // ruler collapses. Use a short Bash marker instead of clipping it.
         let mut right = Row::default();
+        let model = &self.status.model;
+        let budget = w.saturating_sub(4);
+        let cost = self
+            .status
+            .cost
+            .as_deref()
+            .filter(|s| s.width() <= budget)
+            .unwrap_or_default();
+        // On the smallest screens spend padding before hiding permission.
+        if self.status.shell_dir.is_some() && !cost.is_empty() && w < cost.width() + 11 {
+            let label = if w >= cost.width() + 5 { "Bash" } else { "!" };
+            let free = w - label.width() - cost.width();
+            let margin = (free - 1).min(2);
+            let mut row = Row::from(label.fg(p.accent));
+            row.push_span(" ".repeat(free - margin));
+            row.push_span(cost.to_owned().fg(p.dim));
+            return row;
+        }
+        let reserved = if cost.is_empty() { 0 } else { cost.width() + 3 };
+        let mut spare = budget.saturating_sub(reserved);
+        let bash = self.status.shell_dir.as_ref().and_then(|_| {
+            ["Bash enabled", "Bash"]
+                .into_iter()
+                .find(|label| label.width() <= spare)
+        });
+        if let Some(label) = bash {
+            spare = spare.saturating_sub(label.width() + 3);
+        }
         if compact && let Some(b) = self.status.budget {
             let (pct, color) = super::ruler::usage(b, p);
-            right.push_span(pct.fg(color).bold());
+            if pct.width() <= spare {
+                right.push_span(pct.fg(color).bold());
+            }
         }
-        if let Some(cost) = &self.status.cost
-            && right.width() + cost.width() + 10 <= w
-        {
+        if let Some(label) = bash {
             if !right.spans.is_empty() {
                 right.push_span("   ");
             }
-            right.push_span(cost.clone().fg(p.dim));
+            right.push_span(label.fg(p.accent));
         }
-        if self.status.shell_dir.is_some() {
-            right.push_span("   Bash enabled".fg(p.accent));
+        let gap = if right.spans.is_empty() { 0 } else { 3 };
+        let available = budget.saturating_sub(right.width() + gap);
+        let mut metrics = cost.to_owned();
+        if let Some(ratio) = &self.status.ratio {
+            let separator = if cost.is_empty() { "" } else { " · " };
+            for label in ["Cache-read ratio ", "Read "] {
+                let text = format!("{label}{ratio}{separator}{cost}");
+                if text.width() + model.width() + 2 <= available {
+                    metrics = text;
+                    break;
+                }
+            }
+        }
+        if !metrics.is_empty() {
+            if gap > 0 {
+                right.push_span("   ");
+            }
+            right.push_span(metrics.fg(p.dim));
         }
         let room = w.saturating_sub(right.width() + 4);
-        let model = &self.status.model;
-        let left = if model.width() + hint.width() + 5 <= room {
-            format!("{model}   {hint}")
+        let mut left = model.clone();
+        if let Some(saved) = &self.status.savings
+            && !self.normal
+            && self.prompt().is_none()
+            && !self.shell_mode()
+            && left.width() + saved.width() + 5 <= room
+        {
+            left.push_str("   ");
+            left.push_str(saved);
+        }
+        if left.width() + hint.width() + 5 <= room {
+            left.push_str("   ");
+            left.push_str(&hint);
         } else if self.prompt() == Some(super::Prompt::Find) || self.normal {
-            fit(&hint, room.saturating_sub(1))
-        } else {
-            fit(model, room.saturating_sub(1))
-        };
+            left = fit(&hint, room.saturating_sub(1));
+        } else if left.width() + 2 > room {
+            left = fit(model, room.saturating_sub(2));
+        }
         let mut row = Row::from(format!("  {left}").fg(p.dim));
         row.push_span(" ".repeat(room.saturating_sub(left.width())));
         row.spans.extend(right.spans);

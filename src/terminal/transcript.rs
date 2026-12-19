@@ -223,7 +223,7 @@ pub(super) fn wrap(line: Row, limit: usize) -> Vec<(Row, &'static str)> {
 /// Track source columns, including whitespace discarded at a soft wrap.
 fn wrap_each(line: Row, limit: usize, mut emit: impl FnMut(Row, &'static str, usize)) {
     let mut start = 0;
-    const OPEN: &str = "（「『【《〈〔［｛“‘";
+    const OPEN: &str = "$（「『【《〈〔［｛“‘";
     const CLOSE: &str = "，。、；：！？）」』】》〉〕］｝”’…—·％";
     let mut before = "\n";
     if line.width() <= limit {

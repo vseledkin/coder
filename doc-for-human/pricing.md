@@ -12,6 +12,49 @@ If any call lacks input or output counts, `/status`, `/usage` and session
 exports show `total tokens unknown`. A provider quote can still supply the
 cost. A reported zero remains visible.
 
+## Read the footer and compaction notices
+
+`Cache-read ratio` is the sum of cache-read tokens divided by the sum of
+input tokens, including summary calls. It measures tokens, not requests or
+money. Compaction never subtracts past usage. Cache writes count as input,
+not hits. `0%` means confirmed misses. `≥` marks a lower bound when only
+some calls report reads. Coder hides the ratio without a denominator or
+useful evidence. At narrow widths the price takes priority.
+
+`Est. saved` compares completed ordinary calls against sending the same
+output with uncached input and restoring the estimated tokens removed by
+compaction. The estimate deducts all recorded summary charges, even for
+failed attempts. A loss appears as `Est. extra cost`. `/usage` separates the cache effect (including writes)
+from the net effect of compaction against uncached rates. These are modeled
+API costs, not a discount on a subscription or a provider invoice.
+
+Coder estimates the old and replacement transcripts the same way, so
+provider request overhead doesn't count as removed text. The next observed
+input can reduce this estimate, never increase it. If restoring those tokens
+would change the price tier, Coder uses the cheaper of the two rates for the
+hypothetical request. It doesn't claim a price jump based on an estimate.
+
+`Compaction cost $1.085` means the expense of this summary batch, not
+money saved or the session total. It is already included in the session
+cost. A `≈` before that amount marks an estimate based on missing cache
+reads; plan sessions label the equivalent `Compaction API cost`.
+
+The optional next-step forecast makes a **different comparison**. It
+reuses the last ordinary request's read count up to the previous context
+size, assumes a cold cache after the rewrite, and subtracts the cost of
+that summary batch. It compares input only, before any further growth.
+The forecast is never added to session savings. If you quit immediately,
+only the expense counts. The forecast is omitted without comparable
+context, rates or recent cache evidence. Equal costs show `Est. break-even
+next step`. Consecutive compactions before a new observation retain the
+strictest outstanding limit on the estimated reduction.
+
+When the restored request would exceed the input limit or context window,
+Coder stops restoring those tokens in future comparisons. Rewinds, manual
+edits, rejected replacements and model switches also invalidate the
+projection, not past charges. Missing prices or usage can leave savings
+unavailable. Old sessions without a comparable ledger aren't repriced.
+
 ## Compare activity across clients
 
 `coder stats` compares active Coder sessions with local Codex and Claude Code
@@ -94,6 +137,35 @@ When a Chat Completions gateway reports zero cached tokens but supplies
 
 Inconsistent counters make the token totals incomplete. If either the
 counters or rates are invalid, Coder can still use a valid provider quote.
+A summary quote also takes precedence when the provider omits cache reads.
+`/usage` lists attempts, successful compactions and summary calls separately.
+If a summary charge is unknown, net savings are unavailable. If missing
+read counts could change the expense, Coder can still show the estimated
+charge without claiming savings from it.
+
+A failed compaction shows the cost of its own summary requests, including
+any completed parts, without predicting a saving. Coder keeps usable billing
+evidence even if the summary itself is invalid. A confirmed connection
+failure before submission or an explicit rejection without usage adds no
+charge. A lost reply, gateway timeout, server error or ambiguous Copilot
+SDK failure can still mean the request ran. Without billing evidence,
+Coder records an unknown charge, does not automatically replay that
+summary, and blocks further capped requests.
+
+Model charges carry a billing ID and a timestamp. Pending tool results keep
+their original model, rates and billing ID. If a charge was saved before
+its journal entry, `coder stats` includes the outstanding receipt. Recovery
+finishes the entry without charging again. Recovering the same receipt in
+a fork and its parent counts once in aggregate statistics, on the original
+day rather than the day either session was reopened.
+
+An omitted catalog rate isn't a published zero. Refresh older catalogs if
+zero reads or writes priced like ordinary input might be placeholders.
+Legacy flat configurations keep their billing defaults, but Coder won't
+use an omitted cache rate to claim savings. With an incomplete legacy
+catalog, unquoted cache usage is unpriced. Where a provider quote also
+exists, the legacy subtotal remains compatible and the limit protects
+at least the quoted cost.
 
 ## Enforce spending limits
 

@@ -171,7 +171,11 @@ fn catalog_prices(cost: &Value) -> Option<Value> {
         let read = cost.get("cache_read").map_or(Some(0.0), amount)?;
         let write = cost.get("cache_write").map_or(Some(input), amount)?;
         Some(
-            json!({"input":input/1e6, "output":output/1e6, "cached_input":read/1e6,"cache_write":write/1e6}),
+            // Preserve the legacy rate table for other readers, but never
+            // interpret an omitted cache price as evidence of a discount.
+            json!({"input":input/1e6, "output":output/1e6, "cached_input":read/1e6,"cache_write":write/1e6,
+                "read_published":cost.get("cache_read").is_some(),
+                "write_published":cost.get("cache_write").is_some()}),
         )
     }
     let mut price = rates(cost)?;

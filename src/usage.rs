@@ -2,7 +2,9 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod economics;
 pub(crate) mod evidence;
+pub(crate) use economics::{SummaryId, missing_reads, ratio, saved_metrics};
 mod partition;
 mod pricing;
 mod report;
@@ -15,6 +17,7 @@ use std::{sync::LazyLock, time::Instant};
 pub(crate) struct CallUsage {
     pub cost: Option<f64>,
     pub complete: bool,
+    pub cache_measured: bool,
 }
 
 /// Saved totals include reads and writes. Older journals omitted unused
@@ -28,7 +31,22 @@ pub(crate) fn complete(meta: &Value, empty: bool) -> bool {
         )
 }
 
+/// Pricing inputs captured before running a tool. Recovery must not use a
+/// different model's catalog or a newly refreshed rate table.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct BillingBasis {
+    pub(crate) model: String,
+    provider: String,
+    pricing: Value,
+    fallback: bool,
+    window: Option<u64>,
+    input_limit: Option<u64>,
+    auth: Option<String>,
+}
+
 pub struct Meter {
+    economics: economics::Ledger,
+    scope: (String, String),
     timing: crate::transport::Timing,
     last_latency_s: f64,
     start: Instant,
@@ -201,14 +219,23 @@ impl Meter {
             };
         profile.price_source = source;
         profile.price_time = timestamp;
+        let mut pricing = pricing.clone();
+        if matches!(source, "synced catalog" | "models.dev" | "provider catalog") {
+            pricing::mark_legacy_catalog(&mut pricing);
+        }
         Self {
+            scope: (
+                route.map_or("", |r| &r.provider).to_owned(),
+                model.to_owned(),
+            ),
+            economics: Default::default(),
             timing: Default::default(),
             last_latency_s: 0.0,
             start: Instant::now(),
             elapsed: 0.0,
             window,
             profile,
-            pricing: pricing.clone(),
+            pricing,
             fallback_pricing,
             turn: 0,
             calls: 0,
@@ -230,17 +257,43 @@ impl Meter {
     }
 
     pub(crate) fn update_profile(&mut self, next: Self) {
+        if self.scope != next.scope {
+            self.invalidate_comparison();
+        }
+        self.scope = next.scope;
         self.window = next.window;
         self.profile = next.profile;
         self.pricing = next.pricing;
         self.fallback_pricing = next.fallback_pricing;
     }
 
-    pub fn resume(&mut self, meta: &Value, items: &[Value]) {
-        let count = |key: &str| meta[key].as_u64().unwrap_or_default();
-        self.turn = u32::try_from(count("turn")).unwrap_or_default();
-        self.calls = meta["model_calls"].as_u64().unwrap_or(self.turn.into());
-        self.timing.auth = match meta["auth"].as_str() {
+    pub(crate) fn billing_basis(&self) -> BillingBasis {
+        BillingBasis {
+            model: self.scope.1.clone(),
+            provider: self.scope.0.clone(),
+            pricing: self.pricing.clone(),
+            fallback: self.fallback_pricing,
+            window: self.window,
+            input_limit: self.profile.input_limit,
+            auth: self.timing.auth.map(str::to_owned),
+        }
+    }
+
+    pub(crate) fn apply_basis(&mut self, basis: BillingBasis) {
+        let scope = (basis.provider, basis.model);
+        if self.scope != scope {
+            self.invalidate_comparison();
+        }
+        self.scope = scope;
+        self.pricing = basis.pricing;
+        self.fallback_pricing = basis.fallback;
+        self.window = basis.window;
+        self.profile.input_limit = basis.input_limit;
+        self.set_auth(basis.auth.as_deref());
+    }
+
+    fn set_auth(&mut self, auth: Option<&str>) {
+        self.timing.auth = match auth {
             Some("chatgpt") => Some("chatgpt"),
             Some("api_key") => Some("api_key"),
             Some("google") => Some("google"),
@@ -248,6 +301,13 @@ impl Meter {
             Some("none") => Some("none"),
             _ => None,
         };
+    }
+
+    pub fn resume(&mut self, meta: &Value, items: &[Value]) {
+        let count = |key: &str| meta[key].as_u64().unwrap_or_default();
+        self.turn = u32::try_from(count("turn")).unwrap_or_default();
+        self.calls = meta["model_calls"].as_u64().unwrap_or(self.turn.into());
+        self.set_auth(meta["auth"].as_str());
         self.timing.throttle_waits = count("throttle_waits");
         self.timing.throttle_wait_s = meta["throttle_wait_s"].as_f64().unwrap_or_default();
         self.timing.latency_s = meta["model_latency_s"].as_f64().unwrap_or_default();
@@ -268,6 +328,10 @@ impl Meter {
             });
         self.cost_known = evidence::priced(meta, empty);
         self.complete = complete(meta, empty);
+        self.economics = economics::Ledger::restore(meta, empty);
+        if meta["economics_scope"] != json!(self.scope) {
+            self.invalidate_comparison();
+        }
         self.elapsed = meta["elapsed_s"].as_f64().unwrap_or_default();
     }
 
@@ -307,6 +371,7 @@ impl Meter {
         if !summary {
             self.context = input;
         }
+        let cache_measured = split.as_ref().is_some_and(|s| s.measured || s.total == 0);
         let complete = split.is_some() && output.is_some();
         self.complete &= complete;
         self.input = self.input.saturating_add(input.unwrap_or_default());
@@ -323,18 +388,21 @@ impl Meter {
         );
         let reported = Self::reported_cost(u);
         let estimate = split
+            .as_ref()
             .zip(output)
-            .and_then(|(parts, n)| parts.estimate(&self.pricing, n));
-        let cost = if self.fallback_pricing {
-            reported.or(estimate)
-        } else {
-            estimate.or(reported)
-        };
+            .and_then(|(parts, n)| parts.bill(&self.pricing, n, reported.is_some() && !summary));
+        // One decision for the journal, limits and ledger. A summary
+        // quote takes precedence over an estimate based on absent reads.
+        let use_quote = reported.is_some()
+            && (self.fallback_pricing || estimate.is_none() || (summary && !cache_measured));
+        let cost = if use_quote { reported } else { estimate };
+        self.record_economics(split.as_ref(), output, summary, cost.filter(|_| use_quote));
         // Unknown usage makes a cap unenforceable, but retain any known subtotal.
         let Some(cost) = cost else {
             self.cost_known = false;
             return CallUsage {
                 cost: None,
+                cache_measured,
                 complete,
             };
         };
@@ -345,6 +413,7 @@ impl Meter {
         self.limit_extra = (protected - self.cost).max(0.0);
         CallUsage {
             cost: Some(rounded_usd(cost)),
+            cache_measured,
             complete,
         }
     }
@@ -399,14 +468,10 @@ impl Meter {
                 n.to_string()
             }
         };
-        let cached = if !self.complete || self.input == 0 {
-            String::new()
-        } else {
-            format!(
-                " ({:.0}% cached)",
-                100.0 * self.cached as f64 / self.input as f64
-            )
-        };
+        let cached = self
+            .cache_ratio()
+            .map(|r| format!(" ({r} cached)"))
+            .unwrap_or_default();
         let mut line = if self.complete {
             format!(
                 "in {}{cached} · out {}",
@@ -471,6 +536,7 @@ impl Meter {
             "input_tokens":self.input,"output_tokens":self.output,"cached_tokens":self.cached,"cache_write_tokens":self.written,
             "reasoning_tokens":self.reasoning,"cost_known":self.cost_known,"cost_usd":self.cost,
             "usage_complete":self.complete,"elapsed_s":self.elapsed+self.start.elapsed().as_secs_f64()});
+        self.economics.save(&mut meta, &self.scope);
         meta["cost_limit_extra_usd"] = json!(self.limit_extra);
         if let Some(auth) = self.timing.auth {
             meta["auth"] = json!(auth);

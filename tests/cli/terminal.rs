@@ -1611,7 +1611,7 @@ fn live_image_edit_updates_context_before_the_reply_without_billing_the_estimate
     assert!(!edit.to_string().contains(png));
     t.send("/status\r");
     t.wait("Context  ~");
-    t.wait("in 10,000 (0% cached) · out 12");
+    t.wait("in 10,000 · out 12");
     t.wait("context edits 1");
     let mut end = text("image inspected");
     end["usage"] = json!({"input_tokens":85000,"output_tokens":50,"input_tokens_details":{"cached_tokens":47500}});
@@ -1620,7 +1620,7 @@ fn live_image_edit_updates_context_before_the_reply_without_billing_the_estimate
     t.wait("shortcuts");
     t.send("/status\r");
     t.wait("85,000 tokens of 100,000 (85%)");
-    t.wait("in 95,000 (50% cached) · out 62");
+    t.wait("in 95,000 (≥50% cached) · out 62");
     t.finish();
 }
 
@@ -1747,7 +1747,7 @@ fn consecutive_edits_chain_estimates_and_rejection_keeps_manual_shell_results() 
     assert!(!recovered.contains("unaccepted edit"));
     t.send("/status\r");
     t.wait("Context  10,000 tokens of 100,000 (10%)");
-    t.wait("in 10,000 (0% cached) · out 10");
+    t.wait("in 10,000 · out 10");
     reply(retry, 200, text("recovered"));
     t.wait("recovered");
     t.wait("shortcuts");
@@ -2719,4 +2719,94 @@ fn bash_grants_restore_manual_shell_and_switch_with_the_picker() {
     assert!(offered_bash(&f));
     t.wait("shortcuts");
     t.finish();
+}
+
+#[test]
+fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base,"session_titles":"off","context_window":100000,
+            "pricing_per_token":{"input":0.00001,"cached_input":0.000002,"output":0.00003},
+            "compaction":{"enabled":false,"keep_recent_tokens":1}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let answer = |value: &str, input: u64, read: u64| {
+        let mut response = text(value);
+        response["usage"] = json!({"input_tokens":input,"input_tokens_details":{"cached_tokens":read},"output_tokens":1000});
+        response
+    };
+    let mut t = Terminal::sized(&f, &[], 32, 140);
+    t.wait("Ask anything");
+    t.send("first question\r");
+    reply(
+        f.request("/responses"),
+        200,
+        answer(&"old content ".repeat(4200), 20000, 10000),
+    );
+    t.wait("Cache-read ratio 50% · $0.15");
+    t.send("second question\r");
+    reply(
+        f.request("/responses"),
+        200,
+        answer("recent answer", 30000, 0),
+    );
+    t.wait("Cache-read ratio 20% · $0.48");
+    t.send("/compact\r");
+    let mut summary = f.request("/responses");
+    assert!(body(&mut summary).to_string().contains("old content"));
+    reply(summary, 200, answer("old summary", 10000, 0));
+    let mut split = f.request("/responses");
+    assert!(body(&mut split).to_string().contains("second question"));
+    reply(split, 200, answer("second summary", 1000, 0));
+    t.wait("Compaction cost $0.170");
+    // The provider counted 30k input, but only ~12.6k of comparable
+    // transcript disappeared. Request overhead must not count as a saving.
+    t.wait("Est. net extra cost next step $0.044");
+    t.wait("Est. extra cost $0.09");
+    t.wait("Cache-read ratio 16.4% · $0.65");
+    t.finish();
+    let mut t = Terminal::sized(&f, &["-c"], 32, 140);
+    t.wait("Compaction cost $0.170");
+    t.wait("Est. extra cost $0.09");
+    t.wait("Cache-read ratio 16.4% · $0.65");
+    t.send("/usage\r");
+    t.wait("10000 read / 61000 input tokens");
+    t.wait("Summary cost $0.170");
+    t.send("continue\r");
+    let mut req = f.request("/responses");
+    assert!(body(&mut req).to_string().contains("old summary"));
+    reply(req, 200, answer("continued", 5000, 0));
+    t.wait("Cache-read ratio 15.2% · $0.73");
+    t.wait("Est. saved $0.04");
+    t.finish();
+    let dir = super::runtime::session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let read_meta = || -> Value {
+        serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap()
+    };
+    assert!(read_meta()["economics"]["active"].as_u64().unwrap() > 0);
+    // Same provider: config.json changes but there is no protocol conversion
+    // or subsequent request to flush the invalidated projection.
+    let mut change = f
+        .cmd(&["-c", "--plain"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(change.stdin.take().unwrap(), "/model gpt-6-astra\n/quit").unwrap();
+    success(change);
+    let saved = read_meta();
+    assert_eq!(saved["economics_scope"][1], "gpt-6-astra");
+    assert_eq!(saved["economics"]["active"], 0);
+    assert!(saved["economics"]["last_read"].is_null());
+    let md = success(f.cmd(&["sessions", "export", id]).spawn().unwrap());
+    assert!(
+        md.contains("Compaction cost $0.170")
+            && md.contains("15.2% cached")
+            && md.contains("Est. saved $0.04"),
+        "{md}"
+    );
 }

@@ -137,6 +137,7 @@ impl Session {
         self.items.truncate(at);
         self.anthropic_ends.clear();
         self.rollback = None;
+        self.meter.invalidate_comparison();
         self.extra["compaction_usage"] = Value::Null;
         self.context_estimate = None;
         if let Some(extra) = self.extra.as_object_mut() {

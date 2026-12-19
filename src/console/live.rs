@@ -46,7 +46,7 @@ impl Live {
             edits: session.transcript_edits(),
             context: session.meter.context_status(session.context_estimate),
             tokens: session.meter.token_status(true),
-            usage: session.meter.session_usage(),
+            usage: session.meter.economics_report(),
             model_info: session
                 .meter
                 .model_info(&session.record.route, &session.record.config),

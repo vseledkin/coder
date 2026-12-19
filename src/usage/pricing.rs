@@ -24,13 +24,15 @@ pub(crate) fn context_input(u: &Value) -> Option<u64> {
 
 /// A valid split of total input into plain, cached, short and extended writes.
 pub(crate) struct Input {
-    total: u64,
-    parts: [u64; 4],
+    pub(super) measured: bool,
+    pub(super) total: u64,
+    pub(super) parts: [u64; 4],
 }
 
 impl Input {
     pub(crate) fn new(total: u64, cached: u64, written: u64, extended: u64) -> Option<Self> {
         Some(Self {
+            measured: true,
             total,
             parts: partition::split(total, cached, written, extended)?,
         })
@@ -69,7 +71,11 @@ impl Input {
         {
             return None;
         }
-        Self::new(total, cached, written, extended)
+        let mut split = Self::new(total, cached, written, extended)?;
+        split.measured = details["cached_tokens"].is_u64()
+            || u["prompt_cache_hit_tokens"].is_u64()
+            || u["cache_read_input_tokens"].is_u64();
+        Some(split)
     }
 
     pub(super) fn cached(&self) -> u64 {
@@ -81,13 +87,74 @@ impl Input {
     }
 
     pub(crate) fn estimate(&self, pricing: &Value, output: u64) -> Option<f64> {
-        let tier = if !pricing["long"].is_null() && self.total > threshold(pricing)? {
+        self.bill(pricing, output, false)
+    }
+
+    pub(super) fn bill(&self, pricing: &Value, output: u64, quoted: bool) -> Option<f64> {
+        let tier = tier(pricing, self.total)?;
+        // Preserve the legacy flat-rate billing contract. Synchronized
+        // placeholders, however, are not published prices. Comparisons
+        // require positive evidence even for legacy flat configurations.
+        if (self.cached() > 0 && tier["read_published"] == false)
+            || (self.written() > 0 && tier["write_published"] == false)
+        {
+            return None;
+        }
+        let legacy_gap = tier["legacy_catalog"] == true
+            && ((self.cached() > 0 && tier.get("cached_input").is_none())
+                || (self.written() > 0 && tier.get("cache_write").is_none()));
+        // Older clients used the flat table even alongside a quote. Keep
+        // that historical subtotal only with independent billing evidence;
+        // the spending limit also protects the full quote.
+        if legacy_gap && !quoted {
+            return None;
+        }
+        let estimate = partition::charge(self.parts, output, rates(tier)?)?;
+        (!legacy_gap || estimate > 0.).then_some(estimate)
+    }
+}
+
+/// Older synchronized catalogs filled omitted reads with zero and writes
+/// with the input price. Ambiguous values require a new catalog observation.
+pub(super) fn mark_legacy_catalog(prices: &mut Value) {
+    fn mark(tier: &mut Value) {
+        if !tier.is_object() || tier["per_million"].is_array() {
+            return;
+        }
+        if tier.get("cached_input").is_none() || tier.get("cache_write").is_none() {
+            tier["legacy_catalog"] = Value::Bool(true);
+        }
+        if tier.get("read_published").is_none() && tier["cached_input"].as_f64() == Some(0.) {
+            tier["read_published"] = Value::Bool(false);
+        }
+        if tier.get("write_published").is_none() && tier["cache_write"] == tier["input"] {
+            tier["write_published"] = Value::Bool(false);
+        }
+    }
+    mark(prices);
+    if let Some(long) = prices.get_mut("long") {
+        mark(long);
+    }
+}
+
+pub(super) fn published(tier: &Value) -> [bool; 2] {
+    if tier.is_array() || tier["per_million"].is_array() {
+        return [true, true];
+    }
+    [
+        tier.get("cached_input").is_some() && tier["read_published"] != false,
+        tier.get("cache_write").is_some() && tier["write_published"] != false,
+    ]
+}
+
+pub(super) fn tier(pricing: &Value, input: u64) -> Option<&Value> {
+    Some(
+        if !pricing["long"].is_null() && input > threshold(pricing)? {
             &pricing["long"]
         } else {
             pricing
-        };
-        partition::charge(self.parts, output, rates(tier)?)
-    }
+        },
+    )
 }
 
 pub(super) fn threshold(pricing: &Value) -> Option<u64> {

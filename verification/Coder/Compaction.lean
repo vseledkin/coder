@@ -111,10 +111,11 @@ structure Batch where
   attempts : Nat := 0
   usable : Bool := true
 
--- No reply means transport failure. A received but unusable summary
--- still consumes one model call and may carry a charge.
+-- A rejected submission carries no charge. After admission, losing the
+-- response leaves an unknown charge and must block another capped call.
 inductive Part
   | failed
+  | interrupted
   | reply (cost : Option Nat) (usable : Bool) (retries : Nat := 0)
 
 def step (cap : Option Nat) (b : Batch) (p : Part) : Batch :=
@@ -122,7 +123,15 @@ def step (cap : Option Nat) (b : Batch) (p : Part) : Batch :=
     { b with usable := false }
   else match p with
     | .failed => {b with attempts := b.attempts + 1, usable := false}
+    | .interrupted => ⟨account b.meter none .summary, b.attempts + 1, false⟩
     | .reply cost ok retries => ⟨account b.meter cost .summary, b.attempts + retries + 1, ok⟩
+
+theorem interrupted_blocks (b : Batch) (cap : Nat) (ready : b.usable = true)
+    (ok : Spending.policy (some cap) b.meter.spent = .allow) :
+    Spending.policy (some cap) (step (some cap) b .interrupted).meter.spent = .unknown := by
+  simp [step, ready, ok]
+  simp [account, Meter.spent]
+  rfl
 
 theorem counts (cap : Option Nat) (b : Batch) (p : Part) :
     let next := step cap b p

@@ -257,6 +257,8 @@ equals the number of executions of the corresponding journal slot.
 | [Playback](Coder/Playback.lean) consumes each matched result once and rejects ambiguous legacy endings. | [Replay](../tests/cli/playback.rs) checks 18 ID and tool combinations, 11 boundaries, two terminal histories and seven sets of clipped prefixes. [Imported output](../tests/cli/runtime.rs) covers a moved file, an unreadable link and an interrupted command. |
 | [Pairs](Coder/Pairs.lean) accounts for every result exactly once, proves that a second resume preserves recovered slots and selects the latest eligible cut with no open call. | [Tool histories](../tests/cli/pairs.rs) compare 48 two-resume histories, 15 compaction cases, three mid-turn edits and three duplicate replies. The [legacy checkpoint test](../tests/cli/runtime.rs) checks preservation of prior usage and absence of execution. |
 | [Context ruler](Coder/ContextUI.lean) places the default divider at the price change and the reserve immediately before it. An earlier explicit threshold moves the divider and the start of the reserve together, independently of the color transition. | [Terminal tests](../src/terminal/tests.rs) compare 44 rendered rows with Lean across eleven settings and four widths. They read the marker column, its leading edge in half cells, the first red cell, the tinted interval and the number of horizontal strokes from the terminal buffer. Another 32 cases check label positions and regular usage weight. The [window matrix](../src/terminal/tests/context.rs) compares 60 rows across eight context windows and four rejected combinations. |
+| [Billing](Coder/Billing.lean) connects submission evidence to cap admission, proves pending debit and merge idempotence, and deduplicates inherited receipts across arbitrary intervening entries. | `summaryAdmission` checks 13 HTTP, connection and SDK failures. `pendingBilling` checks two opens at each of four interruption points. `forkBilling` reads statistics before and after recovering both branches, including a one-day cutoff. |
+| [SessionEconomics](Coder/SessionEconomics.lean) proves cache aggregation and rounding bounds, conservation, signed debits over arbitrary traces, forecast isolation and the cutoff for impossible requests. | `sessionEconomics` compares normalized input, reads, retained reductions, cost components, forecast amounts and rendered footer positions. `economicRecovery` checks stale and duplicate responses, quoted summaries without read counts, model changes, seven damaged snapshots, unpriced attempts and chained calibration. `summaryRecovery` compares two restarts after an interrupted send and on both sides of journal append. [Terminal tests](../tests/cli/terminal.rs) also exercise `/compact`, exit, replay, `/usage` and export with a local provider. |
 | [Compaction](Coder/Compaction.lean) proves the default limit leaves the reserve below the higher rate when it fits. An explicit limit takes priority. Summary batches leave the main turn count and context unchanged. A failed batch retains charges and cannot replace history. | [CLI tests](../tests/cli/compaction.rs) compare 22 price boundary decisions, exercise 36 compaction paths across three APIs and check nine unusable replies followed by a capped resume. [Runtime tests](../tests/cli/runtime.rs) capture the message order after overflow, a concurrent edit, an unexpected tool, a cutoff or an oversized summary. |
 | [Spending](Coder/Spending.lean) characterizes admission and proves that a blocked session stays unchanged under a fixed cap. A charge can cross the limit once. Missing usage stops further submissions. | [Process tests](../tests/cli/spending.rs) compare 21 ACP, task and print cases plus ten cases with invalid settings, damaged totals or missing counters. They check requests, results, model call counts, the transcript, the journal, saved messages and image files. |
 | [Steering](Coder/Steering.lean) assigns each send a position, consumes each position at most once and restores unconsumed positions in order. Up takes the newest draft while retaining shell results. | [WebSocket tests](../tests/cli/steering.rs) check thirteen histories covering all eight acknowledgement patterns for three messages, a tool call, failed HTTP fallback, two continuations, Escape and refusal. They compare visible replies with the journal and check resubmission of restored drafts. [Editor tests](../src/terminal/tests.rs) check sixteen interleavings of messages and shell results. |
@@ -329,7 +331,8 @@ Generated theorems use `by decide` on exact list equality, including order and
 multiplicity. For the larger source strings, `by decide +kernel` lets the
 kernel reduce the comparison directly. [The audit](Audit.lean) checks transitive dependencies against
 `propext`, `Classical.choice` and `Quot.sound`. Model logs and predictions are under
-`target/verification/model.*/`. The 104 negative controls require Lean to reject
+`target/verification/model.*/`. The negative controls require Lean to reject
+duplicate debits on recovery, a replay of an ambiguous gateway request, double-counting an inherited receipt,
 overlapping labels, a one-token default budget, an impossible reserve, a misplaced reserve label, bold usage, a half-cell shift or a gap at the price divider, a custom reserve stranded at the end of the window, a misplaced default divider at the start of the reserve, delayed compaction for Astra, automatic adoption of another Codex user, a cancelled Codex login replacing the active connection,
 a substituted screenshot in the resumed terminal request,
 a filtered sh starting a login profile, a forwarding instruction using the wrong port, a fork following a linked prompt,
@@ -518,6 +521,27 @@ The comparison assumes the same ordering for Rust's floating-point amounts.
 Decimal parsing, rounding, pricing, session I/O, the renderer and the Rust
 compiler remain outside this proof. The process cases exercise those
 boundaries with a local provider.
+
+[SessionEconomics.lean](Coder/SessionEconomics.lean) takes normalized
+counts and nonnegative integer prices as inputs. Rust converts rates to
+picodollars, declining unsupported precision or overflow. Existing journal
+costs and spending limits keep their own rounding. The lifecycle model
+rejects repeated tickets and shows that an unknown summary charge stays
+unknown across arbitrary event sequences. It models snapshot integrity as
+a validation result; the Rust tests exercise serialization, version checks
+and the checksum. The checksum detects mixed or damaged state, not forgery.
+The recovery proofs assume stable unique billing IDs, atomic metadata
+replacement, a journal membership check and a single writer per session.
+They do not establish filesystem durability or remote provider billing.
+The process tests kill a running request and reconstruct committed receipt
+states with and without a journal row. [Billing.lean](Coder/Billing.lean)
+classifies request evidence and follows the debit, journal append and
+transcript merge separately. Rust tests exercise HTTP responses, an idle
+Copilot adapter and its synthetic 400, a refused connection, pending
+checkpoints, fork recovery and original timestamps in `stats --days`.
+The model checks arithmetic, not the hypothetical cache state, token count
+or output of a request that was never sent. No charge can be reconstructed
+for a transport failure with no usage evidence.
 
 [Hooks.lean](Coder/Hooks.lean) models a hook by its position, validity and
 return status. It renders the two branches of [plan.rs](../src/hooks/plan.rs).

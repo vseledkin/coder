@@ -15,6 +15,8 @@ import Coder.Retention
 import Coder.Paste
 import Coder.Summary
 import Coder.Pricing
+import Coder.SessionEconomics
+import Coder.Billing
 import Coder.Terminal
 import Coder.Rendering
 import Coder.Accounting
@@ -96,6 +98,12 @@ def frameWrites := Terminal.frameWrites
 def streamCache := Rendering.streamCache
 def previewHold := Rendering.previewHold
 def contextGutter := Rendering.contextGutter
+def sessionEconomics := SessionEconomics.trace ++ SessionEconomics.ratios ++ SessionEconomics.display ++ SessionEconomics.compactFooter
+def economicRecovery := SessionEconomics.recovery
+def summaryRecovery := SessionEconomics.summaryRecovery
+def summaryAdmission := Billing.admission
+def pendingBilling := Billing.pendingRows
+def forkBilling := Billing.forkRows
 def noticeRows := Rendering.noticeRows
 
 open Pricing in
@@ -657,7 +665,7 @@ def summaryCases : List (List Part) :=
   let full := Part.reply (some 2) true
   let half := Part.reply (some 1) true
   [[rejected], [missing], [rejected], [full], [.reply (some 1) false],
-   [full, half], [half, half], [.reply (some 2) false 1], [.failed], [.failed],
+   [full, half], [half, half], [.reply (some 2) false 1], [.failed], [.interrupted],
    [half], [half, missing]]
 
 -- Probe the last allowed input and the next token for each active policy.

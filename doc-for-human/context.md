@@ -22,7 +22,7 @@ request. On small screens the ruler collapses to a percentage.
 On models with two input rates, a soft green band marks request sizes
 with the lower rate and a soft red band marks the higher rate. The filled
 line still tracks usage. When space permits, the countdown also shows the
-threshold, for example `2× input rate above 272k`. Crossing that threshold
+threshold, for example `2× input price >272k`. Crossing that threshold
 changes the rate for the whole request. On ChatGPT plans the colors show
 estimated API pricing. A flat rate, missing prices or a threshold outside
 the full context window leaves the track neutral.
@@ -84,7 +84,10 @@ the same credentials, cancellation and cost checks as the main task. They
 have no tools and their text stays out of the displayed answer. The meter
 counts summary calls separately from conversation turns. A completed
 provider reply counts even when the model refuses or the returned content
-cannot be used. A failed connection without a reply adds no model call.
+cannot be used. A confirmed pre-send connection failure adds no model
+call. If a summary may have reached the provider but no usage comes back,
+Coder records an unknown charge rather than retrying it automatically.
+A failed compaction shows the expense of that attempt without a forecast.
 Silent summaries use the configured stream idle timeout. A rate-limit
 error mentioning context size does not trigger a summary. Reordering
 JSON object keys preserves saved usage estimates across clients. A

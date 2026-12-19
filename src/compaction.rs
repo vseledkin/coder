@@ -557,7 +557,9 @@ pub fn compact(
     s.log(json!({"type":"compaction_start","reason":reason,"tokens_before":before}))?;
     ui_eprintln!("Compacting context…");
     crate::terminal::compacting(true);
-    let work = (|| -> Result<()> {
+    s.meter.begin_compaction();
+    let work = (|| -> Result<Value> {
+        s.save_meta("running")?;
         let mut parts = Vec::new();
         for (prompt, split) in plan.tasks {
             control.check()?;
@@ -586,36 +588,52 @@ pub fn compact(
             &format!("{PREFIX}{summary}{SUFFIX}"),
         )];
         replacement.extend_from_slice(&s.items[plan.cut..]);
+        // Estimate both sides with the same tokenizer. Retain the provider's
+        // request overhead instead of crediting it as removed transcript.
+        let removed = tokens(&s.items).saturating_sub(tokens(&replacement));
         ensure!(
-            !summary.is_empty() && tokens(&replacement) < tokens(&s.items),
+            !summary.is_empty() && removed > 0,
             "Summary would not reduce context"
         );
         let old = s.items.len();
-        let after = estimate(s, tools, &replacement);
-        let path = s.replace_history(replacement, after)?;
-        crate::terminal::context_edit(s, before, after);
-        s.log(json!({"type":"compaction","reason":reason,"archive":path,"tokens_before":before,"estimated_tokens_after":after,"old_items":old,"new_items":s.items.len(),"fallback":!policy.enabled}))?;
-        Ok(())
+        let after = before
+            .checked_sub(removed)
+            .filter(|n| *n > 0)
+            .unwrap_or_else(|| estimate(s, tools, &replacement));
+        let (path, economics) = s.replace_history(
+            replacement,
+            before,
+            after,
+            reason == "overflow" || removed >= before,
+        )?;
+        let event = json!({"type":"compaction","economics":economics,"reason":reason,"archive":path,"tokens_before":before,"estimated_tokens_after":after,"old_items":old,"new_items":s.items.len(),"fallback":!policy.enabled});
+        Ok(event)
     })();
     crate::terminal::compacting(false);
-    if let Err(e) = work {
-        s.log(json!({"type":"compaction_failed","error":e.to_string()}))?;
-        control.check()?;
-        s.prepare(r)?;
-        // A failed recovery is still a full context. Keep explicit requests,
-        // storage failures and billing stops visible to the caller.
-        if force == Some("overflow")
-            && !e.is::<std::io::Error>()
-            && !e.is::<crate::transport::PlanLimit>()
-        {
-            agent::check_cost(s, control)?;
+    let event = match work {
+        Ok(event) => event,
+        Err(e) => {
+            let failed = json!({"type":"compaction_failed","error":e.to_string(),"economics":s.meter.batch_expense()});
+            crate::terminal::context_edit(s, &failed);
+            s.log(failed)?;
+            control.check()?;
+            s.prepare(r)?;
+            // A failed recovery is still a full context. Keep explicit requests,
+            // storage failures and billing stops visible to the caller.
+            if force == Some("overflow")
+                && !e.is::<std::io::Error>()
+                && !e.is::<crate::transport::PlanLimit>()
+            {
+                agent::check_cost(s, control)?;
+                return Ok(false);
+            }
+            if force.is_some() {
+                return Err(e);
+            }
             return Ok(false);
         }
-        if force.is_some() {
-            return Err(e);
-        }
-        ui_eprintln!("Keeping original context. {e}");
-        return Ok(false);
-    }
+    };
+    crate::terminal::context_edit(s, &event);
+    s.log(event)?;
     Ok(true)
 }

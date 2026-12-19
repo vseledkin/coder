@@ -79,6 +79,8 @@ struct Status {
     budget: Option<crate::compaction::Budget>,
     price_break: Option<crate::usage::PriceBreak>,
     cost: Option<String>,
+    ratio: Option<String>,
+    savings: Option<String>,
 }
 enum Update {
     ManualSettings(Option<crate::control::Manual>),
@@ -380,18 +382,19 @@ pub(crate) fn transcript_edit(session: &Session, event: &serde_json::Value) {
     }
 }
 
-pub(crate) fn context_edit(session: &Session, before: u64, after: u64) {
+pub(crate) fn context_edit(session: &Session, event: &serde_json::Value) {
+    let note = clean(&crate::history::compaction_note(event));
     if enabled() {
         send(Update::Edit {
             live: Some(Box::new(crate::console::Live::new(session))),
-            note: format!(
-                "Context compacted · {} → ~{} tokens · original transcript archived",
-                crate::history::grouped(before),
-                crate::history::grouped(after)
-            ),
-            counts: Some((before, after)),
-            animate: true,
+            note,
+            counts: event["tokens_before"]
+                .as_u64()
+                .zip(event["estimated_tokens_after"].as_u64()),
+            animate: event["type"] == "compaction",
         });
+    } else {
+        ui_eprintln!("{note}");
     }
 }
 pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
@@ -432,11 +435,15 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
         cwd: clean(&cwd.to_string_lossy()),
         budget: crate::compaction::budget(s, r),
         price_break: s.meter.price_break(),
-        cost: s
-            .meter
-            .known_cost()
-            .filter(|&v| v >= 0.01)
-            .map(|n| format!("{prefix}${n:.2}")),
+        ratio: s.meter.cache_ratio(),
+        savings: s.meter.savings(),
+        cost: s.meter.known_cost().filter(|&v| v > 0.).map(|n| {
+            if n < 0.01 {
+                format!("{prefix}<$0.01")
+            } else {
+                format!("{prefix}${n:.2}")
+            }
+        }),
     }));
 }
 

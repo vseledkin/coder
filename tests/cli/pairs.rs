@@ -694,3 +694,30 @@ fn interrupted_batch_moves_between_editor_and_standalone() {
     }
     observe("handoff.json", &rows);
 }
+
+#[test]
+fn pending_usage_keeps_its_original_model_and_rates() {
+    let f = interrupt_second_command(Responses);
+    let dir = super::runtime::session(&f);
+    let path = dir.join(".state/pending.json");
+    let mut pending: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    // A pending response from a one-run model must not be repriced by
+    // the saved model when the tool is recovered before launch overrides.
+    assert_eq!(pending["billing"]["model"], "local");
+    pending["billing"]["model"] = json!("temporary");
+    pending["billing"]["pricing"] = json!({"per_million":[10,2,12,30]});
+    pending["usage"] = json!({"input_tokens":10000,"output_tokens":1000,"input_tokens_details":{"cached_tokens":5000}});
+    fs::write(path, pending.to_string()).unwrap();
+    let child = f.cmd(&["-c", "-p", "continue"]).spawn().unwrap();
+    reply(f.request("/responses"), 200, text("done"));
+    success(child);
+    let events: Vec<Value> = fs::read_to_string(dir.join("log/journal.jsonl"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|e| e["type"] == "usage")
+        .collect();
+    assert_eq!(events[1]["request_model"], "temporary");
+    assert_eq!(events[1]["cost_usd"], 0.09);
+    assert_eq!(events[2]["request_model"], "local");
+}
