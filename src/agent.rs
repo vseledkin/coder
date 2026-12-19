@@ -673,8 +673,9 @@ pub fn summary(
     input: &[Value],
     system: &str,
     cap: u64,
+    prompt_hash: &str,
 ) -> Result<String> {
-    let id = session.submit_summary()?;
+    let id = session.submit_summary(prompt_hash)?;
     use crate::transport::Submission;
     http.submission.replace(Submission::Unsent);
     http.summary_cap = Some(cap);
@@ -686,7 +687,7 @@ pub fn summary(
         Err(error) => {
             match http.submission.take() {
                 Submission::Unsent | Submission::Rejected => session.reject_summary()?,
-                Submission::Uncertain => session.account(http.route, &Value::Null, Some(id))?,
+                Submission::Uncertain => session.uncertain_summary(id)?,
                 Submission::Reported(usage) => session.account(http.route, &usage, Some(id))?,
             }
             return Err(error);

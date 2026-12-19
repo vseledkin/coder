@@ -17,6 +17,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
 const PREFIX: &str = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
@@ -561,7 +562,18 @@ pub fn compact(
     let work = (|| -> Result<Value> {
         s.save_meta("running")?;
         let mut parts = Vec::new();
-        for (prompt, split) in plan.tasks {
+        // Preflight every chunk before paying for any of them. The prompt
+        // (not the trigger, launch, or output cap) identifies the work.
+        let hashes: Vec<_> = plan
+            .tasks
+            .iter()
+            .map(|(prompt, _)| crate::session::hex(&Sha256::digest(prompt.as_bytes())))
+            .collect();
+        ensure!(
+            force == Some("manual") || !hashes.iter().any(|h| s.summary_pending(h)),
+            "Summary may already have been billed. Use /compact to retry explicitly."
+        );
+        for ((prompt, split), hash) in plan.tasks.into_iter().zip(hashes) {
             control.check()?;
             agent::check_cost(s, control)?;
             let input = [message(&r.provider, "user", &prompt)];
@@ -573,7 +585,7 @@ pub fn compact(
                 );
             }
             ensure!(cap >= 256, "Not enough space for a summary");
-            let summary = agent::summary(http, s, &input, SYSTEM, cap)?;
+            let summary = agent::summary(http, s, &input, SYSTEM, cap, &hash)?;
             parts.push(if split {
                 format!("## Current Task (Early Messages)\n{summary}")
             } else {

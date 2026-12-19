@@ -168,4 +168,37 @@ def forkRows :=
     [stage,logged.length,(events.foldl (add 0) {}).calls,(events.foldl (add 6) {}).calls,
       (logged.filter (·.timestamp == summary.timestamp)).length]
 
+-- A durable map of (prompt fingerprint, submission ID). Only a manual
+-- retry can override uncertainty. Cost checks still apply independently.
+abbrev Unresolved := List (Nat × Nat)
+
+def automatic (u : Unresolved) (tasks : List Nat) : Bool :=
+  !tasks.any fun h => u.any fun entry => entry.1 == h
+
+theorem block_batch (u : Unresolved) (h id : Nat) (tasks : List Nat) (present : h ∈ tasks) :
+    automatic ((h,id) :: u) tasks = false := by
+  simp only [automatic, Bool.not_eq_false', List.any_eq_true]
+  exact ⟨h, present, by simp⟩
+
+def attempt (u : Unresolved) (h id : Nat) : Unresolved :=
+  if automatic u [h] then (h,id) :: u else u
+
+theorem blocked_across_restarts (u : Unresolved) (h id : Nat) (ids : List Nat) :
+    ids.foldl (fun pending next => attempt pending h next) ((h,id) :: u) = (h,id) :: u := by
+  induction ids with
+  | nil => rfl
+  | cons a xs ih => simp [attempt, block_batch u h id [h] (by simp)] at ih ⊢; exact ih
+
+def replayTrace (crash : Bool) (launch : Nat) :=
+  let original := attempt [] 7 42
+  let recovered := original.foldl (fun b _ => Compaction.step none b (failure .uncertain))
+    ({meter := ⟨0,0,none,0,true⟩} : Compaction.Batch)
+  -- First launch may die before overflow; every restart tries both triggers.
+  let retries := (if crash then 0 else 1) + 2 * launch
+  let final := (List.range retries).foldl (fun u id => attempt u 7 id) original
+  [crash.toNat, launch, final.length, (Spending.policy none recovered.meter.spent == .allow).toNat,
+    original.length, (final.lookup 7 == some 42).toNat, recovered.meter.calls, recovered.meter.known.toNat]
+
+def replayRows := [0,1,2].map (replayTrace false) ++ [1,2].map (replayTrace true)
+
 end Coder.Billing

@@ -35,9 +35,10 @@ impl Stamp {
 
 impl Session {
     /// A missing reply after this point cannot certify a zero expense.
-    pub(crate) fn submit_summary(&mut self) -> Result<SummaryId> {
+    pub(crate) fn submit_summary(&mut self, prompt_hash: &str) -> Result<SummaryId> {
         self.recover_billing()?;
         let mut intent = json!(Stamp::new());
+        intent["prompt_hash"] = json!(prompt_hash);
         intent["model"] = json!(self.record.route.model);
         self.extra["summary_submission"] = intent;
         self.save_meta("running")?;
@@ -119,13 +120,24 @@ impl Session {
     pub(super) fn recover_billing(&mut self) -> Result<()> {
         self.recover_receipt()?;
         if !self.extra["summary_submission"].is_null() {
-            self.account(
-                &self.record.route.clone(),
-                &Value::Null,
-                Some(self.meter.summary_id()),
-            )?;
+            self.uncertain_summary(self.meter.summary_id())?;
         }
         Ok(())
+    }
+
+    // Keep the suppression marker and its billing ID in the same atomic
+    // metadata update as the charge. A fork must inherit both.
+    pub(crate) fn uncertain_summary(&mut self, id: SummaryId) -> Result<()> {
+        let intent = &self.extra["summary_submission"];
+        if let Some(hash) = intent["prompt_hash"].as_str() {
+            let key = hash.to_owned();
+            self.extra["uncertain_summaries"][key] = intent["id"].clone();
+        }
+        self.account(&self.record.route.clone(), &Value::Null, Some(id))
+    }
+
+    pub(crate) fn summary_pending(&self, hash: &str) -> bool {
+        !self.extra["uncertain_summaries"][hash].is_null()
     }
 }
 
@@ -148,7 +160,7 @@ fn changed_transcript_without_rollback_discards_projection() {
     record.config["context_window"] = json!(250000);
     let mut session = Session::open(&store, &json!({}), record, OpenMode::New, false).unwrap();
     session.meter.begin_compaction();
-    let id = session.submit_summary().unwrap();
+    let id = session.submit_summary("fixture").unwrap();
     session
         .account(&route, &json!({"cost_usd":0.13}), Some(id))
         .unwrap();

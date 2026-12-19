@@ -150,7 +150,10 @@ failure before submission or an explicit rejection without usage adds no
 charge. A lost reply, gateway timeout, server error or ambiguous Copilot
 SDK failure can still mean the request ran. Without billing evidence,
 Coder records an unknown charge, does not automatically replay that
-summary, and blocks further capped requests.
+summary, and blocks further capped requests. Coder remembers a hash of each
+uncertain prompt across overflow recovery, restarts and forks. Automatic
+compaction skips a batch containing that prompt. With no spending cap,
+`/compact` can retry explicitly and may incur another charge.
 
 Model charges carry a billing ID and a timestamp. Pending tool results keep
 their original model, rates and billing ID. If a charge was saved before

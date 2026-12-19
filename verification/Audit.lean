@@ -46,7 +46,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Paste.replay_message, ``Paste.private_local, ``Paste.roundtrip, ``Paste.refresh,
   ``Summary.preview_size, ``Summary.stable, ``Summary.full_preserves_suffix, ``Summary.steady_title,
   ``Billing.sdk_uncertain, ``Billing.server_unknown, ``Billing.no_debit_before_submission, ``Billing.invalid_preserves_charge,
-  ``Billing.ambiguous_stops, ``Billing.debit_once, ``Billing.settled, ``Billing.pending_once,
+  ``Billing.ambiguous_stops, ``Billing.block_batch, ``Billing.blocked_across_restarts, ``Billing.debit_once, ``Billing.settled, ``Billing.pending_once,
   ``Billing.seen_stays, ``Billing.fork_once, ``Billing.old_expense,
   ``Compaction.interrupted_blocks, ``SessionEconomics.preserves_anchor,
   ``SessionEconomics.no_write_forecast, ``SessionEconomics.no_unpriced_forecast,

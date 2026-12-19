@@ -102,6 +102,7 @@ def contextGutter := Rendering.contextGutter
 def sessionEconomics := SessionEconomics.trace ++ SessionEconomics.ratios ++ SessionEconomics.display ++ SessionEconomics.compactFooter
 def economicRecovery := SessionEconomics.recovery
 def summaryRecovery := SessionEconomics.summaryRecovery
+def summaryReplay := Billing.replayRows
 def summaryAdmission := Billing.admission
 def pendingBilling := Billing.pendingRows
 def forkBilling := Billing.forkRows

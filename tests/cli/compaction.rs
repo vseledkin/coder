@@ -1084,3 +1084,71 @@ fn summary_admission_preserves_usage_and_blocks_ambiguous_retries() {
     }
     observe("summaryAdmission.json", &rows);
 }
+
+#[test]
+fn unresolved_summary_stops_automatic_replay_across_overflow_and_restart() {
+    let mut rows = Vec::new();
+    for interrupted in [false, true] {
+        let f = Fixture::new();
+        seed(&f, "openai-responses", Outcome::Resume);
+        let mut cfg = f.read("task/config.json");
+        cfg["context_window"] = json!(20000);
+        cfg["max_cost_usd"] = Value::Null;
+        cfg["request_max_retries"] = json!(0);
+        fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+        let mut sent = 0;
+        let mut first = None;
+        for launch in 0..3 {
+            let mut child = resume(&f);
+            let start = Instant::now();
+            let mut main = 0;
+            while child.try_wait().unwrap().is_none() {
+                assert!(start.elapsed() < Duration::from_secs(8));
+                let Some(mut req) = f.server.recv_timeout(Duration::from_millis(20)).unwrap()
+                else {
+                    continue;
+                };
+                let data = body(&mut req);
+                if data["tools"] == json!([]) {
+                    sent += 1;
+                    let stamp = f.read("task/.state/meta.json")["summary_submission"]["id"].clone();
+                    assert!(stamp.is_string());
+                    first.get_or_insert(stamp);
+                    if interrupted && launch == 0 {
+                        child.kill().unwrap();
+                        child.wait().unwrap();
+                        break;
+                    }
+                    reply(req, 504, json!({"error":{"message":"gateway timeout"}}));
+                } else {
+                    main += 1;
+                    reply(req, 400, json!({"error":{"message":"prompt is too long"}}));
+                }
+            }
+            if interrupted && launch == 0 {
+                continue;
+            }
+            let out = child.wait_with_output().unwrap();
+            let meta = f.read("task/.state/meta.json");
+            assert_eq!(meta["status"], "context_full", "{out:?}");
+            let journal = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
+            let postings: Vec<Value> = journal
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|e| e["purpose"] == "compaction" && e["type"] == "usage")
+                .collect();
+            assert_eq!(sent, 1, "duplicate automatic submission on launch {launch}");
+            rows.push(vec![
+                interrupted.into(),
+                launch,
+                sent,
+                main,
+                postings.len() as u64,
+                (postings[0]["billing_id"] == *first.as_ref().unwrap()).into(),
+                meta["economics"]["summary_calls"].as_u64().unwrap(),
+                (meta["cost_known"] == true).into(),
+            ]);
+        }
+    }
+    observe("summaryReplay.json", &rows);
+}
