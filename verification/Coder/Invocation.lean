@@ -5,10 +5,10 @@ namespace Coder.Invocation
 inductive Entry | chat | command | runner (localJson : Bool)
   deriving DecidableEq
 
-inductive Flag | continueHere | resume | fork | worktree | base | noBash
+inductive Flag | continueHere | resume | fork | worktree | base | noBash | switchProvider
   deriving DecidableEq
 
-def selectors := [Flag.continueHere, .resume, .fork, .worktree, .base, .noBash]
+def selectors := [Flag.continueHere, .resume, .fork, .worktree, .base, .noBash, .switchProvider]
 
 structure Input where
   entry : Entry
@@ -54,7 +54,8 @@ def attempts : List Input := [
   ⟨.command, false, false, [.resume]⟩, ⟨.command, false, false, [.continueHere]⟩,
   ⟨.command, false, false, [.fork]⟩, ⟨.command, false, false, [.worktree]⟩,
   ⟨.runner false, true, true, []⟩, ⟨.runner true, false, false, [.continueHere]⟩,
-  ⟨.command, false, false, [.base]⟩, ⟨.command, false, false, [.noBash]⟩]
+  ⟨.command, false, false, [.base]⟩, ⟨.command, false, false, [.noBash]⟩,
+  ⟨.command, false, false, [.switchProvider]⟩]
 
 def runs : List (List Nat) := attempts.zipIdx.map fun (i, n) =>
   let (unchanged, status, line) := dispatch i true (fun _ => false)
@@ -67,6 +68,7 @@ def Flag.rust : Flag → String
   | .worktree => "cli.worktree.is_some()"
   | .base => "cli.base.is_some()"
   | .noBash => "cli.no_bash"
+  | .switchProvider => "cli.switch_provider"
 
 def source := r#"//! Keep task selection separate from subcommands before opening the user's home.
 

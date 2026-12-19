@@ -1,4 +1,4 @@
-//! Translate visible turns and paired tool calls when a gateway changes APIs.
+//! Translate visible turns and paired tool calls across provider connections.
 
 // Rust guideline compliant 2026-08-12
 
@@ -334,7 +334,17 @@ pub(crate) fn convert(items: &[Value], src: &str, dst: &str, messages: &mut [Val
         let start = out.len();
         for item in batch {
             offsets.push(out.len());
-            if dst == RESPONSES {
+            if src == RESPONSES && dst == RESPONSES {
+                // A different Responses service cannot reuse encrypted reasoning
+                // or provider item IDs. Keep call IDs paired with their outputs.
+                if item["type"] != "reasoning" {
+                    let mut visible = item.clone();
+                    if let Some(fields) = visible.as_object_mut() {
+                        fields.remove("id");
+                    }
+                    out.push(visible);
+                }
+            } else if dst == RESPONSES {
                 expand(item, &mut out);
             } else {
                 let emit = if dst == ANTHROPIC { anthropic } else { chat };
@@ -404,22 +414,63 @@ mod tests {
         ];
         let mut expected = history.clone();
         expected.remove(1);
-        for (via, next) in [(CHAT, ANTHROPIC), (ANTHROPIC, CHAT)] {
-            let mut items = convert(&history, RESPONSES, via, &mut []);
-            assert_eq!(items.len(), 4);
+        let mut rows = vec![];
+        let protocols = [RESPONSES, CHAT, ANTHROPIC];
+        for (source, via) in protocols.into_iter().enumerate() {
+            let mut items = if via == RESPONSES {
+                history.clone()
+            } else {
+                let converted = convert(&history, RESPONSES, via, &mut []);
+                assert_eq!(converted.len(), 4);
+                converted
+            };
             if via == CHAT {
                 items[1]["reasoning_content"] = json!("omit");
-            } else {
+            } else if via == ANTHROPIC {
                 items[1]["content"].as_array_mut().unwrap().insert(
                     0,
                     json!({"type":"thinking","thinking":"omit","signature":"private"}),
                 );
             }
-            let other = convert(&items, via, next, &mut []);
-            assert_eq!(other.len(), 4);
-            assert!(!serde_json::to_string(&other).unwrap().contains("omit"));
-            assert_eq!(convert(&other, next, RESPONSES, &mut []), expected);
+            for (target, next) in protocols.into_iter().enumerate() {
+                let other = convert(&items, via, next, &mut []);
+                let serialized = serde_json::to_string(&other).unwrap();
+                assert!(!serialized.contains("omit"));
+                if next == RESPONSES {
+                    assert_eq!(other, expected);
+                } else {
+                    assert_eq!(other.len(), 4);
+                    assert_eq!(convert(&other, next, RESPONSES, &mut []), expected);
+                }
+                let mut row = vec![
+                    source,
+                    target,
+                    other.len(),
+                    serialized.matches("omit").count(),
+                    serialized.matches("look").count(),
+                    serialized.matches("checking").count(),
+                    serialized.matches("QUJD").count(),
+                ];
+                // Read native slots with the same parser used by resume, not
+                // by converting back through the encoder under test.
+                for item in &other {
+                    let ids = crate::compaction::ids(next, item);
+                    for (base, names) in [(10, ids.calls), (20, ids.results)] {
+                        for name in names {
+                            row.push(
+                                base + match name {
+                                    Some("a") => 1,
+                                    Some("b") => 2,
+                                    _ => panic!("unexpected tool ID"),
+                                },
+                            );
+                        }
+                    }
+                }
+                rows.push(row);
+            }
         }
+        crate::receipts::observe("conversionPairs.json", &rows);
     }
 
     #[test]

@@ -16,7 +16,8 @@ pub(super) fn decide(cli: &Cli) -> Decision {
         || cli.fork
         || cli.worktree.is_some()
         || cli.base.is_some()
-        || cli.no_bash;
+        || cli.no_bash
+        || cli.switch_provider;
     let command = cli.command.is_some();
     let task = match &cli.command {
         Some(Action::RunSession { json, .. }) => Some(*json),

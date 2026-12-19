@@ -482,6 +482,14 @@ reject_changed_observation resolvedCatalog 'a stale OpenAI context limit' \
     's/1050000,0,128000/272000,0,128000/'
 reject_changed_observation pickerScope 'a stale login supplying suggestions' \
     's/\[0,1,2,0,0\]/[0,1,2,0,1]/'
+reject_changed_observation toolsMenu 'a manual command running after Bash was disabled' \
+    's/1,1,1,1\],\[0,0,0,0/1,1,1,1],[0,0,1,0/'
+reject_changed_observation conversionPairs 'a result attached to the wrong tool call' \
+    's/11,12,21,22/11,12,22,21/'
+reject_changed_observation terminalSwitch 'a login sending the restored draft' \
+    's/\[2,0,0,1,0,1,1,1,1\]/[2,0,0,1,0,0,1,1,2]/'
+reject_changed_observation providerSwitch 'a switched provider using the original key' \
+    's/\[1,0,2,1,0,0,1,1,1,1,1,2\]/[1,0,1,1,0,0,1,1,1,1,1,2]/'
 reject_changed_observation codexLifecycle 'automatic adoption of a different Codex user' \
     's/\[2,0,1,1,1,1,1\]/[2,0,2,2,1,1,1]/'
 reject_changed_observation codexLogin 'a cancelled Codex login replacing the active profile' \

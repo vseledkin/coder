@@ -195,6 +195,19 @@ pub(crate) fn check_credentials(store: &Store, route: &Route) -> Result<()> {
     select(store, route).map(|_| ())
 }
 
+/// Do not move history to an anonymous fallback for a missing named key.
+pub(crate) fn check_destination(store: &Store, route: &Route) -> Result<()> {
+    preflight(store, route)?;
+    if route.provider != "copilot"
+        && select(store, route)? == Credential::None
+        && route.mode != "none"
+        && let Some(name) = &route.key
+    {
+        bail!("Missing {name}. Set the selected key before switching providers.");
+    }
+    Ok(())
+}
+
 pub(crate) fn uses_plan(store: &Store, route: &Route) -> bool {
     matches!(
         select(store, route),

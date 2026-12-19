@@ -4,6 +4,9 @@
 
 Start with `coder`. Type `?` on an empty draft for keyboard help or `/` to find a command. Press Ctrl+C to interrupt work and use `/quit` to leave.
 
+Use `/tools` between turns to [enable or disable Bash](sessions.md#remember-or-revoke-bash-access)
+for the model and your own shell commands. Bash runs as you without a sandbox.
+
 ## Read the screen
 
 Run `coder` in a terminal for the full-screen conversation. Ratatui
@@ -130,8 +133,10 @@ credential sources, context size, session totals, cache hits, skills, MCP
 server count and session location. It also works during a request.
 
 Use `/login` to add credentials or `/logout` to choose a saved credential
-to remove. An empty session that lacks usable credentials can switch to
-the newly configured service. Existing conversations keep their provider.
+to remove. Use `/provider` to choose a saved connection without logging in
+again. Confirm [switching an existing conversation](sessions.md#switch-providers-without-starting-over)
+only if the new provider should receive its history. If sign-in interrupted a
+message, review the restored draft and press Enter to send it.
 `/new` uses the current default and honors command-line overrides.
 Choosing a different model or effort in chat replaces the corresponding
 launch override for later sessions in the same process.

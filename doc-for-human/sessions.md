@@ -44,14 +44,48 @@ The local session ID selects the directory. A separate UUID in
 `.state/meta.json` keeps provider requests together across resumes and
 between Coder and Freehand. Forks receive a fresh UUID.
 Resume reopens the saved working directory and resolves credentials again
-using the saved service settings. Coder warns and ignores `--provider`,
-`--api-base` and `--api-key-env` when resuming. An explicit `--auth`
-override stops the resume. Earlier messages and tool output remain in the
-conversation.
+using the saved service settings. Changing your default in another terminal
+never silently redirects a conversation. Without `--switch-provider`, Coder
+warns and ignores `--provider`, `--api-base` and `--api-key-env` on resume
+and rejects an explicit `--auth` override.
+
+## Switch providers without starting over
+
+In full-screen chat, use `/provider` to choose the current default or a
+saved connection. Use `/login` if you need a new credential. For an existing
+conversation, select **Switch and keep history** to confirm. Esc keeps the
+current connection. It does not undo a key or default you already saved.
+Check `/status` before sending the next message.
+
+```sh
+coder -c --switch-provider                 # adopt the current home default
+coder --resume ID --switch-provider --provider anthropic
+coder -c --fork --switch-provider          # change only a new branch
+```
+
+`--switch-provider` authorizes the change without another prompt, including
+with `-p`. Coder resolves the destination as for a new session, not from the
+old endpoint. The destination model, effort and connection are saved together.
+The next ordinary resume uses them. A previous connection's Bash grant does
+not authorize the new connection.
+
+**Future requests can share the conversation with the new provider**, including
+prior messages, images and tool output. Use `/new` instead to start without
+history. Coder converts the transcript locally when moving between APIs,
+keeps tool calls paired with results, and omits provider-specific reasoning.
+Some images cannot be carried between APIs. Session usage totals carry over;
+the new provider gets a fresh request UUID.
 
 ## Remember or revoke Bash access
 
-A terminal chat remembers an explicit `--allow-bash` for that session.
+In an idle full-screen chat, type `/tools`, select **Enable Bash** or
+**Disable Bash** with the arrow keys, and press Enter. Esc keeps the current
+setting. This changes both the model's Bash tool and your `!` and `!!` commands
+without starting a new chat. It does not change project trust.
+
+An interactive terminal chat remembers this choice just like `--allow-bash`
+or `--no-bash`. If you open a print-mode session in the full-screen UI, the
+menu changes access only while that session is open.
 `-c`, `--resume ID`, the picker and `/resume` restore it. Look for **Bash
 enabled** in the footer. Shell commands run as you, without a sandbox.
 
@@ -61,7 +95,8 @@ coder -c                        # continue the latest chat with its own permissi
 coder --resume ID --no-bash     # disable Bash and forget this chat's grant
 ```
 
-The flags target the session you open at launch. `--no-bash` also suppresses
+The flags target the session you open at launch. `--no-bash` locks Bash off
+in `/tools` for this run and suppresses
 restoration if you switch chats during that run, without revoking those other
 grants. It does not stop commands or revoke access in an already open terminal.
 New chats and forks do not inherit another chat's grant.

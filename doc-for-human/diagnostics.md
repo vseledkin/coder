@@ -10,7 +10,7 @@ Start with `coder doctor` for offline checks. Use `coder check` only when you ar
 | --- | --- |
 | The shell cannot find `coder` | Check `command -v coder` and the [installation path](getting-started.md). |
 | A model request asks for login | Run `coder status` and check the [active credential source](authentication.md). |
-| A saved conversation still uses the previous provider | Inspect `/status`. [Resuming a session](sessions.md) restores its saved connection. |
+| A saved conversation still uses the previous provider | Inspect `/status`. Use `/provider` or [resume with `--switch-provider`](sessions.md#switch-providers-without-starting-over). |
 | The context bar has no price colors | Check the [active window and rates](pricing.md#what-the-colored-bands-mean). Flat or unavailable rates keep the bar neutral. |
 | Usage seems unexpectedly high | Compare `/usage` with the [context ruler](context.md) and inspect the request locally. |
 

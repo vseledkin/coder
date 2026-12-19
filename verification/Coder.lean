@@ -34,6 +34,7 @@ import Coder.Draft
 import Coder.Switch
 import Coder.Preferences
 import Coder.Login
+import Coder.Connection
 import Coder.Launch
 import Coder.Invocation
 import Coder.BashGrants
@@ -57,6 +58,7 @@ def progressNotes := Progress.requests
 def hookLists := Hooks.runs
 def launchConflicts := Invocation.runs
 def bashGrants := BashGrants.runs
+def toolsMenu := BashGrants.menuRuns
 def choicePackets := Choice.packets
 def primaryChoice := Choice.runs
 def timedNotes := Progress.timed
@@ -68,6 +70,9 @@ def replyFaults := Faults.runs
 def retryLayers := Retry.runs
 def folderTrust := Trust.runs
 def loginCallbacks := Login.runs
+def conversionPairs := Connection.conversionRuns
+def terminalSwitch := Connection.terminalRuns
+def providerSwitch := Connection.providerRuns
 def codexLifecycle := Login.Codex.lifecycle
 def codexLogin := Login.Codex.runs
 def sessionFiles := SessionFiles.runs

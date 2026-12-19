@@ -16,7 +16,7 @@ use crate::{
     transport,
 };
 use anyhow::{Context, Result, ensure};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::env;
 
 fn options<const N: usize>(pairs: [(&str, &str); N]) -> Vec<dialog::Choice> {
@@ -88,7 +88,7 @@ fn choose(missing: bool) -> Option<String> {
 
 pub(crate) struct SignIn {
     pub message: String,
-    pub next: Option<(Route, serde_json::Value)>,
+    pub next: Option<(Route, Value)>,
 }
 
 impl SignIn {
@@ -104,7 +104,6 @@ pub(crate) fn sign_in(
     store: &Store,
     route: &Route,
     requested: &str,
-    cli: &Cli,
     empty: bool,
 ) -> Result<SignIn> {
     let _questions = Questions;
@@ -123,25 +122,19 @@ pub(crate) fn sign_in(
     } else {
         requested
     };
-    let signed_in = |mut message: String| -> Result<SignIn> {
-        // Saving one key can make the old resource usable as well as the
-        // selected one. Rebuild the initial route from the user's choice.
-        if empty && (missing || service == "codex" || route.mode == "codex") {
-            let settings = config::settings(store)?;
-            let mut next = Route::new(cli, &settings)?;
-            if transport::preflight(store, &next).is_ok() {
-                crate::catalog::fit(store, &mut next);
-                message.push_str(&format!(
-                    " This session now uses {} ({}).",
-                    next.model, next.provider
-                ));
-                return Ok(SignIn {
-                    message,
-                    next: Some((next, settings)),
-                });
-            }
+    let signed_in = |message: String, preset: &Value| -> Result<SignIn> {
+        let settings = config::settings(store)?;
+        let mut next = Route::new(&Cli::default(), &settings)?;
+        // A successful login must not silently select a different profile, even
+        // if another process changed the home default while the dialog was open.
+        ensure!(
+            config::same_connection(&settings, preset),
+            "The default connection changed. Use /provider to choose one."
+        );
+        if service == "openai" && transport::uses_plan(store, &next) {
+            next.mode = "api_key".into();
         }
-        Ok(SignIn::notice(message))
+        destination(store, route, next, settings, empty, message)
     };
     match service {
         "gateway" => {
@@ -154,7 +147,10 @@ pub(crate) fn sign_in(
             if !crate::auth::codex::link_existing(store)? {
                 terminal::login(service, store)?;
             }
-            return signed_in("Linked ChatGPT (codex) for new sessions.".into());
+            return signed_in(
+                "Linked ChatGPT (codex) for new sessions.".into(),
+                &json!({"provider":config::RESPONSES,"api_base":crate::auth::codex::BASE,"auth":"codex"}),
+            );
         }
         "chatgpt" | "copilot" => {
             if service == "copilot"
@@ -173,10 +169,16 @@ pub(crate) fn sign_in(
                 return Ok(SignIn::notice("Copilot sign-in canceled."));
             }
             terminal::login(service, store)?;
-            if service == "chatgpt" && missing {
-                config::switch(store, json!({"provider":config::RESPONSES}), "OpenAI")?;
-            }
-            return signed_in(format!("Signed in with {service}."));
+            let preset = if service == "chatgpt" {
+                let cfg = json!({"provider":config::RESPONSES});
+                if !config::same_connection(&config::settings(store)?, &cfg) {
+                    config::switch_profile(store, &cfg, "OpenAI", None)?;
+                }
+                cfg
+            } else {
+                json!({"provider":"copilot"})
+            };
+            return signed_in(format!("Signed in with {service}."), &preset);
         }
         _ => {}
     }
@@ -189,8 +191,8 @@ pub(crate) fn sign_in(
         ..Login::default()
     };
     if spec["auth"] == "google" {
-        sdk::vertex(store, &args)?;
-        return signed_in(format!("New sessions use {label}."));
+        let preset = sdk::vertex(store, &args)?;
+        return signed_in(format!("New sessions use {label}."), &preset);
     }
     let name = field(spec, "api_key_env").context("Missing key name")?;
     let preset = config::preset(&args)?;
@@ -212,26 +214,112 @@ pub(crate) fn sign_in(
     }
     let settings = config::settings(store)?;
     let deployment = field(&preset, "model").filter(|_| spec["deployment"] == true);
-    if (!config::same_connection(&settings, &preset)
-        || deployment.is_some_and(|model| settings["model"] != model))
-        && (!others
-            || !matches!(service, "openai" | "anthropic")
-            || dialog::select(
+    if !config::same_connection(&settings, &preset)
+        || deployment.is_some_and(|model| settings["model"] != model)
+    {
+        if others && matches!(service, "openai" | "anthropic") {
+            match dialog::select(
                 &format!("Use {label} for new sessions?"),
                 "Your key has been saved.",
                 options([
                     ("yes", "Yes, change the default"),
                     ("no", "No, keep the current provider"),
+                    ("here", "Use only in this conversation"),
                 ]),
                 false,
             )
             .as_deref()
-                == Some("yes"))
-    {
+            {
+                Some("yes") => (),
+                Some("here") => {
+                    let mut next = Route::new(&Cli::default(), &preset)?;
+                    if service == "openai" {
+                        next.mode = "api_key".into();
+                    }
+                    return destination(store, route, next, preset, empty, message);
+                }
+                _ => return Ok(SignIn::notice(message)),
+            }
+        }
         config::switch_profile(store, &preset, label, deployment)?;
         message.push_str(&format!(" New sessions use {label}."));
     }
-    signed_in(message)
+    signed_in(message, &preset)
+}
+
+/// Resolve a saved profile without carrying over launch overrides or changing defaults.
+pub(crate) fn provider(store: &Store, route: &Route, empty: bool) -> Result<SignIn> {
+    let _questions = Questions;
+    let mut settings = config::settings(store)?;
+    let mut choices = options([("", "Current default")]);
+    for (id, profile) in settings["connections"].as_object().into_iter().flatten() {
+        if !id.is_empty() && settings["active_connection"] != *id && profile["config"].is_object() {
+            let name = field(profile, "name").unwrap_or(id);
+            choices.push((id.clone(), terminal::clean(name)));
+        }
+    }
+    if choices.len() > 1 {
+        let Some(id) = dialog::select(
+            "Use which connection?",
+            "Only this conversation will change.",
+            choices,
+            true,
+        ) else {
+            return Ok(SignIn::notice("Connection unchanged."));
+        };
+        if !id.is_empty() {
+            settings = settings["connections"][&id]["config"].clone();
+            settings["active_connection"] = json!(id);
+        }
+    }
+    let next = Route::new(&Cli::default(), &settings)?;
+    destination(store, route, next, settings, empty, String::new())
+}
+
+fn destination(
+    store: &Store,
+    route: &Route,
+    mut next: Route,
+    settings: Value,
+    empty: bool,
+    mut message: String,
+) -> Result<SignIn> {
+    transport::check_destination(store, &next)?;
+    if route.permits_refresh(&next) {
+        // Rotating a key on this connection preserves the session's model.
+        if message.is_empty() {
+            message.push_str("Already using this connection.");
+        }
+        return Ok(SignIn::notice(message));
+    }
+    crate::catalog::fit(store, &mut next);
+    if !empty {
+        let label = transport::credential_label(store, &next);
+        let choice = dialog::select(
+            "Switch this conversation?",
+            &format!(
+                "{} ({}) · {label}\nFuture requests will share earlier messages and tool output with this provider.",
+                next.model, next.provider
+            ),
+            options([
+                ("keep", "Keep the current connection"),
+                ("switch", "Switch and keep history"),
+            ]),
+            false,
+        );
+        if choice.as_deref() != Some("switch") {
+            message.push_str(" Connection unchanged.");
+            return Ok(SignIn::notice(message));
+        }
+    }
+    message.push_str(&format!(
+        " This session now uses {} ({}).",
+        next.model, next.provider
+    ));
+    Ok(SignIn {
+        message,
+        next: Some((next, settings)),
+    })
 }
 
 pub(crate) fn sign_out(store: &Store, api: &OpenAi, route: &Route, service: &str) -> Result<()> {

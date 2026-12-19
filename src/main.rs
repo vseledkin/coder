@@ -67,7 +67,7 @@ fn app_env(suffix: &str) -> Option<std::ffi::OsString> {
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-#[derive(Parser)]
+#[derive(Parser, Default)]
 #[command(
     version,
     about = "Start a Coder conversation, run a task or manage sign-in",
@@ -94,6 +94,9 @@ struct Cli {
     /// Copy the selected conversation before continuing
     #[arg(long, visible_alias = "fork-session")]
     fork: bool,
+    /// Move a resumed conversation and its history to the current default or explicit provider
+    #[arg(long)]
+    switch_provider: bool,
     /// Print newline-delimited events for a headless task
     #[arg(long, requires = "prompt")]
     json: bool,
@@ -511,7 +514,7 @@ fn login(store: &Store, api: &oauth::OpenAi, settings: &Value, args: &Login) -> 
     }
     match args.service.as_str() {
         "copilot" => sdk::login(store, args),
-        "vertex" | "vertex-claude" => sdk::vertex(store, args),
+        "vertex" | "vertex-claude" => sdk::vertex(store, args).map(|_| ()),
         "chatgpt" => {
             let ssh = ["SSH_CONNECTION", "SSH_TTY"]
                 .iter()

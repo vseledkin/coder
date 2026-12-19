@@ -41,7 +41,10 @@ impl Screen {
             self.status.shell_dir.clone(),
             self.session_id.clone(),
         ) else {
-            self.notice("Start with --allow-bash to run commands.".into(), true);
+            self.notice(
+                "Start with --allow-bash or use /tools in full-screen chat.".into(),
+                true,
+            );
             return;
         };
         let cancel = Arc::new(AtomicBool::new(false));

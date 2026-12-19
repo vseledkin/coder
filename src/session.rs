@@ -73,7 +73,8 @@ pub(crate) enum OpenMode<'a> {
 }
 
 /// A slash command commits a selection. A launch argument belongs to this run.
-enum ModelSelection {
+enum ModelSelection<'a> {
+    Connection(&'a Value),
     Preference,
     ForRun,
 }
@@ -210,6 +211,40 @@ const MODEL_FIELDS: [&str; 4] = [
     "service_tier",
 ];
 
+fn model_defaults(cfg: &mut Value, settings: &Value, inherit: bool) {
+    // An omitted account mapping is part of the original session too.
+    // Never pick up a later home alias or another endpoint's wire options.
+    if inherit {
+        for key in ["accounts", "send_reasoning", "model_options"] {
+            if cfg.get(key).is_none() && !settings[key].is_null() {
+                cfg[key] = settings[key].clone();
+            }
+        }
+    }
+    if !cfg["model_defaults"].is_object() {
+        let mut defaults = json!({});
+        for key in MODEL_FIELDS {
+            defaults[key] = cfg.get(key).cloned().unwrap_or_else(|| {
+                if inherit {
+                    settings[key].clone()
+                } else {
+                    Value::Null
+                }
+            });
+        }
+        if cfg["model_options"]
+            .as_object()
+            .is_some_and(|v| !v.is_empty())
+        {
+            let source = if inherit { settings } else { &*cfg };
+            defaults["reasoning_effort"] = json!(
+                crate::auth::field(source, "reasoning_effort").unwrap_or(crate::config::EFFORT)
+            );
+        }
+        cfg["model_defaults"] = defaults;
+    }
+}
+
 fn apply_model(config: &mut Value, model: &str) {
     // Resolve each switch against the original connection, never the preceding model.
     for key in MODEL_FIELDS {
@@ -302,18 +337,55 @@ impl Session {
         self.select_model(store, route, ModelSelection::Preference)
     }
 
+    /// Commit an explicitly authorized connection without replacing the conversation.
+    pub(crate) fn change_connection(
+        &mut self,
+        store: &Store,
+        route: &mut Route,
+        settings: &Value,
+    ) -> Result<()> {
+        self.select_model(store, route, ModelSelection::Connection(settings))
+    }
+
     fn select_model(
         &mut self,
         store: &Store,
         route: &mut Route,
-        selection: ModelSelection,
+        selection: ModelSelection<'_>,
     ) -> Result<()> {
         let old = self.record.route.clone();
         // Validate the destination before converting or saving the transcript.
         let mut candidate = self.record.config.clone();
+        let reconnect = matches!(selection, ModelSelection::Connection(_));
+        if let ModelSelection::Connection(settings) = selection {
+            // Rebuild wire settings from the destination, including absent values.
+            // Never let the old endpoint supply a deployment alias or request body.
+            let fields = candidate
+                .as_object_mut()
+                .context("Invalid session configuration")?;
+            for key in MODEL_FIELDS.into_iter().chain([
+                "accounts",
+                "send_reasoning",
+                "model_options",
+                "model_defaults",
+            ]) {
+                fields.remove(key);
+            }
+            candidate["connection_id"] = if route.matches_connection(settings) {
+                settings["active_connection"].clone()
+            } else {
+                Value::Null
+            };
+            model_defaults(
+                &mut candidate,
+                settings,
+                route.uses_model_settings(settings),
+            );
+        }
         apply_model(&mut candidate, &route.model);
         let meter = checked_meter(store, route, &candidate)?;
-        let switching = old.provider != route.provider;
+        let switching =
+            old.provider != route.provider || (reconnect && !old.permits_refresh(route));
         if switching {
             self.prepare(&old)?;
             let prompt = instructions(
@@ -357,6 +429,11 @@ impl Session {
             self.extra["compaction_usage"] = Value::Null;
             self.context_estimate = None;
         }
+        if reconnect {
+            self.run_options = RunOptions::default();
+            self.clients = Default::default();
+            self.extra["session_id"] = json!(uuid::Uuid::new_v4().simple().to_string());
+        }
         self.record.config = candidate;
         let cfg = &mut self.record.config;
         // Fit the durable effort independently so /model cannot pin --effort.
@@ -365,9 +442,10 @@ impl Session {
         {
             route.effort = saved.into();
         }
-        if cfg["model_options"]
-            .as_object()
-            .is_some_and(|options| !options.is_empty())
+        if !reconnect
+            && cfg["model_options"]
+                .as_object()
+                .is_some_and(|options| !options.is_empty())
             && let Some(effort) = cfg["model_options"][&route.model]["reasoning_effort"]
                 .as_str()
                 .or_else(|| cfg["model_defaults"]["reasoning_effort"].as_str())
@@ -375,14 +453,17 @@ impl Session {
             route.effort = effort.into();
         }
         crate::catalog::fit(store, route);
-        let totals = self.meter.meta();
+        let mut totals = self.meter.meta();
+        if reconnect {
+            totals["auth"] = Value::Null;
+        }
         self.meter = meter;
         self.meter.resume(&totals, &self.items);
         cfg["inferred_context_window"] = json!(cfg["context_window"].is_null());
         cfg["context_window"] = self.meter.meta()["context_window"].clone();
         self.record.route = route.clone();
         // Converted transcripts must reopen with the matching protocol.
-        if switching || matches!(selection, ModelSelection::Preference) {
+        if switching || !matches!(selection, ModelSelection::ForRun) {
             self.record.save(&self.dir)?;
             self.run_options.model = None;
             self.record.config["reasoning_effort"] = json!(route.effort);
@@ -394,6 +475,8 @@ impl Session {
         }
         if switching {
             self.save("idle")?;
+        } else if reconnect {
+            self.save_meta("idle")?;
         }
         Ok(())
     }
@@ -544,39 +627,8 @@ impl Session {
                 record.config[key] = settings[key].clone();
             }
         }
-        // An omitted account mapping is part of the original session too.
-        // Never pick up a later home alias or another endpoint's wire options.
         let inherit = new && route.uses_model_settings(settings);
-        if inherit {
-            for key in ["accounts", "send_reasoning", "model_options"] {
-                if record.config.get(key).is_none() && !settings[key].is_null() {
-                    record.config[key] = settings[key].clone();
-                }
-            }
-        }
-        if !record.config["model_defaults"].is_object() {
-            let cfg = &mut record.config;
-            let mut defaults = json!({});
-            for key in MODEL_FIELDS {
-                defaults[key] = cfg.get(key).cloned().unwrap_or_else(|| {
-                    if inherit {
-                        settings[key].clone()
-                    } else {
-                        Value::Null
-                    }
-                });
-            }
-            if cfg["model_options"]
-                .as_object()
-                .is_some_and(|v| !v.is_empty())
-            {
-                let source = if inherit { settings } else { &*cfg };
-                defaults["reasoning_effort"] = json!(
-                    crate::auth::field(source, "reasoning_effort").unwrap_or(crate::config::EFFORT)
-                );
-            }
-            cfg["model_defaults"] = defaults;
-        }
+        model_defaults(&mut record.config, settings, inherit);
         if !resume && record.config.get("context_window").is_none() {
             apply_model(&mut record.config, &route.model);
         }
@@ -726,8 +778,6 @@ impl Session {
     // The caller resolves permission independently of the editable transcript.
     pub fn set_bash(&mut self, enabled: bool) -> Result<()> {
         if self.record.agent != enabled {
-            self.needs_context = enabled;
-            self.record.agent = enabled;
             self.instructions = instructions(
                 &self.record.route,
                 &self.dir.0,
@@ -735,6 +785,8 @@ impl Session {
                 &self.template,
                 self.record.config["progress_updates"] == true,
             )?;
+            self.needs_context = enabled;
+            self.record.agent = enabled;
         }
         Ok(())
     }

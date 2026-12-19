@@ -255,12 +255,24 @@ fn cancel_masked_key_then_sign_in_and_remove_only_the_selected_key() {
 fn new_session_uses_the_new_default_and_keeps_existing_sessions_pinned() {
     let f = Fixture::new();
     f.save(&["login", "openai"], "fake-openai-key");
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({"session_titles":"off","api_base":f.base}).to_string(),
+    )
+    .unwrap();
     let mut t = Terminal::open(&f, &[]);
     t.wait("Ask anything");
+    t.send("keep this history private\r");
+    reply(f.request("/responses"), 200, text("private reply"));
+    t.wait("private reply");
+    t.wait("shortcuts");
     t.send("/login anthropic\rfake-anthropic-key\r");
     t.wait("change the default");
     t.send("\r");
+    t.wait("Switch this conversation?");
+    t.send("\r");
     t.wait("New sessions use Anthropic");
+    t.wait("Connection unchanged");
     t.send("/new\r");
     t.wait("claude-opus-5-5");
     t.finish();
@@ -967,4 +979,269 @@ fn regional_presets_send_the_selected_model_and_service_key() {
         }
         assert_eq!(success(child), "ok\n");
     }
+}
+
+#[test]
+fn login_moves_live_history_only_after_confirmation() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base, "session_titles":"off", "request_extra":{"origin_flag":true},"service_tier":"priority"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut t = Terminal::open(&f, &["--allow-bash", "--auth", "none"]);
+    t.wait("Do you trust");
+    t.send("\x1b[B\r");
+    t.wait("Ask anything");
+    t.send("initial question\r");
+    reply(f.request("/responses"), 200, text("visible answer"));
+    t.wait("visible answer");
+    t.wait("shortcuts");
+    let dir = super::runtime::session(&f);
+    let read = |name: &str| -> Value {
+        serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap()
+    };
+    let first = read(".state/meta.json")["session_id"].clone();
+    let mut rows = vec![];
+    let mut record = |t: &Terminal| {
+        let config = read("config.json");
+        let meta = read(".state/meta.json");
+        let history = read("transcript.json").to_string();
+        let screen = t.visible();
+        assert!(!config.to_string().contains("private-key"));
+        assert!(!history.contains("private-key") && !history.contains("pending draft"));
+        rows.push(vec![
+            match config["api_key_env"].as_str() {
+                None => 0,
+                Some("ANTHROPIC_API_KEY") => 1,
+                Some("OPENAI_API_KEY") => 2,
+                _ => panic!("unexpected credential name"),
+            },
+            (config["provider"] == "anthropic").into(),
+            (config["request_extra"]["origin_flag"] == true).into(),
+            (meta["session_id"] != first).into(),
+            screen.contains("Bash enabled").into(),
+            screen.contains("pending draft").into(),
+            history.contains("initial question").into(),
+            history.contains("visible answer").into(),
+            meta["model_calls"].as_u64().unwrap(),
+        ]);
+    };
+    record(&t);
+    t.send("/login anthropic\rfirst-private-key\r");
+    t.wait("Switch this conversation?");
+    t.send("\x1b");
+    t.wait("Connection unchanged");
+    record(&t);
+    t.send("/login anthropic\rsecond-private-key\r");
+    t.wait("Switch and keep history");
+    t.send("\x1b[B\r");
+    t.wait_for("This session now uses", "Bash enabled");
+    record(&t);
+    success(f.cmd(&["logout", "anthropic"]).spawn().unwrap());
+    t.send("pending draft\r");
+    t.wait("Set up Coder");
+    t.focus_login("Paste an OpenAI API key");
+    t.send("\rthird-private-key\r");
+    t.wait("Switch and keep history");
+    t.send("\x1b[B\r");
+    t.wait("Enter sends it");
+    t.wait("pending draft");
+    record(&t);
+    t.send("\x15/provider\r");
+    t.wait("Use which connection?");
+    t.send("current connection\r");
+    t.wait("Switch and keep history");
+    t.send("\x1b[B\r");
+    t.wait("This session now uses");
+    t.send("after return\r");
+    let mut req = f.request("/responses");
+    assert!(header(&req, "Authorization").is_none());
+    let sent = body(&mut req);
+    assert_eq!(read("config.json")["request_extra"]["origin_flag"], true);
+    assert_eq!(sent["service_tier"], "priority");
+    let input = sent["input"].to_string();
+    for visible in ["initial question", "visible answer", "after return"] {
+        assert!(input.contains(visible), "{input}");
+    }
+    assert!(!input.contains("pending draft") && !input.contains("private-key"));
+    reply(req, 200, text("returned"));
+    t.wait("returned");
+    t.wait("shortcuts");
+    let output = t.finish();
+    assert!(!output.contains("private-key"));
+    assert_eq!(
+        fs::read_dir(f.home.path().join("sessions"))
+            .unwrap()
+            .count(),
+        1
+    );
+    super::design::observe("terminalSwitch.json", &rows);
+}
+
+#[test]
+fn resume_switch_checks_destination_and_resolves_each_request() {
+    let mut rows = vec![];
+    for cross in [false, true] {
+        let f = Fixture::new();
+        let home = f.home.path().join("config.json");
+        fs::write(
+            &home,
+            json!({
+                "api_base":f.base, "api_key_env":"OLD_KEY", "request_extra":{"old_flag":true},
+                "service_tier":"priority", "keep_reasoning_items":true
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let child = f
+            .cmd(&["-p", "earlier prompt"])
+            .env("OLD_KEY", "original-secret")
+            .spawn()
+            .unwrap();
+        let req = f.request("/responses");
+        assert_eq!(
+            header(&req, "Authorization"),
+            Some("Bearer original-secret")
+        );
+        let mut answer = text("earlier answer");
+        answer["output"].as_array_mut().unwrap().insert(
+            0,
+            json!({"type":"reasoning","encrypted_content":"old-reasoning"}),
+        );
+        reply(req, 200, answer);
+        success(child);
+        let dir = super::runtime::session(&f);
+        let read = |name: &str| -> Value {
+            serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap()
+        };
+        let original = read("config.json");
+        let before = read("transcript.json");
+        assert!(before.to_string().contains("old-reasoning"));
+        let first = read(".state/meta.json")["session_id"].clone();
+        let target = if cross {
+            "anthropic"
+        } else {
+            "openai-responses"
+        };
+        let base = format!("{}/new", f.base);
+        let mut config = json!({"provider":target,"api_base":base,"api_key_env":"NEW_KEY","model":"selected","context_window":0});
+        fs::write(&home, config.to_string()).unwrap();
+        refused_without_request(
+            &f,
+            f.cmd(&["-c", "--switch-provider", "-p", "invalid"])
+                .env("NEW_KEY", "initial-secret")
+                .spawn()
+                .unwrap(),
+            "context_window",
+        );
+        refused_without_request(
+            &f,
+            f.cmd(&[
+                "-c",
+                "--switch-provider",
+                "--provider",
+                "anthropic",
+                "--api-base",
+                "https://api.anthropic.com",
+                "-p",
+                "unavailable",
+            ])
+            .spawn()
+            .unwrap(),
+            "Anthropic API key",
+        );
+        assert_eq!(read("config.json"), original);
+        assert_eq!(read("transcript.json"), before);
+        config["context_window"] = Value::Null;
+        fs::write(&home, config.to_string()).unwrap();
+        refused_without_request(
+            &f,
+            f.cmd(&["-c", "--switch-provider", "-p", "missing named key"])
+                .spawn()
+                .unwrap(),
+            "NEW_KEY",
+        );
+        assert_eq!(read("config.json"), original);
+        assert_eq!(read("transcript.json"), before);
+        for (step, secret) in ["initial-secret", "rotated-secret", "environment-secret"]
+            .iter()
+            .enumerate()
+        {
+            let mut cmd = f.cmd(&["-c", "-p", "another turn"]);
+            if step == 0 {
+                cmd.args([
+                    "--switch-provider",
+                    "--provider",
+                    target,
+                    "--api-base",
+                    &base,
+                    "--api-key-env",
+                    "NEW_KEY",
+                    "--auth",
+                    "api_key",
+                ]);
+            }
+            if step < 2 {
+                f.save(&["login", "--key-env", "NEW_KEY"], secret);
+            } else {
+                cmd.env("NEW_KEY", secret);
+            }
+            let child = cmd.env("OLD_KEY", "original-secret").spawn().unwrap();
+            let mut req = f.request(if cross {
+                "/new/v1/messages"
+            } else {
+                "/new/responses"
+            });
+            let bearer = header(&req, "Authorization").and_then(|s| s.strip_prefix("Bearer "));
+            let key = header(&req, "x-api-key");
+            assert_ne!(key.is_some(), bearer.is_some());
+            let credential = match key.or(bearer) {
+                Some("original-secret") => 1,
+                Some("initial-secret") => 2,
+                Some("rotated-secret") => 3,
+                Some("environment-secret") => 4,
+                _ => 0,
+            };
+            let native = key.is_some();
+            let sent = body(&mut req);
+            let history = sent[if cross { "messages" } else { "input" }].to_string();
+            assert_eq!(sent["model"], "selected");
+            assert!(!history.contains("invalid") && !history.contains("unavailable"));
+            reply(
+                req,
+                200,
+                if cross {
+                    json!({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]})
+                } else {
+                    text("ok")
+                },
+            );
+            success(child);
+            let saved = read("config.json");
+            let meta = read(".state/meta.json");
+            assert_eq!(saved["api_base"], base);
+            assert_eq!(saved["auth"], "api_key");
+            assert!(!saved.to_string().contains("-secret"));
+            rows.push(vec![
+                cross.into(),
+                step as u64,
+                credential,
+                native.into(),
+                (sent["service_tier"] == "priority" || saved["request_extra"]["old_flag"] == true)
+                    .into(),
+                history.contains("old-reasoning").into(),
+                history.contains("earlier prompt").into(),
+                history.contains("earlier answer").into(),
+                (saved["api_key_env"] == "NEW_KEY").into(),
+                (saved["provider"] == "anthropic").into(),
+                (meta["session_id"] != first).into(),
+                meta["model_calls"].as_u64().unwrap(),
+            ]);
+        }
+    }
+    super::design::observe("providerSwitch.json", &rows);
 }

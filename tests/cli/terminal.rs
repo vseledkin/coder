@@ -2503,6 +2503,123 @@ fn check_chat(f: &Fixture, args: &[&str], expected: bool) -> Vec<u64> {
 }
 
 #[test]
+fn tools_changes_bash_for_the_selected_chat() {
+    let f = grant_fixture();
+    let grants = f.home.path().join("bash-grants");
+    let mut rows = vec![];
+    let mut check = |t: &mut Terminal, enabled: bool| {
+        let step = format!("inspect permission {}", rows.len());
+        let marker = format!("ran-{}", rows.len());
+        t.send(&format!("{step}\r"));
+        let mut req = f.request("/responses");
+        let sent = body(&mut req);
+        assert!(sent["input"].to_string().contains(&step));
+        assert!(!sent["input"].to_string().contains("/tools"));
+        let offered = sent["tools"]
+            .as_array()
+            .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "bash"));
+        t.wait("esc to interrupt");
+        t.send(&format!("!!touch {marker}; echo shell-$(printf ready)\r"));
+        t.wait(if enabled {
+            "shell-ready"
+        } else {
+            "Start with --allow-bash"
+        });
+        reply(req, 200, text("checked"));
+        t.wait("shortcuts");
+        let shown = t.visible().contains("Bash enabled");
+        let ran = f.home.path().join(marker).exists();
+        let saved = grants.is_dir() && fs::read_dir(&grants).unwrap().next().is_some();
+        assert_eq!([offered, shown, ran], [enabled; 3]);
+        rows.push(vec![
+            u64::from(offered),
+            shown.into(),
+            ran.into(),
+            saved.into(),
+        ]);
+    };
+    let mut t = Terminal::open(&f, &[]);
+    t.wait("shortcuts");
+    t.send("/tools\r");
+    t.wait("❯ Disable Bash");
+    t.send("\x1b");
+    t.wait_for("shortcuts", "Enable Bash");
+    check(&mut t, false);
+    t.send("/tools\r");
+    t.wait("Tools · Bash is off");
+    t.send("\x1b[B\r");
+    t.wait("Bash enabled");
+    check(&mut t, true);
+    t.send("/tools\r");
+    t.wait("❯ Enable Bash");
+    t.send("\x1b");
+    t.wait_for("shortcuts", "Disable Bash");
+    check(&mut t, true);
+    t.finish();
+    let mut t = Terminal::open(&f, &["-c"]);
+    t.wait("Bash enabled");
+    check(&mut t, true);
+    t.send("/tools\r");
+    t.wait("Tools · Bash is on");
+    t.send("\x1b[A\r");
+    t.wait_for("Bash is off for this chat", "Bash enabled");
+    check(&mut t, false);
+    t.finish();
+    let mut t = Terminal::open(&f, &["-c"]);
+    t.wait("shortcuts");
+    check(&mut t, false);
+    t.finish();
+    let mut t = Terminal::open(&f, &["-c", "--no-bash"]);
+    t.wait("shortcuts");
+    t.send("/tools\r");
+    t.wait("locked off by --no-bash");
+    check(&mut t, false);
+    t.finish();
+    super::design::observe("toolsMenu.json", &rows);
+}
+
+#[test]
+fn tools_does_not_grant_from_text_or_failed_storage() {
+    let f = grant_fixture();
+    let mut cmd = f.cmd(&["--plain"]);
+    let mut child = cmd.stdin(Stdio::piped()).spawn().unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "/tools\n/tools on\ncheck\n/quit"
+    )
+    .unwrap();
+    assert!(!offered_bash(&f));
+    success(child);
+    let grants = f.home.path().join("bash-grants");
+    let mut t = Terminal::open(&f, &[]);
+    t.wait("shortcuts");
+    fs::write(&grants, "not a private directory").unwrap();
+    t.send("/tools\r");
+    t.wait("Enable Bash");
+    t.send("\x1b[B\r");
+    t.wait("Invalid private Bash grants folder");
+    t.send("check\r");
+    assert!(!offered_bash(&f));
+    t.wait("permission checked");
+    t.wait("shortcuts");
+    fs::remove_file(&grants).unwrap();
+    t.send("/tools\r");
+    t.wait("Enable Bash");
+    t.send("\x1b[B\r");
+    t.wait("Bash enabled");
+    fs::rename(&grants, f.home.path().join("saved-grants")).unwrap();
+    fs::write(&grants, "not a directory").unwrap();
+    t.send("/tools\r");
+    t.wait("Disable Bash");
+    t.send("\x1b[A\r");
+    t.wait_for("saved grant could not be removed", "Bash enabled");
+    t.send("check again\r");
+    assert!(!offered_bash(&f));
+    t.wait("shortcuts");
+    t.finish();
+}
+
+#[test]
 fn bash_grants_follow_the_selected_terminal_session_only() {
     let f = grant_fixture();
     let mut rows = vec![check_chat(&f, &["--allow-bash"], true)];
