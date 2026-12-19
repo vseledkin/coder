@@ -51,7 +51,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Compaction.interrupted_blocks, ``SessionEconomics.preserves_anchor,
   ``SessionEconomics.no_write_forecast, ``SessionEconomics.no_unpriced_forecast,
   ``SessionEconomics.bash_visible, ``SessionEconomics.recovery_idempotent, ``SessionEconomics.lost_reply, ``SessionEconomics.replay_once,
-  ``SessionEconomics.commutes, ``SessionEconomics.associates, ``SessionEconomics.preserves,
+  ``SessionEconomics.destination_only, ``SessionEconomics.commutes, ``SessionEconomics.associates, ``SessionEconomics.preserves,
   ``SessionEconomics.measured, ``SessionEconomics.separate, ``SessionEconomics.bounded,
   ``SessionEconomics.lower_bound, ``SessionEconomics.nearest, ``SessionEconomics.decomposition,
   ``SessionEconomics.conserved, ``SessionEconomics.profitable, ``SessionEconomics.debit,

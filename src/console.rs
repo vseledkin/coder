@@ -453,6 +453,7 @@ pub fn run(
                 if is_command(line) {
                     match driver.slash(&mut session, &mut route, &input, &mut setup_message) {
                         Ok(true) => break,
+                        Err(e) if e.is::<crate::session::SwitchFailed>() => return Err(e),
                         Ok(false) => continue,
                         Err(e) => {
                             let cmd = line.split_whitespace().next().unwrap_or("");
@@ -468,6 +469,7 @@ pub fn run(
                     match driver.login(&mut session, &mut route, Some(""), &mut setup_message, true)
                     {
                         Ok(true) => break,
+                        Err(e) if e.is::<crate::session::SwitchFailed>() => return Err(e),
                         Ok(false) => (),
                         Err(e) => ui_eprintln!("{e:#}"),
                     }

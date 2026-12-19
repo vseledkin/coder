@@ -109,7 +109,7 @@ Cache and output rates can change by different factors.
 
 ## Resolve a price profile
 
-Explicit `pricing_per_token` settings come first. Coder considers
+Explicit `pricing_per_token` settings come first. Switching providers preserves past charges but replaces these rates with the destination’s settings. Without a destination override, Coder considers
 [reviewed OpenAI Standard rates](../src/catalog/openai.json) and matched
 provider catalog rates using the [source and freshness rules](models.md#find-the-context-window-and-price-profile).
 The general fallback uses bundled rates, legacy synced data and available

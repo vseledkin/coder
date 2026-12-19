@@ -384,6 +384,8 @@ reject_changed_observation followups 'a follow-up charged to the completed turn'
     's/\[2,0,3,2,0,1,1,1\]/[2,0,2,1,0,0,2]/'
 reject_changed_observation spending 'a blocked ACP prompt saved in the transcript' \
     's/\[0,1,2,0,0,1,0,0,0,0\]/[0,1,2,0,0,1,1,0,0,0]/'
+reject_changed_observation switchPrices 'old provider rates bypassing the cap' \
+    's/1001000000000,0/2000000000,1/'
 reject_changed_observation summaryAdmission 'replaying a possible gateway charge' \
     's/3,1,0,0,0,0,0/3,1,0,0,0,0,1/'
 reject_changed_observation pendingBilling 'debiting an interrupted tool result twice' \

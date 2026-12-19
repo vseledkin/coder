@@ -74,6 +74,7 @@ def folderTrust := Trust.runs
 def loginCallbacks := Login.runs
 def conversionPairs := Connection.conversionRuns
 def terminalSwitch := Connection.terminalRuns
+def switchPrices := SessionEconomics.migration
 def providerSwitch := Connection.providerRuns
 def codexLifecycle := Login.Codex.lifecycle
 def codexLogin := Login.Codex.runs

@@ -1264,3 +1264,100 @@ fn resume_switch_checks_destination_and_resolves_each_request() {
     }
     super::design::observe("providerSwitch.json", &rows);
 }
+
+#[test]
+fn switched_prices_apply_only_to_future_charges() {
+    let f = Fixture::new();
+    let home = f.home.path().join("config.json");
+    let mut costs = Vec::new();
+    for (step, price) in [("old", 0.000001), ("new", 0.001)] {
+        let config = json!({"api_base":format!("{}/{step}",f.base),"model":"priced-local",
+            "pricing_per_token":{"input":price,"output":0}});
+        fs::write(&home, config.to_string()).unwrap();
+        let mut cmd = f.cmd(&["-p", "bill this"]);
+        if step == "new" {
+            cmd.args(["-c", "--switch-provider"]);
+        }
+        let child = cmd.spawn().unwrap();
+        let req = f.request(&format!("/{step}/responses"));
+        let mut response = text("ok");
+        response["usage"] = json!({"input_tokens":1000,"output_tokens":1});
+        reply(req, 200, response);
+        success(child);
+        let dir = super::runtime::session(&f);
+        let meta: Value =
+            serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap();
+        costs.push((meta["cost_usd"].as_f64().unwrap() * 1e12).round() as u64);
+    }
+    let mut child = f
+        .cmd(&["-c", "--max-cost-usd", "0.10", "-p", "over budget"])
+        .spawn()
+        .unwrap();
+    let mut sent = 0;
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        assert!(start.elapsed().as_secs() < 5);
+        if let Some(req) = f.server.recv_timeout(Duration::from_millis(20)).unwrap() {
+            sent += 1;
+            reply(req, 200, text("unexpected"));
+        }
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("cost limit"),
+        "costs: {costs:?}, sent: {sent}"
+    );
+    costs.push(sent);
+    super::design::observe("switchPrices.json", &[costs]);
+}
+
+#[test]
+fn interrupted_switch_selects_history_for_committed_route() {
+    use sha2::{Digest, Sha256};
+    for committed in [false, true] {
+        for fork in [false, true] {
+            let f = Fixture::new();
+            let child = f.task(&[]);
+            reply(f.request("/responses"), 200, text("original"));
+            success(child);
+            let dir = super::runtime::session(&f);
+            let read = |path: &str| -> Value {
+                serde_json::from_slice(&fs::read(dir.join(path)).unwrap()).unwrap()
+            };
+            let previous: [u8; 32] =
+                Sha256::digest(fs::read(dir.join("transcript.json")).unwrap()).into();
+            let next = json!({"items":[{"role":"user","content":"converted"}]});
+            let hash: [u8; 32] = Sha256::digest(format!("{next:#}\n")).into();
+            let meta = read(".state/meta.json");
+            let cp = json!({"generation":meta["generation"].as_u64().unwrap()+1,"previous_hash":previous,
+                "hash":hash,"items":next["items"],"meta":meta,"migration":{"id":"new","messages":[{"items":0,"text":"switched"}]}});
+            fs::write(dir.join(".state/checkpoint.json"), cp.to_string()).unwrap();
+            if committed {
+                let mut cfg = read("config.json");
+                cfg["migration_id"] = json!("new");
+                cfg["api_base"] = json!(format!("{}/new", f.base));
+                fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
+            }
+            let mut cmd = f.cmd(&["-c", "-p", "resume"]);
+            if fork {
+                cmd.arg("--fork");
+            }
+            let child = cmd.spawn().unwrap();
+            let mut request = f.request(if committed {
+                "/new/responses"
+            } else {
+                "/responses"
+            });
+            let input = body(&mut request)["input"].to_string();
+            reply(request, 200, text("done"));
+            success(child);
+            assert_eq!(input.contains("converted"), committed);
+            assert_eq!(input.contains("original"), !committed);
+            assert_eq!(dir.join(".state/checkpoint.json").exists(), fork);
+            assert_eq!(
+                read("messages.json")[0]["text"] == "switched",
+                committed && !fork
+            );
+        }
+    }
+}

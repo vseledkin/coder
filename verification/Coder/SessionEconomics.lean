@@ -468,4 +468,29 @@ def summaryRecovery :=
   ([.submitted waiting, .committed charged false, .committed charged true] : List Durable).zipIdx.flatMap
     fun (d, stage) => [recoveryRow stage (recover d), recoveryRow stage (recover (recover d))]
 
+-- Flat input-only tariffs, in picodollars per token. Route replacement is
+-- distinct from debiting: it cannot reprice previous calls, including unknowns.
+structure Tariff where
+  spent : Option Nat
+  rate : Option Nat
+
+def move (s : Tariff) (destination : Option Nat) := {s with rate := destination}
+
+def chargeInput (s : Tariff) (tokens : Nat) : Tariff :=
+  {s with spent := do
+    let past ← s.spent
+    let price ← s.rate
+    return past + tokens * price}
+
+theorem destination_only (s : Tariff) (rate tokens : Nat) :
+    (move s (some rate)).spent = s.spent ∧
+    (chargeInput (move s (some rate)) tokens).spent = s.spent.map (· + tokens * rate) ∧
+    (chargeInput (move s none) tokens).spent = none := by
+  cases s with | mk past old => cases past <;> exact ⟨rfl, rfl, rfl⟩
+
+def migration :=
+  let a := chargeInput ⟨some 0, some 1000000⟩ 1000
+  let b := chargeInput (move a (some 1000000000)) 1000
+  [[a.spent.getD 0, b.spent.getD 0, (Spending.policy (some 100000000000) b.spent == .allow).toNat]]
+
 end Coder.SessionEconomics

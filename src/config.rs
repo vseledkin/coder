@@ -280,6 +280,7 @@ pub(crate) fn switch_profile(
         "auth",
         "api_key_env",
         "request_extra",
+        "pricing_per_token",
         "send_reasoning",
         "context_window",
         "max_output_tokens",

@@ -52,6 +52,31 @@ struct Checkpoint {
     hash: [u8; 32],
     previous_hash: [u8; 32],
     generation: u64,
+    migration: Option<Migration>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Migration {
+    id: String,
+    messages: Vec<Value>,
+}
+
+impl Migration {
+    fn save_offsets(&self, dir: &Store) -> Result<()> {
+        if !self.messages.is_empty() {
+            dir.write("messages.json", &serde_json::to_vec_pretty(&self.messages)?)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct SwitchFailed;
+
+impl std::fmt::Display for SwitchFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Could not persist the switch. Reopen the chat to recover its committed state.")
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -380,16 +405,20 @@ impl Session {
             } else {
                 Value::Null
             };
-            model_defaults(
-                &mut candidate,
-                settings,
-                route.uses_model_settings(settings),
-            );
+            let inherit = route.uses_model_settings(settings);
+            // An absent override is a durable choice to use destination catalog rates.
+            candidate["pricing_per_token"] = if inherit {
+                settings["pricing_per_token"].clone()
+            } else {
+                Value::Null
+            };
+            model_defaults(&mut candidate, settings, inherit);
         }
         apply_model(&mut candidate, &route.model);
         let meter = checked_meter(store, route, &candidate)?;
         let switching =
             old.provider != route.provider || (reconnect && !old.permits_refresh(route));
+        let mut migration = None;
         if switching {
             self.prepare(&old)?;
             let prompt = instructions(
@@ -422,10 +451,9 @@ impl Session {
                 );
                 self.log(json!({"type":"api_switch","model":route.model,"before":old.provider,"after":route.provider,"items_before":self.items.len(),"items_after":items.len()}))?;
             }
-            if !messages.is_empty() {
-                self.dir
-                    .write("messages.json", &serde_json::to_vec_pretty(&messages)?)?;
-            }
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            candidate["migration_id"] = json!(id);
+            migration = Some(Migration { id, messages });
             self.items = items;
             self.instructions = prompt;
             self.anthropic_ends.clear();
@@ -471,7 +499,11 @@ impl Session {
         self.record.route = route.clone();
         // Converted transcripts must reopen with the matching protocol.
         if switching || !matches!(selection, ModelSelection::ForRun) {
-            self.record.save(&self.dir)?;
+            if switching {
+                self.checkpoint("idle", migration).context(SwitchFailed)?;
+            } else {
+                self.record.save(&self.dir).context(SwitchFailed)?;
+            }
             self.run_options.model = None;
             self.record.config["reasoning_effort"] = json!(route.effort);
         }
@@ -480,12 +512,11 @@ impl Session {
             crate::catalog::fit(store, route);
             self.record.route.effort.clone_from(&route.effort);
         }
-        if switching {
-            self.save("idle")?;
-        } else if reconnect
-            || old.model != route.model && matches!(selection, ModelSelection::Preference)
+        if !switching
+            && (reconnect
+                || old.model != route.model && matches!(selection, ModelSelection::Preference))
         {
-            self.save_meta("idle")?;
+            self.save_meta("idle").context(SwitchFailed)?;
         }
         Ok(())
     }
@@ -618,7 +649,6 @@ impl Session {
         }
         for key in [
             "compaction",
-            "pricing_per_token",
             "shell_environment_policy",
             "bash_timeout_s",
             "tool_output_max_chars",
@@ -635,6 +665,9 @@ impl Session {
             if record.config.get(key).is_none() && !settings[key].is_null() {
                 record.config[key] = settings[key].clone();
             }
+        }
+        if record.config.get("pricing_per_token").is_none() && (new || task) {
+            record.config["pricing_per_token"] = settings["pricing_per_token"].clone();
         }
         let inherit = new && route.uses_model_settings(settings);
         model_defaults(&mut record.config, settings, inherit);
@@ -715,8 +748,9 @@ impl Session {
             rollback: None,
             json,
         };
+        let mut recovered_switch = None;
         if resume {
-            s.load_shared(fork, task)?;
+            recovered_switch = s.load_shared(fork, task)?;
             // Older Coder releases used the local directory name. Freehand
             // and the provider session header both require a UUID.
             let id = s.extra["session_id"]
@@ -746,6 +780,9 @@ impl Session {
             // Recover interrupted work only in the branch. The original journal,
             // checkpoints and any pending result belong to the source session.
             s = s.fork(store, settings, json)?;
+            if let Some(migration) = recovered_switch {
+                migration.save_offsets(&s.dir)?;
+            }
         } else if !refreshing {
             s.log(json!({"type":"session","schema":1,"id":s.record.id,"path":s.dir.0,"version":env!("CARGO_PKG_VERSION"),"resumed":resume}))?;
         }
@@ -1222,7 +1259,7 @@ impl Session {
             .write("prompt.md", prompt.trim_end_matches('\n').as_bytes())
     }
 
-    fn load_shared(&mut self, fork: bool, task: bool) -> Result<()> {
+    fn load_shared(&mut self, fork: bool, task: bool) -> Result<Option<Migration>> {
         let mut meta: Value = match session_json(&self.dir, ".state/meta.json", json!({})) {
             Ok(value) if value.is_object() => value,
             Err(e) if !fork || e.is::<std::io::Error>() => return Err(e),
@@ -1239,7 +1276,15 @@ impl Session {
         // The extra transaction is present only during an interrupted write or on older Rust sessions.
         if self.dir.0.join(STATE).exists() {
             let state: Checkpoint = read(&self.dir, STATE)?;
-            if hash.is_none() || hash == Some(state.previous_hash) || hash == Some(state.hash) {
+            // Config replacement commits a switch. Before that point both the
+            // transcript and message offsets are still on the original route.
+            let committed = state
+                .migration
+                .as_ref()
+                .is_none_or(|m| self.record.config["migration_id"] == m.id);
+            if committed
+                && (hash.is_none() || hash == Some(state.previous_hash) || hash == Some(state.hash))
+            {
                 self.items = state.items;
                 self.rollback = state.rollback;
                 self.context_estimate = state.meta["context_estimate"].as_u64();
@@ -1249,14 +1294,17 @@ impl Session {
                 self.hash = state.hash;
                 self.extra = state.meta;
                 if fork {
-                    return Ok(());
+                    return Ok(state.migration);
+                }
+                if let Some(migration) = state.migration {
+                    migration.save_offsets(&self.dir)?;
                 }
                 self.write_transcript()?;
                 self.saved_bytes = fs::metadata(self.dir.0.join(TRANSCRIPT))?.len() as usize;
                 self.write_good()?;
                 self.save_meta("idle")?;
                 fs::remove_file(self.dir.0.join(STATE))?;
-                return Ok(());
+                return Ok(None);
             }
             if !fork {
                 fs::remove_file(self.dir.0.join(STATE))?;
@@ -1335,7 +1383,7 @@ impl Session {
                 self.save("idle")?;
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     fn reopened_edit(&self) -> Option<edits::Footprint> {
@@ -1432,6 +1480,10 @@ impl Session {
     }
 
     fn save(&mut self, status: &str) -> Result<()> {
+        self.checkpoint(status, None)
+    }
+
+    fn checkpoint(&mut self, status: &str, migration: Option<Migration>) -> Result<()> {
         let raw = serde_json::to_vec_pretty(&Snapshot { items: &self.items })?;
         let previous_hash = self.hash;
         self.hash = Sha256::new()
@@ -1449,6 +1501,8 @@ impl Session {
             hash: [u8; 32],
             previous_hash: [u8; 32],
             generation: u64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            migration: Option<Migration>,
         }
         let state = Save {
             items: &self.items,
@@ -1457,8 +1511,13 @@ impl Session {
             hash: self.hash,
             previous_hash,
             generation: self.generation,
+            migration,
         };
         self.dir.write(STATE, &serde_json::to_vec(&state)?)?;
+        if let Some(migration) = state.migration {
+            self.record.save(&self.dir)?;
+            migration.save_offsets(&self.dir)?;
+        }
         self.dir.write(TRANSCRIPT, &raw)?;
         self.write_good()?;
         self.save_meta(status)?;
