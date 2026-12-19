@@ -359,6 +359,12 @@ reject_changed_observation hookLists 'a valid hook run before a malformed entry'
 reject_changed_observation launchConflicts 'a trust change during a rejected launch' 's/\[0,2,1,1\]/[0,2,0,1]/'
 reject_changed_observation choicePackets 'accepting two primary choices' 's/\[0,3,0,0,2,1/[2,3,0,0,2,1/'
 reject_changed_observation primaryChoice 'a command executed from another alternative' 's/1,1,0,1,35/1,1,1,2,35/'
+reject_changed_observation scrollNotices 'a notice displacing the live reply' 's/1,21,30/1,20,29/'
+reject_changed_observation scrollRetention 'an eviction moving the anchored note' 's/10001,9978,9988/10001,9979,9989/'
+reject_changed_observation scrollAnchor 'a viewport drifting three lines as the agent writes' 's/45,21,30/45,24,33/'
+reject_changed_observation ptyGeometry 'the parent terminal overriding the fixture window' 's/22,98,22,98/22,98,24,80/'
+reject_changed_observation promptReload 'a duplicate progress section on the second reload' 's/\[1,1,1\]/[1,1,2]/'
+reject_changed_observation promptReload 'a rewritten placeholder on disk' 's/123,116,114,97,110/60,116,114,97,110/'
 reject_changed_observation progressNotes 'an invisible update resetting the reminder budget' 's/1,1,1,1,1,1,2/0,1,1,1,1,1,2/'
 reject_changed_observation timedNotes 'an early reminder after 59 seconds' 's/0,1,0,0,2/0,1,0,2,0/'
 reject_changed_observation vimCounts 'a counted deletion removing the entire draft' \
@@ -401,6 +407,10 @@ reject_changed_observation forkBilling 'billing an inherited receipt twice' \
     's/2,2,2,1,2/2,2,3,1,2/'
 reject_changed_observation summaryRecovery 'reappending an already journaled summary' \
     's/2,1,2,1,1,2/2,2,2,1,1,2/'
+reject_changed_observation legacyLedger 'losing measured cache reads on v2 reopen' \
+    's/2,70000,11000,5000,0/2,70000,11000,0,0/'
+reject_changed_observation compactionTotals 'adding summary charges again after the split' \
+    's/66000,10000,730000/66000,10000,900000/'
 reject_changed_observation economicRecovery 'losing the recorded reduction on resume' \
     's/2,1,1,11000,1,31000000000/2,1,1,0,1,31000000000/'
 reject_changed_observation sessionEconomics 'counting a summary charge twice' \

@@ -5,6 +5,7 @@ import Coder.Trust
 import Coder.Attachments
 import Coder.Vim
 import Coder.Progress
+import Coder.PromptReload
 import Coder.Choice
 import Coder.Imports
 import Coder.Worktree
@@ -58,6 +59,8 @@ private def codes (s : String) : List Nat := s.toList.map Char.toNat
 def imageOwners := Attachments.runs
 def vimCounts := Vim.runs
 def progressNotes := Progress.requests
+def promptReload := PromptReload.runs
+def ptyGeometry := Terminal.ptyGeometry
 def hookLists := Hooks.runs
 def launchConflicts := Invocation.runs
 def bashGrants := BashGrants.runs
@@ -98,10 +101,17 @@ def thinkingFrames := Summary.thinkingFrames
 def activityRows := Terminal.activityRows
 def activityDelay := Terminal.activityDelay
 def frameWrites := Terminal.frameWrites
+def scrollAnchor := Rendering.Scroll.runs
+def scrollNotices := Rendering.Scroll.notices
+def scrollRetention := Rendering.Scroll.retention
 def streamCache := Rendering.streamCache
 def previewHold := Rendering.previewHold
 def contextGutter := Rendering.contextGutter
-def sessionEconomics := SessionEconomics.trace ++ SessionEconomics.ratios ++ SessionEconomics.display ++ SessionEconomics.compactFooter
+def sessionEconomics :=
+  SessionEconomics.trace ++ SessionEconomics.ratios ++ SessionEconomics.display ++
+  SessionEconomics.footerSamples ++ SessionEconomics.compactFooter
+def legacyLedger := SessionEconomics.legacyLedger
+def compactionTotals := SessionEconomics.compactionTotals
 def economicRecovery := SessionEconomics.recovery
 def summaryRecovery := SessionEconomics.summaryRecovery
 def summaryReplay := Billing.replayRows

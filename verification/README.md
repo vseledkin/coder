@@ -116,6 +116,34 @@ this comparison.
 
 ### Terminal conversation
 
+[Terminal](Coder/Terminal.lean) proves that a successful stdout size query
+wins over any inherited terminal size at every resize. A failed query keeps
+Crossterm's fallback. The [PTY tests](../tests/cli/terminal.rs) record the
+one-based footer row and input rule width before and after resizing the same
+PTY (`ptyGeometry`). This observes the rendered frame, not the OS query.
+
+[Scroll anchoring](Coder/Rendering.lean) proves that appending rows below a
+scrolled viewport preserves the first visible row, upward input still moves
+it, and returning to the bottom resumes following. `scrollAnchor` compares
+first and last line IDs from eleven [rendered frames](../src/terminal/tests.rs)
+with the model. `scrollNotices` checks a live reply through intervening
+notices and completion, both with and without an intermediate redraw.
+`scrollRetention` checks the first and last visible notes after the 10,000-entry
+log drops one, five and 25 entries in total. The proofs assume distinct entry
+IDs, a retained anchor and a valid row offset; they do not model Markdown
+reflow or recovery of discarded text. A PTY test scrolls with the mouse wheel
+during an HTTP stream and checks the same top line after completion.
+
+[Prompt reload](Coder/PromptReload.lean) models idle edits in a Responses
+agent session. It proves ordered expansion, preservation of the source
+placeholders and zero or one generated progress section per edit.
+`promptReload` compares three consecutive edits (on, on, off), the number
+of progress headings in each HTTP request, and the Unicode scalar values of
+both the expanded instructions before the heading and `prompt.md` read back
+after the reply. Only the temporary directory is normalized to `<session>`.
+The model assumes parsed placeholders and excludes progress prose; Rust
+also checks the actual transcript path and exact saved text.
+
 The [interactive model](Coder/Interactive.lean) uses the same product
 history and call accounting, plus [draft recovery](Coder/Draft.lean).
 It proves that the sequence of user messages in the terminal transcript
@@ -536,6 +564,16 @@ rejects repeated tickets and shows that an unknown summary charge stays
 unknown across arbitrary event sequences. It models snapshot integrity as
 a validation result; the Rust tests exercise serialization, version checks
 and the checksum. The checksum detects mixed or damaged state, not forgery.
+`upgrade_history` applies to verified version 1 ledgers: upgrading, saving and
+reopening on another route preserves the durable result for the same future
+events. `legacyLedger` compares the loaded counts, cache evidence, charges and
+compaction history before and after a JSON round trip, and checks rendered
+notices for the old savings, extra-cost and break-even variants. `compactionTotals`
+compares the PTY footer metrics after a split summary, restart and continuation,
+then the saved charges and token counts before and after a model change.
+`sessionEconomics` also compares complete footer rows at 12, 40, 54 and 100
+columns with Bash off and on. These samples do not prove every terminal layout.
+
 The recovery proofs assume stable unique billing IDs, atomic metadata
 replacement, a journal membership check and a single writer per session.
 They do not establish filesystem durability or remote provider billing.

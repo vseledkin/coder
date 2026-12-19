@@ -14,6 +14,23 @@ use std::{
     time::Duration,
 };
 
+// A nested PTY can share the parent's controlling terminal. Size frames
+// for the actual output, not /dev/tty, which Crossterm checks first.
+fn stdout_window() -> Option<WindowSize> {
+    let w = rustix::termios::tcgetwinsize(io::stdout()).ok()?;
+    Some(WindowSize {
+        columns_rows: Size::new(w.ws_col, w.ws_row),
+        pixels: Size::new(w.ws_xpixel, w.ws_ypixel),
+    })
+}
+
+pub(super) fn size() -> io::Result<(u16, u16)> {
+    match stdout_window() {
+        Some(w) => Ok((w.columns_rows.width, w.columns_rows.height)),
+        None => crossterm::terminal::size(),
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Metrics {
     requested: u64,
@@ -154,11 +171,11 @@ impl<W: Write> Backend for Output<W> {
     }
 
     fn size(&self) -> io::Result<Size> {
-        CrosstermBackend::new(io::sink()).size()
+        size().map(Size::from)
     }
 
     fn window_size(&mut self) -> io::Result<WindowSize> {
-        self.backend().window_size()
+        stdout_window().map_or_else(|| self.backend().window_size(), Ok)
     }
 
     fn flush(&mut self) -> io::Result<()> {

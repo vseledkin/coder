@@ -219,4 +219,27 @@ def writes (prev : Option Display) (s : Totals) : List Display → List (List Na
 def frameWrites := writes none {} [(1, some 1), (1, some 1), (1, some 0), (2, some 0),
   (2, none), (2, none), (3, none), (3, some 0)]
 
+/- Use the output PTY when its size can be queried, even if the process
+   inherited another controlling terminal. Otherwise keep the backend fallback. -/
+abbrev Geometry := Nat × Nat
+
+def window (output fallback : Option Geometry) := output.orElse fun _ => fallback
+
+theorem stdout_priority (pty : Geometry) (fallback : Option Geometry) :
+    window (some pty) fallback = some pty := by rfl
+
+theorem window_fallback (fallback : Option Geometry) :
+    window none fallback = fallback := by rfl
+
+theorem follows_resize (sizes : List Geometry) (fallback : Option Geometry) :
+    sizes.map (fun size => window (some size) fallback) = sizes.map some := by
+  simp [stdout_priority]
+
+-- In a settled welcome frame, the footer occupies the last row and the
+-- horizontal input rule spans the full width. Rows are one-based here.
+def ptyGeometry : List (List Nat) :=
+  [(22, 98), (26, 110)].map fun (rows, cols) =>
+    let frame := window (some (rows, cols)) (some (24, 80))
+    [rows, cols] ++ frame.toList.flatMap fun (footer, width) => [footer, width]
+
 end Coder.Terminal

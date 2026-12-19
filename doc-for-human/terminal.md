@@ -19,6 +19,10 @@ model, reasoning effort, context usage and estimated cost when space allows. Use
 `coder --plain` for a line prompt. Redirecting a standard stream or
 setting `TERM=dumb` also selects plain mode.
 
+Scroll up with the mouse wheel or PgUp to read earlier lines. New output
+keeps the first visible line in place. Press End or scroll back to the
+bottom to follow the live reply again.
+
 Consecutive model commands share a summary such as “Read 2 files, ran
 1 shell command”. The activity line shows what is running and its last
 four lines of output. Failed commands keep their status and output tail

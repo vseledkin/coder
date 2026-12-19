@@ -170,6 +170,33 @@ impl Drop for Terminal {
     }
 }
 
+#[test]
+fn terminal_uses_stdout_geometry_after_resize() {
+    use rustix::termios::{tcgetwinsize, tcsetwinsize};
+
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    let mut observations = Vec::new();
+    for (rows, cols) in [(22, 98), (26, 110)] {
+        let mut window = tcgetwinsize(&t.keys).unwrap();
+        if (window.ws_row, window.ws_col) != (rows, cols) {
+            window.ws_row = rows;
+            window.ws_col = cols;
+            t.screen.screen_mut().set_size(rows, cols);
+            tcsetwinsize(&t.keys, window).unwrap();
+        }
+        t.wait(&"─".repeat(usize::from(cols)));
+        t.wait("shortcuts");
+        let lines: Vec<_> = t.screen.screen().rows(0, cols).collect();
+        let footer = lines.iter().position(|s| s.contains("shortcuts")).unwrap() + 1;
+        let width = lines.iter().map(|s| s.matches('─').count()).max().unwrap();
+        assert_eq!((footer, width), (usize::from(rows), usize::from(cols)));
+        observations.push(vec![rows.into(), cols.into(), footer as u64, width as u64]);
+    }
+    t.finish();
+    super::design::observe("ptyGeometry.json", &observations);
+}
+
 // A normal Terminal owns a second master descriptor on its output reader.
 // Hangup tests read synchronously so dropping the master really closes it.
 fn read_until(master: &mut fs::File, prompt: &str) {
@@ -512,12 +539,7 @@ fn help_and_slash_menu_expose_every_builtin_and_search_steps_through_hits() {
     t.finish();
 }
 
-#[test]
-fn thinking_redraws_clear_and_restore_the_cursor_inside_one_frame() {
-    let f = Fixture::new();
-    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
-    t.wait("Ask anything");
-    t.send("start\r");
+fn response_stream(f: &Fixture) -> Box<dyn Write + Send> {
     let mut req = f.request("/responses");
     body(&mut req);
     let mut stream = req.into_writer();
@@ -526,11 +548,58 @@ fn thinking_redraws_clear_and_restore_the_cursor_inside_one_frame() {
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
     )
     .unwrap();
-    let mut send = |event: Value| {
-        let chunk = format!("data: {event}\n\n");
-        write!(stream, "{:x}\r\n{chunk}\r\n", chunk.len()).unwrap();
-        stream.flush().unwrap();
-    };
+    stream
+}
+
+fn send_event(stream: &mut dyn Write, event: Value) {
+    let chunk = format!("data: {event}\n\n");
+    write!(stream, "{:x}\r\n{chunk}\r\n", chunk.len()).unwrap();
+    stream.flush().unwrap();
+}
+
+#[test]
+fn mouse_scroll_holds_the_same_line_while_the_agent_writes() {
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("list lines\r");
+    let mut stream = response_stream(&f);
+    let first = (1..=40)
+        .map(|i| format!("row-{i:02}"))
+        .collect::<Vec<_>>()
+        .join("  \n");
+    let delta = |s: &str| json!({"type":"response.output_text.delta", "delta":s});
+    send_event(&mut stream, delta(&first));
+    t.wait("row-40");
+    t.send("\x1b[<64;2;2M");
+    t.wait_for("row-37", "row-38");
+    let top = t.visible().lines().next().unwrap().to_owned();
+    assert!(top.contains("row-"));
+
+    let more = "  \nrow-41  \nrow-42  \nrow-43  \nrow-44";
+    send_event(&mut stream, delta(more));
+    send_event(
+        &mut stream,
+        json!({"type":"response.completed", "response":text(&(first + more))}),
+    );
+    stream.write_all(b"0\r\n\r\n").unwrap();
+    stream.flush().unwrap();
+    drop(stream);
+    t.wait_for("shortcuts", "esc to interrupt");
+    assert_eq!(t.visible().lines().next(), Some(top.as_str()));
+    t.send("\x1b[F");
+    t.wait("row-44");
+    t.finish();
+}
+
+#[test]
+fn thinking_redraws_clear_and_restore_the_cursor_inside_one_frame() {
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("start\r");
+    let mut stream = response_stream(&f);
+    let mut send = |event| send_event(&mut stream, event);
     let thought = |delta| json!({"type":"response.reasoning_summary_text.delta", "delta":delta});
     t.wait("Thinking…");
     send(thought("**Reading files**"));
@@ -1646,6 +1715,7 @@ fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
     let path = dir.join("prompt.md");
     let config = dir.join("config.json");
     let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    let mut observations = Vec::new();
     for (i, enabled) in [true, true, false].into_iter().enumerate() {
         let custom = format!("Template {i} {{transcript_path}} · {{image_part}}  ");
         fs::write(&path, &custom).unwrap();
@@ -1660,10 +1730,8 @@ fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
             dir.join("transcript.json").display()
         );
         assert!(prompt.starts_with(&expected), "{prompt}");
-        assert_eq!(
-            prompt.matches("## Progress updates").count(),
-            usize::from(enabled)
-        );
+        let sections = prompt.matches("## Progress updates").count();
+        assert_eq!(sections, usize::from(enabled));
         if !enabled {
             assert_eq!(prompt, expected);
         }
@@ -1671,9 +1739,21 @@ fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
         reply(req, 200, text(&response));
         t.wait(&response);
         t.wait("shortcuts");
-        assert_eq!(fs::read_to_string(&path).unwrap(), custom);
+        let saved = fs::read_to_string(&path).unwrap();
+        assert_eq!(saved, custom);
+
+        // Keep the exact template and request body, abstracting only the
+        // temporary directory and the prose following the progress heading.
+        let body = prompt
+            .split_once("\n## Progress updates")
+            .map_or(prompt, |(body, _)| body);
+        let normalized = body.replace(dir.to_str().unwrap(), "<session>");
+        observations.push(vec![i as u64, enabled.into(), sections as u64]);
+        observations.push(normalized.chars().map(u64::from).collect());
+        observations.push(saved.chars().map(u64::from).collect());
     }
     t.finish();
+    super::design::observe("promptReload.json", &observations);
 }
 
 #[test]
@@ -2761,6 +2841,14 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
         response["usage"] = json!({"input_tokens":input,"input_tokens_details":{"cached_tokens":read},"output_tokens":1000});
         response
     };
+    let metrics = |t: &Terminal| {
+        let screen = t.visible();
+        let footer = screen.lines().last().unwrap();
+        footer[footer.find("Cache-read ratio").unwrap()..]
+            .chars()
+            .map(u64::from)
+            .collect::<Vec<_>>()
+    };
     let mut t = Terminal::sized(&f, &[], 32, 140);
     t.wait("Ask anything");
     t.send("first question\r");
@@ -2787,11 +2875,13 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     t.wait("Compaction cost $0.170");
     t.wait("Cache-read ratio 16.4% · $0.65");
     assert!(!t.visible().contains("Est. "));
+    let mut rows = vec![metrics(&t)];
     t.finish();
     let mut t = Terminal::sized(&f, &["-c"], 32, 140);
     t.wait("Compaction cost $0.170");
     t.wait("Cache-read ratio 16.4% · $0.65");
     assert!(!t.visible().contains("Est. "));
+    rows.push(metrics(&t));
     t.send("/usage\r");
     t.wait("10000 read / 61000 input tokens");
     t.wait("Summary cost $0.170");
@@ -2801,14 +2891,26 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     assert!(body(&mut req).to_string().contains("old summary"));
     reply(req, 200, answer("continued", 5000, 0));
     t.wait("Cache-read ratio 15.2% · $0.73");
-    assert!(!t.visible().contains("Est. saved"));
+    assert!(!t.visible().contains("Est. "));
+    rows.push(metrics(&t));
     t.finish();
     let dir = super::runtime::session(&f);
     let id = dir.file_name().unwrap().to_str().unwrap();
     let read_meta = || -> Value {
         serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap()
     };
-    let ledger = read_meta()["economics"].clone();
+    let billing = |meta: &Value| {
+        assert_eq!(meta["cost_known"], true);
+        vec![
+            meta["input_tokens"].as_u64().unwrap(),
+            meta["cached_tokens"].as_u64().unwrap(),
+            (meta["cost_usd"].as_f64().unwrap() * 1_000_000.).round() as u64,
+            meta["economics"]["summaries"].as_u64().unwrap(),
+        ]
+    };
+    let continued = read_meta();
+    rows.push(billing(&continued));
+    let ledger = &continued["economics"];
     assert!(ledger["removed"].as_u64().unwrap() > 0);
     // Changing the model must preserve the recorded usage without another call.
     let mut change = f
@@ -2820,7 +2922,8 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     success(change);
     let saved = read_meta();
     assert_eq!(saved["economics_scope"][1], "gpt-6-astra");
-    assert_eq!(saved["economics"], ledger);
+    assert_eq!(&saved["economics"], ledger);
+    rows.push(billing(&saved));
     let md = success(f.cmd(&["sessions", "export", id]).spawn().unwrap());
     assert!(
         md.contains("Compaction cost $0.170")
@@ -2829,4 +2932,5 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
             && !md.contains("Est. "),
         "{md}"
     );
+    receipts::observe("compactionTotals.json", &rows);
 }

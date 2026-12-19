@@ -87,10 +87,12 @@ fn summary_evidence_recovery_and_route_changes() {
             .contains("Compactions 0 / 1 attempt · 1 summary call")
     );
     assert!(restored.economics_report().contains("Summary cost unknown"));
+    assert_eq!(restored.limit_cost(), None);
     restored.begin_compaction();
     restored
         .record_summary(restored.summary_id(), &quoted)
         .unwrap();
+    assert_eq!(restored.limit_cost(), None);
     rows.push(snapshot(&restored));
     let mut chained = new("first");
     chained.record(&usage(100000), false);
@@ -136,6 +138,8 @@ fn summary_evidence_recovery_and_route_changes() {
         )
         .unwrap();
     assert_eq!(equal.compacted(99000, 86000), "Compaction cost $0.130");
+    equal.set_auth(Some("chatgpt"));
+    assert_eq!(equal.batch_expense(), "Compaction API cost $0.130");
     rows.push(snapshot(&equal));
     crate::receipts::observe("economicRecovery.json", &rows);
 }
@@ -223,8 +227,43 @@ fn legacy_ledger_keeps_cache_and_charges_only() {
     for key in ["ordinary", "active", "anchor", "last_read"] {
         assert!(upgraded["economics"].get(key).is_none());
     }
+    // Reopen the serialized upgrade on a different model. A broken v2 seal
+    // would turn measured hits into a lower bound and lose summary evidence.
+    let path = temp.path().join("meta.json");
+    std::fs::write(&path, serde_json::to_vec(&upgraded).unwrap()).unwrap();
+    let saved = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let mut reopened = Meter::new(&Store(temp.path().to_owned()), "other", &Value::Null);
+    reopened.resume(&saved, &[]);
+    assert_eq!(reopened.economics_report(), m.economics_report());
+    assert_eq!(reopened.meta()["economics"], upgraded["economics"]);
+    assert_eq!(reopened.limit_cost(), Some(0.07));
+    let mut rows = Vec::new();
+    for (source, meter) in [(&meta, &m), (&saved, &reopened)] {
+        let mut row = vec![
+            source["economics_version"].as_u64().unwrap(),
+            (meter.known_cost().unwrap() * 1_000_000.).round() as u64,
+            meter.economics.input,
+            meter.economics.read,
+            meter.economics.missing.unwrap(),
+        ];
+        row.extend(snapshot(meter));
+        row.extend(meter.cache_ratio().unwrap().chars().map(u64::from));
+        rows.push(row);
+    }
     meta["economics"]["active"] = json!(0);
     assert_eq!(super::saved_cache_ratio(&meta).as_deref(), Some("≥45.4%"));
-    let old = json!({"economics":"Compaction cost $0.010 · Est. net savings next step $0.020 (cold cache)"});
-    assert!(crate::history::compaction_note(&old).ends_with("Compaction cost $0.010"));
+    for forecast in [
+        "net savings next step $0.020",
+        "net extra cost next step $0.010",
+        "break-even next step",
+    ] {
+        let old = json!({
+            "tokens_before":10000, "estimated_tokens_after":8000,
+            "economics":format!("Compaction cost $0.010 · Est. {forecast} (cold cache)")
+        });
+        let note = crate::history::compaction_note(&old);
+        assert!(note.ends_with("Compaction cost $0.010"));
+        rows.push(note.chars().map(u64::from).collect());
+    }
+    crate::receipts::observe("legacyLedger.json", &rows);
 }

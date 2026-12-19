@@ -20,6 +20,7 @@ pub(super) struct Saved {
     edits: Edits,
     normal: bool,
     scroll: usize,
+    scroll_anchor: Option<super::view::ScrollAnchor>,
 }
 
 type Snapshot = (String, usize, Vec<Mark>);
@@ -122,6 +123,7 @@ impl Screen {
             edits: mem::take(&mut self.edits),
             normal: mem::take(&mut self.normal),
             scroll: self.scroll,
+            scroll_anchor: self.scroll_anchor,
         });
         self.match_at = 0;
         self.moving = false;
@@ -140,6 +142,7 @@ impl Screen {
             self.normal = saved.normal;
             self.edits = saved.edits;
             self.scroll = saved.scroll;
+            self.scroll_anchor = saved.scroll_anchor;
             self.selected = 0;
             self.menu_closed = true;
         }

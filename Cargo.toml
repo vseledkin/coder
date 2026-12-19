@@ -1,6 +1,6 @@
 [package]
 name = "coder"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "A terminal coding agent for macOS and Linux, ported from Microsoft Freehand"
 license = "MIT"
@@ -26,6 +26,7 @@ nix = { version = "0.31", features = ["fs", "signal", "poll", "user", "term"] }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 rpassword = "7"
+rustix = { version = "1", features = ["termios"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 serde_yaml = "0.9"

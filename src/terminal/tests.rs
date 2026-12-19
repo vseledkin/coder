@@ -1328,7 +1328,7 @@ fn retry_discards_the_interrupted_reply_only() {
             log.update_foreground("5".into(), true);
             log.update_step("6".into(), true);
             let mut row = vec![mask, success.into()];
-            for entry in log.entries.iter().skip(9994) {
+            for (_, entry) in log.entries.iter().skip(9994) {
                 let value = match entry {
                     Entry::Note(text, _) => text,
                     Entry::Commands(group) => &group[0].output,
@@ -1474,6 +1474,163 @@ fn copy_rejoins_soft_wraps_skips_decorations_and_selects_a_word() {
     s.select_word = true;
     draw(&mut s, 40, 30);
     assert_eq!(s.selection, "reply");
+}
+
+#[test]
+fn streamed_lines_keep_the_scrolled_view_until_returning_to_the_bottom() {
+    let mut s = Screen::default();
+    s.update(Update::Active(true));
+    let mut observations = Vec::new();
+    let mut sent = 0;
+    for (key, count, first) in [
+        (None, 40, 31),
+        (Some(K::PageUp), 42, 21),
+        (None, 45, 21),
+        (Some(K::PageUp), 47, 11),
+        (Some(K::PageDown), 47, 21),
+        (None, 60, 21),
+        (Some(K::End), 60, 51),
+        (None, 63, 54),
+        (Some(K::PageUp), 63, 44),
+        (Some(K::PageDown), 63, 54),
+        (None, 65, 56),
+    ] {
+        if let Some(key) = key {
+            press(&mut s, key, M::NONE);
+        }
+        for number in sent + 1..=count {
+            let separator = if number == 1 { "" } else { "  \n" };
+            s.update(Update::Delta(format!("{separator}line {number}")));
+        }
+        sent = count;
+        let frame = lines(&draw(&mut s, 80, 16));
+        let visible: Vec<usize> = frame
+            .iter()
+            .filter_map(|row| row.split_once("line ")?.1.parse().ok())
+            .collect();
+        assert_eq!(
+            visible,
+            (first..first + 10).collect::<Vec<_>>(),
+            "{key:?} at {count}"
+        );
+        observations.push([count, visible[0], visible[9]]);
+    }
+    crate::receipts::observe("scrollAnchor.json", &observations);
+}
+
+#[test]
+fn scroll_keeps_the_live_reply_across_notices_and_completion() {
+    let mut rows = Vec::new();
+    for redraw in [false, true] {
+        let mut s = Screen::default();
+        s.log.push(super::Entry::User("question".into()));
+        s.update(Update::Active(true));
+        let reply = (1..=40)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("  \n");
+        s.update(Update::Delta(reply));
+        draw(&mut s, 80, 16);
+        press(&mut s, K::PageUp, M::NONE);
+        let before = lines(&draw(&mut s, 80, 16));
+        assert!(before[0].ends_with("line 21"));
+        let mut observe = |s: &mut Screen| {
+            let frame = lines(&draw(s, 80, 16));
+            assert_eq!(frame[..10], before[..10]);
+            let number = |i: usize| {
+                frame[i]
+                    .split_once("line ")
+                    .unwrap()
+                    .1
+                    .parse::<usize>()
+                    .unwrap()
+            };
+            rows.push([usize::from(redraw), number(0), number(9)]);
+        };
+        s.update(Update::Output("background notice".into(), true));
+        s.update(Update::Delta("  \nline 41".into()));
+        if redraw {
+            observe(&mut s);
+        }
+        s.update(Update::Output("second notice".into(), false));
+        s.update(Update::End);
+        s.update(Update::Receipt("done".into()));
+        observe(&mut s);
+        press(&mut s, K::End, M::NONE);
+        assert!(
+            lines(&draw(&mut s, 80, 16))
+                .iter()
+                .any(|row| row.ends_with("line 41"))
+        );
+    }
+    crate::receipts::observe("scrollNotices.json", &rows);
+}
+
+#[test]
+fn scroll_preserves_retained_lines_when_history_rolls_over() {
+    let mut s = Screen::default();
+    for i in 0..10000 {
+        s.log.push(super::Entry::Note(format!("note {i}"), false));
+    }
+    draw(&mut s, 80, 16);
+    press(&mut s, K::PageUp, M::NONE);
+    let before = lines(&draw(&mut s, 80, 16));
+    assert_eq!(before[0], "note 9978");
+    let mut rows = Vec::new();
+    let mut count = 10000;
+    for added in [1, 4, 20] {
+        for i in count..count + added {
+            s.update(Update::Output(format!("note {i}"), false));
+        }
+        count += added;
+        let after = lines(&draw(&mut s, 80, 16));
+        assert_eq!(after[..11], before[..11]);
+        let number = |i: usize| {
+            after[i]
+                .strip_prefix("note ")
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+        };
+        rows.push([count, number(0), number(10)]);
+    }
+    press(&mut s, K::End, M::NONE);
+    assert_eq!(lines(&draw(&mut s, 80, 16))[10], "note 10024");
+    crate::receipts::observe("scrollRetention.json", &rows);
+}
+
+#[test]
+fn scroll_survives_reply_completion_search_and_growth_below_the_banner() {
+    let mut s = Screen::default();
+    s.log.push(super::Entry::User("first question".into()));
+    s.update(Update::Active(true));
+    s.update(Update::Delta(
+        (1..=40)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("  \n"),
+    ));
+    draw(&mut s, 80, 16);
+    press(&mut s, K::PageUp, M::NONE);
+    let before = lines(&draw(&mut s, 80, 16));
+    assert!(before[0].contains("line 21"));
+    press(&mut s, K::Char('f'), M::CONTROL);
+    type_keys(&mut s, "line 7");
+    draw(&mut s, 80, 16);
+    s.update(Update::Delta("  \nline 41".into()));
+    s.update(Update::End);
+    draw(&mut s, 80, 16);
+    press(&mut s, K::Esc, M::NONE);
+    assert_eq!(lines(&draw(&mut s, 80, 16))[..10], before[..10]);
+    s.update(Update::Receipt("done".into()));
+    assert_eq!(lines(&draw(&mut s, 80, 16))[..10], before[..10]);
+    for _ in 0..5 {
+        press(&mut s, K::PageUp, M::NONE);
+    }
+    let top = lines(&draw(&mut s, 80, 16));
+    assert!(top[0].contains("Coder"));
+    s.update(Update::Output("new notice".into(), false));
+    assert_eq!(lines(&draw(&mut s, 80, 16))[..10], top[..10]);
 }
 
 #[test]
@@ -2473,6 +2630,19 @@ fn session_economics_show_cache_and_recorded_costs() {
     rows.extend(notices);
     let frame = lines(&draw(&mut screen, 100, 24));
     rows.push(frame[23].chars().map(u64::from).collect());
+    // Compare whole footers, including the space between fields, at widths
+    // that force different tradeoffs between the hint, ratio and permission.
+    screen.status.model = "model · high".into();
+    for bash in [false, true] {
+        screen.status.shell_dir = bash.then(|| home.path().into());
+        for width in [12, 40, 54, 100] {
+            let footer = &lines(&draw(&mut screen, width, 24))[23];
+            assert!(footer.ends_with("$0.95"));
+            assert_eq!(footer.contains("Bash"), bash);
+            assert!(!footer.contains("Est. "));
+            rows.push(notice(footer));
+        }
+    }
     screen.status.model = "a-very-long-モデル-name · high".into();
     screen.status.shell_dir = Some(home.path().into());
     screen.status.cost = Some("≈$0.95".into());

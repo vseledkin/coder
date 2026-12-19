@@ -1,6 +1,6 @@
 # Release Coder safely
 
-[Guide index](README.md) · [Checklist](../release-plan.md) · [Security](../SECURITY.md)
+[Guide index](README.md) · [Security](../SECURITY.md)
 
 Only the maintainer can authorize signing, external submissions, tag pushes,
 draft changes and publication. These are **separate decisions**. Stop if a
@@ -35,7 +35,7 @@ Never use a force push, substitute a PR build or bypass a failed check.
 
 ## 2. Freeze the source
 
-Review the version, changelog, dependencies, notices and CI at the exact
+Review the version, [changelog](../CHANGELOG.md), dependencies, notices and CI at the exact
 approved `master` tip. Work from a clean checkout without custom build flags,
 Cargo overrides or unreviewed caches. Use Python 3.11+, OpenSSH with `-Y`,
 Rust 1.100.1, the pinned Lean toolchain, current `gh` and the

@@ -2,6 +2,105 @@ import Coder.Terminal
 
 namespace Coder.Rendering
 
+-- Zero distance from the bottom follows live output. Otherwise, rebase the
+-- requested distance on the previous top row, after any entry reflow.
+namespace Scroll
+
+def distance (rows height top previous requested : Nat) : Nat :=
+  if requested = 0 then 0 else rows - (top + previous - requested + height)
+
+def first (rows height back : Nat) := rows - back - height
+
+/-- Inserting rows below a scrolled viewport preserves its first row. -/
+theorem pinned (rows height top back extra : Nat) (reading : 0 < back)
+    (fits : top + height ≤ rows) :
+    first (rows + extra) height (distance (rows + extra) height top back back) = top := by
+  simp [first, distance, Nat.ne_of_gt reading]
+  omega
+
+/-- Scrolling up works even when the same frame also appends output. -/
+theorem up (rows height top back amount : Nat) (moves : 0 < amount)
+    (fits : top + height ≤ rows) :
+    first rows height (distance rows height top back (back + amount)) = top - amount := by
+  unfold first distance
+  split <;> omega
+
+/-- End or scrolling back to the bottom restores automatic following. -/
+theorem follow (rows height top back : Nat) :
+    first rows height (distance rows height top back 0) = rows - height := by
+  simp [first, distance]
+
+inductive Key | stay | pageUp | pageDown | latest
+
+-- Ten visible numbered lines. The first and last IDs are one-based.
+def trace (top back : Nat) : List (Key × Nat) → List (List Nat)
+  | [] => []
+  | (key, rows) :: rest =>
+    let requested := match key with
+      | .stay => back
+      | .pageUp => back + 10
+      | .pageDown => back - 10
+      | .latest => 0
+    let next := distance rows 10 top back requested
+    let start := first rows 10 next
+    [rows, start + 1, rows - next] :: trace start next rest
+
+def runs := trace 0 0 [(.stay,40), (.pageUp,42), (.stay,45), (.pageUp,47),
+  (.pageDown,47), (.stay,60), (.latest,60), (.stay,63), (.pageUp,63),
+  (.pageDown,63), (.stay,65)]
+
+-- Each entry has a stable ID and a rendered height. A live reply is the
+-- last entry until commitment, when it retains its ID in the cached log.
+def locate (id offset : Nat) : List (Nat × Nat) → Option Nat
+  | [] => none
+  | (key, height) :: rest =>
+    if key = id then some (min offset (height - 1))
+    else (locate id offset rest).map (height + ·)
+
+/-- An arbitrary prefix of unrelated entries cannot steal a reply anchor. -/
+theorem retained (id offset height : Nat) (before after : List (Nat × Nat))
+    (distinct : id ∉ before.map Prod.fst) (fits : offset < height) :
+    locate id offset (before ++ (id, height) :: after) =
+      some ((before.map Prod.snd).sum + offset) := by
+  induction before with
+  | nil => simp [locate, Nat.min_eq_left (show offset ≤ height - 1 by omega)]
+  | cons entry rest ih =>
+    rcases entry with ⟨key, lines⟩
+    simp only [List.map_cons, List.mem_cons, not_or] at distinct
+    simp [locate, Ne.symm distinct.1, ih distinct.2, Nat.add_assoc]
+
+-- Project physical rows back to one-based line labels within the reply.
+-- Its first row is a gutter, followed by 41 numbered lines. The completion
+-- receipt adds two rows after it. The initial 40-line reply was paged up once.
+private def noticeFrame (redraw : Bool) (notices : List (Nat × Nat)) (done : Bool) :=
+  let above := (notices.map Prod.snd).sum
+  let receipt := if done then [(3, 2)] else []
+  let rows := above + 42 + (receipt.map Prod.snd).sum
+  let top := (locate 0 (41 - 10 - 10) (notices ++ (0, 42) :: receipt)).getD 0
+  let start := first rows 10 (distance rows 10 top 10 10) - above
+  [redraw.toNat, start, start + 9]
+
+def notices := [noticeFrame false [(1,1),(2,1)] true,
+  noticeFrame true [(1,1)] false, noticeFrame true [(1,1),(2,1)] true]
+
+-- In a log of one-line notes, entry IDs are the original zero-based row
+-- numbers. Eviction moves the retained window, not the note being read.
+def visibleNote (dropped total height id back : Nat) :=
+  let rows := total - dropped
+  dropped + first rows height (distance rows height (id - dropped) back back)
+
+theorem eviction (dropped total height id back : Nat) (reading : 0 < back)
+    (kept : dropped ≤ id) (fits : id + height ≤ total) :
+    visibleNote dropped total height id back = id := by
+  simp [visibleNote, first, distance, Nat.ne_of_gt reading]
+  omega
+
+def retention := [10001, 10005, 10025].map fun total =>
+  let start := visibleNote (total - 10000) total 11 (10000 - 11 - 11) 11
+  [total, start, start + 10]
+
+end Scroll
+
 -- The terminal supplies the current preview line count after the activity
 -- delay. A pending command can renew an existing slot but cannot open one.
 inductive Slot | closed | held | quiet (untilMs : Nat)

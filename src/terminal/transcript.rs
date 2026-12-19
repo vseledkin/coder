@@ -95,7 +95,11 @@ impl Rows {
 
 #[derive(Default)]
 pub(super) struct Log {
-    pub entries: VecDeque<Entry>,
+    pub entries: VecDeque<(u64, Entry)>,
+    // Reserve an ID for the live reply before notices can be inserted ahead
+    // of it. Only closing the reply transfers that ID to a cached entry.
+    pub live_id: u64,
+    last_id: u64,
     pub partial: stream::Reply,
     // Sorted positions owned by the current attempt. Notices and manual
     // commands can arrive between two responses and survive a retry.
@@ -127,8 +131,18 @@ impl From<Vec<Entry>> for Log {
     }
 }
 impl Log {
+    fn fresh_id(&mut self) -> u64 {
+        self.last_id += 1;
+        self.last_id
+    }
+
     pub fn push(&mut self, e: Entry) {
-        self.entries.push_back(e);
+        let id = self.fresh_id();
+        self.push_with_id(id, e);
+    }
+
+    fn push_with_id(&mut self, id: u64, e: Entry) {
+        self.entries.push_back((id, e));
         if self.entries.len() > 10000 {
             self.entries.pop_front();
             self.pending.retain_mut(|i| {
@@ -144,7 +158,9 @@ impl Log {
     pub fn close(&mut self) {
         if !self.partial.is_empty() {
             let reply = self.partial.take();
-            self.stream_entry(Entry::Reply(reply));
+            self.push_with_id(self.live_id, Entry::Reply(reply));
+            self.live_id = self.fresh_id();
+            self.pending.push(self.entries.len() - 1);
         }
     }
     pub fn stream_entry(&mut self, entry: Entry) {
@@ -155,6 +171,7 @@ impl Log {
         self.pending.clear();
     }
     pub fn rollback(&mut self) -> usize {
+        self.live_id = self.fresh_id();
         let mut chars = self.partial.take().chars().count();
         if self.pending.is_empty() {
             return chars;
@@ -167,7 +184,7 @@ impl Log {
         }
         let mut removed = self.pending.iter().copied().peekable();
         let mut index = 0;
-        self.entries.retain(|entry| {
+        self.entries.retain(|(_, entry)| {
             let discard = removed.next_if_eq(&index).is_some();
             index += 1;
             if discard && let Entry::Reply(text) = entry {
@@ -193,7 +210,7 @@ impl Log {
             self.width = width;
             self.expanded = expanded;
         }
-        for e in self.entries.iter().skip(self.rendered) {
+        for (_, e) in self.entries.iter().skip(self.rendered) {
             self.starts.push(self.rows.lines.len());
             if matches!(e, Entry::User(_)) {
                 self.marks.push(self.rows.lines.len() + 1);

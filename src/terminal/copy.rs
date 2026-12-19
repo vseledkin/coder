@@ -75,7 +75,7 @@ impl Screen {
             .entries
             .iter()
             .rev()
-            .filter_map(|entry| match entry {
+            .filter_map(|(_, entry)| match entry {
                 Entry::Reply(text) if !text.trim().is_empty() => Some(text),
                 _ => None,
             });

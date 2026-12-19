@@ -1,6 +1,6 @@
 # Coder guides
 
-[Project home](../README.md) · [Set up Coder](getting-started.md) · [Troubleshoot a connection](diagnostics.md)
+[Project home](../README.md) · [Changelog](../CHANGELOG.md) · [Set up Coder](getting-started.md) · [Troubleshoot a connection](diagnostics.md)
 
 ## First run
 

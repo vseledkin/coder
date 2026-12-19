@@ -40,6 +40,10 @@ impl Reply {
         std::mem::take(self).text
     }
 
+    pub fn rows(&self) -> &Rows {
+        &self.rows
+    }
+
     pub fn layout(&mut self, width: usize, theme: Theme) -> &Rows {
         let key = (width, theme, self.text.len());
         if self.key == Some(key) {

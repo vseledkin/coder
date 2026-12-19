@@ -315,7 +315,7 @@ pub fn help() {
             ("?", "show shortcuts"),
         ])
         .collect();
-    let width = terminal::size().map_or(80, |(w, _)| usize::from(w));
+    let width = output::size().map_or(80, |(w, _)| usize::from(w));
     let columns = (width / 38).clamp(1, 3);
     let rows = keys.len().div_ceil(columns);
     for i in 0..rows {
@@ -667,7 +667,7 @@ impl Guard {
                     let _ = writeln!(io::stderr().lock(), "Terminal error: {e}. Try --plain.");
                 }
             } else {
-                let (w, size_height) = terminal::size().unwrap_or((80, 24));
+                let (w, size_height) = output::size().unwrap_or((80, 24));
                 let width = usize::from(w).max(8);
                 screen.log.close();
                 screen.log.layout(
@@ -747,7 +747,7 @@ struct Screen {
     input: String,
     cursor: usize,
     scroll: usize,
-    scroll_anchor: Option<(usize, usize, usize, usize)>,
+    scroll_anchor: Option<view::ScrollAnchor>,
     jump: Option<bool>,
     copy_rows: Vec<transcript::CopyText>,
     pressed_link: Option<Arc<str>>,
@@ -1061,6 +1061,7 @@ impl Screen {
                 self.last_escape = None;
                 self.commands = c;
                 self.scroll = 0;
+                self.scroll_anchor = None;
                 self.files = None;
                 self.files_loaded = None;
                 self.index = None;
@@ -1105,7 +1106,8 @@ impl Screen {
                     input.marks.clear();
                     input.text = text;
                 }
-                if matches!(self.log.entries.back(), Some(Entry::User(s)) if s == &input.text) {
+                if matches!(self.log.entries.back(), Some((_, Entry::User(s))) if s == &input.text)
+                {
                     self.log.entries.pop_back();
                     self.log.invalidate();
                 }
@@ -1185,7 +1187,7 @@ impl Screen {
         let mut pending = std::collections::VecDeque::new();
         let mut drawn = Instant::now();
         let mut reader = vt::Reader::default();
-        let mut size = terminal::size()?;
+        let mut size = output::size()?;
         self.appearance.attached = true;
         loop {
             if self.exit_signal.load(Ordering::Relaxed) != 0 {
@@ -1290,7 +1292,7 @@ impl Screen {
                         dirty = true;
                     }
                 }
-                if let Ok(new_size) = terminal::size()
+                if let Ok(new_size) = output::size()
                     && new_size != size
                 {
                     size = new_size;

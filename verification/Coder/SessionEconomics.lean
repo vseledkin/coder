@@ -208,6 +208,13 @@ theorem history_resume (s : Session) (xs ys : List Event) (scope : Nat) :
   rw [List.foldl_append]
   exact resume ys _
 
+-- For a verified v1 ledger, migrating, saving as v2 and reopening on
+-- another route cannot change the durable result of any continuation.
+theorem upgrade_history (s : Session) (old current next : Nat) (events : List Event) :
+    let upgraded := save (load ⟨1, old, s, true⟩ current) current
+    durable (events.foldl step (load upgraded next)) = durable (events.foldl step s) := by
+  exact (history_resume s [] events current).symm
+
 def call (s : Session) (input read write output : Nat) (summary := false) : Session :=
   let cost := some (price input read write output)
   let c := Counts.mk input read 0
@@ -251,6 +258,23 @@ def display : List (List Nat) :=
   let gap := String.ofList (List.replicate (100 - 2 - left.length - label.length) ' ')
   [notice first, notice second, notice last, (left ++ gap ++ label).toList.map Char.toNat]
 
+-- Whole settled rows, not just label presence. Model and effort stay
+-- together when there is room, then the ratio expands and the hint returns.
+def footerSamples : List (List Nat) :=
+  let left := "model · high"
+  let hint := left ++ "   ? for shortcuts"
+  let ratio := percent ⟨150000,80000,0⟩
+  let cost := "$0.95"
+  let short := "Read " ++ ratio ++ " · " ++ cost
+  let full := "Cache-read ratio " ++ ratio ++ " · " ++ cost
+  let bash := "Bash enabled   "
+  let row := fun (width : Nat) (model right : String) =>
+    let gap := String.ofList (List.replicate (width - 4 - model.length - right.length) ' ')
+    "  " ++ model ++ gap ++ right
+  [row 12 "…" cost, row 40 left short, row 54 left full, row 100 hint full,
+   "Bash " ++ cost, row 40 left (bash ++ cost), row 54 left (bash ++ short),
+   row 100 hint (bash ++ full)].map (·.toList.map Char.toNat)
+
 -- Trade the three-column separator and outer padding for a short label.
 def bashWidth (width cost : Nat) : Nat :=
   if cost + 19 ≤ width then 12 else if cost + 5 ≤ width then 4 else 1
@@ -271,6 +295,34 @@ def compactFooter := [12,16,17,24,25,28,31,44,92].map fun width =>
 def evidence (s : Session) :=
   [s.attempts, s.summaries, s.completed, s.removed,
    s.summaryCost.isSome.toNat, s.summaryCost.getD 0, s.estimated.toNat]
+
+-- Old estimates are not part of the new ledger or rendered history.
+def legacyLedger :=
+  let original := finish (call (beginAttempt (call {} 10000 5000 0 0)) 1000 0 0 0 true) 10000 8000
+  let legacy : Saved := ⟨1, 0, original, true⟩
+  let upgraded := save (load legacy 0) 0
+  let row := fun (v : Saved) (route : Nat) =>
+    let s := load v route
+    [v.version, s.spent.getD 0 / 1000000, s.counts.input, s.counts.read, s.counts.missing] ++
+      evidence s ++ (percent s.counts).toList.map Char.toNat
+  let history := "Context compacted: 10,000 → ~8,000 tokens · transcript archived · "
+  [row legacy 0, row upgraded 1] ++ List.replicate 3 (history.toList.map Char.toNat ++ notice original)
+
+-- A split summary bills both requests once. Compare PTY labels, then
+-- actual metadata on disk before and after a model switch without a call.
+def compactionTotals :=
+  let initial := call (call {} 20000 10000 0 1000) 30000 0 0 1000
+  let part := call (beginAttempt initial) 10000 0 0 1000 true
+  let compacted := call part 1000 0 0 1000 true
+  let resumed := step compacted (.resume 0 0)
+  let continued := call resumed 5000 0 0 1000
+  let metrics := fun (s : Session) =>
+    let cents := s.spent.getD 0 / 10000000000
+    ("Cache-read ratio " ++ percent s.counts ++ " · $0." ++ toString cents).toList.map Char.toNat
+  let billing := fun (s : Session) =>
+    [s.counts.input, s.counts.read, s.spent.getD 0 / 1000000, s.summaryCost.getD 0]
+  [metrics compacted, metrics resumed, metrics continued, billing continued,
+   billing (step continued (.resume 0 1))]
 
 -- Missing reads do not affect the expense if plain and read rates coincide.
 def estimatedSummary (s : Session) (readRate : Nat) : Session :=

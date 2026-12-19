@@ -82,7 +82,7 @@ impl Log {
     pub fn add_step(&mut self, step: Step) {
         let running = step.started.is_some();
         if !step.manual
-            && let Some(Entry::Commands(group)) = self.entries.back_mut()
+            && let Some((_, Entry::Commands(group))) = self.entries.back_mut()
             && !group[0].manual
         {
             group.push(step);
@@ -108,7 +108,7 @@ impl Log {
             .into_iter()
             .flatten()
         {
-            if let Some(Entry::Commands(group)) = self.entries.get_mut(index)
+            if let Some((_, Entry::Commands(group))) = self.entries.get_mut(index)
                 && let Some(step) = group.last_mut()
                 && !step.revealed
                 && step
@@ -132,7 +132,7 @@ impl Log {
             .into_iter()
             .flatten()
             .find_map(|index| {
-                let Entry::Commands(group) = self.entries.get(index)? else {
+                let (_, Entry::Commands(group)) = self.entries.get(index)? else {
                     return None;
                 };
                 group.last().filter(|step| step.revealed)
@@ -140,7 +140,7 @@ impl Log {
     }
 
     pub fn progress_changes(&self, next: &str) -> bool {
-        let Some(Entry::Commands(steps)) = self.active_step.and_then(|i| self.entries.get(i))
+        let Some((_, Entry::Commands(steps))) = self.active_step.and_then(|i| self.entries.get(i))
         else {
             return false;
         };
@@ -174,7 +174,7 @@ impl Log {
         let Some(index) = *slot else {
             return;
         };
-        if let Some(Entry::Commands(group)) = self.entries.get_mut(index)
+        if let Some((_, Entry::Commands(group))) = self.entries.get_mut(index)
             && let Some(step) = group.last_mut()
         {
             if finished {

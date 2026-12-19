@@ -19,6 +19,78 @@ use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+// The ID stays with a reply through interleaved notices, completion and
+// history eviction. The index is only a fast path for unchanged positions.
+#[derive(Clone, Copy)]
+enum Anchor {
+    Banner,
+    Entry { id: u64, index: usize },
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ScrollAnchor {
+    target: Anchor,
+    offset: usize,
+    scroll: usize,
+}
+
+impl ScrollAnchor {
+    fn capture(top: usize, scroll: usize, banner: usize, log: &super::Log) -> Self {
+        let cached = log.rows.lines.len();
+        let (target, offset) = match top.checked_sub(banner) {
+            None => (Anchor::Banner, top),
+            Some(row) if row >= cached => (
+                Anchor::Entry {
+                    id: log.live_id,
+                    index: log.entries.len(),
+                },
+                row - cached,
+            ),
+            Some(row) => {
+                let index = log.starts.partition_point(|&start| start <= row) - 1;
+                (
+                    Anchor::Entry {
+                        id: log.entries[index].0,
+                        index,
+                    },
+                    row - log.starts[index],
+                )
+            }
+        };
+        Self {
+            target,
+            offset,
+            scroll,
+        }
+    }
+
+    fn top(self, scroll: usize, banner: usize, log: &super::Log) -> usize {
+        let cached = log.rows.lines.len();
+        let row = match self.target {
+            Anchor::Banner => self.offset,
+            Anchor::Entry { id, .. } if id == log.live_id => banner + cached + self.offset,
+            Anchor::Entry { id, index } => {
+                let at = if log.entries.get(index).is_some_and(|entry| entry.0 == id) {
+                    Some(index)
+                } else {
+                    log.entries.iter().position(|entry| entry.0 == id)
+                };
+                match at {
+                    Some(i) => {
+                        let end = log.starts.get(i + 1).copied().unwrap_or(cached);
+                        banner + (log.starts[i] + self.offset).min(end.saturating_sub(1))
+                    }
+                    // The anchored entry itself was discarded. Use the closest
+                    // remaining position, not an offset inside unrelated text.
+                    None => banner + log.starts.get(index).copied().unwrap_or(cached),
+                }
+            }
+        };
+        // Only wheel/page input since the last frame should move the anchor.
+        (row + self.scroll).saturating_sub(scroll)
+    }
+}
+
 type Row = Line<'static>;
 
 pub(super) const SHORTCUTS: [(&str, &str); 18] = [
@@ -512,25 +584,18 @@ impl Screen {
             .layout(w, usize::from(f.area().height), self.expanded, p);
         let empty = transcript::Rows::default();
         let partial = if self.edit.is_none() && !self.log.partial.is_empty() {
-            self.log.partial.layout(w, p)
+            self.log.partial.layout(w, p);
+            self.log.partial.rows()
         } else {
             &empty
         };
         let cached = &self.log.rows.lines;
         let total = banner.len() + cached.len() + partial.lines.len();
         if self.scroll > 0
-            && let Some((old_width, old_height, entry, offset)) = self.scroll_anchor
-            && (old_width != w || old_height != h)
-            && let Some(start) = self.log.starts.get(entry)
+            && let Some(anchor) = self.scroll_anchor
         {
-            let end = self
-                .log
-                .starts
-                .get(entry + 1)
-                .copied()
-                .unwrap_or(cached.len());
-            self.scroll = total
-                .saturating_sub(banner.len() + (start + offset).min(end.saturating_sub(1)) + h);
+            let top = anchor.top(self.scroll, banner.len(), &self.log);
+            self.scroll = total.saturating_sub(top + h);
         }
         if let Some(forward) = self.jump.take() {
             let top = total.saturating_sub(self.scroll + h);
@@ -579,14 +644,8 @@ impl Screen {
         self.scroll = self.scroll.min(total.saturating_sub(h));
         let end = total - self.scroll;
         let top = end.saturating_sub(h);
-        self.scroll_anchor = top.checked_sub(banner.len()).and_then(|n| {
-            let entry = self
-                .log
-                .starts
-                .partition_point(|&start| start <= n)
-                .checked_sub(1)?;
-            Some((w, h, entry, n - self.log.starts[entry]))
-        });
+        self.scroll_anchor =
+            (total > h).then(|| ScrollAnchor::capture(top, self.scroll, banner.len(), &self.log));
         self.matches = count;
         let visible: Vec<_> = (top..end)
             .map(|i| {
