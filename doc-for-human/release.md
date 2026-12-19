@@ -1,6 +1,6 @@
 # Release Coder safely
 
-[Guide index](README.md) · [Checklist](../RELEASE-PLAN.md) · [Security](../SECURITY.md)
+[Guide index](README.md) · [Checklist](../release-plan.md) · [Security](../SECURITY.md)
 
 Only the maintainer can authorize signing, external submissions, tag pushes,
 draft changes and publication. These are **separate decisions**. Stop if a
