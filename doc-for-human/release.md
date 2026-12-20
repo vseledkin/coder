@@ -114,6 +114,14 @@ access separately. No command runs the executable or publishes a release.
   ID is not acceptance. Standalone CLI executables cannot be stapled.
 - `make sign-and-notarize` runs both steps **only when both are authorized**.
   This is never part of `make dist`, ordinary builds or CI.
+- `make release` runs those same two authorized operations and packages the
+  native macOS archive and checksum in `vVERSION-ARCH/assets/`. Before running
+  it, save the approved build's `DEPENDENCY_LICENSES.txt` beside `build.json`
+  and independently run `make licenses` in the reviewed checkout. The reports
+  and tagged notices must match before signing. The command verifies the
+  archive against the signed executable, checksums and notices before exposing
+  the output directory. Retries verify existing assets without replacing them.
+  This does not create a draft, publish a release or waive the other targets.
 
 Keep receipts with the signed binary in `vVERSION-ARCH/signed/`. Retrying
 reuses the verified signed copy and resumes a recorded request without uploading
@@ -121,7 +129,8 @@ again. If `upload-started.json` exists but `submission.json` is missing, stop
 and reconcile the request with Apple history; never retry an uncertain upload
 blindly. A rejection, changed digest or mismatched receipt blocks success.
 
-On the matching build host, set `SIGNED_COPY` to the verified path, compare
+If packaging separately instead of using `make release`, use the matching
+build host. Set `SIGNED_COPY` to the verified path, compare
 its digest with the record, and package **without rebuilding**:
 
 ```sh

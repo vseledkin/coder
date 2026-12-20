@@ -17,6 +17,7 @@ from pathlib import Path
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dist
 import release_gate as gate
 from verify_release import InvalidArchive, check_binary, require
 
@@ -135,6 +136,47 @@ def notarize(binary, expected, data, team, profile):
     require(gate.digest(private(binary)) == expected, "Signed copy changed during notarization")
 
 
+def release_notices(work, target):
+    # Compare the approved build report to a separate `make licenses` run before signing.
+    report = work / "DEPENDENCY_LICENSES.txt"
+    independent = Path("target/dist") / f"licenses-{target}.txt"
+    require(report.is_file() and independent.is_file(), "Missing build or independent license report")
+    notices = private(report).read_bytes()
+    require(notices.startswith(f"Coder: licenses and notices for {target}\n".encode())
+            and not independent.is_symlink() and notices == independent.read_bytes(),
+            "Release license reports do not match")
+    return notices
+
+
+def package(work, target, binary, expected, notices):
+    assets = work / "assets"
+    report = work / "DEPENDENCY_LICENSES.txt"
+    version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
+    name = f"coder-{version}-{target}.tar.gz"
+
+    def check(directory):
+        require({p.name for p in private(directory).iterdir()} == {name, name + ".sha256"},
+                "Unexpected local release file set")
+        archive = private(directory / name)
+        private(directory / (name + ".sha256"))
+        gate.verify(archive, target, binary, report)
+        require(gate.digest(private(binary)) == expected and private(report).read_bytes() == notices,
+                "Release inputs changed during packaging")
+
+    if assets.exists():
+        check(assets)
+    else:
+        with tempfile.TemporaryDirectory(dir=work) as tmp:
+            stage = Path(tmp)
+            (stage / "DEPENDENCY_LICENSES.txt").write_bytes(notices)
+            output = stage / "assets"
+            output.mkdir(mode=0o700)
+            dist.archive(target, output, stage, binary)
+            check(output)
+            output.rename(assets)
+    print(f"Verified native package: {name} and SHA-256 sidecar. Nothing published.")
+
+
 def release(operation, work, settings, tag, target):
     build = read_record(work / "build.json")
     gate.run("git", "verify-tag", tag)
@@ -143,6 +185,12 @@ def release(operation, work, settings, tag, target):
             "Signed tag does not match the pinned build record")
     # The reviewed signing tools may be newer than the tagged native build.
     gate.run("git", "diff", "--quiet", tag, "HEAD", "--", "Cargo.toml", "Cargo.lock", "src")
+    if operation == "release":
+        gate.run("git", "diff", "--quiet", tag, "HEAD", "--", *dist.NOTICES, "deny.toml", "licenses")
+        notices = release_notices(work, target)
+        if os.path.lexists(work / "assets"):
+            require(private(work / "assets").is_dir() and (work / "signed/result.json").is_file(),
+                    "Existing assets without a notarization record")
     data = candidate(Path(build["binary"]), build["sha256"], target)
     team = settings["team"]
     if operation != "sign":
@@ -155,7 +203,7 @@ def release(operation, work, settings, tag, target):
         return
     signed = work / "signed"
     if not signed.exists():
-        require(operation in ("sign", "sign-and-notarize"), "No signed copy; run make sign first")
+        require(operation in ("sign", "sign-and-notarize", "release"), "No signed copy; run make sign first")
         sign(work, data, build, target, team)
     record = read_record(private(signed) / "record.json")
     require(record["build"] == build, "Signed copy belongs to a different build")
@@ -163,14 +211,16 @@ def release(operation, work, settings, tag, target):
     data = candidate(binary, record["sha256"], target)
     gate.check_mac_signature(binary, team, notarized=False)
     print("Verified signed copy. SHA-256:", record["sha256"], flush=True)
-    if operation in ("notarize", "sign-and-notarize"):
+    if operation in ("notarize", "sign-and-notarize", "release"):
         notarize(binary, record["sha256"], data, team, profile)
         print("Apple acceptance, online notarization and signed digest verified.")
+    if operation == "release":
+        package(work, target, binary, record["sha256"], notices)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("macos-preflight", "sign", "notarize", "sign-and-notarize"))
+    parser.add_argument("operation", choices=("macos-preflight", "sign", "notarize", "sign-and-notarize", "release"))
     parser.add_argument("--release-dir", default=os.getenv("CODER_RELEASE_DIR"),
                         help="Private local release directory (or set CODER_RELEASE_DIR)")
     args = parser.parse_args()

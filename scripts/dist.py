@@ -138,8 +138,7 @@ def archive(target, dest, stage, binary):
     checksum = stage / f"{output.name}.sha256"
     checksum.write_text(f"{digest}  {output.name}\n")
     verify(output, target, binary, stage / "DEPENDENCY_LICENSES.txt")
-    print(output.replace(dest / output.name))
-    print(checksum.replace(dest / checksum.name))
+    return output.replace(dest / output.name), checksum.replace(dest / checksum.name)
 
 
 def main():
@@ -181,7 +180,8 @@ def main():
             report(target, config, output)
             if args.archive:
                 binary = args.signed_binary or build(target, dest.parent)
-                archive(target, dest, stage, binary)
+                for path in archive(target, dest, stage, binary):
+                    print(path)
             else:
                 output.replace(dest / f"licenses-{target}.txt")
 

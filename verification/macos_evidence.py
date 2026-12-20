@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,16 @@ def observe(operation, fault):
             build["sha256"] = "0" * 64
         mac.save(base / "macos.json", {"team": TEAM, "profile": "fixture"})
         mac.save(work / "build.json", build)
+        checkout = Path.cwd()
+        if operation == "release":
+            checkout = root / "source"
+            independent = checkout / "target/dist/licenses-aarch64-apple-darwin.txt"
+            independent.parent.mkdir(parents=True)
+            for name in ("Cargo.toml", "deny.toml", *mac.dist.NOTICES):
+                shutil.copyfile(name, checkout / name)
+            notices = b"Coder: licenses and notices for aarch64-apple-darwin\nfixture\n"
+            independent.write_bytes(notices)
+            (work / "DEPENDENCY_LICENSES.txt").write_bytes(b"different" if fault == "licenses" else notices)
         signed = work / "signed"
         if operation == "notarize" and fault != "missing-copy":
             signed.mkdir()
@@ -85,7 +96,7 @@ def observe(operation, fault):
             elif cmd[0] == "/usr/bin/codesign":
                 binary = Path(cmd[-1])
                 if cmd[1] == "--force":
-                    assert operation in ("sign", "sign-and-notarize") and binary != source and not binary.samefile(source)
+                    assert operation in ("sign", "sign-and-notarize", "release") and binary != source and not binary.samefile(source)
                     assert binary.read_bytes() == MACH and binary.parent.stat().st_mode & 0o077 == 0
                     assert "--timestamp" in cmd and cmd[cmd.index("--options") + 1] == "runtime"
                     assert cmd[cmd.index("--identifier") + 1] == "com.vseledkin.coder"
@@ -103,7 +114,7 @@ def observe(operation, fault):
                     assert cmd[1] == "-dv"
                     stderr = b"(runtime)" if fault == "timestamp" else b"(runtime)\nTimestamp=test"
             elif cmd[:2] == ["/usr/bin/xcrun", "notarytool"]:
-                assert operation in ("notarize", "sign-and-notarize")
+                assert operation in ("notarize", "sign-and-notarize", "release")
                 assert cmd[cmd.index("--keychain-profile") + 1] == "fixture"
                 calls.append(cmd[2])
                 if cmd[2] == "submit":
@@ -125,7 +136,7 @@ def observe(operation, fault):
             return subprocess.CompletedProcess(cmd, 0, stdout, stderr)
 
         with (
-            patch.dict(os.environ, env, clear=True), patch.object(sys, "platform", "darwin"),
+            contextlib.chdir(checkout), patch.dict(os.environ, env, clear=True), patch.object(sys, "platform", "darwin"),
             patch.object(mac.platform, "machine", return_value="arm64"),
             patch.object(sys, "argv", argv),
             patch("builtins.input", side_effect=AssertionError("Unexpected prompt")),
@@ -140,8 +151,15 @@ def observe(operation, fault):
                     else:
                         raise AssertionError("Expected an interrupted wait")
                 mac.main()
-                if fault == "repeat":
+                if fault in ("repeat", "tamper"):
+                    if operation == "release":
+                        sidecar = next((work / "assets").glob("*.sha256"))
+                        if fault == "tamper":
+                            sidecar.write_text("changed")
+                        first = sidecar.read_bytes()
                     mac.main()
+                    if operation == "release":
+                        assert sidecar.read_bytes() == first
             except (mac.InvalidArchive, subprocess.CalledProcessError):
                 success = False
             else:
@@ -153,6 +171,18 @@ def observe(operation, fault):
             if operation != "sign":
                 assert calls[-1] == "online" and (signed / "result.json").is_file()
         assert calls.count("submit") <= 1 and calls.count("sign") <= 1
+        if operation == "release":
+            assets = work / "assets"
+            if success:
+                assert len(list(assets.iterdir())) == 2
+                with contextlib.chdir(checkout):
+                    mac.gate.verify(next(assets.glob("*.tar.gz")), "aarch64-apple-darwin",
+                                    signed / "coder", independent)
+            elif fault == "tamper":
+                assert sidecar.read_text() == "changed"
+            else:
+                assert not assets.exists()
+            return [calls.count("sign"), calls.count("submit"), int(success)]
         if operation in ("macos-preflight", "sign-and-notarize"):
             return [calls.count(k) for k in ("sign", "submit", "wait", "online")] + [int(success)]
         return [int(bool(calls)), int(success)]
@@ -171,5 +201,8 @@ if __name__ == "__main__":
     rows += [observe("notarize", "uncertain"), observe("macos-preflight", "parameter")]
     rows += [observe("sign-and-notarize", fault) for fault in (
         "ok", "insecure", "wrong-tag", "bad-signature", "interrupted", "repeat",
+    )]
+    rows += [observe("release", fault) for fault in (
+        "ok", "licenses", "bad-signature", "invalid", "offline", "changed", "repeat", "tamper",
     )]
     print(json.dumps(rows, separators=(",", ":")))

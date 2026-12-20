@@ -1,4 +1,4 @@
-.PHONY: help build install licenses dist sign notarize sign-and-notarize macos-preflight login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
+.PHONY: help build install licenses dist release sign notarize sign-and-notarize macos-preflight login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
 .PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
 .PHONY: lean-verify-model lean-verify-implementation-conform-to-model
 
@@ -43,6 +43,7 @@ help:
 		'  make licenses       Check license policy and generate dependency notices' \
 		'  make dist           Build the native release archive with notices' \
 		'  macOS release commands require CODER_RELEASE_DIR (private local directory)' \
+		'  make release        Sign, notarize and package the pinned macOS build locally' \
 		'  make macos-preflight Check local release inputs without signing or submitting' \
 		'  make sign           Sign the pinned macOS build locally' \
 		'  make notarize       Submit or resume the signed copy and verify acceptance' \
@@ -80,7 +81,7 @@ dist:
 	CARGO="$(CARGO)" python3 scripts/dist.py --archive
 
 # Pass the private directory literally, never through a shell command or log.
-MACOS_RELEASE_GOALS := sign notarize sign-and-notarize macos-preflight
+MACOS_RELEASE_GOALS := release sign notarize sign-and-notarize macos-preflight
 ifneq ($(filter $(MACOS_RELEASE_GOALS),$(MAKECMDGOALS)),)
 override CODER_RELEASE_DIR := $(value CODER_RELEASE_DIR)
 export CODER_RELEASE_DIR

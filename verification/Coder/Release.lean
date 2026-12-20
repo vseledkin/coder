@@ -122,6 +122,16 @@ def automatic (m : LocalMac) (signedOK : Bool) (retry : Upload) : List Nat :=
    proceed.toNat + (again && decide (retry = .waiting)).toNat,
    proceed.toNat + (again && decide (retry = .accepted)).toNat, proceed.toNat]
 
+/-- Signing requires the trusted notices. Packaging additionally requires online
+    acceptance of the same bytes and an independent archive check. -/
+def nativePackage (notices signedOK : Bool) (n : Notarization) (archiveOK : Bool) : Bool :=
+  notices && signedOK && n.complete && archiveOK
+
+theorem packageVerified (notices signedOK : Bool) (n : Notarization) (archiveOK : Bool)
+    (h : nativePackage notices signedOK n archiveOK) :
+    notices ∧ signedOK ∧ n.accepted ∧ n.matchingReceipt ∧ n.online ∧ n.unchanged ∧ archiveOK := by
+  simpa [nativePackage, Notarization.complete, and_assoc] using h
+
 /-- [attempted, succeeded] in the same scenario order as macos_evidence.py. -/
 def macProbes : List (List Nat) :=
   let ok : LocalMac := {}
@@ -131,6 +141,8 @@ def macProbes : List (List Nat) :=
     outcome (m.permit identity) (signature && timestamp)
   let submit := fun (m : LocalMac) signature (n : Notarization) =>
     outcome (m.permit signature) n.complete
+  let package := fun (notices signedOK : Bool) (n : Notarization) (archiveOK : Bool) =>
+    [notices.toNat, (notices && signedOK).toNat, (nativePackage notices signedOK n archiveOK).toNat]
   let invalid := {accepted with accepted := false}
   [sign ok true true true,
    sign {ok with localOnly := false} true true true,
@@ -161,7 +173,14 @@ def macProbes : List (List Nat) :=
    automatic {ok with trustedTag := false} true .fresh,
    automatic ok false .fresh,
    automatic ok true .waiting,
-   automatic ok true .accepted]
+   automatic ok true .accepted,
+   package true true accepted true,
+   package false true accepted true,
+   package true false accepted true,
+   package true true invalid true,
+   package true true {accepted with online := false} true,
+   package true true {accepted with unchanged := false} true,
+   package true true accepted true, package true true accepted false]
 
 end Coder.Release
 
