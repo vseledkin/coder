@@ -27,11 +27,14 @@ reports their omission in a standalone build. Harbor trials require a separate
 environment and remain optional.
 
 The [CI workflow](../.github/workflows/verification.yml) runs both commands
-independently on pushes and pull requests. The model job checks out the
-Makefile, verification directory and four JSON data files in an Ubuntu container without Rust.
-The macOS job includes the platform-specific clipboard case. Its summary
-reports whether Freehand was present and confirms rejection of a changed
-prediction. A standard checkout omits the optional reference tree.
+independently on pull requests targeting `master` and on pushes to `master`.
+The model job checks out the Makefile, verification directory and four JSON
+data files in an Ubuntu container without Rust.
+The macOS job includes the platform-specific clipboard case. It also builds
+an unsigned native executable with the release flags and checks its Mach-O
+architecture. It rejects local symbols and private path markers. This check
+does not sign, upload or promote the CI build. The job summary reports whether
+Freehand was present and confirms rejection of a changed prediction. A standard checkout omits the optional reference tree.
 
 ## Model catalog and external evidence
 

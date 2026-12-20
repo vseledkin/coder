@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -80,7 +81,14 @@ def report(target, config, output):
     print(f"{target}: checked {len(expected)} dependencies")
 
 
-def build(target):
+def check_stripped_macho(binary):
+    # Cargo can exit successfully even if rust-objcopy failed to strip symbols.
+    headers = subprocess.check_output(["otool", "-l", binary], text=True)
+    if not re.search(r"^\s*nlocalsym\s+0\s*$", headers, re.MULTILINE):
+        raise SystemExit("Expected a stripped Mach-O executable with no local symbols")
+
+
+def build(target, target_dir):
     # Cargo passes absolute dependency filenames to rustc. Even with debug
     # information stripped, panic locations can disclose the builder's home.
     env = os.environ.copy()
@@ -89,10 +97,25 @@ def build(target):
     roots = [(Path.home(), "/build/user"),
              (Path(env.get("CARGO_HOME", Path.home() / ".cargo")), "/build/cargo"),
              (Path.cwd(), "/build/coder")]
-    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
-        f"--remap-path-prefix={root.resolve()}={label}" for root, label in roots)
+    flags = [f"--remap-path-prefix={root.resolve()}={label}" for root, label in roots]
+    if target.endswith("-apple-darwin"):
+        # Panic locations can point into the local Rust standard library.
+        sysroot = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
+        rust = Path(sysroot).resolve()
+        flags.append(f"--remap-path-prefix={rust}=/build/rust")
+        # In a clean environment without rustup's shims, rust-objcopy needs
+        # the toolchain's LLVM library to strip the executable.
+        env["DYLD_FALLBACK_LIBRARY_PATH"] = str(rust / "lib")
+        # Apple's linker otherwise adds a debug map with absolute object and
+        # archive paths, including C dependencies outside rustc's remapping.
+        flags.append("-Clink-arg=-Wl,-S")
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
     subprocess.run([CARGO, "build", "--locked", "--release", "--target", target, "--bin", "coder"],
                    check=True, env=env)
+    binary = target_dir / target / "release" / "coder"
+    if target.endswith("-apple-darwin"):
+        check_stripped_macho(binary)
+    return binary
 
 
 def archive(target, dest, stage, binary):
@@ -157,9 +180,8 @@ def main():
             output = stage / "DEPENDENCY_LICENSES.txt"
             report(target, config, output)
             if args.archive:
-                if not args.signed_binary:
-                    build(target)
-                archive(target, dest, stage, args.signed_binary or dest.parent / target / "release/coder")
+                binary = args.signed_binary or build(target, dest.parent)
+                archive(target, dest, stage, binary)
             else:
                 output.replace(dest / f"licenses-{target}.txt")
 

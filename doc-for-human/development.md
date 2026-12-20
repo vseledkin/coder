@@ -26,7 +26,7 @@ task across 11 launches and a terminal conversation across four turns.
 The terminal test drops a screenshot, interrupts a streamed reply, submits
 the recovered draft and resumes the conversation in a fresh process.
 The [CI workflow](../.github/workflows/verification.yml) runs the two commands
-as separate jobs on pushes and pull requests.
+as separate jobs on pull requests targeting `master` and on pushes to `master`.
 `make prove` runs the second command. `make check` adds formatting and Clippy.
 Lean checks every compiled
 test name and result against the [test plan](../verification/rust-tests.txt).
@@ -85,6 +85,10 @@ dependencies. Each report must account for every package in `cargo tree`.
 Review changed licenses, bundled data and attribution files when updating
 dependencies. A passing automated check cannot establish redistribution rights.
 
+The Cargo release profile uses fat link-time optimization, one codegen unit
+and symbol stripping to reduce download size. This costs extra build time.
+Use a debug build for local debugging. Never strip a signed executable.
+
 Run `make dist` on each release host. It checks policy, generates notices for
 that target and packages a native release build. It does not publish anything.
 Distribute the complete `coder-VERSION-TARGET.tar.gz` and its `.sha256` file.
@@ -95,7 +99,8 @@ shasum -a 256 -c ./*.tar.gz.sha256
 ```
 
 The [license workflow](../.github/workflows/licenses.yml) checks the source
-package, all four reports and a Linux release archive on pushes and pull requests.
+package, all four reports and a Linux release archive on pull requests targeting
+`master` and on pushes to `master`.
 
 ## Data sources and licenses
 
