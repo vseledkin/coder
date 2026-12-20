@@ -10,6 +10,45 @@ def audit (names : List Name) : CoreM Unit := do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains a do
         throwError "{n} depends on unexpected axiom {a}"
 
+namespace SourceCheck
+open Lean Elab Tactic Meta
+
+private theorem combine (a b : String) (xs ys : List Char)
+    (ha : String.ofList xs = a) (hb : String.ofList ys = b) :
+    String.ofList (xs ++ ys) = a ++ b := by
+  rw [String.ofList_append, ha, hb]
+
+-- Return a character list xs and a proof of String.ofList xs = e. Stop
+-- before each append encodes the entire prefix as a UTF-8 byte array.
+private partial def build (e : Expr) : MetaM (Expr × Expr) := do
+  let v ← withCanUnfoldPred (fun _ ci =>
+    pure (ci.name != ``String.append && ci.name != ``String.ofList)) (whnf e)
+  if v.isAppOfArity ``String.append 2 then
+    let a := v.appFn!.appArg!
+    let b := v.appArg!
+    let (xs, ha) ← build a
+    let (ys, hb) ← build b
+    let cs := mkApp3 (mkConst ``List.append [.zero]) (mkConst ``Char) xs ys
+    return (cs, mkApp6 (mkConst ``combine) a b xs ys ha hb)
+  if let some s := getStringValue? v then
+    return (toExpr s.toList, ← mkEqRefl v)
+  if v.isAppOfArity ``String.ofList 1 then
+    return (v.appArg!, ← mkEqRefl v)
+  throwError "unsupported source expression: {v.getAppFn}"
+
+elab "check_source" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let some (_, lhs, rhs) := (← goal.getType).eq? | throwError "expected source equality"
+  let some s := getStringValue? lhs | throwError "expected source literal"
+  let (cs, pf) ← build rhs
+  -- Fail early on a mismatch. The kernel still checks pf against the
+  -- original equality: a string literal reduces to String.ofList.
+  unless ← isDefEq (toExpr s.toList) cs do throwError "source mismatch for {rhs}"
+  goal.assign pf
+  replaceMainGoal []
+
+end SourceCheck
+
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``TraceDelta.same_prefix, ``TraceDelta.bounded, ``TraceDelta.retry, ``TraceDelta.exact_replay,
@@ -22,6 +61,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Invocation.chat_unblocked, ``Invocation.runner_order,
   ``Choice.after_one, ``Choice.unique, ``Choice.no_alternative,
   ``Choice.implicit_singleton, ``Choice.missing_among_others,
+  ``PromptReload.fresh, ``PromptReload.history, ``PromptReload.no_stack, ``PromptReload.substitutions,
+  ``Terminal.stdout_priority, ``Terminal.window_fallback, ``Terminal.follows_resize,
   ``Progress.due_iff, ``Progress.bounded, ``Progress.no_stack,
   ``Progress.visible_resets, ``Progress.saturating,
   ``Vim.machine_bounds, ``Vim.retains_suffix,
@@ -34,6 +75,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Product.Interactive.history, ``Product.Interactive.resumed_history,
   ``Faults.unique_codes, ``Faults.all_recognized, ``Faults.terminal_wins,
   ``Faults.capacity_needs_advice, ``Faults.within_budget, ``Faults.body_first,
+  ``Retry.Heartbeat.stall, ``Retry.Heartbeat.reset,
   ``Retry.local_bound, ``Retry.no_unadvised_batch, ``Retry.only_lost_network,
   ``Retry.fallback_exhausted, ``Retry.accumulated_bound,
   ``Trust.explicit_only, ``Trust.unknown, ``Trust.remembered, ``Trust.preserve_other, ``Trust.unaffected,
@@ -45,6 +87,21 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Paste.boundary, ``Paste.literal_iff, ``Paste.explicit, ``Paste.folded_message,
   ``Paste.replay_message, ``Paste.private_local, ``Paste.roundtrip, ``Paste.refresh,
   ``Summary.preview_size, ``Summary.stable, ``Summary.full_preserves_suffix, ``Summary.steady_title,
+  ``Billing.sdk_uncertain, ``Billing.server_unknown, ``Billing.no_debit_before_submission, ``Billing.invalid_preserves_charge,
+  ``Billing.ambiguous_stops, ``Billing.block_batch, ``Billing.blocked_across_restarts, ``Billing.debit_once, ``Billing.settled, ``Billing.pending_once,
+  ``Billing.seen_stays, ``Billing.fork_once, ``Billing.old_expense,
+  ``Compaction.interrupted_blocks, ``SessionEconomics.installation_preserves_billing,
+  ``SessionEconomics.legacy_billing, ``SessionEconomics.upgrade_history,
+  ``SessionEconomics.bash_visible, ``SessionEconomics.recovery_idempotent, ``SessionEconomics.lost_reply, ``SessionEconomics.replay_once,
+  ``SessionEconomics.destination_only, ``SessionEconomics.commutes, ``SessionEconomics.associates, ``SessionEconomics.preserves,
+  ``SessionEconomics.measured, ``SessionEconomics.separate, ``SessionEconomics.bounded,
+  ``SessionEconomics.lower_bound, ``SessionEconomics.nearest, ``SessionEconomics.no_overhead_credit,
+  ``SessionEconomics.duplicate_ignored, ``SessionEconomics.old_attempt_ignored,
+  ``SessionEconomics.charge_without_reads, ``SessionEconomics.unknown_blocks,
+  ``SessionEconomics.roundtrip,
+  ``SessionEconomics.changed_model, ``SessionEconomics.corrupt_snapshot,
+  ``SessionEconomics.unknown_persists, ``SessionEconomics.history_resume,
+  ``SessionEconomics.unpriced, ``SessionEconomics.fits_footer, ``SessionEconomics.price_priority,
   ``Pricing.partition, ``Pricing.invalid, ``Pricing.valid_split, ``Pricing.conserves,
   ``Pricing.no_discount, ``Pricing.bad_counts, ``Pricing.flat_rate,
   ``Pricing.quote_survives, ``Pricing.capped_stop,
@@ -62,7 +119,10 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Terminal.restore_only_owned, ``Terminal.click_only, ``Terminal.status_anchored,
   ``Terminal.short_hidden, ``Terminal.reveal_only_live, ``Terminal.skip_iff_unchanged,
   ``Terminal.counts_bounded, ``Terminal.skipped_cost,
-  ``Rendering.no_empty_open, ``Rendering.renew, ``Rendering.release_iff, ``Rendering.no_bounce,
+  ``Rendering.notice_gutter, ``Rendering.copy_notice, ``Rendering.fixed_margin,
+  ``Rendering.single_interrupt, ``Rendering.keep_detail, ``Rendering.no_empty_open, ``Rendering.renew, ``Rendering.release_iff, ``Rendering.no_bounce,
+  ``Rendering.Scroll.retained, ``Rendering.Scroll.eviction,
+  ``Rendering.Scroll.pinned, ``Rendering.Scroll.up, ``Rendering.Scroll.follow,
   ``Rendering.same_as_fresh, ``Rendering.discard_on_change, ``Rendering.unchanged_free, ``Rendering.reset_cost,
   ``Playback.compatible, ``Playback.closes, ``Playback.rejected, ``Playback.latest,
   ``Playback.fold_equiv, ``Playback.fold_common, ``Playback.conflict_sticks,
@@ -96,6 +156,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Steering.returned_in_order, ``Steering.latest, ``Steering.shell_preserved, ``Steering.other_drafts_preserved,
   ``Hooks.invalid_never_starts, ``Hooks.first_refusal, ``Hooks.permitted_iff, ``Hooks.observations_continue,
   ``Manual.doctor_agrees, ``Manual.prefer_bash, ``Manual.fallback_iff, ``Manual.filtered_login,
+  ``Manual.draft_ready, ``Manual.shell_owns_input,
   ``Manual.authorization, ``Manual.sharing, ``Manual.delivered_only_if, ``Manual.private_history,
   ``Draft.no_clipboard, ``Draft.recall_stable, ``Draft.paths_in_order,
   ``Draft.first_free, ``Draft.nearest, ``Draft.bytes_exact, ``Draft.kilobytes,
@@ -109,6 +170,9 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Launch.newest, ``Launch.fresh_iff, ``Launch.terminal_scope, ``Launch.print_equivalent,
   ``Launch.picker_first,
   ``Binding.private_name, ``Binding.invalid_needs_reconnect, ``Binding.ownership_survives,
+  ``Connection.portable, ``Connection.no_opaque, ``Connection.slots, ``Connection.same_recovery,
+  ``Connection.stays, ``Connection.requires_consent, ``Connection.replace,
+  ``Connection.history, ``Connection.no_grant_transfer, ``Connection.current_key, ``Connection.missing, ``Connection.fails_closed,
   ``Login.Codex.adopt_iff, ``Login.Codex.no_fallback, ``Login.Codex.stays_disconnected,
   ``Login.Codex.unlink_all, ``Login.Codex.forget_owned_only,
   ``Login.Codex.reuse, ``Login.Codex.reject_key, ``Login.Codex.cancelled,
@@ -130,7 +194,9 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Transport.step_safe, ``Transport.history_safe, ``Transport.no_reupgrade,
   ``Transport.recover, ``Agent.preserves, ``Agent.valid_history,
   ``Agent.incomplete_never_executes, ``Agent.terminal_stable,
+  ``Release.failClosed, ``Release.stale, ``Release.soloOnly,
   ``BashGrants.restore_iff, ``BashGrants.remember, ``BashGrants.revoked, ``BashGrants.headless,
+  ``BashGrants.no_consent, ``BashGrants.repair, ``BashGrants.failed_change, ``BashGrants.change_persists, ``BashGrants.other_chats,
   ``BashGrants.isolation, ``BashGrants.shell_agrees, ``BashGrants.no_replay,
   ``Journal.preserves, ``Journal.at_most_once, ``Journal.no_replay,
   ``Journal.permission_on_resume, ``Journal.completed_prefix, ``Journal.stale_ignored,

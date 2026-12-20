@@ -101,6 +101,9 @@ impl Session {
         // through the same guarded reload as an idle edit.
         if let Some(before) = before
             && revision(&self.dir)? == before
+            // Equal-length edits can share an mtime. Compare against the last
+            // load or write, not a snapshot taken after the previous turn.
+            && super::stored_prompt(&self.dir)?.as_deref().map(super::prompt_hash) == self.prompt_hash
             // A temporary --model can legitimately use a different window.
             && (self.run_options.model.is_some()
                 || saved["context_window"] == self.record.config["context_window"])

@@ -1,9 +1,11 @@
+import Coder.Release
 import Coder.TraceDelta
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments
 import Coder.Vim
 import Coder.Progress
+import Coder.PromptReload
 import Coder.Choice
 import Coder.Imports
 import Coder.Worktree
@@ -15,6 +17,8 @@ import Coder.Retention
 import Coder.Paste
 import Coder.Summary
 import Coder.Pricing
+import Coder.SessionEconomics
+import Coder.Billing
 import Coder.Terminal
 import Coder.Rendering
 import Coder.Accounting
@@ -34,6 +38,7 @@ import Coder.Draft
 import Coder.Switch
 import Coder.Preferences
 import Coder.Login
+import Coder.Connection
 import Coder.Launch
 import Coder.Invocation
 import Coder.BashGrants
@@ -54,9 +59,14 @@ private def codes (s : String) : List Nat := s.toList.map Char.toNat
 def imageOwners := Attachments.runs
 def vimCounts := Vim.runs
 def progressNotes := Progress.requests
+def promptReload := PromptReload.runs
+def ptyGeometry := Terminal.ptyGeometry
 def hookLists := Hooks.runs
 def launchConflicts := Invocation.runs
 def bashGrants := BashGrants.runs
+def toolsRepair := BashGrants.repairRuns
+def toolsMenu := BashGrants.menuRuns
+def shellReadiness := Manual.readiness
 def choicePackets := Choice.packets
 def primaryChoice := Choice.runs
 def timedNotes := Progress.timed
@@ -65,9 +75,15 @@ def ignoredPaths := Worktree.runs
 def productRuns := Product.runs
 def terminalJourney := Product.Interactive.runs
 def replyFaults := Faults.runs
+def heartbeatDeadlines := Retry.Heartbeat.runs
+def heartbeatRecovery := Retry.Heartbeat.recovery
 def retryLayers := Retry.runs
 def folderTrust := Trust.runs
 def loginCallbacks := Login.runs
+def conversionPairs := Connection.conversionRuns
+def terminalSwitch := Connection.terminalRuns
+def switchPrices := SessionEconomics.migration
+def providerSwitch := Connection.providerRuns
 def codexLifecycle := Login.Codex.lifecycle
 def codexLogin := Login.Codex.runs
 def sessionFiles := SessionFiles.runs
@@ -88,8 +104,24 @@ def thinkingFrames := Summary.thinkingFrames
 def activityRows := Terminal.activityRows
 def activityDelay := Terminal.activityDelay
 def frameWrites := Terminal.frameWrites
+def scrollAnchor := Rendering.Scroll.runs
+def scrollNotices := Rendering.Scroll.notices
+def scrollRetention := Rendering.Scroll.retention
 def streamCache := Rendering.streamCache
 def previewHold := Rendering.previewHold
+def contextGutter := Rendering.contextGutter
+def sessionEconomics :=
+  SessionEconomics.trace ++ SessionEconomics.ratios ++ SessionEconomics.display ++
+  SessionEconomics.footerSamples ++ SessionEconomics.compactFooter
+def legacyLedger := SessionEconomics.legacyLedger
+def compactionTotals := SessionEconomics.compactionTotals
+def economicRecovery := SessionEconomics.recovery
+def summaryRecovery := SessionEconomics.summaryRecovery
+def summaryReplay := Billing.replayRows
+def summaryAdmission := Billing.admission
+def pendingBilling := Billing.pendingRows
+def forkBilling := Billing.forkRows
+def noticeRows := Rendering.noticeRows
 
 open Pricing in
 def cachePrices : List (List Nat) :=
@@ -650,7 +682,7 @@ def summaryCases : List (List Part) :=
   let full := Part.reply (some 2) true
   let half := Part.reply (some 1) true
   [[rejected], [missing], [rejected], [full], [.reply (some 1) false],
-   [full, half], [half, half], [.reply (some 2) false 1], [.failed], [.failed],
+   [full, half], [half, half], [.reply (some 2) false 1], [.failed], [.interrupted],
    [half], [half, missing]]
 
 -- Probe the last allowed input and the next token for each active policy.

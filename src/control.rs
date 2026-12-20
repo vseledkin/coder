@@ -222,15 +222,20 @@ impl Control {
             .and_then(|s| s.trim().parse::<i64>().ok())
             .or_else(|| limit.as_i64().filter(|&n| n != 0))
             .map_or(40_000, |n| n.max(0) as usize);
+        self.set_bash(self.allow_bash);
+        Ok(())
+    }
+
+    pub(crate) fn set_bash(&mut self, enabled: bool) {
+        self.allow_bash = enabled;
         if self._screen.is_some() {
-            crate::terminal::manual_settings(self.allow_bash.then(|| Manual {
+            crate::terminal::manual_settings(enabled.then(|| Manual {
                 timeout: self.timeout,
                 bash_timeout: self.bash_timeout.clone(),
                 output_chars: self.output_chars,
                 policy: self.shell_policy.clone(),
             }));
         }
-        Ok(())
     }
 
     fn stopping(&self) -> bool {

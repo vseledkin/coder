@@ -7,6 +7,7 @@ use crate::{
     auth::{Store, field},
     control::Control,
     stream::Decoder,
+    transport::Submission,
 };
 use anyhow::{Context, Result, bail, ensure};
 use nix::{
@@ -15,6 +16,7 @@ use nix::{
 };
 use serde_json::Value;
 use std::{
+    cell::RefCell,
     env, fs,
     io::{BufRead, BufReader, Write},
     os::unix::{fs::MetadataExt, process::CommandExt},
@@ -72,7 +74,7 @@ impl Bridge {
         store: &Store,
         body: &Value,
         control: Option<&Control>,
-        summary: bool,
+        summary: Option<&RefCell<Submission>>,
     ) -> Result<Value> {
         if let Some(c) = control {
             c.check()?;
@@ -131,7 +133,7 @@ impl Bridge {
 }
 
 pub(super) fn invoke(store: &Store, request: &Value, browser: bool) -> Result<Value> {
-    Adapter::start(store, None)?.request(request, None, false, browser)
+    Adapter::start(store, None)?.request(request, None, None, browser)
 }
 
 // An atomic replacement or an in-place change invalidates the SDK's saved sign-in.
@@ -238,7 +240,7 @@ copilot_bridge.main()
         &self,
         request: &Value,
         control: Option<&Control>,
-        summary: bool,
+        summary: Option<&RefCell<Submission>>,
         browser: bool,
     ) -> Result<Value> {
         let mut data = serde_json::to_vec(request)?;
@@ -246,6 +248,9 @@ copilot_bridge.main()
         self.requests
             .send(data)
             .map_err(|_| anyhow::anyhow!(INSTALL))?;
+        if let Some(state) = summary {
+            state.replace(Submission::Uncertain);
+        }
         let call = request["operation"] == "call";
         let timeout = if request["operation"] == "login" {
             Duration::from_secs(600)
@@ -272,7 +277,13 @@ copilot_bridge.main()
                 let status = event["status"]
                     .as_u64()
                     .and_then(|s| u16::try_from(s).ok())
-                    .unwrap_or(400);
+                    .unwrap_or(0);
+                if let Some(state) = summary {
+                    // The Python bridge maps unclassified SDK exceptions to
+                    // 400. Unlike an HTTP response, that is not a rejection.
+                    let explicit = (status != 400).then_some(status);
+                    state.borrow_mut().failure(explicit, &event);
+                }
                 if event.get("status").is_none() {
                     bail!(INSTALL);
                 }
@@ -296,14 +307,14 @@ copilot_bridge.main()
                     event["result"].is_object(),
                     "Invalid Copilot adapter result"
                 );
-                if call && !summary {
+                if call && summary.is_none() {
                     decoder.finish_summaries(control);
                 }
                 return Ok(event["result"].take());
             }
             if call {
                 deadline = Instant::now() + timeout;
-                if !summary
+                if summary.is_none()
                     && let Some(
                         kind @ ("response.output_text.delta"
                         | "response.reasoning_summary_text.delta"

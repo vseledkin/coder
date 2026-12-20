@@ -47,7 +47,22 @@ fn parts(text: &str, complete: bool, full: bool) -> Option<(&str, &str)> {
     Some((title, text[first.len()..].trim()))
 }
 
-pub(crate) fn note(text: &str, finished: bool, full: bool) -> Option<String> {
+fn note(text: &str, finished: bool, full: bool) -> Option<String> {
+    format_step(text, finished, full, "◇ ", "\n │ ")
+}
+
+// Full-screen summaries get their gutter and marker only after wrapping.
+pub(crate) fn summary(text: &str, finished: bool) -> Option<String> {
+    format_step(text, finished, true, "", "\n")
+}
+
+fn format_step(
+    text: &str,
+    finished: bool,
+    full: bool,
+    prefix: &str,
+    separator: &str,
+) -> Option<String> {
     let text = crate::terminal::clean(text);
     let (title, body) = parts(&text, true, full)?;
     let title = if finished {
@@ -55,10 +70,10 @@ pub(crate) fn note(text: &str, finished: bool, full: bool) -> Option<String> {
     } else {
         Cow::Borrowed(title)
     };
-    let mut out = format!("◇ {title}");
+    let mut out = format!("{prefix}{title}");
     if full {
         for line in body.lines().filter(|line| !line.trim().is_empty()) {
-            out.push_str("\n │ ");
+            out.push_str(separator);
             out.push_str(line);
         }
     }

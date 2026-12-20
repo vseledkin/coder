@@ -4,6 +4,9 @@
 
 Start with `coder`. Type `?` on an empty draft for keyboard help or `/` to find a command. Press Ctrl+C to interrupt work and use `/quit` to leave.
 
+Use `/tools` between turns to [enable or disable Bash](sessions.md#remember-or-revoke-bash-access)
+for the model and your own shell commands. Bash runs as you without a sandbox.
+
 ## Read the screen
 
 Run `coder` in a terminal for the full-screen conversation. Ratatui
@@ -15,6 +18,10 @@ syntax highlighting for completed code blocks. The footer shows the
 model, reasoning effort, context usage and estimated cost when space allows. Use
 `coder --plain` for a line prompt. Redirecting a standard stream or
 setting `TERM=dumb` also selects plain mode.
+
+Scroll up with the mouse wheel or PgUp to read earlier lines. New output
+keeps the first visible line in place. Press End or scroll back to the
+bottom to follow the live reply again.
 
 Consecutive model commands share a summary such as “Read 2 files, ran
 1 shell command”. The activity line shows what is running and its last
@@ -67,6 +74,10 @@ In full-screen chat, `/help`, `/status`, `/usage`, [`/model-info`](models.md#ins
 `/theme`, `/thinking`, `/vim` and `/mouse` work during a turn. Usage reflects
 the latest reported totals. Commands such as `/new` and messages with images
 stay in the draft. Press Enter again after the turn finishes to submit them.
+If your `!` or `!!` command is still running when the model finishes,
+wait for the command to exit or press Esc to stop it. The editor becomes
+available again when the command finishes.
+
 Piped lines run sequentially. Ctrl+C interrupts the model request, retry
 wait or Bash process group. Use `/quit` or EOF to exit.
 On SIGTERM or SIGHUP the full-screen UI restores shell input modes and
@@ -130,8 +141,10 @@ credential sources, context size, session totals, cache hits, skills, MCP
 server count and session location. It also works during a request.
 
 Use `/login` to add credentials or `/logout` to choose a saved credential
-to remove. An empty session that lacks usable credentials can switch to
-the newly configured service. Existing conversations keep their provider.
+to remove. Use `/provider` to choose a saved connection without logging in
+again. Confirm [switching an existing conversation](sessions.md#switch-providers-without-starting-over)
+only if the new provider should receive its history. If sign-in interrupted a
+message, review the restored draft and press Enter to send it.
 `/new` uses the current default and honors command-line overrides.
 Choosing a different model or effort in chat replaces the corresponding
 launch override for later sessions in the same process.

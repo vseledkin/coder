@@ -19,7 +19,8 @@ In a new folder, full-screen `coder --allow-bash` asks whether to load
 project instructions and skills. The answer is saved per project. Bash
 access is a separate decision. `--allow-bash` is [remembered for that
 interactive terminal chat](sessions.md#remember-or-revoke-bash-access).
-Use `coder --resume ID --no-bash` to revoke it. For scripts, including `-p`,
+Use `/tools` in an idle full-screen chat to enable or disable Bash.
+You can also revoke it with `coder --resume ID --no-bash`. For scripts, including `-p`,
 pass `--allow-bash` each time.
 
 Run `make trust` once to include project instructions automatically, or

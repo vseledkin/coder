@@ -12,6 +12,25 @@ If any call lacks input or output counts, `/status`, `/usage` and session
 exports show `total tokens unknown`. A provider quote can still supply the
 cost. A reported zero remains visible.
 
+## Read the footer and compaction notices
+
+`Cache-read ratio` is the sum of cache-read tokens divided by the sum of
+input tokens, including summary calls. It measures tokens, not requests or
+money. Compaction never subtracts past usage. Cache writes count as input,
+not hits. `0%` means confirmed misses. `≥` marks a lower bound when only
+some calls report reads. Coder hides the ratio without a denominator or
+useful evidence. At narrow widths the price takes priority.
+
+`Compaction cost $1.085` is the cost of this summary batch. It is already
+included in the session cost. A `≈` before the amount marks an estimate
+based on missing cache reads. Plan sessions label the equivalent
+`Compaction API cost`.
+
+`/usage` shows the estimated number of tokens removed by successful
+compactions. Coder estimates the old and replacement transcripts the same
+way so provider request overhead doesn't count as removed text. Removing
+context doesn't reduce past charges.
+
 ## Compare activity across clients
 
 `coder stats` compares active Coder sessions with local Codex and Claude Code
@@ -66,7 +85,7 @@ Cache and output rates can change by different factors.
 
 ## Resolve a price profile
 
-Explicit `pricing_per_token` settings come first. Coder considers
+Explicit `pricing_per_token` settings come first. Switching providers preserves past charges but replaces these rates with the destination’s settings. Without a destination override, Coder considers
 [reviewed OpenAI Standard rates](../src/catalog/openai.json) and matched
 provider catalog rates using the [source and freshness rules](models.md#find-the-context-window-and-price-profile).
 The general fallback uses bundled rates, legacy synced data and available
@@ -94,6 +113,35 @@ When a Chat Completions gateway reports zero cached tokens but supplies
 
 Inconsistent counters make the token totals incomplete. If either the
 counters or rates are invalid, Coder can still use a valid provider quote.
+A summary quote also takes precedence when the provider omits cache reads.
+`/usage` lists attempts, successful compactions and summary calls separately.
+If a summary charge is unknown, the total summary cost is unknown.
+
+A failed compaction shows the cost of its own summary requests, including
+any completed parts. Coder keeps usable billing
+evidence even if the summary itself is invalid. A confirmed connection
+failure before submission or an explicit rejection without usage adds no
+charge. A lost reply, gateway timeout, server error or ambiguous Copilot
+SDK failure can still mean the request ran. Without billing evidence,
+Coder records an unknown charge, does not automatically replay that
+summary, and blocks further capped requests. Coder remembers a hash of each
+uncertain prompt across overflow recovery, restarts and forks. Automatic
+compaction skips a batch containing that prompt. With no spending cap,
+`/compact` can retry explicitly and may incur another charge.
+
+Model charges carry a billing ID and a timestamp. Pending tool results keep
+their original model, rates and billing ID. If a charge was saved before
+its journal entry, `coder stats` includes the outstanding receipt. Recovery
+finishes the entry without charging again. Recovering the same receipt in
+a fork and its parent counts once in aggregate statistics, on the original
+day rather than the day either session was reopened.
+
+An omitted catalog rate isn't a published zero. Refresh older catalogs if
+zero reads or writes priced like ordinary input might be placeholders.
+Legacy flat configurations keep their billing defaults. With an incomplete
+legacy catalog, unquoted cache usage is unpriced. Where a provider quote also
+exists, the legacy subtotal remains compatible and the limit protects
+at least the quoted cost.
 
 ## Enforce spending limits
 

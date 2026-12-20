@@ -22,12 +22,19 @@ fn time(at: Option<u64>) -> String {
     }
 }
 
-fn amounts(rates: [f64; 5]) -> String {
+fn amounts(tier: &Value, rates: [f64; 5]) -> String {
+    let [read, write] = pricing::published(tier);
     rates
-        .map(|v| {
+        .into_iter()
+        .zip([true, read, write, write, true])
+        .map(|(v, known)| {
+            if !known {
+                return "unknown".to_owned();
+            }
             let price = format!("{:.8}", v * 1e6);
             format!("${}", price.trim_end_matches('0').trim_end_matches('.'))
         })
+        .collect::<Vec<_>>()
         .join(" / ")
 }
 
@@ -81,12 +88,16 @@ impl Meter {
             };
             out.push(format!("Pricing  {}{qualifier}", profile.price_source));
             out.push("USD per 1M  input / cached / write / 12h write / output".into());
-            out.push(format!("Base  {}", amounts(rates)));
+            out.push(format!("Base  {}", amounts(&self.pricing, rates)));
             if let (Some(n), Some(long)) = (
                 pricing::threshold(&self.pricing),
                 pricing::rates(&self.pricing["long"]),
             ) {
-                out.push(format!("Above {} input  {}", grouped(n), amounts(long)));
+                out.push(format!(
+                    "Above {} input  {}",
+                    grouped(n),
+                    amounts(&self.pricing["long"], long)
+                ));
             }
             let label = if profile.price_source == "OpenAI API Standard" {
                 "Price checked"

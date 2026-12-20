@@ -79,8 +79,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ),
     ("effort", "reasoning effort"),
     ("usage", "this session's tokens and cost"),
+    ("provider", "switch this conversation to a saved connection"),
     ("login", "choose a provider and sign in or save an API key"),
     ("logout", "choose a saved credential to remove"),
+    ("tools", "enable or disable Bash for this chat"),
     ("mcp", "your MCP servers and their tools"),
     ("skills", "the skills a new session here is told about"),
     ("theme", "dark or light colours, or auto (the terminal's)"),
@@ -240,7 +242,7 @@ impl Screen {
             return false;
         }
         if let Err(error) = self.copy(arg) {
-            self.log.push(Entry::Note(error.to_string(), true));
+            self.notice(error.to_string(), true);
         }
         true
     }
@@ -309,10 +311,10 @@ impl Screen {
             ) {
                 Ok(bytes) if crate::images::format(&bytes).is_some() => bytes,
                 _ => {
-                    self.log.push(Entry::Note(
+                    self.notice(
                         format!("Could not attach {path} (invalid or too large)"),
                         true,
-                    ));
+                    );
                     continue;
                 }
             };
@@ -745,7 +747,7 @@ impl Screen {
             if let Err(error) =
                 self.with_shell_terminal(|| raise(Signal::SIGTSTP).map_err(Into::into))
             {
-                self.log.push(Entry::Note(error.to_string(), true));
+                self.notice(error.to_string(), true);
             }
             return true;
         }
@@ -893,20 +895,17 @@ impl Screen {
             }
             K::Char('v') if ctrl => {
                 if self.prompt().is_some() || self.command_draft() {
-                    self.log.push(Entry::Note(
-                        "Paste an image into a chat message.".into(),
-                        true,
-                    ));
+                    self.notice("Paste an image into a chat message.".into(), true);
                 } else {
                     match clipboard(self.status.image_limit.unwrap_or(crate::images::LIMIT)) {
                         Ok(bytes) => self.paste_clipboard(bytes),
-                        Err(e) => self.log.push(Entry::Note(e.to_string(), true)),
+                        Err(e) => self.notice(e.to_string(), true),
                     }
                 }
             }
             K::Char('g') if ctrl => {
                 if let Err(e) = self.editor() {
-                    self.log.push(Entry::Note(e.to_string(), true));
+                    self.notice(e.to_string(), true);
                 }
             }
             K::Char('r') if ctrl => {
@@ -1089,7 +1088,7 @@ impl Screen {
                         return true;
                     } else if local && (text.starts_with('!') || crate::console::is_command(&text))
                     {
-                        self.log.push(Entry::Note(format!(" › {text}"), false));
+                        self.notice(format!(" › {text}"), false);
                     } else {
                         self.log.push(Entry::User(text.clone()));
                     }

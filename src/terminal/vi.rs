@@ -138,10 +138,7 @@ impl Screen {
         // A count on a large folded register must not amplify one paste
         // beyond the four MiB draft history budget.
         if count > 1 && text.len().saturating_add(1).saturating_mul(count) > 4 * 1024 * 1024 {
-            self.log.push(super::Entry::Note(
-                "Repeated paste exceeds 4 MiB".into(),
-                true,
-            ));
+            self.notice("Repeated paste exceeds 4 MiB".into(), true);
             return;
         }
         let text = if count == 1 {

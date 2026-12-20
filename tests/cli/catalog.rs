@@ -192,6 +192,7 @@ fn sync_uses_valid_exact_ids_and_intersects_conflicting_host_capabilities() {
                 "negative-write":{"cost":{"input":1,"output":2,"cache_write":-1}},
                 "bad-rate":{"cost":{"input":1,"output":2,"cache_read":"invalid"}},
                 "free-read":{"cost":{"input":1,"output":2,"cache_read":0}},
+                "unknown-read":{"cost":{"input":1,"output":2}},
                 "toggle":{"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["future"]}]}
             }},
             "second":{"models":{"team/demo":{"limit":{"context":4000,"output":900},"reasoning":false,"modalities":{"input":["audio"]}}}},
@@ -209,6 +210,9 @@ fn sync_uses_valid_exact_ids_and_intersects_conflicting_host_capabilities() {
     assert_eq!(models["exact"]["context_window"], 1234);
     assert_eq!(models["team/exact"]["context_window"], 4321);
     assert!(models.get("invalid").is_none());
+    assert_eq!(models["free-read"]["pricing"]["read_published"], true);
+    assert_eq!(models["unknown-read"]["pricing"]["read_published"], false);
+    assert_eq!(models["unknown-read"]["pricing"]["write_published"], false);
     let mut rows = Vec::new();
     for (index, model) in ["negative-read", "negative-write", "bad-rate", "free-read"]
         .iter()

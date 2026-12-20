@@ -20,7 +20,43 @@ use reqwest::{Client, StatusCode};
 use retry::{Cause, Recovery, Retry, interrupted};
 use serde_json::Value;
 use serde_json::json;
-use std::time::Duration;
+use std::{cell::RefCell, time::Duration};
+
+/// Evidence for a summary, independent of whether its content is usable.
+#[derive(Default)]
+pub(crate) enum Submission {
+    #[default]
+    Unsent,
+    Rejected,
+    Uncertain,
+    Reported(Value),
+}
+
+impl Submission {
+    pub(crate) fn retryable(&self) -> bool {
+        matches!(self, Self::Unsent | Self::Rejected)
+    }
+
+    pub(crate) fn failure(&mut self, status: Option<u16>, envelope: &Value) {
+        // A gateway timeout or server error does not certify rejection.
+        if matches!(
+            status,
+            Some(400 | 401 | 403 | 404 | 405 | 413 | 415 | 422 | 429)
+        ) {
+            *self = Self::Rejected;
+        }
+        self.evidence(envelope);
+    }
+
+    fn evidence(&mut self, envelope: &Value) {
+        if let Some(usage) = [&envelope["usage"], &envelope["response"]["usage"]]
+            .into_iter()
+            .find(|u| u.as_object().is_some_and(|m| !m.is_empty()))
+        {
+            *self = Self::Reported(usage.clone());
+        }
+    }
+}
 
 /// A request validation failure that can be retried after reverting an edit.
 #[derive(Debug)]
@@ -129,7 +165,11 @@ pub fn preflight(store: &Store, route: &Route) -> Result<()> {
     }
     if route.provider == "copilot" {
         ensure!(sdk::ready(store), "Run coder login copilot.");
-    } else if route.mode == "codex" || route.own() || route.regional_service()?.is_some() {
+    } else if route.key.is_some()
+        || route.mode == "codex"
+        || route.own()
+        || route.regional_service()?.is_some()
+    {
         select(store, route)?;
     }
     Ok(())
@@ -293,6 +333,13 @@ fn select(store: &Store, route: &Route) -> Result<Credential> {
     {
         bail!("No Anthropic API key. Run coder login anthropic or set {name}.");
     }
+    if !route.own()
+        && let Some(name) = &route.key
+    {
+        bail!(
+            "Missing {name}. Set {name}, run coder login --key-env {name}, or select another key with --api-key-env."
+        );
+    }
     if !route.own() {
         return Ok(Credential::None);
     }
@@ -364,6 +411,7 @@ pub struct Transport<'a> {
     /// Background requests share cancellation support, without turn retries or UI events.
     pub(crate) preview: Option<&'a Control>,
     pub summary_cap: Option<u64>,
+    pub(crate) submission: RefCell<Submission>,
     pub output_cap: Option<u64>,
     pub service_tier: Option<String>,
     pub deployment: String,
@@ -407,6 +455,7 @@ impl<'a> Transport<'a> {
             control,
             preview: None,
             summary_cap: None,
+            submission: Default::default(),
             output_cap: None,
             service_tier: None,
             deployment: route.deployment(&Value::Null),
@@ -466,7 +515,7 @@ impl<'a> Transport<'a> {
                 self.store,
                 body,
                 self.control.or(self.preview),
-                self.summary_cap.is_some(),
+                self.summary_cap.map(|_| &self.submission),
             );
             if let Err(e) = &result
                 && let Some(failure) = e.downcast_ref::<sdk::Failure>()
@@ -496,7 +545,11 @@ impl<'a> Transport<'a> {
                 .remove("stream_options");
         }
         match send(&body) {
-            Err(e) if e.is::<UnsupportedStreamOptions>() && !body["stream_options"].is_null() => {
+            Err(e)
+                if e.is::<UnsupportedStreamOptions>()
+                    && !body["stream_options"].is_null()
+                    && (self.summary_cap.is_none() || self.submission.borrow().retryable()) =>
+            {
                 self.omit_stream_options.set(true);
                 body.as_object_mut()
                     .context("Invalid chat request")?
@@ -517,7 +570,13 @@ impl<'a> Transport<'a> {
         // the same account, but logout or an account switch stops replay.
         let mut first = None;
         self.with_retries(path, body, || {
-            let source = select(self.store, self.route)?;
+            let source = select(self.store, self.route).map_err(|err| {
+                if first.is_some() {
+                    err.context("Provider credentials changed. Retry with the intended account.")
+                } else {
+                    err
+                }
+            })?;
             ensure!(
                 first.as_ref().is_none_or(|old| old == &source),
                 "Provider credentials changed. Retry with the intended account."
@@ -567,6 +626,11 @@ impl<'a> Transport<'a> {
                 Err(e) => e,
             };
             control.check()?;
+            // Never turn a lost, potentially billed summary into a single
+            // apparently successful charge by replaying it behind the meter.
+            if self.summary_cap.is_some() && !self.submission.borrow().retryable() {
+                return Err(err);
+            }
             let Some(retry) = err.downcast_ref::<Retry>() else {
                 return Err(err);
             };
@@ -736,7 +800,12 @@ impl<'a> Transport<'a> {
                 ))?
             };
             if let Some(mut value) = result {
-                validate_reply(path, &mut value)?;
+                if let Err(error) = validate_reply(path, &mut value) {
+                    if self.summary_cap.is_some() {
+                        self.submission.borrow_mut().evidence(&value);
+                    }
+                    return Err(error);
+                }
                 return Ok(value);
             }
             rejected = token;
@@ -750,12 +819,32 @@ impl<'a> Transport<'a> {
         refresh: bool,
     ) -> Result<Option<Value>> {
         let idle = self.control.map_or(Duration::from_secs(300), |c| c.idle);
+        let submission = self.summary_cap.map(|_| &self.submission);
+        if let Some(state) = submission {
+            state.replace(Submission::Uncertain);
+        }
         let response = tokio::time::timeout(idle, req.send())
             .await
             .map_err(|_| Retry::new(Cause::Network, "Timed out waiting for provider headers"))?
-            .map_err(Retry::network)?;
+            .map_err(|error| {
+                // Redirects are disabled. A build or connection failure precedes HTTP submission.
+                if let Some(state) = submission
+                    && (error.is_builder() || error.is_connect())
+                {
+                    state.replace(Submission::Unsent);
+                }
+                Retry::network(error)
+            })?;
         let status = response.status();
-        if status == StatusCode::UNAUTHORIZED && refresh {
+        if !status.is_success()
+            && let Some(state) = submission
+        {
+            state
+                .borrow_mut()
+                .failure(Some(status.as_u16()), &Value::Null);
+        }
+        let unauthorized = status == StatusCode::UNAUTHORIZED && refresh;
+        if unauthorized && submission.is_none() {
             return Ok(None);
         }
         if !status.is_success() {
@@ -768,11 +857,17 @@ impl<'a> Transport<'a> {
                 tokio::time::timeout(idle.min(Duration::from_secs(5)), failure::body(response))
                     .await
                     .unwrap_or_default();
+            if let Some(state) = submission
+                && let Ok(envelope) = serde_json::from_str(&body)
+            {
+                state.borrow_mut().evidence(&envelope);
+            }
+            if unauthorized && self.submission.borrow().retryable() {
+                return Ok(None);
+            }
             return self.provider_failure(&host, status, &body, delay, token);
         }
-        Ok(Some(
-            decode(response, self.control, self.summary_cap.is_none()).await?,
-        ))
+        Ok(Some(decode(response, self.control, submission).await?))
     }
 
     /// Apply the same provider diagnostics and retry policy to failed HTTP
@@ -916,10 +1011,51 @@ fn overflow(message: &str) -> bool {
     !throttled(message) && OVERFLOW.is_match(message)
 }
 
+// Socket traffic restarts the idle wait. Heartbeats do not buy more time
+// against the separate four-interval limit on streams without reply data.
+struct StreamIdle {
+    idle: Duration,
+    progress: tokio::time::Instant,
+}
+
+impl StreamIdle {
+    fn remaining(&self, now: tokio::time::Instant) -> Duration {
+        (self.idle * 4)
+            .saturating_sub(now.duration_since(self.progress))
+            .min(self.idle)
+    }
+
+    fn packet(&mut self, kind: &str, now: tokio::time::Instant) {
+        if !matches!(kind, "ping" | "keepalive") {
+            self.progress = now;
+        }
+    }
+}
+
+#[test]
+fn heartbeat_deadlines_follow_reply_progress() {
+    let start = tokio::time::Instant::now();
+    let mut rows = Vec::new();
+    for kind in ["ping", "keepalive", "response.output_text.delta"] {
+        let mut stream = StreamIdle {
+            idle: Duration::from_millis(150),
+            progress: start,
+        };
+        let at = |ms| start + Duration::from_millis(ms);
+        for ms in [100, 200, 300, 400, 500] {
+            stream.packet(kind, at(ms));
+        }
+        let row = [500, 599, 600, 1099, 1100].map(|ms| stream.remaining(at(ms)).as_millis());
+        assert_eq!(row[2] > 0, kind == "response.output_text.delta");
+        rows.push(row);
+    }
+    crate::receipts::observe("heartbeatDeadlines.json", &rows);
+}
+
 async fn decode(
     mut response: reqwest::Response,
     control: Option<&Control>,
-    display: bool,
+    submission: Option<&RefCell<Submission>>,
 ) -> Result<Value> {
     let mut sse = response
         .headers()
@@ -933,17 +1069,18 @@ async fn decode(
         .and_then(|h| retry::retry_after(h.to_str().ok()?, crate::auth::now()));
     let idle = control.map_or(Duration::from_secs(300), |c| c.idle);
     // A silent summary still uses the configured idle deadline.
-    let control = control.filter(|_| display);
+    let control = control.filter(|_| submission.is_none());
     let mut bytes = Vec::new();
     let mut event = String::new();
     let mut data = String::new();
     let mut decoder = crate::stream::Decoder::default();
-    // Bytes keep the socket alive. Only reply data extends the longer stall deadline.
-    let grace = idle * 4;
-    let mut progress = tokio::time::Instant::now();
+    let mut stream = StreamIdle {
+        idle,
+        progress: tokio::time::Instant::now(),
+    };
     loop {
         let remaining = if sse {
-            grace.saturating_sub(progress.elapsed()).min(idle)
+            stream.remaining(tokio::time::Instant::now())
         } else {
             idle
         };
@@ -974,6 +1111,9 @@ async fn decode(
             if !value["error"].is_null()
                 || matches!(field(&value, "type"), Some("response.failed" | "error"))
             {
+                if let Some(state) = submission {
+                    state.borrow_mut().evidence(&value);
+                }
                 return failure::reply(&value, retry_after);
             }
             return Ok(value);
@@ -1007,8 +1147,16 @@ async fn decode(
                 } else {
                     field(&packet, "type").unwrap_or(&event)
                 };
-                if !matches!(kind, "ping" | "keepalive") {
-                    progress = tokio::time::Instant::now();
+                stream.packet(kind, tokio::time::Instant::now());
+                // Only final usage is evidence: an Anthropic message_start
+                // or an intermediate delta can contain partial counters.
+                if let Some(state) = submission
+                    && (matches!(
+                        kind,
+                        "response.failed" | "error" | "response.completed" | "response.incomplete"
+                    ) || packet["choices"].as_array().is_some_and(Vec::is_empty))
+                {
+                    state.borrow_mut().evidence(&packet);
                 }
                 match kind {
                     "response.failed" | "error" => return failure::reply(&packet, retry_after),

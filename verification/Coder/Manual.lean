@@ -40,6 +40,26 @@ theorem sharing (env : Field → Bool) :
     env .privateMode = false ∧ env .killed = false ∧ env .cancelled = false := by
   simp [allows, shareGuard]
 
+-- In an empty, ordinary chat draft the foreground shell owns input until
+-- its worker exits, independently of whether the provider has replied.
+inductive InputMode | shell | queue | draft
+  deriving DecidableEq
+
+def inputMode (turn shell : Bool) : InputMode :=
+  if shell then .shell else if turn then .queue else .draft
+
+theorem draft_ready (turn shell : Bool) :
+    inputMode turn shell = .draft ↔ turn = false ∧ shell = false := by
+  cases turn <;> cases shell <;> decide
+
+theorem shell_owns_input (turn : Bool) : inputMode turn true = .shell := rfl
+
+def readiness :=
+  [(true,false), (true,true), (false,true), (false,false)].map fun (turn,shell) =>
+    let mode := inputMode turn shell
+    [(mode == InputMode.shell).toNat, (mode == InputMode.queue).toNat,
+     (mode == InputMode.draft).toNat, (mode == InputMode.draft).toNat]
+
 structure Attempt where
   env : Field → Bool
   exited : Bool

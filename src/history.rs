@@ -953,6 +953,9 @@ fn export_markdown(dir: &Store, output: &mut impl Write) -> Result<()> {
                 let (_, preview) = output_preview(&event, &result, 30);
                 code_block(output, "console", cmd.as_deref(), &preview)?;
             }
+            Some("compaction" | "compaction_failed") => {
+                writeln!(output, "*{}*\n", compaction_note(&event))?
+            }
             Some("transcript_edit") => writeln!(output, "*{}*\n", edit_note(&event))?,
             Some("interrupt") => writeln!(output, "> Interrupted\n")?,
             _ => {}
@@ -971,19 +974,20 @@ pub(crate) fn usage_summary(dir: &Store) -> Result<Option<String>> {
     let meta = read_json(dir, ".state/meta.json", Value::Null, true)?;
     if meta.is_object() {
         let n = |k: &str| meta[k].as_u64().unwrap_or_default();
+        let cached = crate::usage::saved_cache_ratio(&meta)
+            .map(|r| format!(" ({r} cached)"))
+            .unwrap_or_default();
         let tokens = if crate::usage::complete(&meta, false) {
-            let input = n("input_tokens");
-            let cached = 100.0 * n("cached_tokens") as f64 / input.max(1) as f64;
             format!(
-                "input {} tokens ({cached:.0}% cached) · output {}",
-                grouped(input),
+                "input {} tokens{cached} · output {}",
+                grouped(n("input_tokens")),
                 grouped(n("output_tokens"))
             )
         } else {
             "total tokens unknown".into()
         };
         let price = evidence::amount(&meta["cost_usd"])
-            .filter(|_| evidence::priced(&meta, false))
+            .filter(|_| meta["summary_submission"].is_null() && evidence::priced(&meta, false))
             .map(|usd| crate::usage::display_cost(usd, meta["auth"] == "chatgpt"))
             .unwrap_or_else(|| "cost unknown".into());
         Ok(Some(format!(
@@ -1068,12 +1072,18 @@ pub(crate) fn edit_note(event: &Value) -> String {
 }
 
 pub(crate) fn compaction_note(event: &Value) -> String {
-    if let Some(error) = event["error"].as_str() {
-        return format!("Context compaction skipped — {error}");
-    }
     let tokens = |key: &str| grouped(event[key].as_u64().unwrap_or_default());
+    let detail = event["economics"]
+        .as_str()
+        // Older compaction events appended a speculative next-step estimate.
+        .map(|s| s.split_once(" · Est. ").map_or(s, |(expense, _)| expense))
+        .map(|s| format!(" · {s}"))
+        .unwrap_or_default();
+    if let Some(error) = event["error"].as_str() {
+        return format!("Context compaction failed{detail} — {error}");
+    }
     format!(
-        "Context compacted: {} → ~{} tokens · original transcript archived",
+        "Context compacted: {} → ~{} tokens · transcript archived{detail}",
         tokens("tokens_before"),
         tokens("estimated_tokens_after")
     )

@@ -75,7 +75,7 @@ impl Screen {
             .entries
             .iter()
             .rev()
-            .filter_map(|entry| match entry {
+            .filter_map(|(_, entry)| match entry {
                 Entry::Reply(text) if !text.trim().is_empty() => Some(text),
                 _ => None,
             });
@@ -93,15 +93,14 @@ impl Screen {
         };
         if !code {
             let note = copied(reply, &which)?;
-            self.log.push(Entry::Note(note, true));
+            self.notice(note, true);
             return Ok(());
         }
         let blocks = blocks(reply);
         ensure!(!blocks.is_empty(), "No code block in the model's {which}.");
         let from = format!("code block from the {which}");
         if let [block] = &blocks[..] {
-            self.log
-                .push(Entry::Note(copied(&block.code, &from)?, true));
+            self.notice(copied(&block.code, &from)?, true);
             return Ok(());
         }
         let choices = blocks
@@ -141,7 +140,7 @@ impl Screen {
             && let Some(block) = pending.blocks.get(i)
         {
             let text = copied(&block.code, &pending.from).unwrap_or_else(|e| e.to_string());
-            self.log.push(Entry::Note(text, true));
+            self.notice(text, true);
         }
     }
 

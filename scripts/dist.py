@@ -1,15 +1,17 @@
 """Audit the locked dependency graph and package a native Coder release."""
 
 import argparse
-from collections import defaultdict
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
 import tomllib
+from collections import defaultdict
+from pathlib import Path
+
+from verify_release import verify
 
 CARGO = os.environ.get("CARGO", "cargo")
 NOTICES = ("LICENSE", "LICENSE-Freehand", "LICENSE-models.dev", "LICENSE-pi-mono",
@@ -78,15 +80,29 @@ def report(target, config, output):
     print(f"{target}: checked {len(expected)} dependencies")
 
 
-def archive(target, dest, stage):
-    subprocess.run([CARGO, "build", "--locked", "--release", "--target", target, "--bin", "coder"], check=True)
-    binary = dest.parent / target / "release/coder"
+def build(target):
+    # Cargo passes absolute dependency filenames to rustc. Even with debug
+    # information stripped, panic locations can disclose the builder's home.
+    env = os.environ.copy()
+    if env.get("RUSTFLAGS") or env.get("CARGO_ENCODED_RUSTFLAGS"):
+        raise SystemExit("Use a clean release environment without custom Rust flags")
+    roots = [(Path.home(), "/build/user"),
+             (Path(env.get("CARGO_HOME", Path.home() / ".cargo")), "/build/cargo"),
+             (Path.cwd(), "/build/coder")]
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
+        f"--remap-path-prefix={root.resolve()}={label}" for root, label in roots)
+    subprocess.run([CARGO, "build", "--locked", "--release", "--target", target, "--bin", "coder"],
+                   check=True, env=env)
+
+
+def archive(target, dest, stage, binary):
     version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
     name = f"coder-{version}-{target}"
     output = stage / f"{name}.tar.gz"
     with tarfile.open(output, "w:gz") as tar:
         for path in [binary, *map(Path, NOTICES), stage / "DEPENDENCY_LICENSES.txt"]:
-            info = tar.gettarinfo(str(path), f"{name}/{path.name}")
+            leaf = "coder" if path == binary else path.name
+            info = tar.gettarinfo(str(path), f"{name}/{leaf}")
             if not info.isfile() or not info.size:
                 raise SystemExit(f"Missing or invalid release file: {path}")
             info.uid = info.gid = 0
@@ -98,6 +114,7 @@ def archive(target, dest, stage):
         digest = hashlib.file_digest(src, "sha256").hexdigest()
     checksum = stage / f"{output.name}.sha256"
     checksum.write_text(f"{digest}  {output.name}\n")
+    verify(output, target, binary, stage / "DEPENDENCY_LICENSES.txt")
     print(output.replace(dest / output.name))
     print(checksum.replace(dest / checksum.name))
 
@@ -105,13 +122,27 @@ def archive(target, dest, stage):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", action="store_true", help="build and package for the host only")
+    parser.add_argument("--signed-binary", type=Path,
+                        help="package an already signed macOS executable without rebuilding")
     args = parser.parse_args()
     policy = tomllib.loads(Path("deny.toml").read_text())
     targets = policy["graph"]["targets"]
+    if args.signed_binary and (not args.archive or not args.signed_binary.is_file()
+                               or args.signed_binary.is_symlink()):
+        parser.error("--signed-binary requires --archive and a regular file")
     if args.archive:
         host = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
         if host not in targets:
             raise SystemExit(f"No release license policy for {host}")
+        if args.signed_binary:
+            if not host.endswith("-apple-darwin"):
+                parser.error("--signed-binary is for macOS only")
+            requirement = ("anchor apple generic and "
+                           "certificate leaf[field.1.2.840.113635.100.6.1.13] exists")
+            checked = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "-R=" + requirement,
+                                      args.signed_binary.resolve()], capture_output=True, check=False)
+            if checked.returncode:
+                parser.error("Expected a valid Apple Developer ID Application signature")
         targets = [host]
     subprocess.run([CARGO, "deny", "--locked", "check", "licenses"], check=True)
     metadata = json.loads(subprocess.check_output([CARGO, "metadata", "--locked", "--no-deps", "--format-version=1"]))
@@ -126,7 +157,9 @@ def main():
             output = stage / "DEPENDENCY_LICENSES.txt"
             report(target, config, output)
             if args.archive:
-                archive(target, dest, stage)
+                if not args.signed_binary:
+                    build(target)
+                archive(target, dest, stage, args.signed_binary or dest.parent / target / "release/coder")
             else:
                 output.replace(dest / f"licenses-{target}.txt")
 

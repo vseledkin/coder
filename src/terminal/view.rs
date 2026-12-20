@@ -19,6 +19,78 @@ use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+// The ID stays with a reply through interleaved notices, completion and
+// history eviction. The index is only a fast path for unchanged positions.
+#[derive(Clone, Copy)]
+enum Anchor {
+    Banner,
+    Entry { id: u64, index: usize },
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ScrollAnchor {
+    target: Anchor,
+    offset: usize,
+    scroll: usize,
+}
+
+impl ScrollAnchor {
+    fn capture(top: usize, scroll: usize, banner: usize, log: &super::Log) -> Self {
+        let cached = log.rows.lines.len();
+        let (target, offset) = match top.checked_sub(banner) {
+            None => (Anchor::Banner, top),
+            Some(row) if row >= cached => (
+                Anchor::Entry {
+                    id: log.live_id,
+                    index: log.entries.len(),
+                },
+                row - cached,
+            ),
+            Some(row) => {
+                let index = log.starts.partition_point(|&start| start <= row) - 1;
+                (
+                    Anchor::Entry {
+                        id: log.entries[index].0,
+                        index,
+                    },
+                    row - log.starts[index],
+                )
+            }
+        };
+        Self {
+            target,
+            offset,
+            scroll,
+        }
+    }
+
+    fn top(self, scroll: usize, banner: usize, log: &super::Log) -> usize {
+        let cached = log.rows.lines.len();
+        let row = match self.target {
+            Anchor::Banner => self.offset,
+            Anchor::Entry { id, .. } if id == log.live_id => banner + cached + self.offset,
+            Anchor::Entry { id, index } => {
+                let at = if log.entries.get(index).is_some_and(|entry| entry.0 == id) {
+                    Some(index)
+                } else {
+                    log.entries.iter().position(|entry| entry.0 == id)
+                };
+                match at {
+                    Some(i) => {
+                        let end = log.starts.get(i + 1).copied().unwrap_or(cached);
+                        banner + (log.starts[i] + self.offset).min(end.saturating_sub(1))
+                    }
+                    // The anchored entry itself was discarded. Use the closest
+                    // remaining position, not an offset inside unrelated text.
+                    None => banner + log.starts.get(index).copied().unwrap_or(cached),
+                }
+            }
+        };
+        // Only wheel/page input since the last frame should move the anchor.
+        (row + self.scroll).saturating_sub(scroll)
+    }
+}
+
 type Row = Line<'static>;
 
 pub(super) const SHORTCUTS: [(&str, &str); 18] = [
@@ -220,7 +292,9 @@ impl Screen {
         }
         row.push_span(text.fg(p.text));
         if self.input.is_empty() && self.prompt().is_none() {
-            let tip = if self.busy.is_some() {
+            let tip = if self.foreground.is_some() {
+                "Running shell command"
+            } else if self.busy.is_some() {
                 "Write to the model; it reads this before its next step"
             } else if let Some(suggestion) = &self.suggestion {
                 row.push_span("Tab · ".fg(p.accent));
@@ -273,7 +347,9 @@ impl Screen {
             .fg(p.accent)
             .bold();
         }
-        let hint = if self.prompt() == Some(super::Prompt::Find) {
+        let hint = if self.foreground.is_some() {
+            "Esc stops command".into()
+        } else if self.prompt() == Some(super::Prompt::Find) {
             let result = if self.input.is_empty() {
                 "type to search".into()
             } else if found == 0 {
@@ -291,31 +367,78 @@ impl Screen {
         } else {
             "? for shortcuts".into()
         };
+        // Reserve the price before optional indicators, including when the
+        // ruler collapses. Use a short Bash marker instead of clipping it.
         let mut right = Row::default();
+        let model = &self.status.model;
+        let budget = w.saturating_sub(4);
+        let cost = self
+            .status
+            .cost
+            .as_deref()
+            .filter(|s| s.width() <= budget)
+            .unwrap_or_default();
+        // On the smallest screens spend padding before hiding permission.
+        if self.status.shell_dir.is_some() && !cost.is_empty() && w < cost.width() + 11 {
+            let label = if w >= cost.width() + 5 { "Bash" } else { "!" };
+            let free = w - label.width() - cost.width();
+            let margin = (free - 1).min(2);
+            let mut row = Row::from(label.fg(p.accent));
+            row.push_span(" ".repeat(free - margin));
+            row.push_span(cost.to_owned().fg(p.dim));
+            return row;
+        }
+        let reserved = if cost.is_empty() { 0 } else { cost.width() + 3 };
+        let mut spare = budget.saturating_sub(reserved);
+        let bash = self.status.shell_dir.as_ref().and_then(|_| {
+            ["Bash enabled", "Bash"]
+                .into_iter()
+                .find(|label| label.width() <= spare)
+        });
+        if let Some(label) = bash {
+            spare = spare.saturating_sub(label.width() + 3);
+        }
         if compact && let Some(b) = self.status.budget {
             let (pct, color) = super::ruler::usage(b, p);
-            right.push_span(pct.fg(color).bold());
+            if pct.width() <= spare {
+                right.push_span(pct.fg(color).bold());
+            }
         }
-        if let Some(cost) = &self.status.cost
-            && right.width() + cost.width() + 10 <= w
-        {
+        if let Some(label) = bash {
             if !right.spans.is_empty() {
                 right.push_span("   ");
             }
-            right.push_span(cost.clone().fg(p.dim));
+            right.push_span(label.fg(p.accent));
         }
-        if self.status.shell_dir.is_some() {
-            right.push_span("   Bash enabled".fg(p.accent));
+        let gap = if right.spans.is_empty() { 0 } else { 3 };
+        let available = budget.saturating_sub(right.width() + gap);
+        let mut metrics = cost.to_owned();
+        if let Some(ratio) = &self.status.ratio {
+            let separator = if cost.is_empty() { "" } else { " · " };
+            for label in ["Cache-read ratio ", "Read "] {
+                let text = format!("{label}{ratio}{separator}{cost}");
+                if text.width() + model.width() + 2 <= available {
+                    metrics = text;
+                    break;
+                }
+            }
+        }
+        if !metrics.is_empty() {
+            if gap > 0 {
+                right.push_span("   ");
+            }
+            right.push_span(metrics.fg(p.dim));
         }
         let room = w.saturating_sub(right.width() + 4);
-        let model = &self.status.model;
-        let left = if model.width() + hint.width() + 5 <= room {
-            format!("{model}   {hint}")
+        let mut left = model.clone();
+        if left.width() + hint.width() + 5 <= room {
+            left.push_str("   ");
+            left.push_str(&hint);
         } else if self.prompt() == Some(super::Prompt::Find) || self.normal {
-            fit(&hint, room.saturating_sub(1))
-        } else {
-            fit(model, room.saturating_sub(1))
-        };
+            left = fit(&hint, room.saturating_sub(1));
+        } else if left.width() + 2 > room {
+            left = fit(model, room.saturating_sub(2));
+        }
         let mut row = Row::from(format!("  {left}").fg(p.dim));
         row.push_span(" ".repeat(room.saturating_sub(left.width())));
         row.spans.extend(right.spans);
@@ -465,25 +588,18 @@ impl Screen {
             .layout(w, usize::from(f.area().height), self.expanded, p);
         let empty = transcript::Rows::default();
         let partial = if self.edit.is_none() && !self.log.partial.is_empty() {
-            self.log.partial.layout(w, p)
+            self.log.partial.layout(w, p);
+            self.log.partial.rows()
         } else {
             &empty
         };
         let cached = &self.log.rows.lines;
         let total = banner.len() + cached.len() + partial.lines.len();
         if self.scroll > 0
-            && let Some((old_width, old_height, entry, offset)) = self.scroll_anchor
-            && (old_width != w || old_height != h)
-            && let Some(start) = self.log.starts.get(entry)
+            && let Some(anchor) = self.scroll_anchor
         {
-            let end = self
-                .log
-                .starts
-                .get(entry + 1)
-                .copied()
-                .unwrap_or(cached.len());
-            self.scroll = total
-                .saturating_sub(banner.len() + (start + offset).min(end.saturating_sub(1)) + h);
+            let top = anchor.top(self.scroll, banner.len(), &self.log);
+            self.scroll = total.saturating_sub(top + h);
         }
         if let Some(forward) = self.jump.take() {
             let top = total.saturating_sub(self.scroll + h);
@@ -532,14 +648,8 @@ impl Screen {
         self.scroll = self.scroll.min(total.saturating_sub(h));
         let end = total - self.scroll;
         let top = end.saturating_sub(h);
-        self.scroll_anchor = top.checked_sub(banner.len()).and_then(|n| {
-            let entry = self
-                .log
-                .starts
-                .partition_point(|&start| start <= n)
-                .checked_sub(1)?;
-            Some((w, h, entry, n - self.log.starts[entry]))
-        });
+        self.scroll_anchor =
+            (total > h).then(|| ScrollAnchor::capture(top, self.scroll, banner.len(), &self.log));
         self.matches = count;
         let visible: Vec<_> = (top..end)
             .map(|i| {

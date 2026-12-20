@@ -165,7 +165,7 @@ fn exchange(
                 continue;
             }
             if outcome == Retry && attempts == 1 {
-                reply(req, 503, json!({"error":{"message":"try again"}}));
+                reply(req, 429, json!({"error":{"code":"rate_limit_exceeded"}}));
                 continue;
             }
             if outcome == Failure {
@@ -218,13 +218,37 @@ fn run(api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
         .filter(|e| e.file_name().to_string_lossy().starts_with("compaction-"))
         .collect();
     let committed = matches!(outcome, Accepted | SplitDone | Resume);
-    let resumed = matches!(outcome, Below | Failure | Idle | Resume);
+    let resumed = matches!(outcome, Below | Failure | Resume);
     assert_eq!(
         mains,
         u64::from(resumed),
         "{provider} {outcome:?}: {report}"
     );
-    assert_eq!(charges, summaries, "{provider} {outcome:?}: {report}");
+    // An admitted request stalled after HTTP 200. Unlike an explicit
+    // rejection it has no evidence of a zero charge. A cap must stop here.
+    assert_eq!(
+        charges,
+        summaries + usize::from(outcome == Idle),
+        "{provider} {outcome:?}: {report}"
+    );
+    if outcome == Idle {
+        assert!(meta["economics"]["summaries"].is_null());
+        assert_eq!(meta["cost_known"], false);
+        assert_eq!(meta["economics"]["summary_calls"], 1);
+    }
+    if !committed {
+        let failed = events
+            .iter()
+            .find(|e| e["type"] == "compaction_failed")
+            .unwrap();
+        let expected = match outcome {
+            Idle | Unknown | SplitUnknown => "Compaction cost unknown",
+            Failure => "Compaction cost $0.000",
+            Below => "Compaction cost $0.010",
+            _ => "Compaction cost $0.020",
+        };
+        assert_eq!(failed["economics"], expected, "{provider} {outcome:?}");
+    }
     assert_eq!(archives.len(), usize::from(committed));
     if committed {
         let archived: Value =
@@ -882,4 +906,249 @@ fn oversized_history_uses_bounded_summary_requests() {
     assert!(main["input"].to_string().contains("checkpoint"));
     reply(req, 200, answer("openai-responses", Outcome::Resume, true));
     super::success(child);
+}
+
+#[test]
+fn interrupted_summary_reconciles_submission_and_journal_once() {
+    let mut rows = vec![];
+    for stage in 0..3 {
+        let f = Fixture::new();
+        seed(&f, "openai-responses", Outcome::Accepted);
+        let mut child = resume(&f);
+        let request = f.request("/responses");
+        let mut meta = f.read("task/.state/meta.json");
+        assert!(meta["summary_submission"]["id"].is_string());
+        let dir = f.home.path().join("task");
+        let journal = dir.join("log/journal.jsonl");
+        if stage == 0 {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            drop(request);
+        } else {
+            reply(
+                request,
+                200,
+                answer("openai-responses", Outcome::Accepted, false),
+            );
+            super::success(child);
+            meta = f.read("task/.state/meta.json");
+            let log = fs::read_to_string(&journal).unwrap();
+            let line = log
+                .lines()
+                .find(|line| line.contains("billing_id"))
+                .unwrap();
+            let event: Value = serde_json::from_str(line).unwrap();
+            // Restore the committed outbox before or after journal append.
+            meta["billing_receipt"] = event;
+            fs::write(dir.join(".state/meta.json"), meta.to_string()).unwrap();
+            if stage == 1 {
+                fs::write(&journal, log.replace(line, "")).unwrap();
+            }
+        }
+        for _ in 0..2 {
+            let _ = resume(&f).wait_with_output().unwrap();
+            assert!(f.server.try_recv().unwrap().is_none());
+            let saved = f.read("task/.state/meta.json");
+            assert!(saved["billing_receipt"].is_null() && saved["summary_submission"].is_null());
+            let log = fs::read_to_string(&journal).unwrap();
+            let charges = log
+                .lines()
+                .filter(|line| line.contains("billing_id"))
+                .count();
+            assert_eq!(charges, 1);
+            rows.push(vec![
+                stage,
+                charges as u64,
+                saved["model_calls"].as_u64().unwrap(),
+                saved["economics"]["summary_calls"].as_u64().unwrap(),
+                u64::from(saved["cost_known"] == true),
+                (saved["cost_usd"].as_f64().unwrap() * 100.).round() as u64,
+            ]);
+        }
+    }
+    observe("summaryRecovery.json", &rows);
+}
+
+#[test]
+fn summary_admission_preserves_usage_and_blocks_ambiguous_retries() {
+    let mut rows = vec![];
+    for (case, status) in [500, 502, 503, 504, 408, 200, 200, 400, 200, 0, 0, 0, 0]
+        .into_iter()
+        .enumerate()
+    {
+        let f = Fixture::new();
+        let sdk = case >= 10;
+        let original = seed(
+            &f,
+            if sdk { "copilot" } else { "openai-responses" },
+            Outcome::Accepted,
+        );
+        let mut config = f.read("task/config.json");
+        config["stream_max_retries"] = json!(1);
+        let mut cmd = f.cmd(&[
+            "--allow-bash",
+            "--timeout-s",
+            "5",
+            "run-session",
+            "task",
+            "--json",
+        ]);
+        if sdk {
+            // An explicit rejection can proceed to the ordinary call. A
+            // local timeout after handing off the request must stop instead.
+            let script = match case {
+                10 => "IFS= read -r request; sleep 3",
+                11 => r#"IFS= read -r request; echo '{"error":"denied","status":403}'"#,
+                _ => r#"IFS= read -r request; echo '{"error":"SDK failure","status":400}'"#,
+            };
+            let _ = super::copilot::adapter(&f, script, json!({}));
+            config.as_object_mut().unwrap().remove("api_base");
+            config.as_object_mut().unwrap().remove("request_extra");
+            config["stream_idle_timeout_ms"] = json!(300);
+            cmd.env("CODER_COPILOT_PYTHON", f.home.path().join("adapter"))
+                .env("GH_TOKEN", "fixture");
+        } else if case == 9 {
+            let addr = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap();
+            config["api_base"] = json!(format!("http://{addr}"));
+            config["request_max_retries"] = json!(0);
+        }
+        fs::write(f.home.path().join("task/config.json"), config.to_string()).unwrap();
+        let child = cmd.spawn().unwrap();
+        if status != 0 {
+            let req = f.request("/responses");
+            let usage = json!({"input_tokens":18,"output_tokens":2,"cost_usd":0.02,"input_tokens_details":{"cached_tokens":7}});
+            match case {
+                5 => reply(
+                    req,
+                    status,
+                    json!({"status":"failed","output":[],"usage":usage}),
+                ),
+                6 | 7 => reply(
+                    req,
+                    status,
+                    json!({"error":{"message":"failed"},"usage":usage}),
+                ),
+                8 => super::events(
+                    req,
+                    json!({"type":"response.failed","response":{"usage":usage,"error":{"message":"failed"}}}),
+                ),
+                _ => reply(req, status, json!({"error":{"message":"gateway timeout"}})),
+            }
+        }
+        let out = child.wait_with_output().unwrap();
+        let report = String::from_utf8_lossy(&out.stdout);
+        let meta = f.read("task/.state/meta.json");
+        assert!(
+            f.server.try_recv().unwrap().is_none(),
+            "case {case}: {report}"
+        );
+        if sdk {
+            assert_eq!(
+                super::copilot::pids(&f).lines().count(),
+                if case == 11 { 2 } else { 1 },
+                "{report}"
+            );
+        }
+        assert_eq!(f.read("task/transcript.json"), original);
+        let log = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
+        let failed = log
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find(|e| e["type"] == "compaction_failed")
+            .unwrap_or_else(|| panic!("case {case}: {report}"));
+        let label = failed["economics"].as_str().unwrap();
+        assert!(!label.contains("next step"));
+        let expected = match case {
+            5..=8 => "Compaction cost $0.020",
+            9 | 11 => "Compaction cost $0.000",
+            _ => "Compaction cost unknown",
+        };
+        assert_eq!(label, expected, "case {case}: {report}");
+        rows.push(vec![
+            case as u64,
+            meta["economics"]["summary_calls"].as_u64().unwrap(),
+            u64::from(meta["cost_known"] == true),
+            (meta["cost_usd"].as_f64().unwrap() * 100.).round() as u64,
+            meta["cached_tokens"].as_u64().unwrap(),
+            log.lines()
+                .filter(|l| {
+                    l.contains("\"type\":\"request_start\"")
+                        || l.contains("\"kind\":\"request_start\"")
+                })
+                .count() as u64,
+            report.matches("\"type\":\"retry\"").count() as u64,
+        ]);
+    }
+    observe("summaryAdmission.json", &rows);
+}
+
+#[test]
+fn unresolved_summary_stops_automatic_replay_across_overflow_and_restart() {
+    let mut rows = Vec::new();
+    for interrupted in [false, true] {
+        let f = Fixture::new();
+        seed(&f, "openai-responses", Outcome::Resume);
+        let mut cfg = f.read("task/config.json");
+        cfg["context_window"] = json!(20000);
+        cfg["max_cost_usd"] = Value::Null;
+        cfg["request_max_retries"] = json!(0);
+        fs::write(f.home.path().join("task/config.json"), cfg.to_string()).unwrap();
+        let mut sent = 0;
+        let mut first = None;
+        for launch in 0..3 {
+            let mut child = resume(&f);
+            let start = Instant::now();
+            let mut main = 0;
+            while child.try_wait().unwrap().is_none() {
+                assert!(start.elapsed() < Duration::from_secs(8));
+                let Some(mut req) = f.server.recv_timeout(Duration::from_millis(20)).unwrap()
+                else {
+                    continue;
+                };
+                let data = body(&mut req);
+                if data["tools"] == json!([]) {
+                    sent += 1;
+                    let stamp = f.read("task/.state/meta.json")["summary_submission"]["id"].clone();
+                    assert!(stamp.is_string());
+                    first.get_or_insert(stamp);
+                    if interrupted && launch == 0 {
+                        child.kill().unwrap();
+                        child.wait().unwrap();
+                        break;
+                    }
+                    reply(req, 504, json!({"error":{"message":"gateway timeout"}}));
+                } else {
+                    main += 1;
+                    reply(req, 400, json!({"error":{"message":"prompt is too long"}}));
+                }
+            }
+            if interrupted && launch == 0 {
+                continue;
+            }
+            let out = child.wait_with_output().unwrap();
+            let meta = f.read("task/.state/meta.json");
+            assert_eq!(meta["status"], "context_full", "{out:?}");
+            let journal = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
+            let postings: Vec<Value> = journal
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|e| e["purpose"] == "compaction" && e["type"] == "usage")
+                .collect();
+            assert_eq!(sent, 1, "duplicate automatic submission on launch {launch}");
+            rows.push(vec![
+                interrupted.into(),
+                launch,
+                sent,
+                main,
+                postings.len() as u64,
+                (postings[0]["billing_id"] == *first.as_ref().unwrap()).into(),
+                meta["economics"]["summary_calls"].as_u64().unwrap(),
+                (meta["cost_known"] == true).into(),
+            ]);
+        }
+    }
+    observe("summaryReplay.json", &rows);
 }

@@ -78,6 +78,10 @@ fn stats_read_usage_even_when_the_provider_config_cannot_resume() {
     ] {
         assert!(by_model.contains(row), "{by_model}");
     }
+    assert!(
+        by_model.lines().all(|line| !line.contains("% cached")),
+        "{by_model}"
+    );
     let total = stats(&f, &[]);
     assert!(
         total.contains(
@@ -439,4 +443,88 @@ fn repeated_snapshots_do_not_hide_a_counter_reset() {
         ),
         "{grouped}"
     );
+}
+
+#[test]
+fn recovered_receipts_keep_original_day_and_count_once_across_forks() {
+    let f = Fixture::new();
+    let child = f.task(&[]);
+    let mut response = super::text("done");
+    response["usage"] = json!({"input_tokens":10,"output_tokens":1,"cost_usd":0.01});
+    super::reply(f.request("/responses"), 200, response);
+    success(child);
+    let dir = super::runtime::session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let meta_path = dir.join(".state/meta.json");
+    let mut meta: Value = serde_json::from_slice(&fs::read(&meta_path).unwrap()).unwrap();
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        - 2 * 86400;
+    // An already debited summary, interrupted before journal append.
+    meta["billing_receipt"] = json!({"type":"usage","purpose":"compaction","billing_id":"shared-summary",
+        "model":"summary-model","ts":ts,"cost_usd":0.12,"input_tokens":50,"output_tokens":3});
+    meta["model_calls"] = json!(2);
+    meta["cost_usd"] = json!(0.13);
+    meta["input_tokens"] = json!(60);
+    meta["output_tokens"] = json!(4);
+    fs::write(&meta_path, meta.to_string()).unwrap();
+    let mut rows = vec![];
+    for stage in 0..4 {
+        if stage > 0 {
+            let mut cmd = f.cmd(&["--resume", id, "--plain"]);
+            if stage == 1 {
+                cmd.arg("--fork");
+            }
+            success(cmd.spawn().unwrap());
+        }
+        let all = stats(&f, &[]);
+        let day = stats(&f, &["--days", "1"]);
+        let by_model = stats(&f, &["--by-model"]);
+        assert!(
+            all.contains("2 calls · 60 input · 4 output · $0.130000"),
+            "stage {stage}: {all}"
+        );
+        assert!(
+            day.contains("1 call · 10 input · 1 output · $0.010000"),
+            "stage {stage}: {day}"
+        );
+        assert!(
+            by_model.contains("summary-model · 7 days · 1 call"),
+            "{by_model}"
+        );
+        let mut charges = vec![];
+        for entry in fs::read_dir(dir.parent().unwrap()).unwrap() {
+            let journal =
+                fs::read_to_string(entry.unwrap().path().join("log/journal.jsonl")).unwrap();
+            charges.extend(
+                journal
+                    .lines()
+                    .filter_map(|s| serde_json::from_str::<Value>(s).ok())
+                    .filter(|v| v["billing_id"] == "shared-summary"),
+            );
+        }
+        let calls = |s: &str| {
+            s.split(" · ")
+                .nth(2)
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+        };
+        rows.push(vec![
+            stage,
+            charges.len() as u64,
+            calls(&all),
+            calls(&day),
+            charges
+                .iter()
+                .filter(|v| v["ts"].as_f64() == Some(ts as f64))
+                .count() as u64,
+        ]);
+    }
+    super::design::observe("forkBilling.json", &rows);
 }

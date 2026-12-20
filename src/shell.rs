@@ -134,7 +134,7 @@ pub fn spec() -> Value {
 /// produces context. The result is prose and can never be executed as input.
 pub(crate) fn manual(line: &str, session: Option<&Path>, control: &Control) -> Option<String> {
     if !policy::may_run(control.allow_bash, session.is_some()) {
-        ui_eprintln!("Start with --allow-bash to run commands.");
+        ui_eprintln!("Start with --allow-bash or use /tools in full-screen chat.");
         return None;
     }
     let raw = line.strip_prefix('!')?;

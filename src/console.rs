@@ -107,11 +107,16 @@ pub fn run(
         !cli.fork || resumed,
         "Select a session to fork with --resume ID or -c"
     );
+    ensure!(
+        !cli.switch_provider || resumed,
+        "Select a session with --resume ID or -c to switch providers"
+    );
     let mut route = match previous.as_ref() {
+        Some(_) if cli.switch_provider => Route::new(&cli, settings)?,
         Some(r) => {
             ensure!(
                 cli.auth.is_none(),
-                "A resumed session retains its authentication mode"
+                "A resumed session retains its authentication mode. Use --switch-provider to change it."
             );
             let ignored = [
                 ("--provider", cli.provider.is_some()),
@@ -122,7 +127,10 @@ pub fn run(
             .filter_map(|(flag, supplied)| supplied.then_some(flag))
             .collect::<Vec<_>>();
             if !ignored.is_empty() {
-                ui_eprintln!("Ignored for a resumed session: {}.", ignored.join(", "));
+                ui_eprintln!(
+                    "Ignored for a resumed session: {}. Use --switch-provider to change connections.",
+                    ignored.join(", ")
+                );
             }
             let mut route = r.route.clone();
             if let Some(model) = &cli.model {
@@ -151,10 +159,14 @@ pub fn run(
                 },
             ));
         }
-    } else if (!resumed || cli.model.is_some()) && settings["benchmark"] != true {
+    } else if (!resumed || cli.switch_provider || cli.model.is_some())
+        && settings["benchmark"] != true
+    {
         crate::catalog::fit(store, &mut route);
     }
-    if prompt.is_some()
+    if cli.switch_provider {
+        transport::check_credentials(store, &route)?;
+    } else if prompt.is_some()
         && let Err(error) = transport::preflight(store, &route)
     {
         return Ok(crate::startup_error(&cli, error));
@@ -171,7 +183,7 @@ pub fn run(
             return Ok(ExitCode::SUCCESS);
         }
         if transport::preflight(store, &route).is_err() {
-            setup_message = Some(match crate::setup::sign_in(store, &route, "", &cli, true) {
+            setup_message = Some(match crate::setup::sign_in(store, &route, "", true) {
                 Ok(login) => {
                     if let Some((next, _)) = login.next {
                         route = next;
@@ -240,7 +252,9 @@ pub fn run(
     if prompt.is_some() {
         session.set_bash(driver.cli.allow_bash)?;
     }
-    if resumed {
+    if driver.cli.switch_provider {
+        session.change_connection(store, &mut route, settings)?;
+    } else if resumed {
         session.apply_run_options(
             store,
             RunOptions {
@@ -439,6 +453,7 @@ pub fn run(
                 if is_command(line) {
                     match driver.slash(&mut session, &mut route, &input, &mut setup_message) {
                         Ok(true) => break,
+                        Err(e) if e.is::<crate::session::SwitchFailed>() => return Err(e),
                         Ok(false) => continue,
                         Err(e) => {
                             let cmd = line.split_whitespace().next().unwrap_or("");
@@ -451,8 +466,10 @@ pub fn run(
             if let Err(error) = transport::preflight(store, &route) {
                 if crate::terminal::enabled() {
                     crate::terminal::restore(input);
-                    match driver.login(&mut session, &mut route, "", &mut setup_message, true) {
+                    match driver.login(&mut session, &mut route, Some(""), &mut setup_message, true)
+                    {
                         Ok(true) => break,
+                        Err(e) if e.is::<crate::session::SwitchFailed>() => return Err(e),
                         Ok(false) => (),
                         Err(e) => ui_eprintln!("{e:#}"),
                     }
@@ -466,7 +483,15 @@ pub fn run(
                 .turn(&mut session, &route, line, Some(&input))
                 .and_then(|turn| turn.answer)
             {
-                ui_eprintln!("{error:#}");
+                // The TUI receipt already displays a bare interruption. Keep
+                // any additional diagnostics, and never hide plain-mode errors.
+                let message = format!("{error:#}");
+                if !crate::terminal::enabled()
+                    || driver.receipt != Some("interrupted")
+                    || message != "Interrupted"
+                {
+                    ui_eprintln!("{message}");
+                }
             }
         }
     }
@@ -619,33 +644,29 @@ impl Console<'_> {
         &mut self,
         s: &mut Session,
         route: &mut Route,
-        args: &str,
+        service: Option<&str>,
         notice: &mut Option<String>,
         draft: bool,
     ) -> Result<bool> {
-        let mut login =
-            crate::setup::sign_in(self.store, route, args, &self.cli, s.items.is_empty())?;
+        let empty = !s.resumed
+            && s.items.is_empty()
+            && s.record.title.is_empty()
+            && !s.dir.0.join("messages.json").try_exists()?;
+        let mut login = match service {
+            Some(args) => crate::setup::sign_in(self.store, route, args, empty)?,
+            None => crate::setup::provider(self.store, route, empty)?,
+        };
         if draft && (login.next.is_some() || transport::preflight(self.store, route).is_ok()) {
             login
                 .message
                 .push_str(" Your message is back in the input. Enter sends it.");
         }
-        if let Some((next, settings)) = login.next {
-            let fresh = self.new_session(s, &next, &settings, s.record.turn_limit())?;
-            // Only retire the untouched placeholder created by this process.
-            // Resumed sessions and conversations with user data stay available.
-            if !s.resumed
-                && s.record.title.is_empty()
-                && s.items.is_empty()
-                && !s.dir.0.join("messages.json").exists()
-                && !s.dir.0.join("task.md").exists()
-                && let Err(error) = history::trash(self.store, &s.record, &s.dir)
-            {
-                ui_eprintln!("Could not retire the empty session: {error}");
-            }
-            self.settings = settings;
+        if let Some((mut next, settings)) = login.next {
+            let home = crate::config::settings(self.store)?;
+            s.change_connection(self.store, &mut next, &settings)?;
+            self.settings = home;
             *route = next;
-            *s = fresh;
+            // Re-enter the selection loop to resolve Bash for the new identity.
             *notice = Some(login.message);
             return Ok(true);
         }
@@ -700,8 +721,19 @@ impl Console<'_> {
             return Ok(false);
         }
         match cmd {
+            "/tools" => {
+                ensure!(args.is_empty(), "Use /tools to choose Bash access.");
+                bash::tools(self.store, s, &mut self.control, self.cli.no_bash)?;
+            }
             "/login" if crate::terminal::enabled() => {
-                return self.login(s, route, args, notice, false);
+                return self.login(s, route, Some(args), notice, false);
+            }
+            "/provider" if crate::terminal::enabled() => {
+                ensure!(
+                    args.is_empty(),
+                    "Use /provider to select a saved connection."
+                );
+                return self.login(s, route, None, notice, false);
             }
             "/logout" if crate::terminal::enabled() => {
                 crate::setup::sign_out(self.store, self.oauth, route, args)?;
@@ -909,7 +941,7 @@ impl Console<'_> {
                             return Err(error);
                         }
                         crate::terminal::restore(input.clone());
-                        return self.login(s, route, "", notice, true);
+                        return self.login(s, route, Some(""), notice, true);
                     }
                     self.turn(s, route, &task, Some(input))?.answer?;
                 } else if crate::terminal::enabled() {

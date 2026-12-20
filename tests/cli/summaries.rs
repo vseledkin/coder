@@ -61,12 +61,23 @@ fn print_keeps_step_titles_on_stderr_and_replays_the_original_bodies() {
     let dir = session(&f);
     let id = dir.file_name().unwrap().to_str().unwrap();
     let mut term = Terminal::sized(&f, &["--resume", id], 28, 110);
-    term.wait("◇ Explored the project");
-    term.wait("First paragraph.");
-    term.wait("◇ Checked tests.");
-    term.wait("Second paragraph.");
-    term.wait("KEEP THIS ENDING");
-    term.wait("Last paragraph.");
+    term.wait(" ├─ ◇ Explored the project");
+    term.wait(" │  First paragraph.");
+    term.wait(" ├─ ◇ Checked tests.");
+    term.wait(" │  Second paragraph.");
+    term.wait(" │  Last paragraph.");
+    let replay = term.visible();
+    let title = replay
+        .split_once(" ├─ ◇ 界")
+        .unwrap()
+        .1
+        .split_once("\n │  Last paragraph.")
+        .unwrap()
+        .0;
+    assert_eq!(
+        format!("界{}", title.replace("\n │  ", "")),
+        saved[2]["text"].as_str().unwrap().lines().next().unwrap()
+    );
     term.wait("All done");
     term.finish();
 
@@ -115,10 +126,17 @@ fn a_cancelled_step_keeps_the_active_title_without_claiming_completion() {
     write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{chunk}\r\n",chunk.len()).unwrap();
     stream.flush().unwrap();
     term.wait_for("Checking the server", "Still running.");
+    term.send("later\r");
+    term.wait("later");
     term.send("\x1b");
-    term.wait("Interrupted");
-    term.wait_for("◇ Checking the server", "Checked the server");
-    term.wait("Still running.");
+    term.wait(" ╰─ × Interrupted");
+    term.wait_for(" ├─ ◇ Checking the server", "Checked the server");
+    term.wait(" │  Still running.");
+    term.wait(" ├─ Not sent · 1 back in the input");
+    assert_eq!(term.visible().matches("Interrupted").count(), 1);
+    term.wait("› later");
+    term.send("\x15");
+    term.wait("Ask anything");
     drop(stream);
     term.finish();
 }

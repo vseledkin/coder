@@ -77,6 +77,10 @@ if lake env lean --run "$PWD/Suite.lean" "$dir/missing" "$mode" > "$dir/missing.
     exit 1
 fi
 echo 'Lean rejected the missing Rust result as expected.'
+# The release checker consumes Python 3.11+ and OpenSSH, not Cargo. Keep its
+# receipt separate from the exact Rust inventory audited in Suite.lean.
+(cd .. && python3 verification/release_evidence.py) > "$dir/releaseGate.json"
+echo releaseGate >> "$dir/observations"
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
 cp ../src/transport/faults.rs "$dir/faults.rs"
@@ -106,148 +110,147 @@ cp ../src/session/recovery.rs "$dir/recovery.rs"
 cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
-# The kernel can reduce the generated source strings directly. Using
-# decide +kernel avoids a second expensive reduction by the elaborator.
+# Audit.lean builds kernel-checked proofs of the complete source equalities.
 cat >> "$dir/Replay.lean" <<'EOF'
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedTraceDeltaSource : (include_str "delta.rs") = Coder.TraceDelta.source := by decide +kernel
+theorem checkedTraceDeltaSource : (include_str "delta.rs") = Coder.TraceDelta.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTraceDeltaSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedVimSource : (include_str "count.rs") = Coder.Vim.source := by decide +kernel
+theorem checkedVimSource : (include_str "count.rs") = Coder.Vim.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedVimSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedProgressSource : (include_str "reminder.rs") = Coder.Progress.source := by decide +kernel
+theorem checkedProgressSource : (include_str "reminder.rs") = Coder.Progress.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedProgressSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedChoiceSource : (include_str "choice.rs") = Coder.Choice.source := by decide +kernel
+theorem checkedChoiceSource : (include_str "choice.rs") = Coder.Choice.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedChoiceSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedFaultsSource : (include_str "faults.rs") = Coder.Faults.source := by decide +kernel
+theorem checkedFaultsSource : (include_str "faults.rs") = Coder.Faults.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedFaultsSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedHooksSource : (include_str "hooks.rs") = Coder.Hooks.source := by decide +kernel
+theorem checkedHooksSource : (include_str "hooks.rs") = Coder.Hooks.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedHooksSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedInvocationSource : (include_str "invocation.rs") = Coder.Invocation.source := by decide +kernel
+theorem checkedInvocationSource : (include_str "invocation.rs") = Coder.Invocation.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedInvocationSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedImportsSource : (include_str "duplicates.rs") = Coder.Imports.source := by decide +kernel
+theorem checkedImportsSource : (include_str "duplicates.rs") = Coder.Imports.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedImportsSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedWorktreeSource : (include_str "registration.rs") = Coder.Worktree.source := by decide +kernel
+theorem checkedWorktreeSource : (include_str "registration.rs") = Coder.Worktree.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedWorktreeSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedRetrySource : (include_str "plan.rs") = Coder.Retry.source := by decide +kernel
+theorem checkedRetrySource : (include_str "plan.rs") = Coder.Retry.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedRetrySource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedTrustSource : (include_str "trust.rs") = Coder.Trust.source := by decide +kernel
+theorem checkedTrustSource : (include_str "trust.rs") = Coder.Trust.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTrustSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedSelectionSource : (include_str "selection.rs") = Coder.Selection.source := by decide +kernel
+theorem checkedSelectionSource : (include_str "selection.rs") = Coder.Selection.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSelectionSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedRetentionSource : (include_str "retention.rs") = Coder.Retention.source := by decide +kernel
+theorem checkedRetentionSource : (include_str "retention.rs") = Coder.Retention.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedRetentionSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedToolResultSource : (include_str "outcome.rs") = Coder.ToolResult.source := by decide +kernel
+theorem checkedToolResultSource : (include_str "outcome.rs") = Coder.ToolResult.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedToolResultSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPaginationSource : (include_str "pagination.rs") = Coder.Pagination.source := by decide +kernel
+theorem checkedPaginationSource : (include_str "pagination.rs") = Coder.Pagination.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPaginationSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedFramingSource : (include_str "framing.rs") = Coder.Framing.source := by decide +kernel
+theorem checkedFramingSource : (include_str "framing.rs") = Coder.Framing.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedFramingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPasteSource : (include_str "paste.rs") = Coder.Paste.source := by decide +kernel
+theorem checkedPasteSource : (include_str "paste.rs") = Coder.Paste.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPasteSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPricingSource : (include_str "partition.rs") = Coder.Pricing.source := by decide +kernel
+theorem checkedPricingSource : (include_str "partition.rs") = Coder.Pricing.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPricingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedAccountingSource : (include_str "evidence.rs") = Coder.Accounting.source := by decide +kernel
+theorem checkedAccountingSource : (include_str "evidence.rs") = Coder.Accounting.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedAccountingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 800000 in
-theorem checkedManualSource : (include_str "policy.rs") = Coder.Manual.source := by decide +kernel
+theorem checkedManualSource : (include_str "policy.rs") = Coder.Manual.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedManualSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedInputSource : (include_str "origin.rs") = Coder.Steering.source := by decide +kernel
+theorem checkedInputSource : (include_str "origin.rs") = Coder.Steering.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedInputSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedSpendingSource : (include_str "admission.rs") = Coder.Spending.source := by decide +kernel
+theorem checkedSpendingSource : (include_str "admission.rs") = Coder.Spending.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSpendingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedCompactionSource : (include_str "options.rs") = Coder.Compaction.source := by decide +kernel
+theorem checkedCompactionSource : (include_str "options.rs") = Coder.Compaction.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedCompactionSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPairsSource : (include_str "boundary.rs") = Coder.Pairs.source := by decide +kernel
+theorem checkedPairsSource : (include_str "boundary.rs") = Coder.Pairs.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPairsSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedJournalSource : (include_str "recovery.rs") = Coder.Journal.source := by decide +kernel
+theorem checkedJournalSource : (include_str "recovery.rs") = Coder.Journal.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedJournalSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPlaybackSource : (include_str "playback.rs") = Coder.Playback.source := by decide +kernel
+theorem checkedPlaybackSource : (include_str "playback.rs") = Coder.Playback.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPlaybackSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedTerminalSource : (include_str "terminal.rs") = Coder.Terminal.source := by decide +kernel
+theorem checkedTerminalSource : (include_str "terminal.rs") = Coder.Terminal.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTerminalSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedImageBoundarySource : (include_str "image.rs") = Coder.ImageBoundary.source := by decide +kernel
+theorem checkedImageBoundarySource : (include_str "image.rs") = Coder.ImageBoundary.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedImageBoundarySource]
 EOF
 while IFS= read -r name; do
@@ -278,9 +281,9 @@ reject_changed_source() {
         echo 'import Coder'
         echo 'set_option maxRecDepth 8192 in'
         echo 'set_option maxHeartbeats 1200000 in'
-        # Ordinary decide short-circuits a mismatch faster than kernel reduction.
+        # Require an independent refutation, not a failure of the source tactic.
         sed -n "/^theorem checked${name}Source /s/\"$file.rs\"/\"$file-mutated.rs\"/p" "$dir/Replay.lean" |
-            sed 's/by decide +kernel$/by decide/'
+            sed 's/by check_source$/by decide/'
     } > "$dir/${name}SourceMutation.lean"
     log="$dir/$file-mutation.log"
     if lake env lean -s65536 "$dir/${name}SourceMutation.lean" > "$log" 2>&1 ||
@@ -343,6 +346,7 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation releaseGate 'publishing without immutable releases' 's/\[1,0,/[1,1,/'
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'
 reject_changed_observation terminalJourney 'a different screenshot in the resumed terminal request' \
@@ -354,6 +358,13 @@ reject_changed_observation hookLists 'a valid hook run before a malformed entry'
 reject_changed_observation launchConflicts 'a trust change during a rejected launch' 's/\[0,2,1,1\]/[0,2,0,1]/'
 reject_changed_observation choicePackets 'accepting two primary choices' 's/\[0,3,0,0,2,1/[2,3,0,0,2,1/'
 reject_changed_observation primaryChoice 'a command executed from another alternative' 's/1,1,0,1,35/1,1,1,2,35/'
+reject_changed_observation scrollNotices 'a notice displacing the live reply' 's/1,21,30/1,20,29/'
+reject_changed_observation scrollRetention 'an eviction moving the anchored note' 's/10001,9978,9988/10001,9979,9989/'
+reject_changed_observation scrollAnchor 'a viewport drifting three lines as the agent writes' 's/45,21,30/45,24,33/'
+reject_changed_observation ptyGeometry 'the parent terminal overriding the fixture window' 's/22,98,22,98/22,98,24,80/'
+reject_changed_observation promptReload 'a stale prompt after a same-stamp edit' 's/101,32,49,32,60/101,32,48,32,60/'
+reject_changed_observation promptReload 'a duplicate progress section on the second reload' 's/\[1,1,1,1\]/[1,1,2,1]/'
+reject_changed_observation promptReload 'a rewritten placeholder on disk' 's/123,116,114,97,110/60,116,114,97,110/'
 reject_changed_observation progressNotes 'an invisible update resetting the reminder budget' 's/1,1,1,1,1,1,2/0,1,1,1,1,1,2/'
 reject_changed_observation timedNotes 'an early reminder after 59 seconds' 's/0,1,0,0,2/0,1,0,2,0/'
 reject_changed_observation vimCounts 'a counted deletion removing the entire draft' \
@@ -364,6 +375,10 @@ reject_changed_observation uniqueUsage 'a repeated snapshot billed as another ca
     's/\[1,20,1,1,1\]/[2,20,1,2,1]/'
 reject_changed_observation ignoredPaths 'an ignored file overwritten during merge' \
     's/\[0,0,0,1,0\]/[0,1,1,0,0]/'
+reject_changed_observation heartbeatRecovery 'an interrupted stream resetting the retry count' 's/1,2,0/1,1,0/'
+reject_changed_observation shellReadiness 'advertising idle shortcuts before the shell exits' \
+    's/1,0,0,0\],\[1,0,0,0/1,0,0,0],[0,0,1,1/'
+reject_changed_observation heartbeatDeadlines 'a heartbeat extending the stall deadline' 's/100,1,0,0,0/100,1,150,0,0/'
 reject_changed_observation retryLayers 'a second request after a zero wait budget' \
     's/\[1,1,0\]/[1,2,0]/'
 reject_changed_observation folderTrust 'a refusal also revoking trust in a neighboring folder' \
@@ -384,6 +399,26 @@ reject_changed_observation followups 'a follow-up charged to the completed turn'
     's/\[2,0,3,2,0,1,1,1\]/[2,0,2,1,0,0,2]/'
 reject_changed_observation spending 'a blocked ACP prompt saved in the transcript' \
     's/\[0,1,2,0,0,1,0,0,0,0\]/[0,1,2,0,0,1,1,0,0,0]/'
+reject_changed_observation switchPrices 'old provider rates bypassing the cap' \
+    's/1001000000000,0/2000000000,1/'
+reject_changed_observation summaryReplay 'a second summary after overflow' \
+    's/0,0,1,1,1,1,1,0/0,0,2,1,1,1,1,0/'
+reject_changed_observation summaryAdmission 'replaying a possible gateway charge' \
+    's/3,1,0,0,0,0,0/3,1,0,0,0,0,1/'
+reject_changed_observation pendingBilling 'debiting an interrupted tool result twice' \
+    's/2,1,1,12,1/2,2,1,24,1/'
+reject_changed_observation forkBilling 'billing an inherited receipt twice' \
+    's/2,2,2,1,2/2,2,3,1,2/'
+reject_changed_observation summaryRecovery 'reappending an already journaled summary' \
+    's/2,1,2,1,1,2/2,2,2,1,1,2/'
+reject_changed_observation legacyLedger 'losing measured cache reads on v2 reopen' \
+    's/2,70000,11000,5000,0/2,70000,11000,0,0/'
+reject_changed_observation compactionTotals 'adding summary charges again after the split' \
+    's/66000,10000,730000/66000,10000,900000/'
+reject_changed_observation economicRecovery 'losing the recorded reduction on resume' \
+    's/2,1,1,11000,1,31000000000/2,1,1,0,1,31000000000/'
+reject_changed_observation sessionEconomics 'counting a summary charge twice' \
+    's/520000,130000000000/520000,260000000000/'
 reject_changed_observation priceRuler 'the divider at the start of the green reserve' \
     's/\[0,88,255616,23,23,21,23,88,46\]/[0,88,255616,21,23,21,23,88,42]/'
 reject_changed_observation priceRuler 'a custom reserve stranded at the end of the physical window' \
@@ -482,6 +517,20 @@ reject_changed_observation resolvedCatalog 'a stale OpenAI context limit' \
     's/1050000,0,128000/272000,0,128000/'
 reject_changed_observation pickerScope 'a stale login supplying suggestions' \
     's/\[0,1,2,0,0\]/[0,1,2,0,1]/'
+reject_changed_observation toolsRepair 'a stale grant after retrying Disable' \
+    's/0,1\],\[0,0/0,1],[0,1/'
+reject_changed_observation toolsMenu 'a manual command running after Bash was disabled' \
+    's/1,1,1,1\],\[0,0,0,0/1,1,1,1],[0,0,1,0/'
+reject_changed_observation conversionPairs 'an encrypted provider record crossing endpoints' \
+    's/0,0,6,0,1,1,1,0/0,0,6,0,1,1,1,1/'
+reject_changed_observation conversionPairs 'a result attached to the wrong tool call' \
+    's/11,12,21,22/11,12,22,21/'
+reject_changed_observation terminalSwitch 'a login sending the restored draft' \
+    's/\[2,0,0,1,0,1,1,1,1\]/[2,0,0,1,0,0,1,1,2]/'
+reject_changed_observation providerSwitch 'anonymous fallback after credential loss' \
+    's/\[0,3,4,0\]/[0,3,5,1]/'
+reject_changed_observation providerSwitch 'a switched provider using the original key' \
+    's/\[1,0,2,1,0,0,1,1,1,1,1,2\]/[1,0,1,1,0,0,1,1,1,1,1,2]/'
 reject_changed_observation codexLifecycle 'automatic adoption of a different Codex user' \
     's/\[2,0,1,1,1,1,1\]/[2,0,2,2,1,1,1]/'
 reject_changed_observation codexLogin 'a cancelled Codex login replacing the active profile' \

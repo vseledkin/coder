@@ -14,7 +14,7 @@ use std::{env, path::PathBuf};
 const INSTALL: &str = "Enable Vertex AI with cargo build --features vertex.";
 const LOGIN: &str = "Not signed in to Google Cloud. Run `gcloud auth application-default login`.";
 
-pub(crate) fn vertex(store: &Store, args: &Login) -> Result<()> {
+pub(crate) fn vertex(store: &Store, args: &Login) -> Result<serde_json::Value> {
     ensure!(cfg!(feature = "vertex"), INSTALL);
     let preset = config::preset(args)?;
     let label = field(&config::SERVICES[&args.service], "label").context("Unknown service")?;
@@ -23,12 +23,12 @@ pub(crate) fn vertex(store: &Store, args: &Login) -> Result<()> {
         .and_then(|(_, path)| path.split('/').next())
         .context("Missing Google Cloud project ID")?
         .to_owned();
-    config::switch(store, preset, label)?;
+    config::switch_profile(store, &preset, label, None)?;
     ui_println!("New sessions use {label} in the project {project}.");
     if let Err(error) = google_ready() {
         ui_eprintln!("{error}");
     }
-    Ok(())
+    Ok(preset)
 }
 
 fn named_file() -> Option<PathBuf> {

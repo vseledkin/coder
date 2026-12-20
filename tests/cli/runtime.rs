@@ -1673,10 +1673,21 @@ fn finder_drops_survive_split_reads_without_selecting_path_suffixes() {
                 fs::write(&path, b"replacement").unwrap();
                 format!("{prefix} @\"{}\" now", path.display())
             }
-            None => format!("{left}{right}"),
+            None => {
+                // The URL and .bak cases must remain literal through the end
+                // of the second read, before Enter can trigger submission.
+                let literal = format!("{left}{right}");
+                t.wait(&literal);
+                literal
+            }
         };
         t.send("\r");
-        let mut req = f.request("/responses");
+        let mut req = f
+            .server
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_or_else(|| t.missing_drop(i));
+        assert_eq!(req.url(), "/responses");
         let data = body(&mut req);
         let parts = data["input"].as_array().unwrap().last().unwrap()["content"]
             .as_array()

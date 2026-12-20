@@ -79,6 +79,7 @@ struct Status {
     budget: Option<crate::compaction::Budget>,
     price_break: Option<crate::usage::PriceBreak>,
     cost: Option<String>,
+    ratio: Option<String>,
 }
 enum Update {
     ManualSettings(Option<crate::control::Manual>),
@@ -314,7 +315,7 @@ pub fn help() {
             ("?", "show shortcuts"),
         ])
         .collect();
-    let width = terminal::size().map_or(80, |(w, _)| usize::from(w));
+    let width = output::size().map_or(80, |(w, _)| usize::from(w));
     let columns = (width / 38).clamp(1, 3);
     let rows = keys.len().div_ceil(columns);
     for i in 0..rows {
@@ -380,18 +381,19 @@ pub(crate) fn transcript_edit(session: &Session, event: &serde_json::Value) {
     }
 }
 
-pub(crate) fn context_edit(session: &Session, before: u64, after: u64) {
+pub(crate) fn context_edit(session: &Session, event: &serde_json::Value) {
+    let note = clean(&crate::history::compaction_note(event));
     if enabled() {
         send(Update::Edit {
             live: Some(Box::new(crate::console::Live::new(session))),
-            note: format!(
-                "Context compacted · {} → ~{} tokens · original transcript archived",
-                crate::history::grouped(before),
-                crate::history::grouped(after)
-            ),
-            counts: Some((before, after)),
-            animate: true,
+            note,
+            counts: event["tokens_before"]
+                .as_u64()
+                .zip(event["estimated_tokens_after"].as_u64()),
+            animate: event["type"] == "compaction",
         });
+    } else {
+        ui_eprintln!("{note}");
     }
 }
 pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
@@ -432,11 +434,14 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
         cwd: clean(&cwd.to_string_lossy()),
         budget: crate::compaction::budget(s, r),
         price_break: s.meter.price_break(),
-        cost: s
-            .meter
-            .known_cost()
-            .filter(|&v| v >= 0.01)
-            .map(|n| format!("{prefix}${n:.2}")),
+        ratio: s.meter.cache_ratio(),
+        cost: s.meter.known_cost().filter(|&v| v > 0.).map(|n| {
+            if n < 0.01 {
+                format!("{prefix}<$0.01")
+            } else {
+                format!("{prefix}${n:.2}")
+            }
+        }),
     }));
 }
 
@@ -464,15 +469,15 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
                 }
                 Some("assistant") => log.push(Entry::Reply(text)),
                 Some("transcript_edit") => {
-                    log.push(Entry::Note(crate::history::edit_note(&v), false))
+                    log.push(Entry::Branch(crate::history::edit_note(&v), true))
                 }
-                Some("compaction" | "compaction_failed") => log.push(Entry::Note(
+                Some("compaction" | "compaction_failed") => log.push(Entry::Branch(
                     clean(&crate::history::compaction_note(&v)),
-                    false,
+                    true,
                 )),
                 Some("reasoning") if full_summaries => {
-                    if let Some(note) = crate::reasoning::note(&text, true, true) {
-                        log.push(Entry::Note(note, true));
+                    if let Some(note) = crate::reasoning::summary(&text, true) {
+                        log.push(Entry::Summary(note));
                     }
                 }
                 Some("tool_call" | "tool_start") => {
@@ -662,7 +667,7 @@ impl Guard {
                     let _ = writeln!(io::stderr().lock(), "Terminal error: {e}. Try --plain.");
                 }
             } else {
-                let (w, size_height) = terminal::size().unwrap_or((80, 24));
+                let (w, size_height) = output::size().unwrap_or((80, 24));
                 let width = usize::from(w).max(8);
                 screen.log.close();
                 screen.log.layout(
@@ -742,7 +747,7 @@ struct Screen {
     input: String,
     cursor: usize,
     scroll: usize,
-    scroll_anchor: Option<(usize, usize, usize, usize)>,
+    scroll_anchor: Option<view::ScrollAnchor>,
     jump: Option<bool>,
     copy_rows: Vec<transcript::CopyText>,
     pressed_link: Option<Arc<str>>,
@@ -840,17 +845,24 @@ impl Screen {
         UPDATES.replace(prior);
         for update in rx.try_iter() {
             if let Update::Output(text, dim) = update {
-                self.log.push(Entry::Note(clean(text.trim_end()), dim));
+                self.notice(clean(text.trim_end()), dim);
             } else {
                 self.update(update);
             }
         }
         if let Err(error) = result {
-            self.log.push(Entry::Note(
-                clean(&format!("{command} failed, {error:#}")),
-                true,
-            ));
+            self.notice(clean(&format!("{command} failed, {error:#}")), true);
         }
+    }
+
+    // Capture the turn boundary on arrival, not when resizing or replaying
+    // cached rows. Standalone commands and help keep the full screen width.
+    fn notice(&mut self, text: String, dim: bool) {
+        self.log.push(if self.busy.is_some() {
+            Entry::Branch(text, dim)
+        } else {
+            Entry::Note(text, dim)
+        });
     }
 
     fn thought_title(&self) -> Option<&str> {
@@ -873,10 +885,10 @@ impl Screen {
             self.last_title = Some(title.to_owned());
         }
         if self.thinking == "full"
-            && let Some(note) = crate::reasoning::note(&self.thought, finished, true)
+            && let Some(note) = crate::reasoning::summary(&self.thought, finished)
         {
             self.log.close();
-            self.log.stream_entry(Entry::Note(note, true));
+            self.log.stream_entry(Entry::Summary(note));
         }
         self.thought.clear();
         self.thought_ready = false;
@@ -903,7 +915,7 @@ impl Screen {
                 }
                 let text = clean(&s);
                 if !text.trim().is_empty() {
-                    self.log.push(Entry::Note(text.trim_end().to_owned(), dim));
+                    self.notice(text.trim_end().to_owned(), dim);
                 }
             }
             Update::Tool(step) => {
@@ -956,16 +968,13 @@ impl Screen {
                 self.edit = None;
                 self.activity = Activity::default();
                 self.quit_warning = None;
+                self.log.close();
                 if !matches!(status.as_str(), "done" | "idle" | "replied") {
                     let count = self.restore_queue();
                     if count > 0 {
-                        self.log.push(Entry::Note(
-                            format!("Not sent · {count} back in the input"),
-                            true,
-                        ));
+                        self.notice(format!("Not sent · {count} back in the input"), true);
                     }
                 }
-                self.log.close();
                 let elapsed = self
                     .busy
                     .take()
@@ -981,7 +990,7 @@ impl Screen {
                 animate,
             } => {
                 self.log.close();
-                self.log.push(Entry::Note(note, false));
+                self.log.push(Entry::Branch(note, true));
                 self.status.live = live;
                 self.edit = None;
                 if let Some((before, after)) = counts
@@ -1052,6 +1061,7 @@ impl Screen {
                 self.last_escape = None;
                 self.commands = c;
                 self.scroll = 0;
+                self.scroll_anchor = None;
                 self.files = None;
                 self.files_loaded = None;
                 self.index = None;
@@ -1077,12 +1087,12 @@ impl Screen {
                     Ok(message) => message.to_string(),
                     Err(error) => format!("/context failed, {error}"),
                 };
-                self.log.push(Entry::Note(clean(&notice), true));
+                self.notice(clean(&notice), true);
                 let _ = done.send(());
             }
             Update::Suggestion(text) => self.suggestion = text,
             Update::Correct(text) => {
-                self.log.push(Entry::Note(self.command_hint(&text), true));
+                self.notice(self.command_hint(&text), true);
                 if self.input.is_empty() && self.prompt().is_none() {
                     self.set_input(text);
                     self.menu_closed = true;
@@ -1096,7 +1106,8 @@ impl Screen {
                     input.marks.clear();
                     input.text = text;
                 }
-                if matches!(self.log.entries.back(), Some(Entry::User(s)) if s == &input.text) {
+                if matches!(self.log.entries.back(), Some((_, Entry::User(s))) if s == &input.text)
+                {
                     self.log.entries.pop_back();
                     self.log.invalidate();
                 }
@@ -1176,7 +1187,7 @@ impl Screen {
         let mut pending = std::collections::VecDeque::new();
         let mut drawn = Instant::now();
         let mut reader = vt::Reader::default();
-        let mut size = terminal::size()?;
+        let mut size = output::size()?;
         self.appearance.attached = true;
         loop {
             if self.exit_signal.load(Ordering::Relaxed) != 0 {
@@ -1248,7 +1259,7 @@ impl Screen {
                 if let Some(error) = self.models.error.take()
                     && self.input.starts_with("/model")
                 {
-                    self.log.push(Entry::Note(clean(&error), true));
+                    self.notice(clean(&error), true);
                 }
                 dirty = true;
             }
@@ -1281,7 +1292,7 @@ impl Screen {
                         dirty = true;
                     }
                 }
-                if let Ok(new_size) = terminal::size()
+                if let Ok(new_size) = output::size()
                     && new_size != size
                 {
                     size = new_size;
@@ -1385,16 +1396,16 @@ impl Screen {
                         if let Some(url) = self.release_link((m.row, m.column))
                             && webbrowser::open(&url).is_err()
                         {
-                            self.log.push(Entry::Note(
+                            self.notice(
                                 "Could not open link in browser. Use /copy to copy the reply."
                                     .into(),
                                 true,
-                            ));
+                            );
                         }
                         if self.drag.take().is_some() && !self.selection.is_empty() {
                             let text = std::mem::take(&mut self.selection);
                             if let Err(err) = Self::clipboard(&text) {
-                                self.log.push(Entry::Note(err.to_string(), true));
+                                self.notice(err.to_string(), true);
                             }
                         }
                     }

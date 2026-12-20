@@ -1,4 +1,4 @@
-//! Translate visible turns and paired tool calls when a gateway changes APIs.
+//! Translate visible turns and paired tool calls across provider connections.
 
 // Rust guideline compliant 2026-08-12
 
@@ -326,6 +326,37 @@ fn chat(item: &Value, out: &mut Vec<Value>) {
     }
 }
 
+// Rebuild Responses records even for another Responses endpoint. Never
+// forward an opaque record, annotation or file handle by cloning the item.
+fn portable_response(item: &Value) -> Option<Value> {
+    match field(item, "type") {
+        Some("function_call") => Some(json!({
+            "type":"function_call", "call_id":field(item,"call_id")?,
+            "name":field(item,"name")?, "arguments":field(item,"arguments").unwrap_or("{}")
+        })),
+        Some("function_call_output") => {
+            let output = &item["output"];
+            let body = if output.is_array() {
+                Value::Array(parts(output, RESPONSES, false))
+            } else {
+                json!(plain(output))
+            };
+            Some(
+                json!({"type":"function_call_output", "call_id":field(item,"call_id")?, "output":body}),
+            )
+        }
+        Some("message") | None => {
+            let role = field(item, "role")?;
+            if !matches!(role, "user" | "assistant" | "system" | "developer") {
+                return None;
+            }
+            let body = parts(&item["content"], RESPONSES, role == "assistant");
+            (!body.is_empty()).then(|| json!({"type":"message","role":role,"content":body}))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn convert(items: &[Value], src: &str, dst: &str, messages: &mut [Value]) -> Vec<Value> {
     let mut out = Vec::with_capacity(items.len());
     let mut offsets = Vec::with_capacity(items.len());
@@ -334,18 +365,15 @@ pub(crate) fn convert(items: &[Value], src: &str, dst: &str, messages: &mut [Val
         let start = out.len();
         for item in batch {
             offsets.push(out.len());
-            if dst == RESPONSES {
-                expand(item, &mut out);
+            if src == RESPONSES {
+                expanded.extend(portable_response(item));
             } else {
-                let emit = if dst == ANTHROPIC { anthropic } else { chat };
-                if src == RESPONSES {
-                    emit(item, &mut out);
-                } else {
-                    expand(item, &mut expanded);
-                    for v in expanded.drain(..) {
-                        emit(&v, &mut out);
-                    }
-                }
+                expand(item, &mut expanded);
+            }
+            match dst {
+                RESPONSES => out.append(&mut expanded),
+                ANTHROPIC => expanded.drain(..).for_each(|v| anthropic(&v, &mut out)),
+                _ => expanded.drain(..).for_each(|v| chat(&v, &mut out)),
             }
         }
         // Images extracted from results become user messages. Keep every result
@@ -404,22 +432,75 @@ mod tests {
         ];
         let mut expected = history.clone();
         expected.remove(1);
-        for (via, next) in [(CHAT, ANTHROPIC), (ANTHROPIC, CHAT)] {
-            let mut items = convert(&history, RESPONSES, via, &mut []);
-            assert_eq!(items.len(), 4);
+        let mut rows = vec![];
+        let protocols = [RESPONSES, CHAT, ANTHROPIC];
+        for (source, via) in protocols.into_iter().enumerate() {
+            let mut items = if via == RESPONSES {
+                history.clone()
+            } else {
+                let converted = convert(&history, RESPONSES, via, &mut []);
+                assert_eq!(converted.len(), 4);
+                converted
+            };
+            items[0]["id"] = json!("bound-data");
+            items[0]["content"][0]["annotations"] = json!([{"file_id":"bound-data"}]);
+            items[1]["encrypted_content"] = json!("bound-data");
+            if via == RESPONSES {
+                items[3]["encrypted_content"] = json!("bound-data");
+                items[5]["provider_metadata"] = json!("bound-data");
+                items.push(json!({"type":"compaction","encrypted_content":"bound-data"}));
+                items
+                    .push(json!({"type":"new_internal","role":"assistant","content":"bound-data"}));
+            }
             if via == CHAT {
                 items[1]["reasoning_content"] = json!("omit");
-            } else {
+            } else if via == ANTHROPIC {
                 items[1]["content"].as_array_mut().unwrap().insert(
                     0,
                     json!({"type":"thinking","thinking":"omit","signature":"private"}),
                 );
             }
-            let other = convert(&items, via, next, &mut []);
-            assert_eq!(other.len(), 4);
-            assert!(!serde_json::to_string(&other).unwrap().contains("omit"));
-            assert_eq!(convert(&other, next, RESPONSES, &mut []), expected);
+            for (target, next) in protocols.into_iter().enumerate() {
+                let other = convert(&items, via, next, &mut []);
+                let serialized = serde_json::to_string(&other).unwrap();
+                assert!(!serialized.contains("omit"));
+                assert!(!serialized.contains("bound-data"), "{via} -> {next}");
+                if next == RESPONSES {
+                    assert_eq!(other, expected);
+                } else {
+                    assert_eq!(other.len(), 4);
+                    assert_eq!(convert(&other, next, RESPONSES, &mut []), expected);
+                }
+                let mut row = vec![
+                    source,
+                    target,
+                    other.len(),
+                    serialized.matches("omit").count(),
+                    serialized.matches("look").count(),
+                    serialized.matches("checking").count(),
+                    serialized.matches("QUJD").count(),
+                    serialized.matches("bound-data").count(),
+                ];
+                // Read native slots with the same parser used by resume, not
+                // by converting back through the encoder under test.
+                for item in &other {
+                    let ids = crate::compaction::ids(next, item);
+                    for (base, names) in [(10, ids.calls), (20, ids.results)] {
+                        for name in names {
+                            row.push(
+                                base + match name {
+                                    Some("a") => 1,
+                                    Some("b") => 2,
+                                    _ => panic!("unexpected tool ID"),
+                                },
+                            );
+                        }
+                    }
+                }
+                rows.push(row);
+            }
         }
+        crate::receipts::observe("conversionPairs.json", &rows);
     }
 
     #[test]

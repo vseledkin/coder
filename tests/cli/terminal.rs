@@ -99,6 +99,36 @@ impl Terminal {
         self.screen.screen().contents()
     }
 
+    /// Report only state flags, never the screen, paths, or draft text.
+    pub(super) fn missing_drop(&mut self, case: usize) -> ! {
+        // A rejection can flash and disappear while the server waits.
+        let mut rejected = false;
+        let mut attachment_error = false;
+        let mut locked = false;
+        let mut retry = false;
+        let screen = loop {
+            let screen = self.visible();
+            rejected |= screen.contains("Send images once the turn finishes");
+            attachment_error |= screen.contains("Cannot attach")
+                || screen.contains("Could not attach")
+                || screen.contains("Expected a PNG");
+            locked |= screen.contains("Session already in use");
+            retry |= screen.contains("retrying in");
+            let Ok(chunk) = self.output.try_recv() else {
+                break screen;
+            };
+            self.screen.process(&chunk);
+        };
+        let exited = self.child.try_wait().unwrap().is_some();
+        let busy = screen.contains("enter queues a message") || screen.contains("esc to interrupt");
+        let idle = screen.contains("? for shortcuts");
+        let empty = screen.contains("Ask anything");
+        panic!(
+            "missing request for Finder case {case}: exited={exited} busy={busy} idle={idle} empty={empty} \
+             rejected={rejected} attachment_error={attachment_error} locked={locked} retry={retry}"
+        );
+    }
+
     /// Resolve a login choice from the displayed menu before sending credentials.
     pub(super) fn focus_login(&mut self, label: &str) {
         self.wait(label);
@@ -168,6 +198,33 @@ impl Drop for Terminal {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn terminal_uses_stdout_geometry_after_resize() {
+    use rustix::termios::{tcgetwinsize, tcsetwinsize};
+
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    let mut observations = Vec::new();
+    for (rows, cols) in [(22, 98), (26, 110)] {
+        let mut window = tcgetwinsize(&t.keys).unwrap();
+        if (window.ws_row, window.ws_col) != (rows, cols) {
+            window.ws_row = rows;
+            window.ws_col = cols;
+            t.screen.screen_mut().set_size(rows, cols);
+            tcsetwinsize(&t.keys, window).unwrap();
+        }
+        t.wait(&"─".repeat(usize::from(cols)));
+        t.wait("shortcuts");
+        let lines: Vec<_> = t.screen.screen().rows(0, cols).collect();
+        let footer = lines.iter().position(|s| s.contains("shortcuts")).unwrap() + 1;
+        let width = lines.iter().map(|s| s.matches('─').count()).max().unwrap();
+        assert_eq!((footer, width), (usize::from(rows), usize::from(cols)));
+        observations.push(vec![rows.into(), cols.into(), footer as u64, width as u64]);
+    }
+    t.finish();
+    super::design::observe("ptyGeometry.json", &observations);
 }
 
 // A normal Terminal owns a second master descriptor on its output reader.
@@ -512,12 +569,7 @@ fn help_and_slash_menu_expose_every_builtin_and_search_steps_through_hits() {
     t.finish();
 }
 
-#[test]
-fn thinking_redraws_clear_and_restore_the_cursor_inside_one_frame() {
-    let f = Fixture::new();
-    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
-    t.wait("Ask anything");
-    t.send("start\r");
+fn response_stream(f: &Fixture) -> Box<dyn Write + Send> {
     let mut req = f.request("/responses");
     body(&mut req);
     let mut stream = req.into_writer();
@@ -526,11 +578,58 @@ fn thinking_redraws_clear_and_restore_the_cursor_inside_one_frame() {
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
     )
     .unwrap();
-    let mut send = |event: Value| {
-        let chunk = format!("data: {event}\n\n");
-        write!(stream, "{:x}\r\n{chunk}\r\n", chunk.len()).unwrap();
-        stream.flush().unwrap();
-    };
+    stream
+}
+
+fn send_event(stream: &mut dyn Write, event: Value) {
+    let chunk = format!("data: {event}\n\n");
+    write!(stream, "{:x}\r\n{chunk}\r\n", chunk.len()).unwrap();
+    stream.flush().unwrap();
+}
+
+#[test]
+fn mouse_scroll_holds_the_same_line_while_the_agent_writes() {
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("list lines\r");
+    let mut stream = response_stream(&f);
+    let first = (1..=40)
+        .map(|i| format!("row-{i:02}"))
+        .collect::<Vec<_>>()
+        .join("  \n");
+    let delta = |s: &str| json!({"type":"response.output_text.delta", "delta":s});
+    send_event(&mut stream, delta(&first));
+    t.wait("row-40");
+    t.send("\x1b[<64;2;2M");
+    t.wait_for("row-37", "row-38");
+    let top = t.visible().lines().next().unwrap().to_owned();
+    assert!(top.contains("row-"));
+
+    let more = "  \nrow-41  \nrow-42  \nrow-43  \nrow-44";
+    send_event(&mut stream, delta(more));
+    send_event(
+        &mut stream,
+        json!({"type":"response.completed", "response":text(&(first + more))}),
+    );
+    stream.write_all(b"0\r\n\r\n").unwrap();
+    stream.flush().unwrap();
+    drop(stream);
+    t.wait_for("shortcuts", "esc to interrupt");
+    assert_eq!(t.visible().lines().next(), Some(top.as_str()));
+    t.send("\x1b[F");
+    t.wait("row-44");
+    t.finish();
+}
+
+#[test]
+fn thinking_redraws_clear_and_restore_the_cursor_inside_one_frame() {
+    let f = Fixture::new();
+    let mut t = Terminal::open(&f, &["--api-base", &f.base]);
+    t.wait("Ask anything");
+    t.send("start\r");
+    let mut stream = response_stream(&f);
+    let mut send = |event| send_event(&mut stream, event);
     let thought = |delta| json!({"type":"response.reasoning_summary_text.delta", "delta":delta});
     t.wait("Thinking…");
     send(thought("**Reading files**"));
@@ -1547,7 +1646,7 @@ mv "$1.new" "$1"
         input.contains("manual revision") && !input.contains("original phrase"),
         "{input}"
     );
-    t.wait("Context edited · 2 → 2 items");
+    t.wait(" ├─ Context edited · 2 → 2 items");
     reply(req, 200, text("verified"));
     t.wait("verified");
     t.wait("shortcuts");
@@ -1556,6 +1655,9 @@ mv "$1.new" "$1"
         serde_json::from_slice(&fs::read(session.join(".state/meta.json")).unwrap()).unwrap();
     assert_eq!(meta["transcript_edits"], 1);
     t.finish();
+    let mut resumed = Terminal::open(&f, &["--resume", id]);
+    resumed.wait(" ├─ Context edited · 2 → 2 items");
+    resumed.finish();
 }
 
 #[test]
@@ -1608,7 +1710,7 @@ fn live_image_edit_updates_context_before_the_reply_without_billing_the_estimate
     assert!(!edit.to_string().contains(png));
     t.send("/status\r");
     t.wait("Context  ~");
-    t.wait("in 10,000 (0% cached) · out 12");
+    t.wait("in 10,000 · out 12");
     t.wait("context edits 1");
     let mut end = text("image inspected");
     end["usage"] = json!({"input_tokens":85000,"output_tokens":50,"input_tokens_details":{"cached_tokens":47500}});
@@ -1617,7 +1719,7 @@ fn live_image_edit_updates_context_before_the_reply_without_billing_the_estimate
     t.wait("shortcuts");
     t.send("/status\r");
     t.wait("85,000 tokens of 100,000 (85%)");
-    t.wait("in 95,000 (50% cached) · out 62");
+    t.wait("in 95,000 (≥50% cached) · out 62");
     t.finish();
 }
 
@@ -1643,11 +1745,32 @@ fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
     let path = dir.join("prompt.md");
     let config = dir.join("config.json");
     let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    use std::os::unix::fs::MetadataExt;
+    let stamp = |file: &std::path::Path| {
+        let m = fs::metadata(file).unwrap();
+        (m.ino(), m.len(), m.modified().unwrap())
+    };
+    let mut observations = Vec::new();
     for (i, enabled) in [true, true, false].into_iter().enumerate() {
         let custom = format!("Template {i} {{transcript_path}} · {{image_part}}  ");
+        let before = [stamp(&path), stamp(&config)];
         fs::write(&path, &custom).unwrap();
         cfg["progress_updates"] = json!(enabled);
         fs::write(&config, cfg.to_string()).unwrap();
+        // Simulate an editor preserving mtimes on a same-length rewrite.
+        // Neither the template nor the unchanged config may give a stat hint.
+        if i == 1 {
+            for (file, old) in [&path, &config].into_iter().zip(before) {
+                fs::File::options()
+                    .write(true)
+                    .open(file)
+                    .unwrap()
+                    .set_modified(old.2)
+                    .unwrap();
+                assert_eq!(stamp(file), old);
+            }
+        }
+        let same_stamp = [stamp(&path), stamp(&config)] == before;
         t.send("continue\r");
         let mut req = f.request("/responses");
         let data = body(&mut req);
@@ -1656,11 +1779,12 @@ fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
             "Template {i} {} · an input_image part  ",
             dir.join("transcript.json").display()
         );
-        assert!(prompt.starts_with(&expected), "{prompt}");
-        assert_eq!(
-            prompt.matches("## Progress updates").count(),
-            usize::from(enabled)
+        assert!(
+            prompt.starts_with(&expected),
+            "wrong instructions for edit {i}"
         );
+        let sections = prompt.matches("## Progress updates").count();
+        assert_eq!(sections, usize::from(enabled));
         if !enabled {
             assert_eq!(prompt, expected);
         }
@@ -1668,9 +1792,26 @@ fn idle_prompt_reloads_expand_placeholders_without_rewriting_the_file() {
         reply(req, 200, text(&response));
         t.wait(&response);
         t.wait("shortcuts");
-        assert_eq!(fs::read_to_string(&path).unwrap(), custom);
+        let saved = fs::read_to_string(&path).unwrap();
+        assert_eq!(saved, custom);
+
+        // Keep the exact template and request body, abstracting only the
+        // temporary directory and the prose following the progress heading.
+        let body = prompt
+            .split_once("\n## Progress updates")
+            .map_or(prompt, |(body, _)| body);
+        let normalized = body.replace(dir.to_str().unwrap(), "<session>");
+        observations.push(vec![
+            i as u64,
+            enabled.into(),
+            sections as u64,
+            same_stamp.into(),
+        ]);
+        observations.push(normalized.chars().map(u64::from).collect());
+        observations.push(saved.chars().map(u64::from).collect());
     }
     t.finish();
+    super::design::observe("promptReload.json", &observations);
 }
 
 #[test]
@@ -1744,7 +1885,7 @@ fn consecutive_edits_chain_estimates_and_rejection_keeps_manual_shell_results() 
     assert!(!recovered.contains("unaccepted edit"));
     t.send("/status\r");
     t.wait("Context  10,000 tokens of 100,000 (10%)");
-    t.wait("in 10,000 (0% cached) · out 10");
+    t.wait("in 10,000 · out 10");
     reply(retry, 200, text("recovered"));
     t.wait("recovered");
     t.wait("shortcuts");
@@ -2500,6 +2641,181 @@ fn check_chat(f: &Fixture, args: &[&str], expected: bool) -> Vec<u64> {
 }
 
 #[test]
+fn foreground_shell_owns_input_until_it_exits() {
+    let f = grant_fixture();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 32, 120);
+    let hints = |t: &Terminal| {
+        let screen = t.visible();
+        [
+            "Esc stops command",
+            "enter queues a message",
+            "? for shortcuts",
+            "Ask anything",
+        ]
+        .map(|hint| u64::from(screen.contains(hint)))
+        .to_vec()
+    };
+    t.wait("Ask anything");
+    t.send("initial\r");
+    let req = f.request("/responses");
+    t.wait("enter queues a message");
+    let mut rows = vec![hints(&t)];
+    // Keep the private shell alive across the provider receipt. Its first
+    // output is not evidence that the editor can accept /quit yet.
+    t.send("!!echo shell-$(printf ready); while [ ! -f release ]; do sleep 0.04; done\r");
+    t.wait("shell-ready");
+    rows.push(hints(&t));
+    reply(req, 200, text("turn complete"));
+    t.wait("Worked for");
+    rows.push(hints(&t));
+    fs::write(f.home.path().join("release"), "").unwrap();
+    assert_eq!(rows[2], [1, 0, 0, 0], "premature editor readiness");
+    t.wait_for("? for shortcuts", "Esc stops command");
+    rows.push(hints(&t));
+    t.finish();
+    super::design::observe("shellReadiness.json", &rows);
+}
+
+#[test]
+fn tools_changes_bash_for_the_selected_chat() {
+    let f = grant_fixture();
+    let grants = f.home.path().join("bash-grants");
+    let mut rows = vec![];
+    let mut check = |t: &mut Terminal, enabled: bool| {
+        let step = format!("inspect permission {}", rows.len());
+        let marker = format!("ran-{}", rows.len());
+        t.send(&format!("{step}\r"));
+        let mut req = f.request("/responses");
+        let sent = body(&mut req);
+        assert!(sent["input"].to_string().contains(&step));
+        assert!(!sent["input"].to_string().contains("/tools"));
+        let offered = sent["tools"]
+            .as_array()
+            .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "bash"));
+        t.wait("esc to interrupt");
+        t.send(&format!("!!touch {marker}; echo shell-$(printf ready)\r"));
+        t.wait(if enabled {
+            "shell-ready"
+        } else {
+            "Start with --allow-bash"
+        });
+        reply(req, 200, text("checked"));
+        t.wait("shortcuts");
+        let shown = t.visible().contains("Bash enabled");
+        let ran = f.home.path().join(marker).exists();
+        let saved = grants.is_dir() && fs::read_dir(&grants).unwrap().next().is_some();
+        assert_eq!([offered, shown, ran], [enabled; 3]);
+        rows.push(vec![
+            u64::from(offered),
+            shown.into(),
+            ran.into(),
+            saved.into(),
+        ]);
+    };
+    let mut t = Terminal::open(&f, &[]);
+    t.wait("shortcuts");
+    t.send("/tools\r");
+    t.wait("❯ Disable Bash");
+    t.send("\x1b");
+    t.wait_for("shortcuts", "Enable Bash");
+    check(&mut t, false);
+    t.send("/tools\r");
+    t.wait("Tools · Bash is off");
+    t.send("\x1b[B\r");
+    t.wait("Bash enabled");
+    check(&mut t, true);
+    t.send("/tools\r");
+    t.wait("❯ Enable Bash");
+    t.send("\x1b");
+    t.wait_for("shortcuts", "Disable Bash");
+    check(&mut t, true);
+    t.finish();
+    let mut t = Terminal::open(&f, &["-c"]);
+    t.wait("Bash enabled");
+    check(&mut t, true);
+    t.send("/tools\r");
+    t.wait("Tools · Bash is on");
+    t.send("\x1b[A\r");
+    t.wait_for("Bash is off for this chat", "Bash enabled");
+    check(&mut t, false);
+    t.finish();
+    let mut t = Terminal::open(&f, &["-c"]);
+    t.wait("shortcuts");
+    check(&mut t, false);
+    t.finish();
+    let mut t = Terminal::open(&f, &["-c", "--no-bash"]);
+    t.wait("shortcuts");
+    t.send("/tools\r");
+    t.wait("locked off by --no-bash");
+    check(&mut t, false);
+    t.finish();
+    super::design::observe("toolsMenu.json", &rows);
+}
+
+#[test]
+fn tools_does_not_grant_from_text_or_failed_storage() {
+    let f = grant_fixture();
+    let mut cmd = f.cmd(&["--plain"]);
+    let mut child = cmd.stdin(Stdio::piped()).spawn().unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "/tools\n/tools on\ncheck\n/quit"
+    )
+    .unwrap();
+    assert!(!offered_bash(&f));
+    success(child);
+    let grants = f.home.path().join("bash-grants");
+    let mut t = Terminal::open(&f, &[]);
+    t.wait("shortcuts");
+    fs::write(&grants, "not a private directory").unwrap();
+    t.send("/tools\r");
+    t.wait("Enable Bash");
+    t.send("\x1b[B\r");
+    t.wait("Invalid private Bash grants folder");
+    t.send("check\r");
+    assert!(!offered_bash(&f));
+    t.wait("permission checked");
+    t.wait("shortcuts");
+    fs::remove_file(&grants).unwrap();
+    t.send("/tools\r");
+    t.wait("Enable Bash");
+    t.send("\x1b[B\r");
+    t.wait("Bash enabled");
+    fs::rename(&grants, f.home.path().join("saved-grants")).unwrap();
+    fs::write(&grants, "not a directory").unwrap();
+    t.send("/tools\r");
+    t.wait("Disable Bash");
+    t.send("\x1b[A\r");
+    t.wait_for("saved grant could not be removed", "Bash enabled");
+    fs::remove_file(&grants).unwrap();
+    fs::rename(f.home.path().join("saved-grants"), &grants).unwrap();
+    let mut rows = Vec::new();
+    let mut inspect = |t: &mut Terminal, saved: bool| {
+        t.send("check again\r");
+        t.wait("esc to interrupt");
+        let offered = offered_bash(&f);
+        t.wait("shortcuts");
+        let exists = fs::read_dir(&grants).unwrap().next().is_some();
+        assert_eq!((offered, exists), (false, saved));
+        rows.push(vec![u64::from(offered), u64::from(exists)]);
+    };
+    inspect(&mut t, true);
+    for _ in 0..2 {
+        t.send("/tools\r");
+        t.wait("❯ Disable Bash");
+        t.send("\r");
+        t.wait_for("shortcuts", "Enable Bash");
+        inspect(&mut t, false);
+    }
+    t.finish();
+    let mut t = Terminal::open(&f, &["-c"]);
+    t.wait("shortcuts");
+    inspect(&mut t, false);
+    t.finish();
+    super::design::observe("toolsRepair.json", &rows);
+}
+
+#[test]
 fn bash_grants_follow_the_selected_terminal_session_only() {
     let f = grant_fixture();
     let mut rows = vec![check_chat(&f, &["--allow-bash"], true)];
@@ -2599,4 +2915,116 @@ fn bash_grants_restore_manual_shell_and_switch_with_the_picker() {
     assert!(offered_bash(&f));
     t.wait("shortcuts");
     t.finish();
+}
+
+#[test]
+fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
+    let f = Fixture::new();
+    fs::write(
+        f.home.path().join("config.json"),
+        json!({
+            "api_base":f.base,"session_titles":"off","context_window":100000,
+            "pricing_per_token":{"input":0.00001,"cached_input":0.000002,"output":0.00003},
+            "compaction":{"enabled":false,"keep_recent_tokens":1}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let answer = |value: &str, input: u64, read: u64| {
+        let mut response = text(value);
+        response["usage"] = json!({"input_tokens":input,"input_tokens_details":{"cached_tokens":read},"output_tokens":1000});
+        response
+    };
+    let metrics = |t: &Terminal| {
+        let screen = t.visible();
+        let footer = screen.lines().last().unwrap();
+        footer[footer.find("Cache-read ratio").unwrap()..]
+            .chars()
+            .map(u64::from)
+            .collect::<Vec<_>>()
+    };
+    let mut t = Terminal::sized(&f, &[], 32, 140);
+    t.wait("Ask anything");
+    t.send("first question\r");
+    reply(
+        f.request("/responses"),
+        200,
+        answer(&"old content ".repeat(4200), 20000, 10000),
+    );
+    t.wait("Cache-read ratio 50% · $0.15");
+    t.send("second question\r");
+    reply(
+        f.request("/responses"),
+        200,
+        answer("recent answer", 30000, 0),
+    );
+    t.wait("Cache-read ratio 20% · $0.48");
+    t.send("/compact\r");
+    let mut summary = f.request("/responses");
+    assert!(body(&mut summary).to_string().contains("old content"));
+    reply(summary, 200, answer("old summary", 10000, 0));
+    let mut split = f.request("/responses");
+    assert!(body(&mut split).to_string().contains("second question"));
+    reply(split, 200, answer("second summary", 1000, 0));
+    t.wait("Compaction cost $0.170");
+    t.wait("Cache-read ratio 16.4% · $0.65");
+    assert!(!t.visible().contains("Est. "));
+    let mut rows = vec![metrics(&t)];
+    t.finish();
+    let mut t = Terminal::sized(&f, &["-c"], 32, 140);
+    t.wait("Compaction cost $0.170");
+    t.wait("Cache-read ratio 16.4% · $0.65");
+    assert!(!t.visible().contains("Est. "));
+    rows.push(metrics(&t));
+    t.send("/usage\r");
+    t.wait("10000 read / 61000 input tokens");
+    t.wait("Summary cost $0.170");
+    assert!(!t.visible().contains("Est. net"));
+    t.send("continue\r");
+    let mut req = f.request("/responses");
+    assert!(body(&mut req).to_string().contains("old summary"));
+    reply(req, 200, answer("continued", 5000, 0));
+    t.wait("Cache-read ratio 15.2% · $0.73");
+    assert!(!t.visible().contains("Est. "));
+    rows.push(metrics(&t));
+    t.finish();
+    let dir = super::runtime::session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let read_meta = || -> Value {
+        serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap()
+    };
+    let billing = |meta: &Value| {
+        assert_eq!(meta["cost_known"], true);
+        vec![
+            meta["input_tokens"].as_u64().unwrap(),
+            meta["cached_tokens"].as_u64().unwrap(),
+            (meta["cost_usd"].as_f64().unwrap() * 1_000_000.).round() as u64,
+            meta["economics"]["summaries"].as_u64().unwrap(),
+        ]
+    };
+    let continued = read_meta();
+    rows.push(billing(&continued));
+    let ledger = &continued["economics"];
+    assert!(ledger["removed"].as_u64().unwrap() > 0);
+    // Changing the model must preserve the recorded usage without another call.
+    let mut change = f
+        .cmd(&["-c", "--plain"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(change.stdin.take().unwrap(), "/model gpt-6-astra\n/quit").unwrap();
+    success(change);
+    let saved = read_meta();
+    assert_eq!(saved["economics_scope"][1], "gpt-6-astra");
+    assert_eq!(&saved["economics"], ledger);
+    rows.push(billing(&saved));
+    let md = success(f.cmd(&["sessions", "export", id]).spawn().unwrap());
+    assert!(
+        md.contains("Compaction cost $0.170")
+            && md.contains("15.2% cached")
+            && md.contains("$0.73")
+            && !md.contains("Est. "),
+        "{md}"
+    );
+    receipts::observe("compactionTotals.json", &rows);
 }

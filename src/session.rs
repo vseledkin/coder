@@ -3,6 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 mod attachments;
+mod billing;
 mod edits;
 mod pairs;
 mod recovery;
@@ -51,6 +52,31 @@ struct Checkpoint {
     hash: [u8; 32],
     previous_hash: [u8; 32],
     generation: u64,
+    migration: Option<Migration>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Migration {
+    id: String,
+    messages: Vec<Value>,
+}
+
+impl Migration {
+    fn save_offsets(&self, dir: &Store) -> Result<()> {
+        if !self.messages.is_empty() {
+            dir.write("messages.json", &serde_json::to_vec_pretty(&self.messages)?)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct SwitchFailed;
+
+impl std::fmt::Display for SwitchFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Could not persist the switch. Reopen the chat to recover its committed state.")
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -58,6 +84,8 @@ struct Pending {
     generation: u64,
     tail: Vec<Value>,
     usage: Value,
+    billing: Option<crate::usage::BillingBasis>,
+    stamp: Option<billing::Stamp>,
     // Older pending files have only the tail and usage. Their transcript
     // cannot tell us which calls actually reached a shell.
     tool_calls: Option<u64>,
@@ -73,7 +101,8 @@ pub(crate) enum OpenMode<'a> {
 }
 
 /// A slash command commits a selection. A launch argument belongs to this run.
-enum ModelSelection {
+enum ModelSelection<'a> {
+    Connection(&'a Value),
     Preference,
     ForRun,
 }
@@ -101,11 +130,13 @@ pub struct Session {
     pub items: Vec<Value>,
     pub dir: Store,
     pub meter: Meter,
+    pending_stamp: Option<billing::Stamp>,
     pub(crate) checkpoints: crate::snapshots::Checkpoints,
     lock: history::SessionLock,
     generation: u64,
     pub extra: Value,
     template: String,
+    prompt_hash: Option<[u8; 32]>,
     saved_bytes: usize,
     /// Only for display until the next provider reply reports actual usage.
     pub(crate) context_estimate: Option<u64>,
@@ -175,6 +206,18 @@ fn read<T: serde::de::DeserializeOwned>(dir: &Store, path: &str) -> Result<T> {
     serde_json::from_slice(&raw).with_context(|| format!("Invalid {path}"))
 }
 
+fn stored_prompt(dir: &Store) -> Result<Option<String>> {
+    match files::text(dir, "prompt.md") {
+        Ok(template) => Ok(Some(template)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn prompt_hash(source: &str) -> [u8; 32] {
+    Sha256::digest(source.as_bytes()).into()
+}
+
 fn instructions(
     route: &Route,
     dir: &Path,
@@ -209,6 +252,40 @@ const MODEL_FIELDS: [&str; 4] = [
     "request_extra",
     "service_tier",
 ];
+
+fn model_defaults(cfg: &mut Value, settings: &Value, inherit: bool) {
+    // An omitted account mapping is part of the original session too.
+    // Never pick up a later home alias or another endpoint's wire options.
+    if inherit {
+        for key in ["accounts", "send_reasoning", "model_options"] {
+            if cfg.get(key).is_none() && !settings[key].is_null() {
+                cfg[key] = settings[key].clone();
+            }
+        }
+    }
+    if !cfg["model_defaults"].is_object() {
+        let mut defaults = json!({});
+        for key in MODEL_FIELDS {
+            defaults[key] = cfg.get(key).cloned().unwrap_or_else(|| {
+                if inherit {
+                    settings[key].clone()
+                } else {
+                    Value::Null
+                }
+            });
+        }
+        if cfg["model_options"]
+            .as_object()
+            .is_some_and(|v| !v.is_empty())
+        {
+            let source = if inherit { settings } else { &*cfg };
+            defaults["reasoning_effort"] = json!(
+                crate::auth::field(source, "reasoning_effort").unwrap_or(crate::config::EFFORT)
+            );
+        }
+        cfg["model_defaults"] = defaults;
+    }
+}
 
 fn apply_model(config: &mut Value, model: &str) {
     // Resolve each switch against the original connection, never the preceding model.
@@ -302,18 +379,59 @@ impl Session {
         self.select_model(store, route, ModelSelection::Preference)
     }
 
+    /// Commit an explicitly authorized connection without replacing the conversation.
+    pub(crate) fn change_connection(
+        &mut self,
+        store: &Store,
+        route: &mut Route,
+        settings: &Value,
+    ) -> Result<()> {
+        self.select_model(store, route, ModelSelection::Connection(settings))
+    }
+
     fn select_model(
         &mut self,
         store: &Store,
         route: &mut Route,
-        selection: ModelSelection,
+        selection: ModelSelection<'_>,
     ) -> Result<()> {
         let old = self.record.route.clone();
         // Validate the destination before converting or saving the transcript.
         let mut candidate = self.record.config.clone();
+        let reconnect = matches!(selection, ModelSelection::Connection(_));
+        if let ModelSelection::Connection(settings) = selection {
+            // Rebuild wire settings from the destination, including absent values.
+            // Never let the old endpoint supply a deployment alias or request body.
+            let fields = candidate
+                .as_object_mut()
+                .context("Invalid session configuration")?;
+            for key in MODEL_FIELDS.into_iter().chain([
+                "accounts",
+                "send_reasoning",
+                "model_options",
+                "model_defaults",
+            ]) {
+                fields.remove(key);
+            }
+            candidate["connection_id"] = if route.matches_connection(settings) {
+                settings["active_connection"].clone()
+            } else {
+                Value::Null
+            };
+            let inherit = route.uses_model_settings(settings);
+            // An absent override is a durable choice to use destination catalog rates.
+            candidate["pricing_per_token"] = if inherit {
+                settings["pricing_per_token"].clone()
+            } else {
+                Value::Null
+            };
+            model_defaults(&mut candidate, settings, inherit);
+        }
         apply_model(&mut candidate, &route.model);
         let meter = checked_meter(store, route, &candidate)?;
-        let switching = old.provider != route.provider;
+        let switching =
+            old.provider != route.provider || (reconnect && !old.permits_refresh(route));
+        let mut migration = None;
         if switching {
             self.prepare(&old)?;
             let prompt = instructions(
@@ -340,22 +458,26 @@ impl Session {
                     &mut items,
                     route,
                     &format!(
-                        "[harness] The user switched from {} to {}. The transcript was converted to the {format} API format. Earlier reasoning was omitted.",
+                        "[harness] The user switched from {} to {}. The transcript was converted to the {format} API format. Earlier reasoning was omitted. Provider-only records and unsupported content were not transferred.",
                         old.model, route.model
                     ),
                 );
                 self.log(json!({"type":"api_switch","model":route.model,"before":old.provider,"after":route.provider,"items_before":self.items.len(),"items_after":items.len()}))?;
             }
-            if !messages.is_empty() {
-                self.dir
-                    .write("messages.json", &serde_json::to_vec_pretty(&messages)?)?;
-            }
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            candidate["migration_id"] = json!(id);
+            migration = Some(Migration { id, messages });
             self.items = items;
             self.instructions = prompt;
             self.anthropic_ends.clear();
             self.rollback = None;
             self.extra["compaction_usage"] = Value::Null;
             self.context_estimate = None;
+        }
+        if reconnect {
+            self.run_options = RunOptions::default();
+            self.clients = Default::default();
+            self.extra["session_id"] = json!(uuid::Uuid::new_v4().simple().to_string());
         }
         self.record.config = candidate;
         let cfg = &mut self.record.config;
@@ -365,9 +487,10 @@ impl Session {
         {
             route.effort = saved.into();
         }
-        if cfg["model_options"]
-            .as_object()
-            .is_some_and(|options| !options.is_empty())
+        if !reconnect
+            && cfg["model_options"]
+                .as_object()
+                .is_some_and(|options| !options.is_empty())
             && let Some(effort) = cfg["model_options"][&route.model]["reasoning_effort"]
                 .as_str()
                 .or_else(|| cfg["model_defaults"]["reasoning_effort"].as_str())
@@ -375,15 +498,22 @@ impl Session {
             route.effort = effort.into();
         }
         crate::catalog::fit(store, route);
-        let totals = self.meter.meta();
+        let mut totals = self.meter.meta();
+        if reconnect {
+            totals["auth"] = Value::Null;
+        }
         self.meter = meter;
         self.meter.resume(&totals, &self.items);
         cfg["inferred_context_window"] = json!(cfg["context_window"].is_null());
         cfg["context_window"] = self.meter.meta()["context_window"].clone();
         self.record.route = route.clone();
         // Converted transcripts must reopen with the matching protocol.
-        if switching || matches!(selection, ModelSelection::Preference) {
-            self.record.save(&self.dir)?;
+        if switching || !matches!(selection, ModelSelection::ForRun) {
+            if switching {
+                self.checkpoint("idle", migration).context(SwitchFailed)?;
+            } else {
+                self.record.save(&self.dir).context(SwitchFailed)?;
+            }
             self.run_options.model = None;
             self.record.config["reasoning_effort"] = json!(route.effort);
         }
@@ -392,8 +522,11 @@ impl Session {
             crate::catalog::fit(store, route);
             self.record.route.effort.clone_from(&route.effort);
         }
-        if switching {
-            self.save("idle")?;
+        if !switching
+            && (reconnect
+                || old.model != route.model && matches!(selection, ModelSelection::Preference))
+        {
+            self.save_meta("idle").context(SwitchFailed)?;
         }
         Ok(())
     }
@@ -526,7 +659,6 @@ impl Session {
         }
         for key in [
             "compaction",
-            "pricing_per_token",
             "shell_environment_policy",
             "bash_timeout_s",
             "tool_output_max_chars",
@@ -544,39 +676,11 @@ impl Session {
                 record.config[key] = settings[key].clone();
             }
         }
-        // An omitted account mapping is part of the original session too.
-        // Never pick up a later home alias or another endpoint's wire options.
+        if record.config.get("pricing_per_token").is_none() && (new || task) {
+            record.config["pricing_per_token"] = settings["pricing_per_token"].clone();
+        }
         let inherit = new && route.uses_model_settings(settings);
-        if inherit {
-            for key in ["accounts", "send_reasoning", "model_options"] {
-                if record.config.get(key).is_none() && !settings[key].is_null() {
-                    record.config[key] = settings[key].clone();
-                }
-            }
-        }
-        if !record.config["model_defaults"].is_object() {
-            let cfg = &mut record.config;
-            let mut defaults = json!({});
-            for key in MODEL_FIELDS {
-                defaults[key] = cfg.get(key).cloned().unwrap_or_else(|| {
-                    if inherit {
-                        settings[key].clone()
-                    } else {
-                        Value::Null
-                    }
-                });
-            }
-            if cfg["model_options"]
-                .as_object()
-                .is_some_and(|v| !v.is_empty())
-            {
-                let source = if inherit { settings } else { &*cfg };
-                defaults["reasoning_effort"] = json!(
-                    crate::auth::field(source, "reasoning_effort").unwrap_or(crate::config::EFFORT)
-                );
-            }
-            cfg["model_defaults"] = defaults;
-        }
+        model_defaults(&mut record.config, settings, inherit);
         if !resume && record.config.get("context_window").is_none() {
             apply_model(&mut record.config, &route.model);
         }
@@ -589,14 +693,12 @@ impl Session {
                 json!(project::Project::at(&record.cwd)?.trusted(settings));
         }
         let stored = if resume || task {
-            match files::text(&dir, "prompt.md") {
-                Ok(template) => Some(template),
-                Err(e) if e.kind() == ErrorKind::NotFound => None,
-                Err(e) => return Err(e.into()),
-            }
+            stored_prompt(&dir)?
         } else {
             None
         };
+        // Track the file as read, before replacing chat defaults or placeholders.
+        let prompt_hash = stored.as_deref().map(prompt_hash);
         let template = if let Some(template) =
             stored.filter(|s| task || s.trim_end() != CHAT_PROMPT)
         {
@@ -636,6 +738,7 @@ impl Session {
             lock,
             instructions,
             meter,
+            pending_stamp: None,
             checkpoints: Default::default(),
             items: Vec::new(),
             hash: [0; 32],
@@ -644,6 +747,7 @@ impl Session {
             status_line,
             extra,
             template,
+            prompt_hash,
             saved_bytes: 0,
             context_estimate: None,
             needs_context: false,
@@ -653,8 +757,9 @@ impl Session {
             rollback: None,
             json,
         };
+        let mut recovered_switch = None;
         if resume {
-            s.load_shared(fork, task)?;
+            recovered_switch = s.load_shared(fork, task)?;
             // Older Coder releases used the local directory name. Freehand
             // and the provider session header both require a UUID.
             let id = s.extra["session_id"]
@@ -671,19 +776,27 @@ impl Session {
         if mode == OpenMode::Resume && !s.record.config["model"].is_string() {
             s.record.save(&s.dir)?;
         }
-        let pending = (resume && s.dir.0.join(PENDING).try_exists()?)
+        let mut pending = (resume && s.dir.0.join(PENDING).try_exists()?)
             .then(|| read::<Pending>(&s.dir, PENDING))
             .transpose()?;
         let generation = s.generation;
+        if let Some(p) = &mut pending {
+            p.stamp
+                .get_or_insert_with(|| billing::Stamp::legacy(&s, generation));
+        }
         let mut reopened = s.reopened_edit();
         if fork {
             // Recover interrupted work only in the branch. The original journal,
             // checkpoints and any pending result belong to the source session.
             s = s.fork(store, settings, json)?;
+            if let Some(migration) = recovered_switch {
+                migration.save_offsets(&s.dir)?;
+            }
         } else if !refreshing {
             s.log(json!({"type":"session","schema":1,"id":s.record.id,"path":s.dir.0,"version":env!("CARGO_PKG_VERSION"),"resumed":resume}))?;
         }
-        if let Some(pending) = pending {
+        s.recover_billing()?;
+        if let Some(mut pending) = pending {
             let decision = recovery::select(
                 generation,
                 pending.generation,
@@ -697,13 +810,29 @@ impl Session {
                     s.extra["tool_calls"] = json!(tools);
                     s.extra["bash_calls"] = json!(bash);
                 }
-                s.merge_turn(
-                    &s.record.route.clone(),
-                    pending.tail,
-                    &pending.usage,
-                    false,
-                    reopened.take(),
-                )?;
+                let route = s.record.route.clone();
+                if fork {
+                    // This branch now owns a recoverable copy. Never advance
+                    // the parent's checkpoint while merging inherited work.
+                    pending.generation = s.generation;
+                    s.dir.write(PENDING, &serde_json::to_vec(&pending)?)?;
+                }
+                let stamp = pending.stamp.context("Missing pending billing identity")?;
+                if s.extra["last_billing_id"] != stamp.id {
+                    s.pending_stamp = Some(stamp);
+                    let mut origin = route.clone();
+                    if let Some(basis) = pending.billing {
+                        let current = s.meter.billing_basis();
+                        origin.model = basis.model.clone();
+                        s.meter.apply_basis(basis);
+                        let result = s.account(&origin, &pending.usage, None);
+                        s.meter.apply_basis(current);
+                        result?;
+                    } else {
+                        s.account(&origin, &pending.usage, None)?;
+                    }
+                }
+                s.merge_turn(&route, pending.tail, false, reopened.take())?;
                 s.log(json!({"type":"recovery","reason":"interrupted tool call"}))?;
                 ui_eprintln!("Recovered interrupted tool calls without running them again.");
             } else if !fork {
@@ -726,8 +855,6 @@ impl Session {
     // The caller resolves permission independently of the editable transcript.
     pub fn set_bash(&mut self, enabled: bool) -> Result<()> {
         if self.record.agent != enabled {
-            self.needs_context = enabled;
-            self.record.agent = enabled;
             self.instructions = instructions(
                 &self.record.route,
                 &self.dir.0,
@@ -735,6 +862,8 @@ impl Session {
                 &self.template,
                 self.record.config["progress_updates"] == true,
             )?;
+            self.needs_context = enabled;
+            self.record.agent = enabled;
         }
         Ok(())
     }
@@ -846,8 +975,9 @@ impl Session {
     }
 
     pub fn log(&self, mut event: Value) -> Result<()> {
-        event["time"] = json!(chrono::Utc::now().timestamp());
-        event["ts"] = json!(crate::auth::now());
+        let ts = event["ts"].as_f64().unwrap_or_else(crate::auth::now);
+        event["time"] = json!(ts as i64);
+        event["ts"] = json!(ts);
         if event.get("turn").is_none() {
             event["turn"] = self.meter.meta()["turn"].clone();
         }
@@ -1113,28 +1243,39 @@ impl Session {
         Ok(())
     }
 
-    pub fn pending(&self, tail: &[Value], usage: &Value) -> Result<()> {
+    pub fn pending(&mut self, tail: &[Value], usage: &Value) -> Result<()> {
+        let stamp = self.pending_stamp.get_or_insert_with(billing::Stamp::new);
         self.dir.write(
             PENDING,
             &serde_json::to_vec(&json!({
                 "generation":self.generation, "tail":tail, "usage":usage,
+                "billing":self.meter.billing_basis(), "stamp":stamp,
                 "tool_calls":self.extra["tool_calls"].as_u64().unwrap_or_default(),
                 "bash_calls":self.extra["bash_calls"].as_u64().unwrap_or_default(),
             }))?,
         )
     }
 
-    fn write_prompt(&self) -> Result<()> {
+    fn write_prompt(&mut self) -> Result<()> {
         let prompt = if self.record.agent {
             &self.template
         } else {
             &self.instructions
         };
-        self.dir
-            .write("prompt.md", prompt.trim_end_matches('\n').as_bytes())
+        let source = prompt.trim_end_matches('\n');
+        self.dir.write("prompt.md", source.as_bytes())?;
+        // Store::write appends one newline, just as it does for the transcript.
+        self.prompt_hash = Some(
+            Sha256::new()
+                .chain_update(source.as_bytes())
+                .chain_update(b"\n")
+                .finalize()
+                .into(),
+        );
+        Ok(())
     }
 
-    fn load_shared(&mut self, fork: bool, task: bool) -> Result<()> {
+    fn load_shared(&mut self, fork: bool, task: bool) -> Result<Option<Migration>> {
         let mut meta: Value = match session_json(&self.dir, ".state/meta.json", json!({})) {
             Ok(value) if value.is_object() => value,
             Err(e) if !fork || e.is::<std::io::Error>() => return Err(e),
@@ -1151,7 +1292,15 @@ impl Session {
         // The extra transaction is present only during an interrupted write or on older Rust sessions.
         if self.dir.0.join(STATE).exists() {
             let state: Checkpoint = read(&self.dir, STATE)?;
-            if hash.is_none() || hash == Some(state.previous_hash) || hash == Some(state.hash) {
+            // Config replacement commits a switch. Before that point both the
+            // transcript and message offsets are still on the original route.
+            let committed = state
+                .migration
+                .as_ref()
+                .is_none_or(|m| self.record.config["migration_id"] == m.id);
+            if committed
+                && (hash.is_none() || hash == Some(state.previous_hash) || hash == Some(state.hash))
+            {
                 self.items = state.items;
                 self.rollback = state.rollback;
                 self.context_estimate = state.meta["context_estimate"].as_u64();
@@ -1161,14 +1310,17 @@ impl Session {
                 self.hash = state.hash;
                 self.extra = state.meta;
                 if fork {
-                    return Ok(());
+                    return Ok(state.migration);
+                }
+                if let Some(migration) = state.migration {
+                    migration.save_offsets(&self.dir)?;
                 }
                 self.write_transcript()?;
                 self.saved_bytes = fs::metadata(self.dir.0.join(TRANSCRIPT))?.len() as usize;
                 self.write_good()?;
                 self.save_meta("idle")?;
                 fs::remove_file(self.dir.0.join(STATE))?;
-                return Ok(());
+                return Ok(None);
             }
             if !fork {
                 fs::remove_file(self.dir.0.join(STATE))?;
@@ -1239,7 +1391,7 @@ impl Session {
                 self.save("idle")?;
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     fn reopened_edit(&self) -> Option<edits::Footprint> {
@@ -1335,6 +1487,10 @@ impl Session {
     }
 
     fn save(&mut self, status: &str) -> Result<()> {
+        self.checkpoint(status, None)
+    }
+
+    fn checkpoint(&mut self, status: &str, migration: Option<Migration>) -> Result<()> {
         let raw = serde_json::to_vec_pretty(&Snapshot { items: &self.items })?;
         let previous_hash = self.hash;
         self.hash = Sha256::new()
@@ -1352,6 +1508,8 @@ impl Session {
             hash: [u8; 32],
             previous_hash: [u8; 32],
             generation: u64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            migration: Option<Migration>,
         }
         let state = Save {
             items: &self.items,
@@ -1360,8 +1518,13 @@ impl Session {
             hash: self.hash,
             previous_hash,
             generation: self.generation,
+            migration,
         };
         self.dir.write(STATE, &serde_json::to_vec(&state)?)?;
+        if let Some(migration) = state.migration {
+            self.record.save(&self.dir)?;
+            migration.save_offsets(&self.dir)?;
+        }
         self.dir.write(TRANSCRIPT, &raw)?;
         self.write_good()?;
         self.save_meta(status)?;
@@ -1612,9 +1775,21 @@ impl Session {
         Ok(true)
     }
 
-    pub fn account(&mut self, route: &Route, usage: &Value, summary: bool) -> Result<()> {
+    pub fn account(
+        &mut self,
+        route: &Route,
+        usage: &Value,
+        summary: Option<crate::usage::SummaryId>,
+    ) -> Result<()> {
+        self.recover_receipt()?;
         let before = self.meter.meta();
-        let call = self.meter.record(usage, summary);
+        let call = match summary {
+            Some(id) => self
+                .meter
+                .record_summary(id, usage)
+                .context("Stale or duplicate summary response")?,
+            None => self.meter.record(usage, false),
+        };
         let latency = self.meter.account_latency();
         let after = self.meter.meta();
         let delta = |k: &str| {
@@ -1627,7 +1802,7 @@ impl Session {
         let mut event = json!({
             "type":"usage", "request_model":route.model, "model":route.model,
             "input_tokens":delta("input_tokens"), "output_tokens":delta("output_tokens"),
-            "cached_tokens":delta("cached_tokens"), "cache_write_tokens":delta("cache_write_tokens"),
+            "cache_measured": call.cache_measured, "cached_tokens":delta("cached_tokens"), "cache_write_tokens":delta("cache_write_tokens"),
             "input":delta("input_tokens"), "output":delta("output_tokens"),
             "usage_complete":call.complete, "cost_known":call.cost.is_some(),
             "auth":after["auth"],
@@ -1641,19 +1816,18 @@ impl Session {
         if let Some(Some(trace)) = self.trace.get() {
             event["request"] = json!(trace.account(after["turn"].as_u64().unwrap_or_default()));
         }
-        if summary {
+        if summary.is_some() {
             event["purpose"] = json!("compaction");
         }
-        self.log(event)?;
-
-        Ok(())
+        self.commit_charge(event)
     }
 
     pub fn replace_history(
         &mut self,
         items: Vec<Value>,
+        before: u64,
         estimate: u64,
-    ) -> Result<std::path::PathBuf> {
+    ) -> Result<(std::path::PathBuf, String)> {
         ensure!(
             Sha256::digest(files::read(&self.dir, TRANSCRIPT)?)[..] == self.hash,
             "Transcript changed during compaction"
@@ -1680,8 +1854,9 @@ impl Session {
         self.anthropic_ends.clear();
         self.extra["compaction_usage"] = Value::Null;
         self.context_estimate = Some(estimate);
+        let economics = self.meter.compacted(before, estimate);
         self.save("running")?;
-        Ok(self.dir.0.join(path))
+        Ok((self.dir.0.join(path), economics))
     }
 
     pub fn finish_turn(
@@ -1691,18 +1866,17 @@ impl Session {
         usage: &Value,
         done: bool,
     ) -> Result<()> {
-        self.merge_turn(route, tail, usage, done, None)
+        self.account(route, usage, None)?;
+        self.merge_turn(route, tail, done, None)
     }
 
     fn merge_turn(
         &mut self,
         route: &Route,
         tail: Vec<Value>,
-        usage: &Value,
         done: bool,
         reopened: Option<edits::Footprint>,
     ) -> Result<()> {
-        self.account(route, usage, false)?;
         self.context_estimate = None;
         let notice = if let Some(before) = reopened {
             // The interrupted request accepted the pre-edit file. Keep its

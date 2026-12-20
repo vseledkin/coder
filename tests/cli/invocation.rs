@@ -29,6 +29,7 @@ fn mixed_launch_modes_never_apply_a_subcommand() {
         &["-c", "run-session", "absent", "--json"],
         &["--base", "main", "trust"],
         &["--no-bash", "acp", "--allow-bash"],
+        &["--switch-provider", "trust"],
     ]
     .into_iter()
     .enumerate()

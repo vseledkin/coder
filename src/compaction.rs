@@ -17,6 +17,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
 const PREFIX: &str = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
@@ -557,9 +558,22 @@ pub fn compact(
     s.log(json!({"type":"compaction_start","reason":reason,"tokens_before":before}))?;
     ui_eprintln!("Compacting context…");
     crate::terminal::compacting(true);
-    let work = (|| -> Result<()> {
+    s.meter.begin_compaction();
+    let work = (|| -> Result<Value> {
+        s.save_meta("running")?;
         let mut parts = Vec::new();
-        for (prompt, split) in plan.tasks {
+        // Preflight every chunk before paying for any of them. The prompt
+        // (not the trigger, launch, or output cap) identifies the work.
+        let hashes: Vec<_> = plan
+            .tasks
+            .iter()
+            .map(|(prompt, _)| crate::session::hex(&Sha256::digest(prompt.as_bytes())))
+            .collect();
+        ensure!(
+            force == Some("manual") || !hashes.iter().any(|h| s.summary_pending(h)),
+            "Summary may already have been billed. Use /compact to retry explicitly."
+        );
+        for ((prompt, split), hash) in plan.tasks.into_iter().zip(hashes) {
             control.check()?;
             agent::check_cost(s, control)?;
             let input = [message(&r.provider, "user", &prompt)];
@@ -571,7 +585,7 @@ pub fn compact(
                 );
             }
             ensure!(cap >= 256, "Not enough space for a summary");
-            let summary = agent::summary(http, s, &input, SYSTEM, cap)?;
+            let summary = agent::summary(http, s, &input, SYSTEM, cap, &hash)?;
             parts.push(if split {
                 format!("## Current Task (Early Messages)\n{summary}")
             } else {
@@ -586,36 +600,47 @@ pub fn compact(
             &format!("{PREFIX}{summary}{SUFFIX}"),
         )];
         replacement.extend_from_slice(&s.items[plan.cut..]);
+        // Estimate both sides with the same tokenizer. Retain the provider's
+        // request overhead instead of crediting it as removed transcript.
+        let removed = tokens(&s.items).saturating_sub(tokens(&replacement));
         ensure!(
-            !summary.is_empty() && tokens(&replacement) < tokens(&s.items),
+            !summary.is_empty() && removed > 0,
             "Summary would not reduce context"
         );
         let old = s.items.len();
-        let after = estimate(s, tools, &replacement);
-        let path = s.replace_history(replacement, after)?;
-        crate::terminal::context_edit(s, before, after);
-        s.log(json!({"type":"compaction","reason":reason,"archive":path,"tokens_before":before,"estimated_tokens_after":after,"old_items":old,"new_items":s.items.len(),"fallback":!policy.enabled}))?;
-        Ok(())
+        let after = before
+            .checked_sub(removed)
+            .filter(|n| *n > 0)
+            .unwrap_or_else(|| estimate(s, tools, &replacement));
+        let (path, economics) = s.replace_history(replacement, before, after)?;
+        let event = json!({"type":"compaction","economics":economics,"reason":reason,"archive":path,"tokens_before":before,"estimated_tokens_after":after,"old_items":old,"new_items":s.items.len(),"fallback":!policy.enabled});
+        Ok(event)
     })();
     crate::terminal::compacting(false);
-    if let Err(e) = work {
-        s.log(json!({"type":"compaction_failed","error":e.to_string()}))?;
-        control.check()?;
-        s.prepare(r)?;
-        // A failed recovery is still a full context. Keep explicit requests,
-        // storage failures and billing stops visible to the caller.
-        if force == Some("overflow")
-            && !e.is::<std::io::Error>()
-            && !e.is::<crate::transport::PlanLimit>()
-        {
-            agent::check_cost(s, control)?;
+    let event = match work {
+        Ok(event) => event,
+        Err(e) => {
+            let failed = json!({"type":"compaction_failed","error":e.to_string(),"economics":s.meter.batch_expense()});
+            crate::terminal::context_edit(s, &failed);
+            s.log(failed)?;
+            control.check()?;
+            s.prepare(r)?;
+            // A failed recovery is still a full context. Keep explicit requests,
+            // storage failures and billing stops visible to the caller.
+            if force == Some("overflow")
+                && !e.is::<std::io::Error>()
+                && !e.is::<crate::transport::PlanLimit>()
+            {
+                agent::check_cost(s, control)?;
+                return Ok(false);
+            }
+            if force.is_some() {
+                return Err(e);
+            }
             return Ok(false);
         }
-        if force.is_some() {
-            return Err(e);
-        }
-        ui_eprintln!("Keeping original context. {e}");
-        return Ok(false);
-    }
+    };
+    crate::terminal::context_edit(s, &event);
+    s.log(event)?;
     Ok(true)
 }

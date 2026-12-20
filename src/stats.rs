@@ -31,6 +31,7 @@ struct Totals {
     estimated: bool,
     unknown: u64,
     partial: bool,
+    missing_reads: bool,
 }
 
 #[derive(Default)]
@@ -44,6 +45,7 @@ struct Usage {
     plan: bool,
     unpriced: bool,
     partial: bool,
+    missing_reads: bool,
 }
 
 fn n(value: &Value, key: &str) -> u64 {
@@ -67,6 +69,7 @@ impl Usage {
             unpriced: !priced,
             plan: v["auth"] == "chatgpt",
             partial: !crate::usage::complete(v, calls == 0),
+            missing_reads: crate::usage::missing_reads(v),
         }
     }
 
@@ -104,6 +107,7 @@ impl Usage {
             cost: None,
             plan: false,
             unpriced: partial,
+            missing_reads: false,
             partial,
         }
     }
@@ -177,6 +181,7 @@ impl Report<'_> {
         row.input = row.input.saturating_add(usage.input);
         row.cached = row.cached.saturating_add(usage.cached);
         row.output = row.output.saturating_add(usage.output);
+        row.missing_reads |= usage.missing_reads;
         row.partial |=
             usage.partial || Input::new(usage.input, usage.cached, usage.written, 0).is_none();
         row.estimated |= usage.plan && usage.cost.is_some();
@@ -202,6 +207,9 @@ impl Report<'_> {
         if !root.is_dir() {
             return Ok(());
         }
+        // A receipt recovered after fork_origin can appear in both branches.
+        // Deduplicate only after discarding copied journal prefixes.
+        let mut billed = HashSet::new();
         for entry in fs::read_dir(root)? {
             let entry = entry?;
             if !entry.file_type()?.is_dir() {
@@ -225,7 +233,10 @@ impl Report<'_> {
             let meta =
                 history::session_json(&dir, ".state/meta.json", Value::Null).unwrap_or_default();
             let journal = history::files::reader(&dir, history::files::JOURNAL).ok();
-            for mut event in journal.into_iter().flat_map(events) {
+            let receipts = ["summary_receipt", "billing_receipt"]
+                .into_iter()
+                .filter_map(|key| meta.get(key).filter(|v| v["type"] == "usage").cloned());
+            for mut event in journal.into_iter().flat_map(events).chain(receipts) {
                 // A fork copies the parent's journal for replay. Charge the shared prefix once.
                 if event["type"] == "fork_origin" {
                     journal_usage = true;
@@ -260,9 +271,16 @@ impl Report<'_> {
                 let model = field(&event, "request_model")
                     .or_else(|| field(&event, "model"))
                     .unwrap_or(requested);
-                calls.push((model.to_owned(), Usage::read(&event)));
+                calls.push((
+                    field(&event, "billing_id").map(str::to_owned),
+                    model.to_owned(),
+                    Usage::read(&event),
+                ));
             }
-            for (model, usage) in calls {
+            for (id, model, usage) in calls {
+                if id.is_some_and(|id| !billed.insert(id)) {
+                    continue;
+                }
                 self.add("Coder", &model, usage, &mut seen);
             }
             if !journal_usage
@@ -430,6 +448,7 @@ pub(crate) fn report(store: &Store, days: f64, by_model: bool) -> Result<()> {
             estimated,
             unknown,
             partial,
+            missing_reads,
             cached,
             sessions,
         },
@@ -441,15 +460,10 @@ pub(crate) fn report(store: &Store, days: f64, by_model: bool) -> Result<()> {
                 String::new(),
             )
         } else {
-            let percent = if input > 0 {
-                format!("{:.0}%", 100.0 * cached as f64 / input as f64)
-            } else {
-                "-".into()
-            };
-            (
-                format!("{input} input · {output} output"),
-                format!(" · {percent} cached"),
-            )
+            let cache = crate::usage::ratio(input, cached, missing_reads)
+                .map(|percent| format!(" · {percent} cached"))
+                .unwrap_or_else(|| " · — cached".into());
+            (format!("{input} input · {output} output"), cache)
         };
         let day = if days == 1.0 { "day" } else { "days" };
         let call = if calls == 1 { "call" } else { "calls" };

@@ -438,7 +438,7 @@ impl super::Screen {
                             row.1 = self.input.trim().into();
                         }
                     }
-                    Err(e) => self.log.push(super::Entry::Note(e.to_string(), true)),
+                    Err(e) => self.notice(e.to_string(), true),
                 }
                 self.refresh_sessions();
             } else if !cancel && !delete {

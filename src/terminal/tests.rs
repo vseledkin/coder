@@ -652,7 +652,7 @@ fn ruler_prices_the_active_model_and_keeps_the_usage_overlay() {
             assert!(rows[21].starts_with("  0▕─"));
             assert!(!rows[21].contains('━'));
             assert!(rows[21].ends_with("──▏1.05M"));
-            let label = rows[22].find("2× input rate above 272k").unwrap();
+            let label = rows[22].find("2× input price >272k").unwrap();
             let x = rows[22][..label].chars().count() as u16;
             assert_eq!(
                 buf[(x, 22)].fg,
@@ -932,9 +932,9 @@ fn ruler_suppresses_unknown_flat_and_unreachable_rates_and_honors_overrides() {
         buf[(60, 21)].bg,
         super::theme::blend(s.theme.band, s.theme.ok, 0.18)
     );
-    assert!(lines(&buf)[22].contains("lower input rate above 100,001"));
+    assert!(lines(&buf)[22].contains("lower input price >100,001"));
     s.status.price_break = Meter::new(&store, "claude-haiku-5-5", &Value::Null).price_break();
-    assert!(lines(&draw(&mut s, 100, 24))[22].contains("5× input rate above 100k"));
+    assert!(lines(&draw(&mut s, 100, 24))[22].contains("5× input price >100k"));
     // Synced prices override the Astra fallback. Do not retain a stale band.
     store
         .write(
@@ -992,6 +992,58 @@ fn ruler_distinguishes_early_compaction_from_reserved_space() {
             .join("")
             .contains("next response")
     );
+}
+
+#[test]
+fn context_edits_keep_the_command_gutter_and_copy_only_the_notice() {
+    use super::{Entry, Step};
+    let mut s = Screen::default();
+    for cmd in ["echo one", "echo two"] {
+        s.update(Update::Tool(Step::new(cmd.into(), String::new(), false)));
+        s.update(Update::ToolEnd("[exit 0]".into()));
+    }
+    let note = crate::history::edit_note(&serde_json::json!({
+        "tokens_before":140100, "tokens_after_est":112700
+    }));
+    assert_eq!(note, "Context edited · 140.1K → ≈112.7K tokens (-20%)");
+    s.update(Update::Edit {
+        live: None,
+        note: note.clone(),
+        counts: None,
+        animate: false,
+    });
+    s.log.push(Entry::Reply("Next reply".into()));
+    let mut observed = Vec::new();
+    for width in [64, 51, 30, 64] {
+        s.drag = None;
+        let screen = lines(&draw(&mut s, width, 24));
+        let first = screen
+            .iter()
+            .position(|line| line.contains("Context edited"))
+            .unwrap();
+        let end = screen
+            .iter()
+            .position(|line| line.contains("Next reply"))
+            .unwrap()
+            - 1;
+        assert_eq!(screen[first - 1], " ├─ Ran 2 shell commands");
+        assert_eq!(screen[end], " │");
+        for (i, line) in screen[first..end].iter().enumerate() {
+            let prefix = if i == 0 { " ├─ " } else { " │  " };
+            assert!(line.starts_with(prefix), "{line:?}");
+            let text = line.strip_prefix(prefix).unwrap();
+            observed.push([
+                usize::from(width),
+                line.chars().count() - text.chars().count(),
+                usize::from(s.copy_rows[first + i].prefix),
+                text.chars().count(),
+            ]);
+        }
+        s.drag = Some(((first as u16, 0), ((end - 1) as u16, width - 1)));
+        draw(&mut s, width, 24);
+        assert_eq!(s.selection, note);
+    }
+    crate::receipts::observe("contextGutter.json", &observed);
 }
 
 #[test]
@@ -1276,7 +1328,7 @@ fn retry_discards_the_interrupted_reply_only() {
             log.update_foreground("5".into(), true);
             log.update_step("6".into(), true);
             let mut row = vec![mask, success.into()];
-            for entry in log.entries.iter().skip(9994) {
+            for (_, entry) in log.entries.iter().skip(9994) {
                 let value = match entry {
                     Entry::Note(text, _) => text,
                     Entry::Commands(group) => &group[0].output,
@@ -1422,6 +1474,163 @@ fn copy_rejoins_soft_wraps_skips_decorations_and_selects_a_word() {
     s.select_word = true;
     draw(&mut s, 40, 30);
     assert_eq!(s.selection, "reply");
+}
+
+#[test]
+fn streamed_lines_keep_the_scrolled_view_until_returning_to_the_bottom() {
+    let mut s = Screen::default();
+    s.update(Update::Active(true));
+    let mut observations = Vec::new();
+    let mut sent = 0;
+    for (key, count, first) in [
+        (None, 40, 31),
+        (Some(K::PageUp), 42, 21),
+        (None, 45, 21),
+        (Some(K::PageUp), 47, 11),
+        (Some(K::PageDown), 47, 21),
+        (None, 60, 21),
+        (Some(K::End), 60, 51),
+        (None, 63, 54),
+        (Some(K::PageUp), 63, 44),
+        (Some(K::PageDown), 63, 54),
+        (None, 65, 56),
+    ] {
+        if let Some(key) = key {
+            press(&mut s, key, M::NONE);
+        }
+        for number in sent + 1..=count {
+            let separator = if number == 1 { "" } else { "  \n" };
+            s.update(Update::Delta(format!("{separator}line {number}")));
+        }
+        sent = count;
+        let frame = lines(&draw(&mut s, 80, 16));
+        let visible: Vec<usize> = frame
+            .iter()
+            .filter_map(|row| row.split_once("line ")?.1.parse().ok())
+            .collect();
+        assert_eq!(
+            visible,
+            (first..first + 10).collect::<Vec<_>>(),
+            "{key:?} at {count}"
+        );
+        observations.push([count, visible[0], visible[9]]);
+    }
+    crate::receipts::observe("scrollAnchor.json", &observations);
+}
+
+#[test]
+fn scroll_keeps_the_live_reply_across_notices_and_completion() {
+    let mut rows = Vec::new();
+    for redraw in [false, true] {
+        let mut s = Screen::default();
+        s.log.push(super::Entry::User("question".into()));
+        s.update(Update::Active(true));
+        let reply = (1..=40)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("  \n");
+        s.update(Update::Delta(reply));
+        draw(&mut s, 80, 16);
+        press(&mut s, K::PageUp, M::NONE);
+        let before = lines(&draw(&mut s, 80, 16));
+        assert!(before[0].ends_with("line 21"));
+        let mut observe = |s: &mut Screen| {
+            let frame = lines(&draw(s, 80, 16));
+            assert_eq!(frame[..10], before[..10]);
+            let number = |i: usize| {
+                frame[i]
+                    .split_once("line ")
+                    .unwrap()
+                    .1
+                    .parse::<usize>()
+                    .unwrap()
+            };
+            rows.push([usize::from(redraw), number(0), number(9)]);
+        };
+        s.update(Update::Output("background notice".into(), true));
+        s.update(Update::Delta("  \nline 41".into()));
+        if redraw {
+            observe(&mut s);
+        }
+        s.update(Update::Output("second notice".into(), false));
+        s.update(Update::End);
+        s.update(Update::Receipt("done".into()));
+        observe(&mut s);
+        press(&mut s, K::End, M::NONE);
+        assert!(
+            lines(&draw(&mut s, 80, 16))
+                .iter()
+                .any(|row| row.ends_with("line 41"))
+        );
+    }
+    crate::receipts::observe("scrollNotices.json", &rows);
+}
+
+#[test]
+fn scroll_preserves_retained_lines_when_history_rolls_over() {
+    let mut s = Screen::default();
+    for i in 0..10000 {
+        s.log.push(super::Entry::Note(format!("note {i}"), false));
+    }
+    draw(&mut s, 80, 16);
+    press(&mut s, K::PageUp, M::NONE);
+    let before = lines(&draw(&mut s, 80, 16));
+    assert_eq!(before[0], "note 9978");
+    let mut rows = Vec::new();
+    let mut count = 10000;
+    for added in [1, 4, 20] {
+        for i in count..count + added {
+            s.update(Update::Output(format!("note {i}"), false));
+        }
+        count += added;
+        let after = lines(&draw(&mut s, 80, 16));
+        assert_eq!(after[..11], before[..11]);
+        let number = |i: usize| {
+            after[i]
+                .strip_prefix("note ")
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+        };
+        rows.push([count, number(0), number(10)]);
+    }
+    press(&mut s, K::End, M::NONE);
+    assert_eq!(lines(&draw(&mut s, 80, 16))[10], "note 10024");
+    crate::receipts::observe("scrollRetention.json", &rows);
+}
+
+#[test]
+fn scroll_survives_reply_completion_search_and_growth_below_the_banner() {
+    let mut s = Screen::default();
+    s.log.push(super::Entry::User("first question".into()));
+    s.update(Update::Active(true));
+    s.update(Update::Delta(
+        (1..=40)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("  \n"),
+    ));
+    draw(&mut s, 80, 16);
+    press(&mut s, K::PageUp, M::NONE);
+    let before = lines(&draw(&mut s, 80, 16));
+    assert!(before[0].contains("line 21"));
+    press(&mut s, K::Char('f'), M::CONTROL);
+    type_keys(&mut s, "line 7");
+    draw(&mut s, 80, 16);
+    s.update(Update::Delta("  \nline 41".into()));
+    s.update(Update::End);
+    draw(&mut s, 80, 16);
+    press(&mut s, K::Esc, M::NONE);
+    assert_eq!(lines(&draw(&mut s, 80, 16))[..10], before[..10]);
+    s.update(Update::Receipt("done".into()));
+    assert_eq!(lines(&draw(&mut s, 80, 16))[..10], before[..10]);
+    for _ in 0..5 {
+        press(&mut s, K::PageUp, M::NONE);
+    }
+    let top = lines(&draw(&mut s, 80, 16));
+    assert!(top[0].contains("Coder"));
+    s.update(Update::Output("new notice".into(), false));
+    assert_eq!(lines(&draw(&mut s, 80, 16))[..10], top[..10]);
 }
 
 #[test]
@@ -2249,4 +2458,228 @@ fn preview_space_survives_bursts_but_never_keeps_previous_output() {
         }
     }
     crate::receipts::observe("previewHold.json", &rows);
+}
+
+#[test]
+fn notices_keep_their_turn_and_copy_boundaries_across_reflow() {
+    let mut s = Screen {
+        thinking: "full".into(),
+        ..Default::default()
+    };
+    s.update(Update::Output("Before".into(), true));
+    s.update(Update::Active(true));
+    s.update(Update::Thought(
+        "**Reading files**\n\nFirst line and some more text.\nSecond line.".into(),
+    ));
+    s.update(Update::ThoughtEnd(true));
+    s.update(Update::Output(
+        "Context warning: retry shortly.\nNext step".into(),
+        true,
+    ));
+    s.update(Update::Output("-failure detail".into(), false));
+    s.update(Update::Receipt("interrupted".into()));
+    s.update(Update::Output("After".into(), true));
+    let mut trace = Vec::new();
+    for width in [64, 22, 16, 64] {
+        s.drag = None;
+        let screen = lines(&draw(&mut s, width, 40));
+        let first = screen.iter().position(|r| r == "Before").unwrap();
+        let last = screen.iter().position(|r| r == "After").unwrap();
+        let rows = &screen[first..=last];
+        assert!(rows[1].starts_with(" ├─ ◇ Read"), "{rows:?}");
+        for (i, row) in rows.iter().enumerate() {
+            let (kind, prefix) = [" ├─ ◇ ", " ├─ ", " │  ", " ╰─ × ", "      ", " │", ""]
+                .into_iter()
+                .enumerate()
+                .find(|(_, p)| row.starts_with(p))
+                .unwrap();
+            let offset = usize::from(s.copy_rows[first + i].prefix);
+            assert_eq!(prefix.chars().count(), offset, "{row:?}");
+            trace.push([
+                usize::from(width),
+                kind,
+                offset,
+                row.chars().count() - offset,
+            ]);
+        }
+        s.drag = Some(((first as u16, 0), (last as u16, width - 1)));
+        draw(&mut s, width, 40);
+        assert_eq!(
+            s.selection,
+            "Before\nRead files\nFirst line and some more text.\nSecond line.\nContext warning: retry shortly.\nNext step\n-failure detail\n\nInterrupted\nAfter"
+        );
+    }
+    crate::receipts::observe("noticeRows.json", &trace);
+}
+
+#[test]
+fn session_economics_show_cache_and_recorded_costs() {
+    use crate::{auth::Store, usage::Meter};
+    use serde_json::json;
+    use unicode_width::UnicodeWidthStr;
+
+    let home = tempfile::tempdir().unwrap();
+    let settings = json!({"context_window":250000,"pricing_per_token":{
+        "per_million":[10,2,12,30],"long_above":100000,"long":[20,4,24,40]}});
+    let new = || Meter::new(&Store(home.path().to_owned()), "fixture", &settings);
+    let usage = |input: u64, reads: u64, output: u64| {
+        json!({"input_tokens":input,
+        "input_tokens_details":{"cached_tokens":reads},"output_tokens":output})
+    };
+    let mut rows = Vec::new();
+    let mut snapshot = |m: &Meter| {
+        let meta = m.meta();
+        let ledger = &meta["economics"];
+        let mut row = vec![
+            meta["input_tokens"].as_u64().unwrap(),
+            meta["cached_tokens"].as_u64().unwrap(),
+            ledger["removed"].as_u64().unwrap(),
+            (m.known_cost().unwrap() * 1_000_000.).round() as u64,
+            ledger["summaries"].as_u64().unwrap(),
+        ];
+        row.extend(m.cache_ratio().unwrap().chars().map(u64::from));
+        rows.push(row);
+    };
+    let mut m = new();
+    m.record(&usage(100000, 80000, 1000), false);
+    snapshot(&m);
+    m.begin_compaction();
+    m.record(&usage(10000, 0, 1000), true);
+    snapshot(&m);
+    let notice = |note: &str| note.chars().map(u64::from).collect::<Vec<_>>();
+    let note = m.compacted(120000, 30000);
+    let mut notices = vec![notice(&note)];
+    assert_eq!(note, "Compaction cost $0.130");
+    snapshot(&m);
+    let mut resumed = new();
+    resumed.resume(&m.meta(), &[]);
+    assert_eq!(resumed.economics_report(), m.economics_report());
+    let mut m = resumed;
+    m.record(&usage(40000, 0, 1000), false);
+    snapshot(&m);
+    assert!(m.economics_report().ends_with("Summary cost $0.130"));
+    let mut screen = Screen::default();
+    screen.status.model = "fixture".into();
+    screen.status.ratio = m.cache_ratio();
+    screen.status.cost = m.known_cost().map(|cost| format!("${cost:.2}"));
+    for width in 12..=128 {
+        let line = &lines(&draw(&mut screen, width, 24))[23];
+        assert!(line.ends_with("$0.95"), "{width} {line}");
+        assert_eq!(line.width(), usize::from(width) - 2);
+        if width >= 90 {
+            assert!(line.starts_with("  fixture   ? for shortcuts"));
+            assert!(line.ends_with("Cache-read ratio 53.3% · $0.95"));
+        }
+    }
+    // First attempt was billed but failed. Only the second installed a summary.
+    m.begin_compaction();
+    m.record(&usage(5000, 0, 0), true);
+    snapshot(&m);
+    m.begin_compaction();
+    m.record(
+        &json!({"input_tokens":1000,"cache_read_input_tokens":2000,
+        "cache_creation_input_tokens":1000,"output_tokens":100}),
+        true,
+    );
+    snapshot(&m);
+    let note = m.compacted(60000, 20000);
+    notices.push(notice(&note));
+    assert_eq!(note, "Compaction cost $0.029");
+    snapshot(&m);
+    m.record(
+        &json!({"prompt_tokens":30000,"prompt_cache_hit_tokens":20000,
+        "prompt_tokens_details":{"cached_tokens":0},"completion_tokens":500}),
+        false,
+    );
+    snapshot(&m);
+    m.record(&usage(140000, 0, 1), false);
+    snapshot(&m);
+    m.record(&usage(10000, 10000, 0), false);
+    snapshot(&m);
+
+    for (total, read, missing) in [
+        (0, 0, 0),
+        (20, 0, 0),
+        (20, 20, 0),
+        (10000, 1, 0),
+        (10000, 9999, 0),
+        (2000, 1, 0),
+        (3, 2, 1),
+        (10, 0, 10),
+        (10000, 1, 9999),
+    ] {
+        let mut m = new();
+        m.record(&usage(total - missing, read, 0), false);
+        if missing > 0 {
+            m.record(&json!({"input_tokens":missing,"output_tokens":0}), false);
+        }
+        rows.push(
+            m.cache_ratio()
+                .unwrap_or_default()
+                .chars()
+                .map(u64::from)
+                .collect(),
+        );
+    }
+
+    let mut m = new();
+    m.record(&usage(10000, 10000, 0), false);
+    m.begin_compaction();
+    m.record(&usage(10000, 0, 1), true);
+    notices.push(notice(&m.compacted(10000, 9000)));
+    rows.extend(notices);
+    let frame = lines(&draw(&mut screen, 100, 24));
+    rows.push(frame[23].chars().map(u64::from).collect());
+    // Compare whole footers, including the space between fields, at widths
+    // that force different tradeoffs between the hint, ratio and permission.
+    screen.status.model = "model · high".into();
+    for bash in [false, true] {
+        screen.status.shell_dir = bash.then(|| home.path().into());
+        for width in [12, 40, 54, 100] {
+            let footer = &lines(&draw(&mut screen, width, 24))[23];
+            assert!(footer.ends_with("$0.95"));
+            assert_eq!(footer.contains("Bash"), bash);
+            assert!(!footer.contains("Est. "));
+            rows.push(notice(footer));
+        }
+    }
+    screen.status.model = "a-very-long-モデル-name · high".into();
+    screen.status.shell_dir = Some(home.path().into());
+    screen.status.cost = Some("≈$0.95".into());
+    screen.status.budget = Some(astra_budget(970_000));
+    for width in [12, 16, 17, 24, 25, 28, 31, 44, 92] {
+        let buf = draw(&mut screen, width, 10);
+        let frame = lines(&buf);
+        let footer = &frame[9];
+        let end = (0..width)
+            .rev()
+            .find(|&x| buf[(x, 9)].symbol() != " ")
+            .unwrap()
+            + 1;
+        assert_eq!(end, (width - 2).max(11));
+        assert!(footer.contains("Bash"), "{width}: {footer}");
+        assert!(footer.ends_with("≈$0.95"), "{width}: {footer}");
+        rows.push(vec![
+            width.into(),
+            end.into(),
+            u64::from(footer.contains("Bash")),
+            u64::from(footer.contains("Bash enabled")),
+        ]);
+    }
+    crate::receipts::observe("sessionEconomics.json", &rows);
+    m.record(&usage(9000, 0, 0), false);
+    assert_eq!(m.known_cost(), Some(0.21003));
+    m.begin_compaction();
+    m.record(&json!({}), true);
+    assert!(m.cache_ratio().is_none() && m.known_cost().is_none());
+    assert_eq!(m.compacted(9000, 1000), "Compaction cost unknown");
+
+    let mut quoted = new();
+    quoted.begin_compaction();
+    quoted.record(&json!({"cost_usd":0.031}), true);
+    let mut restored = new();
+    restored.resume(&quoted.meta(), &[]);
+    assert!(restored.cache_ratio().is_none());
+    assert_eq!(restored.known_cost(), Some(0.031));
+    assert_eq!(restored.economics_report(), quoted.economics_report());
 }
