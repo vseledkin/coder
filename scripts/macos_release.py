@@ -19,7 +19,7 @@ from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dist
 import release_gate as gate
-from verify_release import InvalidArchive, check_binary, require
+from verify_release import RELEASE_TARGETS, InvalidArchive, check_binary, require
 
 
 def private(path):
@@ -233,6 +233,7 @@ def main():
     version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Expected a stable version")
     target = ("aarch64" if arch == "arm64" else arch) + "-apple-darwin"
+    require(target in RELEASE_TARGETS, "macOS binary releases require Apple Silicon")
     base = Path(args.release_dir).expanduser()
     require(base.is_absolute() and not base.is_relative_to(Path.cwd()),
             "Use an absolute release directory outside the checkout")

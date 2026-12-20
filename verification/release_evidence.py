@@ -26,7 +26,6 @@ TAG = "v" + tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
 TARGETS = (
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
-    "x86_64-apple-darwin",
     "aarch64-apple-darwin",
 )
 
@@ -203,6 +202,31 @@ def observe(args, fault):
         return gate.check_draft(args)
 
 
+def inventory(root):
+    # Independent file list: do not derive expectations from the gate's targets.
+    archives = [f"coder-{TAG[1:]}-{target}.tar.gz" for target in TARGETS]
+    files = archives + [name + ".sha256" for name in archives]
+    intel = f"coder-{TAG[1:]}-x86_64-apple-darwin.tar.gz"
+    cases = [
+        files[::-1],
+        *(files[:i] + files[i + 1:] for i in range(len(files))),
+        files + [intel, intel + ".sha256"],
+        [name.replace("aarch64-apple-darwin", "x86_64-apple-darwin") for name in files],
+    ]
+    results = []
+    for case in cases:
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            for name in case:
+                (Path(tmp) / name).write_bytes(b"fixture")
+            try:
+                gate.staged_assets(Path(tmp), TAG[1:])
+            except gate.InvalidArchive:
+                results.append(0)
+            else:
+                results.append(1)
+    return results
+
+
 def probe(root):
     args = argparse.Namespace(commit=SHA, assets=root / "assets", licenses=root, draft=1, team="TESTONLY00")
     args.assets.mkdir()
@@ -268,7 +292,7 @@ def probe(root):
             results.append(0)
         else:
             results.append(1)
-    return results
+    return results + inventory(root)
 
 
 with tempfile.TemporaryDirectory() as tmp:

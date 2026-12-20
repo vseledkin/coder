@@ -45,6 +45,30 @@ theorem soloOnly (solo pr resolved strict actions : Bool)
   simp [master] at h
   exact ⟨h.2, h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2⟩
 
+/-- The binary distribution is narrower than the set of audited source builds. -/
+def requiredFiles (version : String) : List String :=
+  let archives := ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin"].map
+    fun target => "coder-" ++ version ++ "-" ++ target ++ ".tar.gz"
+  archives ++ archives.map (· ++ ".sha256")
+
+def exactInventory (version : String) (files : List String) : Bool :=
+  decide (files.Perm (requiredFiles version))
+
+theorem sixFiles (version : String) (files : List String) (ok : exactInventory version files) :
+    files.length = 6 ∧ ∀ name, name ∈ files ↔ name ∈ requiredFiles version := by
+  have h : files.Perm (requiredFiles version) := of_decide_eq_true ok
+  exact ⟨h.length_eq, fun _ => h.mem_iff⟩
+
+/-- Reordering is harmless. No required file may be dropped or replaced. -/
+def inventoryProbes : List Nat :=
+  let v := "0.1.2"
+  let files := requiredFiles v
+  let intel := "coder-" ++ v ++ "-x86_64-apple-darwin.tar.gz"
+  let missing := (List.range files.length).map fun i => files.eraseIdx i
+  let replaced := (files.set 2 intel).set 5 (intel ++ ".sha256")
+  let cases := [files.reverse] ++ missing ++ [files ++ [intel, intel ++ ".sha256"], replaced]
+  cases.map fun names => (exactInventory v names).toNat
+
 /-- Independent single-fault probes in verification/release_evidence.py. -/
 def probes : List Evidence :=
   let s : Snapshot := ⟨"commit", "tag", 1, "notes", [("archive", "digest")]⟩
@@ -184,6 +208,7 @@ def macProbes : List (List Nat) :=
 
 end Coder.Release
 
-def Coder.releaseGate : List Nat := Coder.Release.probes.map (fun e => (Coder.Release.ready e).toNat)
+def Coder.releaseGate : List Nat :=
+  Coder.Release.probes.map (fun e => (Coder.Release.ready e).toNat) ++ Coder.Release.inventoryProbes
 
 def Coder.macRelease : List (List Nat) := Coder.Release.macProbes

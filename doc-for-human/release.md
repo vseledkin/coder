@@ -55,11 +55,17 @@ annotated** `vMAJOR.MINOR.PATCH` tag matching `Cargo.toml` at that exact SHA.
 Verify the signer, tag object and target locally and on GitHub. Keep `master`
 stable until publication. A tag triggers builds, **never publication**.
 
-## 3. Prepare the four native archives
+## 3. Prepare the three native archives
 
 The release set is exactly `coder-VERSION-TARGET.tar.gz` and an adjacent
-`.tar.gz.sha256` for each target in [deny.toml](../deny.toml): ARM64 and
-x86-64 on Linux GNU and macOS. Do not upload raw binaries, logs, build trees,
+`.tar.gz.sha256` for each [release target](../scripts/verify_release.py):
+
+- `aarch64-apple-darwin` (macOS on Apple Silicon)
+- `aarch64-unknown-linux-gnu` (Linux ARM64)
+- `x86_64-unknown-linux-gnu` (Linux x86-64)
+
+The broader dependency audit does not require an Intel Mac binary.
+Do not upload raw binaries, logs, build trees,
 installers or additional assets. A format change requires a policy review.
 
 **Linux:** use only the successful protected-tag [Linux workflow](../.github/workflows/release-build.yml).
@@ -68,7 +74,7 @@ A separate job without checkout attests archive bytes. Download from this run,
 not a PR or the license job. Verify [provenance](../SECURITY.md) before use.
 Test on the advertised glibc baseline rather than inferring it from the ABI name.
 
-**macOS:** use a clean native build for each target. `make dist` creates an
+**macOS:** use a clean native Apple Silicon build. `make dist` creates an
 **unsigned candidate**, not a release. Record the SHA-256 of the executable at
 `target/TARGET/release/coder` against the approved tag and build record.
 
@@ -88,9 +94,9 @@ commands read two private JSON objects (directories mode 0700, files 0600):
   Keychain profile name, never a password or key).
 - `vVERSION-ARCH/build.json`: `commit` and `tag_object` (full Git object IDs),
   `binary` (absolute path to the private, regular unsigned copy), and `sha256`
-  (lowercase digest from the approved native build record). `ARCH` is `arm64`
-  or `x86_64`. Pin these from the verified release inputs, not from a PR or an
-  arbitrary downloaded binary.
+  (lowercase digest from the approved native build record). `ARCH` is `arm64`.
+  Pin these from the verified release inputs, not from a PR or an arbitrary
+  downloaded binary.
 
 The directory can be supplied through the environment, as a Make variable,
 or directly to the Python helper. To check local inputs without signing or
@@ -143,20 +149,21 @@ The packaging check enforces allowed members, executable architecture, file
 modes, notices, dependency report, checksum and common private path markers.
 It is not a comprehensive secret scanner. Independently inspect contents,
 signature identity, build inventory, supported OS versions and privacy before
-uploading. Smoke-test a fresh installation on all four targets with synthetic
+uploading. Smoke-test a fresh installation on all three targets with synthetic
 credentials: version, terminal, login, Bash permissions, MCP and clipboard.
 
 ## 4. Review a draft and verify approval
 
 Use an authorized, separate account or session to create a **draft only** for
 the existing tag, with final notes, supported versions and publisher identity.
-Stage exactly eight files. Keep the independently reviewed originals outside
-the checkout. Do not use copies downloaded from the draft as originals.
+Stage exactly six files (three archives and three checksums). Keep the independently
+reviewed originals outside the checkout. Do not use copies downloaded from
+the draft as originals.
 
 On a trusted Mac with read access to the draft, rulesets, Actions settings and workflow runs,
 set `COMMIT` to the approved full SHA, `DRAFT_ID` to the numeric GitHub release
 ID, `ASSETS` to the originals directory and `APPLE_TEAM_ID` to the expected ID.
-Generate the four trusted reports with `make licenses`. Run from the reviewed,
+Generate the three trusted reports with `make licenses`. Run from the reviewed,
 clean checkout in Bash, with `PRIVATE` pointing outside it:
 
 ```bash

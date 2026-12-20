@@ -11,15 +11,10 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+from verify_release import RELEASE_TARGETS as TARGETS
 from verify_release import InvalidArchive, require, verify
 
 REPO = "vseledkin/coder"
-TARGETS = (
-    "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
-    "aarch64-unknown-linux-gnu",
-    "x86_64-unknown-linux-gnu",
-)
 WORKFLOW = ".github/workflows/release-build.yml"
 
 
@@ -210,17 +205,22 @@ def digest(path):
         return hashlib.file_digest(src, "sha256").hexdigest()
 
 
+def staged_assets(assets, version):
+    names = {f"coder-{version}-{target}.tar.gz": target for target in TARGETS}
+    files = set(names) | {name + ".sha256" for name in names}
+    entries = list(assets.iterdir())
+    require({p.name for p in entries} == files, "Stage exactly three archives and their SHA-256 sidecars")
+    require(all(p.is_file() and not p.is_symlink() for p in entries), "Nonregular asset")
+    return names, {name: digest(assets / name) for name in sorted(files)}
+
+
 def check_draft(args):
     version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Only stable versions are supported")
     tag = "v" + version
     check_protection()
     obj = check_revision(tag, args.commit)
-    names = {f"coder-{version}-{target}.tar.gz": target for target in TARGETS}
-    files = set(names) | {name + ".sha256" for name in names}
-    require({p.name for p in args.assets.iterdir()} == files, "Stage exactly four archives and sidecars")
-    require(all(p.is_file() and not p.is_symlink() for p in args.assets.iterdir()), "Nonregular asset")
-    expected = {name: digest(args.assets / name) for name in sorted(files)}
+    names, expected = staged_assets(args.assets, version)
     endpoint = f"releases/{args.draft}"
     draft = api(endpoint)
     validate_assets(draft, tag, expected)

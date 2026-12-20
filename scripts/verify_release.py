@@ -10,6 +10,14 @@ import tarfile
 import tomllib
 from pathlib import Path
 
+# The license audit may cover additional source builds. Only these native
+# packages and their checksum sidecars belong in a binary release.
+RELEASE_TARGETS = (
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+)
+
 
 class InvalidArchive(ValueError):
     pass
@@ -51,7 +59,8 @@ def check_binary(data, target):
 
 def verify(archive, target, binary, licenses):
     require(
-        target in tomllib.loads(Path("deny.toml").read_text())["graph"]["targets"], "Unsupported target"
+        target in RELEASE_TARGETS and target in tomllib.loads(Path("deny.toml").read_text())["graph"]["targets"],
+        "Unsupported target",
     )
     version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
     root = f"coder-{version}-{target}"

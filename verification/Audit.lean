@@ -194,7 +194,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Transport.step_safe, ``Transport.history_safe, ``Transport.no_reupgrade,
   ``Transport.recover, ``Agent.preserves, ``Agent.valid_history,
   ``Agent.incomplete_never_executes, ``Agent.terminal_stable,
-  ``Release.failClosed, ``Release.stale, ``Release.soloOnly,
+  ``Release.failClosed, ``Release.stale, ``Release.soloOnly, ``Release.sixFiles,
   ``Release.LocalMac.guarded, ``Release.Notarization.verified, ``Release.Upload.noDuplicate,
   ``Release.packageVerified,
   ``BashGrants.restore_iff, ``BashGrants.remember, ``BashGrants.revoked, ``BashGrants.headless,

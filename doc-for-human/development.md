@@ -82,9 +82,11 @@ make dist
 ```
 
 `make licenses` checks the [license policy](../deny.toml) and writes a report
-for each supported macOS and Linux target (ARM64 and x86-64)
-under `target/dist/`. The reports cover the locked default build's normal
-dependencies. Each report must account for every package in `cargo tree`.
+under `target/dist/` for each binary release target: macOS on Apple Silicon,
+Linux ARM64 and Linux x86-64. The dependency audit also covers Intel Mac source
+builds, but no Intel Mac package or report is required for publication.
+The reports cover the locked default build's normal dependencies. Each report
+must account for every package in `cargo tree`.
 Review changed licenses, bundled data and attribution files when updating
 dependencies. A passing automated check cannot establish redistribution rights.
 
@@ -102,8 +104,8 @@ shasum -a 256 -c ./*.tar.gz.sha256
 ```
 
 The [license workflow](../.github/workflows/licenses.yml) checks the source
-package, all four reports and a Linux release archive on pull requests targeting
-`master` and on pushes to `master`.
+package, all three release reports and a Linux release archive on pull requests
+targeting `master` and on pushes to `master`.
 
 ## Data sources and licenses
 

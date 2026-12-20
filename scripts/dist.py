@@ -12,7 +12,7 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
-from verify_release import verify
+from verify_release import RELEASE_TARGETS, verify
 
 CARGO = os.environ.get("CARGO", "cargo")
 NOTICES = ("LICENSE", "LICENSE-Freehand", "LICENSE-models.dev", "LICENSE-pi-mono",
@@ -148,14 +148,16 @@ def main():
                         help="package an already signed macOS executable without rebuilding")
     args = parser.parse_args()
     policy = tomllib.loads(Path("deny.toml").read_text())
-    targets = policy["graph"]["targets"]
+    targets = RELEASE_TARGETS
+    if not set(targets) <= set(policy["graph"]["targets"]):
+        raise SystemExit("Missing release target in license policy")
     if args.signed_binary and (not args.archive or not args.signed_binary.is_file()
                                or args.signed_binary.is_symlink()):
         parser.error("--signed-binary requires --archive and a regular file")
     if args.archive:
         host = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
         if host not in targets:
-            raise SystemExit(f"No release license policy for {host}")
+            raise SystemExit(f"No binary release for {host}")
         if args.signed_binary:
             if not host.endswith("-apple-darwin"):
                 parser.error("--signed-binary is for macOS only")

@@ -349,6 +349,7 @@ reject_changed_observation() {
 }
 
 reject_changed_observation releaseGate 'publishing without immutable releases' 's/\[1,0,/[1,1,/'
+reject_changed_observation releaseGate 'an Intel Mac pair replacing Apple Silicon' 's/,0,0\]/,0,1]/'
 reject_changed_observation macRelease 'a changed copy passing notarization' 's/\[1,0\],\[0,0\],\[0,0,0,0,1\]/[1,1],[0,0],[0,0,0,0,1]/'
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'

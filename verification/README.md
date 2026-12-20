@@ -15,9 +15,11 @@ make lean-verify-implementation-conform-to-model
 
 The implementation gate also needs Python 3.11+ and OpenSSH with `ssh-keygen -Y`.
 [Release checks](../doc-for-human/release.md) compare observed archive and detached
-approval decisions against [the Lean policy](Coder/Release.lean). The fixtures use
-synthetic executables and a temporary key; GitHub, Git tag and platform trust
-responses are simulated. [macOS evidence](macos_evidence.py) exercises private
+approval decisions against [the Lean policy](Coder/Release.lean). The inventory
+must contain exactly three archive/checksum pairs (Apple Silicon and both Linux
+architectures). The checker rejects missing files and unlisted platforms.
+The fixtures use synthetic executables and a temporary key; GitHub, Git tag
+and platform trust responses are simulated. [macOS evidence](macos_evidence.py) exercises private
 copying, digest checks, ZIP contents, operation selection and retries with synthetic
 Mach-O inputs and simulated Apple tools. No real identity or submission is used.
 A passing fixture is not approval for a real draft.
