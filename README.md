@@ -1,10 +1,5 @@
 # Coder
 
-```sh
-brew tap vseledkin/coder https://github.com/vseledkin/coder.git
-brew install vseledkin/coder/coder-agent
-coder --version
-```
 
 Use [Homebrew](doc-for-human/getting-started.md#install-with-homebrew) on Apple
 Silicon or Linux (ARM64 or x86-64, glibc 2.39+). No Rust toolchain is required.
@@ -18,6 +13,14 @@ its own code**. Our [Lean model](#what-is-modeled-in-lean) has **361 audited
 theorems** across 49 files. They cover selected behaviors, from preventing
 duplicate tool calls to enforcing spending limits. We test the Rust
 implementation against the model in specific scenarios.
+
+## Install
+
+```sh
+brew tap vseledkin/coder https://github.com/vseledkin/coder.git
+brew install vseledkin/coder/coder-agent
+coder --version
+```
 
 ## What is modeled in Lean?
 
