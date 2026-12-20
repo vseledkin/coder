@@ -89,8 +89,15 @@ def build(target):
     roots = [(Path.home(), "/build/user"),
              (Path(env.get("CARGO_HOME", Path.home() / ".cargo")), "/build/cargo"),
              (Path.cwd(), "/build/coder")]
-    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
-        f"--remap-path-prefix={root.resolve()}={label}" for root, label in roots)
+    flags = [f"--remap-path-prefix={root.resolve()}={label}" for root, label in roots]
+    if target.endswith("-apple-darwin"):
+        # Panic locations can point into the local Rust standard library.
+        sysroot = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
+        flags.append(f"--remap-path-prefix={Path(sysroot).resolve()}=/build/rust")
+        # Apple's linker otherwise adds a debug map with absolute object and
+        # archive paths, including C dependencies outside rustc's remapping.
+        flags.append("-Clink-arg=-Wl,-S")
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
     subprocess.run([CARGO, "build", "--locked", "--release", "--target", target, "--bin", "coder"],
                    check=True, env=env)
 

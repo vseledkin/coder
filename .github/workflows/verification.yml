@@ -85,3 +85,22 @@ jobs:
             grep -F 'Lean rejected an extra execution on a denied launch as expected.' "$log"
             grep '^Conformance passed\.' "$log"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check native macOS release binary for private build paths
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          import dist
+          from verify_release import check_binary
+
+          target = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
+          if not target.endswith("-apple-darwin"):
+              raise SystemExit("Expected a native macOS build")
+          dist.build(target)
+          output = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / target / "release" / "coder"
+          check_binary(output.read_bytes(), target)
+          PYTHON
