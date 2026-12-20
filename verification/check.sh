@@ -81,6 +81,8 @@ echo 'Lean rejected the missing Rust result as expected.'
 # receipt separate from the exact Rust inventory audited in Suite.lean.
 (cd .. && python3 verification/release_evidence.py) > "$dir/releaseGate.json"
 echo releaseGate >> "$dir/observations"
+(cd .. && python3 -I -B verification/macos_evidence.py) > "$dir/macRelease.json"
+echo macRelease >> "$dir/observations"
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
 cp ../src/transport/faults.rs "$dir/faults.rs"
@@ -347,6 +349,7 @@ reject_changed_observation() {
 }
 
 reject_changed_observation releaseGate 'publishing without immutable releases' 's/\[1,0,/[1,1,/'
+reject_changed_observation macRelease 'a changed copy passing notarization' 's/\[1,0\]\] := by decide/[1,1]] := by decide/'
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'
 reject_changed_observation terminalJourney 'a different screenshot in the resumed terminal request' \

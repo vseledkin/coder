@@ -1,4 +1,4 @@
-.PHONY: help build install licenses dist login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
+.PHONY: help build install licenses dist sign notarize login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
 .PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
 .PHONY: lean-verify-model lean-verify-implementation-conform-to-model
 
@@ -42,6 +42,8 @@ help:
 		'  make install        Install the release binary with Cargo' \
 		'  make licenses       Check license policy and generate dependency notices' \
 		'  make dist           Build the native release archive with notices' \
+		'  make sign           Sign a verified macOS release copy locally (interactive)' \
+		'  make notarize       Submit a signed copy to Apple and verify acceptance' \
 		'  make test           Run the default test suite' \
 		'  make lean-verify-model  Check the Lean design and its proofs without Cargo' \
 		'  make lean-verify-implementation-conform-to-model  Compare Coder with the Lean model' \
@@ -73,6 +75,9 @@ licenses:
 
 dist:
 	CARGO="$(CARGO)" python3 scripts/dist.py --archive
+
+sign notarize:
+	@python3 -I -B scripts/macos_release.py $@
 
 login status models logout trust untrust sessions stats skills mcp:
 	@$(CODER) $@

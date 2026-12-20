@@ -17,7 +17,10 @@ The implementation gate also needs Python 3.11+ and OpenSSH with `ssh-keygen -Y`
 [Release checks](../doc-for-human/release.md) compare observed archive and detached
 approval decisions against [the Lean policy](Coder/Release.lean). The fixtures use
 synthetic executables and a temporary key; GitHub, Git tag and platform trust
-responses are simulated. A passing fixture is not approval for a real draft.
+responses are simulated. [macOS evidence](macos_evidence.py) exercises private
+copying, digest checks, ZIP contents and separate confirmations with synthetic
+Mach-O inputs and simulated Apple tools. No real identity or submission is used.
+A passing fixture is not approval for a real draft.
 
 `make prove` is an alias for the second command. `make check` adds rustfmt
 and Clippy. `make test` runs the default Rust tests without Lean. Neither

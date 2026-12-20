@@ -65,6 +65,76 @@ def probes : List Evidence :=
    branch true 0 true false true true, branch true 0 true true false true,
    branch true 0 true true true false]
 
+/-- A separate host is not required. The operator supplies a trusted session and
+    the independent build record. No success here constitutes approval to publish. -/
+structure LocalMac where
+  localTerminal : Bool := true
+  clean : Bool := true
+  trustedTag : Bool := true
+  sourceMatches : Bool := true
+  regular : Bool := true
+  native : Bool := true
+  digest : Bool := true
+  authorized : Bool := true
+
+-- Before signing we need one selected identity; before submission we need
+-- a verified signature. The two authorizations are independent.
+def LocalMac.permit (m : LocalMac) (prerequisite : Bool) : Bool :=
+  m.localTerminal && m.clean && m.trustedTag && m.sourceMatches && m.regular && m.native && m.digest &&
+    prerequisite && m.authorized
+
+theorem LocalMac.guarded (m : LocalMac) (pre : Bool) (h : m.permit pre) :
+    m.localTerminal ∧ m.clean ∧ m.trustedTag ∧ m.sourceMatches ∧ m.regular ∧ m.native ∧ m.digest ∧
+      pre ∧ m.authorized := by
+  simpa [LocalMac.permit, and_assoc] using h
+
+structure Notarization where
+  accepted : Bool := true
+  matchingReceipt : Bool := true
+  online : Bool := true
+  unchanged : Bool := true
+
+def Notarization.complete (n : Notarization) : Bool :=
+  n.accepted && n.matchingReceipt && n.online && n.unchanged
+
+theorem Notarization.verified (n : Notarization) (h : n.complete) :
+    n.accepted ∧ n.matchingReceipt ∧ n.online ∧ n.unchanged := by
+  simpa [Notarization.complete, and_assoc] using h
+
+/-- [attempted, succeeded] in the same scenario order as macos_evidence.py. -/
+def macProbes : List (List Nat) :=
+  let ok : LocalMac := {}
+  let accepted : Notarization := {}
+  let outcome := fun (attempt verified : Bool) => [attempt.toNat, (attempt && verified).toNat]
+  let sign := fun (m : LocalMac) identity signature timestamp =>
+    outcome (m.permit identity) (signature && timestamp)
+  let submit := fun (m : LocalMac) signature (n : Notarization) =>
+    outcome (m.permit signature) n.complete
+  let invalid := {accepted with accepted := false}
+  [sign ok true true true,
+   sign {ok with localTerminal := false} true true true,
+   sign {ok with clean := false} true true true,
+   sign {ok with trustedTag := false} true true true,
+   sign {ok with sourceMatches := false} true true true,
+   sign {ok with regular := false} true true true,
+   sign {ok with native := false} true true true,
+   sign {ok with digest := false} true true true,
+   sign ok false true true,
+   sign {ok with authorized := false} true true true,
+   sign ok true false true, sign ok true true false,
+   submit ok true accepted,
+   submit {ok with localTerminal := false} true accepted,
+   submit {ok with regular := false} true accepted,
+   submit {ok with digest := false} true accepted,
+   submit ok false accepted,
+   submit {ok with authorized := false} true accepted,
+   submit ok true invalid, submit ok true invalid,
+   submit ok true {accepted with matchingReceipt := false},
+   submit ok true {accepted with online := false},
+   submit ok true {accepted with unchanged := false}]
+
 end Coder.Release
 
 def Coder.releaseGate : List Nat := Coder.Release.probes.map (fun e => (Coder.Release.ready e).toNat)
+
+def Coder.macRelease : List (List Nat) := Coder.Release.macProbes

@@ -164,24 +164,29 @@ def validate_assets(draft, tag, expected):
         )
 
 
+def check_mac_signature(binary, team, *, notarized):
+    require(re.fullmatch("[A-Z0-9]{10}", team), "Expected a local Apple Team ID")
+    requirement = (
+        "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
+        f'and certificate leaf[subject.OU] = "{team}" and identifier "com.vseledkin.coder"'
+    )
+    options = []
+    if notarized:
+        requirement += " and notarized"
+        options.append("--check-notarization")
+    run("/usr/bin/codesign", "--verify", "--strict", *options, "-R=" + requirement, binary)
+    details = subprocess.run(
+        ["/usr/bin/codesign", "-dv", "--verbose=4", binary], check=True, capture_output=True, timeout=30
+    ).stderr
+    require(
+        b"(runtime)" in details and b"\nTimestamp=" in details,
+        "Missing hardened runtime or trusted timestamp",
+    )
+
+
 def check_platform(archive, binary, target, tag, sha, team):
     if target.endswith("apple-darwin"):
-        require(re.fullmatch("[A-Z0-9]{10}", team), "Expected a local Apple Team ID")
-        requirement = (
-            "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
-            f'and certificate leaf[subject.OU] = "{team}" and identifier "com.vseledkin.coder" '
-            "and notarized"
-        )
-        run(
-            "/usr/bin/codesign", "--verify", "--strict", "--check-notarization", "-R=" + requirement, binary
-        )
-        details = subprocess.run(
-            ["/usr/bin/codesign", "-dv", "--verbose=4", binary], check=True, capture_output=True, timeout=30
-        ).stderr
-        require(
-            b"(runtime)" in details and b"\nTimestamp=" in details,
-            "Missing hardened runtime or trusted timestamp",
-        )
+        check_mac_signature(binary, team, notarized=True)
     else:
         run(
             "gh",

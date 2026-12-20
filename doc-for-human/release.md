@@ -69,27 +69,41 @@ not a PR or the license job. Verify [provenance](../SECURITY.md) before use.
 Test on the advertised glibc baseline rather than inferring it from the ABI name.
 
 **macOS:** use a clean native build for each target. `make dist` creates an
-**unsigned candidate**, not a release. The checked input is the executable at
-`target/TARGET/release/coder`. Record its SHA-256. Transfer a copy, not a
-symlink, to an isolated signing Mac and compare its digest with the build
-record. Keep private keys and the notarization profile in Keychain. Confirm
-that disclosing the certificate holder name and Team ID is acceptable.
+**unsigned candidate**, not a release. Record the SHA-256 of the executable at
+`target/TARGET/release/coder` against the approved tag and build record.
 
-Only after explicit authorization, in a private directory containing that
-copy as `coder`, use local configuration, never secrets in command arguments:
+The same trusted Mac may build and sign. Isolate the **signing session**:
+finish the build first, close untrusted processes, and use a clean, reviewed
+tooling checkout with the verified release tag, never a PR checkout or CI
+artifact. Use a trusted local terminal and toolchain, not a shared runner.
+Keep keys and notarization credentials in Keychain. Confirm that disclosure
+of the certificate holder name and Team ID is acceptable. A matching digest
+alone does not prove where the input came from.
 
-```sh
-codesign --force --timestamp --options runtime --identifier com.vseledkin.coder \
-  --sign "$SIGNING_IDENTITY" coder
-codesign --verify --strict coder
-ditto -c -k --keepParent coder submission.zip
-xcrun notarytool submit submission.zip --keychain-profile "$NOTARY_PROFILE" --wait
-```
+1. **Sign only after authorization.** Run `make sign`. It defaults to the
+   native executable above; to use a separate approved build or handoff, run
+   `env UNSIGNED_BINARY="/absolute/path/to/coder" make sign`. Supply the Team ID
+   and the unsigned SHA-256 from the independent build record. Confirm `SIGN`.
+   The tool requires one valid Developer ID Application identity for that team,
+   signs a private copy outside the checkout with hardened runtime and a secure
+   timestamp, verifies it, and reports the copy's path and signed SHA-256.
+   It does not build, execute, submit or change the original binary.
+2. **Submit only after separate authorization.** Run `make notarize`. Enter the
+   Team ID, signed copy path and signed digest from step 1, and the name of the
+   existing `notarytool` Keychain profile (never a password). Confirm `SUBMIT`.
+   Only the signed `coder` is zipped and sent to Apple. Keep the private JSON
+   receipts beside the signed copy. If interrupted, check submission history
+   and the receipt before retrying; a request may still be processing.
+   A submission ID is not acceptance. Require `Accepted` and successful online
+   signature verification. Standalone CLI executables cannot be stapled.
 
-Require an **Accepted** result, not just a submission ID. Keep the receipt
-private. Standalone CLI executables cannot be stapled; verify notarization
-online. Return the signed binary to its matching clean build host, compare its
-signed digest and package **without rebuilding**:
+Both commands require a local interactive terminal. Prompts also accept values
+from local environment variables `APPLE_TEAM_ID`, `UNSIGNED_SHA256`,
+`SIGNED_COPY`, `SIGNED_SHA256` and `NOTARY_PROFILE`. Never commit or log their
+values. Neither command approves or publishes a release.
+
+On the matching build host, set `SIGNED_COPY` to the verified path, compare
+its digest with the record, and package **without rebuilding**:
 
 ```sh
 python3 scripts/dist.py --archive --signed-binary "$SIGNED_COPY"

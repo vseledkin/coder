@@ -195,6 +195,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Transport.recover, ``Agent.preserves, ``Agent.valid_history,
   ``Agent.incomplete_never_executes, ``Agent.terminal_stable,
   ``Release.failClosed, ``Release.stale, ``Release.soloOnly,
+  ``Release.LocalMac.guarded, ``Release.Notarization.verified,
   ``BashGrants.restore_iff, ``BashGrants.remember, ``BashGrants.revoked, ``BashGrants.headless,
   ``BashGrants.no_consent, ``BashGrants.repair, ``BashGrants.failed_change, ``BashGrants.change_persists, ``BashGrants.other_chats,
   ``BashGrants.isolation, ``BashGrants.shell_agrees, ``BashGrants.no_replay,
