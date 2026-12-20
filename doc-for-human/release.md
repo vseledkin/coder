@@ -75,32 +75,51 @@ Test on the advertised glibc baseline rather than inferring it from the ABI name
 The same trusted Mac may build and sign. Isolate the **signing session**:
 finish the build first, close untrusted processes, and use a clean, reviewed
 tooling checkout with the verified release tag, never a PR checkout or CI
-artifact. Use a trusted local terminal and toolchain, not a shared runner.
+artifact. Use a trusted local account and toolchain, not a shared runner.
 Keep keys and notarization credentials in Keychain. Confirm that disclosure
 of the certificate holder name and Team ID is acceptable. A matching digest
 alone does not prove where the input came from.
 
-1. **Sign only after authorization.** Run `make sign`. It defaults to the
-   native executable above; to use a separate approved build or handoff, run
-   `env UNSIGNED_BINARY="/absolute/path/to/coder" make sign`. Supply the Team ID
-   and the unsigned SHA-256 from the independent build record. Confirm `SIGN`.
-   The tool requires one valid Developer ID Application identity for that team,
-   signs a private copy outside the checkout with hardened runtime and a secure
-   timestamp, verifies it, and reports the copy's path and signed SHA-256.
-   It does not build, execute, submit or change the original binary.
-2. **Submit only after separate authorization.** Run `make notarize`. Enter the
-   Team ID, signed copy path and signed digest from step 1, and the name of the
-   existing `notarytool` Keychain profile (never a password). Confirm `SUBMIT`.
-   Only the signed `coder` is zipped and sent to Apple. Keep the private JSON
-   receipts beside the signed copy. If interrupted, check submission history
-   and the receipt before retrying; a request may still be processing.
-   A submission ID is not acceptance. Require `Accepted` and successful online
-   signature verification. Standalone CLI executables cannot be stapled.
+Set `CODER_RELEASE_DIR` to an absolute, owner-only directory outside the
+checkout. There is no default. Never commit or print local settings. The
+commands read two private JSON objects (directories mode 0700, files 0600):
 
-Both commands require a local interactive terminal. Prompts also accept values
-from local environment variables `APPLE_TEAM_ID`, `UNSIGNED_SHA256`,
-`SIGNED_COPY`, `SIGNED_SHA256` and `NOTARY_PROFILE`. Never commit or log their
-values. Neither command approves or publishes a release.
+- `macos.json`: `team` (the expected Developer Team ID) and `profile` (the
+  Keychain profile name, never a password or key).
+- `vVERSION-ARCH/build.json`: `commit` and `tag_object` (full Git object IDs),
+  `binary` (absolute path to the private, regular unsigned copy), and `sha256`
+  (lowercase digest from the approved native build record). `ARCH` is `arm64`
+  or `x86_64`. Pin these from the verified release inputs, not from a PR or an
+  arbitrary downloaded binary.
+
+The directory can be supplied through the environment, as a Make variable,
+or directly to the Python helper. To check local inputs without signing or
+submitting, use **one** of these equivalent forms:
+
+```sh
+env CODER_RELEASE_DIR="/private/path/to/release" make macos-preflight
+make macos-preflight CODER_RELEASE_DIR="/private/path/to/release"
+python3 -I -B scripts/macos_release.py macos-preflight --release-dir "/private/path/to/release"
+```
+
+With `CODER_RELEASE_DIR` set, execute only the operations explicitly authorized
+by the maintainer. There are no application prompts. Keychain may request
+access separately. No command runs the executable or publishes a release.
+
+- `make sign` signs a private copy using the team's unique Developer ID
+  Application identity, hardened runtime and secure timestamp. It verifies
+  the result and records the signed digest in `vVERSION-ARCH/signed/record.json`.
+- `make notarize` requires that signed copy. It submits just the verified
+  `coder`, waits for `Accepted`, and verifies notarization online. A submission
+  ID is not acceptance. Standalone CLI executables cannot be stapled.
+- `make sign-and-notarize` runs both steps **only when both are authorized**.
+  This is never part of `make dist`, ordinary builds or CI.
+
+Keep receipts with the signed binary in `vVERSION-ARCH/signed/`. Retrying
+reuses the verified signed copy and resumes a recorded request without uploading
+again. If `upload-started.json` exists but `submission.json` is missing, stop
+and reconcile the request with Apple history; never retry an uncertain upload
+blindly. A rejection, changed digest or mismatched receipt blocks success.
 
 On the matching build host, set `SIGNED_COPY` to the verified path, compare
 its digest with the record, and package **without rebuilding**:

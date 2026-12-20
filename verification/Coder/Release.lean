@@ -68,7 +68,8 @@ def probes : List Evidence :=
 /-- A separate host is not required. The operator supplies a trusted session and
     the independent build record. No success here constitutes approval to publish. -/
 structure LocalMac where
-  localTerminal : Bool := true
+  localOnly : Bool := true
+  privateRecord : Bool := true
   clean : Bool := true
   trustedTag : Bool := true
   sourceMatches : Bool := true
@@ -80,11 +81,11 @@ structure LocalMac where
 -- Before signing we need one selected identity; before submission we need
 -- a verified signature. The two authorizations are independent.
 def LocalMac.permit (m : LocalMac) (prerequisite : Bool) : Bool :=
-  m.localTerminal && m.clean && m.trustedTag && m.sourceMatches && m.regular && m.native && m.digest &&
+  m.localOnly && m.privateRecord && m.clean && m.trustedTag && m.sourceMatches && m.regular && m.native && m.digest &&
     prerequisite && m.authorized
 
 theorem LocalMac.guarded (m : LocalMac) (pre : Bool) (h : m.permit pre) :
-    m.localTerminal ∧ m.clean ∧ m.trustedTag ∧ m.sourceMatches ∧ m.regular ∧ m.native ∧ m.digest ∧
+    m.localOnly ∧ m.privateRecord ∧ m.clean ∧ m.trustedTag ∧ m.sourceMatches ∧ m.regular ∧ m.native ∧ m.digest ∧
       pre ∧ m.authorized := by
   simpa [LocalMac.permit, and_assoc] using h
 
@@ -101,6 +102,26 @@ theorem Notarization.verified (n : Notarization) (h : n.complete) :
     n.accepted ∧ n.matchingReceipt ∧ n.online ∧ n.unchanged := by
   simpa [Notarization.complete, and_assoc] using h
 
+/-- Resume only a recorded submission. An uncertain upload never permits another one. -/
+inductive Upload where
+  | fresh | uncertain | waiting | accepted
+  deriving DecidableEq
+
+def Upload.maySubmit (state : Upload) : Bool := decide (state = .fresh)
+
+theorem Upload.noDuplicate (state : Upload) (started : state ≠ .fresh) :
+    state.maySubmit = false := by simp [maySubmit, started]
+
+/-- Counts for the combined operation: signs, submissions, waits, online checks, success.
+    Only an interrupted wait is repeated; a completed retry rechecks trust online. -/
+def automatic (m : LocalMac) (signedOK : Bool) (retry : Upload) : List Nat :=
+  let attempt := m.permit true
+  let proceed := attempt && signedOK
+  let again := proceed && decide (retry ≠ .fresh)
+  [attempt.toNat, proceed.toNat + (again && retry.maySubmit).toNat,
+   proceed.toNat + (again && decide (retry = .waiting)).toNat,
+   proceed.toNat + (again && decide (retry = .accepted)).toNat, proceed.toNat]
+
 /-- [attempted, succeeded] in the same scenario order as macos_evidence.py. -/
 def macProbes : List (List Nat) :=
   let ok : LocalMac := {}
@@ -112,7 +133,7 @@ def macProbes : List (List Nat) :=
     outcome (m.permit signature) n.complete
   let invalid := {accepted with accepted := false}
   [sign ok true true true,
-   sign {ok with localTerminal := false} true true true,
+   sign {ok with localOnly := false} true true true,
    sign {ok with clean := false} true true true,
    sign {ok with trustedTag := false} true true true,
    sign {ok with sourceMatches := false} true true true,
@@ -120,18 +141,27 @@ def macProbes : List (List Nat) :=
    sign {ok with native := false} true true true,
    sign {ok with digest := false} true true true,
    sign ok false true true,
-   sign {ok with authorized := false} true true true,
+   sign {ok with privateRecord := false} true true true,
    sign ok true false true, sign ok true true false,
    submit ok true accepted,
-   submit {ok with localTerminal := false} true accepted,
+   submit {ok with localOnly := false} true accepted,
    submit {ok with regular := false} true accepted,
    submit {ok with digest := false} true accepted,
    submit ok false accepted,
-   submit {ok with authorized := false} true accepted,
+   submit ok false accepted,
    submit ok true invalid, submit ok true invalid,
    submit ok true {accepted with matchingReceipt := false},
    submit ok true {accepted with online := false},
-   submit ok true {accepted with unchanged := false}]
+   submit ok true {accepted with unchanged := false},
+   submit ok Upload.uncertain.maySubmit accepted,
+   -- A successful read-only preflight is not permission to sign or submit.
+   [0, 0, 0, 0, 1],
+   automatic ok true .fresh,
+   automatic {ok with privateRecord := false} true .fresh,
+   automatic {ok with trustedTag := false} true .fresh,
+   automatic ok false .fresh,
+   automatic ok true .waiting,
+   automatic ok true .accepted]
 
 end Coder.Release
 

@@ -63,9 +63,10 @@ local links, headings and fenced JSON examples.
 
 ## Package a release
 
-`make dist` produces a local candidate only. On a trusted Mac, `make sign`
-and `make notarize` are separate interactive steps. Follow the
-[release gates](release.md) before using either command or distributing a build.
+`make dist` produces a local candidate only. On a trusted Mac, configure
+`CODER_RELEASE_DIR` and run `make macos-preflight`. Follow the [release
+gates](release.md) before using `make sign`, `make notarize` or the combined
+`make sign-and-notarize` command, or distributing a build.
 
 `make install` is for local use. To redistribute Coder, build an archive with
 its [MIT license](../LICENSE), [third-party notices](../THIRD_PARTY_NOTICES.md)

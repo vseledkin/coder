@@ -1,4 +1,4 @@
-.PHONY: help build install licenses dist sign notarize login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
+.PHONY: help build install licenses dist sign notarize sign-and-notarize macos-preflight login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
 .PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
 .PHONY: lean-verify-model lean-verify-implementation-conform-to-model
 
@@ -42,8 +42,11 @@ help:
 		'  make install        Install the release binary with Cargo' \
 		'  make licenses       Check license policy and generate dependency notices' \
 		'  make dist           Build the native release archive with notices' \
-		'  make sign           Sign a verified macOS release copy locally (interactive)' \
-		'  make notarize       Submit a signed copy to Apple and verify acceptance' \
+		'  macOS release commands require CODER_RELEASE_DIR (private local directory)' \
+		'  make macos-preflight Check local release inputs without signing or submitting' \
+		'  make sign           Sign the pinned macOS build locally' \
+		'  make notarize       Submit or resume the signed copy and verify acceptance' \
+		'  make sign-and-notarize  Sign and submit the pinned macOS build to Apple' \
 		'  make test           Run the default test suite' \
 		'  make lean-verify-model  Check the Lean design and its proofs without Cargo' \
 		'  make lean-verify-implementation-conform-to-model  Compare Coder with the Lean model' \
@@ -76,8 +79,15 @@ licenses:
 dist:
 	CARGO="$(CARGO)" python3 scripts/dist.py --archive
 
-sign notarize:
-	@python3 -I -B scripts/macos_release.py $@
+# Pass the private directory literally, never through a shell command or log.
+MACOS_RELEASE_GOALS := sign notarize sign-and-notarize macos-preflight
+ifneq ($(filter $(MACOS_RELEASE_GOALS),$(MAKECMDGOALS)),)
+override CODER_RELEASE_DIR := $(value CODER_RELEASE_DIR)
+export CODER_RELEASE_DIR
+endif
+# Never perform release operations as an implicit prerequisite of another target.
+$(MACOS_RELEASE_GOALS):
+	@$(if $(filter $@,$(MAKECMDGOALS)),python3 -I -B scripts/macos_release.py $@,$(error Explicit release target required))
 
 login status models logout trust untrust sessions stats skills mcp:
 	@$(CODER) $@

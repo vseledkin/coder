@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -22,24 +23,40 @@ SIGNED = MACH + b"test signature"
 
 
 def observe(operation, fault):
-    sign = operation == "sign"
     calls = []
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
+        base = root / "private release"
+        version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
+        work = base / f"v{version}-arm64"
+        work.mkdir(parents=True)
         source = root / "coder"
-        original = MACH if sign else SIGNED
-        source.write_bytes(original)
+        source.write_bytes(b"\x7fELF" + MACH if fault == "wrong-arch" else MACH)
+        build = {"binary": str(source), "sha256": mac.gate.digest(source),
+                 "tag_object": "a" * 40, "commit": "b" * 40}
         if fault == "link":
             source.rename(root / "original")
             source.symlink_to(root / "original")
-        elif fault == "wrong-arch":
-            source.write_bytes(b"\x7fELF" + original)
-        digest = hashlib.sha256(source.read_bytes()).hexdigest()
         if fault == "digest":
-            digest = "0" * 64
-        env = {"HOME": str(root), "APPLE_TEAM_ID": TEAM, "NOTARY_PROFILE": "fixture",
-               "SIGNED_COPY": str(source), "SIGNED_SHA256": digest,
-               "UNSIGNED_BINARY": str(source), "UNSIGNED_SHA256": digest}
+            build["sha256"] = "0" * 64
+        mac.save(base / "macos.json", {"team": TEAM, "profile": "fixture"})
+        mac.save(work / "build.json", build)
+        signed = work / "signed"
+        if operation == "notarize" and fault != "missing-copy":
+            signed.mkdir()
+            (signed / "coder").write_bytes(SIGNED)
+            mac.save(signed / "record.json", {"build": build, "sha256": hashlib.sha256(SIGNED).hexdigest()})
+            if fault == "uncertain":
+                mac.save(signed / "upload-started.json", {})
+        env = {"HOME": str(root), "CODER_RELEASE_DIR": str(base)}
+        argv = ["tool", operation]
+        if fault == "no-dir":
+            del env["CODER_RELEASE_DIR"]
+        if fault == "parameter":
+            env["CODER_RELEASE_DIR"] = str(root / "unused")
+            argv += ["--release-dir", str(base)]
+        if fault == "insecure":
+            base.chmod(0o755)
         if fault == "ci":
             env["CI"] = "true"
 
@@ -51,20 +68,24 @@ def observe(operation, fault):
                 elif cmd[1] == "verify-tag":
                     if fault == "tag":
                         raise subprocess.CalledProcessError(1, cmd)
+                elif cmd[1] == "rev-parse":
+                    stdout = b"b" * 40 if cmd[2].endswith("^{commit}") else b"a" * 40
+                    if fault == "wrong-tag":
+                        stdout = b"c" * 40
                 elif cmd[1] == "diff":
                     if fault == "changed-source":
                         raise subprocess.CalledProcessError(1, cmd)
                 else:
                     raise AssertionError("Unexpected git request")
             elif cmd[0] == "/usr/bin/security":
-                assert sign
+                assert operation != "notarize"
                 stdout = f'  1) {"A" * 40} "Developer ID Application: Fixture ({TEAM})"\n'.encode()
                 if fault == "ambiguous":
                     stdout *= 2
             elif cmd[0] == "/usr/bin/codesign":
                 binary = Path(cmd[-1])
                 if cmd[1] == "--force":
-                    assert sign and binary != source and not binary.samefile(source)
+                    assert operation in ("sign", "sign-and-notarize") and binary != source and not binary.samefile(source)
                     assert binary.read_bytes() == MACH and binary.parent.stat().st_mode & 0o077 == 0
                     assert "--timestamp" in cmd and cmd[cmd.index("--options") + 1] == "runtime"
                     assert cmd[cmd.index("--identifier") + 1] == "com.vseledkin.coder"
@@ -73,7 +94,7 @@ def observe(operation, fault):
                 elif cmd[1] == "--verify":
                     assert "--strict" in cmd and TEAM in cmd[-2] and "com.vseledkin.coder" in cmd[-2]
                     online = "--check-notarization" in cmd
-                    assert online == (" and notarized" in cmd[-2]) == ("wait" in calls)
+                    assert online == (" and notarized" in cmd[-2])
                     if online:
                         calls.append("online")
                     if fault == "bad-signature" or (online and fault == "offline"):
@@ -82,7 +103,8 @@ def observe(operation, fault):
                     assert cmd[1] == "-dv"
                     stderr = b"(runtime)" if fault == "timestamp" else b"(runtime)\nTimestamp=test"
             elif cmd[:2] == ["/usr/bin/xcrun", "notarytool"]:
-                assert not sign and cmd[cmd.index("--keychain-profile") + 1] == "fixture"
+                assert operation in ("notarize", "sign-and-notarize")
+                assert cmd[cmd.index("--keychain-profile") + 1] == "fixture"
                 calls.append(cmd[2])
                 if cmd[2] == "submit":
                     assert "--no-wait" in cmd
@@ -92,7 +114,9 @@ def observe(operation, fault):
                 else:
                     assert cmd[2:4] == ["wait", ID]
                     if fault == "changed":
-                        source.write_bytes(b"replaced")
+                        (signed / "coder").write_bytes(b"replaced")
+                    if fault == "interrupted" and calls.count("wait") == 1:
+                        raise subprocess.TimeoutExpired(cmd, 1)
                     status = {"invalid": "Invalid", "pending": "In Progress"}.get(fault, "Accepted")
                     stdout = json.dumps({"id": ID[:-1] + "2" if fault == "receipt" else ID,
                                          "status": status}).encode()
@@ -103,35 +127,49 @@ def observe(operation, fault):
         with (
             patch.dict(os.environ, env, clear=True), patch.object(sys, "platform", "darwin"),
             patch.object(mac.platform, "machine", return_value="arm64"),
-            patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys, "argv", ["tool", operation]),
-            patch("builtins.input", return_value="NO" if fault == "denied" else "SIGN" if sign else "SUBMIT"),
+            patch.object(sys, "argv", argv),
+            patch("builtins.input", side_effect=AssertionError("Unexpected prompt")),
             patch.object(subprocess, "run", tool), contextlib.redirect_stdout(io.StringIO()),
         ):
             try:
+                if fault == "interrupted":
+                    try:
+                        mac.main()
+                    except subprocess.TimeoutExpired:
+                        pass
+                    else:
+                        raise AssertionError("Expected an interrupted wait")
                 mac.main()
+                if fault == "repeat":
+                    mac.main()
             except (mac.InvalidArchive, subprocess.CalledProcessError):
                 success = False
             else:
                 success = True
-        if sign:
-            copies = list(root.glob("coder-signed-*/coder"))
-            assert len(copies) == int(success)
-            if success:
-                assert copies[0].read_bytes() == SIGNED and source.read_bytes() == original
-        elif success:
-            assert calls == ["submit", "wait", "online"] and source.read_bytes() == original
-            assert len(list(root.glob("notary-*.json"))) == 2
+        if operation == "sign":
+            assert signed.is_dir() == success and "submit" not in calls
+        if success and operation != "macos-preflight":
+            assert (signed / "coder").read_bytes() == SIGNED and source.read_bytes() == MACH
+            if operation != "sign":
+                assert calls[-1] == "online" and (signed / "result.json").is_file()
         assert calls.count("submit") <= 1 and calls.count("sign") <= 1
+        if operation in ("macos-preflight", "sign-and-notarize"):
+            return [calls.count(k) for k in ("sign", "submit", "wait", "online")] + [int(success)]
         return [int(bool(calls)), int(success)]
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
     rows = [observe("sign", fault) for fault in (
-        "ok", "ci", "dirty", "tag", "changed-source", "link", "wrong-arch", "digest", "ambiguous", "denied",
+        "ok", "ci", "dirty", "tag", "changed-source", "link", "wrong-arch", "digest", "ambiguous", "no-dir",
         "bad-signature", "timestamp",
     )]
     rows += [observe("notarize", fault) for fault in (
-        "ok", "ci", "link", "digest", "bad-signature", "denied", "invalid", "pending", "receipt",
+        "ok", "ci", "link", "digest", "bad-signature", "missing-copy", "invalid", "pending", "receipt",
         "offline", "changed",
+    )]
+    rows += [observe("notarize", "uncertain"), observe("macos-preflight", "parameter")]
+    rows += [observe("sign-and-notarize", fault) for fault in (
+        "ok", "insecure", "wrong-tag", "bad-signature", "interrupted", "repeat",
     )]
     print(json.dumps(rows, separators=(",", ":")))
