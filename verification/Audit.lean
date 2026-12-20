@@ -156,6 +156,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Steering.returned_in_order, ``Steering.latest, ``Steering.shell_preserved, ``Steering.other_drafts_preserved,
   ``Hooks.invalid_never_starts, ``Hooks.first_refusal, ``Hooks.permitted_iff, ``Hooks.observations_continue,
   ``Manual.doctor_agrees, ``Manual.prefer_bash, ``Manual.fallback_iff, ``Manual.filtered_login,
+  ``Manual.draft_ready, ``Manual.shell_owns_input,
   ``Manual.authorization, ``Manual.sharing, ``Manual.delivered_only_if, ``Manual.private_history,
   ``Draft.no_clipboard, ``Draft.recall_stable, ``Draft.paths_in_order,
   ``Draft.first_free, ``Draft.nearest, ``Draft.bytes_exact, ``Draft.kilobytes,

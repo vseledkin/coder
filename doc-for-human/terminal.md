@@ -74,6 +74,10 @@ In full-screen chat, `/help`, `/status`, `/usage`, [`/model-info`](models.md#ins
 `/theme`, `/thinking`, `/vim` and `/mouse` work during a turn. Usage reflects
 the latest reported totals. Commands such as `/new` and messages with images
 stay in the draft. Press Enter again after the turn finishes to submit them.
+If your `!` or `!!` command is still running when the model finishes,
+wait for the command to exit or press Esc to stop it. The editor becomes
+available again when the command finishes.
+
 Piped lines run sequentially. Ctrl+C interrupts the model request, retry
 wait or Bash process group. Use `/quit` or EOF to exit.
 On SIGTERM or SIGHUP the full-screen UI restores shell input modes and

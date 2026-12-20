@@ -324,6 +324,18 @@ fn statistics_compare_local_tools_without_double_counting() {
     assert!(out.contains("20% cached") && out.contains("50% cached"));
 }
 
+// Keep every send on the original timeline, not one period after the last
+// wakeup. Short sleeps leave room for a late wakeup before socket idle;
+// overdue ticks still write and flush each event individually.
+fn wait_for_heartbeat(start: std::time::Instant, period: std::time::Duration, tick: u32) {
+    use std::time::Duration;
+    let deadline = start + period * tick;
+    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+        let wait = left.min(Duration::from_millis(10));
+        std::thread::sleep(wait);
+    }
+}
+
 #[test]
 fn retries_obey_http_dates_and_ignore_heartbeat_only_streams() {
     use std::time::{Duration, Instant};
@@ -350,13 +362,32 @@ fn retries_obey_http_dates_and_ignore_heartbeat_only_streams() {
         .unwrap();
     let start = Instant::now();
     let mut pulses = 0;
-    while start.elapsed() < Duration::from_secs(3) {
-        if writer.write_all(b": comment\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\ndata: {\"type\":\"keepalive\"}\n\n").and_then(|_|writer.flush()).is_err() {break;}
+    let heartbeat = b": comment\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\ndata: {\"type\":\"keepalive\"}\n\n";
+    loop {
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "heartbeat stream never closed"
+        );
+        if writer
+            .write_all(heartbeat)
+            .and_then(|_| writer.flush())
+            .is_err()
+        {
+            break;
+        }
         pulses += 1;
-        std::thread::sleep(Duration::from_millis(25));
+        wait_for_heartbeat(start, Duration::from_millis(25), pulses);
     }
+    let elapsed = start.elapsed();
     drop(writer);
-    assert!((10..100).contains(&pulses), "heartbeat count {pulses}");
+    assert!(
+        (10..100).contains(&pulses),
+        "heartbeat count {pulses} in {elapsed:?}"
+    );
+    assert!(
+        elapsed >= Duration::from_millis(4 * 150),
+        "early close after {elapsed:?}"
+    );
     reply(f.request("/responses"), 200, text("recovered"));
     let output = success(child);
     let retries: Vec<Value> = output
@@ -369,6 +400,17 @@ fn retries_obey_http_dates_and_ignore_heartbeat_only_streams() {
     assert_eq!(retries[1]["layer"], "stream");
     assert_eq!(retries[1]["attempt"], 2);
     assert!(output.contains("recovered"));
+    let rows: Vec<_> = retries
+        .iter()
+        .map(|event| {
+            vec![
+                u64::from(event["layer"] == "stream"),
+                event["attempt"].as_u64().unwrap(),
+                u64::from(event["wait_s"].as_f64().unwrap() == 0.0),
+            ]
+        })
+        .collect();
+    super::design::observe("heartbeatRecovery.json", &rows);
 }
 
 #[test]
@@ -586,15 +628,23 @@ fn only_model_reply_data_extends_the_heartbeat_grace_period() {
     let mut w = f.request("/responses").into_writer();
     w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
         .unwrap();
-    for _ in 0..5 {
-        for _ in 0..4 {
+    let start = std::time::Instant::now();
+    for group in 0..5 {
+        for tick in 1..=4 {
             w.write_all(b": still here\n\n").unwrap();
-            w.flush().unwrap();
-            std::thread::sleep(Duration::from_millis(55));
+            w.flush().unwrap_or_else(|e| {
+                panic!(
+                    "heartbeat {group}:{tick} failed after {:?}: {}",
+                    start.elapsed(),
+                    e.kind()
+                )
+            });
+            wait_for_heartbeat(start, Duration::from_millis(55), group * 4 + tick);
         }
         w.write_all(b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\n")
             .unwrap();
     }
+    assert!(start.elapsed() > Duration::from_millis(4 * 200));
     write!(
         w,
         "data: {}\n\n",

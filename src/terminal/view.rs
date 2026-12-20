@@ -292,7 +292,9 @@ impl Screen {
         }
         row.push_span(text.fg(p.text));
         if self.input.is_empty() && self.prompt().is_none() {
-            let tip = if self.busy.is_some() {
+            let tip = if self.foreground.is_some() {
+                "Running shell command"
+            } else if self.busy.is_some() {
                 "Write to the model; it reads this before its next step"
             } else if let Some(suggestion) = &self.suggestion {
                 row.push_span("Tab · ".fg(p.accent));
@@ -345,7 +347,9 @@ impl Screen {
             .fg(p.accent)
             .bold();
         }
-        let hint = if self.prompt() == Some(super::Prompt::Find) {
+        let hint = if self.foreground.is_some() {
+            "Esc stops command".into()
+        } else if self.prompt() == Some(super::Prompt::Find) {
             let result = if self.input.is_empty() {
                 "type to search".into()
             } else if found == 0 {

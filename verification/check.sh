@@ -375,6 +375,9 @@ reject_changed_observation uniqueUsage 'a repeated snapshot billed as another ca
     's/\[1,20,1,1,1\]/[2,20,1,2,1]/'
 reject_changed_observation ignoredPaths 'an ignored file overwritten during merge' \
     's/\[0,0,0,1,0\]/[0,1,1,0,0]/'
+reject_changed_observation heartbeatRecovery 'an interrupted stream resetting the retry count' 's/1,2,0/1,1,0/'
+reject_changed_observation shellReadiness 'advertising idle shortcuts before the shell exits' \
+    's/1,0,0,0\],\[1,0,0,0/1,0,0,0],[0,0,1,1/'
 reject_changed_observation heartbeatDeadlines 'a heartbeat extending the stall deadline' 's/100,1,0,0,0/100,1,150,0,0/'
 reject_changed_observation retryLayers 'a second request after a zero wait budget' \
     's/\[1,1,0\]/[1,2,0]/'

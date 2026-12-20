@@ -30,6 +30,8 @@
   own `!` and `!!` commands. A grant does not transfer to a new connection.
   `--no-bash` locks Bash off for the run. Bash runs as your user, without a
   sandbox.
+- If a shell command outlasts a model reply, the editor no longer suggests
+  typing a new message before the command finishes. Esc stops the command.
 
 ### Understand usage and charges
 

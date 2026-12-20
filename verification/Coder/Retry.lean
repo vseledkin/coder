@@ -114,6 +114,15 @@ def runs := [false, false, true].map fun reply =>
   let last := [100, 200, 300, 400, 500].foldl (fun prev t => packet prev (t, reply)) 0
   [500, 599, 600, 1099, 1100].map (remaining 150 last)
 
+-- A past Retry-After date permits an immediate retry. The next failure
+-- is an interrupted stream with no advice, so its backoff is positive.
+-- Project (stream layer, attempt, zero wait) from the CLI retry events.
+def recovery :=
+  let failures : List (Cause × Option Nat) := [(.server, some 0), (.stream, none)]
+  failures.zipIdx.map fun ((cause, advice), i) =>
+    let layer := next cause false false advice.isSome (i < 2) false
+    [(layer == Step.stream).toNat, i + 1, (advice == some 0).toNat]
+
 end Heartbeat
 
 def Step.rust : Step → String

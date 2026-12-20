@@ -2641,6 +2641,42 @@ fn check_chat(f: &Fixture, args: &[&str], expected: bool) -> Vec<u64> {
 }
 
 #[test]
+fn foreground_shell_owns_input_until_it_exits() {
+    let f = grant_fixture();
+    let mut t = Terminal::sized(&f, &["--allow-bash"], 32, 120);
+    let hints = |t: &Terminal| {
+        let screen = t.visible();
+        [
+            "Esc stops command",
+            "enter queues a message",
+            "? for shortcuts",
+            "Ask anything",
+        ]
+        .map(|hint| u64::from(screen.contains(hint)))
+        .to_vec()
+    };
+    t.wait("Ask anything");
+    t.send("initial\r");
+    let req = f.request("/responses");
+    t.wait("enter queues a message");
+    let mut rows = vec![hints(&t)];
+    // Keep the private shell alive across the provider receipt. Its first
+    // output is not evidence that the editor can accept /quit yet.
+    t.send("!!echo shell-$(printf ready); while [ ! -f release ]; do sleep 0.04; done\r");
+    t.wait("shell-ready");
+    rows.push(hints(&t));
+    reply(req, 200, text("turn complete"));
+    t.wait("Worked for");
+    rows.push(hints(&t));
+    fs::write(f.home.path().join("release"), "").unwrap();
+    assert_eq!(rows[2], [1, 0, 0, 0], "premature editor readiness");
+    t.wait_for("? for shortcuts", "Esc stops command");
+    rows.push(hints(&t));
+    t.finish();
+    super::design::observe("shellReadiness.json", &rows);
+}
+
+#[test]
 fn tools_changes_bash_for_the_selected_chat() {
     let f = grant_fixture();
     let grants = f.home.path().join("bash-grants");
