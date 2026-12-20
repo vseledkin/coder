@@ -85,6 +85,10 @@ dependencies. Each report must account for every package in `cargo tree`.
 Review changed licenses, bundled data and attribution files when updating
 dependencies. A passing automated check cannot establish redistribution rights.
 
+The Cargo release profile uses fat link-time optimization, one codegen unit
+and symbol stripping to reduce download size. This costs extra build time.
+Use a debug build for local debugging. Never strip a signed executable.
+
 Run `make dist` on each release host. It checks policy, generates notices for
 that target and packages a native release build. It does not publish anything.
 Distribute the complete `coder-VERSION-TARGET.tar.gz` and its `.sha256` file.
