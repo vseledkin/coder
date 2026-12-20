@@ -366,8 +366,12 @@ working-tree status, toolchain information, proof source and logs under
 `target/verification/implementation.*/`. A missing receipt fails the check.
 [The case inventory](Coder.lean) computes the expected rows independently.
 Generated theorems use `by decide` on exact list equality, including order and
-multiplicity. For the larger source strings, `by decide +kernel` lets the
-kernel reduce the comparison directly. [The audit](Audit.lean) checks transitive dependencies against
+multiplicity. For source files, `check_source` composes proofs for the rendered
+fragments using `String.ofList_append`. This avoids repeatedly encoding long
+prefixes as UTF-8. The kernel checks the original equality of the `include_str`
+literal and the complete model rendering. Source mutations still require
+`decide` to report the changed equality as false, independently of the tactic.
+[The audit](Audit.lean) checks transitive dependencies against
 `propext`, `Classical.choice` and `Quot.sound`. Model logs and predictions are under
 `target/verification/model.*/`. The negative controls require Lean to reject
 duplicate debits on recovery, a replay of an ambiguous gateway request, double-counting an inherited receipt,

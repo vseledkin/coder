@@ -110,148 +110,147 @@ cp ../src/session/recovery.rs "$dir/recovery.rs"
 cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
-# The kernel can reduce the generated source strings directly. Using
-# decide +kernel avoids a second expensive reduction by the elaborator.
+# Audit.lean builds kernel-checked proofs of the complete source equalities.
 cat >> "$dir/Replay.lean" <<'EOF'
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedTraceDeltaSource : (include_str "delta.rs") = Coder.TraceDelta.source := by decide +kernel
+theorem checkedTraceDeltaSource : (include_str "delta.rs") = Coder.TraceDelta.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTraceDeltaSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedVimSource : (include_str "count.rs") = Coder.Vim.source := by decide +kernel
+theorem checkedVimSource : (include_str "count.rs") = Coder.Vim.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedVimSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedProgressSource : (include_str "reminder.rs") = Coder.Progress.source := by decide +kernel
+theorem checkedProgressSource : (include_str "reminder.rs") = Coder.Progress.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedProgressSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedChoiceSource : (include_str "choice.rs") = Coder.Choice.source := by decide +kernel
+theorem checkedChoiceSource : (include_str "choice.rs") = Coder.Choice.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedChoiceSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedFaultsSource : (include_str "faults.rs") = Coder.Faults.source := by decide +kernel
+theorem checkedFaultsSource : (include_str "faults.rs") = Coder.Faults.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedFaultsSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedHooksSource : (include_str "hooks.rs") = Coder.Hooks.source := by decide +kernel
+theorem checkedHooksSource : (include_str "hooks.rs") = Coder.Hooks.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedHooksSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedInvocationSource : (include_str "invocation.rs") = Coder.Invocation.source := by decide +kernel
+theorem checkedInvocationSource : (include_str "invocation.rs") = Coder.Invocation.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedInvocationSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedImportsSource : (include_str "duplicates.rs") = Coder.Imports.source := by decide +kernel
+theorem checkedImportsSource : (include_str "duplicates.rs") = Coder.Imports.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedImportsSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedWorktreeSource : (include_str "registration.rs") = Coder.Worktree.source := by decide +kernel
+theorem checkedWorktreeSource : (include_str "registration.rs") = Coder.Worktree.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedWorktreeSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedRetrySource : (include_str "plan.rs") = Coder.Retry.source := by decide +kernel
+theorem checkedRetrySource : (include_str "plan.rs") = Coder.Retry.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedRetrySource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedTrustSource : (include_str "trust.rs") = Coder.Trust.source := by decide +kernel
+theorem checkedTrustSource : (include_str "trust.rs") = Coder.Trust.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTrustSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedSelectionSource : (include_str "selection.rs") = Coder.Selection.source := by decide +kernel
+theorem checkedSelectionSource : (include_str "selection.rs") = Coder.Selection.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSelectionSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedRetentionSource : (include_str "retention.rs") = Coder.Retention.source := by decide +kernel
+theorem checkedRetentionSource : (include_str "retention.rs") = Coder.Retention.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedRetentionSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedToolResultSource : (include_str "outcome.rs") = Coder.ToolResult.source := by decide +kernel
+theorem checkedToolResultSource : (include_str "outcome.rs") = Coder.ToolResult.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedToolResultSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPaginationSource : (include_str "pagination.rs") = Coder.Pagination.source := by decide +kernel
+theorem checkedPaginationSource : (include_str "pagination.rs") = Coder.Pagination.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPaginationSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedFramingSource : (include_str "framing.rs") = Coder.Framing.source := by decide +kernel
+theorem checkedFramingSource : (include_str "framing.rs") = Coder.Framing.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedFramingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPasteSource : (include_str "paste.rs") = Coder.Paste.source := by decide +kernel
+theorem checkedPasteSource : (include_str "paste.rs") = Coder.Paste.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPasteSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPricingSource : (include_str "partition.rs") = Coder.Pricing.source := by decide +kernel
+theorem checkedPricingSource : (include_str "partition.rs") = Coder.Pricing.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPricingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedAccountingSource : (include_str "evidence.rs") = Coder.Accounting.source := by decide +kernel
+theorem checkedAccountingSource : (include_str "evidence.rs") = Coder.Accounting.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedAccountingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 800000 in
-theorem checkedManualSource : (include_str "policy.rs") = Coder.Manual.source := by decide +kernel
+theorem checkedManualSource : (include_str "policy.rs") = Coder.Manual.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedManualSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedInputSource : (include_str "origin.rs") = Coder.Steering.source := by decide +kernel
+theorem checkedInputSource : (include_str "origin.rs") = Coder.Steering.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedInputSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedSpendingSource : (include_str "admission.rs") = Coder.Spending.source := by decide +kernel
+theorem checkedSpendingSource : (include_str "admission.rs") = Coder.Spending.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSpendingSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedCompactionSource : (include_str "options.rs") = Coder.Compaction.source := by decide +kernel
+theorem checkedCompactionSource : (include_str "options.rs") = Coder.Compaction.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedCompactionSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPairsSource : (include_str "boundary.rs") = Coder.Pairs.source := by decide +kernel
+theorem checkedPairsSource : (include_str "boundary.rs") = Coder.Pairs.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPairsSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedJournalSource : (include_str "recovery.rs") = Coder.Journal.source := by decide +kernel
+theorem checkedJournalSource : (include_str "recovery.rs") = Coder.Journal.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedJournalSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedPlaybackSource : (include_str "playback.rs") = Coder.Playback.source := by decide +kernel
+theorem checkedPlaybackSource : (include_str "playback.rs") = Coder.Playback.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedPlaybackSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedTerminalSource : (include_str "terminal.rs") = Coder.Terminal.source := by decide +kernel
+theorem checkedTerminalSource : (include_str "terminal.rs") = Coder.Terminal.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedTerminalSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
-theorem checkedImageBoundarySource : (include_str "image.rs") = Coder.ImageBoundary.source := by decide +kernel
+theorem checkedImageBoundarySource : (include_str "image.rs") = Coder.ImageBoundary.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedImageBoundarySource]
 EOF
 while IFS= read -r name; do
@@ -282,9 +281,9 @@ reject_changed_source() {
         echo 'import Coder'
         echo 'set_option maxRecDepth 8192 in'
         echo 'set_option maxHeartbeats 1200000 in'
-        # Ordinary decide short-circuits a mismatch faster than kernel reduction.
+        # Require an independent refutation, not a failure of the source tactic.
         sed -n "/^theorem checked${name}Source /s/\"$file.rs\"/\"$file-mutated.rs\"/p" "$dir/Replay.lean" |
-            sed 's/by decide +kernel$/by decide/'
+            sed 's/by check_source$/by decide/'
     } > "$dir/${name}SourceMutation.lean"
     log="$dir/$file-mutation.log"
     if lake env lean -s65536 "$dir/${name}SourceMutation.lean" > "$log" 2>&1 ||

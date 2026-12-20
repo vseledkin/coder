@@ -1682,7 +1682,12 @@ fn finder_drops_survive_split_reads_without_selecting_path_suffixes() {
             }
         };
         t.send("\r");
-        let mut req = f.request("/responses");
+        let mut req = f
+            .server
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_or_else(|| t.missing_drop(i));
+        assert_eq!(req.url(), "/responses");
         let data = body(&mut req);
         let parts = data["input"].as_array().unwrap().last().unwrap()["content"]
             .as_array()

@@ -99,6 +99,36 @@ impl Terminal {
         self.screen.screen().contents()
     }
 
+    /// Report only state flags, never the screen, paths, or draft text.
+    pub(super) fn missing_drop(&mut self, case: usize) -> ! {
+        // A rejection can flash and disappear while the server waits.
+        let mut rejected = false;
+        let mut attachment_error = false;
+        let mut locked = false;
+        let mut retry = false;
+        let screen = loop {
+            let screen = self.visible();
+            rejected |= screen.contains("Send images once the turn finishes");
+            attachment_error |= screen.contains("Cannot attach")
+                || screen.contains("Could not attach")
+                || screen.contains("Expected a PNG");
+            locked |= screen.contains("Session already in use");
+            retry |= screen.contains("retrying in");
+            let Ok(chunk) = self.output.try_recv() else {
+                break screen;
+            };
+            self.screen.process(&chunk);
+        };
+        let exited = self.child.try_wait().unwrap().is_some();
+        let busy = screen.contains("enter queues a message") || screen.contains("esc to interrupt");
+        let idle = screen.contains("? for shortcuts");
+        let empty = screen.contains("Ask anything");
+        panic!(
+            "missing request for Finder case {case}: exited={exited} busy={busy} idle={idle} empty={empty} \
+             rejected={rejected} attachment_error={attachment_error} locked={locked} retry={retry}"
+        );
+    }
+
     /// Resolve a login choice from the displayed menu before sending credentials.
     pub(super) fn focus_login(&mut self, label: &str) {
         self.wait(label);

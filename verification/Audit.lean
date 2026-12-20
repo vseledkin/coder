@@ -10,6 +10,45 @@ def audit (names : List Name) : CoreM Unit := do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains a do
         throwError "{n} depends on unexpected axiom {a}"
 
+namespace SourceCheck
+open Lean Elab Tactic Meta
+
+private theorem combine (a b : String) (xs ys : List Char)
+    (ha : String.ofList xs = a) (hb : String.ofList ys = b) :
+    String.ofList (xs ++ ys) = a ++ b := by
+  rw [String.ofList_append, ha, hb]
+
+-- Return a character list xs and a proof of String.ofList xs = e. Stop
+-- before each append encodes the entire prefix as a UTF-8 byte array.
+private partial def build (e : Expr) : MetaM (Expr × Expr) := do
+  let v ← withCanUnfoldPred (fun _ ci =>
+    pure (ci.name != ``String.append && ci.name != ``String.ofList)) (whnf e)
+  if v.isAppOfArity ``String.append 2 then
+    let a := v.appFn!.appArg!
+    let b := v.appArg!
+    let (xs, ha) ← build a
+    let (ys, hb) ← build b
+    let cs := mkApp3 (mkConst ``List.append [.zero]) (mkConst ``Char) xs ys
+    return (cs, mkApp6 (mkConst ``combine) a b xs ys ha hb)
+  if let some s := getStringValue? v then
+    return (toExpr s.toList, ← mkEqRefl v)
+  if v.isAppOfArity ``String.ofList 1 then
+    return (v.appArg!, ← mkEqRefl v)
+  throwError "unsupported source expression: {v.getAppFn}"
+
+elab "check_source" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let some (_, lhs, rhs) := (← goal.getType).eq? | throwError "expected source equality"
+  let some s := getStringValue? lhs | throwError "expected source literal"
+  let (cs, pf) ← build rhs
+  -- Fail early on a mismatch. The kernel still checks pf against the
+  -- original equality: a string literal reduces to String.ofList.
+  unless ← isDefEq (toExpr s.toList) cs do throwError "source mismatch for {rhs}"
+  goal.assign pf
+  replaceMainGoal []
+
+end SourceCheck
+
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``TraceDelta.same_prefix, ``TraceDelta.bounded, ``TraceDelta.retry, ``TraceDelta.exact_replay,
