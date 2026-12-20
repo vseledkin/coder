@@ -1,5 +1,14 @@
 # Coder
 
+```sh
+brew tap vseledkin/coder https://github.com/vseledkin/coder.git
+brew install vseledkin/coder/coder-agent
+coder --version
+```
+
+Use [Homebrew](doc-for-human/getting-started.md#install-with-homebrew) on Apple
+Silicon or Linux (ARM64 or x86-64, glibc 2.39+). No Rust toolchain is required.
+
 Coder is a terminal coding agent that began as a Rust port of
 [Microsoft Freehand](https://github.com/microsoft/FreeHand). It builds on
 Freehand’s approach to completing more tasks in less time and at lower cost.
@@ -108,13 +117,9 @@ See [how to compare agents with Coder](doc-for-human/harbor.md#compare-agents).
 
 ## Quick start
 
-With a recent stable Rust toolchain, Cargo and Make, run these commands from
-the repository root. You can build and run Coder without Freehand or Lean.
-
-```sh
-make install
-coder
-```
+After installing with Homebrew, run `coder`. To [build from a checkout](doc-for-human/getting-started.md#install-from-a-checkout)
+instead, run `make install` from the repository root with a recent stable
+Rust toolchain, Cargo and Make. Neither Freehand nor Lean is required.
 
 Choose a [provider](doc-for-human/authentication.md) and send a message.
 Press `/` for commands, `?` for shortcuts or use `/login` to return to setup.

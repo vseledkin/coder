@@ -2,19 +2,44 @@
 
 [All guides](README.md)
 
-Use a recent stable Rust toolchain with Cargo and a native linker on macOS or Linux. Run `make` targets from the repository root. Once installed, `coder` works from any directory.
+## Install with Homebrew
 
-## Install the release binary
+Use the repository as a tap. The [formula](../Formula/coder-agent.rb) checks
+the SHA-256 of the [prebuilt release](https://github.com/vseledkin/coder/releases)
+for your platform. Rust and Cargo are not required.
+
+```sh
+brew tap vseledkin/coder https://github.com/vseledkin/coder.git
+brew install vseledkin/coder/coder-agent
+coder --version
+```
+
+The macOS binary is signed and notarized for Apple Silicon. Linux ARM64
+and x86-64 require glibc 2.39 or newer (for example, Ubuntu 24.04).
+
+Review the formula before accepting a Homebrew trust prompt. Use the full
+formula name: Homebrew's `coder` is an unrelated application with the same
+executable name. Don't force an overwrite. Run `type -a coder` to check
+whether an older installation takes precedence on `PATH`.
+
+To upgrade, run `brew update` and `brew upgrade vseledkin/coder/coder-agent`.
+
+## Install from a checkout
+
+Use a recent stable Rust toolchain with Cargo and a native linker on macOS
+or Linux. Run the following command from the repository root:
 
 ```sh
 make install
-coder
 ```
 
 Cargo installs the release build at `~/.cargo/bin/coder` by default.
-Coder starts a full-screen chat using `gpt-6.3-astra` with `high` reasoning
-on OpenAI Responses unless your settings select another model. The default
-home for settings and sessions is `~/.coder`.
+
+## First launch
+
+Run `coder` from any directory to start a full-screen chat. Coder uses
+`gpt-6.3-astra` with `high` reasoning on OpenAI Responses unless your settings
+select another model. The default home for settings and sessions is `~/.coder`.
 
 On a first launch without credentials, the full-screen chat offers sign-in.
 Choose ChatGPT, an API key, another provider or GitHub Copilot. To reuse
@@ -26,8 +51,8 @@ field. Coder stores saved API keys in `~/.coder/auth.json` with mode `0600`.
 
 Run `coder status` to inspect credential sources without sending a request.
 Use `coder -p "Say hello"` for a short live test. The request counts toward
-your provider usage. If the command is missing, check that `~/.cargo/bin`
-is on `PATH`.
+your provider usage. If the command is missing, check that your Homebrew
+bin directory or `~/.cargo/bin` is on `PATH`.
 
 ## Use a key or ChatGPT from the repository
 
