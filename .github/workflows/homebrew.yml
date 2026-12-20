@@ -1,0 +1,77 @@
+name: Homebrew installation
+
+on:
+  push:
+    branches: [master]
+    paths: ["Formula/**", ".github/workflows/homebrew.yml", "verification/Homebrew.lean"]
+  pull_request:
+    branches: [master]
+    paths: ["Formula/**", ".github/workflows/homebrew.yml", "verification/Homebrew.lean"]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Linuxbrew
+        if: runner.os == 'Linux'
+        run: |
+          prefix=/home/linuxbrew/.linuxbrew
+          if [[ ! -x "$prefix/bin/brew" ]]; then
+            sudo install -d -o "$(id -u)" -g "$(id -g)" "$prefix"
+            git clone --depth=1 --branch 7.0.21 https://github.com/Homebrew/brew.git "$prefix"
+            test "$(git -C "$prefix" rev-parse HEAD)" = 013bf00d550d9645bbbb3bc62071157d5069ec9f
+          fi
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: verification
+          auto-config: "false"
+          use-github-cache: "false"
+          use-mathlib-cache: "false"
+      - name: Check the selected archive and install it from the tap
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            brew tap vseledkin/coder "file://$GITHUB_WORKSPACE"
+          else
+            brew tap vseledkin/coder https://github.com/vseledkin/coder.git
+          fi
+          cmp Formula/coder-agent.rb "$(brew --repository vseledkin/coder)/Formula/coder-agent.rb"
+          formula=vseledkin/coder/coder-agent
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --formula "$formula"
+          fi
+          cd verification
+          brew info --json=v2 "$formula" > "$RUNNER_TEMP/metadata.json"
+          url=$(jq -er '.formulae[0].urls.stable.url' "$RUNNER_TEMP/metadata.json")
+          brew fetch "$formula"
+          archive=$(brew --cache "$formula")
+          digest=$(shasum -a 256 "$archive" | cut -d' ' -f1)
+          lake env lean --run Homebrew.lean "$(uname -s)" "$(uname -m)" "$url" "$digest"
+          brew install "$formula"
+          brew test "$formula"
+          prefix=$(brew --prefix "$formula")
+          test "$(command -v coder)" -ef "$prefix/bin/coder"
+          test "$(coder --version)" = 'coder 0.1.2'
+          mkdir "$RUNNER_TEMP/original"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/original" --strip-components=1
+          cmp "$RUNNER_TEMP/original/coder" "$prefix/bin/coder"
+          for file in LICENSE LICENSE-Freehand LICENSE-models.dev LICENSE-pi-mono THIRD_PARTY_NOTICES.md DEPENDENCY_LICENSES.txt; do
+            cmp "$RUNNER_TEMP/original/$file" "$prefix/share/coder-agent/$file"
+          done
