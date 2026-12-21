@@ -4,6 +4,8 @@
 
 Use `make check` for formatting, linting and conformance. Run the model and implementation checks independently while investigating a failure.
 
+[Mr Boxington](build-acceleration.md) is required for Rust development. The Make targets invoke MBX by default.
+
 ## Verify the Lean model and Rust implementation
 
 Use Elan for [Lean verification](../verification/README.md). Both commands
@@ -32,15 +34,14 @@ Lean checks every compiled
 test name and result against the [test plan](../verification/rust-tests.txt).
 The runner repeats the first secure WebSocket turn with Vertex disabled.
 With the local Freehand checkout present, it also runs the reference tests
-using Python 3. Building and using Coder and
-running the following Rust checks require only the Rust toolchain and
-the usual native build dependencies.
+using Python 3. The following commands use the project MBX adapter,
+the Rust toolchain and the usual native build dependencies.
 
 ```sh
-cargo test --locked
-cargo test --locked --all-features
-cargo fmt --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
+./scripts/mbx-cargo test --locked
+./scripts/mbx-cargo test --locked --all-features
+./scripts/mbx-cargo fmt --check
+./scripts/mbx-cargo clippy --locked --all-targets --all-features -- -D warnings
 ```
 
 ## Test environments
@@ -58,7 +59,7 @@ When behavior changes, update the guide and its examples in the same
 change. Add new guides to the [index](README.md), use relative links
 and include a way to verify the result.
 
-Run `cargo test --locked --test cli docs::` to check guide navigation,
+Run `./scripts/mbx-cargo test --locked --test cli docs::` to check guide navigation,
 local links, headings and fenced JSON examples.
 
 ## Package a release

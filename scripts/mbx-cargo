@@ -1,0 +1,16 @@
+#!/bin/sh
+# Single executable for Make and verification/check.sh. Do not rely on a global shim.
+set -eu
+command -v mbx >/dev/null || {
+    echo 'MBX not found. Install mbx for Rust development. See doc-for-human/build-acceleration.md.' >&2
+    exit 127
+}
+if test -n "${RUSTC_WRAPPER:-}${RUSTC_WORKSPACE_WRAPPER:-}${CARGO_BUILD_RUSTC_WRAPPER:-}${CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER:-}"; then
+    echo 'Another compiler wrapper is active. Resolve the conflict before running MBX.' >&2
+    exit 2
+fi
+# Make exports CARGO; passing this executable back to mbx would recurse.
+unset CARGO
+export MBX_TARGET_VIEWS=0 MBX_GC_AUTO=0 MBX_REMOTE_URL='' MBX_BUILD_SERVERS=''
+export MBX_RESTORE_HARDLINK=0 MBX_SCHEDULER_TESTS=0
+exec mbx "$@"

@@ -121,8 +121,8 @@ See [how to compare agents with Coder](doc-for-human/harbor.md#compare-agents).
 ## Quick start
 
 After installing with Homebrew, run `coder`. To [build from a checkout](doc-for-human/getting-started.md#install-from-a-checkout)
-instead, run `make install` from the repository root with a recent stable
-Rust toolchain, Cargo and Make. Neither Freehand nor Lean is required.
+instead, run `make install` from the repository root with the pinned
+Rust 1.100.1 toolchain, Cargo and Make. Neither Freehand nor Lean is required.
 
 Choose a [provider](doc-for-human/authentication.md) and send a message.
 Press `/` for commands, `?` for shortcuts or use `/login` to return to setup.

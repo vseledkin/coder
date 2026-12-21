@@ -25,7 +25,7 @@ subscription invoice. This does not measure the cost or fidelity of generating
 prior memory on a real multi-turn task.
 
 ```sh
-cargo build --locked --release --bin coder --example context_once
+./scripts/mbx-cargo build --locked --release --bin coder --example context_once
 ./target/release/examples/context_once --coder ./target/release/coder --model gpt-6.3-astra
 ```
 

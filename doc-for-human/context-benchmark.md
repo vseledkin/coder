@@ -13,6 +13,26 @@ much of their earlier work they show the model on the next request.
 > server supplied the repair. This validates the experiment setup; it does
 > **not** tell us which policy solves problems better, faster or more cheaply.
 
+## Choose the task
+
+The [versioned registry](../benchmarks/tasks/README.md) lists five tasks.
+**001 · Usage accounting repair** is the only validated task. The scheduler,
+configuration migration, repository refactor and extended session are planned.
+A draft prompt does not mean the task has a working grader.
+
+```sh
+./scripts/mbx-cargo build --locked --release --example trajectory
+rec=./target/release/examples/trajectory
+"$rec" tasks list
+"$rec" tasks show 001
+"$rec" tasks validate
+```
+
+These are offline commands. Check `runnable` in `show` and the task's version
+and fingerprints under `identity`. A **task** is the problem; a **suite** is a
+list of problems. Each problem still runs under all four policies. For example,
+`--suite core` currently selects just `001`, not just the Core policy.
+
 ## What changes between workers?
 
 Imagine that `cargo test` prints a long failure. The agent edits a file and the
@@ -32,7 +52,7 @@ limits](context.md#cache-first-and-economic-checkpoints).
 
 ### What stays fixed?
 
-- **Task.** The [prompt](../benchmarks/usage-repair/prompt.txt) asks for a repair
+- **Task.** The [prompt](../benchmarks/tasks/001-usage-repair/prompt.txt) asks for a repair
   without API or test changes. Each copy has the same five faults: double-billed
   cache reads, overlapping write durations, missing telemetry treated as zero,
   a price change at the wrong boundary and a payment counted twice after restart.
@@ -43,7 +63,7 @@ limits](context.md#cache-first-and-economic-checkpoints).
   Defaults: 30 turns and 900 seconds per attempt. The provider chooses what it
   actually caches. Matching settings does **not** guarantee equal cache hits.
 - **Grading.** After the ACP writer stops, the grader checks the protected files
-  and runs public tests and a [separate API probe](../benchmarks/usage-repair/probe.rs)
+  and runs public tests and a [separate API probe](../benchmarks/tasks/001-usage-repair/probe.rs)
   on a fresh copy. The probe is public in this repository but absent from each
   worker's container. The grader checks behavior, not whether the patch looks
   like the reference solution.
@@ -77,10 +97,10 @@ an existing default Colima profile with the Docker runtime. Docker Desktop is
 not required. Run from the checkout root and choose a new batch label each time.
 
 ```sh
-cargo build --locked --release --bin coder --example trajectory
+./scripts/mbx-cargo build --locked --release --bin coder --example trajectory
 rec=./target/release/examples/trajectory
 batch=colima-demo-01
-"$rec" --batch "$batch" lab
+"$rec" --batch "$batch" lab --task 001
 "$rec" --batch "$batch" verify
 "$rec" --batch "$batch" observe
 ```
@@ -114,7 +134,7 @@ latency measurement. Use the right clock for the question:
 
 ## Read the results
 
-Open a [sample results file](../benchmarks/experiments/20261221T183302585Z-12de3f434b1243e59d683b0f740bebe0/results.json).
+Open a [sample versioned results file](../benchmarks/experiments/20261221T210756115Z-0742b7f719bc47ab978e015983553055/results.json).
 Start with `live`. If it is `false`, even a nonzero `logged_usd` comes from
 scripted usage, not a payment. Then ask three separate questions:
 

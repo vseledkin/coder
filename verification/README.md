@@ -13,7 +13,7 @@ make lean-verify-implementation-conform-to-model
 | `make lean-verify-model` | Lean builds the design, evaluates the product scenarios and audits the listed theorems for unexpected axioms. This works without Cargo, tests or Rust sources. |
 | `make lean-verify-implementation-conform-to-model` | The implementation passes the checked test plan. Lean checks the model proofs, the measured behavior, selected source files and the rejection of deliberate changes. This command works on its own. |
 
-The implementation gate also needs Python 3.11+ and OpenSSH with `ssh-keygen -Y`.
+The implementation gate requires [MBX](../doc-for-human/build-acceleration.md), Python 3.11+ and OpenSSH with `ssh-keygen -Y`.
 [Release checks](../doc-for-human/release.md) compare observed archive and detached
 approval decisions against [the Lean policy](Coder/Release.lean). The fixtures use
 synthetic executables and a temporary key; GitHub, Git tag and platform trust
@@ -103,8 +103,8 @@ and a price that ignores measured reads. No real journal belongs in CI.
 Run from the repository root, after `make lean-verify-model`:
 
 ```sh
-cargo run --locked --example cache_replay -- fixture
-cargo run --locked --example cache_replay -- analyze \
+./scripts/mbx-cargo run --locked --example cache_replay -- fixture
+./scripts/mbx-cargo run --locked --example cache_replay -- analyze \
   --journal "$CODER_SESSION/log/journal.jsonl" --model gpt-6.3-astra --verify-lean
 ```
 
@@ -156,7 +156,7 @@ repository root. Choose K (`--after`) and N (`--limit`) as usage-event indices
 in one monotone window. This example needs at least 40 complete usage events:
 
 ```sh
-cargo run --release --locked --example cache_replay -- compete \
+./scripts/mbx-cargo run --release --locked --example cache_replay -- compete \
   --journal "$CODER_SESSION/log/journal.jsonl" --model gpt-6.3-astra \
   --after 1 --limit 40 --horizon 32 --summary-tokens 4096 --ttl 1800
 ```
@@ -209,7 +209,7 @@ experimental decision rule, not the scoring model, available actions or
 production context policy. For example, for a suitable local window:
 
 ```sh
-cargo run --release --locked --example cache_replay -- compete \
+./scripts/mbx-cargo run --release --locked --example cache_replay -- compete \
   --journal "$CODER_SESSION/log/journal.jsonl" --model gpt-6.3-astra \
   --after 1 --limit 40 --continuation --prior-calls 8 --horizon 32
 ```
@@ -416,7 +416,7 @@ never enables live inference. See the [trial report](../benchmarks/reports/STRUC
 ### Original two-policy microbenchmark (offline)
 
 ```sh
-cargo test --locked --release --bin coder agent::context_bench::marked_replay -- --exact --nocapture
+./scripts/mbx-cargo test --locked --release --bin coder agent::context_bench::marked_replay -- --exact --nocapture
 ```
 
 [Two short Rust repairs](../benchmarks/context_bench.rs) adapt
@@ -615,7 +615,7 @@ checks the horizontal stroke and the divider's leading edge in half cells.
 checks alternative window sizes, current usage and invalid budgets. It
 also covers a legacy Codex cache, discovery of a larger maximum, explicit
 settings and gateway updates for the same model ID.
-Run `cargo test --locked ruler_` to exercise these cases quickly, then
+Run `./scripts/mbx-cargo test --locked ruler_` to exercise these cases quickly, then
 use the two Lean commands above to check the proofs and compare receipts.
 
 These comparisons cover terminal cells and style attributes. A terminal
@@ -1168,3 +1168,25 @@ rejects deleting before journal persistence. The matched drill also changes an
 original journal, adds an unowned entry, checks both block cleanup, and verifies
 completed and interrupted archives after successful, repeatable teardown.
 This is not a filesystem crash-safety or container isolation proof.
+
+## Benchmark task admission
+
+[TaskRegistry.lean](Coder/TaskRegistry.lean) requires validated status, a
+compiled driver, matching inputs and bounded requests. It proves that admission
+requires all four and that every member of an accepted nonempty suite qualifies.
+`taskAdmission` checks the [Rust decision](../benchmarks/tasks/registry.rs)
+across 32 combinations and rejects a mutation that admits a planned task.
+Separate Rust tests cover invalid TOML, duplicates, stale fingerprints, limits,
+selector conflicts and incomplete suites. The conformance gate runs `tasks
+validate` against the embedded registry, including reference and mutation
+calibration. The model does not prove the TOML decoder or hash implementation.
+
+## Local build reuse
+
+[BuildReuse.lean](Coder/BuildReuse.lean) models when one observed build can
+count as local reuse. The normal implementation gate checks 24 combinations of
+success, hit count, transfer and divergence against the [Rust predicate](../benchmarks/build_reuse.rs),
+tests both transfer directions and rejects a zero-hit mutation. This tests the
+interpretation of counters, not the correctness of MBX itself. `make prove` always runs Rust through the MBX adapter. The model-only gate
+still runs without Rust or MBX. See the
+[build guide](../doc-for-human/build-acceleration.md) for trust boundaries.

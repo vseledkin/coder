@@ -5,6 +5,8 @@ import Coder.CoreContext
 import Coder.MemoryTrial
 import Coder.TraceDelta
 import Coder.Trajectory
+import Coder.TaskRegistry
+import Coder.BuildReuse
 import Coder.UsageRepair
 import Coder.Selection
 import Coder.Trust

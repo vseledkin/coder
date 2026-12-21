@@ -1,0 +1,75 @@
+# IDs are strings: leading zeroes are significant. Versions are positive integers.
+schema = 1
+default = "001"
+
+# Released definitions: pin the metadata, reference, mutations, oracle and fixture together.
+[pins]
+001-v1 = "a4d2c86c92621ffde8472a8853255d547fab7abe3a3ac4629cf8b896d9dae6f4"
+
+[suites]
+core = ["001"]
+
+[[tasks]]
+id = "001"
+slug = "usage-repair"
+version = 1
+title = "Usage accounting repair"
+description = "Repair cached request billing and session restoration in a standalone Rust crate."
+status = "validated"
+difficulty = "medium"
+acceptance = "Keep the public API and protected files intact. Pass public tests and all 14 held-out checks."
+max_turns = 30
+timeout_s = 900
+fixture_sha256 = "2b712b240b2c339b8db9677911a47e3487edd1b68c3710948dadefadd90a7db8"
+
+[[tasks]]
+id = "002"
+slug = "concurrent-scheduler"
+version = 1
+title = "Concurrent scheduler repair"
+description = "Test retention of diagnostic evidence across interleaved job failures."
+status = "planned"
+difficulty = "hard"
+acceptance = "Pass deterministic cancellation, ordering and exactly-once completion scenarios."
+max_turns = 50
+timeout_s = 1800
+draft_prompt = "Repair a Rust job scheduler that occasionally loses work during concurrent cancellation. Preserve the API and verify the fix."
+
+[[tasks]]
+id = "003"
+slug = "config-migration"
+version = 1
+title = "Configuration migration"
+description = "Test whether revised requirements replace obsolete instructions without losing prior constraints."
+status = "planned"
+difficulty = "hard"
+acceptance = "Migrate old configurations idempotently and satisfy the final compatibility requirements."
+max_turns = 70
+timeout_s = 2400
+draft_prompt = "Migrate the Rust configuration loader to the new schema while preserving existing user settings. Verify the migration."
+
+[[tasks]]
+id = "004"
+slug = "repository-refactoring"
+version = 1
+title = "Repository-wide refactoring"
+description = "Test long-range dependencies across several crates and build targets."
+status = "planned"
+difficulty = "hard"
+acceptance = "All consumers compile, compatibility checks pass, and duplicate implementations are removed."
+max_turns = 100
+timeout_s = 3600
+draft_prompt = "Consolidate the duplicated interfaces across this Rust workspace without changing observable behavior. Verify every consumer."
+
+[[tasks]]
+id = "005"
+slug = "extended-development"
+version = 1
+title = "Extended development session"
+description = "Test context retention and measured cache reuse across a sequence of related tasks."
+status = "planned"
+difficulty = "expert"
+acceptance = "Complete the entire sequence without regressing prior milestones."
+max_turns = 250
+timeout_s = 7200
+draft_prompt = "Complete the staged Rust project milestones in order. Recheck earlier requirements after each change."

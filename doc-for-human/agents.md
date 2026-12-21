@@ -12,7 +12,7 @@ tasks save a local transcript.
 
 ```sh
 make trust
-make agent PROMPT="Run cargo test and summarize the results."
+make agent PROMPT="Run make test and summarize the results."
 ```
 
 In a new folder, full-screen `coder --allow-bash` asks whether to load

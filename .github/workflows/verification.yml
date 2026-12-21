@@ -72,6 +72,20 @@ jobs:
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           rustc --version
+      - name: Install pinned MBX for Rust conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          dir=$(mktemp -d "$RUNNER_TEMP/mbx.XXXXXXXX")
+          cd "$dir"
+          archive=mbx-aarch64-apple-darwin.tar.gz
+          curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' \
+            "https://github.com/jdx/mr-boxington/releases/download/v2.5.1/$archive" -o "$archive"
+          echo "26b5f4472faa71fa61f31fe9757d246e66361fac634b9caeec91025d76e1a612  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" mbx
+          ./mbx --version
+          echo "$dir" >> "$GITHUB_PATH"
       - name: Compare Rust results and reject changed predictions
         shell: bash
         run: |

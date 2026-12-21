@@ -35,11 +35,13 @@
 - [Connect an editor with ACP](acp.md)
 - [Run a standalone task directory](task-directories.md)
 - [Compare context policies: illustrated experiment guide](context-benchmark.md)
+- [Browse the benchmark task registry](../benchmarks/tasks/README.md)
 - [Run a Harbor benchmark](harbor.md)
 
 ## Develop and verify Coder
 
 - [Build, test and maintain the guides](development.md)
+- [Speed up Rust builds with Mr Boxington](build-acceleration.md)
 - [Where the code and model data come from](development.md#data-sources-and-licenses)
 - [Run comparisons with Freehand](parity-tests.md)
 - [Issues reproduced in Freehand](../freehand-bugs.md)

@@ -106,16 +106,16 @@ against both executables. Python-only internal unit tests are excluded.
 
 ## Neovim
 
-`cargo test` includes `neovim::codecompanion_acp`. On a fresh checkout it
+`./scripts/mbx-cargo test` includes `neovim::codecompanion_acp`. On a fresh checkout it
 reports **ignored** instead of downloading tools. To prepare the editor and
 run the test once, use `make parity-neovim-coder` or:
 
 ```sh
-cargo test --locked --test neovim -- --include-ignored
+./scripts/mbx-cargo test --locked --test neovim -- --include-ignored
 ```
 
-Subsequent `cargo test` runs reuse the pinned tools in `target/neovim/`.
-Run `cargo test --locked --offline --test neovim` to check only this scenario.
+Subsequent `./scripts/mbx-cargo test` runs reuse the pinned tools in `target/neovim/`.
+Run `./scripts/mbx-cargo test --locked --offline --test neovim` to check only this scenario.
 After `cargo clean`, repeat setup. No Python or Freehand checkout is needed.
 `make parity-neovim` also tests Freehand using `uv` and Python 3.13.
 

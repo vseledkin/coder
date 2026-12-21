@@ -40,3 +40,35 @@ change survived between containers.
 **Result:** 12 sealed attempts, 14/14 held-out checks on each scripted repair.
 All three batches could be compared with Colima stopped. No paid requests.
 This establishes workflow behavior, not autonomous repair quality or savings.
+
+## 2026-12-21 21:07 UTC — Task registry rehearsal
+
+The [first versioned report](20261221T210756115Z-0742b7f719bc47ab978e015983553055/results.json)
+records task `001`, version 1, from `run --suite core`. All four local scripted
+workers passed. The [lab journal](20261221T210756115Z-0742b7f719bc47ab978e015983553055/journal.jsonl)
+records preservation and cleanup. The schema 2 identity matched `tasks show 001`;
+comparison with an unversioned batch was refused. This exercised task selection,
+not live inference. See the [registry](../tasks/README.md) for versioning rules.
+
+## 2026-12-21 21:39 UTC — Local compiler reuse
+
+[Measurements](20261221T213908963Z-e5b0cc71-9d30-46d0-9ed1-32d8c627efd8/results.json) · [Journal](20261221T213908963Z-e5b0cc71-9d30-46d0-9ed1-32d8c627efd8/journal.jsonl) · [Reproduce](../../doc-for-human/build-acceleration.md#reproduce-the-comparison)
+
+`make mbx-benchmark` produces a separate `build-reuse-v1` schema, **not** a
+policy batch. Its five phases record fresh-target wall time, individual worker
+durations and selected MBX counters. The local warm pair took 7,470 ms versus
+23,287 ms for the ordinary Cargo pair. Both workers reported 350 hits each.
+The cold single build took longer than plain Cargo. No inference or grading
+was timed. Preserve incomplete journals as well as completed trials.
+
+## 2026-12-21 21:57 UTC — MBX default and Rust 1.100.1
+
+The [first control](20261221T215711621Z-b5eba3ee-b64f-4c10-b515-487b82cde431/results.json)
+failed. The standalone runner launched the selected Cargo directly but resolved
+`rustc` in a dependency with its own Rust 1.83.0 pin. The runner now selects
+the compiler alongside Cargo for both arms before changing directories. No
+additional compiler was installed. In the [completed retry](20261221T215743795Z-4a39fba8-12cf-4803-b2ab-62bb89f63ad7/results.json),
+Cargo and rustc were 1.100.1 and MBX was 2.5.1. Each warm worker reported
+350 hits. Both [failed](20261221T215711621Z-b5eba3ee-b64f-4c10-b515-487b82cde431/journal.jsonl)
+and [successful](20261221T215743795Z-4a39fba8-12cf-4803-b2ab-62bb89f63ad7/journal.jsonl)
+trials retained their journals and removed temporary build storage.

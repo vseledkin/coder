@@ -21,10 +21,8 @@ pub(super) struct Settings {
     /// Per-worker stop threshold, not a hard cap.
     #[arg(long, requires = "live")]
     max_cost_usd: Option<f64>,
-    #[arg(long,default_value_t=30,value_parser=clap::value_parser!(u32).range(1..=30))]
-    turns: u32,
-    #[arg(long,default_value_t=900,value_parser=clap::value_parser!(u64).range(1..=7200))]
-    timeout_s: u64,
+    #[command(flatten)]
+    pub(super) selection: super::registry::Selection,
 }
 
 fn tool(name: &str) -> Command {
@@ -152,7 +150,11 @@ impl Drop for Resources {
     }
 }
 
-pub(super) fn execute(a: &Archive, command: super::Operation) -> Result<()> {
+pub(super) fn execute(
+    a: &Archive,
+    command: &super::Operation,
+    job: Option<&super::registry::Job>,
+) -> Result<()> {
     let _guard = super::File::open(a.root.parent().context("Archive parent")?)?;
     _guard.try_lock()?;
     let base = Path::new("benchmarks/experiments");
@@ -166,8 +168,8 @@ pub(super) fn execute(a: &Archive, command: super::Operation) -> Result<()> {
     }
     let log = Experiment::start(a, base, fresh)?;
     let operation = match command {
-        super::Operation::Lab(settings) => managed(a, &log, settings),
-        super::Operation::Run(opts) => coordinator::run(a, opts),
+        super::Operation::Lab(settings) => managed(a, &log, settings, job.context("Missing task")?),
+        super::Operation::Run(opts) => coordinator::run(a, opts, job.context("Missing task")?),
         super::Operation::Teardown => Ok(()),
         _ => anyhow::bail!("Unknown lab command"),
     };
@@ -181,7 +183,12 @@ pub(super) fn execute(a: &Archive, command: super::Operation) -> Result<()> {
     operation.and(cleanup)
 }
 
-fn managed(a: &Archive, log: &Experiment, settings: Settings) -> Result<()> {
+fn managed(
+    a: &Archive,
+    log: &Experiment,
+    settings: &Settings,
+    job: &super::registry::Job,
+) -> Result<()> {
     if settings.live {
         ensure!(
             settings
@@ -207,15 +214,15 @@ fn managed(a: &Archive, log: &Experiment, settings: Settings) -> Result<()> {
         log.log("dispatching_four_policies")?;
         coordinator::run(
             a,
-            coordinator::Options {
+            &coordinator::Options {
                 live: settings.live,
                 max_cost_usd: settings.max_cost_usd,
-                turns: settings.turns,
-                timeout_s: settings.timeout_s,
+                selection: settings.selection.clone(),
                 docker_socket: Some(runtime.socket.clone()),
                 image: Some(image),
                 team_socket: Some(runtime.tmp.path().join("team.sock")),
             },
+            job,
         )
     });
     let released = runtime.release();

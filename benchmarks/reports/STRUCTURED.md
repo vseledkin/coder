@@ -32,7 +32,7 @@ four views retain every required key and the last one does not.
 ```sh
 make lean-verify-model
 make lean-verify-implementation-conform-to-model
-cargo build --locked --release --bin coder --example context_once
+./scripts/mbx-cargo build --locked --release --bin coder --example context_once
 ./target/release/examples/context_once --coder target/release/coder --structured --model gpt-6.3-astra
 ```
 

@@ -1,0 +1,4 @@
+{"utc":"2026-12-21T21:57:11.621349+00:00","event":"started","data":{"phase":"cargo","workers":1}}
+{"utc":"2026-12-21T21:57:13.660357+00:00","event":"measured","data":{"phase":"cargo","wall_ms":2029,"workers":[{"succeeded":false,"elapsed_ms":2029,"cache":null}],"valid":false}}
+{"utc":"2026-12-21T21:57:13.676529+00:00","event":"failed","data":{}}
+{"utc":"2026-12-21T21:57:13.861535+00:00","event":"scratch_removed","data":{}}

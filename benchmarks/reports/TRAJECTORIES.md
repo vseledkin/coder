@@ -49,7 +49,7 @@ Never repurpose real user sessions as fixtures. Keep the budget and live
 provider authorization separate from local archive verification.
 
 ```sh
-cargo build --locked --release --bin coder --example trajectory --example cache_replay
+./scripts/mbx-cargo build --locked --release --bin coder --example trajectory --example cache_replay
 rec=./target/release/examples/trajectory
 # Set FIXTURE_SHA256 to fixture_sha256 from usage_repair prepare.
 batch=usage-repair-r01

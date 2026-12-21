@@ -9,7 +9,7 @@ The ruler shows input tokens in the latest request. Run `/usage` for cumulative 
 Use the build that contains the feature, not an older installed `coder`:
 
 ```sh
-cargo build --locked --release --bin coder --example context_compare
+./scripts/mbx-cargo build --locked --release --bin coder --example context_compare
 ./target/release/coder --context-policy marked -p 'Review this approach: ...'
 ```
 
@@ -196,7 +196,7 @@ Run `make benchmark` from the checkout for an offline check. To keep a
 rehearsal for inspection, use a new batch name each time:
 
 ```sh
-cargo build --locked --release --bin coder --example trajectory
+./scripts/mbx-cargo build --locked --release --bin coder --example trajectory
 rec=./target/release/examples/trajectory
 "$rec" --batch rehearsal-r01 run
 "$rec" --batch rehearsal-r01 verify

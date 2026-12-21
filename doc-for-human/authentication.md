@@ -108,7 +108,7 @@ default `~/.config/gcloud/application_default_credentials.json`.
 `coder status` checks file availability. The first model request verifies
 the credentials. Enter a model ID directly with `--model` or `/model`.
 The Vertex routes do not provide model listing here.
-Use `cargo build --locked --no-default-features` to omit the Google SDK.
+Use `./scripts/mbx-cargo build --locked --no-default-features` to omit the Google SDK.
 
 ## GitHub Copilot
 

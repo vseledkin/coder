@@ -88,3 +88,7 @@ path = "benchmarks/trajectory.rs"
 [[example]]
 name = "usage_repair"
 path = "benchmarks/usage_repair.rs"
+
+[[example]]
+name = "build_reuse"
+path = "benchmarks/build_reuse.rs"

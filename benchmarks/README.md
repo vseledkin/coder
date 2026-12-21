@@ -2,7 +2,7 @@
 
 [Illustrated setup and methodology](../doc-for-human/context-benchmark.md) · [Laboratory journal](experiments/README.md)
 
-Run from the repository root with Rust and Cargo:
+Run from the repository root with Rust and [MBX](../doc-for-human/build-acceleration.md):
 
 ```sh
 make benchmark
@@ -15,7 +15,7 @@ are needed. Cargo may need to fetch locked dependencies on a fresh checkout.
 For just the calibration, with a single JSON result on stdout:
 
 ```sh
-cargo run --quiet --locked --example usage_repair -- check
+./scripts/mbx-cargo run --quiet --locked --example usage_repair -- check
 ```
 
 The existing [CI conformance job](../.github/workflows/verification.yml) runs
@@ -24,11 +24,33 @@ independent proof comparisons with `make lean-verify-model` and
 `make lean-verify-implementation-conform-to-model`. Do not interpret synthetic
 provider timings, charges or responses as evidence of autonomous performance.
 
+## Local build measurements
+
+`make benchmark` uses MBX for host compilations in the existing offline
+suite. `make mbx-benchmark` instead runs the [Rust build comparison](build_reuse.rs)
+in private temporary targets and writes [timestamped evidence](experiments/README.md).
+See the [setup and measurement guide](../doc-for-human/build-acceleration.md).
+Neither measures model performance or exposes a compiler cache to candidates.
+
+## Task registry
+
+[Browse the tasks and suites](tasks/README.md) or inspect [registry.toml](tasks/registry.toml).
+The default task is `001` (Usage Repair). Only validated tasks can run.
+
+```sh
+./scripts/mbx-cargo run --quiet --locked --example trajectory -- tasks list
+./scripts/mbx-cargo run --quiet --locked --example trajectory -- tasks show 001
+./scripts/mbx-cargo run --quiet --locked --example trajectory -- tasks validate
+```
+
+Append `--task 001` or `--suite core` to `run` or `lab`. A suite creates a
+separate `BATCH-ID` record per task. The four policies run for every task.
+
 ## What lives here
 
 | Tool | Purpose |
 | --- | --- |
-| [usage_repair](usage_repair.rs) | Create matched workspaces and grade the [repair task](usage-repair/prompt.txt). |
+| [usage_repair](usage_repair.rs) | Create matched workspaces and grade the [repair task](tasks/001-usage-repair/prompt.txt). |
 | [trajectory](trajectory.rs) | Coordinate, seal, verify and compare [private ACP attempts](reports/TRAJECTORIES.md#private-four-policy-acp-benchmark-archive). |
 | [cache_replay](cache_replay.rs) | Analyze a journal, reprice with Lean, or run [offline counterfactuals](../verification/README.md). |
 | [context_bench](context_bench.rs) | Scripted unit replay against Coder's private request builder. |
@@ -44,7 +66,7 @@ regression tests in `tests/cli/`, and proofs in the shared `verification/` packa
 Build from the checkout and start with a **scripted, no-inference** rehearsal:
 
 ```sh
-cargo build --locked --release --bin coder --example trajectory
+./scripts/mbx-cargo build --locked --release --bin coder --example trajectory
 rec=./target/release/examples/trajectory
 "$rec" --batch rehearsal-r01 run
 "$rec" --batch rehearsal-r01 verify
@@ -152,18 +174,18 @@ fingerprint when available and per-check results. The private batch keeps `submi
 
 ## Usage repair: reproduce a trial
 
-The dependency-free [reference crate](usage-repair/reference/) uses Coder's
+The dependency-free [reference crate](tasks/001-usage-repair/reference/) uses Coder's
 input partition algorithm, a synthetic two-tier rate card and a snapshot ledger.
 The generator seeds five regressions: double billing reads, overlapping extended
 writes, treating absent telemetry as cold, switching price at the threshold
 and replaying an already settled payment. `check` compiles the reference,
 broken starter and five individual mutants. The first five of 14 [held-out
-observations](usage-repair/probe.rs) distinguish those defects independently.
+observations](tasks/001-usage-repair/probe.rs) distinguish those defects independently.
 The [Lean contract](../verification/Coder/UsageRepair.lean) uses the shared
 cache pricing kernel. The numbers are microcredits, not a model tariff.
 
 ```sh
-cargo build --locked --bin coder --example usage_repair --example trajectory
+./scripts/mbx-cargo build --locked --bin coder --example usage_repair --example trajectory
 bench=./target/debug/examples/usage_repair
 trial=$(mktemp -d)
 "$bench" prepare "$trial/full"

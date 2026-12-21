@@ -2,8 +2,22 @@
 .PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
 .PHONY: benchmark lean-verify-model lean-verify-implementation-conform-to-model
 
+.PHONY: mbx-doctor mbx-stats mbx-benchmark
+
+# Development always uses the adapter, including shells without the Cargo shim.
+# Do not export the adapter as CARGO: MBX needs to resolve the actual toolchain.
+MBX_CARGO := ./scripts/mbx-cargo
+CODER = $(MBX_CARGO) run --quiet --locked --
+DEV_GOALS = build test benchmark check mbx-benchmark parity parity-neovim parity-neovim-coder \
+	parity-copilot parity-runtime parity-terminal parity-cli parity-acp parity-harbor \
+	test-harbor-adapter prove-harbor-native prove-harbor login status models logout trust \
+	untrust sessions stats skills mcp login-openai logout-openai hello run run-openai \
+	agent chat chat-agent continue continue-agent resume resume-agent worktrees
+$(DEV_GOALS): export CARGO_TARGET_DIR ?= $(CURDIR)/target/mbx/dev
+
+# Packaging and installation must not consume the shared development cache.
 CARGO ?= cargo
-CODER = $(CARGO) run --quiet --locked --
+install licenses dist: export MBX_DISABLE := 1
 
 # Pass the prompt as one literal argument, including quotes and dollar signs.
 PROMPT ?= Hello
@@ -38,12 +52,15 @@ help:
 		'  make untrust        Skip project instructions in agent tasks' \
 		'  make logout-openai  Remove the saved OpenAI key' \
 		'  make logout         Sign out of ChatGPT' \
-		'  make build          Build the CLI' \
+		'  make build          Build the CLI with MBX' \
 		'  make install        Install the release binary with Cargo' \
 		'  make licenses       Check license policy and generate dependency notices' \
 		'  make dist           Build the native release archive with notices' \
 		'  make test           Run the default test suite' \
 		'  make benchmark      Run offline Rust context benchmarks and check the repair grader' \
+		'  make mbx-doctor     Check local Rust build acceleration' \
+		'  make mbx-stats      Inspect the shared local compiler cache' \
+		'  make mbx-benchmark  Compare fresh, cold, warm and parallel Rust builds' \
 		'  make lean-verify-model  Check the Lean design and its proofs without Cargo' \
 		'  make lean-verify-implementation-conform-to-model  Compare Coder with the Lean model' \
 		'  make prove          Run the full Lean verification including conformance' \
@@ -64,7 +81,7 @@ help:
 		'  make run PROMPT="Explain Rust ownership"'
 
 build:
-	$(CARGO) build --locked
+	$(MBX_CARGO) build --locked
 
 install:
 	$(CARGO) install --path . --locked
@@ -104,21 +121,22 @@ worktrees:
 	@$(CODER) worktree list
 
 parity:
-	$(CARGO) test --locked reference_parity -- --ignored
+	$(MBX_CARGO) test --locked reference_parity -- --ignored
 
 test:
-	$(CARGO) test --locked
+	$(MBX_CARGO) test --locked
 
 benchmark:
-	$(CARGO) build --quiet --locked --bin coder
-	$(CARGO) test --quiet --locked --bin coder agent::context_bench::marked_replay -- --exact
-	$(CARGO) test --quiet --locked --example cache_replay
-	CODER_TRAJECTORY_BINARY="$${CARGO_TARGET_DIR:-target}/debug/coder" $(CARGO) test --quiet --locked --example trajectory -- --include-ignored
-	$(CARGO) run --quiet --locked --example usage_repair -- check
+	$(MBX_CARGO) build --quiet --locked --bin coder
+	$(MBX_CARGO) test --quiet --locked --bin coder agent::context_bench::marked_replay -- --exact
+	$(MBX_CARGO) test --quiet --locked --example cache_replay
+	$(MBX_CARGO) test --quiet --locked --example build_reuse
+	CODER_TRAJECTORY_BINARY="$${CARGO_TARGET_DIR:-target}/debug/coder" $(MBX_CARGO) test --quiet --locked --example trajectory -- --include-ignored
+	$(MBX_CARGO) run --quiet --locked --example trajectory -- tasks validate
 
 check:
-	$(CARGO) fmt --check
-	$(CARGO) clippy --locked --all-targets --all-features -- -D warnings
+	$(MBX_CARGO) fmt --check
+	$(MBX_CARGO) clippy --locked --all-targets --all-features -- -D warnings
 	$(MAKE) prove
 
 prove: lean-verify-implementation-conform-to-model
@@ -127,14 +145,14 @@ lean-verify-model:
 	sh verification/check.sh model
 
 lean-verify-implementation-conform-to-model:
-	CARGO="$(CARGO)" sh verification/check.sh implementation
+	sh verification/check.sh implementation
 
 .PHONY: parity-cli parity-acp parity-terminal parity-runtime parity-copilot parity-neovim parity-neovim-coder
 parity-neovim:
-	CODER_NEOVIM_REFERENCE=1 $(CARGO) test --locked --test neovim -- --include-ignored
+	CODER_NEOVIM_REFERENCE=1 $(MBX_CARGO) test --locked --test neovim -- --include-ignored
 
 parity-neovim-coder:
-	$(CARGO) test --locked --test neovim -- --include-ignored
+	$(MBX_CARGO) test --locked --test neovim -- --include-ignored
 
 parity-copilot: build
 	sh tests/parity-copilot.sh
@@ -170,3 +188,14 @@ parity-harbor: test-harbor-adapter
 
 prove-harbor: test-harbor-adapter
 	sh tests/parity-harbor.sh --prove
+
+mbx-doctor:
+	@./scripts/mbx-cargo doctor
+
+mbx-stats:
+	@./scripts/mbx-cargo stats
+	@./scripts/mbx-cargo cache stats
+
+mbx-benchmark:
+	@$(MBX_CARGO) build --quiet --locked --example build_reuse
+	@"$$CARGO_TARGET_DIR/debug/examples/build_reuse"

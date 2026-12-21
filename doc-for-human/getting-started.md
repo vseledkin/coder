@@ -26,7 +26,7 @@ To upgrade, run `brew update` and `brew upgrade vseledkin/coder/coder-agent`.
 
 ## Install from a checkout
 
-Use a recent stable Rust toolchain with Cargo and a native linker on macOS
+Use Rust 1.100.1 with Cargo and a native linker on macOS
 or Linux. Run the following command from the repository root:
 
 ```sh
@@ -56,7 +56,7 @@ bin directory or `~/.cargo/bin` is on `PATH`.
 
 ## Use a key or ChatGPT from the repository
 
-To use an OpenAI API key from the command line, run these commands from the repository root.
+For development commands, [install MBX](build-acceleration.md) first. To use an OpenAI API key from the command line, run these commands from the repository root.
 When `make login-openai` asks for the key, paste it and press Enter.
 The terminal hides the input.
 
@@ -72,13 +72,13 @@ to supply your own. Run `make help` for all targets.
 
 ## Run a development build
 
-You can also use Cargo directly.
+The development Make targets use [MBX](build-acceleration.md) by default.
 
 ```sh
-cargo build --locked
-./target/debug/coder login
-./target/debug/coder status
-./target/debug/coder -p "Explain Rust ownership in one paragraph."
+make build
+./target/mbx/dev/debug/coder login
+./target/mbx/dev/debug/coder status
+./target/mbx/dev/debug/coder -p "Explain Rust ownership in one paragraph."
 ```
 
 ## Common Make targets

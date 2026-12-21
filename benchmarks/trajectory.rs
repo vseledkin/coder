@@ -32,9 +32,11 @@ mod lab;
 mod observe;
 #[path = "trajectory/peer.rs"]
 mod peer;
+#[path = "tasks/registry.rs"]
+mod registry;
 #[path = "trajectory/sandbox.rs"]
 mod sandbox;
-#[path = "usage-repair/task.rs"]
+#[path = "tasks/driver.rs"]
 mod task;
 use evidence::Evidence;
 
@@ -46,7 +48,7 @@ const POLICIES: [&str; 4] = ["full", "core", "economic", "adaptive"];
 struct Args {
     /// Public, unique task/repetition label. Never reuse a batch for a retry.
     #[arg(long)]
-    batch: String,
+    batch: Option<String>,
     /// Use the same Coder build as the benchmark.
     #[arg(long, default_value = "target/release/coder")]
     coder: PathBuf,
@@ -55,11 +57,16 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Operation {
+    /// Inspect or calibrate the embedded benchmark registry without a batch.
+    Tasks {
+        #[command(subcommand)]
+        action: registry::Action,
+    },
     /// Bootstrap Colima and team, run, preserve measurements and clean up.
     Lab(lab::Settings),
     /// Verify and preserve a coordinated batch, then remove only its scratch tree.
     Teardown,
-    /// Run all four usage-repair policies. Scripted loopback unless --live.
+    /// Run all four policies for a registered task or suite. Scripted loopback unless --live.
     Run(coordinator::Options),
     /// Reserve one policy slot. Read the ACP session ID on standard input.
     Begin {
@@ -271,6 +278,10 @@ impl Archive {
         let p: Plan = serde_json::from_reader(open(&dir.join("plan.json"))?)?;
         ensure!(
             label(&p.session)
+                && p.profile
+                    .as_ref()
+                    .and_then(|v| v.task.as_ref())
+                    .is_none_or(|t| t.valid(p.fixture.as_deref()))
                 && p.fixture.as_deref().is_none_or(fingerprint)
                 && fingerprint(&p.binary)
                 && p.batch == self.batch
@@ -445,14 +456,57 @@ fn run() -> Result<()> {
         return sandbox::shell();
     }
     let args = Args::parse();
+    if let Operation::Tasks { action } = args.command {
+        return registry::command(action).inspect_err(|e| eprintln!("Task registry: {e}"));
+    }
+    let batch = args
+        .batch
+        .context("--batch is required")
+        .inspect_err(|e| eprintln!("{e}"))?;
     let home = std::env::var_os("CODER_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".coder")))
         .context("Missing Coder home")?;
-    let archive = Archive::new(&home, args.batch, &args.coder)?;
+    let selection = match &args.command {
+        Operation::Run(o) => Some(&o.selection),
+        Operation::Lab(s) => Some(&s.selection),
+        _ => None,
+    };
+    if let Some(select) = selection {
+        let jobs = registry::jobs(select).inspect_err(|e| eprintln!("Task selection: {e}"))?;
+        let names = jobs
+            .iter()
+            .map(|job| {
+                if select.suite.is_some() {
+                    format!("{batch}-{}", job.identity.id)
+                } else {
+                    batch.clone()
+                }
+            })
+            .collect::<Vec<_>>();
+        ensure!(
+            label(&batch) && names.iter().all(|n| label(n)),
+            "Invalid batch label"
+        );
+        // Refuse collisions anywhere in the suite before dispatching its first member.
+        for name in &names {
+            let root = home.join("benchmark-trajectories").join(name);
+            ensure!(
+                !root.try_exists()? || fs::read_dir(root)?.next().is_none(),
+                "Use fresh batches"
+            );
+        }
+        for (name, job) in names.into_iter().zip(jobs) {
+            let archive = Archive::new(&home, name, &args.coder)?;
+            lab::execute(&archive, &args.command, Some(&job))?;
+        }
+        return Ok(());
+    }
+    let archive = Archive::new(&home, batch, &args.coder)?;
     match args.command {
-        command @ (Operation::Run(_) | Operation::Lab(_) | Operation::Teardown) => {
-            lab::execute(&archive, command)?
+        Operation::Teardown => lab::execute(&archive, &Operation::Teardown, None)?,
+        Operation::Run(_) | Operation::Lab(_) | Operation::Tasks { .. } => {
+            unreachable!("Handled before opening the archive")
         }
         Operation::Begin {
             policy,

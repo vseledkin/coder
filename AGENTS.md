@@ -14,6 +14,15 @@ Run `make lean-verify-model` to check the models and their proofs, and
 them. Investigate discrepancies rather than weakening a proof or test to
 make it pass.
 
+## Rust development
+
+Use Rust 1.100.1 as pinned in `rust-toolchain.toml`. Prefer MBX for all trusted
+Rust projects. In this checkout use `make build`, `make test`, `make benchmark`
+and `make check`, or `./scripts/mbx-cargo` for individual commands. See the
+[build skill](doc-for-agent/skills/rust-build-acceleration/SKILL.md). Preserve
+the uncached measurement control, release isolation and candidate sandboxes.
+Never mount a shared developer cache into an untrusted worker.
+
 ## Provider cache and context decisions
 
 Cache is always in scope. For **every Lean proof of provider cost or savings**,

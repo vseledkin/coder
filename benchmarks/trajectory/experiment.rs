@@ -93,9 +93,11 @@ impl Experiment {
     // Do not serialize unrestricted plan, manifest, journal or outcome text here.
     fn measurements(&self, a: &Archive) -> Result<Value> {
         let mut rows = Vec::new();
+        let mut identities = std::collections::HashSet::new();
         for policy in POLICIES {
             let (plan, grade, e) = a.check(policy)?;
             let profile = plan.profile.context("Not a coordinated batch")?;
+            identities.insert(profile.task.clone());
             let outcome = e.outcome.as_ref().context("No grading receipt")?;
             let checks: Option<Vec<bool>> = outcome["checks"]
                 .as_array()
@@ -113,7 +115,17 @@ impl Experiment {
                 "requests":e.requests.len(),"tools":e.tools.len(),"projections":e.projections,"usage":e.metrics(),
                 "recorded":e.recorded(),"accounted":e.accounted()}));
         }
-        Ok(json!({"schema":1,"task":"usage-repair","model":MODEL,"effort":EFFORT,"attempts":rows}))
+        ensure!(identities.len() == 1, "Mismatched task definitions");
+        if let Some(task) = identities.into_iter().next().flatten() {
+            Ok(
+                json!({"schema":2,"task":task.slug,"identity":task,"model":MODEL,"effort":EFFORT,"attempts":rows}),
+            )
+        } else {
+            // Preserve the exact schema and byte order for pre-registry batches.
+            Ok(
+                json!({"schema":1,"task":"usage-repair","model":MODEL,"effort":EFFORT,"attempts":rows}),
+            )
+        }
     }
 
     pub(super) fn teardown(&self, a: &Archive) -> Result<()> {
@@ -128,6 +140,10 @@ impl Experiment {
         if !work.try_exists()? {
             return self.log("already_clean");
         }
+        let driver = match profile.task.as_ref() {
+            Some(id) => id.driver()?,
+            None => &task::USAGE,
+        };
         directory(&work, true)?;
         let owned = fs::read_dir(&work)?
             .all(|e| e.is_ok_and(|e| POLICIES.contains(&e.file_name().to_str().unwrap_or(""))));
@@ -149,12 +165,12 @@ impl Experiment {
                     .collect()
             };
             identical &= hashes(original)? == hashes(sealed)?;
-            let candidate = task::candidate(&root.join("candidate"))?;
+            let candidate = driver.candidate(&root.join("candidate"))?;
             let outcome = e.outcome.as_ref().context("Missing receipt")?;
             if grade != Grade::Interrupted {
-                identical &= outcome["candidate_sha256"] == task::fingerprint(&candidate);
+                identical &= outcome["candidate_sha256"] == driver.fingerprint(&candidate);
             }
-            let key = task::fingerprint(&candidate);
+            let key = driver.fingerprint(&candidate);
             submissions.insert(policy, json!({"sha256":key,"files":candidate}));
         }
         ensure!(
