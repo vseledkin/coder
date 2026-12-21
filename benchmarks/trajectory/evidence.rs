@@ -14,6 +14,7 @@ use std::{
 
 #[derive(Default, Clone)]
 pub(super) struct Evidence {
+    pub(super) outcome: Option<Value>,
     intact: bool,
     pub(super) requests: Vec<u64>,
     responses: Vec<u64>,
@@ -182,6 +183,7 @@ mod tests {
             measured: true,
             projections: 2,
             metrics: None,
+            outcome: None,
         };
         let variants = [
             a.clone(),

@@ -96,6 +96,7 @@ echo continuationReplay >> "$dir/observations"
 # Temporary synthetic ACP sessions only. The archive must survive their removal.
 (cd .. && CODER_TEST_RECEIPTS="$dir" CODER_TRAJECTORY_BINARY="$CARGO_TARGET_DIR/debug/coder" "${CARGO:-cargo}" test --quiet --locked --example trajectory -- --include-ignored)
 echo trajectoryEvidence >> "$dir/observations"
+echo coordinatorDecisions >> "$dir/observations"
 # Compile and score the reference, the broken starter and each defect independently.
 (cd .. && "${CARGO:-cargo}" run --quiet --locked --example usage_repair -- receipt) > "$dir/usageRepair.json"
 echo usageRepair >> "$dir/observations"
@@ -385,6 +386,7 @@ reject_changed_observation continuationReplay "learning a duration from an inter
 reject_changed_observation riskReplay "accepting a risk-adjusted tie" 's/1,1,0,0/1,1,1,0/'
 reject_changed_observation nativePolicies "dropping fresh tool evidence in checkpoint mode" 's/1,0,1,1/1,0,1,0/'
 reject_changed_observation trajectoryEvidence "counting missing telemetry as accounted" 's/1,1,0,1/1,1,1,1/'
+reject_changed_observation coordinatorDecisions "passing an ungraded ACP completion" 's/1,1,0,0,0,1/1,1,1,0,0,0/'
 reject_changed_observation usageRepair "replaying the last settled payment twice" 's/524\],\[31/524],[38/'
 reject_changed_observation semanticReplay "losing the shipping deadline in the core view" 's/5,0,6,0,8,0,9,0/5,0,8,0,9,0/'
 reject_changed_observation markedProjection "accepting a missing context note" 's/1,0,0,0/1,1,0,0/'

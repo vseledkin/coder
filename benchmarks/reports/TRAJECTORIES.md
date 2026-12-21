@@ -36,13 +36,14 @@ not this test. Never commit live session data or provider traces.
 
 ## Private four-policy ACP benchmark archive
 
-The [trajectory utility](../trajectory.rs) is a **local recorder and
-verifier**, not an inference driver. It requires a fresh ACP session per
-attempt and explicit `begin` and `seal` steps by the benchmark coordinator.
+The [Rust coordinator](../trajectory/coordinator.rs) implements this protocol
+with [trajectory run](../README.md#run-the-four-policy-acp-coordinator). Only
+`run --live` requests paid inference. For manual orchestration, use the
+following explicit `begin` and `seal` steps instead.
 Normal `coder` invocations do not automatically create this second copy.
 Use `gpt-6.1-sol`, `medium`, and one of `full`, `core`, `economic`, `adaptive`.
 Never repurpose real user sessions as fixtures. Keep the budget and live
-provider authorization separate from this offline tool.
+provider authorization separate from local archive verification.
 
 ```sh
 cargo build --locked --release --bin coder --example trajectory --example cache_replay

@@ -2,30 +2,15 @@
 
 // Rust guideline compliant 2026-08-12
 
+use super::peer::Peer;
 use super::*;
-use serde_json::Value;
-use std::{
-    io::{BufRead, BufReader},
-    process::{Child, ChildStdin},
-    sync::mpsc::{self, Receiver},
-    time::Duration,
-};
+use std::{sync::atomic::AtomicBool, time::Duration};
 use tiny_http::{Header, Response, Server};
-
-struct Peer {
-    child: Child,
-    input: ChildStdin,
-    rx: Receiver<String>,
-}
-impl Drop for Peer {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-impl Peer {
-    fn start(a: &Archive, base: &str, policy: &str) -> Result<Self> {
-        let mut child = Command::new(&a.coder)
+fn capture(a: &Archive, policy: &str, grade: Grade) -> Result<()> {
+    let server = Server::http("127.0.0.1:0").map_err(|_| anyhow::anyhow!("Fixture listener"))?;
+    let stop = AtomicBool::new(false);
+    let mut peer = Peer::spawn(
+        Command::new(&a.coder)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &a.home)
@@ -43,51 +28,14 @@ impl Peer {
                 "--effort",
                 EFFORT,
                 "--api-base",
-                base,
             ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let input = child.stdin.take().context("ACP input")?;
-        let out = child.stdout.take().context("ACP output")?;
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        Ok(Self { child, input, rx })
-    }
-    fn send(&mut self, id: u64, method: &str, params: Value) -> Result<()> {
-        writeln!(
-            self.input,
-            "{}",
-            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        )?;
-        Ok(())
-    }
-    fn until(&self, id: u64) -> Result<Value> {
-        loop {
-            let event: Value =
-                serde_json::from_str(&self.rx.recv_timeout(Duration::from_secs(10))?)?;
-            if event["id"] == id {
-                ensure!(event["error"].is_null(), "ACP call failed");
-                return Ok(event["result"].clone());
-            }
-        }
-    }
-}
-
-fn capture(a: &Archive, policy: &str, grade: Grade) -> Result<()> {
-    let server = Server::http("127.0.0.1:0").map_err(|_| anyhow::anyhow!("Fixture listener"))?;
-    let mut peer = Peer::start(a, &format!("http://{}", server.server_addr()), policy)?;
+            .arg(format!("http://{}", server.server_addr())),
+        Duration::from_secs(30),
+    )?;
     peer.send(1, "initialize", json!({"protocolVersion":1}))?;
-    peer.until(1)?;
+    peer.until(1, &stop)?;
     peer.send(2, "session/new", json!({"cwd":a.home,"mcpServers":[]}))?;
-    let session = peer.until(2)?;
+    let session = peer.until(2, &stop)?;
     let sid = session["sessionId"]
         .as_str()
         .context("Missing synthetic session")?;
@@ -104,7 +52,7 @@ fn capture(a: &Archive, policy: &str, grade: Grade) -> Result<()> {
         req.respond(Response::from_string(body.to_string()).with_header(Header::from_bytes("Content-Type","application/json").expect("Static header")))?;
     }
     ensure!(
-        peer.until(3)?["stopReason"] == "end_turn",
+        peer.until(3, &stop)?["stopReason"] == "end_turn",
         "Unexpected ACP stop"
     );
     drop(peer);

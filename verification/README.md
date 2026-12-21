@@ -1154,3 +1154,10 @@ ACP drill creates all four policy sessions with a tool call, removes the
 original disposable sessions and traces, verifies the copies and detects
 journal corruption. It does not use a live provider or real session material.
 See the [capture protocol](../benchmarks/reports/TRAJECTORIES.md#private-four-policy-acp-benchmark-archive).
+
+`coordinatorDecisions` checks all 32 combinations of registration, ACP completion,
+public tests, probe results and score availability. Lean rejects a changed
+receipt that passes an ungraded completion. The [Rust coordinator](../benchmarks/trajectory/coordinator.rs)
+is also exercised end to end in two loopback batches: four scripted repairs
+and four one-turn interruptions. This tests real ACP dispatch, grading and
+sealing, not the external Docker isolation boundary or provider billing.

@@ -54,6 +54,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``TraceDelta.same_prefix, ``TraceDelta.bounded, ``TraceDelta.retry, ``TraceDelta.exact_replay,
   ``TraceDelta.unmatched_count, ``TraceDelta.edit_balance,
   ``Trajectory.replayable, ``Trajectory.unknown, ``Trajectory.paired, ``Trajectory.failures_retained,
+  ``Trajectory.no_unregistered, ``Trajectory.pass_requires_grading,
   ``UsageRepair.missing, ``UsageRepair.exactly_once,
   ``TraceDelta.no_duplicates_on_retry, ``TraceDelta.valid_iff, ``TraceDelta.accepted, ``TraceDelta.verified_size,
   ``Attachments.monotone, ``Attachments.disjoint, ``Attachments.missing, ``Attachments.no_shift,

@@ -27,7 +27,7 @@ provider timings, charges or responses as evidence of autonomous performance.
 | Tool | Purpose |
 | --- | --- |
 | [usage_repair](usage_repair.rs) | Create matched workspaces and grade the [repair task](usage-repair/prompt.txt). |
-| [trajectory](trajectory.rs) | Register, seal, verify and compare [private ACP attempts](reports/TRAJECTORIES.md#private-four-policy-acp-benchmark-archive). |
+| [trajectory](trajectory.rs) | Coordinate, seal, verify and compare [private ACP attempts](reports/TRAJECTORIES.md#private-four-policy-acp-benchmark-archive). |
 | [cache_replay](cache_replay.rs) | Analyze a journal, reprice with Lean, or run [offline counterfactuals](../verification/README.md). |
 | [context_bench](context_bench.rs) | Scripted unit replay against Coder's private request builder. |
 | [context_once](context_once.rs) | [Single-decision](reports/ONE_CALL.md) and [structured](reports/STRUCTURED.md) trials; loopback unless `--live`. |
@@ -36,6 +36,78 @@ provider timings, charges or responses as evidence of autonomous performance.
 Cargo example names are stable. `target/{debug,release}/examples/` contains
 build outputs only. The production context controller stays in `src/`, its CLI
 regression tests in `tests/cli/`, and proofs in the shared `verification/` package.
+
+## Run the four-policy ACP coordinator
+
+Build from the checkout and start with a **scripted, no-inference** rehearsal:
+
+```sh
+cargo build --locked --release --bin coder --example trajectory
+rec=./target/release/examples/trajectory
+"$rec" --batch rehearsal-r01 run
+"$rec" --batch rehearsal-r01 verify
+"$rec" --batch rehearsal-r01 observe
+```
+
+`run` starts four parallel Coder ACP processes. Each gets the same starter and
+prompt, a fresh home and a separate candidate directory. Each slot registers
+before prompt submission, stops its ACP writer before grading and seals before
+reporting. No automatic repetition. Use a new batch for every trial. The
+rehearsal supplies a fixed repair through a local mock server, then grades the
+actual files. Without `--image` this **trusted synthetic** patch runs locally;
+never interpret rehearsal scores, timings or cache counters as live results.
+Use `run --turns 1` with another batch to reproduce four interrupted attempts.
+
+### Isolated rehearsal and live execution
+
+Use a disposable, non-root host with a private local Docker Unix socket and a
+reviewed, **already installed** Linux Rust image. Set `RUST_IMAGE_ID` to its
+full immutable `sha256:...` image ID, not a tag. It needs `/usr/bin/timeout`,
+`/bin/bash`, Cargo and a usable Rust toolchain for the invoking UID/GID. Make
+sure the daemon can bind the private benchmark and temporary directories.
+Keep the `team` hub private. In a separate terminal start
+`team --socket "$TEAM_SOCKET" hub --no-browser` with an absolute path inside
+a private directory. Only lifecycle notifications go to `benchmark`; inspect
+with `team --socket "$TEAM_SOCKET" recv --agent benchmark`.
+
+```sh
+# Exercise the Docker and team paths first. Still no paid inference.
+"$rec" --batch isolated-r01 run --image "$RUST_IMAGE_ID" \
+  --docker-socket "$DOCKER_SOCKET" --team-socket "$TEAM_SOCKET"
+```
+
+**Paid:** only after explicit budget approval and a successful isolated
+rehearsal, provide `OPENAI_API_KEY` through the environment. Do not put it in
+arguments, a fixture or the checkout. Live mode uses OpenAI Responses,
+`gpt-6.1-sol`, `medium`, no benchmark retries, and a per-session pre-request
+USD guard. Four sessions run concurrently; the last response in **each** can
+overshoot the threshold. This is not a hard spending ceiling.
+
+```sh
+"$rec" --batch usage-repair-r01 run --live --max-cost-usd "$PER_AGENT_USD" \
+  --turns 30 --timeout-s 900 --image "$RUST_IMAGE_ID" \
+  --docker-socket "$DOCKER_SOCKET" --team-socket "$TEAM_SOCKET"
+```
+
+The coordinator checks the isolated reference grader before live dispatch.
+The provider client stays on the host. Its only Bash executable is a Rust
+adapter which starts a new networkless container for each command. Only the
+candidate mount persists. Grading uses a fresh read-only source snapshot;
+no credential, Docker socket, hidden probe or archive is mounted in an agent
+container. Containers are CPU, memory, PID and time limited. Use host disk
+quotas and trusted tools; this is not protection against a hostile Docker
+daemon, a container escape or a deliberately dishonest candidate.
+
+`run` exits successfully for a complete and accounted batch, **not necessarily
+four passing grades**. Check each JSON `grade`. Only `end_turn` proceeds to
+public tests and held-out checks. A noncompletion is `interrupted`; a grader
+error is `unscored` and blocks comparison. The sealed manifest includes
+`outcome.wall_ms` (prompt through ACP reply, excluding grading), the candidate
+fingerprint when available and per-check results. Private `work/<policy>/`
+retains original sessions and candidate files separately from the sealed
+archive. SIGINT/SIGTERM request interruption; after an abrupt kill inspect
+`verify` and seal registered pending slots manually **after writers stop**.
+
 
 ## Usage repair: reproduce a trial
 
@@ -71,7 +143,7 @@ access this checkout or retrieve them elsewhere. Run agents and graders in
 separate disposable environments with no secrets, no network access for
 candidate commands, resource/time limits and no access to the archive or other
 workspaces. `--allow-bash` is not a sandbox. Keep the provider client separate
-from untrusted code. This toolkit does not launch autonomous inference.
+from untrusted code. The standalone task generator never launches inference.
 
 After stopping an agent, grade the resulting workspace **inside the isolated
 grader** with the same Rust toolchain:
@@ -90,11 +162,11 @@ privately alongside the batch; do not publish raw diagnostics.
 
 ## Observe matched repetitions
 
-For the planned ACP pilot use `gpt-6.1-sol`, `medium`, one fresh session per
+For the ACP pilot use `gpt-6.1-sol`, `medium`, one fresh session per
 policy and repetition, identical settings, and no benchmark retries. Record
 order, cache conditions, history availability and limits. Do not assume equal
 cache warmth or that a fresh Adaptive session has learned from past work.
-Follow the [capture protocol](reports/TRAJECTORIES.md#private-four-policy-acp-benchmark-archive)
+For manual runs follow the [capture protocol](reports/TRAJECTORIES.md#private-four-policy-acp-benchmark-archive)
 including `--fixture-sha256` at registration. Never start a prompt if registration
 fails. Keep **all** attempts, including failures and interruptions, outside Git.
 
@@ -107,7 +179,7 @@ rec=./target/debug/examples/trajectory
 `verify` prints per-slot state even for incomplete batches. `observe` accepts
 one or more batches, verifies all four policies and prints one JSON line per
 policy. Attempts follow command-line order. It refuses mixed fixture or build
-hashes, reused sessions, missing metrics or ungraded evidence. Compare different
+hashes, rehearsal and live profiles, different limits or images, reused sessions, missing metrics or ungraded evidence. Compare different
 builds with **separate** reports. Do not remove failed trials to obtain a report.
 
 - Compare correctness first. `logged_usd_per_success` divides total logged

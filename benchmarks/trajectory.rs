@@ -1,7 +1,7 @@
 //! Register, seal and recheck local Coder ACP benchmark attempts.
 //!
 //! Use a new batch for every repetition. Register after session/new and before
-//! session/prompt. Seal only when the ACP writer is stopped. No network calls,
+//! session/prompt. Seal only when the ACP writer is stopped. No
 //! session contents, provider credentials or raw diagnostics in CLI reports.
 
 // Rust guideline compliant 2026-08-12
@@ -20,10 +20,18 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[path = "trajectory/coordinator.rs"]
+mod coordinator;
 #[path = "trajectory/evidence.rs"]
 mod evidence;
 #[path = "trajectory/observe.rs"]
 mod observe;
+#[path = "trajectory/peer.rs"]
+mod peer;
+#[path = "trajectory/sandbox.rs"]
+mod sandbox;
+#[path = "usage-repair/task.rs"]
+mod task;
 use evidence::Evidence;
 
 const MODEL: &str = "gpt-6.1-sol";
@@ -43,6 +51,8 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Operation {
+    /// Run all four usage-repair policies. Scripted loopback unless --live.
+    Run(coordinator::Options),
     /// Reserve one policy slot. Read the ACP session ID on standard input.
     Begin {
         /// Digest returned by the task generator; required for observe.
@@ -73,6 +83,7 @@ enum Grade {
 }
 #[derive(Serialize, Deserialize)]
 struct Plan {
+    profile: Option<coordinator::Profile>,
     fixture: Option<String>,
     batch: String,
     session: String,
@@ -84,6 +95,7 @@ struct Plan {
 }
 #[derive(Serialize, Deserialize)]
 struct Manifest {
+    outcome: Option<serde_json::Value>,
     version: u32,
     sealed: String,
     grade: Grade,
@@ -202,6 +214,13 @@ impl Archive {
         ensure!(POLICIES.contains(&policy), "Unsupported policy");
         Ok(self.root.join(policy))
     }
+    fn source(&self, policy: &str, coordinated: bool) -> PathBuf {
+        if coordinated {
+            self.root.join("work").join(policy).join("home")
+        } else {
+            self.home.clone()
+        }
+    }
     fn begin(&self, policy: &str, session: &str, fixture: Option<String>) -> Result<()> {
         ensure!(label(session), "Invalid session");
         ensure!(
@@ -209,13 +228,20 @@ impl Archive {
             "Invalid fixture digest"
         );
         let dir = self.slot(policy)?;
-        let sessions = self.home.join("sessions");
+        let config = self.root.join("coordinator.json");
+        let profile = if config.try_exists()? {
+            Some(serde_json::from_reader(open(&config)?)?)
+        } else {
+            None
+        };
+        let sessions = self.source(policy, profile.is_some()).join("sessions");
         directory(&sessions, false)?;
         directory(&sessions.join(session), false)?;
         fs::DirBuilder::new().mode(0o700).create(&dir)?;
         save(
             &dir.join("plan.json"),
             &Plan {
+                profile,
                 fixture,
                 batch: self.batch.clone(),
                 session: session.into(),
@@ -248,6 +274,14 @@ impl Archive {
         Ok((dir, p))
     }
     fn seal(&self, policy: &str, grade: Grade) -> Result<()> {
+        self.seal_with(policy, grade, None)
+    }
+    fn seal_with(
+        &self,
+        policy: &str,
+        grade: Grade,
+        outcome: Option<serde_json::Value>,
+    ) -> Result<()> {
         let (dir, p) = self.plan(policy)?;
         ensure!(p.binary == self.binary, "Build changed since registration");
         let snapshot = dir.join("evidence");
@@ -267,7 +301,7 @@ impl Archive {
             directory(&root.join(sub), true)?;
         }
         let mut files = BTreeMap::from([("plan.json".to_owned(), digest(&dir.join("plan.json"))?)]);
-        for (src, name) in inventory(&self.home, &p.session)? {
+        for (src, name) in inventory(&self.source(policy, p.profile.is_some()), &p.session)? {
             let dest = root.join(&name);
             write(&dest, open(&src)?)?;
             files.insert(name, digest(&dest)?);
@@ -275,6 +309,7 @@ impl Archive {
         save(
             &root.join("manifest.json"),
             &Manifest {
+                outcome,
                 version: 1,
                 sealed: chrono::Utc::now().to_rfc3339(),
                 grade,
@@ -314,7 +349,9 @@ impl Archive {
             .stderr(Stdio::null())
             .status()?
             .success();
-        Ok((plan, m.grade, evidence::inspect(&root, policy, verified)?))
+        let mut e = evidence::inspect(&root, policy, verified)?;
+        e.outcome = m.outcome;
+        Ok((plan, m.grade, e))
     }
     fn report(&self) -> Result<bool> {
         let mut complete = true;
@@ -330,9 +367,10 @@ impl Archive {
                 json!({"state":"pending"})
             } else if let Ok((plan, grade, e)) = self.check(policy) {
                 let distinct = seen.insert(plan.session);
-                builds.insert((plan.binary, plan.fixture));
+                let profile = plan.profile.clone();
+                builds.insert((plan.binary, plan.fixture, plan.profile));
                 complete &= distinct && e.recorded() && e.accounted() && grade != Grade::Unscored;
-                json!({"state":"sealed","usage":e.metrics(),"distinct":distinct,"grade":grade,"recorded":e.recorded(),"accounted":e.accounted(),"requests":e.requests.len(),"usage_events":e.charged.len(),"tool_calls":e.tools.len(),"projections":e.projections})
+                json!({"state":"sealed","profile":profile,"outcome":e.outcome,"usage":e.metrics(),"distinct":distinct,"grade":grade,"recorded":e.recorded(),"accounted":e.accounted(),"requests":e.requests.len(),"usage_events":e.charged.len(),"tool_calls":e.tools.len(),"projections":e.projections})
             } else {
                 complete = false;
                 json!({"state":"invalid"})
@@ -392,6 +430,12 @@ fn inventory(home: &Path, id: &str) -> Result<Vec<(PathBuf, String)>> {
 }
 
 fn run() -> Result<()> {
+    if std::env::args_os()
+        .next()
+        .is_some_and(|p| Path::new(&p).file_name().is_some_and(|n| n == "bash"))
+    {
+        return sandbox::shell();
+    }
     let args = Args::parse();
     let home = std::env::var_os("CODER_HOME")
         .map(PathBuf::from)
@@ -399,6 +443,7 @@ fn run() -> Result<()> {
         .context("Missing Coder home")?;
     let archive = Archive::new(&home, args.batch, &args.coder)?;
     match args.command {
+        Operation::Run(options) => coordinator::run(&archive, options)?,
         Operation::Begin {
             policy,
             fixture_sha256,

@@ -47,3 +47,35 @@ def casesObserved :=
 end Coder.Trajectory
 
 def Coder.trajectoryEvidence := Coder.Trajectory.casesObserved
+
+namespace Coder.Trajectory
+
+/-! An ACP end_turn permits grading but is not evidence of task success.
+A stopped or interrupted writer must still be sealed after registration. -/
+structure Completion where
+  registered : Bool
+  ended : Bool
+  publicTests : Bool
+  probes : Bool
+  scored : Bool
+
+-- Receipt columns: send prompt, seal, pass, fail, interrupted, unscored.
+def disposition (c : Completion) :=
+  let assess := c.registered && c.ended && c.scored
+  let passes := c.publicTests && c.probes
+  [c.registered, c.registered, assess && passes, assess && !passes,
+    c.registered && !c.ended, c.registered && c.ended && !c.scored].map Bool.toNat
+
+theorem no_unregistered (c : Completion) (h : c.registered = false) :
+    disposition c = [0,0,0,0,0,0] := by simp [disposition,h]
+
+theorem pass_requires_grading (c : Completion) (h : (disposition c)[2]? = some 1) :
+    c.registered ∧ c.ended ∧ c.scored ∧ c.publicTests ∧ c.probes := by
+  simp [disposition, Bool.toNat, and_assoc] at h; grind
+
+end Coder.Trajectory
+
+def Coder.coordinatorDecisions :=
+  let flags := [false,true]
+  flags.flatMap fun r => flags.flatMap fun e => flags.flatMap fun p =>
+    flags.flatMap fun q => flags.map fun s => Trajectory.disposition ⟨r,e,p,q,s⟩

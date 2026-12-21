@@ -43,6 +43,7 @@ pub(super) fn compare(batches: &[Archive]) -> Result<Vec<Value>> {
     let mut sessions = HashSet::new();
     let mut fixtures = HashSet::new();
     let mut builds = HashSet::new();
+    let mut profiles = HashSet::new();
     let mut rows = Vec::new();
     for policy in POLICIES {
         let mut successes = 0;
@@ -53,6 +54,7 @@ pub(super) fn compare(batches: &[Archive]) -> Result<Vec<Value>> {
             ensure!(sessions.insert(plan.session), "Repeated session");
             fixtures.insert(plan.fixture.context("Missing fixture fingerprint")?);
             builds.insert(plan.binary);
+            profiles.insert(plan.profile);
             ensure!(
                 grade != Grade::Unscored && evidence.accounted(),
                 "Incomplete attempt"
@@ -61,14 +63,14 @@ pub(super) fn compare(batches: &[Archive]) -> Result<Vec<Value>> {
             successes += usize::from(grade == Grade::Passed);
             logged += usage.logged_usd;
             ensure!(logged.is_finite(), "Amount overflow");
-            attempts.push(json!({"grade":grade,"requests":evidence.requests.len(),"projections":evidence.projections,"usage":usage}));
+            attempts.push(json!({"grade":grade,"outcome":evidence.outcome,"requests":evidence.requests.len(),"projections":evidence.projections,"usage":usage}));
         }
         ensure!(
-            fixtures.len() == 1 && builds.len() == 1,
+            fixtures.len() == 1 && builds.len() == 1 && profiles.len() == 1,
             "Unmatched repetitions"
         );
         rows.push(json!({
-            "model":MODEL, "effort":EFFORT, "policy":policy,
+            "profile":profiles.iter().next(),"model":MODEL, "effort":EFFORT, "policy":policy,
             "fixture_sha256":fixtures.iter().next(), "coder_sha256":builds.iter().next(),
             "attempts":attempts, "successes":successes, "logged_usd":logged,
             "logged_usd_per_success":(successes > 0).then(|| logged / successes as f64)
