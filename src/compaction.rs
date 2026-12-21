@@ -76,6 +76,9 @@ fn validate(cfg: &Value, override_only: bool) -> Result<()> {
 }
 
 impl Policy {
+    pub(crate) fn projection_limit(s: &Session, r: &Route) -> Option<u64> {
+        Self::new(s, r).ok()?.limit
+    }
     fn new(s: &Session, r: &Route) -> Result<Self> {
         Self::resolve(
             &s.record.config["compaction"],
@@ -214,7 +217,7 @@ pub(crate) fn budget(s: &Session, r: &Route) -> Option<Budget> {
     policy.budget(used)
 }
 
-fn chars(v: &Value) -> u64 {
+pub(crate) fn chars(v: &Value) -> u64 {
     match v {
         Value::String(s) => s.chars().count() as u64,
         Value::Array(a) => a.iter().map(chars).sum(),
@@ -239,7 +242,7 @@ fn chars(v: &Value) -> u64 {
         _ => 0,
     }
 }
-fn tokens(items: &[Value]) -> u64 {
+pub(crate) fn tokens(items: &[Value]) -> u64 {
     items.iter().map(chars).sum::<u64>().div_ceil(4)
 }
 
@@ -250,6 +253,10 @@ fn request(s: &Session, r: &Route, tools: &[Value]) -> [Value; 4] {
         json!(s.instructions),
         json!(tools),
     ]
+}
+
+pub(crate) fn history_digest(items: &[Value]) -> String {
+    fingerprint::digest(items, true)
 }
 
 pub fn checkpoint(s: &Session, r: &Route, tools: &[Value]) -> Value {
@@ -543,6 +550,20 @@ pub fn compact(
     let before = context(s, r, tools);
     if force.is_none() && policy.limit.is_none_or(|limit| before <= limit) {
         return Ok(false);
+    }
+    if force.is_none()
+        && control.context_policy != agent::context::Policy::Full
+        && let Some(limit) = policy.limit
+    {
+        // A large archival transcript need not be summarized when only the
+        // projected history is about to be sent. Overflow still forces recovery.
+        let view = agent::context::View::new(s, r, control.context_policy, false);
+        let projected = tokens(&view.items)
+            + tokens(tools)
+            + (view.instructions.chars().count() as u64).div_ceil(4);
+        if projected <= limit {
+            return Ok(false);
+        }
     }
     let ceiling = policy.price_ceiling.filter(|_| force != Some("manual"));
     let Some(plan) = plan(&r.provider, &s.items, policy.keep, ceiling) else {

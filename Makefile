@@ -1,6 +1,6 @@
 .PHONY: help build install licenses dist login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
 .PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
-.PHONY: lean-verify-model lean-verify-implementation-conform-to-model
+.PHONY: benchmark lean-verify-model lean-verify-implementation-conform-to-model
 
 CARGO ?= cargo
 CODER = $(CARGO) run --quiet --locked --
@@ -43,6 +43,7 @@ help:
 		'  make licenses       Check license policy and generate dependency notices' \
 		'  make dist           Build the native release archive with notices' \
 		'  make test           Run the default test suite' \
+		'  make benchmark      Run offline Rust context benchmarks and check the repair grader' \
 		'  make lean-verify-model  Check the Lean design and its proofs without Cargo' \
 		'  make lean-verify-implementation-conform-to-model  Compare Coder with the Lean model' \
 		'  make prove          Run the full Lean verification including conformance' \
@@ -107,6 +108,13 @@ parity:
 
 test:
 	$(CARGO) test --locked
+
+benchmark:
+	$(CARGO) build --quiet --locked --bin coder
+	$(CARGO) test --quiet --locked --bin coder agent::context_bench::marked_replay -- --exact
+	$(CARGO) test --quiet --locked --example cache_replay
+	CODER_TRAJECTORY_BINARY="$${CARGO_TARGET_DIR:-target}/debug/coder" $(CARGO) test --quiet --locked --example trajectory -- --include-ignored
+	$(CARGO) run --quiet --locked --example usage_repair -- check
 
 check:
 	$(CARGO) fmt --check

@@ -161,8 +161,8 @@ theorem corrupt_snapshot (v : Saved) (scope : Nat)
 -- The reference scenario uses two price tiers in picodollars, with separate
 -- input, cache-read, cache-write and output rates.
 def price (input read write output : Nat) :=
-  let (p, r, w, o) := if input > 100000 then (20, 4, 24, 40) else (10, 2, 12, 30)
-  ((input - read - write) * p + read * r + write * w + output * o) * 1000000
+  let rates := if input > 100000 then [20,4,24,48,40] else [10,2,12,24,30]
+  (ProviderCache.quote input read write 0 output rates).map (· * 1000000)
 
 inductive Event where
   | start
@@ -216,7 +216,7 @@ theorem upgrade_history (s : Session) (old current next : Nat) (events : List Ev
   exact (history_resume s [] events current).symm
 
 def call (s : Session) (input read write output : Nat) (summary := false) : Session :=
-  let cost := some (price input read write output)
+  let cost := price input read write output
   let c := Counts.mk input read 0
   if summary then step s (.summary (ticket s) c cost) else step s (.ordinary c cost)
 
@@ -327,7 +327,7 @@ def compactionTotals :=
 -- Missing reads do not affect the expense if plain and read rates coincide.
 def estimatedSummary (s : Session) (readRate : Nat) : Session :=
   let a := beginAttempt s
-  let b := accept a (ticket a) ⟨10000,0,10000⟩ (some (price 10000 0 0 1000))
+  let b := accept a (ticket a) ⟨10000,0,10000⟩ (price 10000 0 0 1000)
   {b with estimated := b.estimated || readRate != 10}
 
 def recovery :=
@@ -397,21 +397,22 @@ structure Tariff where
 
 def move (s : Tariff) (destination : Option Nat) := {s with rate := destination}
 
-def chargeInput (s : Tariff) (tokens : Nat) : Tariff :=
+def chargeInput (s : Tariff) (tokens hits : Nat) : Tariff :=
   {s with spent := do
     let past ← s.spent
     let price ← s.rate
-    return past + tokens * price}
+    return past + (← ProviderCache.flat tokens hits price)}
 
-theorem destination_only (s : Tariff) (rate tokens : Nat) :
+theorem destination_only (s : Tariff) (rate tokens hits : Nat) (ok : hits ≤ tokens) :
     (move s (some rate)).spent = s.spent ∧
-    (chargeInput (move s (some rate)) tokens).spent = s.spent.map (· + tokens * rate) ∧
-    (chargeInput (move s none) tokens).spent = none := by
-  cases s with | mk past old => cases past <;> exact ⟨rfl, rfl, rfl⟩
+    (chargeInput (move s (some rate)) tokens hits).spent = s.spent.map (· + tokens * rate) ∧
+    (chargeInput (move s none) tokens hits).spent = none := by
+  cases s with
+  | mk past old => cases past <;> simp [move, chargeInput, ProviderCache.flat_agrees _ _ _ ok]
 
 def migration :=
-  let a := chargeInput ⟨some 0, some 1000000⟩ 1000
-  let b := chargeInput (move a (some 1000000000)) 1000
+  let a := chargeInput ⟨some 0, some 1000000⟩ 1000 0
+  let b := chargeInput (move a (some 1000000000)) 1000 0
   [[a.spent.getD 0, b.spent.getD 0, (Spending.policy (some 100000000000) b.spent == .allow).toNat]]
 
 end Coder.SessionEconomics

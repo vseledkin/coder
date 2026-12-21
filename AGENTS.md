@@ -14,6 +14,27 @@ Run `make lean-verify-model` to check the models and their proofs, and
 them. Investigate discrepancies rather than weakening a proof or test to
 make it pass.
 
+## Provider cache and context decisions
+
+Cache is always in scope. For **every Lean proof of provider cost or savings**,
+use `Coder.ProviderCache` and its shared `Pricing.estimate` kernel. Register new
+price-producing definitions and comparisons in `CacheAudit` in
+`verification/Audit.lean`. Importing the module alone is not enough. Explicitly
+model cache hits (including measured zero), writes by duration, generated output
+and the applicable tier for each request. Zero hits is a cold-cache case, not
+an exemption. Model unknowns as unknown. Prove any flat-rate simplification
+against the cache model. Raw token counts, bytes and latency are not money.
+Ledger and cap proofs may quantify over already billed or quoted amounts.
+
+Keep provider cache economics in scope for all prompt, memory, compaction and
+benchmark changes. See [ProviderCache.lean](verification/Coder/ProviderCache.lean).
+Preserve stable prefixes and append new information. A shorter prompt can cost
+more: compare avoided input charges with lost cache discounts, cache writes,
+extra output, retries and retrieval. Respect correctness and window limits first.
+Use the applicable provider/model price tier; distinguish observed cache reads
+from projected reuse. Missing telemetry is unknown, not a zero-cost hit. Report
+cache reads, writes, output and cost per successful task, not token counts alone.
+
 ## Public repository and releases
 
 Follow the [release guide](doc-for-human/release.md) and [security

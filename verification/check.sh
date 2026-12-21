@@ -81,6 +81,31 @@ echo 'Lean rejected the missing Rust result as expected.'
 # receipt separate from the exact Rust inventory audited in Suite.lean.
 (cd .. && python3 verification/release_evidence.py) > "$dir/releaseGate.json"
 echo releaseGate >> "$dir/observations"
+# The example uses a loopback Responses server (no --live) and emits numeric
+# observations from the CLI traces, production split function and quote filter.
+(cd .. && "${CARGO:-cargo}" run --quiet --locked --example context_once -- --structured --model gpt-6.3-astra --coder "$CARGO_TARGET_DIR/debug/coder") > "$dir/semanticReplay.json"
+echo semanticReplay >> "$dir/observations"
+# Synthetic counters only. Private journals are never gate or CI inputs.
+(cd .. && "${CARGO:-cargo}" test --locked --example cache_replay)
+(cd .. && "${CARGO:-cargo}" run --quiet --locked --example cache_replay -- fixture) > "$dir/checkpointReplay.json"
+echo checkpointReplay >> "$dir/observations"
+(cd .. && "${CARGO:-cargo}" run --quiet --locked --example cache_replay -- adaptive-fixture) > "$dir/adaptiveReplay.json"
+echo adaptiveReplay >> "$dir/observations"
+(cd .. && "${CARGO:-cargo}" run --quiet --locked --example cache_replay -- continuation-fixture) > "$dir/continuationReplay.json"
+echo continuationReplay >> "$dir/observations"
+# Temporary synthetic ACP sessions only. The archive must survive their removal.
+(cd .. && CODER_TEST_RECEIPTS="$dir" CODER_TRAJECTORY_BINARY="$CARGO_TARGET_DIR/debug/coder" "${CARGO:-cargo}" test --quiet --locked --example trajectory -- --include-ignored)
+echo trajectoryEvidence >> "$dir/observations"
+# Compile and score the reference, the broken starter and each defect independently.
+(cd .. && "${CARGO:-cargo}" run --quiet --locked --example usage_repair -- receipt) > "$dir/usageRepair.json"
+echo usageRepair >> "$dir/observations"
+printf '10000 9000 0 0 0 10 1 0 0 0 19000\n' | lake env lean --run VerifyUsage.lean > "$dir/cache-price.txt"
+grep -qx '1 19000' "$dir/cache-price.txt"
+if printf '10000 9000 0 0 0 10 1 0 0 0 100000\n' | lake env lean --run VerifyUsage.lean > "$dir/cache-price-invalid.log" 2>&1 ||
+    ! grep -q 'Per-request price mismatch' "$dir/cache-price-invalid.log"; then
+    echo 'Expected Lean to reject a cache-blind journal price' >&2
+    exit 1
+fi
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
 cp ../src/transport/faults.rs "$dir/faults.rs"
@@ -346,6 +371,23 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation policyReplay "dropping a pinned user prompt" 's/1,0,1,1/0,0,1,1/'
+reject_changed_observation coreReplay "dropping a pinned requirement in Core" 's/1,0,0,1,1/0,0,0,1,1/'
+reject_changed_observation coreEdges "hiding a failed Cargo command without new evidence" 's/4,0,3,0/4,3,3,0/'
+reject_changed_observation cacheChoices "rewriting a prefix on a price tie" 's/0,1,0,0/0,1,1,0/'
+reject_changed_observation cacheWire "discarding a discounted prefix" 's/1,0,1/0,1,0/'
+reject_changed_observation checkpointReplay "an expired prefix credited as a cache hit" 's/0,256,0,0,0,640/0,256,0,384,0,640/'
+reject_changed_observation checkpointReplay "a price tie triggering a checkpoint" 's/16,16,0/16,16,1/'
+reject_changed_observation adaptiveReplay "missing telemetry triggering economic reset" 's/0,1,0,1,2,2/0,1,1,1,2,2/'
+reject_changed_observation adaptiveReplay "crediting hindsight to the online controller" 's/1,0,28,26/1,0,26,26/'
+reject_changed_observation continuationReplay "rounding away fractional continuation savings" 's/2,7,36,34,1/2,7,36,34,0/'
+reject_changed_observation continuationReplay "learning a duration from an interrupted attempt" 's/5,10,60,70,0/6,12,72,84,0/'
+reject_changed_observation riskReplay "accepting a risk-adjusted tie" 's/1,1,0,0/1,1,1,0/'
+reject_changed_observation nativePolicies "dropping fresh tool evidence in checkpoint mode" 's/1,0,1,1/1,0,1,0/'
+reject_changed_observation trajectoryEvidence "counting missing telemetry as accounted" 's/1,1,0,1/1,1,1,1/'
+reject_changed_observation usageRepair "replaying the last settled payment twice" 's/524\],\[31/524],[38/'
+reject_changed_observation semanticReplay "losing the shipping deadline in the core view" 's/5,0,6,0,8,0,9,0/5,0,8,0,9,0/'
+reject_changed_observation markedProjection "accepting a missing context note" 's/1,0,0,0/1,1,0,0/'
 reject_changed_observation releaseGate 'publishing without immutable releases' 's/\[1,0,/[1,1,/'
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'

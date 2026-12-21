@@ -53,6 +53,8 @@ open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``TraceDelta.same_prefix, ``TraceDelta.bounded, ``TraceDelta.retry, ``TraceDelta.exact_replay,
   ``TraceDelta.unmatched_count, ``TraceDelta.edit_balance,
+  ``Trajectory.replayable, ``Trajectory.unknown, ``Trajectory.paired, ``Trajectory.failures_retained,
+  ``UsageRepair.missing, ``UsageRepair.exactly_once,
   ``TraceDelta.no_duplicates_on_retry, ``TraceDelta.valid_iff, ``TraceDelta.accepted, ``TraceDelta.verified_size,
   ``Attachments.monotone, ``Attachments.disjoint, ``Attachments.missing, ``Attachments.no_shift,
   ``Attachments.rewind_keeps_numbers, ``Attachments.never_reuse,
@@ -133,6 +135,44 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Pagination.last_allowed, ``Pagination.no_overrun,
   ``Framing.assemble, ``Framing.split, ``Framing.expiry,
   ``Framing.queued, ``Framing.invalid_reply, ``Framing.race, ``Framing.once,
+  ``MarkedContext.accepted, ``MarkedContext.fallback, ``MarkedContext.bounded,
+  ``MarkedContext.pending_untouched, ``MarkedContext.prompt_bound, ``MarkedContext.break_even,
+  ``MarkedContext.last_note_costs, ``MarkedContext.examples, ``MarkedContext.rejected_examples,
+  ``ContextPolicies.fallback, ``ContextPolicies.selective_budget,
+  ``ContextPolicies.hybrid_pins, ``ContextPolicies.replace_once,
+  ``CoreContext.evidence, ``CoreContext.fresh, ``CoreContext.changed, ``CoreContext.invalidation,
+  ``CoreContext.failures, ``CoreContext.pinned, ``CoreContext.fallback, ``CoreContext.pairing,
+  ``CoreContext.bounded, ``CoreContext.edge_cases,
+  ``ProviderCache.prepend, ``ProviderCache.append_only, ``ProviderCache.first_change,
+  ``ProviderCache.eligibility_bound, ``ProviderCache.cold, ``ProviderCache.pricing_agrees,
+  ``ProviderCache.balance, ``ProviderCache.break_even, ``ProviderCache.worst_case,
+  ``ProviderCache.strict, ``ProviderCache.shorter_costs_more, ``ProviderCache.decisions,
+  ``CacheReplay.read_bound, ``CacheReplay.valid_split, ``CacheReplay.expired,
+  ``CacheReplay.composition, ``CacheReplay.first_cold, ``CacheReplay.break_even, ``CacheReplay.amortized,
+  ``CacheReplay.margins_total, ``CacheReplay.net_gain, ``CacheReplay.tie_then_win,
+  ``Adaptive.pinned_growth, ``Adaptive.voluntary, ``Adaptive.no_tie, ``Adaptive.unknown,
+  ``Adaptive.capacity, ``Adaptive.safe_step, ``Adaptive.evidence, ``Adaptive.immutable,
+  ``Adaptive.causal, ``Adaptive.lower_bound,
+  ``Adaptive.safe_guard, ``Continuation.excludes_current, ``Continuation.censored,
+  ``Continuation.increment, ``Continuation.tail_sum, ``Continuation.bounded,
+  ``Continuation.expected, ``Continuation.no_future, ``Continuation.strict_reset,
+  ``Continuation.safe, ``Continuation.causal, ``Continuation.break_even,
+  ``CheckpointRisk.neutral, ``CheckpointRisk.monotone, ``CheckpointRisk.fewer,
+  ``CheckpointRisk.voluntary, ``CheckpointRisk.capacity, ``CheckpointRisk.safe,
+  ``CheckpointRisk.preserve_prefix, ``CheckpointRisk.no_writes, ``CheckpointRisk.unmeasured,
+  ``CheckpointRisk.risk_tie,
+  ``ProviderCache.total_append, ``ProviderCache.missing_reads, ``ProviderCache.cheaper_iff,
+  ``ProviderCache.unknown_not_cold, ``ProviderCache.warm_guard, ``ProviderCache.output_delta,
+  ``ProviderCache.flat_agrees, ``MarkedContext.token_break_even, ``MarkedContext.last_note_tokens,
+  ``MarkedContext.cache_reversal, ``SemanticMemory.batching_reversal,
+  ``SemanticMemory.idempotent, ``SemanticMemory.superseded, ``SemanticMemory.invalidated,
+  ``SemanticMemory.covered, ``SemanticMemory.gc_equivalent, ``SemanticMemory.close_safe,
+  ``SemanticMemory.collector_consistent, ``SemanticMemory.pinned, ``SemanticMemory.preserved,
+  ``SemanticMemory.query_consistent, ``SemanticMemory.replay_append, ``SemanticMemory.future_consistent,
+  ``SemanticMemory.no_free_last_note, ``SemanticMemory.batching,
+  ``MemoryTrial.trial_agreement, ``MemoryTrial.missing, ``MemoryTrial.answers,
+  ``ContextState.natural, ``ContextState.sufficient, ``ContextState.Gate.minimal,
+  ``ContextState.Gate.red_is_insufficient, ``ContextState.Gate.note_collision,
   ``Pairs.slot_count, ``Pairs.conservation, ``Pairs.separated, ``Pairs.matched,
   ``Pairs.repeated, ``Pairs.idempotent, ``Pairs.no_launch, ``Pairs.reject_duplicate,
   ``Pairs.eligible_iff, ``Pairs.latest, ``Pairs.closed,
@@ -201,6 +241,52 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Journal.preserves, ``Journal.at_most_once, ``Journal.no_replay,
   ``Journal.permission_on_resume, ``Journal.completed_prefix, ``Journal.stale_ignored,
   ``Journal.legacy_counts, ``Journal.recovered_prefix, ``Journal.once, ``Journal.repeated_resume]
+
+-- A mere import is not evidence. Check the dependency graph of each registered
+-- provider price calculation and economic comparison, including theorem types.
+-- Post-billing journal/cap invariants consume arbitrary already-settled amounts.
+namespace CacheAudit
+open Lean Coder
+
+private partial def reachesPricing (env : Environment) (n : Name) : StateM NameSet Bool := do
+  if n == ``Pricing.estimate || n == ``ProviderCache.bill then return true
+  if !(Name.isPrefixOf `Coder n) || (← get).contains n then return false
+  modify (·.insert n)
+  let some decl := env.find? n | return false
+  for dep in decl.getUsedConstantsAsSet do
+    if ← reachesPricing env dep then return true
+  return false
+
+run_cmd Lean.Elab.Command.liftCoreM do
+  let env ← getEnv
+  let economic := [``Accounting.pricedCall, ``Pricing.call, ``Pricing.flat_rate,
+    ``UsageRepair.price, ``UsageRepair.missing, ``UsageRepair.observations, ``usageRepair,
+    ``CacheReplay.break_even, ``CacheReplay.amortized, ``CacheReplay.receipt,
+    ``CacheReplay.margins, ``CacheReplay.margins_total, ``CacheReplay.net_gain,
+    ``CacheReplay.boundary, ``CacheReplay.tie_then_win,
+    ``Adaptive.wins, ``Adaptive.choose, ``Adaptive.voluntary, ``Adaptive.no_tie,
+    ``Adaptive.unknown, ``Adaptive.score, ``Adaptive.best, ``Adaptive.lower_bound,
+    ``Adaptive.comparison, ``Adaptive.boundaries, ``Adaptive.receipt,
+    ``Continuation.weighted, ``Continuation.expected, ``Continuation.no_future,
+    ``Continuation.price, ``Continuation.pick, ``Continuation.strict_reset, ``Continuation.break_even,
+    ``Continuation.witness, ``Continuation.receipt,
+    ``CheckpointRisk.decision, ``CheckpointRisk.neutral, ``CheckpointRisk.fewer,
+    ``CheckpointRisk.voluntary, ``CheckpointRisk.costs, ``CheckpointRisk.native,
+    ``CheckpointRisk.receipt, ``CheckpointRisk.risk_tie, ``CheckpointRisk.wire,
+    ``SessionEconomics.price, ``SessionEconomics.chargeInput, ``SessionEconomics.destination_only,
+    ``ProviderCache.break_even, ``ProviderCache.forecast, ``ProviderCache.total,
+    ``ProviderCache.cheaper_iff, ``ProviderCache.output_delta, ``ProviderCache.worst_case,
+    ``MarkedContext.break_even, ``MarkedContext.last_note_costs, ``MarkedContext.cache_reversal,
+    ``SemanticMemory.cheaperTrace, ``SemanticMemory.no_free_last_note, ``SemanticMemory.batching,
+    ``SemanticMemory.batching_reversal]
+  for n in economic do
+    unless ((reachesPricing env n).run {}).1 do
+      throwError "Cost declaration bypasses cache pricing: {n}"
+  -- Negative control: raw token arithmetic must not pass as a monetary proof.
+  if ((reachesPricing env ``MarkedContext.token_break_even).run {}).1 then
+    throwError "Token-only negative control unexpectedly reached cache pricing"
+  IO.println s!"Verified cache dependency of {economic.length} economic declarations."
+end CacheAudit
 
 -- The conformance runner appends a 250-case source selection matrix.
 set_option maxRecDepth 8192

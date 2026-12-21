@@ -23,6 +23,9 @@ reference agent::conformance::reference_parity_offline_model_catalog
 reference agent::conformance::reference_parity_pricing_and_rounding
 reference agent::conformance::reference_parity_provider_replies
 reference agent::conformance::reference_parity_provider_requests
+core agent::context_bench::marked_replay markedProjection
+core agent::context::core::tests::native_results coreEdges
+core agent::context::core::cache::tests::prices cacheChoices
 core anthropic::tests::edited_tool_images_are_repaired_without_changing_arguments_or_history
 core anthropic::tests::repairs_edited_blocks_joins_tool_results_and_preserves_the_original
 core anthropic::tests::respects_existing_cache_breakpoints_and_skips_final_and_thinking_blocks
@@ -578,3 +581,14 @@ core compaction::unresolved_summary_stops_automatic_replay_across_overflow_and_r
 core compaction::summary_admission_preserves_usage_and_blocks_ambiguous_retries summaryAdmission
 core stats_parity::recovered_receipts_keep_original_day_and_count_once_across_forks forkBilling
 core session::billing::pending_recovery_replays_only_unfinished_work pendingBilling
+core context_policy::policies_survive_resume policyReplay
+core context_policy::hybrid_recall_and_cli_override
+core context_policy::preserve_tool_pairs_and_reject_untrusted_markers
+core context_policy::edited_history_invalidates_saved_projection
+core context_policy::core_replays_file_evidence coreReplay
+core context_policy::core_protects_warm_prefix cacheWire
+core usage::checkpoint_tests::downside_is_paired_before_averaging riskReplay
+core context_policy::checkpoint_policies_on_wire nativePolicies
+core context_policy::adaptive_resume_recall_and_frozen_reference
+core context_policy::adaptive_penalty_can_veto_a_positive_mean
+core context_policy::adaptive_stops_when_pinned_input_cannot_fit

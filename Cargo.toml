@@ -68,3 +68,23 @@ vertex = ["dep:google-cloud-auth"]
 name = "neovim"
 path = "tests/neovim/driver.rs"
 harness = false
+
+[[example]]
+name = "cache_replay"
+path = "benchmarks/cache_replay.rs"
+
+[[example]]
+name = "context_compare"
+path = "benchmarks/context_compare.rs"
+
+[[example]]
+name = "context_once"
+path = "benchmarks/context_once.rs"
+
+[[example]]
+name = "trajectory"
+path = "benchmarks/trajectory.rs"
+
+[[example]]
+name = "usage_repair"
+path = "benchmarks/usage_repair.rs"

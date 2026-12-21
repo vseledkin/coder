@@ -1,3 +1,5 @@
+import Coder.ProviderCache
+
 /- Model the boundary between terminal replies and input events. The
    recognizer supplies the prefix length and the frame classification. -/
 namespace Coder.Terminal

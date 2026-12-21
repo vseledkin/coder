@@ -5,6 +5,10 @@
 mod admission;
 #[cfg(test)]
 mod conformance;
+pub(crate) mod context;
+#[cfg(test)]
+#[path = "../benchmarks/context_bench.rs"]
+mod context_bench;
 mod options;
 
 use crate::{
@@ -768,7 +772,27 @@ pub fn run(
     ensure!(!route.model.is_empty(), "Set --model");
     let mut http = Transport::new(store, route, oauth, Some(control))?;
     http.configure_session(session)?;
-    http.configure_steering(&session.record.config["mid_turn_steering"]);
+    let policy = control.context_policy;
+    context::start_task(session, policy);
+    if !policy.host()
+        && let Some(meta) = session.extra.as_object_mut()
+    {
+        meta.remove("core_anchor");
+    }
+    let projected = policy != context::Policy::Full;
+    if !projected {
+        http.configure_steering(&session.record.config["mid_turn_steering"]);
+    } else {
+        // Queued prompts must enter the journal before their projection is built.
+        http.configure_steering(&Value::Bool(false));
+    }
+    let mut recall = false;
+    let mut recalled = false;
+    if !policy.notes()
+        && let Some(meta) = session.extra.as_object_mut()
+    {
+        meta.remove("context_memory");
+    }
     let tools = if session.record.agent {
         vec![shell::spec()]
     } else {
@@ -789,7 +813,7 @@ pub fn run(
         {
             *reminder = Reminder::new(Instant::now());
         }
-        if !compacted {
+        if !compacted && !policy.checkpoint() {
             crate::compaction::compact(&mut http, session, control, &tools, None)?;
             check_cost(session, control)?;
         }
@@ -799,26 +823,45 @@ pub fn run(
         control.summaries.borrow_mut().clear();
         // A prior edit may also have been rejected or compacted since the last call.
         crate::terminal::status(session, route, store);
-        let mut baseline = crate::compaction::checkpoint(session, route, &tools);
-        session.log(json!({"type":"model_call","turn":session.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
-        let send = |s: &Session| {
-            request(
-                &http,
-                &s.items,
-                &s.instructions,
-                &tools,
-                &s.record.cwd,
-                &s.anthropic_ends,
-            )
+        let checkpoint = |s: &Session| {
+            if projected {
+                Value::Null
+            } else {
+                crate::compaction::checkpoint(s, route, &tools)
+            }
         };
-        let result = match send(session) {
+        let mut baseline = checkpoint(session);
+        session.log(json!({"type":"model_call","turn":session.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
+        let prepare = |s: &Session| projected.then(|| context::View::new(s, route, policy, recall));
+        let mut view = prepare(session);
+        let send = |s: &Session, view: Option<&context::View>| {
+            let (items, instructions, ends) = match view {
+                Some(v) => (&v.items, &v.instructions, &[][..]),
+                None => (&s.items, &s.instructions, s.anthropic_ends.as_slice()),
+            };
+            // Never silently replace pinned evidence with a generated summary.
+            if policy.checkpoint()
+                && let Some(limit) = crate::compaction::Policy::projection_limit(s, route)
+            {
+                let size = crate::compaction::tokens(items)
+                    .saturating_add(crate::compaction::tokens(&tools))
+                    .saturating_add((instructions.chars().count() as u64).div_ceil(4));
+                if size > limit {
+                    return Err(anyhow::Error::new(Overflow)
+                        .context("No safe projection fits the configured input limit"));
+                }
+            }
+            request(&http, items, instructions, &tools, &s.record.cwd, ends)
+        };
+        let result = match send(session, view.as_ref()) {
             Err(e)
                 if e.is::<crate::transport::InvalidReasoning>()
                     && session.discard_rejected_reasoning(&route.provider)? =>
             {
                 control.discard_stream();
-                baseline = crate::compaction::checkpoint(session, route, &tools);
-                send(session)
+                baseline = checkpoint(session);
+                view = prepare(session);
+                send(session, view.as_ref())
             }
             result => result,
         };
@@ -900,6 +943,9 @@ pub fn run(
             }
             Err(e) if e.is::<Overflow>() => {
                 control.discard_stream();
+                if policy.checkpoint() {
+                    return Err(e);
+                }
                 if compacted
                     || !crate::compaction::compact(
                         &mut http,
@@ -921,8 +967,30 @@ pub fn run(
             omit_reasoning(&mut turn.items, &route.provider);
         }
         session.record_summaries(control)?;
-        baseline["tokens"] = json!(crate::usage::context_input(&turn.usage));
+        if !projected {
+            baseline["tokens"] = json!(crate::usage::context_input(&turn.usage));
+        }
+        // Provider usage on the projection is not an estimate of the full journal.
         session.extra["compaction_usage"] = baseline;
+        recall = false;
+        let completed = turn.cutoff.is_none() && !turn.calls.iter().any(|c| c.incomplete);
+        if completed
+            && turn.calls.is_empty()
+            && !recalled
+            && view.as_ref().is_some_and(|v| v.recall(&turn.text))
+        {
+            session.log(json!({"type":"context_recall"}))?;
+            session.finish_turn(route, turn.items, &turn.usage, false)?;
+            control.reset_stream();
+            recalled = true;
+            recall = true;
+            continue;
+        }
+        let note = view
+            .as_ref()
+            .filter(|_| completed)
+            .and_then(|v| v.extract(&mut turn.text));
+
         let visible = progress::visible(&turn.text);
         if visible {
             session.log(json!({"type":"assistant","text":turn.text}))?;
@@ -949,7 +1017,13 @@ pub fn run(
             execute(session, route, control, &mut turn)?;
         }
         turn.record_cutoff(route)?;
+        let end = session.items.len() + if done { turn.items.len() } else { 0 };
         session.finish_turn(route, turn.items, &turn.usage, done)?;
+        if let Some(v) = view
+            && completed
+        {
+            v.finish(session, end, note, done, &turn.usage)?;
+        }
         control.check()?;
         // The full-screen editor starts one new turn for everything still
         // waiting after a final answer. Tools and cutoffs stay in this run.

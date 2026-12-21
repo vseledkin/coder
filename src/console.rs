@@ -219,6 +219,9 @@ pub fn run(
                 .or(prompt.as_ref().map(|_| 1000))
         );
     }
+    if let Some(policy) = cli.context_policy {
+        record.config["context_policy"] = json!(policy);
+    }
     let mode = if cli.fork {
         OpenMode::Fork
     } else if resumed {

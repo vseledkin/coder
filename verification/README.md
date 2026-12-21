@@ -36,6 +36,412 @@ architecture. It rejects local symbols and private path markers. This check
 does not sign, upload or promote the CI build. The job summary reports whether
 Freehand was present and confirms rejection of a changed prediction. A standard checkout omits the optional reference tree.
 
+## Provider cache is part of every cost comparison
+
+[ProviderCache](Coder/ProviderCache.lean) uses the [shared partition and pricing
+kernel](Coder/CachePricing.lean) below accounting and spending. Every priced
+trace consists of requests with explicit input, optional observed reads,
+short/extended write counters, output, and the applicable five rates in one
+common unit. `writes` includes `extended`. For each request:
+
+```text
+(input - reads - writes) × input_rate + reads × read_rate
+  + (writes - extended) × short_write_rate + extended × extended_write_rate
+  + output × output_rate
+```
+
+The checked split rejects overlapping counts. Missing reads are not zero:
+`total` propagates unknown charges and `cheaper` requires two known totals and
+a strict reduction. Zero reads is one explicit scenario. A separately reported
+provider quote may still be authoritative for the ledger. Ledger, retry and
+spending invariants quantify over already settled charges; they do not
+reconstruct a provider price from token counts. `CacheAudit` checks the Lean
+dependency graph of the registered pricing calculations and comparisons,
+including their statements; a token-only theorem is a negative control. Add
+new economic declarations to that list. It is not a classifier for arbitrary
+new theorems or a proof of the provider's cache implementation.
+
+For fixed rates, no change in write mix and a nonnegative read discount,
+`ProviderCache.break_even` gives an exact test for the modeled transition:
+
+```text
+removed_input × plain_rate > lost_hits × (plain_rate - read_rate) + extra_cost
+```
+
+Use per-request quotes, not this shortcut, across tier or write changes.
+`first_change` describes the exact matching token prefix. `eligible` applies
+scope, lifetime, minimum and block assumptions; eligibility never guarantees a
+hit. `worst_case` bounds loss of the assumed hits, not future provider behavior.
+`cacheChoices` checks the Rust forecasts (including ties, writes, unavailable
+rates and a tier transition). `cacheWire` checks the prefix, replacement and
+decision on loopback CLI requests with warm, cold and missing counters.
+The wire fixture uses a representative reduction inside the same decision
+region, not a claim that the model is a tokenizer. A mutation changes a tie
+and another drops a discounted prefix.
+
+## Offline checkpoint replay
+
+[CacheReplay](Coder/CacheReplay.lean) models a last-request cache. The next
+request can read at most the previous reusable input, the shared prefix, and
+input not reserved for writes. Different scopes and ages at or above the
+lifetime miss. Apply the minimum before rounding down to full blocks. Each
+request uses its own tier and can include short and extended writes. Splitting
+a trajectory into segments preserves the result **only when carrying state**.
+This is a scenario, not a provider routing or expiration guarantee.
+
+`net_gain` compares two priced trajectories: add the signed difference
+`keep − compact` for each matched call. Checkpointing wins exactly when the
+sum exceeds the charges for all additional calls (summary, retries, recovery).
+The requests must already reflect the actual schedule and cache state; moving
+calls before simulation can change their prices. Missing charges cannot admit
+a win. A tie preserves history. The first win need not persist to every later
+horizon. `checkpointReplay` compares the [Rust simulator](../benchmarks/cache_replay.rs)
+with Lean on synthetic expiration, scope, rounding, write, output, tier and
+break-even cases. The gate also rejects an expired hit, a tie treated as a win,
+and a price that ignores measured reads. No real journal belongs in CI.
+
+Run from the repository root, after `make lean-verify-model`:
+
+```sh
+cargo run --locked --example cache_replay -- fixture
+cargo run --locked --example cache_replay -- analyze \
+  --journal "$CODER_SESSION/log/journal.jsonl" --model gpt-6.3-astra --verify-lean
+```
+
+Use `--limit N` to freeze the first N usage events. Add `--after K
+--summary-tokens S --summary-overhead 128 --ttl 1800 --minimum 1024 --block 128`
+to simulate replacing input after usage event K with S tokens. Choose a window
+with at least one later call. Do not publish journal data. The analyzer reads
+locally without modifying the source. `--verify-lean` pipes numeric counters,
+selected rates and expected charges to [VerifyUsage](VerifyUsage.lean) via
+stdin. Lean checks each partition, price and the aggregate, not the extraction,
+selection of catalog rates, or authenticity of telemetry. `_nusd` means
+nanodollars (one billion per dollar). Compare against logged estimates, not
+an invoice. A provider quote count of zero means none was reported.
+
+* **Observed:** requires a single requested model, the bundled OpenAI tariff,
+  complete normalized counters and explicit read telemetry. Do not use mixed
+  endpoints, custom tariffs or historical prices without checking compatibility.
+  Nonzero writes without a normalized `cache_write_extended_tokens` split
+  are indeterminate. Missing logged charges are not zero charges.
+* **Simulated:** assumes one scope and append-only growth after K, with unchanged
+  future outputs and timestamps. It rejects decreasing inputs, compaction events,
+  reversed clocks and unmodeled writes. Increasing counts do not prove a common
+  prefix. Completion-time gaps proxy request ages. The summary immediately reads
+  the prior input plus instruction overhead, emits S paid tokens, then the new
+  branch starts cold. No extra retries, recovery, latency or loss of task quality
+  are assumed. This is not an automatic capacity or correctness decision.
+* **Calibration:** compare predicted keep reads and price to the measured suffix
+  before comparing the two simulated branches. Use different lifetimes and
+  summary sizes to test sensitivity. A simulated win is not measured savings or
+  evidence that the task still succeeds. A matched live trial must score task
+  success, total spend per success, latency and context limits separately.
+
+## Causal policy competition
+
+[Adaptive](Coder/Adaptive.lean) separates the input available **before**
+a decision from recorded outcomes used for scoring. `causal` proves that
+extending any history cannot change decisions already made. `voluntary`,
+`no_tie` and `unknown` require a strictly cheaper, known cache-aware forecast
+before an optional reset. `capacity` and `safe_step` check feasibility, including
+space for pinned evidence. Pinned tokens are copied outside the paid summary.
+`evidence` preserves reachable facts, including pending obligations, on the
+structured [SemanticMemory](Coder/SemanticMemory.lean) table; `immutable` keeps
+its journal unchanged through any sequence of projections. This assumes the
+host identified all dependencies. Token counts cannot certify this property
+for natural-language answers or real summaries.
+
+Run the [offline comparison](../benchmarks/cache_replay/adaptive.rs) from the
+repository root. Choose K (`--after`) and N (`--limit`) as usage-event indices
+in one monotone window. This example needs at least 40 complete usage events:
+
+```sh
+cargo run --release --locked --example cache_replay -- compete \
+  --journal "$CODER_SESSION/log/journal.jsonl" --model gpt-6.3-astra \
+  --after 1 --limit 40 --horizon 32 --summary-tokens 4096 --ttl 1800
+```
+
+* **Full** keeps the anchor and appends every new delta. **Cache-First**
+  removes only designated spare growth, never the submitted prefix.
+  **Economic** can replace old unpinned input with a paid summary, retaining
+  all new growth. **Hybrid** combines both actions. The default spare share
+  is zero: a journal has no semantic redundancy labels. Run `--spare-percent 10`
+  only as a hypothetical sensitivity case. Likewise `--pinned`, `--pin-percent`
+  and `--recovery` model retained evidence and extra cold input per reset;
+  their zero defaults are optimistic assumptions, not findings about the task.
+* K is a common sunk cost. The policy knows the previous projected size and
+  output, current input growth, and fixed settings. It forecasts a warm prefix
+  and repeated demand at today's input size and yesterday's output length for
+  a fixed horizon **including this call**, not truncated at N. It never sees
+  the current outcome, gap to completion, end date, or future suffix. The
+  forecast compares keeping now versus resetting now, not arbitrary future
+  schedules. Decisions are recomputed every call, so an early reset may lose
+  money. The evaluator uses recorded outputs and completion-time gaps only
+  after choosing, assumes unchanged work, no writes, one cache scope and
+  nondecreasing input. Decreases, explicit compactions, missing evidence and
+  nonzero writes are rejected rather than guessed. `--capacity` is the input
+  ceiling after output reservation. No safe action means stop: incomplete
+  costs and regret are null; `spent_nusd` still records partial expenditure.
+* All totals use the bundled catalog, not provider invoices. The summary reads
+  prior input plus instruction overhead and emits the requested output. The
+  next demand starts cold. Optional recovery runs in a separate cold scope,
+  with no output or effect on subsequent prefix state. `peak_input` includes
+  paid setup and recovery requests. `decision_ns` is local controller time,
+  including timer overhead, not end-to-end latency. `complete` means every
+  row was simulated, not that a user task succeeded.
+* For each mode the hindsight optimizer considers only its legal actions,
+  keeping the cheapest path per previous input size. At a given step pinned
+  counts, scope, timing and outputs are path-independent. `oracle_nusd` is
+  the minimum for those assumptions, not a forecast. `regret_nusd` subtracts
+  it from the completed online cost. Compare only like settings. Lean's
+  `lower_bound` applies to enumerated, priced schedules; the Rust state merge
+  is checked against exhaustive short schedules, not proved in general.
+  The `adaptiveReplay` receipt checks decisions, final costs and optima for
+  all four modes plus ties, missing prices, recovery, and capacity. The gate
+  rejects injecting hindsight into an online charge or resetting on unknown
+  cache telemetry. No private journal is required by the gate.
+
+## Continuation-weighted demand
+
+Use `compete --continuation` to replace the fixed horizon with an online
+estimate of calls remaining in the current attempt. This changes only the
+experimental decision rule, not the scoring model, available actions or
+production context policy. For example, for a suitable local window:
+
+```sh
+cargo run --release --locked --example cache_replay -- compete \
+  --journal "$CODER_SESSION/log/journal.jsonl" --model gpt-6.3-astra \
+  --after 1 --limit 40 --continuation --prior-calls 8 --horizon 32
+```
+
+[Continuation.lean](Coder/Continuation.lean) and the [Rust estimator](../benchmarks/cache_replay/adaptive/continuation.rs)
+use **request age**, not elapsed time, to condition on having reached the
+current decision. If `a` calls have already occurred in this attempt, use
+only earlier completed lengths `L > a`. Each contributes `min(H−1,L−a−1)`
+possible **additional** calls. One pseudo-observation adds `min(H,P)−1`,
+where `P` defaults to 8 and `H` is the horizon cap, normally 32. This prior
+is a scenario setting, not measured demand. With `N` samples including the
+prior and `M` additional calls summed across them, compare the integer scores:
+
+```text
+N × cost(current demand + setup + recovery) + M × cost(repeated demand)
+```
+
+The identical denominator cancels. No expected horizon is rounded. The
+current demand is certain. Setup and recovery are separate, fully priced
+requests on the reset branch. `tail_sum` proves that `M` is the sum of
+survivor counts at each additional step. `expected` and `break_even` link
+this sum to cache-priced requests under the repeated-demand assumption.
+`strict_reset` and `safe` reuse the admission guard. `causal` proves that
+appending usage or result events cannot change earlier actions. The
+`continuationReplay` receipt covers survival cutoffs, fractional weights,
+paid recovery, no future demand, ties, and censored attempts.
+
+**Interpretation.** Start at the beginning of a single journal, not an
+arbitrary excerpt. Each `result` closes one attempt. Only `done` and
+`replied` with positive usage contribute lengths; other statuses reset
+age without training. Interleaved user steering is not another boundary.
+Before the anchor, calls inform age and earlier lengths only. Estimates
+are updated in journal order. A result after the last included usage is
+not read; unanswered or interrupted attempts are excluded from calibration.
+`prior_only` counts calls without a surviving historical example. `mae_calls`
+compares the forecast to the capped remaining length including the current
+call, with fixed prior and cap forecasts scored on exactly the same subset.
+`decision_ns` excludes preprocessing, estimation and offline scoring.
+
+The duration sample is small, selected by completion, and may not transfer
+across workloads. A result is not a correctness grade. The model does not
+inspect raw evidence to infer task progress. Demand is estimated to the next
+result, while the projected prefix can persist across results. A reset can
+therefore lose money on short windows, and the best demand predictor need
+not minimize spend after recovery and future resets. Compare costs within
+the same simulation and check both short and long windows. Do not infer
+provider savings per successful task from a replay alone.
+
+## Risk-aware admission and native projections
+
+[CheckpointRisk](Coder/CheckpointRisk.lean) charges both paths for each
+possible remaining duration. For an integer risk weight `w`, accept iff
+
+```text
+sum(keep) > sum(reset) + w × sum(max(0, reset_i − keep_i))
+```
+
+A shared positive denominator cancels. The maximum is applied **before**
+aggregation. `neutral` recovers the continuation decision at zero. `fewer`
+proves monotonicity at a *fixed* input, state and duration distribution, not
+across entire diverging trajectories. `voluntary`, `safe` and `capacity`
+retain the strict-price and feasibility guards. `downside` and `accept` are
+higher-order operations on already quoted amounts; the concrete `decision`,
+`costs`, `native` and fixture declarations go through `CacheAudit`.
+
+The [Rust scorer](../src/usage/checkpoint.rs) uses checked integers and
+paired durations. The offline experiment accepts `compete --continuation
+--risk 1` in addition to the window and model options above. Compare with
+`--risk 0`, `2`, or `4` on identical inputs. Its paid summary and recovery
+scenarios remain **distinct** from the native host projection. Do not use
+an offline percentage as an estimate of measured native savings.
+
+The [native controller](../src/agent/context/core/cache/controller.rs) prices
+an eligible deterministic edit against a reconstructed, digest-checked prefix.
+The host only projects recognized Core evidence. It does not implement a
+semantic dependency oracle. The first forecast uses the last measured input,
+reads, output and a locally estimated delta. Repeats assume full reads with
+no writes. Repricing uses `usage::Input` for each branch, including output.
+Unmodeled writes, invalid telemetry, unpublished read prices, arithmetic
+failure or ties do not justify voluntary resets. See the [user guide](../doc-for-human/context.md#cache-first-and-economic-checkpoints)
+for capacity, recovery and estimator bounds.
+
+`riskReplay` compares two distributions with identical means and different
+losses. `nativePolicies` checks actual loopback request prefixes, edits,
+user retention and fresh results for all three modes with warm, cold and
+missing read evidence. Lean models representative sizes in the same decision
+regions, not a provider tokenizer. Further CLI tests exercise a downside-only
+veto, frozen references across repeated observations, resume, billed recall
+and oversized pinned content. The gate rejects a risk-adjusted tie treated
+as a win and a changed fresh-result receipt. This is finite conformance
+evidence, not a proof of task success, future hit rates, or end-to-end cost.
+
+## Experiment: marked context and decision state
+
+[Five original policies](../doc-for-human/context.md#choose-a-context-policy) run in the Rust CLI.
+`make lean-verify-model` checks the proofs; the implementation gate compares
+[ContextPolicies](Coder/ContextPolicies.lean) with the third actual request after
+two exchanges per policy in [CLI tests](../tests/cli/context_policy.rs). The
+`policyReplay` receipt measures presence of user content and notes, not semantic
+quality or costs. The protocol uses a suffix on completed assistant text; the
+projection does not replace the underlying transcript.
+
+[MarkedContext](Coder/MarkedContext.lean) compares full replay and a projection
+of completed exchanges. The model sees the fresh user input or completed tool
+call/result first. Its normal response can include a separate model-only field
+such as `⏮Build passed; integration tests still pending⏭`. On the next request
+only the body replaces that exchange, in order, if the field is well formed,
+the native [boundary](Coder/Pairs.lean) is eligible and the replacement is
+strictly smaller. Otherwise replay the original exchange. An outgoing call
+awaiting its result isn't part of the completed exchange. The projection
+neither rewrites the journal nor interprets markers in user or tool text.
+
+`prompt_bound` bounds the replayed history, not the entire bill. `token_break_even`
+proves a token-only criterion over any fixed trace with additive token sizes:
+
+```text
+sum(extra tokens generating notes and instructions)
+  < sum((original size - retained size) × number of later requests)
+```
+
+For money use `MarkedContext.break_even` on separately priced traces. `cache_reversal` demonstrates that fewer tokens need not mean lower cost. The final note has
+no reuse on this trace. With synthetic sizes of 60 per user exchange, 1,000
+per tool exchange, 50 per retained note and 54 extra per generation:
+
+| Sequence | Full replay | Note replay + generation |
+| --- | ---: | ---: |
+| user → tool → user | 1,120 | 150 + 162 = 312 |
+| user → user | 60 | 50 + 108 = 158 |
+
+These numbers omit identical fresh inputs and ordinary outputs. They are not
+provider measurements. Real comparisons need serialized token counts, cache
+hits and rates, extra calls, repeated work, and task success. The baseline
+here is full replay, not Coder's existing threshold-based compaction.
+
+[ContextState](Coder/ContextState.lean) asks a separate question: **what must
+survive?** Imagine a railway signal that requires both a clear track and a
+locked route. Red alone doesn't tell you whether locking the route will turn
+it green. Likewise, “not ready” loses whether tests or review are missing.
+
+In the one-object category of event lists, composition is concatenation.
+Appending events to history and applying updates to memory are two actions.
+`natural` proves that a summary commuting with each single update commutes
+with any future sequence. `sufficient` adds the essential second condition:
+the decision must be computable from the summary. `Gate.minimal` proves two
+histories are interchangeable for every future gate decision **exactly when**
+their test and review bits agree. An edit resets both. `Gate.note_collision`
+shows why two identical accepted notes need not meet this standard.
+
+Design implication: keep trusted facts in host-updated state, pin exact user
+constraints, and use optional notes for bulky observations. Keep original
+evidence retrievable. The two bits suffice only for this toy decision, not
+for reconstructing a conversation or authorizing a real action.
+
+### Native Core policy
+
+[CoreContext](Coder/CoreContext.lean) models the policy used by the
+[Rust request projection](../src/agent/context/core.rs). This is deliberately
+narrower than the structured journal experiment: command equality and the latest
+successful observation are the dependency relation, not a general-purpose
+semantic classifier. `evidence` and `invalidation` require a later successful
+match before collapsing a duplicate, file snapshot or previous failure.
+`fresh`, `pinned`, `fallback`, `pairing`, and `bounded` cover unchanged pending
+inputs, opaque non-result messages, native envelopes and total text size. The
+adapter supplies command classification, uncertainty, completion, result content
+and candidate sizes. These theorems do not establish that shell text is true,
+that warnings cannot resemble progress, or that tokenizer costs never increase.
+
+`coreReplay` checks actual outgoing requests to a loopback provider after real
+file reads, a repeat, and a changed reread. The same CLI test verifies trace
+reconstruction, the content-free report and switching back to Full. `coreEdges`
+compares projected text in Responses, Chat and Anthropic formats for progress,
+failed builds, later success, pending histories, tiny results and different
+commands. Mutation checks remove a pinned requirement and hide an unresolved
+failure. The [user guide](../doc-for-human/context.md#try-core-on-your-own-task)
+explains the available evidence and recovery boundary.
+
+### Structured journal experiment
+
+[SemanticMemory](Coder/SemanticMemory.lean) separates an append-only history,
+a last-write-wins table, revision validity, dependency closure and request
+projection. Only host-validated events enter the table. Filter revisions **after**
+supersession: an invalid latest fact must not resurrect a previous value.
+Constraints, objectives and pending work are roots. A fuel-limited search falls
+back to all keys if closure has not been established. `collector_consistent`
+proves equality of reachable sets; `query_consistent` preserves lookups of
+reachable core IDs, including missing values. `future_consistent` replays new
+events on the retained ledger, **not** on a lossy prompt. It presumes a complete
+dependency declaration for the queried fields. These are not proofs that an LLM
+identifies dependencies, that arbitrary logs are disposable, or that every
+answer stays the same. `batching` compares full cache-priced requests in common units,
+not response latency; `no_free_last_note` rules out savings at zero reuse.
+
+[MemoryTrial](Coder/MemoryTrial.lean) checks the actual fixture projections and
+predicts test results via [Pricing.split](Coder/CachePricing.lean). The [Rust
+runner](../benchmarks/context_once/structured.rs) independently walks a worklist,
+serializes chronological prompts, and checks their contents at the loopback
+provider and in `coder trace`. During `make lean-verify-implementation-conform-to-model`,
+`semanticReplay` compares ordered record IDs, detail flags, a cyclic graph with
+a missing key, an empty journal, three calls to the production partition function
+and two eligible quotes. A mutation drops the deadline from the compact view.
+The numeric receipt does not verify the meaning of the fixture prose. The gate
+never enables live inference. See the [trial report](../benchmarks/reports/STRUCTURED.md).
+
+### Original two-policy microbenchmark (offline)
+
+```sh
+cargo test --locked --release --bin coder agent::context_bench::marked_replay -- --exact --nocapture
+```
+
+[Two short Rust repairs](../benchmarks/context_bench.rs) adapt
+[HumanEval](https://github.com/openai/human-eval/tree/b9453e8f1865df0a0057a1383767caa400acfbcf)
+26 (remove all repeated integers, preserve order) and 158 (distinct Unicode
+characters and a lexical tie-break). See the [license](../benchmarks/HumanEval.LICENSE).
+This separate microbenchmark predates the CLI policies and uses its own fixtures,
+not the production policy loop. Each task checks three failing cases and a reference fix. This is not an official
+HumanEval score. The tool calls, replies, and notes are scripted. No command in
+the fixture is dispatched to a shell. No account or model is used.
+
+Both policies build four requests through Coder's Responses builder with its
+Bash schema. Full keeps every exchange. Marked charges the extra instructions
+and annotation output and retains a shorter valid note after the corresponding
+input has been seen. The newest tool pair is always sent intact. No terminal
+note is requested. The Lean receipt `markedProjection` checks the Rust gate on
+one accepted and seven rejected fields, not the timing or agent's competence.
+
+`bytes` sums serialized request sizes. `input~` and `output~` use Coder's rough
+character-based compaction estimator on request bodies and scripted output,
+not a provider tokenizer. In release builds `median_ns` covers construction and
+serialization of a whole script, alternating policies in 31 batches of 20.
+It excludes model inference, network, tool execution and grading. For price comparisons, supply separate cache and rate evidence for each request. Do not convert a token reduction directly to a
+billing or end-to-end speed claim.
+
 ## Model catalog and external evidence
 
 `make lean-verify-model` checks the [typed catalog](Coder/Catalog.lean)
@@ -722,3 +1128,29 @@ the rule and prove it, register the theorem in `Audit.lean`, add cases to
 `Coder.lean` and collect observations through the real Rust entry point.
 Add the observation name to the test's row in `rust-tests.txt` and verify
 that changing a captured outcome fails replay.
+
+## Usage repair benchmark
+
+The [Rust benchmark](../benchmarks/README.md) checks the public API of a
+standalone accounting fixture. [UsageRepair.lean](Coder/UsageRepair.lean)
+models missing reads, cache-aware tier selection, and restoring a settled
+ledger prefix exactly once. The gate compares `usageRepair` with 14 actual
+reference observations, checks the broken starter and each of five mutations,
+and rejects a receipt that duplicates a settled payment. This is a synthetic
+calibration, not a provider run or a proof of arbitrary candidate code.
+
+## Benchmark trajectory evidence
+
+[Trajectory](Coder/Trajectory.lean) separates archive integrity, ordered
+request/response and tool/result coverage, measured accounting and grading.
+The [archive adapter](../benchmarks/trajectory/evidence.rs) checks content hashes,
+model and effort, links successful provider responses to usage by request
+number, and invokes Coder's native request reconstruction on the copy. It
+trusts local capture and the supplied grade. Integrity does not imply success,
+and a failed grade does not remove usage. `trajectoryEvidence` compares a
+synthetic matrix including failed, censored, gapped and unmeasured evidence.
+The gate rejects counting unknown telemetry as measured. A separate loopback
+ACP drill creates all four policy sessions with a tool call, removes the
+original disposable sessions and traces, verifies the copies and detects
+journal corruption. It does not use a live provider or real session material.
+See the [capture protocol](../benchmarks/reports/TRAJECTORIES.md#private-four-policy-acp-benchmark-archive).

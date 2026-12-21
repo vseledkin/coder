@@ -120,6 +120,9 @@ struct Cli {
     /// Maximum model turns per task (default 1000 for -p, unlimited interactively)
     #[arg(long)]
     max_turns: Option<NonZeroU32>,
+    /// Experimental history projection (default: full)
+    #[arg(long, global = true, value_enum)]
+    context_policy: Option<agent::context::Policy>,
     /// Allow unsandboxed Bash as you; remembered for this interactive terminal chat
     #[arg(long)]
     allow_bash: bool,
@@ -207,6 +210,8 @@ enum Action {
     },
     /// Inspect the recorded model calls of a session
     Trace(trace::Options),
+    /// Show the last completed host-projected request’s content-free projection report
+    Memory(agent::context::core::Options),
     /// Check local configuration and tools offline
     Doctor,
     /// Clean old trash, outputs, orphan traces and stale snapshots
@@ -411,6 +416,7 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         Some(Action::Sessions(args)) => history::command(&store, args)?,
         Some(Action::Stats { days, by_model }) => stats::report(&store, days, by_model)?,
         Some(Action::Trace(args)) => trace::show(&store, args)?,
+        Some(Action::Memory(args)) => agent::context::core::show(&store, args)?,
         Some(Action::Doctor) => maintenance::doctor(&store, &settings, &cli)?,
         Some(Action::Gc { days, dry_run }) => maintenance::gc(&store, days, dry_run)?,
         Some(Action::Check(args)) => maintenance::check(cli, &store, &settings, &oauth, args)?,

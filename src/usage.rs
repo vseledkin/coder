@@ -2,13 +2,16 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub(crate) mod checkpoint;
 mod economics;
 pub(crate) mod evidence;
 pub(crate) use economics::{SummaryId, missing_reads, ratio, saved_cache_ratio};
 mod partition;
 mod pricing;
 mod report;
-pub(crate) use pricing::{Input, PriceBreak, context_input};
+pub(crate) use pricing::{
+    Input, PriceBreak, cache_quotes, cache_sample, checkpoint_cost, context_input,
+};
 
 use crate::{auth::Store, history::grouped};
 use serde_json::{Value, json};
@@ -532,5 +535,52 @@ impl Meter {
             meta["auth"] = json!(auth);
         }
         meta
+    }
+}
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::checkpoint::{PathCost, Score};
+    use crate::usage::Input;
+    use serde_json::json;
+
+    #[test]
+    fn downside_is_paired_before_averaging() {
+        let prices = json!({"input":2.0,"cached_input":1.0,"output":1.0});
+        let price = |n, h| {
+            Input::new(n, h, 0, 0)
+                .unwrap()
+                .estimate(&prices, 0)
+                .unwrap() as u64
+        };
+        let keep = PathCost {
+            first: price(2, 2),
+            later: price(2, 0),
+        };
+        let reset = PathCost {
+            first: price(2, 0),
+            later: price(0, 0),
+        };
+        let a = Score::compare(keep, reset, &[0, 2]).unwrap();
+        let b = Score::compare(keep, reset, &[1, 1]).unwrap();
+        let decisions = |score: &Score| {
+            (0..4)
+                .map(|w| u128::from(score.wins(w).unwrap()))
+                .collect::<Vec<_>>()
+        };
+        let rows = [
+            vec![a.keep, a.reset, a.downside],
+            decisions(&a),
+            decisions(&b),
+        ];
+        assert_eq!(a.keep, b.keep);
+        assert_eq!(a.reset, b.reset);
+        assert_ne!(rows[1], rows[2]);
+        assert!(Score::compare(keep, reset, &[]).is_none());
+        let max = PathCost {
+            first: u64::MAX,
+            later: u64::MAX,
+        };
+        assert!(Score::compare(keep, max, &[u64::MAX; 2]).is_none());
+        crate::receipts::observe("riskReplay.json", &rows);
     }
 }

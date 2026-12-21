@@ -1,3 +1,5 @@
+import Coder.ProviderCache
+
 /- Prices are nonnegative integer nanodollars. A provider can report cost
    separately from token counts. Missing data leaves a useful subtotal. -/
 namespace Coder.Accounting
@@ -119,7 +121,7 @@ def harborRow (s : Ledger) (i : Nat) (stop : Stop) :=
 
 def pricedCall (input cached output : Nat) : Call :=
   {input, cached, output, counted := true,
-   charge := some ((input - cached) * 10000 + cached * 1000 + output * 50000)}
+   charge := ProviderCache.quote input cached 0 0 output [10000,1000,10000,10000,50000]}
 
 def trials : List (List Nat) :=
   let full := pricedCall 100 10 20

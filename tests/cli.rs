@@ -10,6 +10,8 @@ mod catalog;
 mod codex;
 #[path = "cli/compaction.rs"]
 mod compaction;
+#[path = "cli/context_policy.rs"]
+mod context_policy;
 #[path = "cli/copilot.rs"]
 mod copilot;
 #[path = "cli/design.rs"]

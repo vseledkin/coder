@@ -1,3 +1,5 @@
+import Coder.ProviderCache
+
 /- Optional amounts in one common unit. Absence of a cap and absence
    of a price have different meanings. Rule order is significant. -/
 namespace Coder.Spending

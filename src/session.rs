@@ -649,6 +649,7 @@ impl Session {
                 "unbounded_connection_retries",
                 "retry_budget_s",
                 "status_line",
+                "context_policy",
             ] {
                 if record.config.get(key).is_none()
                     && (settings.get(key).is_some() || key == "retry_budget_s")
@@ -1459,6 +1460,7 @@ impl Session {
     }
 
     pub fn result(&mut self, status: &str, summary: &str, interactive: bool) -> Result<()> {
+        crate::agent::context::end_task(self, status);
         let status =
             if (interactive && matches!(status, "done" | "interrupted")) || status == "replied" {
                 "idle"
@@ -1818,6 +1820,8 @@ impl Session {
         }
         if summary.is_some() {
             event["purpose"] = json!("compaction");
+        } else if let Some(age) = self.extra["adaptive_age"].as_u64() {
+            self.extra["adaptive_age"] = json!(age.saturating_add(1));
         }
         self.commit_charge(event)
     }

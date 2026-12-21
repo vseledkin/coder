@@ -1,0 +1,5 @@
+# Generate workspaces outside the checkout. Never publish sessions or reports
+# from private attempts. Only reviewed synthetic fixtures belong in source.
+/usage-repair/reference/target/
+/runs/
+/benchmark-trajectories/
