@@ -187,10 +187,30 @@ actual provider body, not a simulated prompt. `--json` tasks also report
 `context_projection` (asked, accepted, range and size estimate) and
 `context_recall` events. Keep raw sessions, requests and outputs private.
 
-### Compare the five policies
+### Rehearse the four-policy benchmark
 
-For the offline suite, Rust repair task and matched ACP archive reports see
-[Context benchmarks](../benchmarks/README.md).
+Run `make benchmark` from the checkout for an offline check. To keep a
+rehearsal for inspection, use a new batch name each time:
+
+```sh
+cargo build --locked --release --bin coder --example trajectory
+rec=./target/release/examples/trajectory
+"$rec" --batch rehearsal-r01 run
+"$rec" --batch rehearsal-r01 verify
+"$rec" --batch rehearsal-r01 observe
+```
+
+The coordinator starts Full, Core, Economic and Adaptive in separate Coder
+sessions. A local server supplies a scripted Rust repair. No provider credentials
+are needed. Expect four sealed archives with `recorded` and `accounted` true
+and `grade` set to `passed`. Verification checks evidence, not task success.
+The rehearsal tests the workflow, not which policy performs best.
+
+Archives stay under `${CODER_HOME:-$HOME/.coder}/benchmark-trajectories/`.
+Keep them private. For matched repetitions, Docker isolation and the separate
+**paid** `--live` mode, see the [benchmark guide](../benchmarks/README.md).
+
+### Compare the five policies
 
 The [Rust runner](../benchmarks/context_compare.rs) invokes the specified Coder
 binary with Bash disabled. It uses three messages in each of ten fresh sessions:
