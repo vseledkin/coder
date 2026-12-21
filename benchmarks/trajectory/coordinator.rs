@@ -23,31 +23,31 @@ use tiny_http::{Header, Response, Server};
 pub(super) struct Options {
     /// Submit real OpenAI Responses requests. Requires isolation and a spending guard.
     #[arg(long, requires_all=["max_cost_usd","image","docker_socket","team_socket"])]
-    live: bool,
+    pub(super) live: bool,
     /// Per-session USD stop threshold checked before calls; not a hard ceiling.
     #[arg(long, requires = "live")]
-    max_cost_usd: Option<f64>,
+    pub(super) max_cost_usd: Option<f64>,
     /// Local Rust toolchain image ID, sha256:... . No pulls.
     #[arg(long, requires = "docker_socket")]
-    image: Option<String>,
+    pub(super) image: Option<String>,
     #[arg(long, requires = "image")]
-    docker_socket: Option<PathBuf>,
+    pub(super) docker_socket: Option<PathBuf>,
     /// Existing team hub. Only fixed lifecycle events leave the coordinator.
     #[arg(long)]
-    team_socket: Option<PathBuf>,
+    pub(super) team_socket: Option<PathBuf>,
     #[arg(long, default_value_t=30, value_parser=clap::value_parser!(u32).range(1..=30))]
-    turns: u32,
+    pub(super) turns: u32,
     #[arg(long, default_value_t=900,value_parser=clap::value_parser!(u64).range(1..=7200))]
-    timeout_s: u64,
+    pub(super) timeout_s: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Profile {
-    live: bool,
-    turns: u32,
-    timeout_s: u64,
-    threshold: Option<String>,
-    image: Option<String>,
+    pub(super) live: bool,
+    pub(super) turns: u32,
+    pub(super) timeout_s: u64,
+    pub(super) threshold: Option<String>,
+    pub(super) image: Option<String>,
 }
 
 fn notify(opts: &Options, policy: &str, event: &str) -> Result<()> {
@@ -204,10 +204,10 @@ impl Batch<'_> {
             task::candidate(&work)
                 .and_then(|files| {
                     outcome["candidate_sha256"] = json!(task::fingerprint(&files));
-                    task::grade(&files, |root| match &self.docker {
-                        Some(d) => d.command(root, true),
-                        None => task::local(root),
-                    })
+                    match &self.docker {
+                        Some(d) => task::grade_at(&files, |root| d.command(root, true), &a.root),
+                        None => task::grade_at(&files, task::local, &a.root),
+                    }
                 })
                 .ok()
         } else {
@@ -234,7 +234,10 @@ impl Batch<'_> {
 }
 
 pub(super) fn run(a: &Archive, opts: Options) -> Result<()> {
-    ensure!(fs::read_dir(&a.root)?.next().is_none(), "Use a fresh batch");
+    ensure!(
+        fs::read_dir(&a.root)?.all(|e| e.is_ok_and(|e| e.file_name() == "experiment.json")),
+        "Use a fresh batch"
+    );
     if opts.live {
         ensure!(
             opts.max_cost_usd.is_some_and(|n| n.is_finite() && n > 0.)
@@ -258,7 +261,12 @@ pub(super) fn run(a: &Archive, opts: Options) -> Result<()> {
         };
         docker.check()?;
         ensure!(
-            task::grade(&task::fixture(&[])?, |root| docker.command(root, true))?.passed(),
+            task::grade_at(
+                &task::fixture(&[])?,
+                |root| docker.command(root, true),
+                &a.root
+            )?
+            .passed(),
             "Isolated grader unavailable"
         );
         Some(docker)
@@ -361,6 +369,39 @@ fn matched_drill() -> Result<()> {
         assert!(grade == Grade::Interrupted && e.accounted());
         assert_eq!(e.requests.len(), 1);
     }
+    // The teardown checks touch only a disposable synthetic batch.
+    let logs = tempfile::tempdir()?;
+    let record = super::experiment::Experiment::start(&completed, logs.path(), false)?;
+    let work = completed.root.join("work");
+    let (_, plan) = completed.plan("full")?;
+    let journal = work
+        .join("full/home/sessions")
+        .join(&plan.session)
+        .join("log/journal.jsonl");
+    let original = fs::read(&journal)?;
+    fs::write(&journal, b"changed after sealing")?;
+    assert!(record.teardown(&completed).is_err());
+    assert!(work.is_dir());
+    fs::write(&journal, original)?;
+    fs::write(work.join("not-owned"), b"unrelated")?;
+    assert!(record.teardown(&completed).is_err());
+    assert!(work.join("not-owned").is_file());
+    fs::remove_file(work.join("not-owned"))?;
+    record.teardown(&completed)?;
+    record.teardown(&completed)?;
+    assert!(!work.exists());
+    assert!(completed.root.join("submissions.json").is_file());
+    let id: String =
+        serde_json::from_reader(super::open(&completed.root.join("experiment.json"))?)?;
+    let reports = logs.path().join(id);
+    let text = fs::read_to_string(reports.join("results.json"))?;
+    assert!(!text.contains(&plan.session) && !text.contains(task::PROMPT.trim()));
+    let report: Value = serde_json::from_str(&text)?;
+    assert_eq!(report["attempts"].as_array().map(Vec::len), Some(4));
+    assert!(fs::read_to_string(reports.join("journal.jsonl"))?.contains("scratch_removed"));
+    let limited = super::experiment::Experiment::start(&stopped, logs.path(), false)?;
+    limited.teardown(&stopped)?;
+    assert!(completed.report()? && stopped.report()?);
     assert!(super::observe::compare(&[completed, stopped]).is_err());
     Ok(())
 }

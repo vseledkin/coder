@@ -1161,3 +1161,10 @@ receipt that passes an ungraded completion. The [Rust coordinator](../benchmarks
 is also exercised end to end in two loopback batches: four scripted repairs
 and four one-turn interruptions. This tests real ACP dispatch, grading and
 sealing, not the external Docker isolation boundary or provider billing.
+
+`cleanupDecisions` covers all 32 combinations of workspace ownership, verified
+archives, matching source evidence, saved results and journal persistence. Lean
+rejects deleting before journal persistence. The matched drill also changes an
+original journal, adds an unowned entry, checks both block cleanup, and verifies
+completed and interrupted archives after successful, repeatable teardown.
+This is not a filesystem crash-safety or container isolation proof.

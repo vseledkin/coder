@@ -40,6 +40,9 @@ The [Rust coordinator](../trajectory/coordinator.rs) implements this protocol
 with [trajectory run](../README.md#run-the-four-policy-acp-coordinator). Only
 `run --live` requests paid inference. For manual orchestration, use the
 following explicit `begin` and `seal` steps instead.
+Coordinated runs automatically save [timestamped results and a journal](../experiments/README.md)
+and preserve private `submissions.json` before removing verified scratch files.
+Manual registration alone does not authorize workspace cleanup.
 Normal `coder` invocations do not automatically create this second copy.
 Use `gpt-6.1-sol`, `medium`, and one of `full`, `core`, `economic`, `adaptive`.
 Never repurpose real user sessions as fixtures. Keep the budget and live

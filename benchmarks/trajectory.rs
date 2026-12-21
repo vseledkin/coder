@@ -24,6 +24,10 @@ use std::{
 mod coordinator;
 #[path = "trajectory/evidence.rs"]
 mod evidence;
+#[path = "trajectory/experiment.rs"]
+mod experiment;
+#[path = "trajectory/lab.rs"]
+mod lab;
 #[path = "trajectory/observe.rs"]
 mod observe;
 #[path = "trajectory/peer.rs"]
@@ -51,6 +55,10 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Operation {
+    /// Bootstrap Colima and team, run, preserve measurements and clean up.
+    Lab(lab::Settings),
+    /// Verify and preserve a coordinated batch, then remove only its scratch tree.
+    Teardown,
     /// Run all four usage-repair policies. Scripted loopback unless --live.
     Run(coordinator::Options),
     /// Reserve one policy slot. Read the ACP session ID on standard input.
@@ -443,7 +451,9 @@ fn run() -> Result<()> {
         .context("Missing Coder home")?;
     let archive = Archive::new(&home, args.batch, &args.coder)?;
     match args.command {
-        Operation::Run(options) => coordinator::run(&archive, options)?,
+        command @ (Operation::Run(_) | Operation::Lab(_) | Operation::Teardown) => {
+            lab::execute(&archive, command)?
+        }
         Operation::Begin {
             policy,
             fixture_sha256,

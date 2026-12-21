@@ -189,6 +189,9 @@ actual provider body, not a simulated prompt. `--json` tasks also report
 
 ### Rehearse the four-policy benchmark
 
+See the [illustrated experiment guide](context-benchmark.md) for the four-worker
+setup, a cache-cost example and timing data from two Colima rehearsals.
+
 Run `make benchmark` from the checkout for an offline check. To keep a
 rehearsal for inspection, use a new batch name each time:
 
@@ -205,6 +208,12 @@ sessions. A local server supplies a scripted Rust repair. No provider credential
 are needed. Expect four sealed archives with `recorded` and `accounted` true
 and `grade` set to `passed`. Verification checks evidence, not task success.
 The rehearsal tests the workflow, not which policy performs best.
+
+On macOS with the default Colima Docker profile, use `"$rec" --batch colima-test-01 lab`
+to bootstrap isolation and clean up owned resources automatically. Both commands
+keep [timestamped results and a laboratory journal](../benchmarks/experiments/README.md).
+[Teardown](../benchmarks/README.md#colima-bootstrap-run-and-teardown) preserves verified
+archives and candidate submissions while removing duplicate workspaces.
 
 Archives stay under `${CODER_HOME:-$HOME/.coder}/benchmark-trajectories/`.
 Keep them private. For matched repetitions, Docker isolation and the separate

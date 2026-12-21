@@ -34,7 +34,7 @@
 - [Add skills and MCP servers](skills-mcp.md)
 - [Connect an editor with ACP](acp.md)
 - [Run a standalone task directory](task-directories.md)
-- [Rehearse and verify the four-policy context benchmark](context.md#rehearse-the-four-policy-benchmark)
+- [Compare context policies: illustrated experiment guide](context-benchmark.md)
 - [Run a Harbor benchmark](harbor.md)
 
 ## Develop and verify Coder

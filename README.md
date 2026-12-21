@@ -195,7 +195,7 @@ See also [sources and licenses](doc-for-human/development.md#data-sources-and-li
 - **Terminal** · [Chat and steering](doc-for-human/terminal.md) · [Screenshots](doc-for-human/images.md) · [Sessions](doc-for-human/sessions.md)
 - **Models** · [Providers and gateways](doc-for-human/models.md) · [Context ruler](doc-for-human/context.md) · [Usage and prices](doc-for-human/pricing.md)
 - **Tools** · [Git and undo](doc-for-human/git.md) · [Skills and MCP](doc-for-human/skills-mcp.md) · [Editor setup](doc-for-human/acp.md)
-- **Automation** · [Scripting](doc-for-human/scripting.md) · [Task directories](doc-for-human/task-directories.md) · [Harbor](doc-for-human/harbor.md) · [Context benchmarks](benchmarks/README.md)
+- **Automation** · [Scripting](doc-for-human/scripting.md) · [Task directories](doc-for-human/task-directories.md) · [Harbor](doc-for-human/harbor.md) · [Context benchmarks](doc-for-human/context-benchmark.md)
 - **Support** · [Installation](doc-for-human/getting-started.md) · [Diagnostics](doc-for-human/diagnostics.md) · [Development and licenses](doc-for-human/development.md)
 
 ## License

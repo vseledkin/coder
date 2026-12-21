@@ -1,5 +1,7 @@
 # Coder context benchmarks
 
+[Illustrated setup and methodology](../doc-for-human/context-benchmark.md) · [Laboratory journal](experiments/README.md)
+
 Run from the repository root with Rust and Cargo:
 
 ```sh
@@ -58,6 +60,47 @@ actual files. Without `--image` this **trusted synthetic** patch runs locally;
 never interpret rehearsal scores, timings or cache counters as live results.
 Use `run --turns 1` with another batch to reproduce four interrupted attempts.
 
+### Colima: bootstrap, run and teardown
+
+From the checkout root, use the release build above. Install `colima`, the
+Docker CLI and `team` on PATH. Use an existing default Colima profile with the
+Docker runtime, a shared Coder home and a non-root user. Docker Desktop is not
+required. Choose a new batch name every time.
+
+```sh
+./target/release/examples/trajectory --batch colima-test-01 lab
+./target/release/examples/trajectory --batch colima-test-01 verify
+```
+
+`lab` starts a stopped profile without activating its context or saving changes,
+borrows an already running one, and starts a private `team` hub. On a cache miss
+it downloads the pinned official Rust image. This may use the network, but the
+rehearsal makes **no paid inference requests**. Candidate containers have no
+external network. Teardown removes an image it pulled, not one it borrowed,
+and stops a VM it started only if no other containers are running. It never
+prunes shared images, volumes or caches, or deletes a Colima profile. Do not
+share the profile with other workloads during a trial. The manual `run` path
+below does not manage your runtime or hub.
+
+Both `lab` and `run` write [timestamped experiment records](experiments/README.md).
+Read the experiment ID on stderr or in the private batch's `experiment.json`.
+The runner syncs the results, journal and private submission copies, rechecks
+all four archives against their originals, then deletes only the batch's
+`work/` scratch tree. Incomplete or changed evidence blocks deletion.
+Use `teardown` for a prior coordinated batch or to retry a blocked cleanup
+after resolving the discrepancy. Never use it while an ACP writer is active.
+
+```sh
+./target/release/examples/trajectory --batch colima-test-01 teardown
+```
+
+A hard kill may leave a runtime running. Check the journal and ownership
+before stopping any external resource. `teardown` only recovers batch files;
+it does not infer ownership of an existing VM or daemon from an old journal.
+After approval and a successful rehearsal, `lab --live --max-cost-usd
+"$PER_AGENT_USD"` uses the same paid settings and guard caveats as below.
+
+
 ### Isolated rehearsal and live execution
 
 Use a disposable, non-root host with a private local Docker Unix socket and a
@@ -103,9 +146,7 @@ four passing grades**. Check each JSON `grade`. Only `end_turn` proceeds to
 public tests and held-out checks. A noncompletion is `interrupted`; a grader
 error is `unscored` and blocks comparison. The sealed manifest includes
 `outcome.wall_ms` (prompt through ACP reply, excluding grading), the candidate
-fingerprint when available and per-check results. Private `work/<policy>/`
-retains original sessions and candidate files separately from the sealed
-archive. SIGINT/SIGTERM request interruption; after an abrupt kill inspect
+fingerprint when available and per-check results. The private batch keeps `submissions.json` and the sealed archives after cleanup. SIGINT/SIGTERM request interruption; after an abrupt kill inspect
 `verify` and seal registered pending slots manually **after writers stop**.
 
 

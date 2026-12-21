@@ -30,3 +30,7 @@ listed in [AGENTS.md](../AGENTS.md).
 - Verify before comparing. Report correctness first, then cost per success
   including failed attempts, measured cache reads and writes, output tokens and
   wall time. Missing telemetry is unknown; logged estimates are not invoices.
+- Prefer [managed Colima](../benchmarks/README.md#colima-bootstrap-run-and-teardown)
+  for isolated rehearsals. Preserve the [timestamped laboratory journal](../benchmarks/experiments/README.md)
+  and results. If cleanup is blocked, investigate the evidence; never prune
+  the user's Docker resources or remove private originals to force a pass.

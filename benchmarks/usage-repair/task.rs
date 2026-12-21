@@ -179,8 +179,12 @@ pub(crate) fn local(root: &Path) -> Command {
     cmd
 }
 
-pub(crate) fn grade(files: &Workspace, command: impl Fn(&Path) -> Command) -> Result<Score> {
-    let dir = tempfile::tempdir()?;
+pub(crate) fn grade_at(
+    files: &Workspace,
+    command: impl Fn(&Path) -> Command,
+    parent: &Path,
+) -> Result<Score> {
+    let dir = tempfile::tempdir_in(parent)?;
     let root = dir.path();
     write(root, files)?;
     fs::create_dir(root.join("examples"))?;

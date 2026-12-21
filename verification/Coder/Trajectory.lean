@@ -79,3 +79,29 @@ def Coder.coordinatorDecisions :=
   let flags := [false,true]
   flags.flatMap fun r => flags.flatMap fun e => flags.flatMap fun p =>
     flags.flatMap fun q => flags.map fun s => Trajectory.disposition ⟨r,e,p,q,s⟩
+
+namespace Coder.Trajectory
+
+/-! Delete only owned scratch space, after independently verifying the archive,
+matching the originals, and persisting results and the laboratory journal. -/
+structure Retention where
+  owned : Bool
+  verified : Bool
+  identical : Bool
+  saved : Bool
+  journaled : Bool
+
+def cleanup (r : Retention) :=
+  r.owned && r.verified && r.identical && r.saved && r.journaled
+
+theorem cleanup_safe (r : Retention) (h : cleanup r) :
+    r.owned ∧ r.verified ∧ r.identical ∧ r.saved ∧ r.journaled := by
+  simpa [cleanup, and_assoc] using h
+
+end Coder.Trajectory
+
+def Coder.cleanupDecisions :=
+  let flags := [false,true]
+  flags.flatMap fun a => flags.flatMap fun b => flags.flatMap fun c =>
+    flags.flatMap fun d => flags.map fun e => [a.toNat,b.toNat,c.toNat,d.toNat,e.toNat,
+      (Trajectory.cleanup ⟨a,b,c,d,e⟩).toNat]

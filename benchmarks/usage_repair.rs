@@ -14,7 +14,7 @@ mod task;
 use task::{DEFECTS, EXPECTED, PROMPT, candidate, fingerprint, fixture, write};
 
 fn score(files: &task::Workspace) -> Result<task::Score> {
-    task::grade(files, task::local)
+    task::grade_at(files, task::local, &std::env::temp_dir())
 }
 
 #[derive(Parser)]
