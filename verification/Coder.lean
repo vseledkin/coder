@@ -23,6 +23,9 @@ import Coder.Sigil.Tools
 import Coder.Sigil.Repair
 import Coder.Sigil.Projection
 import Coder.Sigil.Steered
+import Coder.Sigil.Queue
+import Coder.Sigil.Disconnect
+import Coder.Sigil.Storage
 import Coder.Sigil.Manual
 import Coder.Sigil.Checkpoint
 import Coder.Selection

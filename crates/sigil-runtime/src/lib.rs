@@ -159,7 +159,7 @@ enum Value {
     Classified(u64, Reply),
     Calls(u64),
     Recall(u64),
-    Answer(Rc<String>),
+    Answer(u64, Rc<String>),
 }
 impl Value {
     fn nat(&self) -> Step<u64> {
@@ -184,6 +184,11 @@ struct Host<'h> {
     adapter: Option<&'h mut dyn text::Adapter>,
     script: Script,
     turns: u64,
+    // Bound selected at BeginTurn, independent of provider continuations.
+    turn_limit: u64,
+    pending_delivery: Option<usize>,
+    // A graph may retain an answer port after delivering new user input.
+    delivered_through: u64,
     active: Option<usize>,
     pending_view: Option<u64>,
     views: usize,
@@ -263,11 +268,15 @@ impl Host<'_> {
                 if self.active.is_some() {
                     return Err("UnsettledTurn");
                 }
-                if self.turns >= args["limit"].nat()?.min(self.script.turn_limit) {
+                // Even an exhausted attempt revokes the prior answer's delivery permission.
+                self.pending_delivery = None;
+                let limit = args["limit"].nat()?.min(self.script.turn_limit);
+                if self.turns >= limit {
                     "exhausted"
                 } else {
                     self.notify(Action::Begin)?;
                     self.pending_view = None;
+                    self.turn_limit = limit;
                     self.turns += 1;
                     let Value::Session(id) = args["session"] else {
                         return Err("SG103");
@@ -332,6 +341,7 @@ impl Host<'_> {
                 };
                 let session = self.active.take().ok_or("SG103")?;
                 self.pending_view = (!matches!(r, Reply::Empty)).then_some(t);
+                self.pending_delivery = matches!(r, Reply::Answer).then_some(session);
                 let blanks = &mut self.blanks[session];
                 *blanks = if matches!(r, Reply::Recall) {
                     *blanks
@@ -352,7 +362,7 @@ impl Host<'_> {
                     Reply::Answer => {
                         out.insert(
                             "answer",
-                            Value::Answer(Rc::new(answer.unwrap_or_else(|| "answer".into()))),
+                            Value::Answer(t, Rc::new(answer.unwrap_or_else(|| "answer".into()))),
                         );
                         "final"
                     }
@@ -598,7 +608,8 @@ impl<'a> Run<'a, '_> {
         for (k, v) in self.invoke(name, 0, arguments, grants)? {
             let value = match v {
                 Value::Scalar(s) => (*s).clone(),
-                Value::Answer(text) => Scalar::Text((*text).clone()),
+                Value::Answer(t, _) if t <= self.host.delivered_through => return Err("SG103"),
+                Value::Answer(_, text) => Scalar::Text((*text).clone()),
                 _ => return Err("SG302"),
             };
             out.insert(k.to_owned(), value);
@@ -646,6 +657,9 @@ fn with_host<'a>(
             adapter,
             script,
             turns: 0,
+            turn_limit: 0,
+            pending_delivery: None,
+            delivered_through: 0,
             active: None,
             pending_view: None,
             views: 0,

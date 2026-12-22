@@ -176,7 +176,28 @@ host. No ordinary CLI path auto-loads a graph.
   refusal**. Compare ordered inputs, roles, journaled receipts and transcript
   after a new process resumes. The graph uses ordinary HTTP on resume, native
   uses another socket. This compares durable message order and selected
-  accounting, not identical transport frames or disconnect behavior.
+  accounting, not identical transport frames on resume.
+
+  Five additional comparisons exercise mixed acknowledgements (accept A,
+  reject B, accept A) without changing `coder.sgl`:
+
+  | First exchange | Outer turn limit | What the next request must contain |
+  | --- | ---: | --- |
+  | Continuation completes | 2 | First reply, steered A/A, middle reply, then ordinary B via `queue.delivered` |
+  | Continuation ends in cutoff | 2 | First reply, steered A/A, partial reply, cutoff note and B via the next `drain` |
+  | Continuation completes | 1 | No second request in this task; keep the middle reply |
+  | Socket closes after a dependent fragment | 2 | HTTP retry of the original view, then the replacement answer and ordinary A/B/A |
+  | Same disconnect, retry ends in cutoff | 2 | Original view, then partial reply, cutoff note and ordinary A/B/A |
+
+  The last two use streaming HTTP on the same port. No provisional assistant
+  reply, dependent fragment or steered receipt may survive. The resulting two
+  usage records do not price the abandoned exchange. The driver compares
+  normalized request bodies (including cache key continuity), transcripts and
+  ordered journal events, rejects duplicate receipt IDs and counts graph visits.
+  The driver checks the capped task through its first durable result. It then
+  requires plain mode to reoffer B on a separate socket for the **next** task.
+  Sigil has no editor: its steering-only `pending_notes` result must contain
+  exactly B, not a new submission or a persisted extra message. See the [queue and disconnect models](../../verification/README.md#sigil-queue-and-disconnect).
 - **[Manual compaction](manual.rs)**: only the caller can open a manual batch,
   on an existing marked task. No `-p`, tool, turn or steering flag. With the
   same `bin`, `root`, `PORT` and optional policy file as above:
@@ -255,6 +276,31 @@ rewrite plus answer therefore measures 186 microdollars; a two-part run 275.
 Missing or ambiguous charges remain unknown. These are fixture costs, not
 invoices, savings estimates or evidence of summary quality. No remote service,
 manual `/compact`, projected context or shell tool is tested on this path.
+
+### Archive-write failure
+
+The Full comparison also blocks an archive write after a summary was requested
+but before its successful reply. In each disposable task the fixture moves the
+`log/outputs` directory aside and creates a regular file at the same path. This
+forces a real filesystem error without changing permissions or production code.
+The summary receipt must precede `compaction_failed`. No `compaction` event or
+archive may appear. The original prefix must survive. The seeded history has no
+prior token totals: the aggregate stays incomplete even with full new receipts.
+
+| Trigger | Physical requests | Current native and Sigil | Historical master |
+| --- | --- | --- | --- |
+| Automatic | Summary, then main on original messages | `replied`, exit 0 | Same |
+| Forced | Main overflow, then summary; no retry | `error`, exit 1 | `context_full`, exit 0 |
+
+The historical status is a **negative control**, not a successful parity row.
+The historical code misses the `tempfile::PersistError` wrapper when checking
+for I/O errors. Current native and Sigil both enforce [C10](../../doc-for-human/sigil-parity.md).
+The graph records `commit.failed` and propagates `CompactionError` for forced
+recovery. Its public summary stays generic; native exposes the underlying error.
+The driver compares the actual journal error category, request bodies,
+transcripts, archive counts, usage and charges separately from terminal wording.
+See [Storage.lean](../../verification/Coder/Sigil/Storage.lean). This covers a
+failure **before** replacement, not arbitrary partial writes or power loss.
 
 ### Scripted text host
 

@@ -135,10 +135,16 @@ fn exercise(
         .to_ip()
         .context("no local address")?
         .port();
-    let forced = matches!(
-        case,
-        "overflow" | "repeat" | "limit" | "no-cut" | "forced-invalid" | "rearmed"
-    );
+    let legacy_storage = case == "legacy-forced-storage";
+    let forced_storage = case == "forced-storage" || legacy_storage;
+    let storage = case == "storage" || forced_storage;
+    let forced = forced_storage
+        || matches!(
+            case,
+            "overflow" | "repeat" | "limit" | "no-cut" | "forced-invalid" | "rearmed"
+        );
+    let outputs = task.join("log/outputs");
+    let saved = root.join("saved-outputs");
     let turns = if case == "limit" { 1 } else { 3 };
     let mut cfg = policy(case, forced || case == "measure");
     let length = if cfg["pricing_per_token"]["long"].is_object() {
@@ -263,12 +269,27 @@ fn exercise(
                 let mut transcript: Value =
                     serde_json::from_slice(&fs::read(task.join("transcript.json"))?)?;
                 before.get_or_insert_with(|| transcript.clone());
+                if storage {
+                    // The CLI has opened the session but cannot commit until we reply.
+                    ensure!(
+                        summaries == 1 && mains == u64::from(forced),
+                        "unexpected storage retry or trigger"
+                    );
+                    fs::rename(&outputs, &saved)?;
+                    fs::File::create_new(&outputs)?;
+                }
                 if case == "edited" {
                     transcript["items"][0]["content"] = json!("changed by fixture");
                     fs::write(task.join("transcript.json"), transcript.to_string())?;
                 }
             } else {
                 mains += 1;
+                if storage {
+                    ensure!(
+                        mains == 1 && summaries == usize::from(!forced),
+                        "unexpected storage main request"
+                    );
+                }
                 ensure!(
                     body["max_output_tokens"] == cfg["max_output_tokens"],
                     "summary cap leaked to main"
@@ -311,17 +332,27 @@ fn exercise(
         Some("context_full") => 1,
         Some("stopped_max_turns") => 2,
         Some("stopped_max_cost") => 3,
+        Some("error") if forced_storage => 4,
         _ => bail!(
             "unexpected status {} graph {} after {mains} main and {summaries} summaries",
             result["status"],
             result["graph"]["exit"]
         ),
     };
-    ensure!(code.success(), "unexpected process status");
+    ensure!(
+        code.code() == Some(i32::from(result["status"] == "error")),
+        "unexpected process status"
+    );
     let history: Value = serde_json::from_slice(&fs::read(task.join("transcript.json"))?)?;
     let meta: Value = serde_json::from_slice(&fs::read(task.join(".state/meta.json"))?)?;
     let mut archives = vec![];
-    for entry in fs::read_dir(task.join("log/outputs"))? {
+    if storage {
+        ensure!(
+            outputs.symlink_metadata()?.is_file(),
+            "archive obstruction removed"
+        );
+    }
+    for entry in fs::read_dir(if storage { &saved } else { &outputs })? {
         let path = entry?.path();
         if path
             .file_name()
@@ -337,11 +368,28 @@ fn exercise(
     }
     let mut receipts = vec![];
     let mut reported = 0;
+    let (mut ordinary, mut failed, mut committed) = (0, 0, 0);
     for line in fs::read_to_string(task.join("log/journal.jsonl"))?.lines() {
         let e: Value = serde_json::from_str(line)?;
         if e["type"] == "usage" {
-            if e["purpose"] == "compaction" && e["usage_complete"] == true {
-                reported += 1;
+            let summary = e["purpose"] == "compaction";
+            if summary {
+                reported += u64::from(e["usage_complete"] == true);
+            } else {
+                ordinary += 1;
+            }
+            if storage {
+                ensure!(
+                    e["usage_complete"] == true
+                        && e["input_tokens"] == 40
+                        && e["output_tokens"] == 2
+                        && e["cache_measured"] == true
+                        && e["cached_tokens"] == if summary { 8 } else { 0 }
+                        && e["cache_write_tokens"] == 5
+                        && e["cost_known"] == true
+                        && e["cost_usd"].is_number(),
+                    "incomplete storage usage receipt"
+                );
             }
             receipts.push(json!([
                 e["purpose"],
@@ -352,8 +400,32 @@ fn exercise(
                 e["cache_write_tokens"],
                 e["output_tokens"],
                 e["cost_known"],
-                e["cost_usd"]
+                e["cost_usd"],
+                e["usage_complete"]
             ]));
+        } else if storage {
+            match e["type"].as_str() {
+                Some("compaction_failed") => {
+                    let error = e["error"].as_str().context("missing archive error")?;
+                    ensure!(
+                        reported == 1
+                            && ordinary == 0
+                            && error.contains(
+                                &std::io::Error::from_raw_os_error(nix::libc::ENOTDIR).to_string()
+                            ),
+                        "expected archive I/O failure after summary settlement"
+                    );
+                    if forced && result["status"] == "error" && !matches!(mode, Mode::Graph(_)) {
+                        ensure!(result["summary"] == error, "native storage error hidden");
+                    }
+                    failed += 1;
+                }
+                Some("compaction") => committed += 1,
+                Some("model_call") => {
+                    ensure!(failed == u64::from(!forced), "wrong main call order")
+                }
+                _ => {}
+            }
         }
     }
     let uncertain = meta["uncertain_summaries"]
@@ -390,6 +462,23 @@ fn exercise(
             "summary counts disagree with HTTP, journal or archives"
         );
         let visits = graph["visits"].as_array().context("missing trace")?;
+        if storage {
+            ensure!(
+                visits
+                    .iter()
+                    .any(|v| v["site"] == "commit" && v["outcome"] == "failed")
+                    && visits.iter().any(|v| v["site"] == "failed"
+                        && v["outcome"] == if forced { "propagate" } else { "unchanged" }),
+                "wrong graph archive failure path"
+            );
+            if forced {
+                ensure!(
+                    graph["exit"] == "CompactionError"
+                        && result["summary"] == "Loopback text task failed",
+                    "unexpected graph storage error"
+                );
+            }
+        }
         row.push(
             visits
                 .iter()
@@ -420,9 +509,71 @@ fn exercise(
         );
         row.push(units.round() as u64);
     }
+    if storage {
+        let original = before.as_ref().context("no summary request")?["items"]
+            .as_array()
+            .context("missing original transcript")?;
+        let intact = history["items"]
+            .as_array()
+            .context("missing final transcript")?
+            .starts_with(original);
+        ensure!(
+            original.len() == 3
+                && original.starts_with(seed.as_array().context("missing seed")?)
+                && mains == 1
+                && summaries == 1
+                && bodies[usize::from(!forced)]["input"].as_array() == Some(original),
+            "main request did not use the original messages"
+        );
+        ensure!(
+            intact
+                && archives.is_empty()
+                && failed == 1
+                && committed == 0
+                && reported == 1
+                && ordinary == u64::from(!forced)
+                && known
+                // The seed has history but no prior token totals. Complete
+                // receipts cannot retroactively fill that gap.
+                && usage["usage_complete"] == false
+                && usage["cost_usd"].is_number()
+                && usage["model_calls"] == reported + ordinary
+                && usage["turn"] == ordinary,
+            "archive failure lost usage or changed history"
+        );
+        if forced {
+            ensure!(
+                result["status"]
+                    == if legacy_storage {
+                        "context_full"
+                    } else {
+                        "error"
+                    },
+                "overflow masked the archive error"
+            );
+        } else {
+            ensure!(
+                result["status"] == "replied" && result["summary"] == "answer",
+                "automatic storage failure stopped main"
+            );
+        }
+        row = vec![
+            u64::from(!code.success()),
+            mains,
+            summaries as u64,
+            reported,
+            ordinary,
+            archives.len() as u64,
+            failed,
+            committed,
+            u64::from(intact),
+        ];
+    }
+    // Native exposes the archive error, while loopback redacts host faults.
+    // Compare their exit flags separately from the common billing record.
+    let terminal = (!forced_storage).then_some((&result["status"], &result["summary"]));
     let result = json!([
-        result["status"],
-        result["summary"],
+        terminal,
         usage["model_calls"],
         usage["turn"],
         usage["input_tokens"],
@@ -478,6 +629,55 @@ pub(super) fn compare(bin: &Path, program: &Path, master: Option<&Path>) -> Resu
         rows.push(graph.row);
     }
     eprintln!("Full: {} HTTP compaction cases matched", rows.len());
+    Ok(rows)
+}
+
+/// Compare automatic and overflow-forced archive failures after summary settlement.
+///
+/// # Errors
+/// Returns an error on fixture failure or a mismatched request, receipt, or outcome.
+pub(super) fn storage(bin: &Path, program: &Path, master: Option<&Path>) -> Result<Vec<Vec<u64>>> {
+    let mut rows = vec![];
+    for case in ["storage", "forced-storage"] {
+        let full = run(bin, Mode::Full, case, "").with_context(|| format!("native {case}"))?;
+        let graph =
+            run(bin, Mode::Graph(program), case, "").with_context(|| format!("graph {case}"))?;
+        let default =
+            run(bin, Mode::Default, case, "").with_context(|| format!("default {case}"))?;
+        for other in [&default, &graph] {
+            full.compare(other)
+                .with_context(|| format!("compaction {case}"))?;
+            ensure!(full.row == other.row, "storage outcome mismatch for {case}");
+        }
+        if let Some(old) = master {
+            // Preserve the historical misclassification as an explicit negative
+            // control. Requests, charges, transcript and journal must still match.
+            let forced = case == "forced-storage";
+            let legacy = run(
+                old,
+                Mode::Default,
+                if forced {
+                    "legacy-forced-storage"
+                } else {
+                    case
+                },
+                "",
+            )?;
+            full.compare(&legacy)
+                .with_context(|| format!("master {case}"))?;
+            ensure!(
+                legacy.row[0] == 0 && full.row[1..] == legacy.row[1..],
+                "master storage effects differ"
+            );
+        }
+        rows.push(graph.row);
+    }
+    eprintln!("Current Full: 2 archive failure cases matched");
+    if master.is_some() {
+        eprintln!(
+            "Historical master: automatic archive failure matched; forced storage effects matched but status differs (context_full vs error)"
+        );
+    }
     Ok(rows)
 }
 

@@ -671,6 +671,8 @@ fn failed(
     // storage, plan or billing failures behind a generic context-full stop.
     if force == Some("overflow")
         && !e.is::<std::io::Error>()
+        // Atomic archive replacement wraps the underlying file system error.
+        && !e.is::<tempfile::PersistError>()
         && !e.is::<crate::transport::PlanLimit>()
     {
         agent::check_cost(s, control)?;

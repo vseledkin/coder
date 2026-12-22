@@ -54,6 +54,12 @@ struct Args {
     manual_observations: Option<PathBuf>,
     #[arg(long)]
     checkpoint_observations: Option<PathBuf>,
+    #[arg(long)]
+    queue_observations: Option<PathBuf>,
+    #[arg(long)]
+    disconnect_observations: Option<PathBuf>,
+    #[arg(long)]
+    storage_observations: Option<PathBuf>,
 }
 
 #[derive(PartialEq)]
@@ -606,6 +612,18 @@ fn main() -> Result<()> {
             .cloned(),
     );
     ensure!(scenarios.len() == 6, "incomplete comparison inventory");
+    let storage = compact::storage(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.storage_observations {
+        fs::write(path, serde_json::to_vec(&storage)?)?;
+    }
+    let queue = steering::queue(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.queue_observations {
+        fs::write(path, serde_json::to_vec(&queue)?)?;
+    }
+    let disconnect = steering::disconnect(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.disconnect_observations {
+        fs::write(path, serde_json::to_vec(&disconnect)?)?;
+    }
     let checkpoints = compact::checkpoints(&bin, &program, master.as_deref())?;
     if let Some(path) = args.checkpoint_observations {
         fs::write(path, serde_json::to_vec(&checkpoints)?)?;

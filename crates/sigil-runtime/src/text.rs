@@ -15,6 +15,10 @@ pub enum Action<'a> {
     Begin,
     PrepareEdit,
     CheckCost,
+    /// Leave input available for live steering on the first outer turn.
+    DrainSteering {
+        first: bool,
+    },
     AutomaticGate,
     OverflowGate,
     Summary(SummaryOp),
@@ -23,7 +27,9 @@ pub enum Action<'a> {
     ProjectionGuard,
     Restore,
     FinishView,
-    Send { fixture_tools: bool },
+    Send {
+        fixture_tools: bool,
+    },
     RepairReasoning,
     DrainContinuations,
     Decode,
@@ -33,6 +39,8 @@ pub enum Action<'a> {
     Reserve,
     Perform,
     Finish,
+    /// Deliver queued input after a finalized answer with another turn available.
+    DeliverNext,
     RecordRefusal,
     AccountUnusable,
 }
@@ -65,6 +73,8 @@ pub enum Observation {
     Recall,
     Overflow,
     Skip,
+    /// Ordinary queued input was appended after the answer.
+    Delivered,
     /// The selected operation did not produce a usable result.
     Blocked,
     /// Transport failed, but the provider supplied usage.

@@ -1365,3 +1365,42 @@ four [seeded CLI histories](../benchmarks/sigil/README.md#usage-checkpoints)
 by summary sends, reported replies, archives and child visits. Pinned projection
 observations also count actual archive files. The gate mutates a matched and
 a stale decision and invents a pinned archive without a summary request.
+
+
+### Sigil queue and disconnect
+
+[Queue](Coder/Sigil/Queue.lean) derives accepted and returned wire positions
+from `Steering`, even with duplicate text. `sigilQueue` checks WebSocket
+requests, receipts, steered and ordinary inputs, post-answer deliveries and
+pre-request drain visits followed by any pending notes (A = 3, B = 4). A first-turn visit leaves the queue untouched. A
+cutoff defers ordinary delivery until the next turn; at the cap a completed
+answer stands. The model proves the outer bound for this two-turn schedule.
+
+[Disconnect](Coder/Sigil/Disconnect.lean) checks the provisional continuation
+and proves that failed exchanges return every sent position without duplication.
+`sigilDisconnect` separates socket and HTTP counts, then compares receipts,
+steered and ordinary inputs, the two graph-site counts and the order on the
+second HTTP request (A = 3, B = 4). The [CLI driver](../benchmarks/sigil/steering.rs)
+also checks complete request history, receipt identity and journal order.
+Mutations omit delivery, cross the cap, route a cutoff through the final-answer
+site, bill a lost continuation or reorder the recovered queue. These are
+bounded graph comparisons, not a proof of general editor or network behavior.
+
+The implementation gate explicitly runs `cargo test -p sigil-runtime` through
+MBX because the default workspace member is the CLI. These four regression
+tests are separate from the independently enumerated root Rust inventory.
+They include a modified graph that attempts delivery with an earlier budget
+after an exhausted `BeginTurn` and must stop with `SG103` before delivery.
+
+### Sigil archive failures
+
+[Storage](Coder/Sigil/Storage.lean) models the ordering of settlement, archive,
+replacement and retry. `sigilStorage` compares automatic then forced recovery:
+nonzero exit, main sends, summary sends, completed summary receipts, ordinary
+receipts, archives, failure events, commit events and original prefix retained.
+The model has a successful archive branch as well as a blocked one. Mutations
+lose the original prefix, mask a forced error or erase a settled summary.
+The [driver](../benchmarks/sigil/README.md#archive-write-failure) checks cache
+telemetry and charges directly across controls. The model does not derive a
+price from these counters. The frozen master's differing forced status is
+checked in the optional historical run, not used as the Lean oracle.

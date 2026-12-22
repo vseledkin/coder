@@ -59,7 +59,11 @@ impl Host<'_> {
                 self.notify(Action::PrepareEdit)?;
                 "ready"
             }
-            "DrainSteering" | "BeforeRequest" => "ready",
+            "DrainSteering" => {
+                self.notify(Action::DrainSteering { first: turn == 1 })?;
+                "ready"
+            }
+            "BeforeRequest" => "ready",
             "ProjectionGuard" => match self.adapter.as_deref_mut() {
                 None => "ready",
                 Some(host) => match host.perform(Action::ProjectionGuard)? {
@@ -222,9 +226,133 @@ impl Host<'_> {
                     "completed"
                 }
             }
-            "DeliverNext" => "done",
+            "DeliverNext" => match self.adapter.as_deref_mut() {
+                None => "done",
+                Some(host) => {
+                    // Consume the final answer's session authorization exactly once,
+                    // after FinishView and before any subsequent BeginTurn.
+                    let Value::Session(id) = args["session"] else {
+                        return Err("SG103");
+                    };
+                    if self.pending_view.is_some() || self.pending_delivery.take() != Some(id) {
+                        return Err("SG103");
+                    }
+                    if turn >= self.turn_limit {
+                        "done"
+                    } else {
+                        match host.perform(Action::DeliverNext)? {
+                            Observation::Delivered => {
+                                self.delivered_through = turn;
+                                "delivered"
+                            }
+                            Observation::Skip => "done",
+                            _ => return Err("UnexpectedObservation"),
+                        }
+                    }
+                }
+            },
             _ => return Err("SG302"),
         };
         Ok((label, out))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Action, Observation, Step};
+    use crate::text::{self, Adapter};
+
+    const CODER: &str = include_str!("../../../benchmarks/sigil/coder.sgl");
+
+    #[derive(Default)]
+    struct Queue {
+        cutoff: bool,
+        drains: Vec<bool>,
+        deliveries: usize,
+    }
+
+    impl Adapter for Queue {
+        fn perform(&mut self, action: Action<'_>) -> Step<Observation> {
+            let first = self.drains.len() == 1;
+            Ok(match action {
+                Action::DrainSteering { first } => {
+                    self.drains.push(first);
+                    Observation::Ready
+                }
+                Action::AutomaticGate => Observation::Skip,
+                Action::Decode if first && self.cutoff => Observation::Cutoff,
+                Action::Decode => Observation::Final,
+                Action::Finish if first && self.cutoff => Observation::Ready,
+                Action::Finish if first => Observation::Answer("middle reply".into()),
+                Action::Finish => Observation::Answer("answer".into()),
+                Action::DeliverNext => {
+                    self.deliveries += 1;
+                    Observation::Delivered
+                }
+                _ => Observation::Ready,
+            })
+        }
+    }
+
+    #[test]
+    fn queue_delivery_requires_a_final_answer_and_another_outer_turn() {
+        let program = sigil_lang::load(CODER).unwrap();
+        for (cutoff, limit, deliveries, answer) in [
+            (false, 2, 1, "answer"),
+            (true, 2, 0, "answer"),
+            (false, 1, 0, "middle reply"),
+        ] {
+            let mut queue = Queue {
+                cutoff,
+                ..Queue::default()
+            };
+            let report = text::execute(&program, "Coder", "begin".into(), limit, &mut queue);
+            assert_eq!(report.exit(), "success");
+            assert_eq!(queue.drains, &[true, false][..limit as usize]);
+            assert_eq!(queue.deliveries, deliveries);
+            assert_eq!(
+                serde_json::to_value(report).unwrap()["output"]["answer"],
+                answer
+            );
+        }
+    }
+
+    #[test]
+    fn queue_delivery_invalidates_the_previous_answer_port() {
+        let changed = CODER.replace(
+            "queue.delivered   -> turn",
+            "queue.delivered -> success(answer = finish.answer)",
+        );
+        let program = sigil_lang::load(&changed).unwrap();
+        let mut queue = Queue::default();
+        let report = text::execute(&program, "Coder", "begin".into(), 2, &mut queue);
+        assert_eq!(queue.deliveries, 1);
+        assert_eq!(report.exit(), "SG103");
+    }
+
+    #[test]
+    fn exhausted_begin_revokes_prior_delivery() {
+        let changed = CODER.replace(
+            "node queue",
+            "node smaller : BeginTurn { session = open.session, limit = 1 }\n    node queue",
+        ).replace("final.ready       -> queue", "final.ready -> smaller\n    smaller.ready -> fail Unexpected\n    smaller.exhausted -> queue");
+        let program = sigil_lang::load(&changed).unwrap();
+        let mut queue = Queue::default();
+        let report = text::execute(&program, "Coder", "begin".into(), 2, &mut queue);
+        assert_eq!(queue.deliveries, 0);
+        assert_eq!(report.exit(), "SG103");
+    }
+
+    #[test]
+    fn queue_cannot_deliver_before_view_finalization() {
+        let changed = CODER.replace(
+            "finish.final      -> final",
+            "finish.final -> queue when host.turn_limit < 3\n    finish.final -> final otherwise",
+        );
+        let program = sigil_lang::load(&changed).unwrap();
+        let mut queue = Queue::default();
+        let report = text::execute(&program, "Coder", "begin".into(), 2, &mut queue);
+        assert_eq!(report.exit(), "SG103");
+        assert_eq!(queue.deliveries, 0);
     }
 }

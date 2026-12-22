@@ -143,7 +143,47 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 - [x] **07.14 · G2.4b** Compare [acknowledged steering and manual recovery](../benchmarks/sigil/README.md#trusted-caller-fixtures) (D13 and D15) with trusted caller input; neither provider replies nor graph transitions can mint these permissions.
 
 - [x] **07.15** Complete the named P-C controls including [stale usage checkpoints](../verification/Coder/Sigil/Checkpoint.lean) and independent pinned archive counts. This closes the bounded D01–D15 inventory, not general agent parity.
-- [ ] **07.16** Extend steering to unconsumed input and disconnects before claiming general queue parity. Keep timed reminders, storage fault sweeps, ACP and interpreter overhead separate from D01–D15 fixture coverage.
+- [x] **07.16** Extend steering to unconsumed input and disconnects before claiming general queue parity. Keep timed reminders, storage fault sweeps, ACP and interpreter overhead separate from D01–D15 fixture coverage.
+
+### G2.5 work split — [queue and disconnect recovery](../benchmarks/sigil/README.md#trusted-caller-fixtures)
+
+- [x] **07.17 · Runtime** Bind `DrainSteering` and `DeliverNext` to trusted queue delivery. Skip initial drain, enforce the turn limit and clear an obsolete answer before continuing.
+- [x] **07.18 · Model** Derive accepted and deferred positions from the steering chain. Prove the delivery order, first-turn exclusion, cap and rollback invariants.
+- [x] **07.19 · Differential** Drive plain native controls via a PTY and Sigil via fixture notes. Reject the middle note in A/B/A; test final, cutoff and exact limit. Compare actual bodies, receipt counts and queues.
+- [x] **07.20 · Integration** Interrupt after acknowledgement. Verify same-turn HTTP fallback, no provisional tail in the retry, and ordered ordinary delivery. Run all reference paths, audit and mutate the observations before merging.
+
+### Next gates before production parity
+
+- [x] **07.21 · Archive failure** [Block an archive write](../benchmarks/sigil/README.md#archive-write-failure) after a summary receipt. Compare automatic and forced recovery, original messages, durable accounting and failure status. Do not infer atomicity after later writes.
+- [ ] **07.22 · Persistence** Sweep transcript, metadata, checkpoint and journal failures and restart boundaries. Compare accepted history and unresolved billing by ID.
+- [ ] **07.23 · Progress** Check reminder timing, resets on queued delivery and suppression on reasoning resends with controlled time.
+- [ ] **07.24 · Measurement** Report interpreter overhead separately from provider and process time after matching behavior. Keep native Full independently callable.
+- [ ] **07.25 · Host acceptance** Compare terminal and ACP session ownership, cancellation and resume. Require a separate authorization decision before live-provider trials; report remaining P-A, P-B, P-T and P-H gaps.
+
+**07.16–07.21 verification:** [61 Full comparisons](sigil-parity.md#executable-support-matrix)
+against current native, 60 matches and one forced-storage status difference
+against historical master, plus 18 current-native policy checks. The supplied
+`coder.sgl` and pinned baseline are unchanged. `make lean-verify-model` audited
+701 declarations. `make check` ran four interpreter tests in addition to the
+582 root results, checked 30 source files and 175 behavior comparisons, and
+rejected 204 deliberate changes. Both `make benchmark` and
+`make benchmark-sigil-full PROGRAM=benchmarks/sigil/coder.sgl` passed. This
+is not general editor, storage or production parity.
+
+#### 07.22 fault matrix — planned, not verified
+
+| Boundary | Inject only in disposable tasks | Independent observations before acceptance |
+| --- | --- | --- |
+| Summary intent | Block durable submission metadata before transport | No send, no fabricated receipt; distinguish existing pending IDs |
+| Receipt settlement | Interrupt after reply, around journal and metadata writes | Reopen in a second process; reconcile billing IDs, cache telemetry and unresolved costs without double debit |
+| Replacement | Allow archive creation, then interrupt transcript or metadata update | Compare original archive bytes, accepted history, visible revision and resume input; never assume two files commit atomically |
+| Tool prefix | Fail checkpoint after an external effect | Preserve recorded prefix and placeholders; count launches independently on restart |
+| Result boundary | Stop after the transcript write before terminal result | Inspect recovered task status, journal multiplicity and next request without inventing success |
+
+For each row: first specify permitted durable outcomes in Lean, then exercise
+unmodified control binaries and Sigil on the same schedule. Prefer a server
+barrier or a deterministic filesystem obstruction to sleeps. A fault not
+observably injected is an inconclusive run, never a passing case.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

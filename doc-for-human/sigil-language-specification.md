@@ -122,6 +122,12 @@ requires `--entry CompactContext --loopback-compact`, the exact session,
 trigger and report signature and only summary-batch primitives. A normal
 `Coder` invocation cannot select manual mode. `DrainContinuations` persists
 completed steering batches by acknowledgement position before final decoding.
+A dropped continuation releases no batch. Its HTTP fallback is still part
+of the same `SendAttempt`. `DrainSteering` skips delivery on the first outer
+turn and submits pending input before later automatic probes. `DeliverNext`
+requires the finalized answer's session and another available turn to submit
+ordinary input. Delivery invalidates the prior answer; returning that stale
+port is `SG103`. The last allowed turn can still return its current answer.
 Bind `-p` only to a sole `Text` input. Structured input uses an object with
 exactly the declared fields. Reject duplicates, surplus or missing fields and
 conflicting input methods. Check graph and inputs before opening a run. Never

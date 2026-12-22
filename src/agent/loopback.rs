@@ -62,6 +62,7 @@ enum Phase {
     Begun,
     Edited,
     Checked,
+    SteeringDrained,
     Compacting,
     Rejected,
     Reasoning,
@@ -234,7 +235,15 @@ impl Local<'_> {
                     Phase::Admitted
                 };
             }
-            (Phase::Checked, Action::AutomaticGate) if self.latched || policy.checkpoint() => {
+            (Phase::Checked, Action::DrainSteering { first }) => {
+                if !first {
+                    super::deliver_queue(self.control, s, self.http.store, &Value::Null, route)?;
+                }
+                self.phase = Phase::SteeringDrained;
+            }
+            (Phase::SteeringDrained, Action::AutomaticGate)
+                if self.latched || policy.checkpoint() =>
+            {
                 self.phase = Phase::Admitted;
                 return Ok(Observation::Skip);
             }
@@ -244,7 +253,8 @@ impl Local<'_> {
             (Phase::Overflow, Action::OverflowGate) if self.latched => {
                 return Ok(Observation::Skip);
             }
-            (Phase::Checked, Action::AutomaticGate) | (Phase::Overflow, Action::OverflowGate) => {
+            (Phase::SteeringDrained, Action::AutomaticGate)
+            | (Phase::Overflow, Action::OverflowGate) => {
                 self.batch = crate::compaction::graph::Batch::new(self.phase == Phase::Overflow);
                 self.phase = Phase::Compacting;
             }
@@ -497,6 +507,16 @@ impl Local<'_> {
                 }
                 self.control.check()?;
             }
+            (Phase::Closed, Action::DeliverNext) if self.answer.is_some() => {
+                if self.control.queue().is_some()
+                    || !super::deliver_queue(self.control, s, self.http.store, &Value::Null, route)?
+                {
+                    return Ok(Observation::Skip);
+                }
+                self.answer = None;
+                self.phase = Phase::Idle;
+                return Ok(Observation::Delivered);
+            }
             (Phase::Accepted, Action::Reserve) if !self.tools.is_empty() => {
                 let turn = self.turn.as_mut().context("No tool turn")?;
                 ensure!(!turn.calls.is_empty(), "Missing tool calls");
@@ -604,6 +624,8 @@ pub(crate) fn run(
     }
     if fixture == Fixture::Steering {
         settings["mid_turn_steering"] = json!(true);
+        // Match plain mode if a lost socket falls back to HTTP.
+        settings["stream"] = json!(true);
     }
     let tools = if fixture == Fixture::Tools {
         ensure!(
@@ -760,6 +782,17 @@ pub(crate) fn run(
     session.log(result.clone())?;
     let mut output = result;
     output["graph"] = serde_json::to_value(report)?;
+    if fixture == Fixture::Steering {
+        // The fixture has no editor. Return its remaining fixed notes to
+        // the caller, not to the transcript or the next provider request.
+        output["pending_notes"] = json!(
+            control
+                .steering()
+                .into_iter()
+                .map(|line| line.text)
+                .collect::<Vec<_>>()
+        );
+    }
     ui_println!("{output}");
     Ok(if status == "interrupted" {
         ExitCode::from(130)
