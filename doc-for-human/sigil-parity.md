@@ -17,8 +17,9 @@ Rust validates both definitions and exports the graph: 31 + 11 sites,
 54 + 21 outcome edges and two starts. The interpreter runs `--entry Coder`
 under scripted Full and a [loopback-only Responses host](../benchmarks/sigil/README.md#loopback-text-host). Six successful, empty, exhausted and cutoff histories compare the
 HTTP graph with native Full on request JSON, transcripts, selected accounting,
-results and a fresh-process resume. The loopback host rejects tools and fails
-closed when automatic compaction is required. A
+results and a fresh-process resume. [Twenty HTTP compaction cases](../benchmarks/sigil/README.md#loopback-compaction)
+exercise actual automatic and forced batches under Full. The loopback host
+rejects tools unless [fixed fixture operations](../benchmarks/sigil/README.md#loopback-tools) are explicitly enabled (D10–D11). Separately, a
 [synthetic parent](../benchmarks/sigil/README.md#automatic-compaction-probe)
 now invokes the unchanged `CompactContext` child. Nine checked traces exercise
 selected automatic branches of C01–C10. They assume measurements, cut decisions,
@@ -224,10 +225,14 @@ restrictions. Never attribute speculative savings to the baseline.
 
 ## 5. Scripted comparison cases to capture first
 
-These are **proposed differential traces**, not completed A/B trials. Assume a
-fixed fake clock, valid session, enough turns, no queued messages or unrelated
-transport retries unless specified. Record the reference result first. Count
-attempts separately from billing; the script supplies usage and rejection facts.
+This is the target inventory, not a claim of full coverage. The [loopback
+compaction driver](../benchmarks/sigil/compact.rs) exercises D01 (`split`),
+D02 (`pending`, `restart`), D03 (`cap`, `split-cap`), D06 (`repeat`) and D07
+(`limit`) against independent native controls. D10 and D11 have [process and restart evidence](../benchmarks/sigil/tools.rs). D14 has partial text-host
+coverage. The remaining cases are proposed traces. Assume a valid session,
+enough turns, no queued messages or unrelated retries unless specified.
+Record the reference result first. Count attempts separately from billing;
+the fixture supplies usage and rejection facts. Do not compare wall clocks.
 
 | Case | Inject | Expected distinguishing observation |
 | --- | --- | --- |
@@ -258,6 +263,14 @@ summary accounting and conditional history preservation. The preservation
 claim assumes the abstract batch result, unchanged flag and size verdict. It
 is **not** a proof of transactional I/O, accurate token estimates or summary
 faithfulness. The gate checks selected graph lines, not full graph semantics.
+
+[Recovery.lean](../verification/Coder/Sigil/Recovery.lean) checks bounded Full
+observations for C01–C10, including the D06 overflow latch, pending-prompt
+suppression, admission, settlement before decode and archive counts. The
+[driver](../benchmarks/sigil/compact.rs) compares original archive contents
+and selected durable accounting independently of the graph report. These
+checks do not cover projection, manual compaction, all interrupted storage
+boundaries, or the complete D01–D15 inventory.
 
 For each family below, first capture a legacy trace using the existing Rust
 fixtures. Then run the graph host on the same scripted observations, including

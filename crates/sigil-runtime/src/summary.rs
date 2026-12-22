@@ -1,12 +1,10 @@
-//! One synthetic automatic compaction probe, with no storage or transport.
-//!
-//! The script supplies already measured facts and one observation per part.
-//! The host enforces sequencing and identity; only graph edges choose where
-//! to go next. A lost response is not a report or a free request.
+//! One ordered summary batch per trigger. Scripted and loopback adapters
+//! share the same phase checks and opaque handles. The graph chooses all
+//! successors, including whether to invoke the failure handler.
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Fields, Step, Value};
+use super::{Action, Fields, Host, Observation, Step, Value, text::SummaryOp};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -55,12 +53,24 @@ enum Phase {
     Finished,
 }
 
-// Since there is at most one automatic batch per script, a part index
-// identifies one immutable observation. Never reuse a consumed part.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Handle {
+    Trigger,
+    Measurement,
+    Batch,
+    Part(usize),
+    Request(usize),
+    Attempt(usize),
+    Reply(usize),
+    Candidate,
+    Report(bool),
+}
+
 #[derive(Default)]
 pub(super) struct Batch {
     phase: Phase,
     turn: u64,
+    generation: u64,
     session: usize,
     index: usize,
     pub counts: Counts,
@@ -70,6 +80,7 @@ pub(super) fn supports(kind: &str) -> bool {
     matches!(
         kind,
         "AutomaticGate"
+            | "OverflowGate"
             | "MeasureContext"
             | "PlanSummary"
             | "PreflightBatch"
@@ -85,140 +96,222 @@ pub(super) fn supports(kind: &str) -> bool {
     )
 }
 
-impl Batch {
-    pub fn step(
-        &mut self,
-        kind: &str,
-        args: Fields<'_>,
-        probe: &Probe,
-        turn: u64,
-        active: Option<usize>,
-        granted: bool,
-    ) -> Step<(&'static str, Fields<'static>)> {
-        // Repeated below-threshold checks are independent probes. Never
-        // replay a supplied nonempty batch on a later turn.
-        if kind == "AutomaticGate" && self.phase == Phase::Finished && self.turn != turn {
-            if probe.over_limit {
-                return Err("ScriptExhausted");
-            }
-            self.phase = Phase::Fresh;
-        }
-        let mut out = Fields::new();
-        let session = active.ok_or("SG103")?;
-        if kind != "AutomaticGate" && (self.turn != turn || self.session != session) {
-            return Err("SG103");
-        }
-        if let Some(Value::Session(id)) = args.get("session")
-            && *id != session
+impl Probe {
+    fn observe(&self, op: SummaryOp, index: usize) -> Step<Observation> {
+        let part = || self.parts.get(index).copied().ok_or("SG103");
+        let ready = match op {
+            SummaryOp::Measure => self.over_limit && !self.projection_fits,
+            SummaryOp::Plan => !self.parts.is_empty(),
+            SummaryOp::Preflight => !self.parts.contains(&Part::Pending),
+            SummaryOp::Next => index < self.parts.len(),
+            SummaryOp::Admit => part()? != Part::Denied,
+            SummaryOp::Send | SummaryOp::Failure => true,
+            SummaryOp::Settle => part()? != Part::Lost,
+            SummaryOp::Append => part()? == Part::Ok,
+            SummaryOp::Validate => self.smaller,
+            SummaryOp::Commit => self.transcript_matches,
+        };
+        Ok(if ready {
+            Observation::Ready
+        } else {
+            Observation::Blocked
+        })
+    }
+}
+
+impl Host<'_> {
+    fn gate(&mut self, forced: bool, session: usize) -> Step<(&'static str, Fields<'static>)> {
+        let batch = &mut self.batch;
+        if !matches!(batch.phase, Phase::Finished | Phase::Fresh)
+            || (batch.turn == self.turns && !forced)
         {
             return Err("SG103");
         }
-        let part = || probe.parts.get(self.index).copied().ok_or("SG103");
-        let (next, label) = match (kind, self.phase) {
-            ("AutomaticGate", Phase::Fresh) => {
-                self.turn = turn;
-                self.session = session;
-                out.insert("trigger", Value::Trigger);
-                (Phase::Trigger, "probe")
+        if let Some(host) = self.adapter.as_deref_mut() {
+            match host.perform(if forced {
+                Action::OverflowGate
+            } else {
+                Action::AutomaticGate
+            })? {
+                Observation::Skip => {
+                    return Ok((if forced { "repeat" } else { "skip" }, Fields::new()));
+                }
+                Observation::Ready => {}
+                _ => return Err("UnexpectedObservation"),
             }
-            ("MeasureContext", Phase::Trigger) => {
-                if !probe.over_limit || probe.projection_fits {
-                    out.insert("report", Value::Report(false));
-                    (Phase::Finished, "fits")
-                } else {
-                    out.insert("result", Value::Measurement);
+        } else if forced {
+            return Err("SG302");
+        } else if batch.phase == Phase::Finished
+            && self.script.summary.as_ref().is_some_and(|s| s.over_limit)
+        {
+            return Err("ScriptExhausted");
+        }
+        batch.generation += 1;
+        batch.turn = self.turns;
+        batch.session = session;
+        batch.phase = Phase::Trigger;
+        batch.index = 0;
+        Ok((
+            if forced { "recover" } else { "probe" },
+            Fields::from([("trigger", Value::Summary(batch.generation, Handle::Trigger))]),
+        ))
+    }
+
+    pub(super) fn summary_step(
+        &mut self,
+        kind: &str,
+        args: Fields<'_>,
+        granted: bool,
+    ) -> Step<(&'static str, Fields<'static>)> {
+        let probe = self.script.summary.as_ref().ok_or("SG302")?;
+        let session = self.active.ok_or("SG103")?;
+        if matches!(kind, "AutomaticGate" | "OverflowGate") {
+            return self.gate(kind == "OverflowGate", session);
+        }
+        let batch = &mut self.batch;
+        if batch.turn != self.turns
+            || batch.session != session
+            || args
+                .get("session")
+                .is_some_and(|v| !matches!(v,Value::Session(id) if *id==session))
+        {
+            return Err("SG103");
+        }
+        let generation = batch.generation;
+        let i = batch.index;
+        let bound = |name: &str, h: Handle| matches!(args.get(name),Some(Value::Summary(g,k)) if *g==generation && *k==h);
+        let mut out = Fields::new();
+        let mut put = |name, h| {
+            out.insert(name, Value::Summary(generation, h));
+        };
+        let mut ready = |op| -> Step<bool> {
+            let observation = match self.adapter.as_deref_mut() {
+                Some(host) => host.perform(Action::Summary(op))?,
+                None => probe.observe(op, i)?,
+            };
+            match observation {
+                Observation::Ready => Ok(true),
+                Observation::Blocked => Ok(false),
+                Observation::ReportedFailure if matches!(op, SummaryOp::Settle) => {
+                    batch.counts.reported += 1;
+                    Ok(false)
+                }
+                _ => Err("UnexpectedObservation"),
+            }
+        };
+        let (next, label) = match (kind, batch.phase) {
+            ("MeasureContext", Phase::Trigger) if bound("trigger", Handle::Trigger) => {
+                if ready(SummaryOp::Measure)? {
+                    put("result", Handle::Measurement);
                     (Phase::Measured, "required")
+                } else {
+                    put("report", Handle::Report(false));
+                    (Phase::Finished, "fits")
                 }
             }
-            ("PlanSummary", Phase::Measured) => {
-                if probe.parts.is_empty() {
-                    out.insert("report", Value::Report(false));
-                    (Phase::Finished, "noCut")
-                } else {
-                    out.insert("batch", Value::Batch);
+            ("PlanSummary", Phase::Measured) if bound("measurement", Handle::Measurement) => {
+                if ready(SummaryOp::Plan)? {
+                    put("batch", Handle::Batch);
                     (Phase::Planned, "ready")
+                } else {
+                    put("report", Handle::Report(false));
+                    (Phase::Finished, "noCut")
                 }
             }
-            ("PreflightBatch", Phase::Planned) => {
-                if probe.parts.contains(&Part::Pending) {
-                    (Phase::Failed, "pending")
-                } else {
+            ("PreflightBatch", Phase::Planned) if bound("batch", Handle::Batch) => {
+                if ready(SummaryOp::Preflight)? {
                     (Phase::Ready, "clear")
+                } else {
+                    (Phase::Failed, "pending")
                 }
             }
-            ("NextChunk", Phase::Ready) => {
-                if self.index == probe.parts.len() {
-                    (Phase::Complete, "complete")
-                } else {
-                    out.insert("part", Value::Part(self.index));
+            ("NextChunk", Phase::Ready) if bound("batch", Handle::Batch) => {
+                if ready(SummaryOp::Next)? {
+                    put("part", Handle::Part(i));
                     (Phase::Selected, "available")
-                }
-            }
-            ("AdmitSummary", Phase::Selected) if matches!(args["part"],Value::Part(i) if i==self.index) => {
-                if part()? == Part::Denied {
-                    (Phase::Failed, "failed")
                 } else {
-                    out.insert("request", Value::Request(self.index));
-                    (Phase::Admitted, "ready")
+                    (Phase::Complete, "complete")
                 }
             }
-            ("SummarizePart", Phase::Admitted) if matches!(args["request"],Value::Request(i) if i==self.index) =>
-            {
+            ("AdmitSummary", Phase::Selected) if bound("part", Handle::Part(i)) => {
+                if ready(SummaryOp::Admit)? {
+                    put("request", Handle::Request(i));
+                    (Phase::Admitted, "ready")
+                } else {
+                    (Phase::Failed, "failed")
+                }
+            }
+            ("SummarizePart", Phase::Admitted) if bound("request", Handle::Request(i)) => {
                 if !granted {
                     return Err("SG301");
                 }
-                self.counts.sent += 1;
-                out.insert("attempt", Value::Attempt(self.index));
+                if ready(SummaryOp::Send)? {
+                    batch.counts.sent += 1;
+                }
+                put("attempt", Handle::Attempt(i));
                 (Phase::Sent, "returned")
             }
-            ("SettleSummary", Phase::Sent) if matches!((&args["part"],&args["attempt"]),(Value::Part(i),Value::Attempt(j)) if *i==self.index && i==j) =>
+            ("SettleSummary", Phase::Sent)
+                if bound("part", Handle::Part(i)) && bound("attempt", Handle::Attempt(i)) =>
             {
-                if part()? == Part::Lost {
-                    (Phase::Failed, "failed")
-                } else {
-                    // Preserve the report even if decoding later fails.
-                    self.counts.reported += 1;
-                    out.insert("reply", Value::SummaryReply(self.index));
+                if ready(SummaryOp::Settle)? {
+                    batch.counts.reported += 1;
+                    put("reply", Handle::Reply(i));
                     (Phase::Reported, "reported")
-                }
-            }
-            ("AppendSummary", Phase::Reported) if matches!(args["reply"],Value::SummaryReply(i) if i==self.index) => {
-                if part()? != Part::Ok {
-                    (Phase::Failed, "invalid")
                 } else {
-                    self.index += 1;
-                    (Phase::Ready, "valid")
-                }
-            }
-            ("ValidateReplacement", Phase::Complete) => {
-                if !probe.smaller {
-                    (Phase::Failed, "invalid")
-                } else {
-                    out.insert("candidate", Value::Candidate);
-                    (Phase::Validated, "ready")
-                }
-            }
-            ("ArchiveAndReplace", Phase::Validated) => {
-                if !probe.transcript_matches {
                     (Phase::Failed, "failed")
-                } else {
-                    self.counts.archives += 1;
-                    out.insert("report", Value::Report(true));
-                    (Phase::Finished, "saved")
                 }
             }
-            ("HandleSummaryFailure", Phase::Failed) => {
-                out.insert("report", Value::Report(false));
+            ("AppendSummary", Phase::Reported)
+                if bound("batch", Handle::Batch) && bound("reply", Handle::Reply(i)) =>
+            {
+                if ready(SummaryOp::Append)? {
+                    batch.index += 1;
+                    (Phase::Ready, "valid")
+                } else {
+                    (Phase::Failed, "invalid")
+                }
+            }
+            ("ValidateReplacement", Phase::Complete) if bound("batch", Handle::Batch) => {
+                if ready(SummaryOp::Validate)? {
+                    put("candidate", Handle::Candidate);
+                    (Phase::Validated, "ready")
+                } else {
+                    (Phase::Failed, "invalid")
+                }
+            }
+            ("ArchiveAndReplace", Phase::Validated) if bound("candidate", Handle::Candidate) => {
+                if ready(SummaryOp::Commit)? {
+                    batch.counts.archives += 1;
+                    put("report", Handle::Report(true));
+                    (Phase::Finished, "saved")
+                } else {
+                    (Phase::Failed, "failed")
+                }
+            }
+            ("HandleSummaryFailure", Phase::Failed) if bound("batch", Handle::Batch) => {
+                if ready(SummaryOp::Failure)? {
+                    put("report", Handle::Report(false));
+                    (Phase::Finished, "unchanged")
+                } else {
+                    (Phase::Finished, "propagate")
+                }
+            }
+            ("RecoveryResult", Phase::Finished) if bound("report", Handle::Report(true)) => {
+                if let Some(host) = self.adapter.as_deref_mut() {
+                    if !matches!(host.perform(Action::Recover)?, Observation::Ready) {
+                        return Err("UnexpectedObservation");
+                    }
+                    self.active = None;
+                }
+                (Phase::Finished, "replaced")
+            }
+            ("RecoveryResult", Phase::Finished) if bound("report", Handle::Report(false)) => {
                 (Phase::Finished, "unchanged")
             }
-            ("RecoveryResult", Phase::Finished) => match args["report"] {
-                Value::Report(true) => (Phase::Finished, "replaced"),
-                Value::Report(false) => (Phase::Finished, "unchanged"),
-                _ => return Err("SG103"),
-            },
             _ => return Err("SG103"),
         };
-        self.phase = next;
+        batch.phase = next;
         Ok((label, out))
     }
 }

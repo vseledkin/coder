@@ -673,39 +673,75 @@ pub(crate) fn preview(
     Ok(result.text)
 }
 
-pub fn summary(
-    http: &mut Transport<'_>,
-    session: &mut Session,
-    input: &[Value],
-    system: &str,
-    cap: u64,
-    prompt_hash: &str,
-) -> Result<String> {
-    let id = session.submit_summary(prompt_hash)?;
-    use crate::transport::Submission;
-    http.submission.replace(Submission::Unsent);
-    http.summary_cap = Some(cap);
-    let result = request(http, input, system, &[], &session.record.cwd, &[]);
-    http.summary_cap = None;
-    session.meter.observe(http.timing.take());
-    let reply = match result {
-        Ok(reply) => reply,
-        Err(error) => {
-            match http.submission.take() {
-                Submission::Unsent | Submission::Rejected => session.reject_summary()?,
-                Submission::Uncertain => session.uncertain_summary(id)?,
-                Submission::Reported(usage) => session.account(http.route, &usage, Some(id))?,
+/// The durable intent precedes transport. Settlement consumes this attempt
+/// exactly once, including when the transport returned a billable error.
+pub(crate) struct SummaryAttempt {
+    id: crate::usage::SummaryId,
+    result: Result<ProviderReply>,
+    submission: crate::transport::Submission,
+}
+
+pub(crate) struct SummaryReply(ProviderReply);
+
+impl SummaryAttempt {
+    pub(crate) fn send(
+        http: &mut Transport<'_>,
+        session: &mut Session,
+        input: &[Value],
+        system: &str,
+        cap: u64,
+        prompt_hash: &str,
+    ) -> Result<Self> {
+        let id = session.submit_summary(prompt_hash)?;
+        http.submission
+            .replace(crate::transport::Submission::Unsent);
+        http.summary_cap = Some(cap);
+        let result = request(http, input, system, &[], &session.record.cwd, &[]);
+        http.summary_cap = None;
+        session.meter.observe(http.timing.take());
+        Ok(Self {
+            id,
+            result,
+            submission: http.submission.take(),
+        })
+    }
+
+    pub(crate) fn sent(&self) -> bool {
+        self.result.is_ok() || !matches!(self.submission, crate::transport::Submission::Unsent)
+    }
+
+    pub(crate) fn reported(&self) -> bool {
+        self.result.is_ok() || matches!(self.submission, crate::transport::Submission::Reported(_))
+    }
+
+    pub(crate) fn settle(self, session: &mut Session, route: &Route) -> Result<SummaryReply> {
+        use crate::transport::Submission;
+        match self.result {
+            Ok(reply) => {
+                session.account(route, reply.usage(), Some(self.id))?;
+                Ok(SummaryReply(reply))
             }
-            return Err(error);
+            Err(error) => {
+                match self.submission {
+                    Submission::Unsent | Submission::Rejected => session.reject_summary()?,
+                    Submission::Uncertain => session.uncertain_summary(self.id)?,
+                    Submission::Reported(usage) => session.account(route, &usage, Some(self.id))?,
+                }
+                Err(error)
+            }
         }
-    };
-    session.account(http.route, reply.usage(), Some(id))?;
-    let turn = reply.decode(input, &mut Vec::new())?;
-    ensure!(
-        turn.cutoff.is_none() && turn.calls.is_empty() && progress::visible(&turn.text),
-        "Invalid summary response"
-    );
-    Ok(turn.text.trim().to_string())
+    }
+}
+
+impl SummaryReply {
+    pub(crate) fn decode(self, input: &[Value]) -> Result<String> {
+        let turn = self.0.decode(input, &mut Vec::new())?;
+        ensure!(
+            turn.cutoff.is_none() && turn.calls.is_empty() && progress::visible(&turn.text),
+            "Invalid summary response"
+        );
+        Ok(turn.text.trim().to_string())
+    }
 }
 
 // Remove provider-specific reasoning before saving a pending tool call,
@@ -1016,7 +1052,8 @@ pub fn run(
             reminder.observe(visible, Instant::now());
         }
         if !turn.calls.is_empty() {
-            execute(session, route, control, &mut turn)?;
+            let batch = reserve(session, route, &mut turn)?;
+            perform(batch, session, route, control, &mut turn, shell::call)?;
         }
         turn.record_cutoff(route)?;
         let end = session.items.len() + if done { turn.items.len() } else { 0 };
@@ -1040,7 +1077,10 @@ pub fn run(
     Err(Limit::Turns(limit).into())
 }
 
-fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut Turn) -> Result<()> {
+/// First output slot in the durable pending tail. Consume once on dispatch.
+struct Reservation(usize);
+
+fn reserve(session: &mut Session, route: &Route, turn: &mut Turn) -> Result<Reservation> {
     let start = turn.items.len();
     let missing =
         "[harness] Interrupted before a result was recorded. Check side effects before retrying.";
@@ -1058,6 +1098,23 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
     }
     session.pending(&turn.items, &turn.usage)?;
     session.checkpoints.wait();
+    Ok(Reservation(start))
+}
+
+fn perform(
+    Reservation(start): Reservation,
+    session: &mut Session,
+    route: &Route,
+    control: &Control,
+    turn: &mut Turn,
+    dispatch: impl Fn(
+        &str,
+        &str,
+        Option<&std::path::Path>,
+        &Control,
+        Option<&std::path::Path>,
+    ) -> shell::Outcome,
+) -> Result<()> {
     for (i, c) in turn.calls.iter().enumerate() {
         if control.check().is_err() {
             break;
@@ -1079,7 +1136,7 @@ fn execute(session: &mut Session, route: &Route, control: &Control, turn: &mut T
                 "The response was cut off before this call was complete. It was not run.".into(),
             )
         } else {
-            shell::call(&c.name, &c.args, session.path(), control, Some(&log))
+            dispatch(&c.name, &c.args, session.path(), control, Some(&log))
         };
         let code = outcome.exit_code;
         let output = outcome.text;

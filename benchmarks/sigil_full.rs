@@ -6,6 +6,11 @@
 
 // Rust guideline compliant 2026-08-12
 
+#[path = "sigil/compact.rs"]
+mod compact;
+#[path = "sigil/tools.rs"]
+mod tools;
+
 use anyhow::{Context, Result, bail, ensure};
 use clap::Parser;
 use serde_json::{Value, json};
@@ -29,6 +34,10 @@ struct Args {
     master: Option<PathBuf>,
     #[arg(long)]
     loopback_observations: Option<PathBuf>,
+    #[arg(long)]
+    recovery_observations: Option<PathBuf>,
+    #[arg(long)]
+    tool_observations: Option<PathBuf>,
 }
 
 #[derive(PartialEq)]
@@ -99,14 +108,20 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port().to_string();
+    fs::write(
+        root.path().join("unsafe.json"),
+        br#"{"api_base":"http://127.0.0.1"}"#,
+    )?;
     for extra in [
         vec![],
         vec!["--allow-bash"],
         vec!["--api-base", "http://127.0.0.1"],
         vec!["--script", "-"],
         vec!["--loopback-turns", "65"],
+        vec!["--loopback-policy", "unsafe.json"],
     ] {
         let ordinary = extra.is_empty();
+        let runtime_denial = ordinary || extra.first() == Some(&"--loopback-policy");
         let status = child(bin, root.path())
             .arg("--program")
             .arg(program)
@@ -124,7 +139,7 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
             .stdout(Stdio::null())
             .status()?;
         ensure!(
-            status.code() == Some(if ordinary { 1 } else { 2 }),
+            status.code() == Some(if runtime_denial { 1 } else { 2 }),
             "wrong denial code for invalid loopback launch: {status}"
         );
     }
@@ -525,6 +540,10 @@ fn main() -> Result<()> {
             .cloned(),
     );
     ensure!(scenarios.len() == 6, "incomplete comparison inventory");
+    let tool_rows = tools::compare(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.tool_observations {
+        fs::write(path, serde_json::to_vec(&tool_rows)?)?;
+    }
     let mut rows = vec![];
     let mut observed = vec![];
     let mut resumed = None;
@@ -587,6 +606,10 @@ fn main() -> Result<()> {
         )?
         .row()?,
     );
+    let recovery = compact::compare(&bin, &program, master.as_deref())?;
+    if let Some(file) = args.recovery_observations {
+        fs::write(file, serde_json::to_vec(&recovery)?)?;
+    }
     if let Some(file) = args.loopback_observations {
         fs::write(file, serde_json::to_vec(&observed)?)?;
     }

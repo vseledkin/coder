@@ -51,7 +51,7 @@ an empty string. This graph has no model or shell capability.
   supplies only text replies and automatic probes. Visiting an unavailable
   recovery or tool operation fails rather than emulating success. No implicit
   call to the old agent loop. The separately selected [loopback fixture](../benchmarks/sigil/README.md#loopback-text-host) supplies a local Responses transport and persistent task for
-  the below-threshold Full text subset. Its grant comes only from the CLI,
+  Full text turns and [ordered automatic and overflow summary batches](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). Its grant comes only from the CLI,
   never from program data or a script.
 - **Teams:** [Brief](../benchmarks/sigil/brief.sgl) adds structured groups and
   joins. Its syntax is reserved here so the design can be reviewed together.
@@ -374,6 +374,7 @@ validation. A running program never adopts edits behind the operator's back.
 | Exact finite coverage test for normalized one-selector ranges | [Guards.lean](../verification/Coder/Sigil/Guards.lean), `covered_iff` | Arbitrary predicates or a Rust checker |
 | Control plus exact typed inputs; a different producer cannot fill a missing key | [Activation.lean](../verification/Coder/Sigil/Activation.lean), `enter_iff`, `stale_write` | Payload validation, authentic origin or correct construction of binding keys |
 | Unique claims and activation conservation for any finite poll history | `bounded_history` in the same model | Concurrency linearization, crash recovery or termination while waiting |
+| Full HTTP batch and retry projections, cache-aware fixture prices | [Recovery.lean](../verification/Coder/Sigil/Recovery.lean) | Arbitrary tariffs, crash consistency, real summary quality |
 | Compaction eligibility, overflow routing and latch, batch blocking and conditional preservation | [Compaction.lean](../verification/Coder/Sigil/Compaction.lean) | Real summary quality, filesystem atomicity or full graph execution |
 | Retry projection agrees with Coder's reply model, including terminal third blank | [Consistency.lean](../verification/Coder/Sigil/Consistency.lean) and [SigilCoder.lean](../verification/Coder/SigilCoder.lean) | Whole-file semantics, live provider behavior, queued work or multi-agent execution |
 

@@ -70,6 +70,8 @@ enum Reply {
     Empty,
     Cutoff,
     Answer,
+    #[serde(skip)]
+    Tools,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -142,15 +144,7 @@ impl Report<'_> {
 enum Value {
     Scalar(Rc<Scalar>),
     Session(usize),
-    Trigger,
-    Measurement,
-    Batch,
-    Part(usize),
-    Request(usize),
-    Attempt(usize),
-    SummaryReply(usize),
-    Candidate,
-    Report(bool),
+    Summary(u64, summary::Handle),
     Policy,
     Role,
     ToolSet,
@@ -160,6 +154,7 @@ enum Value {
     Receipt(u64),
     Reply(u64, Reply),
     Classified(u64, Reply),
+    Calls(u64),
     Answer(Rc<String>),
 }
 impl Value {
@@ -174,6 +169,12 @@ impl Value {
 }
 type Step<T> = Result<T, &'static str>;
 type Fields<'a> = BTreeMap<&'a str, Value>;
+
+#[derive(Clone, Copy)]
+struct Grants {
+    model: bool,
+    fixture_tools: bool,
+}
 
 struct Host<'h> {
     adapter: Option<&'h mut dyn text::Adapter>,
@@ -216,7 +217,7 @@ impl Host<'_> {
         &mut self,
         kind: &str,
         args: Fields<'_>,
-        granted: bool,
+        grants: Grants,
     ) -> Step<(&'static str, Fields<'static>)> {
         // Finalization is the only turn-bound operation permitted after
         // settlement. Consume its token without reactivating the turn.
@@ -275,7 +276,7 @@ impl Host<'_> {
                 "ready"
             }
             "Ask" => {
-                out.insert("reply", self.ask(&args["context"], granted)?);
+                out.insert("reply", self.ask(&args["context"], grants.model)?);
                 "replied"
             }
             "ClassifyText" | "Classify" => {
@@ -287,6 +288,11 @@ impl Host<'_> {
                 }
                 out.insert("result", Value::Classified(t, r));
                 match r {
+                    Reply::Tools if kind == "Classify" && grants.fixture_tools => {
+                        out.insert("calls", Value::Calls(t));
+                        "tools"
+                    }
+                    Reply::Tools => return Err("SG301"),
                     Reply::Empty => "empty",
                     Reply::Cutoff => "cutoff",
                     Reply::Answer => "final",
@@ -302,7 +308,7 @@ impl Host<'_> {
                 let answer = if let Some(host) = self.adapter.as_deref_mut() {
                     match (r, host.perform(Action::Finish)?) {
                         (Reply::Answer, Observation::Answer(text)) => Some(text),
-                        (Reply::Cutoff | Reply::Empty, Observation::Ready) => None,
+                        (Reply::Cutoff | Reply::Tools | Reply::Empty, Observation::Ready) => None,
                         _ => return Err("UnexpectedObservation"),
                     }
                 } else {
@@ -324,7 +330,7 @@ impl Host<'_> {
                         );
                         "empty"
                     }
-                    Reply::Cutoff => "more",
+                    Reply::Cutoff | Reply::Tools => "more",
                     Reply::Answer => {
                         out.insert(
                             "answer",
@@ -334,22 +340,13 @@ impl Host<'_> {
                     }
                 }
             }
+            _ if summary::supports(kind) => {
+                return self.summary_step(kind, args, grants.model);
+            }
             _ if self.script.profile == Profile::Full && full::supports(kind) => {
-                return self.full_step(kind, args, granted);
+                return self.full_step(kind, args, grants);
             }
-            _ => {
-                if kind == "MeasureContext" {
-                    self.notify(Action::Measure)?;
-                }
-                return self.batch.step(
-                    kind,
-                    args,
-                    self.script.summary.as_ref().ok_or("SG302")?,
-                    self.turns,
-                    self.active,
-                    granted,
-                );
-            }
+            _ => return Err("SG302"),
         };
         Ok((outcome, out))
     }
@@ -477,14 +474,18 @@ impl<'a> Run<'a, '_> {
         name: &'a str,
         frame_id: usize,
         arguments: Fields<'a>,
-        parent_grant: bool,
+        parent: Grants,
     ) -> Result<Fields<'a>, &'a str> {
         let agent = &self.program.agents()[name];
-        let granted = parent_grant && agent.needs.contains_key("model");
+        let granted = Grants {
+            model: parent.model && agent.needs.contains_key("model"),
+            fixture_tools: parent.fixture_tools
+                && agent.needs.get("workspace.shell") == Some(&true),
+        };
         if agent
             .needs
             .iter()
-            .any(|(k, opt)| !*opt && (k != "model" || !granted))
+            .any(|(k, opt)| !*opt && (k != "model" || !granted.model))
         {
             return Err("SG301");
         }
@@ -568,7 +569,15 @@ impl<'a> Run<'a, '_> {
             return Err("SG301");
         }
         let mut out = BTreeMap::new();
-        for (k, v) in self.invoke(name, 0, arguments, grant)? {
+        let grants = Grants {
+            model: grant,
+            fixture_tools: self
+                .host
+                .adapter
+                .as_deref()
+                .is_some_and(text::Adapter::fixture_tools),
+        };
+        for (k, v) in self.invoke(name, 0, arguments, grants)? {
             let value = match v {
                 Value::Scalar(s) => (*s).clone(),
                 Value::Answer(text) => Scalar::Text((*text).clone()),

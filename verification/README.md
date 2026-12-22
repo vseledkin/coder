@@ -1303,6 +1303,21 @@ Mutations drop resumed history, erase refusal accounting or fabricate usage.
 The driver compares normalized request JSON and durable transcripts directly;
 Lean checks the bounded projections, not arbitrary HTTP, storage or prices.
 
+[Recovery](Coder/Sigil/Recovery.lean) and the [local HTTP driver](../benchmarks/sigil/compact.rs)
+add `sigilRecovery`. Each row records exit (answer, context full, turn limit,
+spending limit = 0–3), main sends, summary sends, reported summaries, archives,
+settled main turns, automatic skips and post-probe checks. Child site IDs use
+the `sigilFrames` order. The suffix is `0` for unknown cost or `1` and a
+synthetic microdollar total. `ProviderCache.total` uses the measured read count,
+short/extended writes, generated output and the fixture's low tariff for each
+40-input request. A rising price threshold triggers the two- and three-chunk
+cases; it does not determine the tier of the provider-reported usage.
+
+The 20 bounded cases compare actual Full and graph I/O, with a seeded restart
+intent, not a proof of storage atomicity. Four mutations introduce an early
+send, allow a repeated forced replacement, ignore a cap or remove the cache
+discount. The historical comparison is opt-in and uses the original master CLI.
+
 ## Work planner
 
 [WorkPlanner.lean](Coder/WorkPlanner.lean) specifies a bounded checkpoint
@@ -1317,3 +1332,11 @@ boundary, short and extended writes, missing reads, slots, settlement, stale
 tickets and retries. The mutation removes 28 price units from a four-worker
 wave by ignoring its merge. These are synthetic inputs; the model does not
 verify the statistical calibration or the behavior of real workers.
+
+[Sigil tool batches](Coder/Sigil/Tools.lean) check permission, duplicate
+rejection, incomplete calls and once-only prefix recovery. `sigilTools`
+compares [actual processes](../benchmarks/sigil/tools.rs): terminal class,
+HTTP and durable call counts, recorded tools and exits, observed output logs,
+recoveries and ordered output codes. Mutations launch a skipped call, release
+a duplicate or repeat an interrupted effect. This tests selected kill points,
+not arbitrary filesystem failures.

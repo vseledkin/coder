@@ -1,4 +1,4 @@
-//! Narrow synchronous adapter for tool-free Full text turns.
+//! Narrow synchronous adapter for Full fixture turns.
 //!
 //! The interpreter chooses the operation. Only the host can produce an
 //! observation, and no operation conveys an endpoint, command or credential.
@@ -14,23 +14,52 @@ pub enum Action<'a> {
     Begin,
     PrepareEdit,
     CheckCost,
-    Measure,
+    AutomaticGate,
+    OverflowGate,
+    Summary(SummaryOp),
+    Recover,
     Prepare,
-    Send,
+    Send { fixture_tools: bool },
     Decode,
     Accept,
+    Reserve,
+    Perform,
     Finish,
     RecordRefusal,
     AccountUnusable,
+}
+
+/// A single operation in a tool-free summary batch. The host retains all
+/// prompt, receipt and replacement data, including unsuccessful attempts.
+#[derive(Debug, Clone, Copy)]
+pub enum SummaryOp {
+    Measure,
+    Plan,
+    Preflight,
+    Next,
+    Admit,
+    Send,
+    Settle,
+    Append,
+    Validate,
+    Commit,
+    Failure,
 }
 
 /// Observations are not control destinations or grants.
 #[derive(Debug)]
 pub enum Observation {
     Ready,
+    Overflow,
+    Skip,
+    /// The selected operation did not produce a usable result.
+    Blocked,
+    /// Transport failed, but the provider supplied usage.
+    ReportedFailure,
     Empty,
     Cutoff,
     Final,
+    Tools,
     Refusal,
     Unusable,
     Answer(String),
@@ -38,6 +67,10 @@ pub enum Observation {
 
 /// Caller-owned adapter, with the raw response kept outside the graph.
 pub trait Adapter {
+    /// Host opt-in is independent of the graph's optional shell declaration.
+    fn fixture_tools(&self) -> bool {
+        false
+    }
     /// Execute a bounded operation or return a payload-free failure code.
     ///
     /// # Errors
@@ -57,11 +90,8 @@ pub fn execute<'a>(
         profile: Profile::Full,
         grants: vec!["model".into()],
         turn_limit: turns.into(),
-        // Allow up to 32 visits per requested text turn plus setup and exit.
-        activation_limit: (turns as usize)
-            .saturating_mul(32)
-            .saturating_add(8)
-            .min(10_000),
+        // Include child activations for ordered, multi-part summaries.
+        activation_limit: (turns as usize).saturating_mul(128).min(10_000),
         ..Script::default()
     };
     crate::interpret(

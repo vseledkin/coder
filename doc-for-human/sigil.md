@@ -8,7 +8,7 @@ Coder Scope is the optional native egui viewer. Implement mechanisms in Rust
 and compose behavior in Sigil. A Sigil agent is itself a reusable node.
 
 **Status:** the [Rust interpreter](../benchmarks/sigil/README.md) runs
-synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
+synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
 cover a subset. Full Coding execution, Teams and Scope remain design targets.
 
 **One program, many tasks.** The program defines roles, decisions, allowed

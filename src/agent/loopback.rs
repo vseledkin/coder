@@ -1,6 +1,6 @@
 //! Run graph-selected Full text turns against a local Responses fixture.
 //!
-//! No credentials, tools, hooks, user settings, ambient provider or caller URL.
+//! No credentials, arbitrary shell, hooks, user settings or caller URL.
 //! The adapter retains opaque messages and usage until the graph settles them.
 
 // Rust guideline compliant 2026-08-12
@@ -19,7 +19,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use sigil_lang::Program;
-use sigil_runtime::text::{self, Action, Adapter, Observation};
+use sigil_runtime::text::{self, Action, Adapter, Observation, SummaryOp};
 use std::{fs, num::NonZeroU16, os::unix::fs::DirBuilderExt, path::Path, process::ExitCode};
 
 const MARKER: &str = ".sigil-loopback-v1";
@@ -54,6 +54,10 @@ enum Phase {
     Begun,
     Edited,
     Checked,
+    Compacting,
+    Rejected,
+    Overflow,
+    Replaced,
     Measured,
     Admitted,
     Prepared,
@@ -62,6 +66,8 @@ enum Phase {
     Unusable,
     Decoded,
     Accepted,
+    Reserved,
+    Performed,
     Closed,
 }
 
@@ -78,6 +84,13 @@ struct Local<'a> {
     usage: Option<Value>,
     phase: Phase,
     answer: Option<String>,
+    batch: crate::compaction::graph::Batch,
+    latched: bool,
+    fault: Option<anyhow::Error>,
+    tools: Vec<Value>,
+    seen: std::collections::HashSet<String>,
+    reservation: Option<super::Reservation>,
+    invalid: Option<&'static str>,
 }
 
 impl Local<'_> {
@@ -88,7 +101,7 @@ impl Local<'_> {
         );
         let dir = directory(self.path)?;
         let route = self.http.route;
-        let mut record = Record::new(route, false, dir.clone(), "")?;
+        let mut record = Record::new(route, !self.tools.is_empty(), dir.clone(), "")?;
         record.cwd = dir.clone();
         record.id = dir
             .file_name()
@@ -148,18 +161,57 @@ impl Local<'_> {
                     Phase::Admitted
                 };
             }
-            (Phase::Checked, Action::Measure) => {
-                ensure!(
-                    crate::compaction::full_fits(s, route, &[])?,
-                    "Summary required outside loopback text profile"
-                );
-                self.phase = Phase::Measured;
+            (Phase::Checked, Action::AutomaticGate) if self.latched => {
+                self.phase = Phase::Admitted;
+                return Ok(Observation::Skip);
+            }
+            (Phase::Overflow, Action::OverflowGate) if self.latched => {
+                return Ok(Observation::Skip);
+            }
+            (Phase::Checked, Action::AutomaticGate) | (Phase::Overflow, Action::OverflowGate) => {
+                self.batch = crate::compaction::graph::Batch::new(self.phase == Phase::Overflow);
+                self.phase = Phase::Compacting;
+            }
+            (Phase::Compacting, Action::Summary(op)) => {
+                let result =
+                    match self
+                        .batch
+                        .perform(op, s, &mut self.http, self.control, &self.tools)
+                    {
+                        Ok(observation) => observation,
+                        Err(error) if matches!(op, SummaryOp::Failure) => {
+                            self.fault = Some(error);
+                            self.phase = Phase::Closed;
+                            return Ok(Observation::Blocked);
+                        }
+                        Err(error) => return Err(error),
+                    };
+                match (op, &result) {
+                    (SummaryOp::Commit, Observation::Ready) if self.batch.forced() => {
+                        self.phase = Phase::Replaced
+                    }
+                    (SummaryOp::Measure | SummaryOp::Plan, Observation::Blocked)
+                    | (SummaryOp::Commit | SummaryOp::Failure, Observation::Ready) => {
+                        self.phase = Phase::Measured
+                    }
+                    _ => {}
+                }
+                return Ok(result);
+            }
+            (Phase::Replaced, Action::Recover) => {
+                self.latched = true;
+                self.checkpoint = None;
+                self.phase = Phase::Idle;
             }
             (Phase::Admitted, Action::Prepare) => {
-                self.checkpoint = Some(crate::compaction::checkpoint(s, route, &[]));
+                self.checkpoint = Some(crate::compaction::checkpoint(s, route, &self.tools));
                 self.phase = Phase::Prepared;
             }
-            (Phase::Prepared, Action::Send) => {
+            (Phase::Prepared, Action::Send { fixture_tools }) => {
+                ensure!(
+                    fixture_tools != self.tools.is_empty(),
+                    "Missing local tool declaration"
+                );
                 self.control.check()?;
                 ensure!(self.usage.is_none(), "Unsettled response");
                 s.log(json!({"type":"model_call","turn":s.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
@@ -167,21 +219,39 @@ impl Local<'_> {
                     &self.http,
                     &s.items,
                     &s.instructions,
-                    &[],
+                    &self.tools,
                     &s.record.cwd,
                     &s.anthropic_ends,
                 );
                 s.meter.observe(self.http.timing.take());
+                if result
+                    .as_ref()
+                    .is_err_and(|e| e.is::<crate::transport::Overflow>())
+                {
+                    self.phase = Phase::Rejected;
+                    return Ok(Observation::Ready);
+                }
                 let reply = result?;
                 self.usage = Some(reply.usage().clone());
                 self.received = Some(reply);
                 self.phase = Phase::Received;
             }
+            (Phase::Rejected, Action::Decode) => {
+                self.phase = Phase::Overflow;
+                return Ok(Observation::Overflow);
+            }
             (Phase::Received, Action::Decode) => {
                 let reply = self.received.take().context("No new response")?;
                 let (category, discarded) = reply.refusal_metadata();
                 let turn = match reply.decode(&s.items, &mut s.anthropic_ends) {
-                    Ok(t) if t.calls.is_empty() => t,
+                    Ok(t) if t.calls.is_empty() || !self.tools.is_empty() => {
+                        if t.calls.iter().any(|c| !self.seen.insert(c.id.clone())) {
+                            self.invalid = Some("Duplicate tool call ID");
+                            self.phase = Phase::Unusable;
+                            return Ok(Observation::Unusable);
+                        }
+                        t
+                    }
                     Err(e) if e.is::<Refusal>() => {
                         s.log(json!({"type":"refusal","category":category,"discarded_blocks":discarded}))?;
                         self.phase = Phase::Refusal;
@@ -193,13 +263,16 @@ impl Local<'_> {
                         return Ok(Observation::Unusable);
                     }
                 };
-                let observed = if turn.cutoff.is_some() {
+                let observed = if !turn.calls.is_empty() {
+                    Observation::Tools
+                } else if turn.cutoff.is_some() {
                     Observation::Cutoff
                 } else if crate::progress::visible(&turn.text) {
                     Observation::Final
                 } else {
                     Observation::Empty
                 };
+                self.latched = false;
                 self.turn = Some(turn);
                 self.phase = Phase::Decoded;
                 return Ok(observed);
@@ -220,14 +293,34 @@ impl Local<'_> {
                 s.extra["compaction_usage"] = checkpoint;
                 self.phase = Phase::Accepted;
             }
-            (Phase::Accepted, Action::Finish) => {
-                let mut turn = self.turn.take().context("Missing turn")?;
-                let visible = crate::progress::visible(&turn.text);
-                let done = turn.cutoff.is_none() && visible;
-                if visible {
+            (Phase::Accepted, Action::Reserve) if !self.tools.is_empty() => {
+                let turn = self.turn.as_mut().context("No tool turn")?;
+                ensure!(!turn.calls.is_empty(), "Missing tool calls");
+                if crate::progress::visible(&turn.text) {
                     s.log(json!({"type":"assistant","text":turn.text}))?;
                 }
-                if turn.cutoff.is_none() && !visible {
+                self.reservation = Some(super::reserve(s, route, turn)?);
+                self.phase = Phase::Reserved;
+            }
+            (Phase::Reserved, Action::Perform) if !self.tools.is_empty() => {
+                let token = self.reservation.take().context("No durable reservation")?;
+                let turn = self.turn.as_mut().context("No tool turn")?;
+                super::perform(token, s, route, self.control, turn, crate::shell::fixture)?;
+                self.phase = Phase::Performed;
+            }
+            (Phase::Accepted | Phase::Performed, Action::Finish) => {
+                let mut turn = self.turn.take().context("Missing turn")?;
+                let visible = crate::progress::visible(&turn.text);
+                ensure!(
+                    turn.calls.is_empty() == (self.phase == Phase::Accepted),
+                    "Tool batch not completed"
+                );
+                let complete = turn.calls.is_empty() && turn.cutoff.is_none();
+                let done = complete && visible;
+                if visible && turn.calls.is_empty() {
+                    s.log(json!({"type":"assistant","text":turn.text}))?;
+                }
+                if complete && !visible {
                     turn.items.retain(|item| item["role"] == "user");
                 }
                 turn.record_cutoff(route)?;
@@ -248,8 +341,14 @@ impl Local<'_> {
 }
 
 impl Adapter for Local<'_> {
+    fn fixture_tools(&self) -> bool {
+        !self.tools.is_empty()
+    }
     fn perform(&mut self, action: Action<'_>) -> Result<Observation, &'static str> {
-        self.apply(action).map_err(|_| "LoopbackFailure")
+        self.apply(action).map_err(|error| {
+            self.fault = Some(error);
+            "LoopbackFailure"
+        })
     }
 }
 
@@ -258,17 +357,46 @@ pub(crate) fn run(
     path: &Path,
     port: NonZeroU16,
     limit: u32,
+    fixtures: bool,
+    policy: serde_json::Map<String, Value>,
     prompt: &str,
 ) -> Result<ExitCode> {
     ensure!(!prompt.trim().is_empty(), "Provide a nonempty message");
     let isolated = tempfile::tempdir()?;
     let store = Store(isolated.path().to_owned());
-    let settings = json!({
+    let mut settings = json!({
         "provider":RESPONSES, "api_base":format!("http://127.0.0.1:{port}"),
         "auth":"none", "model":"local", "stream":false, "project_instructions":false,
         "mid_turn_steering":false, "max_turns":limit, "request_max_retries":0,
         "stream_max_retries":0, "unbounded_connection_retries":false
     });
+    for (key, value) in policy {
+        ensure!(
+            matches!(
+                key.as_str(),
+                "compaction"
+                    | "context_window"
+                    | "max_output_tokens"
+                    | "max_cost_usd"
+                    | "pricing_per_token"
+            ),
+            "Unsupported loopback policy setting"
+        );
+        settings[key] = value;
+    }
+    let tools = if fixtures {
+        ensure!(
+            program
+                .agents()
+                .get("Coder")
+                .is_some_and(|a| a.needs.get("workspace.shell") == Some(&true)),
+            "Missing optional shell declaration"
+        );
+        settings["status_line"] = json!(false);
+        vec![crate::shell::spec()]
+    } else {
+        vec![]
+    };
     let cli = Cli {
         timeout_s: Some(15),
         ..Cli::default()
@@ -299,6 +427,13 @@ pub(crate) fn run(
         usage: None,
         phase: Phase::Idle,
         answer: None,
+        batch: Default::default(),
+        latched: false,
+        fault: None,
+        tools,
+        seen: Default::default(),
+        reservation: None,
+        invalid: None,
     };
     let report = text::execute(program, "Coder", prompt.to_owned(), limit, &mut local);
     let pending = local.usage.is_some();
@@ -306,7 +441,23 @@ pub(crate) fn run(
     let Some(session) = local.session.as_mut() else {
         bail!("Loopback entry rejected before session startup");
     };
+    if let Err(error) = local.batch.close(session, &route) {
+        local.fault = Some(error);
+    }
     let (status, summary) = match report.exit() {
+        _ if local.fault.is_some() => {
+            let error = local.fault.as_ref().context("Missing host fault")?;
+            let summary = match error.downcast_ref::<super::Limit>() {
+                Some(super::Limit::Cost(cap)) => format!("max_cost_usd={cap} reached"),
+                _ => "Loopback text task failed".into(),
+            };
+            (super::stop_status(error), summary)
+        }
+        "InvalidReply" if !pending => (
+            "error",
+            local.invalid.unwrap_or("Loopback text task failed").into(),
+        ),
+        "ContextFull" if !pending => ("context_full", super::context_full(session)),
         "success" if report.succeeded() && !pending && local.answer.is_some() => (
             "replied",
             local.answer.take().context("Missing final answer")?,
@@ -333,7 +484,7 @@ pub(crate) fn run(
     let mut output = result;
     output["graph"] = serde_json::to_value(report)?;
     ui_println!("{output}");
-    Ok(if status == "error" {
+    Ok(if matches!(status, "error" | "stopped_usage_limit") {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

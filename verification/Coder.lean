@@ -18,6 +18,8 @@ import Coder.Sigil.Replay
 import Coder.Sigil.Frames
 import Coder.Sigil.Full
 import Coder.Sigil.Loopback
+import Coder.Sigil.Recovery
+import Coder.Sigil.Tools
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments

@@ -12,7 +12,7 @@ acceptance**. A lower price never excuses a failed task or a forbidden effect.
 [review fixtures](../benchmarks/sigil/README.md), a Scope mockup and initial
 Lean consistency proofs exist. The Rust checker validates `coder.sgl` and
 its compaction child. The interpreter runs scripted Core subgraphs and one
-[automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted and loopback Full](../benchmarks/sigil/README.md#full-comparison) cover text turns in `Coder`, not all Coding behavior. No remote dispatch, safety kernel or desktop yet.
+[automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted and loopback Full](../benchmarks/sigil/README.md#full-comparison) cover text turns in `Coder`. The loopback host also exercises [automatic and forced compaction](../benchmarks/sigil/README.md#loopback-compaction), not all Coding behavior. No remote dispatch, safety kernel or desktop yet.
 
 This is the tracking file. The linked designs explain why. Keep the numbered
 IDs stable. Mark a box only when its specific deliverable exists; attach a
@@ -134,6 +134,10 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 - [x] **07.9** Preserve the native Full control and [compare the supplied program](../benchmarks/sigil/README.md#full-comparison) with the original master binary, current default and explicit Full on six synthetic text-turn cases. Check native-only resume separately. This does not close 07.1–07.8.
 
 - [x] **07.10 · G2.1** Run the supplied `Coder` graph through the [loopback text host](../src/agent/loopback.rs). Compare six HTTP request histories, durable transcripts, selected accounting, terminal results and a fresh-process resume with independent Full controls. Check failure settlement against [Lean](../verification/Coder/Sigil/Loopback.lean). No automatic rewrite, paid dispatch or tools.
+
+- [x] **07.11 · G2.2** Execute `CompactContext` one operation at a time for automatic and forced Full batches. [Compare HTTP and durable state](../benchmarks/sigil/compact.rs) across 20 local cases with [independent Lean projections](../verification/Coder/Sigil/Recovery.lean). Manual entry, projected policies and exhaustive storage faults remain outside this slice; keep 07.7 and P-C open.
+
+- [x] **07.12 · G2.3** Compare [ordered tool batches and interrupted recovery](../benchmarks/sigil/tools.rs) with [Lean](../verification/Coder/Sigil/Tools.lean) and the three native controls (D10–D11). Fixed operations only; no arbitrary shell grant or general tool parity.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

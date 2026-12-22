@@ -6,7 +6,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Action, Fields, Host, Observation, Reply, Step, Value};
+use super::{Action, Fields, Grants, Host, Observation, Reply, Step, Value};
 
 pub(super) fn supports(kind: &str) -> bool {
     matches!(
@@ -28,7 +28,6 @@ pub(super) fn supports(kind: &str) -> bool {
             | "AccountUnusable"
             | "RepairImage"
             | "RestoreAccepted"
-            | "OverflowGate"
             | "Restore"
             | "ReserveBatch"
             | "PerformOrdered"
@@ -40,7 +39,7 @@ impl Host<'_> {
         &mut self,
         kind: &str,
         args: Fields<'_>,
-        granted: bool,
+        grants: Grants,
     ) -> Step<(&'static str, Fields<'static>)> {
         let mut out = Fields::new();
         let turn = self.turns;
@@ -67,14 +66,16 @@ impl Host<'_> {
             }
             "SendAttempt" => {
                 let scripted = if self.adapter.is_some() {
-                    if !granted {
+                    if !grants.model {
                         return Err("SG301");
                     }
-                    self.notify(Action::Send)?;
+                    self.notify(Action::Send {
+                        fixture_tools: grants.fixture_tools,
+                    })?;
                     self.calls += 1;
                     None
                 } else {
-                    let Value::Reply(_, reply) = self.ask(&args["view"], granted)? else {
+                    let Value::Reply(_, reply) = self.ask(&args["view"], grants.model)? else {
                         return Err("SG103");
                     };
                     Some(reply)
@@ -96,9 +97,11 @@ impl Host<'_> {
                         .ok_or("SG103")?
                         .perform(Action::Decode)?
                     {
+                        Observation::Overflow => return Ok(("overflow", out)),
                         Observation::Empty => Reply::Empty,
                         Observation::Cutoff => Reply::Cutoff,
                         Observation::Final => Reply::Answer,
+                        Observation::Tools if grants.fixture_tools => Reply::Tools,
                         failure @ (Observation::Refusal | Observation::Unusable) => {
                             out.insert("receipt", Value::Receipt(t));
                             return Ok((
@@ -132,6 +135,21 @@ impl Host<'_> {
                     Action::AccountUnusable
                 })?;
                 "recorded"
+            }
+            "ReserveBatch" | "PerformOrdered" => {
+                if !grants.fixture_tools {
+                    return Err("SG301");
+                }
+                if !matches!(args["calls"],Value::Calls(t) if t==turn) {
+                    return Err("SG103");
+                }
+                if kind == "ReserveBatch" {
+                    self.notify(Action::Reserve)?;
+                    "durable"
+                } else {
+                    self.notify(Action::Perform)?;
+                    "completed"
+                }
             }
             "DeliverNext" => "done",
             _ => return Err("SG302"),

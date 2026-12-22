@@ -1,0 +1,435 @@
+//! Exercise fixed tool operations with real CLI processes and private task
+//! directories. Kill after visible output but before durable completion.
+
+// Rust guideline compliant 2026-08-12
+
+use super::{Mode, child};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant},
+};
+use tiny_http::{Header, Response, Server};
+
+const CASES: [&str; 10] = [
+    "ordered",
+    "cutoff",
+    "partial",
+    "invalid",
+    "duplicate",
+    "reused",
+    "limit",
+    "denied",
+    "crash",
+    "prefix",
+];
+const PAUSE: &str = "printf alpha; exec /bin/sleep 1";
+
+fn call(id: &str, cmd: &str) -> Value {
+    json!({"type":"function_call","call_id":id,"name":"bash","arguments":json!({"command":cmd,"description":"Run the fixed local fixture operation"}).to_string()})
+}
+fn response(case: &str, n: usize) -> Result<Value> {
+    ensure!(n < 2, "surplus tool request");
+    let mut data = super::response(&json!("answer"))?;
+    if n == 1 && case != "reused" {
+        return Ok(data);
+    }
+    let a = call("a", "printf alpha");
+    let mut b = call("b", "printf beta");
+    let batch = match case {
+        "ordered" => vec![a, b],
+        "cutoff" | "partial" => {
+            data["status"] = json!("incomplete");
+            data["incomplete_details"] = json!({"reason":"max_output_tokens"});
+            if case == "cutoff" {
+                b["status"] = json!("incomplete");
+            } else {
+                b["arguments"] = json!("{");
+            }
+            vec![a, b]
+        }
+        "invalid" => {
+            let mut broken = a;
+            broken["arguments"] = json!("{");
+            b["name"] = json!("unsupported");
+            vec![broken, b, call("c", "exit 7")]
+        }
+        "duplicate" => vec![a, call("a", "printf beta")],
+        "reused" | "limit" => vec![a],
+        "denied" => vec![call("a", "printf alpha; printf denied")],
+        "crash" => vec![call("a", PAUSE), b],
+        "prefix" => vec![a, call("b", PAUSE)],
+        _ => bail!("unknown fixture"),
+    };
+    data["output"] = json!(batch);
+    Ok(data)
+}
+
+// Normalize only the timed suffix of completed fixture calls. Do not hide
+// output, exit status, tool ID, skipped slots, order or cutoff notices.
+fn normalize(items: &mut Value) -> Result<Vec<u64>> {
+    let mut slots = vec![];
+    for item in items.as_array_mut().context("missing native history")? {
+        if item["type"] != "function_call_output" {
+            continue;
+        }
+        let text = item["output"].as_str().context("missing result slot")?;
+        let id =
+            if let Some((body, secs)) = text.rsplit_once(", ").filter(|(_, s)| s.ends_with("s]")) {
+                ensure!(
+                    secs.trim_end_matches("s]").parse::<f64>()?.is_finite(),
+                    "invalid duration"
+                );
+                let code = match body {
+                    "alpha\n[exit 0" => 1,
+                    "beta\n[exit 0" => 2,
+                    "[exit 7" => 3,
+                    _ => bail!("unexpected fixture output"),
+                };
+                item["output"] = json!(format!("{body}]"));
+                code
+            } else if text.contains("cut off") {
+                4
+            } else if text.contains("not valid JSON") {
+                5
+            } else if text == "unknown tool unsupported" {
+                6
+            } else if text.contains("Interrupted before a result was recorded") {
+                7
+            } else if text.contains("Not a permitted loopback fixture") {
+                8
+            } else {
+                bail!("unexpected result slot")
+            };
+        slots.push(id);
+    }
+    Ok(slots)
+}
+
+#[derive(PartialEq)]
+struct Capture {
+    requests: Vec<Value>,
+    history: Value,
+    events: Vec<Value>,
+    logs: Vec<String>,
+    result: Value,
+    row: Vec<u64>,
+}
+
+fn launch(
+    bin: &Path,
+    mode: Mode<'_>,
+    root: &Path,
+    port: u16,
+    turns: u32,
+    message: &str,
+) -> Command {
+    let mut cmd = child(bin, root);
+    cmd.env("PATH", "/bin:/usr/bin");
+    if let Mode::Graph(program) = mode {
+        cmd.arg("--program").arg(program).args([
+            "--entry",
+            "Coder",
+            "-p",
+            message,
+            "--loopback-task",
+            "task",
+            "--loopback-port",
+            &port.to_string(),
+            "--loopback-turns",
+            &turns.to_string(),
+            "--loopback-tools",
+        ]);
+    } else {
+        if matches!(mode, Mode::Full) {
+            cmd.args(["--context-policy", "full"]);
+        }
+        cmd.args([
+            "--timeout-s",
+            "15",
+            "--allow-bash",
+            "run-session",
+            "task",
+            "--message",
+            message,
+            "--json",
+        ]);
+    }
+    cmd
+}
+
+fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let task = root.join("task");
+    let server =
+        Server::http("127.0.0.1:0").map_err(|_| anyhow::anyhow!("loopback unavailable"))?;
+    let port = server.server_addr().to_ip().context("local server")?.port();
+    let turns = if case == "limit" { 1 } else { 3 };
+    if !matches!(mode, Mode::Graph(_)) {
+        ensure!(case != "denied", "denial case is graph-only");
+        fs::create_dir(&task)?;
+        let cfg = json!({"provider":"openai-responses","api_base":format!("http://127.0.0.1:{port}"),"auth":"none","model":"local","workdir":".","mid_turn_steering":false,"stream":false,"status_line":false,"max_turns":turns,"shell_environment_policy":{"inherit":"none"},"request_max_retries":0,"stream_max_retries":0,"unbounded_connection_retries":false});
+        fs::write(task.join("config.json"), cfg.to_string())?;
+    }
+    let crash = matches!(case, "crash" | "prefix");
+    let log = root.join("events");
+    let mut requests = vec![];
+    let mut key = None;
+    let mut billing = None;
+    let outputs = task.join("log/outputs");
+    let pending = task.join(".state/pending.json");
+    for restart in 0..=usize::from(crash) {
+        let mut process = launch(
+            bin,
+            mode,
+            root,
+            port,
+            turns,
+            if restart == 0 { "test" } else { "follow-up" },
+        )
+        .stdout(fs::File::create(&log)?)
+        .spawn()?;
+        let start = Instant::now();
+        let capture = (|| -> Result<()> {
+            loop {
+                ensure!(start.elapsed() < Duration::from_secs(20), "fixture timeout");
+                if let Some(status) = process.try_wait()? {
+                    ensure!(
+                        !crash || restart == 1,
+                        "fixture finished before interruption"
+                    );
+                    ensure!(
+                        status.code() == Some(i32::from(matches!(case, "duplicate" | "reused"))),
+                        "unexpected tool exit"
+                    );
+                    return Ok(());
+                }
+                if crash && restart == 0 && requests.len() == 1 {
+                    let path = outputs.join(if case == "crash" {
+                        "t001_c1.txt"
+                    } else {
+                        "t001_c2.txt"
+                    });
+                    if fs::read_to_string(path).is_ok_and(|s| s.ends_with("\nalpha")) {
+                        process.kill()?;
+                        process.wait()?;
+                        let state: Value = serde_json::from_slice(&fs::read(&pending)?)?;
+                        let mut tail = state["tail"].clone();
+                        ensure!(
+                            normalize(&mut tail)?
+                                == if case == "crash" {
+                                    vec![7, 7]
+                                } else {
+                                    vec![1, 7]
+                                },
+                            "wrong reserved prefix"
+                        );
+                        billing = Some(
+                            state["stamp"]["id"]
+                                .as_str()
+                                .context("missing pending identity")?
+                                .to_owned(),
+                        );
+                        return Ok(());
+                    }
+                }
+                let Some(mut req) = server.recv_timeout(Duration::from_millis(5))? else {
+                    continue;
+                };
+                ensure!(
+                    req.url() == "/responses"
+                        && !req.headers().iter().any(|h| h.field.equiv("Authorization")),
+                    "unexpected route or credentials"
+                );
+                let mut body: Value = serde_json::from_reader(req.as_reader())?;
+                ensure!(
+                    body["tools"][0]["name"] == "bash"
+                        && body["tools"].as_array().is_some_and(|a| a.len() == 1),
+                    "wrong tool exposure"
+                );
+                let cache = body["prompt_cache_key"]
+                    .as_str()
+                    .context("missing cache key")?;
+                ensure!(
+                    key.get_or_insert_with(|| cache.to_owned()) == cache,
+                    "cache key changed"
+                );
+                body["prompt_cache_key"] = json!("SESSION");
+                let path = task.canonicalize()?.join("transcript.json");
+                let instructions = body["instructions"]
+                    .as_str()
+                    .context("missing instructions")?;
+                ensure!(
+                    instructions.contains(path.to_str().context("fixture path")?),
+                    "wrong transcript binding"
+                );
+                body["instructions"] = json!(
+                    instructions.replace(path.to_str().context("fixture path")?, "TRANSCRIPT")
+                );
+                normalize(&mut body["input"])?;
+                let reply = response(case, requests.len())?;
+                requests.push(body);
+                req.respond(
+                    Response::from_string(reply.to_string()).with_header(
+                        Header::from_bytes("Content-Type", "application/json")
+                            .map_err(|_| anyhow::anyhow!("fixture header"))?,
+                    ),
+                )?;
+            }
+        })();
+        if capture.is_err() {
+            let _ = process.kill();
+            let _ = process.wait();
+        }
+        capture?;
+    }
+    let result: Value = serde_json::from_str(
+        fs::read_to_string(log)?
+            .lines()
+            .last()
+            .context("missing tool result")?,
+    )?;
+    let status = match result["status"].as_str() {
+        Some("replied") if result["summary"] == "answer" => 0,
+        Some("error") if result["summary"] == "Duplicate tool call ID" => 1,
+        Some("stopped_max_turns") => 2,
+        _ => bail!("unexpected result {}", result["status"]),
+    };
+    if matches!(mode, Mode::Graph(_)) {
+        let sites = result["graph"]["visits"]
+            .as_array()
+            .context("missing graph trace")?
+            .iter()
+            .filter_map(|v| match v["site"].as_str() {
+                Some("reserve" | "tools") => v["outcome"].as_str(),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        ensure!(
+            sites
+                == if crash || case == "duplicate" {
+                    vec![]
+                } else {
+                    vec!["durable", "completed"]
+                },
+            "graph did not use ordered reservation"
+        );
+    }
+    ensure!(!pending.try_exists()?, "pending tail not merged");
+    let meta: Value = serde_json::from_slice(&fs::read(task.join(".state/meta.json"))?)?;
+    let mut history: Value = serde_json::from_slice(&fs::read(task.join("transcript.json"))?)?;
+    let slots = normalize(&mut history["items"])?;
+    let mut events = vec![];
+    let mut recovered = 0;
+    let mut ids = std::collections::HashSet::new();
+    for line in fs::read_to_string(task.join("log/journal.jsonl"))?.lines() {
+        let e: Value = serde_json::from_str(line)?;
+        match e["type"].as_str() {
+            Some("usage") => {
+                ensure!(
+                    ids.insert(
+                        e["billing_id"]
+                            .as_str()
+                            .context("missing billing identity")?
+                            .to_owned()
+                    ),
+                    "duplicate charge"
+                );
+                events.push(json!([
+                    "usage",
+                    e["input_tokens"],
+                    e["cached_tokens"],
+                    e["output_tokens"],
+                    e["cost_known"]
+                ]));
+            }
+            Some("recovery") => {
+                recovered += 1;
+                events.push(json!(["recovery"]));
+            }
+            Some("tool_start" | "tool_end") => events.push(json!([
+                e["type"],
+                e["call_id"],
+                e["args"],
+                e["exit_code"],
+                e["killed"]
+            ])),
+            _ => {}
+        }
+    }
+    ensure!(
+        ids.len() == requests.len() && billing.is_none_or(|id| ids.contains(&id)),
+        "lost or replayed receipt"
+    );
+    let mut paths = fs::read_dir(outputs)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<Result<Vec<_>, _>>()?;
+    paths.sort();
+    let logs = paths
+        .iter()
+        .map(fs::read_to_string)
+        .collect::<Result<Vec<_>, _>>()?;
+    if crash {
+        ensure!(
+            logs.last().is_some_and(|s| s.ends_with("\nalpha")),
+            "missing interrupted effect"
+        );
+    }
+    let mut row = vec![
+        status,
+        requests.len() as u64,
+        meta["model_calls"].as_u64().context("calls")?,
+        meta["tool_calls"].as_u64().context("tools")?,
+        meta["bash_calls"].as_u64().context("bash")?,
+        logs.len() as u64,
+        recovered,
+    ];
+    row.extend(slots);
+    let result = json!([
+        result["status"],
+        result["summary"],
+        meta["turn"],
+        meta["cached_tokens"],
+        meta["usage_complete"],
+        meta["cost_known"],
+        meta["cost_usd"]
+    ]);
+    Ok(Capture {
+        requests,
+        history,
+        events,
+        logs,
+        result,
+        row,
+    })
+}
+
+pub(super) fn compare(bin: &Path, program: &Path, master: Option<&Path>) -> Result<Vec<Vec<u64>>> {
+    let mut rows = vec![];
+    for case in CASES {
+        let graph = run(bin, Mode::Graph(program), case)
+            .with_context(|| format!("graph tool case {case}"))?;
+        if case != "denied" {
+            for (path, mode) in [(bin, Mode::Full), (bin, Mode::Default)]
+                .into_iter()
+                .chain(master.map(|m| (m, Mode::Default)))
+            {
+                let native =
+                    run(path, mode, case).with_context(|| format!("native tool case {case}"))?;
+                ensure!(native.requests == graph.requests, "wire mismatch in {case}");
+                ensure!(
+                    native.history == graph.history,
+                    "transcript mismatch in {case}"
+                );
+                ensure!(native == graph, "tool event or result mismatch in {case}");
+            }
+        }
+        rows.push(graph.row);
+    }
+    eprintln!("Full: 9 ordered tool cases matched; graph-only denial checked");
+    Ok(rows)
+}

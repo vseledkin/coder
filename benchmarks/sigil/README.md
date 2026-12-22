@@ -3,7 +3,7 @@
 [Language specification](../../doc-for-human/sigil-language-specification.md) · [Implementation checklist](../../doc-for-human/implementation-plan.md) · [Pre-interpreter baseline](baseline.toml)
 
 **Runnable now:** [Coder with scripted and loopback Full text turns](#full-comparison), Echo, BoundedLoop, Retry, [NestedRetry](nested-retry.sgl)
-and an [automatic compaction probe](#automatic-compaction-probe). The [independent CLI driver](../sigil_replay.rs)
+an [automatic compaction probe](#automatic-compaction-probe) and [HTTP compaction](#loopback-compaction). The [independent CLI driver](../sigil_replay.rs)
 uses [cases.json](cases.json) to run each execution twice with an empty `PATH`, no
 credentials and a disposable missing home directory. It checks byte-for-byte
 repeatability, process exit, typed output, visit serials and observed calls. `execute` describes nine synthetic cases, including a rejected
@@ -100,13 +100,13 @@ done
 The task path must be new on first use. Later invocations resume that marked
 fixture directory, including the transcript, meter and provider session ID.
 Use a private trusted directory, not a normal Coder session or a sandbox for
-untrusted files. Each invocation sends the full history to the explicitly
+untrusted files. Each invocation may send session history and summary prompts to the explicitly
 selected local port. Stdout is one JSON result with native-style `status`,
 `summary`, `usage` and a `graph` report. `--loopback-turns` is 1–64 (default
 1); a turn-limit stop is not a process error. Neither a script nor a graph
 can select a URL or grant tools. The host uses an isolated store, no auth,
-no proxy, no redirects, no hooks and no retries. Above-threshold compaction,
-steering, non-Responses providers and tool execution are unsupported.
+no proxy, no redirects, no hooks and no retries. Steering, non-Responses
+providers and general shell execution are unsupported.
 
 The driver checks receipt counts in the journal, a measured cache read of 8
 out of 40 input tokens, a measured zero on resume and 2 output tokens per
@@ -116,6 +116,72 @@ graph exit after a completed send retains one receipt without adding an answer.
 An interrupted envelope is one HTTP request but no delivered reply or reported
 usage; this is not proof of zero cost. These checks do not cover process death
 during settlement or paid services.
+
+### Loopback tools
+
+Only `--loopback-tools` together with the agent's `workspace.shell?`
+declaration enables fixture dispatch. The host advertises the native Bash
+schema for wire comparison but selects **only** these exact built-ins:
+`printf alpha`, `printf beta`, `exit 7`, `printf alpha; exec /bin/sleep 1`.
+It supplies constant shell source, a cleared environment with session paths,
+no hooks and the fixture directory. Other commands return a denial; without
+opt-in the tool reply is unusable. This is not an arbitrary-shell sandbox.
+
+[The driver](tools.rs) compares nine cases: ordered calls, two incomplete
+cutoffs, malformed arguments with an unknown tool and a nonzero exit,
+duplicate and reused IDs, turn exhaustion, and two process kills. It observes
+output files before killing the CLI, checks both pending slots and resumes
+in a fresh process. A placeholder can coexist with real output; recovery
+merges the saved prefix without relaunching or duplicating its receipt.
+Only the graph runs the additional command-denial case. No price is inferred.
+
+### Loopback compaction
+
+`make benchmark-sigil-full PROGRAM=benchmarks/sigil/coder.sgl` also runs
+[20 HTTP compaction comparisons](compact.rs). The graph invokes the actual
+`CompactContext` definition at `auto` and `forced`. The Rust host owns the
+session, summary prompts, tariff, caps and archive; the graph cannot provide
+any of those as credentials or handles. The native control uses its own loop.
+
+For manual testing, pass `--loopback-policy FILE` on **each** fixture launch.
+It accepts only `compaction`, `context_window`, `max_output_tokens`,
+`pricing_per_token` and `max_cost_usd` using native task settings. Example:
+
+```json
+{"context_window":20000,"compaction":{"enabled":true,"threshold_tokens":1000,"keep_recent_tokens":1}}
+```
+
+Use a trusted fixture server capable of answering both summary and main
+requests. A summary request is tool-free with its own output cap. The host
+archives the prior transcript in `log/outputs` only after validating a smaller
+candidate and checking the on-disk transcript. A forced replacement consumes
+a new outer turn. The next turn skips the automatic probe until a decoded
+response clears that latch. A second overflow before decode stops the task.
+
+| Fixture family | Cases | What is compared |
+| --- | ---: | --- |
+| Automatic and rejected replacements | 4 | Success, empty summary, larger candidate, concurrent transcript edit |
+| Transport and recovery | 5 | Ambiguous timeout, rejection, reported failure, blocked later prompt, restart with durable intent |
+| Limits and ordered batches | 5 | Cap after summary, cap before second part, two and three parts, insufficient output headroom |
+| Overflow | 6 | No cut, replacement and retry, repeated overflow, exact turn limit, invalid summary, decoded cutoff re-arms probes |
+
+The fixture compares normalized request bodies, cache identity, selected
+journal charges and totals, terminal state, transcripts and archive contents.
+The pending-prompt hash comes from the second native HTTP request. Restart
+uses a seeded interrupted submission, not a process kill during a disk write.
+The 4,800-token rising tariff triggers chunking; role labels count toward the
+11,008-byte part boundary. The 21,000-byte and 22,000-byte assistant payloads
+therefore give two and three parts respectively.
+
+All **reported** requests in this suite have 40 total input, 3 short and 2
+extended writes, and 2 output tokens. Summaries have 8 cache reads (27 ordinary
+input), main replies have measured zero (35 ordinary). At the synthetic low
+tier of 2/1/3/5/4 microdollars per ordinary/read/short/extended/output token,
+a summary costs 89 microdollars and a main reply 97. A successful one-part
+rewrite plus answer therefore measures 186 microdollars; a two-part run 275.
+Missing or ambiguous charges remain unknown. These are fixture costs, not
+invoices, savings estimates or evidence of summary quality. No remote service,
+manual `/compact`, projected context or shell tool is tested on this path.
 
 ### Scripted text host
 

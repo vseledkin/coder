@@ -175,6 +175,29 @@ pub(crate) fn call(
     control: &Control,
     log: Option<&Path>,
 ) -> Outcome {
+    dispatch(name, arguments, session, control, log, false)
+}
+
+/// Fixed local fixture operations only. Never run provider text, load a
+/// profile, inherit a startup file or look up a program in the task PATH.
+pub(crate) fn fixture(
+    name: &str,
+    arguments: &str,
+    session: Option<&Path>,
+    control: &Control,
+    log: Option<&Path>,
+) -> Outcome {
+    dispatch(name, arguments, session, control, log, true)
+}
+
+fn dispatch(
+    name: &str,
+    arguments: &str,
+    session: Option<&Path>,
+    control: &Control,
+    log: Option<&Path>,
+    fixture: bool,
+) -> Outcome {
     let Some(path) = session else {
         return Outcome::skipped("Tool unavailable. Nothing was run.".into());
     };
@@ -183,7 +206,7 @@ pub(crate) fn call(
     }
     match serde_json::from_str::<Args>(arguments) {
         Ok(args) => {
-            let output = execute(args, path, control, log)
+            let output = execute(args, path, control, log, fixture)
                 .unwrap_or_else(|e| Outcome::skipped(format!("bash: {e}")));
             crate::terminal::tool_end(
                 if control.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
@@ -203,7 +226,13 @@ pub(crate) fn call(
     }
 }
 
-fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) -> Result<Outcome> {
+fn execute(
+    args: Args,
+    session: &Path,
+    control: &Control,
+    log: Option<&Path>,
+    fixture: bool,
+) -> Result<Outcome> {
     let raw = if args.timeout_s.is_null() {
         &control.bash_timeout
     } else {
@@ -214,7 +243,20 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
     control.check()?;
     // Prepare the environment before a hook can run, a log can be created,
     // or the terminal can suggest that the command actually started.
-    let mut command = if control.check_dir.is_some() {
+    let source = if fixture {
+        match args.command.as_str() {
+            "printf alpha" => "printf alpha",
+            "printf beta" => "printf beta",
+            "exit 7" => "exit 7",
+            // The bounded delay lets the driver stop the worker after its
+            // first observable effect but before it checkpoints the result.
+            "printf alpha; exec /bin/sleep 1" => "printf alpha; exec /bin/sleep 1",
+            _ => anyhow::bail!("Not a permitted loopback fixture operation. Nothing was run."),
+        }
+    } else {
+        args.command.as_str()
+    };
+    let mut command = if fixture || control.check_dir.is_some() {
         let mut command = Command::new("/bin/sh");
         command.arg("-c");
         command
@@ -228,6 +270,7 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         command
     };
     let cwd = match (&control.acp, &control.task) {
+        _ if fixture => session.to_owned(),
         (Some(s), _) => s.cwd.clone(),
         (_, Some(task)) => {
             std::fs::create_dir_all(&task.workdir)
@@ -236,7 +279,7 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         }
         _ => std::env::current_dir()?,
     };
-    if control.check_dir.is_none() {
+    if !fixture && control.check_dir.is_none() {
         if let Err(error) = crate::hooks::run(
             session,
             &cwd,
@@ -283,7 +326,9 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         .map(|t| t.home.as_path())
         .or_else(|| session.parent().and_then(Path::parent))
         .ok_or_else(|| anyhow::anyhow!("Invalid session path"))?;
-    if let Some(work) = &control.check_dir {
+    if fixture {
+        command.current_dir(session).env_clear();
+    } else if let Some(work) = &control.check_dir {
         ensure!(
             args.command == crate::maintenance::CHECK_COMMAND,
             "Only the connectivity check command is allowed"
@@ -300,7 +345,7 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
         .env("CODER_SESSION", session)
         .env("CODER_HOME", home)
         .env("FREEHAND_SESSION", session)
-        .arg(&args.command)
+        .arg(source)
         .stdin(Stdio::null())
         .stdout(file.try_clone()?)
         .stderr(file.try_clone()?)
@@ -364,7 +409,7 @@ fn execute(args: Args, session: &Path, control: &Control, log: Option<&Path>) ->
     } else {
         format!("[exit {code}, {:.1}s]", duration.as_secs_f64())
     };
-    if control.check_dir.is_none() {
+    if !fixture && control.check_dir.is_none() {
         let _ = crate::hooks::run(
             session,
             &cwd,

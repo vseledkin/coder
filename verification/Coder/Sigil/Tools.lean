@@ -1,0 +1,54 @@
+import Coder.Journal
+import Coder.Sigil.Loopback
+
+/-! Ordered fixture effects. The durable prefix counts recorded results, not
+actual launches: the worker may die after an observable effect but before
+writing its result. Restoring a pending tail never authorizes a replay. -/
+namespace Coder.SigilTools
+
+inductive Call | alpha | beta | nonzero | incomplete | malformed | unknown | denied
+  deriving DecidableEq
+
+def runnable : Call → Bool
+  | .alpha | .beta | .nonzero => true
+  | _ => false
+
+def release (grant : Bool) (seen ids : List Nat) (calls : List Call) : List Call :=
+  if grant && (seen ++ ids).Nodup && ids.length == calls.length then calls.filter runnable else []
+
+theorem no_grant (seen ids : List Nat) (cs : List Call) : release false seen ids cs = [] := by
+  simp [release]
+
+theorem duplicate_blocks (seen ids : List Nat) (cs : List Call) (bad : ¬(seen ++ ids).Nodup) :
+    release true seen ids cs = [] := by simp [release,bad]
+
+theorem incomplete_blocked (grant : Bool) (seen ids : List Nat) (cs : List Call) :
+    .incomplete ∉ release grant seen ids cs := by
+  unfold release; split <;> simp [runnable]
+
+theorem prefix_once (s : Journal.Ledger) (xs : List Bool) :
+    let p := Journal.checkpoint s xs
+    Journal.recover (Journal.recover s p) p =
+      ⟨s.generation + 1, ⟨s.totals.tools + xs.length, s.totals.bash + xs.count true⟩,s.replies + 1⟩ := by
+  dsimp only
+  rw [Journal.once, Journal.recovered_prefix]
+
+def code : Call → Nat
+  | .alpha => 1 | .beta => 2 | .nonzero => 3 | .incomplete => 4
+  | .malformed => 5 | .unknown => 6 | .denied => 8
+
+-- Status, HTTP replies, durable model calls, tool results, recorded Bash
+-- exits, observed process logs, recoveries and the final ordered output slots.
+def row (status replies : Nat) (calls : List Call) (interrupted := 0) :=
+  let counters := (calls.map runnable).foldl Journal.record {}
+  let crashed := decide (interrupted > 0)
+  [status,replies,replies,counters.tools,counters.bash,counters.bash + crashed.toNat,crashed.toNat] ++
+    calls.map code ++ List.replicate interrupted 7
+
+def cases := [row 0 2 [.alpha,.beta], row 0 2 [.alpha,.incomplete],
+  row 0 2 [.alpha,.incomplete], row 0 2 [.malformed,.unknown,.nonzero],
+  row 1 1 [], row 1 2 [.alpha], row 2 1 [.alpha], row 0 2 [.denied],
+  row 0 2 [] 2, row 0 2 [.alpha] 1]
+end Coder.SigilTools
+
+def Coder.sigilTools := SigilTools.cases

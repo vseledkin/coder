@@ -17,9 +17,15 @@ pub(super) struct Offline {
     /// Use a dedicated local fixture session, never a normal user session
     #[arg(long, requires_all=["program","entry","prompt","loopback_port"],conflicts_with_all=["script","input"])]
     loopback_task: Option<PathBuf>,
-    /// Local fake Responses server at 127.0.0.1 (no credentials or tools)
+    /// Permit only the built-in, fixed loopback tool fixtures (never arbitrary Bash)
+    #[arg(long, requires = "loopback_task")]
+    loopback_tools: bool,
+    /// Local fake Responses server at 127.0.0.1 (no credentials)
     #[arg(long, requires = "loopback_task")]
     loopback_port: Option<std::num::NonZeroU16>,
+    /// Fixture-only compaction, context window, output cap, pricing and spending settings
+    #[arg(long, requires = "loopback_task")]
+    loopback_policy: Option<PathBuf>,
     /// Bound the number of loopback turns (default 1)
     #[arg(long,requires="loopback_task",value_parser=clap::value_parser!(u32).range(1..=64))]
     loopback_turns: Option<u32>,
@@ -105,6 +111,12 @@ pub(super) fn dispatch(cli: &super::Cli, inspect: Option<&Inspect>) -> Result<Ex
                 opts.loopback_port
                     .ok_or_else(|| anyhow!("Missing loopback port"))?,
                 opts.loopback_turns.unwrap_or(1),
+                opts.loopback_tools,
+                opts.loopback_policy
+                    .as_deref()
+                    .map(json)
+                    .transpose()?
+                    .unwrap_or_default(),
                 cli.prompt
                     .as_deref()
                     .ok_or_else(|| anyhow!("Missing prompt"))?,
