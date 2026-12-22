@@ -247,6 +247,13 @@ pub(crate) struct View {
 }
 
 impl View {
+    pub(crate) fn fits(&self, tools: &[Value], limit: u64) -> bool {
+        tokens(&self.items)
+            .saturating_add(tokens(tools))
+            .saturating_add((self.instructions.chars().count() as u64).div_ceil(4))
+            <= limit
+    }
+
     pub(crate) fn new(s: &Session, r: &Route, policy: Policy, recall: bool) -> Self {
         if policy.host() {
             let (plan, items, instructions) = core::cache::Plan::prepare(s, r, policy, recall);

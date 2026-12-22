@@ -127,13 +127,40 @@ It supplies constant shell source, a cleared environment with session paths,
 no hooks and the fixture directory. Other commands return a denial; without
 opt-in the tool reply is unusable. This is not an arbitrary-shell sandbox.
 
-[The driver](tools.rs) compares nine cases: ordered calls, two incomplete
+[The driver](tools.rs) compares ten cases: ordered calls, two incomplete
 cutoffs, malformed arguments with an unknown tool and a nonzero exit,
-duplicate and reused IDs, turn exhaustion, and two process kills. It observes
+duplicate and reused IDs, turn exhaustion, SIGINT, and two process kills. It observes
 output files before killing the CLI, checks both pending slots and resumes
 in a fresh process. A placeholder can coexist with real output; recovery
 merges the saved prefix without relaunching or duplicating its receipt.
-Only the graph runs the additional command-denial case. No price is inferred.
+SIGINT instead exits 130: the first slot says `bash: Interrupted` without
+an exit code, its output file already contains `alpha`, and the second slot
+remains a placeholder. Only the graph runs the additional command-denial case. No price is inferred.
+
+### Repair and projection
+
+[Ten additional Full comparisons](tools.rs) begin with one fixed tool call.
+Reject prior reasoning on the last available turn: a repair rebuilds the
+view and resends without another outer iteration or progress visit. Reject
+again or supply no removable material and the task fails. Inject an edited
+transcript while request one is in flight: HTTP 400 image and input errors
+restore the accepted revision with the tool result once; HTTP 422 image
+rejection removes the image instead. Restoring consumes another iteration.
+Completed malformed messages and explicit refusals both retain their usage,
+but only refusal produces `stopped_refusal`. These are unpriced fixtures.
+
+Use `--loopback-policy FILE` with e.g. `{"context_policy":"hybrid"}` for
+a projected session. [18 separate comparisons](projection.rs) run only
+against **current native Coder**. Historical master has no policy selector.
+Five three-process replays inspect raw input and note presence; four short
+resume cases exercise host-managed policies. The hybrid fixture projects
+12,000 characters of assistant evidence below a 1,800-token threshold and
+keeps the journal. A first recall marker restores the original for one
+request. The second marker leaves no visible answer: stop on a two-turn
+limit, or issue a third, projected request with a three-turn limit.
+Each of `cache-first`, `economic` and `adaptive` has two pinned failures:
+local oversize sends nothing; remote overflow sends once, without a reported
+receipt. Neither authorizes a summary or archive. No savings are inferred.
 
 ### Loopback compaction
 
@@ -144,7 +171,7 @@ session, summary prompts, tariff, caps and archive; the graph cannot provide
 any of those as credentials or handles. The native control uses its own loop.
 
 For manual testing, pass `--loopback-policy FILE` on **each** fixture launch.
-It accepts only `compaction`, `context_window`, `max_output_tokens`,
+It accepts only `context_policy`, `compaction`, `context_window`, `max_output_tokens`,
 `pricing_per_token` and `max_cost_usd` using native task settings. Example:
 
 ```json

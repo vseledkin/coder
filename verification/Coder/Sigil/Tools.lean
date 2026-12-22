@@ -45,10 +45,20 @@ def row (status replies : Nat) (calls : List Call) (interrupted := 0) :=
   [status,replies,replies,counters.tools,counters.bash,counters.bash + crashed.toNat,crashed.toNat] ++
     calls.map code ++ List.replicate interrupted 7
 
+-- SIGINT is not process death: the shell returns an interruption without
+-- an exit code even though the external sink changed. Keep
+-- the suffix pending and close the turn in the same invocation.
+def cancelled (suffix : Nat) :=
+  let counters := Journal.record {} false
+  [4,1,1,counters.tools,counters.bash,1,0,9] ++ List.replicate suffix 7
+
+theorem cancelled_suffix (n : Nat) : (cancelled n).drop 8 = List.replicate n 7 := by
+  simp [cancelled]
+
 def cases := [row 0 2 [.alpha,.beta], row 0 2 [.alpha,.incomplete],
   row 0 2 [.alpha,.incomplete], row 0 2 [.malformed,.unknown,.nonzero],
   row 1 1 [], row 1 2 [.alpha], row 2 1 [.alpha], row 0 2 [.denied],
-  row 0 2 [] 2, row 0 2 [.alpha] 1]
+  row 0 2 [] 2, row 0 2 [.alpha] 1, cancelled 1]
 end Coder.SigilTools
 
 def Coder.sigilTools := SigilTools.cases

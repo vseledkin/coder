@@ -44,34 +44,55 @@ impl Host<'_> {
         let mut out = Fields::new();
         let turn = self.turns;
         if let Some(view) = args.get("view")
-            && !matches!(view,Value::View(t) if *t==turn)
+            && !matches!(view,Value::View(t,id) if *t==turn && *id==self.views)
         {
             return Err("SG103");
         }
         if let Some(attempt) = args.get("attempt")
-            && !matches!(attempt,Value::MainAttempt(t,_) if *t==turn)
+            && !matches!(attempt,Value::MainAttempt(t,id,_) if *t==turn && *id==self.calls)
         {
             return Err("SG103");
         }
         let label = match kind {
-            // Neither profile has queued input, steering or projected views.
+            // Neither profile has queued input or steering.
             "PrepareEdit" => {
                 self.notify(Action::PrepareEdit)?;
                 "ready"
             }
-            "DrainSteering" | "BeforeRequest" | "ProjectionGuard" => "ready",
+            "DrainSteering" | "BeforeRequest" => "ready",
+            "ProjectionGuard" => match self.adapter.as_deref_mut() {
+                None => "ready",
+                Some(host) => match host.perform(Action::ProjectionGuard)? {
+                    Observation::Ready => "ready",
+                    Observation::Pinned => "tooLarge",
+                    _ => return Err("UnexpectedObservation"),
+                },
+            },
+            "Restore" if matches!(args["request"],Value::Recall(t) if t==turn) => {
+                self.notify(Action::Restore)?;
+                "restored"
+            }
             "CheckCost" => {
                 self.notify(Action::CheckCost)?;
                 "allowed"
             }
             "SendAttempt" => {
+                let mut outcome = "returned";
                 let scripted = if self.adapter.is_some() {
                     if !grants.model {
                         return Err("SG301");
                     }
-                    self.notify(Action::Send {
-                        fixture_tools: grants.fixture_tools,
-                    })?;
+                    match self
+                        .adapter
+                        .as_deref_mut()
+                        .ok_or("SG103")?
+                        .perform(Action::Send {
+                            fixture_tools: grants.fixture_tools,
+                        })? {
+                        Observation::Ready => {}
+                        Observation::BadReasoning => outcome = "badReasoning",
+                        _ => return Err("UnexpectedObservation"),
+                    }
                     self.calls += 1;
                     None
                 } else {
@@ -80,12 +101,47 @@ impl Host<'_> {
                     };
                     Some(reply)
                 };
-                out.insert("attempt", Value::MainAttempt(turn, scripted));
-                "returned"
+                out.insert("attempt", Value::MainAttempt(turn, self.calls, scripted));
+                outcome
+            }
+            "RepairReasoning" => match self
+                .adapter
+                .as_deref_mut()
+                .ok_or("SG302")?
+                .perform(Action::RepairReasoning)?
+            {
+                Observation::Ready => "repaired",
+                Observation::Blocked => "unresolved",
+                _ => return Err("UnexpectedObservation"),
+            },
+            "RepairImage" | "RestoreAccepted" => {
+                if !matches!(args["rejection"],Value::Rejection(t,id) if t==turn && id==self.calls)
+                {
+                    return Err("SG103");
+                }
+                let image = kind == "RepairImage";
+                let action = if image {
+                    Action::RepairImage
+                } else {
+                    Action::RestoreAccepted
+                };
+                match self
+                    .adapter
+                    .as_deref_mut()
+                    .ok_or("SG302")?
+                    .perform(action)?
+                {
+                    Observation::Ready => {
+                        self.active = None;
+                        if image { "repaired" } else { "restored" }
+                    }
+                    Observation::Blocked => "rejected",
+                    _ => return Err("UnexpectedObservation"),
+                }
             }
             "DrainContinuations" => "drained",
             "DecodeBatch" => {
-                let Value::MainAttempt(t, reply) = args["attempt"] else {
+                let Value::MainAttempt(t, id, reply) = args["attempt"] else {
                     return Err("SG103");
                 };
                 let result = if let Some(reply) = reply {
@@ -97,7 +153,19 @@ impl Host<'_> {
                         .ok_or("SG103")?
                         .perform(Action::Decode)?
                     {
+                        failure @ (Observation::BadInput | Observation::BadImage) => {
+                            out.insert("rejection", Value::Rejection(t, id));
+                            return Ok((
+                                if matches!(failure, Observation::BadImage) {
+                                    "badImage"
+                                } else {
+                                    "badInput"
+                                },
+                                out,
+                            ));
+                        }
                         Observation::Overflow => return Ok(("overflow", out)),
+                        Observation::Recall => Reply::Recall,
                         Observation::Empty => Reply::Empty,
                         Observation::Cutoff => Reply::Cutoff,
                         Observation::Final => Reply::Answer,

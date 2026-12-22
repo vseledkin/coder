@@ -75,7 +75,7 @@ Before considering any optimization, compare the loop iteration, wire requests,
 main and summary charges, tool effects, recovery, projected context and final
 status independently. A returned answer is not a verification certificate.
 Do not claim parity for interactive, ACP, resume or any context policy until
-its own comparisons pass. Never silently switch to the legacy loop.
+its own comparisons pass. Never silently switch to the legacy loop. See the [support matrix](sigil-parity.md#executable-support-matrix) for the bounded repair and projection comparisons.
 
 ### Second move: agents outside software development
 

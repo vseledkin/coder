@@ -223,13 +223,28 @@ restrictions. Never attribute speculative savings to the baseline.
 | H05 | [Transport](../src/transport.rs) and [decoders](../src/agent.rs) | Responses, Chat, Anthropic and Copilot request shapes, routing, auth refresh, stream assembly, choice selection, interrupted writes, retries/backoff, websocket fallback, stop reasons and native tool pairs. |
 | H06 | [Session lifecycle](../src/session.rs) | Result journaling, hooks and adaptive task close on every surface. Preserve `stopped_max_turns`, `stopped_max_cost`, `stopped_usage_limit`, `stopped_refusal`, `context_full`, `interrupted` and `error`. Do not reduce them to one `failed`. |
 
+### Executable support matrix
+
+| Surface or policy | Sigil coverage | Independent native comparison |
+| --- | --- | --- |
+| Offline scripted `Coder` | Full text scripts; no actual grants | Six case projections |
+| Loopback Responses, Full | Marked task directory, fresh-process resume, text, repair, compaction, fixed tools, cancellation | Historical master, native default and explicit Full, 46 HTTP cases |
+| Full, marked, rolling, hybrid, selective | Three-process history projection; hybrid fit and one-shot recall | Current native policy settings only |
+| Core, cache-first, economic, adaptive | Short resume; both pinned rejection paths for the three checkpoint policies | Current native policy settings only |
+| Ordinary CLI, interactive, `run-session`, ACP, maintenance, preview | No Sigil replacement; native paths remain available independently | Not an interpreter fallback |
+| Remote providers, authenticated or streaming calls, WebSocket steering, hooks, general shell, manual `/compact` | Not supported by the loopback host | Outside this comparison |
+
+These rows are fixture coverage, not certification of policy equivalence.
+
 ## 5. Scripted comparison cases to capture first
 
 This is the target inventory, not a claim of full coverage. The [loopback
 compaction driver](../benchmarks/sigil/compact.rs) exercises D01 (`split`),
 D02 (`pending`, `restart`), D03 (`cap`, `split-cap`), D06 (`repeat`) and D07
-(`limit`) against independent native controls. D10 and D11 have [process and restart evidence](../benchmarks/sigil/tools.rs). D14 has partial text-host
-coverage. The remaining cases are proposed traces. Assume a valid session,
+(`limit`) against independent native controls. [Tool and repair comparisons](../benchmarks/sigil/tools.rs) cover D08–D11 and D14;
+D08 compares progress visits, not a timed interactive reminder. [Projection
+comparisons](../benchmarks/sigil/projection.rs) exercise D04, D05 and D12
+against current native Coder. D13 and D15 remain open. Assume a valid session,
 enough turns, no queued messages or unrelated retries unless specified.
 Record the reference result first. Count attempts separately from billing;
 the fixture supplies usage and rejection facts. Do not compare wall clocks.

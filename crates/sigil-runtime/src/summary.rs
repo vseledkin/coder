@@ -133,6 +133,7 @@ impl Host<'_> {
             } else {
                 Action::AutomaticGate
             })? {
+                Observation::Pinned if forced => return Ok(("pinned", Fields::new())),
                 Observation::Skip => {
                     return Ok((if forced { "repeat" } else { "skip" }, Fields::new()));
                 }

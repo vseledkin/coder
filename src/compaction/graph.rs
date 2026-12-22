@@ -97,7 +97,18 @@ impl Batch {
         let r = http.route;
         if matches!(op, SummaryOp::Measure) {
             let measured = Measurement::new(s, r, tools)?;
-            let required = self.force.is_some() || !measured.fits();
+            let policy = control.context_policy;
+            let required = if self.forced() {
+                true
+            } else if measured.fits() {
+                false
+            } else if policy != crate::agent::context::Policy::Full
+                && let Some(limit) = measured.policy.limit
+            {
+                !crate::agent::context::View::new(s, r, policy, false).fits(tools, limit)
+            } else {
+                true
+            };
             self.measurement = Some(measured);
             return Ok(required);
         }

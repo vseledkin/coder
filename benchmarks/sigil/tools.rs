@@ -14,7 +14,7 @@ use std::{
 };
 use tiny_http::{Header, Response, Server};
 
-const CASES: [&str; 10] = [
+const CASES: [&str; 11] = [
     "ordered",
     "cutoff",
     "partial",
@@ -25,11 +25,63 @@ const CASES: [&str; 10] = [
     "denied",
     "crash",
     "prefix",
+    "cancel",
+];
+const REPAIRS: [&str; 10] = [
+    "reason",
+    "repeat-reason",
+    "no-reason",
+    "rollback",
+    "strip",
+    "bad-input",
+    "rollback-limit",
+    "no-image",
+    "refusal",
+    "malformed",
 ];
 const PAUSE: &str = "printf alpha; exec /bin/sleep 1";
 
 fn call(id: &str, cmd: &str) -> Value {
     json!({"type":"function_call","call_id":id,"name":"bash","arguments":json!({"command":cmd,"description":"Run the fixed local fixture operation"}).to_string()})
+}
+// Inject an edit while the first tool response is still in flight. The
+// accepted revision must acquire the new result even when restored later.
+fn repair_reply(case: &str, n: usize, path: &Path) -> Result<(u16, Value)> {
+    ensure!(n < 3, "surplus repair request");
+    let mut data = super::response(&json!("answer"))?;
+    if n == 0 {
+        if matches!(case, "rollback" | "strip" | "bad-input" | "rollback-limit") {
+            let edit = json!({"items":[{"role":"user","content":[{"type":"input_text","text":"edited"},{"type":"input_image","image_url":"data:image/png;base64,YQ=="}]}]});
+            fs::write(path, edit.to_string())?;
+        }
+        let a = call("a", "printf alpha");
+        data["output"] = if matches!(case, "reason" | "repeat-reason") {
+            json!([{"type":"reasoning","encrypted_content":"fixture"},a])
+        } else {
+            json!([a])
+        };
+    } else if n == 1 || case == "repeat-reason" {
+        let code = match case {
+            "reason" | "repeat-reason" | "no-reason" => "invalid_encrypted_content",
+            "bad-input" => "invalid_input",
+            "refusal" | "malformed" => {
+                return Ok((
+                    200,
+                    super::response(&json!(if case == "refusal" {
+                        "refusal"
+                    } else {
+                        "invalid"
+                    }))?,
+                ));
+            }
+            _ => "invalid_image",
+        };
+        return Ok((
+            if case == "strip" { 422 } else { 400 },
+            json!({"error":{"message":code,"code":code}}),
+        ));
+    }
+    Ok((200, data))
 }
 fn response(case: &str, n: usize) -> Result<Value> {
     ensure!(n < 2, "surplus tool request");
@@ -60,7 +112,7 @@ fn response(case: &str, n: usize) -> Result<Value> {
         "duplicate" => vec![a, call("a", "printf beta")],
         "reused" | "limit" => vec![a],
         "denied" => vec![call("a", "printf alpha; printf denied")],
-        "crash" => vec![call("a", PAUSE), b],
+        "crash" | "cancel" => vec![call("a", PAUSE), b],
         "prefix" => vec![a, call("b", PAUSE)],
         _ => bail!("unknown fixture"),
     };
@@ -91,6 +143,8 @@ fn normalize(items: &mut Value) -> Result<Vec<u64>> {
                 };
                 item["output"] = json!(format!("{body}]"));
                 code
+            } else if text == "bash: Interrupted" {
+                9
             } else if text.contains("cut off") {
                 4
             } else if text.contains("not valid JSON") {
@@ -168,7 +222,13 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
     let server =
         Server::http("127.0.0.1:0").map_err(|_| anyhow::anyhow!("loopback unavailable"))?;
     let port = server.server_addr().to_ip().context("local server")?.port();
-    let turns = if case == "limit" { 1 } else { 3 };
+    let repair = REPAIRS.contains(&case);
+    let turns = match case {
+        "limit" => 1,
+        "reason" | "repeat-reason" | "rollback-limit" => 2,
+        _ => 3,
+    };
+    let mut delivered = 0;
     if !matches!(mode, Mode::Graph(_)) {
         ensure!(case != "denied", "denial case is graph-only");
         fs::create_dir(&task)?;
@@ -194,6 +254,7 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
         .stdout(fs::File::create(&log)?)
         .spawn()?;
         let start = Instant::now();
+        let mut signaled = false;
         let capture = (|| -> Result<()> {
             loop {
                 ensure!(start.elapsed() < Duration::from_secs(20), "fixture timeout");
@@ -203,10 +264,36 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
                         "fixture finished before interruption"
                     );
                     ensure!(
-                        status.code() == Some(i32::from(matches!(case, "duplicate" | "reused"))),
+                        status.code()
+                            == Some(if case == "cancel" {
+                                130
+                            } else {
+                                i32::from(matches!(
+                                    case,
+                                    "duplicate"
+                                        | "reused"
+                                        | "repeat-reason"
+                                        | "no-reason"
+                                        | "no-image"
+                                        | "malformed"
+                                ))
+                            }),
                         "unexpected tool exit"
                     );
                     return Ok(());
+                }
+                if case == "cancel"
+                    && !signaled
+                    && requests.len() == 1
+                    && fs::read_to_string(outputs.join("t001_c1.txt"))
+                        .is_ok_and(|s| s.ends_with("\nalpha"))
+                {
+                    use nix::{
+                        sys::signal::{Signal, kill},
+                        unistd::Pid,
+                    };
+                    kill(Pid::from_raw(i32::try_from(process.id())?), Signal::SIGINT)?;
+                    signaled = true;
                 }
                 if crash && restart == 0 && requests.len() == 1 {
                     let path = outputs.join(if case == "crash" {
@@ -270,14 +357,40 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
                 body["instructions"] = json!(
                     instructions.replace(path.to_str().context("fixture path")?, "TRANSCRIPT")
                 );
-                normalize(&mut body["input"])?;
-                let reply = response(case, requests.len())?;
+                let slots = normalize(&mut body["input"])?;
+                let (status, reply) = if repair {
+                    let n = requests.len();
+                    if n > 0 {
+                        ensure!(slots == [1], "lost or duplicate tool result on retry");
+                        let input = body["input"].to_string();
+                        ensure!(
+                            input.contains("encrypted_content")
+                                == (n == 1 && matches!(case, "reason" | "repeat-reason")),
+                            "wrong reasoning revision"
+                        );
+                        ensure!(
+                            input.contains("input_image")
+                                == (n == 1
+                                    && matches!(
+                                        case,
+                                        "rollback" | "strip" | "bad-input" | "rollback-limit"
+                                    )),
+                            "wrong image revision"
+                        );
+                    }
+                    repair_reply(case, n, &path)?
+                } else {
+                    (200, response(case, requests.len())?)
+                };
+                delivered += usize::from(status == 200);
                 requests.push(body);
                 req.respond(
-                    Response::from_string(reply.to_string()).with_header(
-                        Header::from_bytes("Content-Type", "application/json")
-                            .map_err(|_| anyhow::anyhow!("fixture header"))?,
-                    ),
+                    Response::from_string(reply.to_string())
+                        .with_status_code(status)
+                        .with_header(
+                            Header::from_bytes("Content-Type", "application/json")
+                                .map_err(|_| anyhow::anyhow!("fixture header"))?,
+                        ),
                 )?;
             }
         })();
@@ -296,10 +409,42 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
     let status = match result["status"].as_str() {
         Some("replied") if result["summary"] == "answer" => 0,
         Some("error") if result["summary"] == "Duplicate tool call ID" => 1,
+        Some("error") if repair => 1,
+        Some("stopped_refusal") if repair => 3,
         Some("stopped_max_turns") => 2,
+        Some("interrupted") if result["summary"] == "Interrupted" => 4,
         _ => bail!("unexpected result {}", result["status"]),
     };
     if matches!(mode, Mode::Graph(_)) {
+        if repair {
+            let visits = result["graph"]["visits"]
+                .as_array()
+                .context("missing repair trace")?;
+            let selected = |site: &str, outcome: &str| {
+                visits
+                    .iter()
+                    .filter(|v| v["site"] == site && v["outcome"] == outcome)
+                    .count()
+            };
+            ensure!(
+                selected("progress", "ready") == selected("turn", "ready")
+                    && selected("context", "ready") == requests.len(),
+                "wrong repair loop boundary"
+            );
+            let expected = match case {
+                "reason" | "repeat-reason" => ("reason", "repaired"),
+                "no-reason" => ("reason", "unresolved"),
+                "bad-input" => ("revert", "restored"),
+                "refusal" => ("refusal", "recorded"),
+                "malformed" => ("unusable", "recorded"),
+                "no-image" => ("image", "rejected"),
+                _ => ("image", "repaired"),
+            };
+            ensure!(
+                selected(expected.0, expected.1) == 1,
+                "missing graph repair operation"
+            );
+        }
         let sites = result["graph"]["visits"]
             .as_array()
             .context("missing graph trace")?
@@ -325,9 +470,28 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
     let slots = normalize(&mut history["items"])?;
     let mut events = vec![];
     let mut recovered = 0;
+    let mut counts = [0u64; 5];
     let mut ids = std::collections::HashSet::new();
     for line in fs::read_to_string(task.join("log/journal.jsonl"))?.lines() {
         let e: Value = serde_json::from_str(line)?;
+        if let Some(i) = [
+            "model_call",
+            "reasoning_recovery",
+            "transcript_revert",
+            "image_recovery",
+            "refusal",
+        ]
+        .iter()
+        .position(|name| e["type"] == *name)
+        {
+            counts[i] += 1;
+            events.push(json!([
+                e["type"],
+                e["count"],
+                e["category"],
+                e["discarded_blocks"]
+            ]));
+        }
         match e["type"].as_str() {
             Some("usage") => {
                 ensure!(
@@ -362,7 +526,7 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
         }
     }
     ensure!(
-        ids.len() == requests.len() && billing.is_none_or(|id| ids.contains(&id)),
+        ids.len() == delivered && billing.is_none_or(|id| ids.contains(&id)),
         "lost or replayed receipt"
     );
     let mut paths = fs::read_dir(outputs)?
@@ -373,7 +537,7 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
         .iter()
         .map(fs::read_to_string)
         .collect::<Result<Vec<_>, _>>()?;
-    if crash {
+    if crash || case == "cancel" {
         ensure!(
             logs.last().is_some_and(|s| s.ends_with("\nalpha")),
             "missing interrupted effect"
@@ -388,6 +552,14 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
         logs.len() as u64,
         recovered,
     ];
+    if repair {
+        ensure!(
+            logs.len() == 1 && row[3..6] == [1, 1, 1],
+            "wrong tool execution count"
+        );
+        row.truncate(3);
+        row.extend(counts);
+    }
     row.extend(slots);
     let result = json!([
         result["status"],
@@ -408,9 +580,14 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
     })
 }
 
-pub(super) fn compare(bin: &Path, program: &Path, master: Option<&Path>) -> Result<Vec<Vec<u64>>> {
+pub(super) fn compare(
+    bin: &Path,
+    program: &Path,
+    master: Option<&Path>,
+    repair: bool,
+) -> Result<Vec<Vec<u64>>> {
     let mut rows = vec![];
-    for case in CASES {
+    for &case in if repair { &REPAIRS[..] } else { &CASES[..] } {
         let graph = run(bin, Mode::Graph(program), case)
             .with_context(|| format!("graph tool case {case}"))?;
         if case != "denied" {
@@ -430,6 +607,10 @@ pub(super) fn compare(bin: &Path, program: &Path, master: Option<&Path>) -> Resu
         }
         rows.push(graph.row);
     }
-    eprintln!("Full: 9 ordered tool cases matched; graph-only denial checked");
+    if repair {
+        eprintln!("Full: 10 rejection, repair and settlement cases matched");
+    } else {
+        eprintln!("Full: 10 ordered tool cases matched; graph-only denial checked");
+    }
     Ok(rows)
 }

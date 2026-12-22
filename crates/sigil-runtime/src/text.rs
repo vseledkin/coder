@@ -19,8 +19,14 @@ pub enum Action<'a> {
     Summary(SummaryOp),
     Recover,
     Prepare,
+    ProjectionGuard,
+    Restore,
+    FinishView,
     Send { fixture_tools: bool },
+    RepairReasoning,
     Decode,
+    RepairImage,
+    RestoreAccepted,
     Accept,
     Reserve,
     Perform,
@@ -50,6 +56,11 @@ pub enum SummaryOp {
 #[derive(Debug)]
 pub enum Observation {
     Ready,
+    BadReasoning,
+    BadImage,
+    BadInput,
+    Pinned,
+    Recall,
     Overflow,
     Skip,
     /// The selected operation did not produce a usable result.

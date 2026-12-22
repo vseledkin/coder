@@ -798,6 +798,20 @@ fn deliver_queue(
     Ok(sent)
 }
 
+fn prepare_context(session: &mut Session, policy: context::Policy) {
+    context::start_task(session, policy);
+    if !policy.host()
+        && let Some(meta) = session.extra.as_object_mut()
+    {
+        meta.remove("core_anchor");
+    }
+    if !policy.notes()
+        && let Some(meta) = session.extra.as_object_mut()
+    {
+        meta.remove("context_memory");
+    }
+}
+
 pub fn run(
     store: &Store,
     settings: &Value,
@@ -811,12 +825,7 @@ pub fn run(
     let mut http = Transport::new(store, route, oauth, Some(control))?;
     http.configure_session(session)?;
     let policy = control.context_policy;
-    context::start_task(session, policy);
-    if !policy.host()
-        && let Some(meta) = session.extra.as_object_mut()
-    {
-        meta.remove("core_anchor");
-    }
+    prepare_context(session, policy);
     let projected = policy != context::Policy::Full;
     if !projected {
         http.configure_steering(&session.record.config["mid_turn_steering"]);
@@ -826,11 +835,6 @@ pub fn run(
     }
     let mut recall = false;
     let mut recalled = false;
-    if !policy.notes()
-        && let Some(meta) = session.extra.as_object_mut()
-    {
-        meta.remove("context_memory");
-    }
     let tools = if session.record.agent {
         vec![shell::spec()]
     } else {

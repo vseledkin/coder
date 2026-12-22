@@ -52,7 +52,11 @@ an empty string. This graph has no model or shell capability.
   recovery or tool operation fails rather than emulating success. No implicit
   call to the old agent loop. The separately selected [loopback fixture](../benchmarks/sigil/README.md#loopback-text-host) supplies a local Responses transport and persistent task for
   Full text turns and [ordered automatic and overflow summary batches](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). Its grant comes only from the CLI,
-  never from program data or a script.
+  never from program data or a script. Its [policy file](../benchmarks/sigil/README.md#repair-and-projection)
+  selects the context policy. Repairing rejected reasoning rebuilds the view
+  within the turn; each view and attempt gets a fresh identity. Image or
+  input repair consumes the turn. Recall grants one original-evidence view
+  per invocation, not another inference budget.
 - **Teams:** [Brief](../benchmarks/sigil/brief.sgl) adds structured groups and
   joins. Its syntax is reserved here so the design can be reviewed together.
   A Core-only implementation reports `UnsupportedFeature`, not serial emulation.

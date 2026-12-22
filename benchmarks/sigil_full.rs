@@ -8,6 +8,8 @@
 
 #[path = "sigil/compact.rs"]
 mod compact;
+#[path = "sigil/projection.rs"]
+mod projection;
 #[path = "sigil/tools.rs"]
 mod tools;
 
@@ -38,6 +40,10 @@ struct Args {
     recovery_observations: Option<PathBuf>,
     #[arg(long)]
     tool_observations: Option<PathBuf>,
+    #[arg(long)]
+    repair_observations: Option<PathBuf>,
+    #[arg(long)]
+    projection_observations: Option<PathBuf>,
 }
 
 #[derive(PartialEq)]
@@ -112,6 +118,15 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
         root.path().join("unsafe.json"),
         br#"{"api_base":"http://127.0.0.1"}"#,
     )?;
+    fs::write(
+        root.path().join("invalid.json"),
+        br#"{"context_policy":"invented"}"#,
+    )?;
+    let missing = root.path().join("missing.sgl");
+    fs::write(
+        &missing,
+        include_str!("sigil/coder.sgl").replace(", workspace.shell?", ""),
+    )?;
     for extra in [
         vec![],
         vec!["--allow-bash"],
@@ -119,12 +134,19 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
         vec!["--script", "-"],
         vec!["--loopback-turns", "65"],
         vec!["--loopback-policy", "unsafe.json"],
+        vec!["--loopback-policy", "invalid.json"],
+        vec!["--loopback-tools"],
     ] {
         let ordinary = extra.is_empty();
+        let missing_declaration = extra.first() == Some(&"--loopback-tools");
         let runtime_denial = ordinary || extra.first() == Some(&"--loopback-policy");
-        let status = child(bin, root.path())
+        let output = child(bin, root.path())
             .arg("--program")
-            .arg(program)
+            .arg(if missing_declaration {
+                &missing
+            } else {
+                program
+            })
             .args([
                 "--entry",
                 "Coder",
@@ -137,7 +159,17 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
             ])
             .args(extra)
             .stdout(Stdio::null())
-            .status()?;
+            .stderr(Stdio::piped())
+            .output()?;
+        let status = output.status;
+        if missing_declaration {
+            let diagnostic: Value = serde_json::from_slice(&output.stderr)?;
+            ensure!(
+                diagnostic["code"] == "SG301"
+                    && diagnostic["message"] == "shell effect not declared",
+                "wrong missing effect diagnostic"
+            );
+        }
         ensure!(
             status.code() == Some(if runtime_denial { 1 } else { 2 }),
             "wrong denial code for invalid loopback launch: {status}"
@@ -540,7 +572,15 @@ fn main() -> Result<()> {
             .cloned(),
     );
     ensure!(scenarios.len() == 6, "incomplete comparison inventory");
-    let tool_rows = tools::compare(&bin, &program, master.as_deref())?;
+    let repair_rows = tools::compare(&bin, &program, master.as_deref(), true)?;
+    if let Some(path) = args.repair_observations {
+        fs::write(path, serde_json::to_vec(&repair_rows)?)?;
+    }
+    let projections = projection::compare(&bin, &program)?;
+    if let Some(path) = args.projection_observations {
+        fs::write(path, serde_json::to_vec(&projections)?)?;
+    }
+    let tool_rows = tools::compare(&bin, &program, master.as_deref(), false)?;
     if let Some(path) = args.tool_observations {
         fs::write(path, serde_json::to_vec(&tool_rows)?)?;
     }

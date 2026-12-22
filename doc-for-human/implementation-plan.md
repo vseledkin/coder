@@ -124,7 +124,7 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 - [ ] **07.1** Complete the native nodes needed by [coder.sgl](../benchmarks/sigil/coder.sgl). No opaque wrapper around `agent::run`. Bind optional Bash only when granted; preserve ordered tool execution and incomplete-call handling.
 - [ ] **07.2** Drive both loops with identical fake provider, filesystem and tool observations. Compare ordered requests, cache-sensitive prefixes, tool arguments, approvals, usage, errors, checkpoints, saved history and exits.
 - [ ] **07.3** Cover refusals, retries, partial responses, context recall, compaction, interrupted tools, queued prompts, steering, cancellation and restart. Model each extension before claiming parity for it.
-- [ ] **07.4** Publish a support matrix for scripted tasks, interactive mode, ACP, resume and each context policy. Unknown or unsupported paths fail visibly; never silently switch execution engines.
+- [x] **07.4** Publish a [support matrix](sigil-parity.md#executable-support-matrix) for scripted tasks, interactive mode, ACP, resume and each context policy. Unknown or unsupported paths fail visibly; never silently switch execution engines.
 - [ ] **07.5 · Review C1** Inspect the smallest mismatch and the full offline parity report. Keep legacy behavior available. No default migration until step 16.
 
 - [x] **07.6** Inventory the Rust loop, compaction and caller contracts and make automatic and overflow compaction visible in the [target graph](../benchmarks/sigil/coder.sgl). This is a design audit, not executable parity.
@@ -138,6 +138,9 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 - [x] **07.11 · G2.2** Execute `CompactContext` one operation at a time for automatic and forced Full batches. [Compare HTTP and durable state](../benchmarks/sigil/compact.rs) across 20 local cases with [independent Lean projections](../verification/Coder/Sigil/Recovery.lean). Manual entry, projected policies and exhaustive storage faults remain outside this slice; keep 07.7 and P-C open.
 
 - [x] **07.12 · G2.3** Compare [ordered tool batches and interrupted recovery](../benchmarks/sigil/tools.rs) with [Lean](../verification/Coder/Sigil/Tools.lean) and the three native controls (D10–D11). Fixed operations only; no arbitrary shell grant or general tool parity.
+
+- [x] **07.13 · G2.4a** [Repair and projection](../benchmarks/sigil/README.md#repair-and-projection): D04–D05, D08–D09, D12 and D14 plus cooperative SIGINT. Verify one-shot recall, spending-independent request counts, preserved raw evidence, receipt and result boundaries. This does not complete 07.3, 07.7 or 07.8.
+- [ ] **07.14 · G2.4b** Compare acknowledged steering and manual recovery (D13 and D15) with trusted caller input; neither provider replies nor graph transitions can mint these permissions.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

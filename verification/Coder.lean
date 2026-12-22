@@ -20,6 +20,8 @@ import Coder.Sigil.Full
 import Coder.Sigil.Loopback
 import Coder.Sigil.Recovery
 import Coder.Sigil.Tools
+import Coder.Sigil.Repair
+import Coder.Sigil.Projection
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments

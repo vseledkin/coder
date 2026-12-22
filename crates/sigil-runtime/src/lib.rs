@@ -71,6 +71,8 @@ enum Reply {
     Cutoff,
     Answer,
     #[serde(skip)]
+    Recall,
+    #[serde(skip)]
     Tools,
 }
 
@@ -149,12 +151,14 @@ enum Value {
     Role,
     ToolSet,
     Turn(u64),
-    View(u64),
-    MainAttempt(u64, Option<Reply>),
+    View(u64, usize),
+    MainAttempt(u64, usize, Option<Reply>),
+    Rejection(u64, usize),
     Receipt(u64),
     Reply(u64, Reply),
     Classified(u64, Reply),
     Calls(u64),
+    Recall(u64),
     Answer(Rc<String>),
 }
 impl Value {
@@ -182,6 +186,7 @@ struct Host<'h> {
     turns: u64,
     active: Option<usize>,
     pending_view: Option<u64>,
+    views: usize,
     // Each opened session owns its blank streak. Turn IDs and the reply
     // cursor are run-global, even when a graph opens another session.
     blanks: Vec<u64>,
@@ -202,7 +207,8 @@ impl Host<'_> {
         if !granted {
             return Err("SG301");
         }
-        if !matches!(view,Value::View(t) if self.active.is_some() && *t==self.turns) {
+        if !matches!(view,Value::View(t,id) if *id==self.views && self.active.is_some() && *t==self.turns)
+        {
             return Err("SG103");
         }
         let reply = self
@@ -222,10 +228,11 @@ impl Host<'_> {
         // Finalization is the only turn-bound operation permitted after
         // settlement. Consume its token without reactivating the turn.
         if kind == "FinishView" {
-            if !matches!((&args["turn"],&args["view"]), (Value::Turn(t),Value::View(v)) if t==v && self.pending_view==Some(*t))
+            if !matches!((&args["turn"],&args["view"]), (Value::Turn(t),Value::View(v,id)) if *id==self.views && t==v && self.pending_view==Some(*t))
             {
                 return Err("SG103");
             }
+            self.notify(Action::FinishView)?;
             self.pending_view = None;
             return Ok(("ready", Fields::new()));
         }
@@ -272,7 +279,8 @@ impl Host<'_> {
             }
             "Prepare" => {
                 self.notify(Action::Prepare)?;
-                out.insert("view", Value::View(self.turns));
+                self.views += 1;
+                out.insert("view", Value::View(self.turns, self.views));
                 "ready"
             }
             "Ask" => {
@@ -288,6 +296,11 @@ impl Host<'_> {
                 }
                 out.insert("result", Value::Classified(t, r));
                 match r {
+                    Reply::Recall if kind == "Classify" => {
+                        out.insert("request", Value::Recall(t));
+                        "recall"
+                    }
+                    Reply::Recall => return Err("SG302"),
                     Reply::Tools if kind == "Classify" && grants.fixture_tools => {
                         out.insert("calls", Value::Calls(t));
                         "tools"
@@ -308,7 +321,10 @@ impl Host<'_> {
                 let answer = if let Some(host) = self.adapter.as_deref_mut() {
                     match (r, host.perform(Action::Finish)?) {
                         (Reply::Answer, Observation::Answer(text)) => Some(text),
-                        (Reply::Cutoff | Reply::Tools | Reply::Empty, Observation::Ready) => None,
+                        (
+                            Reply::Cutoff | Reply::Recall | Reply::Tools | Reply::Empty,
+                            Observation::Ready,
+                        ) => None,
                         _ => return Err("UnexpectedObservation"),
                     }
                 } else {
@@ -317,7 +333,9 @@ impl Host<'_> {
                 let session = self.active.take().ok_or("SG103")?;
                 self.pending_view = (!matches!(r, Reply::Empty)).then_some(t);
                 let blanks = &mut self.blanks[session];
-                *blanks = if matches!(r, Reply::Empty) {
+                *blanks = if matches!(r, Reply::Recall) {
+                    *blanks
+                } else if matches!(r, Reply::Empty) {
                     *blanks + 1
                 } else {
                     0
@@ -330,7 +348,7 @@ impl Host<'_> {
                         );
                         "empty"
                     }
-                    Reply::Cutoff | Reply::Tools => "more",
+                    Reply::Cutoff | Reply::Recall | Reply::Tools => "more",
                     Reply::Answer => {
                         out.insert(
                             "answer",
@@ -621,6 +639,7 @@ fn interpret<'a>(
             turns: 0,
             active: None,
             pending_view: None,
+            views: 0,
             blanks: vec![],
             calls: 0,
             batch: summary::Batch::default(),

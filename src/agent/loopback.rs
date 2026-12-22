@@ -1,4 +1,4 @@
-//! Run graph-selected Full text turns against a local Responses fixture.
+//! Run graph-selected Coder turns against a local Responses fixture.
 //!
 //! No credentials, arbitrary shell, hooks, user settings or caller URL.
 //! The adapter retains opaque messages and usage until the graph settles them.
@@ -56,11 +56,19 @@ enum Phase {
     Checked,
     Compacting,
     Rejected,
+    Reasoning,
+    Unresolved,
+    Image(u16),
+    Input(u16),
+    RepairImage(u16),
+    RestoreInput(u16),
     Overflow,
     Replaced,
     Measured,
     Admitted,
     Prepared,
+    Guarded,
+    Restoring,
     Received,
     Refusal,
     Unusable,
@@ -86,6 +94,12 @@ struct Local<'a> {
     answer: Option<String>,
     batch: crate::compaction::graph::Batch,
     latched: bool,
+    resent: bool,
+    recall: bool,
+    recalled: bool,
+    view: Option<super::context::View>,
+    note: Option<String>,
+    finalization: Option<(usize, bool, Value)>,
     fault: Option<anyhow::Error>,
     tools: Vec<Value>,
     seen: std::collections::HashSet<String>,
@@ -120,6 +134,7 @@ impl Local<'_> {
         self.http.configure_session(&s)?;
         super::check_cost(&s, self.control)?;
         task::append_prompt(&mut s, route, prompt)?;
+        super::prepare_context(&mut s, self.control.context_policy);
         self.session = Some(s);
         self.control.begin();
         Ok(())
@@ -144,9 +159,15 @@ impl Local<'_> {
         }
         let s = self.session.as_mut().context("Session not open")?;
         let route = self.http.route;
+        let policy = self.control.context_policy;
         match (self.phase, action) {
             (Phase::Idle, Action::Begin) => {
+                ensure!(
+                    self.finalization.is_none(),
+                    "Previous projection not finalized"
+                );
                 self.control.check()?;
+                self.resent = false;
                 self.phase = Phase::Begun;
             }
             (Phase::Begun, Action::PrepareEdit) => {
@@ -161,9 +182,12 @@ impl Local<'_> {
                     Phase::Admitted
                 };
             }
-            (Phase::Checked, Action::AutomaticGate) if self.latched => {
+            (Phase::Checked, Action::AutomaticGate) if self.latched || policy.checkpoint() => {
                 self.phase = Phase::Admitted;
                 return Ok(Observation::Skip);
+            }
+            (Phase::Overflow, Action::OverflowGate) if policy.checkpoint() => {
+                return Ok(Observation::Pinned);
             }
             (Phase::Overflow, Action::OverflowGate) if self.latched => {
                 return Ok(Observation::Skip);
@@ -204,37 +228,107 @@ impl Local<'_> {
                 self.phase = Phase::Idle;
             }
             (Phase::Admitted, Action::Prepare) => {
-                self.checkpoint = Some(crate::compaction::checkpoint(s, route, &self.tools));
+                if !self.resent {
+                    s.log(json!({"type":"model_call","turn":s.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
+                }
+
+                self.view = (policy != super::context::Policy::Full)
+                    .then(|| super::context::View::new(s, route, policy, self.recall));
+                self.checkpoint = Some(if self.view.is_some() {
+                    Value::Null
+                } else {
+                    crate::compaction::checkpoint(s, route, &self.tools)
+                });
                 self.phase = Phase::Prepared;
             }
-            (Phase::Prepared, Action::Send { fixture_tools }) => {
+            (Phase::Prepared, Action::ProjectionGuard) => {
+                if policy.checkpoint()
+                    && let Some(limit) = crate::compaction::Policy::projection_limit(s, route)
+                    && !self
+                        .view
+                        .as_ref()
+                        .context("Missing pinned view")?
+                        .fits(&self.tools, limit)
+                {
+                    self.phase = Phase::Closed;
+                    return Ok(Observation::Pinned);
+                }
+                self.phase = Phase::Guarded;
+            }
+            (Phase::Guarded, Action::Send { fixture_tools }) => {
                 ensure!(
                     fixture_tools != self.tools.is_empty(),
                     "Missing local tool declaration"
                 );
                 self.control.check()?;
                 ensure!(self.usage.is_none(), "Unsettled response");
-                s.log(json!({"type":"model_call","turn":s.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
+                let (items, instructions, ends) = match &self.view {
+                    Some(view) => (&view.items, &view.instructions, &[][..]),
+                    None => (&s.items, &s.instructions, s.anthropic_ends.as_slice()),
+                };
                 let result = super::request(
                     &self.http,
-                    &s.items,
-                    &s.instructions,
+                    items,
+                    instructions,
                     &self.tools,
                     &s.record.cwd,
-                    &s.anthropic_ends,
+                    ends,
                 );
                 s.meter.observe(self.http.timing.take());
-                if result
-                    .as_ref()
-                    .is_err_and(|e| e.is::<crate::transport::Overflow>())
-                {
-                    self.phase = Phase::Rejected;
-                    return Ok(Observation::Ready);
-                }
-                let reply = result?;
+                let reply = match result {
+                    Ok(reply) => reply,
+                    Err(e) if e.is::<crate::transport::InvalidReasoning>() => {
+                        self.phase = Phase::Reasoning;
+                        return Ok(Observation::BadReasoning);
+                    }
+                    Err(e) => {
+                        let status = crate::transport::failure_status(&e).unwrap_or(200);
+                        self.phase = if e.is::<crate::transport::Overflow>() {
+                            Phase::Rejected
+                        } else if e.is::<crate::transport::InvalidImage>() {
+                            Phase::Image(status)
+                        } else if e.is::<crate::transport::InvalidInput>() {
+                            Phase::Input(status)
+                        } else {
+                            return Err(e);
+                        };
+                        return Ok(Observation::Ready);
+                    }
+                };
                 self.usage = Some(reply.usage().clone());
                 self.received = Some(reply);
                 self.phase = Phase::Received;
+            }
+            (Phase::Reasoning, Action::RepairReasoning) => {
+                if self.resent || !s.discard_rejected_reasoning(&route.provider)? {
+                    self.phase = Phase::Unresolved;
+                    return Ok(Observation::Blocked);
+                }
+                self.control.discard_stream();
+                self.resent = true;
+                self.phase = Phase::Admitted;
+            }
+            (Phase::Unresolved, Action::Decode) => {
+                return Err(crate::transport::InvalidReasoning.into());
+            }
+            (Phase::Image(status), Action::Decode) => {
+                self.phase = Phase::RepairImage(status);
+                return Ok(Observation::BadImage);
+            }
+            (Phase::Input(status), Action::Decode) => {
+                self.phase = Phase::RestoreInput(status);
+                return Ok(Observation::BadInput);
+            }
+            (Phase::RepairImage(status), Action::RepairImage)
+            | (Phase::RestoreInput(status), Action::RestoreAccepted) => {
+                let image = matches!(self.phase, Phase::RepairImage(_));
+                let restored = (!image || status == 400) && s.restore(route, status)?;
+                if !restored && !(image && s.remove_images(route, status)?) {
+                    self.phase = Phase::Closed;
+                    return Ok(Observation::Blocked);
+                }
+                self.control.discard_stream();
+                self.phase = Phase::Idle;
             }
             (Phase::Rejected, Action::Decode) => {
                 self.phase = Phase::Overflow;
@@ -243,7 +337,7 @@ impl Local<'_> {
             (Phase::Received, Action::Decode) => {
                 let reply = self.received.take().context("No new response")?;
                 let (category, discarded) = reply.refusal_metadata();
-                let turn = match reply.decode(&s.items, &mut s.anthropic_ends) {
+                let mut turn = match reply.decode(&s.items, &mut s.anthropic_ends) {
                     Ok(t) if t.calls.is_empty() || !self.tools.is_empty() => {
                         if t.calls.iter().any(|c| !self.seen.insert(c.id.clone())) {
                             self.invalid = Some("Duplicate tool call ID");
@@ -257,13 +351,31 @@ impl Local<'_> {
                         self.phase = Phase::Refusal;
                         return Ok(Observation::Refusal);
                     }
+                    Err(e) if e.to_string() == "Missing message content" => {
+                        self.invalid = Some("Missing message content");
+                        self.phase = Phase::Unusable;
+                        return Ok(Observation::Unusable);
+                    }
                     // An unsolicited tool call must never reach the shell.
                     _ => {
                         self.phase = Phase::Unusable;
                         return Ok(Observation::Unusable);
                     }
                 };
-                let observed = if !turn.calls.is_empty() {
+                self.recall = false;
+                let complete = turn.cutoff.is_none() && !turn.calls.iter().any(|c| c.incomplete);
+                let restoring = complete
+                    && turn.calls.is_empty()
+                    && !self.recalled
+                    && self.view.as_ref().is_some_and(|v| v.recall(&turn.text));
+                self.note = self
+                    .view
+                    .as_ref()
+                    .filter(|_| complete && !restoring)
+                    .and_then(|v| v.extract(&mut turn.text));
+                let observed = if restoring {
+                    Observation::Recall
+                } else if !turn.calls.is_empty() {
                     Observation::Tools
                 } else if turn.cutoff.is_some() {
                     Observation::Cutoff
@@ -289,9 +401,39 @@ impl Local<'_> {
             (Phase::Decoded, Action::Accept) => {
                 let turn = self.turn.as_ref().context("Missing reply")?;
                 let mut checkpoint = self.checkpoint.take().context("No checkpoint")?;
-                checkpoint["tokens"] = json!(crate::usage::context_input(&turn.usage));
+                if self.view.is_none() {
+                    checkpoint["tokens"] = json!(crate::usage::context_input(&turn.usage));
+                }
                 s.extra["compaction_usage"] = checkpoint;
                 self.phase = Phase::Accepted;
+            }
+            (Phase::Accepted, Action::Restore) => {
+                let turn = self.turn.as_ref().context("Missing recall turn")?;
+                ensure!(
+                    !self.recalled
+                        && turn.calls.is_empty()
+                        && turn.cutoff.is_none()
+                        && self.view.as_ref().is_some_and(|v| v.recall(&turn.text)),
+                    "Unexpected recall"
+                );
+                self.phase = Phase::Restoring;
+            }
+            (Phase::Restoring, Action::Finish) => {
+                let turn = self.turn.take().context("Missing recall turn")?;
+                s.log(json!({"type":"context_recall"}))?;
+                let usage = self.usage.take().context("Missing recall receipt")?;
+                s.finish_turn(route, turn.items, &usage, false)?;
+                self.control.reset_stream();
+                self.recalled = true;
+                self.recall = true;
+                self.phase = Phase::Idle;
+            }
+            (Phase::Idle | Phase::Closed, Action::FinishView) => {
+                if let Some((end, done, usage)) = self.finalization.take() {
+                    let view = self.view.take().context("Missing projection")?;
+                    view.finish(s, end, self.note.take(), done, &usage)?;
+                }
+                self.control.check()?;
             }
             (Phase::Accepted, Action::Reserve) if !self.tools.is_empty() => {
                 let turn = self.turn.as_mut().context("No tool turn")?;
@@ -325,8 +467,13 @@ impl Local<'_> {
                 }
                 turn.record_cutoff(route)?;
                 let usage = self.usage.take().context("Missing receipt")?;
+                let end = s.items.len() + if done { turn.items.len() } else { 0 };
+                let finalize = self.view.is_some()
+                    && turn.cutoff.is_none()
+                    && !turn.calls.iter().any(|c| c.incomplete)
+                    && (!complete || visible);
                 s.finish_turn(route, turn.items, &usage, done)?;
-                self.control.check()?;
+                self.finalization = finalize.then_some((end, done, usage));
                 if done {
                     self.phase = Phase::Closed;
                     self.answer = Some(turn.text.clone());
@@ -375,6 +522,7 @@ pub(crate) fn run(
             matches!(
                 key.as_str(),
                 "compaction"
+                    | "context_policy"
                     | "context_window"
                     | "max_output_tokens"
                     | "max_cost_usd"
@@ -429,6 +577,12 @@ pub(crate) fn run(
         answer: None,
         batch: Default::default(),
         latched: false,
+        resent: false,
+        recall: false,
+        recalled: false,
+        view: None,
+        note: None,
+        finalization: None,
         fault: None,
         tools,
         seen: Default::default(),
@@ -445,23 +599,46 @@ pub(crate) fn run(
         local.fault = Some(error);
     }
     let (status, summary) = match report.exit() {
+        _ if local.fault.is_some()
+            && control.cancelled.load(std::sync::atomic::Ordering::Relaxed) =>
+        {
+            ("interrupted", "Interrupted".into())
+        }
         _ if local.fault.is_some() => {
             let error = local.fault.as_ref().context("Missing host fault")?;
             let summary = match error.downcast_ref::<super::Limit>() {
                 Some(super::Limit::Cost(cap)) => format!("max_cost_usd={cap} reached"),
+                _ if error.is::<crate::transport::InvalidReasoning>() => error.to_string(),
                 _ => "Loopback text task failed".into(),
             };
             (super::stop_status(error), summary)
+        }
+        "InvalidImage" if local.phase == Phase::Closed && !pending => {
+            ("error", "The provider rejected image data".into())
         }
         "InvalidReply" if !pending => (
             "error",
             local.invalid.unwrap_or("Loopback text task failed").into(),
         ),
-        "ContextFull" if !pending => ("context_full", super::context_full(session)),
-        "success" if report.succeeded() && !pending && local.answer.is_some() => (
-            "replied",
-            local.answer.take().context("Missing final answer")?,
+        "PinnedOverflow" if !pending && local.phase == Phase::Closed => (
+            "context_full",
+            "No safe projection fits the configured input limit".into(),
         ),
+        "PinnedOverflow" if !pending && local.phase == Phase::Overflow => {
+            ("context_full", crate::transport::Overflow.to_string())
+        }
+        "ContextFull" if !pending => ("context_full", super::context_full(session)),
+        "success"
+            if report.succeeded()
+                && !pending
+                && local.answer.is_some()
+                && local.finalization.is_none() =>
+        {
+            (
+                "replied",
+                local.answer.take().context("Missing final answer")?,
+            )
+        }
         "TurnLimit" if local.phase == Phase::Idle && !pending => {
             ("stopped_max_turns", format!("max_turns={limit} reached"))
         }
@@ -484,7 +661,9 @@ pub(crate) fn run(
     let mut output = result;
     output["graph"] = serde_json::to_value(report)?;
     ui_println!("{output}");
-    Ok(if matches!(status, "error" | "stopped_usage_limit") {
+    Ok(if status == "interrupted" {
+        ExitCode::from(130)
+    } else if matches!(status, "error" | "stopped_usage_limit") {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

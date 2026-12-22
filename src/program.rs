@@ -23,7 +23,7 @@ pub(super) struct Offline {
     /// Local fake Responses server at 127.0.0.1 (no credentials)
     #[arg(long, requires = "loopback_task")]
     loopback_port: Option<std::num::NonZeroU16>,
-    /// Fixture-only compaction, context window, output cap, pricing and spending settings
+    /// Fixture-only context policy, compaction, window, output cap, pricing and spending settings
     #[arg(long, requires = "loopback_task")]
     loopback_policy: Option<PathBuf>,
     /// Bound the number of loopback turns (default 1)

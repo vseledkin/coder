@@ -111,8 +111,8 @@ echo paretoFront >> "$dir/observations"
 echo workPlanner >> "$dir/observations"
 lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/cases.json
 (cd .. && "$mbx_cargo" run --quiet --locked --example sigil_replay -- "$CARGO_TARGET_DIR/debug/coder" "$dir/sigilGraph.json" "$dir/sigilFrames.json") > "$dir/sigilReplay.json"
-(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json" --recovery-observations "$dir/sigilRecovery.json" --tool-observations "$dir/sigilTools.json") > "$dir/sigilFull.json"
-printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json" --recovery-observations "$dir/sigilRecovery.json" --tool-observations "$dir/sigilTools.json" --repair-observations "$dir/sigilRepair.json" --projection-observations "$dir/sigilProjection.json") > "$dir/sigilFull.json"
+printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection >> "$dir/observations"
 (cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
 echo buildReuse >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked --example trajectory -- tasks validate) > "$dir/task-registry.json"
@@ -450,6 +450,14 @@ reject_changed_observation sigilRecovery "a summary charge that omits the cache 
 reject_changed_observation sigilTools "launching an incomplete cutoff call" 's/0,2,2,2,1,1,0,1,4/0,2,2,2,2,2,0,1,2/'
 reject_changed_observation sigilTools "launching part of a duplicate batch" 's/1,1,1,0,0,0,0/1,1,1,1,1,1,0/'
 reject_changed_observation sigilTools "replaying an interrupted tool after restart" 's/0,2,2,1,1,2,1,1,7/0,2,2,2,2,3,1,1,1/'
+reject_changed_observation sigilRepair "a new model turn for a reasoning resend" 's/0,3,2,2,1,0,0,0,1/0,3,2,3,1,0,0,0,1/'
+reject_changed_observation sigilRepair "stripping an image instead of restoring accepted history" 's/0,3,2,3,0,1,0,0,1/0,3,2,3,0,0,1,0,1/'
+reject_changed_observation sigilRepair "discarding malformed response usage" 's/1,2,2,2,0,0,0,0,1/1,2,1,2,0,0,0,0,1/'
+reject_changed_observation sigilProjection "sending after a pinned projection failure" 's/0,0,0,0,0/1,1,0,0,0/'
+reject_changed_observation sigilProjection "restoring original evidence twice" 's/3,3,0,1,1/3,3,0,2,2/'
+reject_changed_observation sigilProjection "summarizing despite a fitting projection" 's/1,1,0,0,0/1,1,1,0,0/'
+reject_changed_observation sigilTools "inferring no physical effect from a missing exit code" 's/4,1,1,1,0,1,0,9,7/4,1,1,1,0,0,0,9,7/'
+reject_changed_observation sigilProjection "forcing a summary after a pinned provider overflow" 's/1,0,0,0,0/1,0,1,0,0/'
 reject_changed_observation sigilGraph "a Sigil edge bypassing Ask" 's/3,1,4,0/3,1,5,0/'
 reject_changed_observation sigilReplay "a fourth scripted call after three blanks" 's/1,3,1,2,3,4/1,4,1,2,3,4/'
 reject_changed_observation sigilReplay "Sigil reporting success after three blanks" 's/1,3,1,2,3,4/0,3,1,2,3,4/'
