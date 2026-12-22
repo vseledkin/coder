@@ -12,7 +12,11 @@ import Coder.SchedulerRepair
 import Coder.ConfigMigration
 import Coder.Pareto
 import Coder.WorkPlanner
-import Coder.SigilCoder
+import Coder.Sigil.Consistency
+import Coder.Sigil.Compaction
+import Coder.Sigil.Replay
+import Coder.Sigil.Frames
+import Coder.Sigil.Full
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments

@@ -1,0 +1,111 @@
+//! Inspect and execute explicitly selected Sigil programs before Coder startup.
+
+// Rust guideline compliant 2026-08-12
+
+use anyhow::{Result, anyhow, ensure};
+use clap::{Args, Subcommand};
+use sigil_runtime::{Input, Script};
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+#[derive(Args, Default)]
+pub(super) struct Offline {
+    /// Interpret a Sigil graph offline (no live providers or tools)
+    #[arg(long,conflicts_with_all=["first","cont","resume","fork","switch_provider","json","max_cost_usd","timeout_s","worktree","model","effort","max_turns","context_policy","allow_bash","no_bash","provider","api_base","api_key_env","auth","plain"])]
+    pub program: Option<PathBuf>,
+    /// Name the agent to enter in a multi-agent file
+    #[arg(long, requires = "program")]
+    entry: Option<String>,
+    /// Bind a JSON object of scalar inputs (use - for stdin)
+    #[arg(long, requires = "program", conflicts_with = "prompt")]
+    input: Option<PathBuf>,
+    /// Read synthetic replies, grants and bounds from JSON (use - for stdin)
+    #[arg(long, requires = "program")]
+    script: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+pub(super) enum Inspect {
+    /// Validate every definition without running any node
+    Check { file: PathBuf },
+    /// Export the checked control graph and bindings
+    Graph {
+        file: PathBuf,
+        #[arg(long,default_value="json",value_parser=["json"])]
+        format: String,
+    },
+}
+
+fn read(mut r: impl Read) -> Result<Vec<u8>> {
+    let mut data = vec![];
+    r.by_ref()
+        .take(sigil_lang::SOURCE_LIMIT as u64 + 1)
+        .read_to_end(&mut data)?;
+    ensure!(
+        data.len() <= sigil_lang::SOURCE_LIMIT,
+        "SG001: offline file exceeds 256 KiB"
+    );
+    Ok(data)
+}
+fn json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    let data = if path == Path::new("-") {
+        read(io::stdin().lock())?
+    } else {
+        read(File::open(path)?)?
+    };
+    serde_json::from_slice(&data).map_err(|_| anyhow!("SG102: invalid offline input or script"))
+}
+
+pub(super) fn dispatch(cli: &super::Cli, inspect: Option<&Inspect>) -> Result<ExitCode> {
+    let opts = &cli.offline;
+    let path = match inspect {
+        Some(Inspect::Check { file } | Inspect::Graph { file, .. }) => file,
+        None => opts
+            .program
+            .as_ref()
+            .ok_or_else(|| anyhow!("Missing Sigil file"))?,
+    };
+    let data = read(File::open(path)?)?;
+    let source = std::str::from_utf8(&data).map_err(|_| anyhow!("SG001: invalid UTF-8"))?;
+    let program = match sigil_lang::load(source) {
+        Ok(p) => p,
+        Err(e) => {
+            ui_eprintln!("{}", serde_json::to_string(&e)?);
+            return Ok(ExitCode::from(2));
+        }
+    };
+    match inspect {
+        Some(Inspect::Check { .. }) => {
+            ui_println!("Sigil 0: {} agent(s) checked", program.agents().len())
+        }
+        Some(Inspect::Graph { .. }) => ui_println!("{}", serde_json::to_string(&program)?),
+        None => {
+            ensure!(
+                !(opts.input.as_deref() == Some(Path::new("-")) && opts.script == opts.input),
+                "Use stdin for one document only"
+            );
+            let input = match (&cli.prompt, &opts.input) {
+                (Some(p), None) => Input::Prompt(p.clone()),
+                (None, Some(path)) => Input::Fields(json(path)?),
+                (None, None) => Input::Fields(serde_json::from_str("{}")?),
+                _ => return Err(anyhow!("Conflicting inputs")),
+            };
+            let script = opts
+                .script
+                .as_deref()
+                .map(json::<Script>)
+                .transpose()?
+                .unwrap_or_default();
+            let result = sigil_runtime::execute(&program, opts.entry.as_deref(), input, script);
+            ui_println!("{}", serde_json::to_string(&result)?);
+            if !result.succeeded() {
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}

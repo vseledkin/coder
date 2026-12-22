@@ -1,0 +1,236 @@
+# Sigil offline interpreter and review fixtures
+
+[Language specification](../../doc-for-human/sigil-language-specification.md) · [Implementation checklist](../../doc-for-human/implementation-plan.md) · [Pre-interpreter baseline](baseline.toml)
+
+**Runnable now:** [Coder with scripted Full text turns](#full-comparison), Echo, BoundedLoop, Retry, [NestedRetry](nested-retry.sgl)
+and an [automatic compaction probe](#automatic-compaction-probe). The [independent CLI driver](../sigil_replay.rs)
+uses [cases.json](cases.json) to run each execution twice with an empty `PATH`, no
+credentials and a disposable missing home directory. It checks byte-for-byte
+repeatability, process exit, typed output, visit serials and observed calls. `execute` describes nine synthetic cases, including a rejected
+grant. `reject` describes six invalid programs and their expected primary
+diagnostics. The test host supplies a fixed role, scripted response stream,
+empty tool set and activation limit 100 unless overridden. The model grant
+applies only to the scripted host. Do not send these inputs to a provider.
+
+1. [Echo](echo.sgl) is the smallest graph. Its input is a present, empty
+   string, not an absent binding. It returns that exact string with zero calls.
+2. [BoundedLoop](bounded-loop.sgl) distinguishes a local activation limit from
+   a turn limit. An outer value remains bound while the inner node repeats.
+   For `x=2`, charge `copy`, `use`, `use`, then refuse another visit. For
+   `x=3`, two activations suffice. The exit does not require a third node.
+3. [Retry](retry.sgl) is the first provider-shaped graph. Each scripted reply
+   represents one paid-call boundary, not an actual charge. `answer` contains
+   a visible synthetic answer, `empty` a completed blank, `cutoff` an incomplete
+   text response. Surplus replies expose work after termination. Denial before
+   entry must consume neither a call nor a reply.
+4. [Coder](coder.sgl), entry `Coder`, is the parity target. It contains the
+   `CompactContext` child. The [audit](../../doc-for-human/sigil-parity.md)
+   covers recovery, billing, tools and caller obligations. The gate compares
+   the two `finish.empty` edges against Retry and checks six overflow edges.
+   The Rust checker also validates all 42 nodes and both entries. The offline
+   runtime requires an explicit Full script for `Coder`. `CompactContext`
+   requires host handles, so only a parent graph can invoke it. The frozen manifest digest is
+   for the **older** sketch at its recorded revision, not this working graph.
+5. [Brief](brief.sgl) reserves the team extension. A Core-only loader rejects
+   it as unsupported. In the team profile, reverse completion order without
+   changing the child-to-input correspondence or the join result.
+
+## Full comparison
+
+**Preserve two separate paths.** With no program option, the existing CLI
+continues to use the native Rust loop. Full is the default in a clean session;
+`--context-policy full` explicitly selects it over a configured alternative.
+It does not load Sigil. A supplied `--program` uses only the interpreter and
+never falls back to the native loop, even if the file is invalid.
+
+```sh
+export MISE_AUTO_INSTALL=0 MISE_EXEC_AUTO_INSTALL=0
+mise exec -- make benchmark-sigil-full PROGRAM=benchmarks/sigil/coder.sgl
+```
+
+[The historical builder](build-master.sh) reads the local Git object for
+`24456e37bd46c7a54856c8239e55cd7fb267697e` (original `master`, before the
+context-policy selector). It builds the original sources and locked dependencies
+with the current repository's pinned toolchain in a separate target. It never
+checks out a branch, fetches or updates Git. Missing history or uncached
+dependencies fail the historical command. [baseline.toml](baseline.toml)
+remains the later `0157bac` **pre-interpreter** snapshot, not master.
+
+[The benchmark](../sigil_full.rs) snapshots the supplied file, prints its SHA-256,
+and runs the actual CLI as separate processes. The legacy runs use isolated
+homes, no credentials or shell grant and a loopback Responses fixture. Compare
+master's default, today's default and today's explicit Full for request JSON
+(normalizing the per-session cache ID after checking consistency), transcript,
+terminal status, answer and selected usage fields. The direct-answer case also
+checks a fresh process resuming the same task with its intact prior exchange.
+
+The fourth path is `--program FILE --entry Coder` with synthetic observations.
+Compare **only** the common terminal outcome, fixed answer and main call count.
+The runner also checks graph probes, post-probe cost-check visits and finalization.
+`make benchmark` and the Lean implementation gate use current default, explicit
+Full and Sigil, without assuming historical Git objects in CI.
+
+| Bounded text script | Turn limit | Exit | Calls |
+| --- | ---: | --- | ---: |
+| Answer | 1 | success | 1 |
+| Three blanks, surplus answer | 4 | EmptyReply | 3 |
+| Two blanks, answer | 3 | success | 3 |
+| Two blanks, surplus answer | 2 | TurnLimit | 2 |
+| Three blanks on the exact limit | 3 | EmptyReply | 3 |
+| Two blanks, cutoff, two blanks, answer | 6 | success | 6 |
+
+To run the graph alone after `make build`:
+
+```sh
+printf '%s\n' '{"profile":"full","grants":["model"],"turn_limit":3,"replies":["empty","empty","answer"]}' |
+  target/mbx/dev/debug/coder --program benchmarks/sigil/coder.sgl --entry Coder -p test --script -
+```
+
+The Full script models one fresh task with no edits, steering, tools, queue,
+spending ceiling or projection. Without `summary`, each automatic check fits.
+An explicit batch supplies one probe only. The graph can simulate two summary
+sends, a commit, recheck and a subsequent main call. It does not persist a
+session, estimate prices or emit a provider request; the task text is not sent
+anywhere. The input file must preserve the observed `Coder`/`CompactContext` sites
+for this regression test. This is not evidence of live, wire, speed or cost parity.
+
+## Run with synthetic input
+
+From the repository root, in Bash with the pinned tools already available:
+
+```sh
+export MISE_AUTO_INSTALL=0 MISE_EXEC_AUTO_INSTALL=0
+export CARGO_TARGET_DIR="$PWD/target/mbx/dev"
+mise exec -- make build
+bin="$CARGO_TARGET_DIR/debug/coder"
+"$bin" program check benchmarks/sigil/coder.sgl
+"$bin" program graph benchmarks/sigil/retry.sgl --format json
+"$bin" --program benchmarks/sigil/echo.sgl -p ''
+printf '%s\n' '{"x":3}' | "$bin" --program benchmarks/sigil/bounded-loop.sgl --input -
+printf '%s\n' '{"grants":["model"],"turn_limit":3,"replies":["empty","empty","answer"]}' | "$bin" --program benchmarks/sigil/retry.sgl -p test --script -
+mise exec -- ./scripts/mbx-cargo run --locked --example sigil_replay -- "$bin"
+```
+
+`--input FILE` binds a flat JSON object of `Text`, `Nat` (u64) or `Bool`
+values. Alternatively `-p` binds one `Text` field. `--script FILE` accepts
+only `profile` (`core` by default, or `full` for scripted coding turns),
+`grants` (empty or `["model"]`), `replies` (synthetic labels only),
+`turn_limit` (default 0), `activation_limit` (default 100; maximum 10,000)
+and an optional `summary` probe described below.
+Use `-` for at most one JSON document. Without a script there are no grants or
+replies. `calls` counts consumed replies, not real requests, tokens or prices.
+`ScriptExhausted` never retries against a live provider. `answer` produces the
+literal synthetic text `answer`.
+
+A completed run prints one JSON object with `exit`, `calls`, `visits` and,
+only on success, `output`. The process returns 0 for success and 1 for a
+failed run. An invalid graph returns 2 with the first diagnostic on stderr;
+unreadable files or malformed input documents fail before a report exists.
+Graph export contains authored literals and outputs may contain input text:
+keep both private. This is not the proposed redacted Scope stream.
+
+`make benchmark` runs the driver. The full implementation gate also compares
+its numeric observations with [Lean](../../verification/Coder/Sigil/Replay.lean):
+terminal status, call count, site order, rejection codes, guard witnesses and
+the Retry graph (start plus twelve outcome transitions). Four structural
+diagnostic expectations are explicit examples, not a verified parser. The
+runner also edits Retry to stop at two blanks and renames `finish` to show
+that routing comes from the supplied graph. No legacy-loop A/B claim follows.
+
+## Nested execution
+
+```sh
+printf '%s\n' '{"grants":["model"],"turn_limit":2,"replies":["empty","answer"]}' |
+  "$bin" --program benchmarks/sigil/nested-retry.sgl --entry NestedRetry -p test --script -
+```
+
+[The graph](nested-retry.sgl) passes a `Turn` into `Fetch`, a `Context` into
+`RequestText`, and returns a `Reply` through two calls. None of these types
+can be supplied in entry JSON. A composite visit and every inner visit each
+cost one activation. Success on the last ticket can unwind without new tickets.
+The trace is in admission order, not completion order. Frame 0 is the root;
+other `frame` values point to the `id` of the composite visit. The two turns
+use child frames 3/5 and 10/12 respectively. Each has fresh bindings; fuel,
+turns and the synthetic reply cursor remain shared. No child can add a grant.
+The driver compares all six original Retry cases at the open, turn, ask,
+classify, finish and terminal boundaries. It separately checks that 64 nested
+agents unwind on exactly 64 tickets and the loader rejects 65 definitions.
+
+## Automatic compaction probe
+
+Run the actual `CompactContext` definition with a tiny synthetic parent. The
+harness appends the parent to the unchanged file in a temporary directory;
+it neither invokes `Coder` nor grants CLI access to session handles.
+
+```sh
+cat benchmarks/sigil/coder.sgl benchmarks/sigil/summary-probe.sgl.in > target/summary-probe.sgl
+printf '%s\n' '{"grants":["model"],"turn_limit":1,"summary":{"over_limit":true,"projection_fits":false,"parts":["ok","ok"],"smaller":true,"transcript_matches":true}}' |
+  "$bin" --program target/summary-probe.sgl --entry SummaryProbe -p test --script -
+```
+
+This runs one automatic probe in a projected, unpinned context. `parts` is
+an ordered script of observations. `pending` anywhere blocks all submissions;
+`denied` stops before that send; `lost` counts a send but no report; `invalid`
+counts a report before decode fails; `ok` appends a part. No cut (`[]`), a
+fitting projection, a non-reducing candidate, or a changed transcript cannot
+produce a replacement. The result `output.changed` comes from inspecting the
+returned report. `summary.sent`, `summary.reported` and `summary.archives` are
+synthetic counts. In the example they are 2, 2 and 1. `calls` is 0: the probe
+stops before main inference. A successful *probe* can report `changed:false`.
+
+[The external driver](frames.rs) compares six nested cases and nine automatic
+summary cases with [Lean](../../verification/Coder/Sigil/Frames.lean). It also
+checks sibling isolation, failure propagation, transitive grant and feature
+checks, and fuel exhaustion after a send. The probe does not compute tokens,
+price usage, hash prompts, store archives or modify history. Inputs stand in
+for host observations; unknown costs remain unknown. This is not a benchmark
+against legacy Coder or a live compaction adapter.
+
+## Reproduce the Lean reply projections
+
+After `mise exec -- make lean-verify-model`, from the repository root:
+
+```sh
+export MISE_AUTO_INSTALL=0 MISE_EXEC_AUTO_INSTALL=0
+(cd verification && mise exec -- lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/cases.json)
+```
+
+[CheckSigil.lean](../../verification/CheckSigil.lean) reads the exact scripted
+reply inventory and checks terminal status and call count against the Lean
+model. Changing a count or dropping a script must fail. This standalone check
+requires the benchmark directory, unlike the isolated model build. It is separate
+from the CLI receipts checked by `make lean-verify-implementation-conform-to-model`.
+
+## Walkthrough: three blanks, then a surplus answer
+
+With four turns allowed and sufficient activation fuel, the first `open.ready`
+activates `turn`. Each completed text turn visits `turn`, `context`, `ask`,
+`classify`, `finish` in that order. Every visit has a fresh identity.
+
+| Reply | Consecutive blanks after settlement | Edge | Calls so far |
+| --- | ---: | --- | ---: |
+| `empty` | 1 | `finish.empty -> turn` | 1 |
+| `empty` | 2 | `finish.empty -> turn` | 2 |
+| `empty` | 3 | `finish.empty -> fail EmptyReply otherwise` | 3 |
+| `answer` | — | No visit, no effect, no output | 3 |
+
+The initial host model is checked for arbitrary suffixes by
+[`third_empty_stops`](../../verification/Coder/Sigil/Consistency.lean).
+The implementation gate rejects a mutant that reports one more call, even
+if the terminal status remains correct.
+
+## Invalid controls
+
+| Source | Required reason |
+| --- | --- |
+| [Missing port](invalid/missing-port.sgl) | `input.absent` is undeclared. |
+| [Stale binding](invalid/stale.sgl) | `choose` can bypass `cache`; `use` has no value on that path. |
+| [Overlap](invalid/overlap.sgl) | Two destinations at 2. Order must not break the tie. |
+| [Gap](invalid/gap.sgl) | No destination at 2. |
+| [Closed cycle](invalid/cycle.sgl) | No path to success, even if a host supplies fuel. |
+| [Recursive declaration](invalid/recursive.sgl) | Recursive expansion could diverge before consuming an activation. |
+
+Check `baseline.toml` digests against the recorded Git revision, not the
+current worktree. Reproduce with the pinned tools, automatic installation off,
+and the two listed commands run sequentially. The baseline includes a failed
+fixture attempt and its unchanged rerun; it predates the new G0 proofs.

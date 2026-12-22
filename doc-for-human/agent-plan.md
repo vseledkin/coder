@@ -1,6 +1,6 @@
 # Coder work planner: design and delivery plan
 
-[All guides](README.md) · [Numbered implementation checklist](implementation-plan.md) · [Rust machine](../src/agent/planner.rs) · [Lean model](../verification/Coder/WorkPlanner.lean) · [Benchmark driver](../benchmarks/work_planner.rs) · [Live evidence](../benchmarks/experiments/README.md)
+[All guides](README.md) · [Sigil 0 specification](sigil-language-specification.md) · [Numbered implementation checklist](implementation-plan.md) · [Rust machine](../src/agent/planner.rs) · [Lean model](../verification/Coder/WorkPlanner.lean) · [Benchmark driver](../benchmarks/work_planner.rs) · [Live evidence](../benchmarks/experiments/README.md)
 
 **Decision:** build a Rust supervisor that uses the least expensive acceptable
 way to reach a verified checkpoint within a deadline. Start with one writer.
@@ -24,11 +24,12 @@ typed ports carry data. Express behavior in Sigil whenever composition is
 enough. Add a native primitive only for a missing mechanism or host capability.
 [Sigil and Coder Scope](sigil.md) defines the proposed contracts, examples,
 Rust packages, observation protocol, desktop design and delivery gates.
-The interpreter and viewer are **not implemented yet**.
+The [offline interpreter](../benchmarks/sigil/README.md) runs the first scripted examples. The Coding text path runs offline; live Coding and the viewer remain open.
 
 1. **Express the existing agent.** Validate and interpret a supplied `.sgl`
    graph directly, without generating Rust. Compare the [Coder graph](../benchmarks/sigil/coder.sgl)
-   with the current loop using identical scripted observations. Preserve
+   with the current loop using identical scripted observations. Use the
+   [parity audit](sigil-parity.md) before optimizing context, routing or teams. Preserve
    the existing default until parity is demonstrated. The graph controls
    behavior; task text is input data.
 2. **Generalize beyond coding.** Support nested agents, bounded parallel

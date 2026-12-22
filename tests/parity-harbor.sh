@@ -7,7 +7,7 @@ if test -z "${CODER_HARBOR_BINARY:-}"; then
     mkdir -p target/harbor-linux
     archive=$(mktemp "$PWD/target/harbor-linux/build.XXXXXXXX")
     trap 'rm -f "$archive"' EXIT
-    COPYFILE_DISABLE=1 tar --exclude='.DS_Store' -czf "$archive" Cargo.toml Cargo.lock src tests/harbor-build.Dockerfile
+    COPYFILE_DISABLE=1 tar --exclude='.DS_Store' -czf "$archive" Cargo.toml Cargo.lock src crates tests/harbor-build.Dockerfile
     docker build -f tests/harbor-build.Dockerfile --output type=local,dest=target/harbor-linux - <"$archive"
     CODER_HARBOR_BINARY="$PWD/target/harbor-linux/coder"
 fi

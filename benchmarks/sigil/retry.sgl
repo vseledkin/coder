@@ -1,0 +1,29 @@
+sigil 0
+
+// First scripted slice. No tools, context recall or queued prompts.
+agent Retry {
+    input task : Text
+    output answer : Answer
+    needs model
+
+    node open     : OpenSession { task = input.task }
+    node turn     : BeginTurn { session = open.session, limit = host.turn_limit }
+    node context  : Prepare { turn = turn.current, policy = host.context_policy }
+    node ask      : Ask { role = host.worker, context = context.view }
+    node classify : ClassifyText { turn = turn.current, reply = ask.reply }
+    node finish   : FinishTurn { turn = turn.current, result = classify.result }
+
+    start             -> open
+    open.ready        -> turn
+    turn.ready        -> context
+    turn.exhausted    -> fail TurnLimit
+    context.ready     -> ask
+    ask.replied       -> classify
+    classify.cutoff   -> finish
+    classify.empty    -> finish
+    classify.final    -> finish
+    finish.more       -> turn
+    finish.empty      -> turn when finish.consecutive_empty < 3
+    finish.empty      -> fail EmptyReply otherwise
+    finish.final      -> success(answer = finish.answer)
+}

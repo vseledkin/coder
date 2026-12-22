@@ -109,6 +109,10 @@ echo milestoneGrades >> "$dir/observations"
 echo paretoFront >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked --example work_planner -- "$CARGO_TARGET_DIR/debug/coder") > "$dir/workPlanner.json"
 echo workPlanner >> "$dir/observations"
+lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/cases.json
+(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_replay -- "$CARGO_TARGET_DIR/debug/coder" "$dir/sigilGraph.json" "$dir/sigilFrames.json") > "$dir/sigilReplay.json"
+(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl) > "$dir/sigilFull.json"
+printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull >> "$dir/observations"
 (cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
 echo buildReuse >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked --example trajectory -- tasks validate) > "$dir/task-registry.json"
@@ -151,10 +155,21 @@ cp ../src/session/recovery.rs "$dir/recovery.rs"
 cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
-# Sigil has no parser yet. Check only the two modeled retry edges, not the whole fixture.
+# Check selected Sigil source fragments, not the semantics of the whole fixture.
+sed -n '/^[[:space:]]*overflow[.]/p; /^[[:space:]]*forced[.]/p; /^[[:space:]]*recover[.]/p' ../benchmarks/sigil/coder.sgl > "$dir/overflow.sgl"
 sed -n '/^[[:space:]]*finish[.]empty/p' ../benchmarks/sigil/coder.sgl > "$dir/empty.sgl"
+sed -n '/^[[:space:]]*finish[.]empty/p' ../benchmarks/sigil/retry.sgl > "$dir/retry-edges.sgl"
+cmp "$dir/empty.sgl" "$dir/retry-edges.sgl" || {
+    echo 'Sigil retry edges differ between the scripted slice and the Coder graph.' >&2
+    exit 1
+}
 # Audit.lean builds kernel-checked proofs of the source equalities.
 cat >> "$dir/Replay.lean" <<'EOF'
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedSigilCompactionSource : (include_str "overflow.sgl") = Coder.SigilCompaction.source := by check_source
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSigilCompactionSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -344,6 +359,7 @@ reject_changed_source() {
     fi
     echo "Lean rejected $label as expected."
 }
+reject_changed_source SigilCompaction overflow 's/overflow.repeat   -> fail ContextFull/overflow.repeat   -> forced/' 'a second consecutive forced compaction in Sigil' sgl
 reject_changed_source SigilCoder empty 's/consecutive_empty < 3/consecutive_empty < 4/' 'a fourth empty reply in the Sigil graph' sgl
 reject_changed_source TraceDelta delta 's/keep <= len/keep >= len/' 'a prefix longer than the previous request'
 reject_changed_source Faults faults 's/!terminal \&\&/terminal \&\&/' 'retrying terminal provider faults'
@@ -419,6 +435,14 @@ reject_changed_observation configMigration "letting stale seconds override moder
 reject_changed_observation milestoneBudget "renewing the full turn limit at each milestone" 's/70,5,14/70,5,70/'
 reject_changed_observation milestoneGrades "ignoring the failed bridge checkpoint" 's/1,0,1,1,0/1,0,1,1,1/'
 reject_changed_observation paretoFront "putting a failed repair on the Pareto frontier" 's/22,1,0,0/22,1,0,1/'
+reject_changed_observation sigilFrames "a repeated child frame on the second turn" 's/10,10,12,0,0/3,3,5,0,0/'
+reject_changed_observation sigilFrames "a summary send before a blocked later chunk" 's/0,0,0,0,1,2,3,11/0,1,0,0,1,2,3,11/'
+reject_changed_observation sigilFrames "discarding an invalid summary receipt" 's/0,2,2,0,1,2,3/0,2,1,0,1,2,3/'
+reject_changed_observation sigilFull "a default Full call lost after a cutoff" 's/0,6,0,6,0,6/0,5,0,6,0,6/'
+reject_changed_observation sigilFull "Sigil skipping Full cost recheck" 's/0,1,0,1,0,1,1,1/0,1,0,1,0,1,1,0/'
+reject_changed_observation sigilGraph "a Sigil edge bypassing Ask" 's/3,1,4,0/3,1,5,0/'
+reject_changed_observation sigilReplay "a fourth scripted call after three blanks" 's/1,3,1,2,3,4/1,4,1,2,3,4/'
+reject_changed_observation sigilReplay "Sigil reporting success after three blanks" 's/1,3,1,2,3,4/0,3,1,2,3,4/'
 reject_changed_observation workPlanner "omitting the paid merge from a four-worker wave" 's/4,1,188,15,300/4,1,160,15,300/'
 reject_changed_observation buildReuse "claiming local reuse with zero hits" 's/1,0,0,0,0/1,0,0,0,1/'
 reject_changed_observation usageRepair "replaying the last settled payment twice" 's/524\],\[31/524],[38/'

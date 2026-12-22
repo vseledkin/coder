@@ -1,5 +1,7 @@
 sigil 0
 
+// Coding profile, entry Coder. Scripted Full text turns only; not a live agent.
+// A Turn is a host handle for one outer iteration, not a provider receipt.
 agent Coder {
     input task : Text
     output answer : Answer
@@ -7,31 +9,138 @@ agent Coder {
 
     node open     : OpenSession { task = input.task }
     node turn     : BeginTurn { session = open.session, limit = host.turn_limit }
+    node edit     : PrepareEdit { turn = turn.current }
+    node budget   : CheckCost { session = open.session }
+    node drain    : DrainSteering { turn = turn.current }
+    node gate     : AutomaticGate { turn = turn.current, policy = host.context_policy }
+    node auto     : CompactContext { session = open.session, trigger = gate.trigger }
+    node recheck  : CheckCost { session = open.session }
+    node progress : BeforeRequest { turn = turn.current }
+
     node context  : Prepare { turn = turn.current, policy = host.context_policy }
-    node ask      : Ask { role = host.worker, context = context.view, tools = host.permitted_tools }
-    node classify : Classify { turn = turn.current, reply = ask.reply }
+    node fit      : ProjectionGuard { view = context.view, policy = host.context_policy }
+    node ask      : SendAttempt { turn = turn.current, view = context.view, tools = host.permitted_tools }
+    node reason   : RepairReasoning { turn = turn.current, attempt = ask.attempt }
+    node prior    : DrainContinuations { turn = turn.current, attempt = ask.attempt }
+    node decode   : DecodeBatch { turn = turn.current, attempt = ask.attempt }
+    node refusal  : RecordRefusal { turn = turn.current, receipt = decode.receipt }
+    node unusable : AccountUnusable { turn = turn.current, receipt = decode.receipt }
+    node image    : RepairImage { turn = turn.current, rejection = decode.rejection }
+    node revert   : RestoreAccepted { turn = turn.current, rejection = decode.rejection }
+    node overflow : OverflowGate { turn = turn.current, policy = host.context_policy }
+    node forced   : CompactContext { session = open.session, trigger = overflow.trigger }
+    node recover  : RecoveryResult { turn = turn.current, report = forced.report }
+
+    node accept   : AcceptReply { turn = turn.current, reply = decode.reply, view = context.view }
+    node classify : Classify { turn = turn.current, reply = accept.reply }
     node recall   : Restore { turn = turn.current, request = classify.request }
+    node reserve  : ReserveBatch { turn = turn.current, calls = classify.calls }
     node tools    : PerformOrdered { turn = turn.current, calls = classify.calls }
     node finish   : FinishTurn { turn = turn.current, result = classify.result }
+    node tail     : FinishView { turn = turn.current, view = context.view }
+    node final    : FinishView { turn = turn.current, view = context.view }
     node queue    : DeliverNext { session = open.session }
 
     start             -> open
     open.ready        -> turn
-    turn.ready        -> context
+    turn.ready        -> edit
     turn.exhausted    -> fail TurnLimit
-    context.ready     -> ask
-    ask.replied       -> classify
+    edit.ready        -> budget
+    budget.allowed    -> drain
+    drain.ready       -> gate
+    gate.skip         -> progress
+    gate.probe        -> auto
+    auto.done         -> recheck
+    recheck.allowed   -> progress
+    progress.ready    -> context
+    context.ready     -> fit
+    fit.ready         -> ask
+    fit.tooLarge      -> fail PinnedOverflow
+
+    // A reasoning resend stays in this iteration. No new BeginTurn here.
+    ask.returned      -> prior
+    ask.badReasoning  -> reason
+    reason.repaired   -> context
+    reason.unresolved -> prior
+    prior.drained     -> decode
+    decode.refusal    -> refusal
+    refusal.recorded  -> fail Refused
+    decode.unusable   -> unusable
+    unusable.recorded -> fail InvalidReply
+    decode.badImage   -> image
+    image.repaired    -> turn
+    image.rejected    -> fail InvalidImage
+    decode.badInput   -> revert
+    revert.restored   -> turn
+    revert.rejected   -> fail InvalidInput
+    decode.overflow   -> overflow
+    overflow.pinned   -> fail PinnedOverflow
+    overflow.repeat   -> fail ContextFull
+    overflow.recover  -> forced
+    forced.done       -> recover
+    recover.unchanged -> fail ContextFull
+    recover.replaced  -> turn
+
+    decode.valid      -> accept
+    accept.ready      -> classify
     classify.recall   -> recall
     recall.restored   -> finish
-    classify.tools    -> tools
+    classify.tools    -> reserve
+    reserve.durable   -> tools
     tools.completed   -> finish
     classify.cutoff   -> finish
     classify.empty    -> finish
     classify.final    -> finish
-    finish.more       -> turn
+    finish.more       -> tail
+    tail.ready        -> turn
     finish.empty      -> turn when finish.consecutive_empty < 3
     finish.empty      -> fail EmptyReply otherwise
-    finish.final      -> queue
+    finish.final      -> final
+    final.ready       -> queue
     queue.delivered   -> turn
     queue.done        -> success(answer = finish.answer)
+}
+
+// Called at both sites above. The host alone can supply a manual trigger.
+// Failure and cancellation are not interchangeable with an unchanged result.
+agent CompactContext {
+    input session : Session
+    input trigger : CompactionTrigger
+    output report : CompactionReport
+    needs model
+
+    node measure  : MeasureContext { session = input.session, trigger = input.trigger }
+    node plan     : PlanSummary { session = input.session, measurement = measure.result }
+    node check    : PreflightBatch { batch = plan.batch }
+    node chunk    : NextChunk { batch = plan.batch }
+    node admit    : AdmitSummary { part = chunk.part }
+    node send     : SummarizePart { request = admit.request }
+    node settle   : SettleSummary { part = chunk.part, attempt = send.attempt }
+    node append   : AppendSummary { batch = plan.batch, reply = settle.reply }
+    node validate : ValidateReplacement { session = input.session, batch = plan.batch }
+    node commit   : ArchiveAndReplace { session = input.session, candidate = validate.candidate }
+    node failed   : HandleSummaryFailure { session = input.session, batch = plan.batch }
+
+    start             -> measure
+    measure.fits      -> success(report = measure.report)
+    measure.required  -> plan
+    plan.noCut        -> success(report = plan.report)
+    plan.ready        -> check
+    check.pending     -> failed
+    check.clear       -> chunk
+    chunk.available   -> admit
+    admit.failed      -> failed
+    admit.ready       -> send
+    send.returned     -> settle
+    settle.failed     -> failed
+    settle.reported   -> append
+    append.invalid    -> failed
+    append.valid      -> chunk
+    chunk.complete    -> validate
+    validate.invalid  -> failed
+    validate.ready    -> commit
+    commit.failed     -> failed
+    commit.saved      -> success(report = commit.report)
+    failed.unchanged  -> success(report = failed.report)
+    failed.propagate  -> fail CompactionError
 }

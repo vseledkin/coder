@@ -1250,8 +1250,48 @@ reply and no steering, recall, queued work or compaction.
 The implementation gate checks the two `finish.empty` source lines from
 [the design fixture](../benchmarks/sigil/coder.sgl) and requires rejection
 of an edited threshold. This checks source text, not the semantics of a full
-file. There is no Rust Sigil interpreter yet. Its eventual CLI observations
-must be checked independently of the model-to-model proofs.
+file. [Replay](Coder/Sigil/Replay.lean) separately predicts `sigilGraph`
+(the normalized Retry transitions) and `sigilReplay` (nine traces and six
+invalid programs). The [driver](../benchmarks/sigil_replay.rs) invokes the
+real CLI without a usable home or PATH. The gate mutates an edge, a count
+and a terminal status independently. It verifies the observed rows, not the
+whole Rust interpreter; four structural error codes are fixture expectations,
+not derivations from a Lean parser.
+
+The [Sigil 0 specification](../doc-for-human/sigil-language-specification.md)
+uses hybrid execution. [Guards](Coder/Sigil/Guards.lean) proves that the
+finite endpoint test for one natural-valued selector covers the entire domain.
+[Activation](Coder/Sigil/Activation.lean) models readiness from control plus
+producer-keyed data, and conservation of distinct activation tickets over
+finite poll histories. [Consistency](Coder/Sigil/Consistency.lean) bridges the
+retry guard and host turn limit, including arbitrary input after a third blank.
+The gate compares the two `finish.empty` lines from both `coder.sgl` and
+`retry.sgl`. A [standalone fixture replay](../benchmarks/sigil/README.md#reproduce-the-lean-reply-projections)
+checks the five granted text-reply scripts. These are not parser or
+whole-program correctness claims.
+
+[Frames](Coder/Sigil/Frames.lean) covers synchronous entry and return, shared
+fuel, local bindings, grant attenuation, pending-part blocking and the conditions
+for committing a fully preflighted nonempty batch. `sigilFrames` compares six
+nested frame sequences and nine automatic compaction paths captured by [an
+external CLI driver](../benchmarks/sigil/frames.rs). The gate rejects reused
+child IDs, a send before a pending later part, and an erased report for an
+invalid summary. These are counts of synthetic events, not prices. The probe
+appends a test parent to `coder.sgl` without changing the actual child graph.
+
+[Sigil compaction](Coder/Sigil/Compaction.lean) models eligibility, forced
+recovery, pending summary prompts, and conditional preservation of history.
+The implementation gate checks six overflow edges in the proposed coding
+profile and rejects a second forced recovery. [The parity audit](../doc-for-human/sigil-parity.md)
+distinguishes Rust tests, Lean decision models and the scripted Coding subset.
+
+[Full](Coder/Sigil/Full.lean) projects text-turn observations from `Agent.run`
+and `SigilCoder.advance`. [The driver](../benchmarks/sigil_full.rs) measures
+current default and explicit Full via loopback and the supplied `coder.sgl` via
+synthetic replies. `sigilFull` records three (exit, call count) pairs and graph
+probe/recheck counts. These six cases and two negative controls are independent
+of the [optional historical rebuild](../benchmarks/sigil/README.md#full-comparison).
+The candidate has no provider transport; do not infer wire or billing equivalence.
 
 ## Work planner
 

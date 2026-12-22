@@ -25,6 +25,7 @@ mod invocation;
 mod maintenance;
 mod mcp;
 mod oauth;
+mod program;
 mod progress;
 mod project;
 mod reasoning;
@@ -74,6 +75,8 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
     subcommand_negates_reqs = true
 )]
 struct Cli {
+    #[command(flatten)]
+    offline: program::Offline,
     #[command(subcommand)]
     command: Option<Action>,
     /// First message in an interactive conversation
@@ -169,6 +172,9 @@ struct Login {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Check or export a Sigil graph offline
+    #[command(subcommand)]
+    Program(program::Inspect),
     /// Replay numeric work plans from stdin offline; never dispatch workers
     PlanWork,
     /// Run or resume a trusted container task directory in place
@@ -361,6 +367,16 @@ fn main() -> Result<ExitCode> {
 }
 
 fn dispatch(mut cli: Cli) -> Result<ExitCode> {
+    if cli.offline.program.is_some() {
+        ensure!(
+            cli.command.is_none(),
+            "Use --program separately from subcommands"
+        );
+        return program::dispatch(&cli, None);
+    }
+    if let Some(Action::Program(inspect)) = &cli.command {
+        return program::dispatch(&cli, Some(inspect));
+    }
     if matches!(cli.command, Some(Action::PlanWork)) {
         agent::planner::run()?;
         return Ok(ExitCode::SUCCESS);
@@ -402,7 +418,12 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         }
     };
     match cli.command.take() {
-        Some(Action::PlanWork | Action::RunSession { .. } | Action::Logout { .. }) => {
+        Some(
+            Action::Program(_)
+            | Action::PlanWork
+            | Action::RunSession { .. }
+            | Action::Logout { .. },
+        ) => {
             unreachable!("handled above")
         }
         Some(Action::Acp {

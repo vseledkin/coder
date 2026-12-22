@@ -1,15 +1,15 @@
 # Sigil and Coder Scope: programmable agents and live graphs
 
-[All guides](README.md) · [Numbered implementation checklist](implementation-plan.md) · [Agent architecture and roadmap](agent-plan.md) · [Safety kernel](agent-plan.md#5-safety-kernel-before-autonomous-dispatch)
+[All guides](README.md) · [Sigil 0 specification](sigil-language-specification.md) · [Numbered implementation checklist](implementation-plan.md) · [Agent architecture and roadmap](agent-plan.md) · [Safety kernel](agent-plan.md#5-safety-kernel-before-autonomous-dispatch)
 
 **The graph is the program.** Sigil (`.sgl`) describes behavior as named
 nodes, typed ports and explicit transitions. Coder is the Rust interpreter;
 Coder Scope is the optional native egui viewer. Implement mechanisms in Rust
 and compose behavior in Sigil. A Sigil agent is itself a reusable node.
 
-**Status:** approved design direction, proposed syntax. The files below are
-design fixtures. The [first Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
-cover a subset. There is no Sigil interpreter, CLI flag or desktop binary yet.
+**Status:** the [offline Rust interpreter](../benchmarks/sigil/README.md) runs
+synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
+cover a subset. Full Coding execution, Teams and Scope remain design targets.
 
 **One program, many tasks.** The program defines roles, decisions, allowed
 routes, retries and success conditions. A task supplies data. A deployment
@@ -21,14 +21,22 @@ program. A model response is data, never a new instruction to the interpreter.
 
 ## 1. Authoring and invocation
 
-Proposed commands, **not current CLI options**:
+Available offline, including the [historical Full comparison](../benchmarks/sigil/README.md#full-comparison):
 
 ```sh
 coder program check benchmarks/sigil/coder.sgl
 coder program graph benchmarks/sigil/coder.sgl --format json
-coder --program benchmarks/sigil/coder.sgl -p 'Repair the failing test'
+coder --program benchmarks/sigil/echo.sgl -p 'Hello'
+printf '%s\n' '{"profile":"full","grants":["model"],"turn_limit":1,"replies":["answer"]}' | coder --program benchmarks/sigil/coder.sgl --entry Coder -p test --script -
+printf '%s\n' '{"grants":["model"],"turn_limit":3,"replies":["empty","empty","answer"]}' | coder --program benchmarks/sigil/retry.sgl -p test --script -
+```
+
+Future examples, **not supported for execution**:
+
+```sh
+coder --program benchmarks/sigil/coder.sgl --entry Coder -p 'Repair the failing test'
 coder --program benchmarks/sigil/brief.sgl --entry Brief --input packet.json
-coder --scope off --program benchmarks/sigil/coder.sgl -p 'Explain this module'
+coder --scope off --program benchmarks/sigil/coder.sgl --entry Coder -p 'Explain this module'
 ```
 
 `check` and `graph` are offline: no credentials, model calls, user hooks,
@@ -41,42 +49,33 @@ to silently fall back to the built-in agent. Omitting `--program` keeps today's 
 
 ### First move: express today's Coder
 
-[The Coder graph](../benchmarks/sigil/coder.sgl) exposes the loop in
-[`src/agent.rs`](../src/agent.rs) instead of wrapping `agent::run` in a single
-native node. Read each edge as “when this node reports this outcome, go here.”
-For example, these are the transitions after decoding a provider reply:
+The primary parity target is [coder.sgl](../benchmarks/sigil/coder.sgl),
+entry `Coder`, compared to the existing [`agent::run`](../src/agent.rs).
+[Read the behavioral audit](sigil-parity.md) for graph boundaries, native
+adapter obligations, known gaps and the differential test plan. This is not
+a runnable replacement. The [small retry fixture](../benchmarks/sigil/retry.sgl)
+is deliberately narrower, not the baseline for live strategy comparisons.
+
+`Coder` invokes `CompactContext` as a **Sigil subgraph** in the same file.
+Automatic compaction and forced overflow recovery enter it separately. Manual
+`/compact` belongs to the console, with a trusted trigger. `Prepare` constructs
+a view; it cannot silently start paid summarization. The overflow path is:
 
 ```text
-    ask.replied       -> classify
-    classify.recall   -> recall
-    recall.restored   -> finish
-    classify.tools    -> tools
-    tools.completed   -> finish
-    classify.cutoff   -> finish
-    classify.empty    -> finish
-    classify.final    -> finish
-    finish.more       -> turn
-    finish.empty      -> turn when finish.consecutive_empty < 3
-    finish.empty      -> fail EmptyReply otherwise
-    finish.final      -> queue
-    queue.delivered   -> turn
-    queue.done        -> success(answer = finish.answer)
+    decode.overflow   -> overflow
+    overflow.pinned   -> fail PinnedOverflow
+    overflow.repeat   -> fail ContextFull
+    overflow.recover  -> forced
+    forced.done       -> recover
+    recover.unchanged -> fail ContextFull
+    recover.replaced  -> turn
 ```
 
-`classify` distinguishes a tool batch, a context recall, a cutoff, an empty
-reply and a final answer. `PerformOrdered` preserves tool order. Tool and
-restore receipts attach to the current turn handle. `FinishTurn` records the
-result and usage once, including on the empty path. The first two consecutive
-empty replies retry; the third fails. Nonempty replies reset the counter.
-`DeliverNext` respects the host's queue policy. `finish.answer` is available
-only on the final path. Returning an answer is **not** certifying a patch.
-
-The turn limit is supplied by the host. Without a fixed bound, interactive
-sessions require a reactive profile and cancellation. Start with a scripted
-text session and fake providers. Compare steering, refusal, compaction, queued
-input, accounting, interrupted tools and recovery against the current loop.
-Do not claim parity for interactive, ACP, resume or a context policy until its
-own comparisons pass. Never replace the default loop just to run a fixture.
+Before considering any optimization, compare the loop iteration, wire requests,
+main and summary charges, tool effects, recovery, projected context and final
+status independently. A returned answer is not a verification certificate.
+Do not claim parity for interactive, ACP, resume or any context policy until
+its own comparisons pass. Never silently switch to the legacy loop.
 
 ### Second move: agents outside software development
 
@@ -121,6 +120,12 @@ requires an authorized destination. Neither a role name nor `needs` grants it.
 ## 2. Language contract
 
 ### Control edges and data ports
+
+**Hybrid activation:** a node needs control and the exact producer-scoped
+inputs. Either may arrive first. Readiness alone does not grant a second
+claim, consume a model turn or authorize effects. See the [normative step
+rules](sigil-language-specification.md#step-rules) and [Lean activation
+model](../verification/Coder/Sigil/Activation.lean).
 
 | Form | Meaning |
 | --- | --- |
@@ -207,7 +212,7 @@ compilation step. Interpret that graph directly. There is no generated Rust,
 bytecode VM or external compiler required to run a new program. Until the
 safety kernel exists, exercise new execution paths against scripted effects only.
 
-| Proposed Rust package | Responsibility |
+| Rust package (including proposed extensions) | Responsibility |
 | --- | --- |
 | `crates/sigil-lang` | Parser, diagnostics, node descriptors, typed graph, validation, source map and graph export. No model access. |
 | `crates/sigil-runtime` | Graph interpreter, activation frames, pure transition rules, scheduler and typed effect boundary. |
@@ -215,7 +220,7 @@ safety kernel exists, exercise new execution paths against scripted effects only
 | `crates/coder-observe` | Versioned, allowlisted graph/event types, local framing and cursors. No GUI or model SDKs. |
 | `crates/coder-scope` | Separate optional desktop executable. Pure egui widgets and painting; eframe supplies the window and graphics backend. |
 
-Use a Rust workspace with `coder` the default member. Building, installing or
+The workspace has `coder` as its default member. Only the two Sigil crates and root CLI exist so far. Building, installing or
 running the CLI must not require graphics libraries, the viewer, Lean, a daemon
 or an online compiler. Test this on headless Linux and macOS.
 
@@ -371,7 +376,7 @@ by itself a proof that the two agree.
 | [Sigil rules](../verification/Coder/Sigil.lean) | `route_iff` relates the evaluator to a declarative edge rule. `deterministic`, `conflict` and `missing` cover uniqueness and rejection. | Check the loader, type and port rules, activation scope and graph-wide progress for the bounded profile. |
 | [Coder agent](../verification/Coder/Agent.lean) and [host composition](../verification/Coder/Design.lean) | Limits, terminal behavior, tool counts, transport and journal composition. | Specify each native node's I/O, effects, interruption, receipts and resource bounds independently of its Rust implementation. |
 | [Sigil–Coder consistency](../verification/Coder/SigilCoder.lean) | `step_agrees` and `history_agrees` compare the modeled reply transitions. `valid_history` transfers Coder's bounds. `transport_agrees` relates the same projection to transport fallback. | Extend the correspondence to typed inputs, tool order, suspensions, joins and shared resource reservations. |
-| Rust implementation evidence | Existing Coder CLI comparisons and a source check for the two `finish.empty` lines in [coder.sgl](../benchmarks/sigil/coder.sgl). | Observe the real parser and interpreter independently with scripted tools, then compare normalized traces against Lean and mutate each critical decision. |
+| Rust implementation evidence | Existing Coder CLI comparisons and source checks for `finish.empty` and six overflow edges in [coder.sgl](../benchmarks/sigil/coder.sgl). | Observe the real parser and interpreter independently with scripted tools, then compare normalized traces against Lean and mutate each critical decision. |
 
 The first consistency theorem quantifies over any finite sequence of modeled
 replies, turn limit and fixed Bash permission. It compares status, calls, tool

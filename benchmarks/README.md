@@ -1,5 +1,9 @@
 # Coder context benchmarks
 
+[Sigil offline fixtures and CLI replay](sigil/README.md) cover the first
+interpreter and the [scripted Full comparison](sigil/README.md#full-comparison). Only the native paths use a loopback fixture.
+
+
 [Illustrated setup and methodology](../doc-for-human/context-benchmark.md) · [Laboratory journal](experiments/README.md)
 
 Run from the repository root with Rust and [MBX](../doc-for-human/build-acceleration.md):

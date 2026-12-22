@@ -1,0 +1,24 @@
+
+// Append to coder.sgl. Reuse CompactContext without copying or editing it.
+// Inspect the returned report, not the contents of any real transcript.
+agent SummaryProbe {
+    input task : Text
+    output changed : Bool
+    needs model
+
+    node open : OpenSession { task = input.task }
+    node turn : BeginTurn { session = open.session, limit = host.turn_limit }
+    node gate : AutomaticGate { turn = turn.current, policy = host.context_policy }
+    node probe : CompactContext { session = open.session, trigger = gate.trigger }
+    node inspect : RecoveryResult { turn = turn.current, report = probe.report }
+
+    start             -> open
+    open.ready        -> turn
+    turn.exhausted    -> fail TurnLimit
+    turn.ready        -> gate
+    gate.skip         -> success(changed = false)
+    gate.probe        -> probe
+    probe.done        -> inspect
+    inspect.replaced  -> success(changed = true)
+    inspect.unchanged -> success(changed = false)
+}

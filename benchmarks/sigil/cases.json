@@ -1,0 +1,22 @@
+{
+  "language": "sigil 0",
+  "execute": [
+    {"file":"echo.sgl", "input":{"text":""}, "grants":[], "expect":{"exit":"success", "output":{"text":""}, "calls":0}},
+    {"file":"bounded-loop.sgl", "input":{"x":3}, "grants":[], "activation_limit":2, "expect":{"exit":"success", "output":{"y":3}, "calls":0}},
+    {"file":"bounded-loop.sgl", "input":{"x":2}, "grants":[], "activation_limit":3, "expect":{"exit":"ActivationLimit", "calls":0}},
+    {"file":"retry.sgl", "input":{"task":"test"}, "grants":[], "turn_limit":4, "replies":["answer"], "expect":{"exit":"SG301", "calls":0}},
+    {"file":"retry.sgl", "input":{"task":"test"}, "grants":["model"], "turn_limit":4, "replies":["empty","empty","empty","answer"], "expect":{"exit":"EmptyReply", "calls":3}},
+    {"file":"retry.sgl", "input":{"task":"test"}, "grants":["model"], "turn_limit":3, "replies":["empty","empty","answer"], "expect":{"exit":"success", "calls":3}},
+    {"file":"retry.sgl", "input":{"task":"test"}, "grants":["model"], "turn_limit":2, "replies":["empty","empty","answer"], "expect":{"exit":"TurnLimit", "calls":2}},
+    {"file":"retry.sgl", "input":{"task":"test"}, "grants":["model"], "turn_limit":3, "replies":["empty","empty","empty"], "expect":{"exit":"EmptyReply", "calls":3}},
+    {"file":"retry.sgl", "input":{"task":"test"}, "grants":["model"], "turn_limit":6, "replies":["empty","empty","cutoff","empty","empty","answer"], "expect":{"exit":"success", "calls":6}}
+  ],
+  "reject": [
+    {"file":"invalid/missing-port.sgl", "code":"SG101"},
+    {"file":"invalid/stale.sgl", "code":"SG103"},
+    {"file":"invalid/overlap.sgl", "code":"SG201", "witness":2},
+    {"file":"invalid/gap.sgl", "code":"SG202", "witness":2},
+    {"file":"invalid/cycle.sgl", "code":"SG203"},
+    {"file":"invalid/recursive.sgl", "code":"SG204"}
+  ]
+}

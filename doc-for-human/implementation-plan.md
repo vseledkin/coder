@@ -1,6 +1,6 @@
 # Coder, Sigil and Scope: implementation checklist
 
-[All guides](README.md) · [Architecture and research](agent-plan.md) · [Sigil language and desktop design](sigil.md) · [Verification](../verification/README.md) · [Benchmarks](../benchmarks/README.md)
+[All guides](README.md) · [Sigil 0 specification](sigil-language-specification.md) · [Architecture and research](agent-plan.md) · [Sigil language and desktop design](sigil.md) · [Verification](../verification/README.md) · [Benchmarks](../benchmarks/README.md)
 
 **Goal:** run a high-level `.sgl` graph in Coder's Rust interpreter. First
 express today's coding agent, then support other domains and bounded teams.
@@ -8,9 +8,11 @@ Make the definition and actual execution inspectable in Coder Scope. Seek the
 lowest cost and elapsed time **subject to authorization, safety and independent
 acceptance**. A lower price never excuses a failed task or a forbidden effect.
 
-**Status:** the planner is an offline numeric simulator. Two graph sketches,
-a Scope mockup and initial Lean consistency proofs exist. There is no `.sgl`
-loader, live graph interpreter, safety kernel or desktop binary yet.
+**Status:** the planner is an offline numeric simulator. The Sigil 0 grammar,
+[review fixtures](../benchmarks/sigil/README.md), a Scope mockup and initial
+Lean consistency proofs exist. The Rust checker validates `coder.sgl` and
+its compaction child. The interpreter runs scripted Core subgraphs and one
+[automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted Full](../benchmarks/sigil/README.md#full-comparison) covers text turns in `Coder`, not all Coding behavior. No live dispatch, safety kernel or desktop yet.
 
 This is the tracking file. The linked designs explain why. Keep the numbered
 IDs stable. Mark a box only when its specific deliverable exists; attach a
@@ -53,20 +55,26 @@ the critical path to the first demo. Step 17 is a separate research backlog.
 - [x] **02.3** Establish P0: [Rust planner](../src/agent/planner.rs), [Lean planner](../verification/Coder/WorkPlanner.lean) and [48 CLI observations](../benchmarks/planner/README.md). The separate 24 width checks measure admission, not parallel throughput.
 - [x] **02.4** Preserve the [E001–E003 records](../benchmarks/experiments/README.md): 12 attempts, 129 requests, 98 projection decisions and zero actual history rewrites. These are separate policy trials, not cooperating agents.
 - [x] **02.5** Establish [guarded routing](../verification/Coder/Sigil.lean) and [single-prompt model consistency](../verification/Coder/SigilCoder.lean). Check the two `finish.empty` source lines and reject an edited threshold. This is not a proof of the whole file.
-- [ ] **02.6** Freeze a pre-interpreter comparison manifest: revision, locked dependencies, toolchain pins, fixture digests, supported behavior, known gaps, sanitized results and commands. Preserve failed attempts as well as passes.
+- [x] **02.6** Freeze a pre-interpreter comparison manifest: revision, locked dependencies, toolchain pins, fixture digests, supported behavior, known gaps, sanitized results and commands. Preserve failed attempts as well as passes.
+
+Baseline evidence: [revision, digests, measurements and rerun history](../benchmarks/sigil/baseline.toml).
 
 ## 03. Specify the smallest useful Sigil language — G0
 
-- [ ] **03.1** Write a versioned grammar for `sigil 0`, comments, names, literals, ports, schemas, `needs`, node declarations, bindings, outcomes, edges and typed exits. Include source spans and precise diagnostics.
-- [ ] **03.2** Define data separately from control. Resolve a binding only within its graph instance and activation. Specify loop-carried state, handles and invalidation; reject stale or branch-local values at a join.
-- [ ] **03.3** Specify a pure guard subset with decidable overlap and coverage checks. Reject multiple matches, missing targets, duplicate fallback, unhandled outcomes and unreachable required exits. Declaration order must not choose a winner.
-- [ ] **03.4** Specify atomic node steps: complete with outputs, suspend, request a brokered effect or fail. Distinguish a negative task result from a denied effect. No transition can turn a denial into a grant.
-- [ ] **03.5** Define the native registry contract: stable versioned type ID, schemas, outcomes, effects, determinism, bounds, evidence and display metadata. Define how an agent graph satisfies the same interface as a primitive.
-- [ ] **03.6** Specify bounded execution. Charge local cycles too; bound steps, call depth, activations, queued events and outstanding requests. Timeouts and cancellation are explicit inputs. A step bound is not a promise that a provider responds.
-- [ ] **03.7** Add positive and negative fixtures under `benchmarks/sigil/`: smallest successful graph, three blanks, recovery after two blanks, denial, cutoff, missing port, overlapping guards, stale binding and a non-consuming cycle.
+Review [Sigil 0](sigil-language-specification.md) and [the nine scripted cases and six negative controls](../benchmarks/sigil/README.md). These boxes record **specification work**, not an implemented parser.
+
+- [x] **03.1** Write a versioned grammar for `sigil 0`, comments, names, literals, ports, schemas, `needs`, node declarations, bindings, outcomes, edges and typed exits. Include source spans and precise diagnostics.
+- [x] **03.2** Define data separately from control. Resolve a binding only within its graph instance and activation. Specify loop-carried state, handles and invalidation; reject stale or branch-local values at a join.
+- [x] **03.3** Specify a pure guard subset with decidable overlap and coverage checks. Reject multiple matches, missing targets, duplicate fallback, unhandled outcomes and unreachable required exits. Declaration order must not choose a winner.
+- [x] **03.4** Specify atomic node steps: complete with outputs, suspend, request a brokered effect or fail. Distinguish a negative task result from a denied effect. No transition can turn a denial into a grant.
+- [x] **03.5** Define the native registry contract: stable versioned type ID, schemas, outcomes, effects, determinism, bounds, evidence and display metadata. Define how an agent graph satisfies the same interface as a primitive.
+- [x] **03.6** Specify bounded execution. Charge local cycles too; bound steps, call depth, activations, queued events and outstanding requests. Timeouts and cancellation are explicit inputs. A step bound is not a promise that a provider responds.
+- [x] **03.7** Add positive and negative fixtures under `benchmarks/sigil/`: smallest successful graph, three blanks, recovery after two blanks, denial, cutoff, missing port, overlapping guards, stale binding and a non-consuming cycle.
 - [ ] **03.8 · Review A** Walk through the valid and invalid examples on paper. Freeze syntax only for the reviewed subset; mark unsupported constructs rather than guessing their meaning.
 
 ## 04. Model both systems and prove their correspondence — G0
+
+**Partial evidence, not a full gate:** [finite guard coverage](../verification/Coder/Sigil/Guards.lean), [typed activation and bounded claims](../verification/Coder/Sigil/Activation.lean) and [retry consistency](../verification/Coder/Sigil/Consistency.lean). General graph validation, port resolution and effect lifecycles remain open. [CLI comparisons](../verification/Coder/Sigil/Replay.lean) cover only the first fixtures.
 
 - [ ] **04.1** Extend the Lean **Sigil model** with typed ports, node contracts, graph validity, initial configuration, transitions, effects, observations and terminal states. Make scheduling and external responses explicit inputs.
 - [ ] **04.2** Extend the Lean **Coder model** independently: represent host grants, session state, journal order, native node actions, receipts, resource accounting and cancellation. Reuse [Agent](../verification/Coder/Agent.lean), [Design](../verification/Coder/Design.lean) and [Journal](../verification/Coder/Journal.lean).
@@ -78,28 +86,52 @@ the critical path to the first demo. Step 17 is a separate research backlog.
 
 ## 05. Build the Rust graph loader — G1
 
+Evidence: [loader](../crates/sigil-lang/src/lib.rs), [CLI](../src/program.rs),
+[external process checks](../benchmarks/sigil_replay.rs). The workspace and
+locked build exist; full packaging and headless install checks are still due.
+Checks here cover the bounded profile, not Teams or a general proof of parsing.
+
 - [ ] **05.1** Plan the workspace migration with `coder` as the default member. Create `crates/sigil-lang` and `crates/sigil-runtime` first. Check the locked build, MBX wrapper, packaging and headless install before adding GUI dependencies.
-- [ ] **05.2** Implement parser, name resolution, interface lookup, type and effect checking, static graph validation and source maps. Bound file size, nesting, graph size and diagnostic count. No dynamic library loading from a graph.
+- [x] **05.2** Implement parser, name resolution, interface lookup, type and effect checking, static graph validation and source maps. Bound file size, nesting, graph size and diagnostic count. No dynamic library loading from a graph.
 - [ ] **05.3** Define canonical graph serialization and IDs. Pin language, imports, registry and source revisions separately from runtime configuration. Reject unknown versions, incompatible caches and changed checkpoints.
-- [ ] **05.4** Add offline `coder program check FILE.sgl` and `coder program graph FILE.sgl --format json`. No model access, hooks, credentials, repository auto-execution or tool dispatch. Verify errors identify the failing source span.
-- [ ] **05.5** Compare Rust exports with independently specified Lean graphs. Check malformed inputs, changed targets, missing outcomes and version mismatches. A failed explicit `--program` must not run the built-in loop instead.
+- [x] **05.4** Add offline `coder program check FILE.sgl` and `coder program graph FILE.sgl --format json`. No model access, hooks, credentials, repository auto-execution or tool dispatch. Verify errors identify the failing source span.
+- [x] **05.5** Compare Rust exports with independently specified Lean graphs. Check malformed inputs, changed targets, missing outcomes and version mismatches. A failed explicit `--program` must not run the built-in loop instead.
 
 ## 06. Interpret the first graph without a provider — G1
 
+Evidence: [runtime](../crates/sigil-runtime/src/lib.rs), [reproduction commands](../benchmarks/sigil/README.md),
+[Lean comparisons](../verification/Coder/Sigil/Replay.lean). The synchronous
+host implements `ClassifyText`, not full `Classify`. Visit serials are local
+to one run. No asynchronous effect protocol or persistent receipts yet.
+
 - [ ] **06.1** Implement a deterministic step function over a validated graph, activation frames and an input event. Return next state, effect intents and observations. Keep Rust node logic separate from effect execution.
 - [ ] **06.2** Implement a scripted host for `BeginTurn`, `Prepare`, `Ask`, `Classify`, `FinishTurn` and exits. Use synthetic inputs and explicitly reject unsupported nodes. No hidden inference, shell or remote filesystem effects.
-- [ ] **06.3** Add the graph entry path for `coder --program FILE.sgl`, `--entry`, `-p` and `--input` behind offline testing first. Reject conflicting bindings before opening a run; preserve ordinary invocations unchanged.
+- [x] **06.3** Add the graph entry path for `coder --program FILE.sgl`, `--entry`, `-p` and `--input` behind offline testing first. Reject conflicting bindings before opening a run; preserve ordinary invocations unchanged.
 - [ ] **06.4** Record stable run, instance, activation, request and receipt IDs. Separate the private restoration journal from the sanitized observation stream. Replay recorded inputs without resending requests.
-- [ ] **06.5** Capture real CLI behavior from a separate Rust benchmark process. Compare successful and failing traces with Lean. Mutate an edge, a count and an outcome independently; require all three mutations to be rejected.
+- [x] **06.5** Capture real CLI behavior from a separate Rust benchmark process. Compare successful and failing traces with Lean. Mutate an edge, a count and an outcome independently; require all three mutations to be rejected.
 - [ ] **06.6 · Review B** Demonstrate the three-blank graph, then two blanks followed by an answer, and a turn limit that stops earlier. Inspect the graph and trace, confirm no fourth request and run the binary without Lean or Scope.
 
+- [x] **06.7** Interpret synchronous agent calls with isolated bindings, shared fuel and turn limits, typed returns and failure propagation. Check nested and sibling frames with [the CLI driver](../benchmarks/sigil/frames.rs) and [Lean](../verification/Coder/Sigil/Frames.lean).
+- [x] **06.8** Run the unchanged `CompactContext` definition under an offline [probe parent](../benchmarks/sigil/summary-probe.sgl.in). Compare automatic branch paths and synthetic counts. This does not satisfy the G2 compaction or billing requirements.
+
 ## 07. Reach parity with the existing Coder loop — G2
+
+**Primary initial product goal.** G0 and G1 are prerequisites, not substitutes.
+Use the [behavioral audit](sigil-parity.md) and its P-A, P-B, P-C, P-T and P-H
+checklists. Compare entry `Coder` to the frozen Rust loop **before** moving to
+new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 
 - [ ] **07.1** Complete the native nodes needed by [coder.sgl](../benchmarks/sigil/coder.sgl). No opaque wrapper around `agent::run`. Bind optional Bash only when granted; preserve ordered tool execution and incomplete-call handling.
 - [ ] **07.2** Drive both loops with identical fake provider, filesystem and tool observations. Compare ordered requests, cache-sensitive prefixes, tool arguments, approvals, usage, errors, checkpoints, saved history and exits.
 - [ ] **07.3** Cover refusals, retries, partial responses, context recall, compaction, interrupted tools, queued prompts, steering, cancellation and restart. Model each extension before claiming parity for it.
 - [ ] **07.4** Publish a support matrix for scripted tasks, interactive mode, ACP, resume and each context policy. Unknown or unsupported paths fail visibly; never silently switch execution engines.
 - [ ] **07.5 · Review C1** Inspect the smallest mismatch and the full offline parity report. Keep legacy behavior available. No default migration until step 16.
+
+- [x] **07.6** Inventory the Rust loop, compaction and caller contracts and make automatic and overflow compaction visible in the [target graph](../benchmarks/sigil/coder.sgl). This is a design audit, not executable parity.
+- [ ] **07.7** Reconcile the [summary protocol](sigil-parity.md#the-batch-protocol) and [first 15 traces](sigil-parity.md#5-scripted-comparison-cases-to-capture-first) with actual Rust billing, archive, rollback and recovery traces; include manual `/compact` separately. Require the P-C controls to fail on deliberate mutations.
+- [ ] **07.8** Benchmark both implementations against the same scripted traces under all nine policies, including interrupted tool batches, same-iteration reasoning resend, steering, refusal and restart. Report differences and interpreter overhead separately from model quality.
+
+- [x] **07.9** Preserve the native Full control and [compare the supplied program](../benchmarks/sigil/README.md#full-comparison) with the original master binary, current default and explicit Full on six synthetic text-turn cases. Check native-only resume separately. This does not close 07.1–07.8.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

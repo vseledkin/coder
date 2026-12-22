@@ -1,0 +1,576 @@
+//! Deterministic, synchronous execution of the offline Sigil profile.
+//!
+//! All inputs and synthetic observations are supplied up front. The only
+//! host is an in-memory script; no file, network or process adapters exist.
+
+// Rust guideline compliant 2026-08-12
+
+mod full;
+mod summary;
+
+use serde::{
+    Deserialize, Serialize,
+    de::{self, MapAccess, Visitor},
+};
+use sigil_lang::{Agent, Bindings, Expr, Guard, Port, Program, Target};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    rc::Rc,
+};
+
+/// Entry data cannot deserialize a host handle.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+enum Scalar {
+    Text(String),
+    Nat(u64),
+    Bool(bool),
+}
+
+/// A flat object of distinct named scalar inputs.
+#[derive(Debug)]
+pub struct Inputs(BTreeMap<String, Scalar>);
+
+impl<'de> Deserialize<'de> for Inputs {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Fields;
+        impl<'de> Visitor<'de> for Fields {
+            type Value = Inputs;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("distinct named scalar inputs")
+            }
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Inputs, M::Error> {
+                let mut fields = BTreeMap::new();
+                while let Some((k, v)) = map.next_entry()? {
+                    if fields.insert(k, v).is_some() {
+                        return Err(de::Error::custom("duplicate input"));
+                    }
+                }
+                Ok(Inputs(fields))
+            }
+        }
+        d.deserialize_map(Fields)
+    }
+}
+
+/// Explicit input selection for a single entry point.
+#[derive(Debug)]
+pub enum Input {
+    Prompt(String),
+    Fields(Inputs),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Reply {
+    Empty,
+    Cutoff,
+    Answer,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Profile {
+    #[default]
+    Core,
+    Full,
+}
+
+/// Synthetic host configuration; grants never authorize real effects.
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Script {
+    profile: Profile,
+    grants: Vec<String>,
+    replies: Vec<Reply>,
+    turn_limit: u64,
+    activation_limit: usize,
+    summary: Option<summary::Probe>,
+}
+impl Default for Script {
+    fn default() -> Self {
+        // The offline fixture contract defaults to 100 visits and no inference.
+        Self {
+            profile: Profile::Core,
+            grants: vec![],
+            replies: vec![],
+            turn_limit: 0,
+            activation_limit: 100,
+            summary: None,
+        }
+    }
+}
+
+/// One admitted visit, identified by a one-based serial within this run.
+#[derive(Debug, Serialize)]
+struct Visit<'a> {
+    id: usize,
+    // Zero for the root; otherwise the global serial of the calling visit.
+    frame: usize,
+    agent: &'a str,
+    site: &'a str,
+    outcome: &'static str,
+}
+
+/// Terminal observation; only a successful exit has bound output fields.
+#[derive(Debug, Serialize)]
+pub struct Report<'a> {
+    exit: &'a str,
+    calls: usize,
+    visits: Vec<Visit<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<summary::Counts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output: Option<BTreeMap<String, Scalar>>,
+}
+impl Report<'_> {
+    /// Whether the graph took a successful exit.
+    pub fn succeeded(&self) -> bool {
+        self.output.is_some()
+    }
+}
+
+#[derive(Clone)]
+enum Value {
+    Scalar(Rc<Scalar>),
+    Session(usize),
+    Trigger,
+    Measurement,
+    Batch,
+    Part(usize),
+    Request(usize),
+    Attempt(usize),
+    SummaryReply(usize),
+    Candidate,
+    Report(bool),
+    Policy,
+    Role,
+    ToolSet,
+    Turn(u64),
+    View(u64),
+    MainAttempt(u64, Reply),
+    Reply(u64, Reply),
+    Classified(u64, Reply),
+    Answer,
+}
+impl Value {
+    fn nat(&self) -> Step<u64> {
+        if let Self::Scalar(x) = self
+            && let Scalar::Nat(n) = **x
+        {
+            return Ok(n);
+        }
+        Err("SG102")
+    }
+}
+type Step<T> = Result<T, &'static str>;
+type Fields<'a> = BTreeMap<&'a str, Value>;
+
+struct Host {
+    script: Script,
+    turns: u64,
+    active: Option<usize>,
+    pending_view: Option<u64>,
+    // Each opened session owns its blank streak. Turn IDs and the reply
+    // cursor are run-global, even when a graph opens another session.
+    blanks: Vec<u64>,
+    batch: summary::Batch,
+    calls: usize,
+}
+impl Host {
+    fn ask(&mut self, view: &Value, granted: bool) -> Step<Value> {
+        if !granted {
+            return Err("SG301");
+        }
+        if !matches!(view,Value::View(t) if self.active.is_some() && *t==self.turns) {
+            return Err("SG103");
+        }
+        let reply = self
+            .script
+            .replies
+            .get(self.calls)
+            .ok_or("ScriptExhausted")?;
+        self.calls += 1;
+        Ok(Value::Reply(self.turns, *reply))
+    }
+    fn primitive(
+        &mut self,
+        kind: &str,
+        args: Fields<'_>,
+        granted: bool,
+    ) -> Step<(&'static str, Fields<'static>)> {
+        // Finalization is the only turn-bound operation permitted after
+        // settlement. Consume its token without reactivating the turn.
+        if kind == "FinishView" {
+            if !matches!((&args["turn"],&args["view"]), (Value::Turn(t),Value::View(v)) if t==v && self.pending_view==Some(*t))
+            {
+                return Err("SG103");
+            }
+            self.pending_view = None;
+            return Ok(("ready", Fields::new()));
+        }
+        if let Some(turn) = args.get("turn")
+            && !matches!(turn,Value::Turn(t) if self.active.is_some() && *t==self.turns)
+        {
+            return Err("SG103");
+        }
+        let mut out = Fields::new();
+        let outcome = match kind {
+            "Identity" => {
+                out.insert("value", args["value"].clone());
+                "done"
+            }
+            "OpenSession" => {
+                out.insert("session", Value::Session(self.blanks.len()));
+                self.blanks.push(0);
+                "ready"
+            }
+            "BeginTurn" => {
+                if self.active.is_some() {
+                    return Err("UnsettledTurn");
+                }
+                if self.turns >= args["limit"].nat()?.min(self.script.turn_limit) {
+                    "exhausted"
+                } else {
+                    self.pending_view = None;
+                    self.turns += 1;
+                    let Value::Session(id) = args["session"] else {
+                        return Err("SG103");
+                    };
+                    self.active = Some(id);
+                    out.insert("current", Value::Turn(self.turns));
+                    "ready"
+                }
+            }
+            "Prepare" => {
+                out.insert("view", Value::View(self.turns));
+                "ready"
+            }
+            "Ask" => {
+                out.insert("reply", self.ask(&args["context"], granted)?);
+                "replied"
+            }
+            "ClassifyText" | "Classify" => {
+                let Value::Reply(t, r) = args["reply"] else {
+                    return Err("SG102");
+                };
+                if t != self.turns {
+                    return Err("SG103");
+                }
+                out.insert("result", Value::Classified(t, r));
+                match r {
+                    Reply::Empty => "empty",
+                    Reply::Cutoff => "cutoff",
+                    Reply::Answer => "final",
+                }
+            }
+            "FinishTurn" => {
+                let Value::Classified(t, r) = args["result"] else {
+                    return Err("SG102");
+                };
+                if t != self.turns {
+                    return Err("SG103");
+                }
+                let session = self.active.take().ok_or("SG103")?;
+                self.pending_view = (!matches!(r, Reply::Empty)).then_some(t);
+                let blanks = &mut self.blanks[session];
+                *blanks = if matches!(r, Reply::Empty) {
+                    *blanks + 1
+                } else {
+                    0
+                };
+                match r {
+                    Reply::Empty => {
+                        out.insert(
+                            "consecutive_empty",
+                            Value::Scalar(Rc::new(Scalar::Nat(*blanks))),
+                        );
+                        "empty"
+                    }
+                    Reply::Cutoff => "more",
+                    Reply::Answer => {
+                        out.insert("answer", Value::Answer);
+                        "final"
+                    }
+                }
+            }
+            _ if self.script.profile == Profile::Full && full::supports(kind) => {
+                return self.full_step(kind, args, granted);
+            }
+            _ => {
+                return self.batch.step(
+                    kind,
+                    args,
+                    self.script.summary.as_ref().ok_or("SG302")?,
+                    self.turns,
+                    self.active,
+                    granted,
+                );
+            }
+        };
+        Ok((outcome, out))
+    }
+}
+
+// Per-invocation store. Publishing replaces the entire previous visit,
+// never individual fields. Static checks require a producer on every path.
+#[derive(Default)]
+struct Frame<'a>(BTreeMap<&'a str, Fields<'a>>);
+impl<'a> Frame<'a> {
+    fn read(&self, p: &Port) -> Step<&Value> {
+        self.0
+            .get(p.site.as_str())
+            .and_then(|row| row.get(p.name.as_str()))
+            .ok_or("SG103")
+    }
+    fn bind(&self, args: &'a Bindings) -> Step<Fields<'a>> {
+        args.iter()
+            .map(|(k, v)| {
+                let value = match v {
+                    Expr::Port(p) => self.read(p)?.clone(),
+                    Expr::Text(t) => Value::Scalar(Rc::new(Scalar::Text(t.clone()))),
+                    Expr::Nat(n) => Value::Scalar(Rc::new(Scalar::Nat(*n))),
+                    Expr::Bool(b) => Value::Scalar(Rc::new(Scalar::Bool(*b))),
+                    _ => return Err("SG302"),
+                };
+                Ok((k.as_str(), value))
+            })
+            .collect()
+    }
+    fn route(&self, a: &'a Agent, site: &str, outcome: &str) -> Step<&'a Target> {
+        let mut fallback = None;
+        for e in &a.edges {
+            if e.source.site != site || e.source.name != outcome {
+                continue;
+            }
+            match &e.guard {
+                Guard::Otherwise => fallback = Some(&e.target),
+                Guard::Always => return Ok(&e.target),
+                Guard::Range { selector, .. }
+                    if e.guard.matches(self.read(selector)?.nat()?.into()) =>
+                {
+                    return Ok(&e.target);
+                }
+                _ => {}
+            }
+        }
+        fallback.ok_or("SG202")
+    }
+}
+
+fn inputs(a: &Agent, input: Input) -> Step<Fields<'_>> {
+    let mut values = match input {
+        Input::Fields(x) => x.0,
+        Input::Prompt(s) if a.inputs.len() == 1 => BTreeMap::from([(
+            a.inputs.first_key_value().ok_or("SG102")?.0.clone(),
+            Scalar::Text(s),
+        )]),
+        _ => return Err("SG102"),
+    };
+    if values.len() != a.inputs.len() {
+        return Err("SG102");
+    }
+    a.inputs
+        .iter()
+        .map(|(k, ty)| {
+            let x = values.remove(k).ok_or("SG102")?;
+            if !matches!(
+                (ty.as_str(), &x),
+                ("Nat", Scalar::Nat(_)) | ("Text", Scalar::Text(_)) | ("Bool", Scalar::Bool(_))
+            ) {
+                return Err("SG102");
+            }
+            Ok((k.as_str(), Value::Scalar(Rc::new(x))))
+        })
+        .collect()
+}
+
+// Check the whole reachable definition DAG before allocating any visits.
+// A shared child may have exponentially many paths but is checked only once.
+fn preflight(program: &Program, entry: &str, script: &Script) -> Step<()> {
+    let mut pending = vec![entry];
+    let mut checked = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        if !checked.insert(name) {
+            continue;
+        }
+        for node in program.agents()[name].nodes.values() {
+            if program.agents().contains_key(&node.kind) {
+                pending.push(&node.kind);
+                continue;
+            }
+            let kind = node.kind.as_str();
+            if matches!(
+                kind,
+                "Identity"
+                    | "OpenSession"
+                    | "BeginTurn"
+                    | "Prepare"
+                    | "ClassifyText"
+                    | "FinishTurn"
+            ) || (kind == "Ask" && !node.bindings.contains_key("tools"))
+                || (script.summary.is_some() && summary::supports(kind))
+                || (script.profile == Profile::Full && full::supports(kind))
+            {
+                continue;
+            }
+            return Err("SG302");
+        }
+    }
+    Ok(())
+}
+
+struct Run<'a> {
+    program: &'a Program,
+    host: Host,
+    visits: Vec<Visit<'a>>,
+}
+
+impl<'a> Run<'a> {
+    // Calls are synchronous. Static acyclicity and the loader's 64-agent
+    // bound limit stack depth; loops consume visits without stack growth.
+    fn invoke(
+        &mut self,
+        name: &'a str,
+        frame_id: usize,
+        arguments: Fields<'a>,
+        parent_grant: bool,
+    ) -> Result<Fields<'a>, &'a str> {
+        let agent = &self.program.agents()[name];
+        let granted = parent_grant && agent.needs.contains_key("model");
+        if agent
+            .needs
+            .iter()
+            .any(|(k, opt)| !*opt && (k != "model" || !granted))
+        {
+            return Err("SG301");
+        }
+        let mut frame = Frame::default();
+        frame.0.insert("input", arguments);
+        frame.0.insert(
+            "host",
+            Fields::from([
+                (
+                    "turn_limit",
+                    Value::Scalar(Rc::new(Scalar::Nat(self.host.script.turn_limit))),
+                ),
+                ("context_policy", Value::Policy),
+                ("worker", Value::Role),
+                ("permitted_tools", Value::ToolSet),
+                ("writer", Value::Role),
+            ]),
+        );
+        let mut site = agent.start.as_str();
+        loop {
+            if self.visits.len() >= self.host.script.activation_limit {
+                return Err("ActivationLimit");
+            }
+            let node = &agent.nodes[site];
+            let args = frame.bind(&node.bindings)?;
+            let id = self.visits.len() + 1;
+            self.visits.push(Visit {
+                id,
+                agent: name,
+                frame: frame_id,
+                site,
+                outcome: "failed",
+            });
+            let (outcome, ports) = if self.program.agents().contains_key(&node.kind) {
+                ("done", self.invoke(&node.kind, id, args, granted)?)
+            } else {
+                self.host.primitive(&node.kind, args, granted)?
+            };
+            self.visits[id - 1].outcome = outcome;
+            frame.0.insert(site, ports);
+            match frame.route(agent, site, outcome)? {
+                Target::Site(next) => site = next,
+                Target::Fail(error) => return Err(error),
+                Target::Success(args) => return frame.bind(args),
+            }
+        }
+    }
+    fn start(
+        &mut self,
+        entry: Option<&str>,
+        input: Input,
+    ) -> Result<BTreeMap<String, Scalar>, &'a str> {
+        let agents = self.program.agents();
+        let (name, a) = match entry {
+            Some(name) => agents.get_key_value(name),
+            None if agents.len() == 1 => agents.first_key_value(),
+            None => None,
+        }
+        .ok_or("SG101")?;
+        let script = &self.host.script;
+        if script.profile == Profile::Full
+            && script.summary.as_ref().is_some_and(|s| s.projection_fits)
+        {
+            // Full cannot avoid a summary by projecting the history.
+            return Err("SG102");
+        }
+        preflight(self.program, name, script)?;
+        if a.outputs
+            .values()
+            .any(|ty| !matches!(ty.as_str(), "Text" | "Bool" | "Nat" | "Answer"))
+        {
+            return Err("SG302");
+        }
+        // Bound trace size independently of user-supplied fuel.
+        if script.activation_limit > 10_000 {
+            return Err("SG102");
+        }
+        let arguments = inputs(a, input)?;
+        let grant = script.grants.as_slice() == ["model"];
+        if !grant && !script.grants.is_empty() {
+            return Err("SG301");
+        }
+        let mut out = BTreeMap::new();
+        for (k, v) in self.invoke(name, 0, arguments, grant)? {
+            let value = match v {
+                Value::Scalar(s) => (*s).clone(),
+                Value::Answer => Scalar::Text("answer".into()),
+                _ => return Err("SG302"),
+            };
+            out.insert(k.to_owned(), value);
+        }
+        Ok(out)
+    }
+}
+
+/// Interpret the named entry, or infer it only for a single-agent file.
+/// Admission failures and graph failures are terminal observations, not retries.
+pub fn execute<'a>(
+    program: &'a Program,
+    entry: Option<&str>,
+    input: Input,
+    script: Script,
+) -> Report<'a> {
+    let mut script = script;
+    if script.profile == Profile::Full {
+        // The bounded Full fixture has no projection or automatic threshold
+        // crossing unless the host supplies an explicit observation.
+        script.summary.get_or_insert_with(summary::Probe::default);
+    }
+    let mut run = Run {
+        program,
+        visits: vec![],
+        host: Host {
+            script,
+            turns: 0,
+            active: None,
+            pending_view: None,
+            blanks: vec![],
+            calls: 0,
+            batch: summary::Batch::default(),
+        },
+    };
+    let result = run.start(entry, input);
+    Report {
+        exit: result.as_ref().err().copied().unwrap_or("success"),
+        calls: run.host.calls,
+        visits: run.visits,
+        summary: run.host.script.summary.map(|_| run.host.batch.counts),
+        output: result.ok(),
+    }
+}

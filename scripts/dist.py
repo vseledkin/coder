@@ -58,8 +58,15 @@ def report(target, config, output):
             if not text or "<year>" in text:
                 raise SystemExit(f"Incomplete license for {crate_id(package)}")
             texts[text].add(crate_id(package))
-    root = next(c["package"] for c in data["crates"] if c["package"]["source"] is None)
-    expected.remove(crate_id(root))
+    # Only the audited first-party packages ship under the root MIT license.
+    own = {Path(path).resolve() for path in (
+        "Cargo.toml", "crates/sigil-lang/Cargo.toml", "crates/sigil-runtime/Cargo.toml")}
+    for crate in data["crates"]:
+        package = crate["package"]
+        if package["source"] is None:
+            if Path(package["manifest_path"]).resolve() not in own:
+                raise SystemExit(f"Review local license for {crate_id(package)}")
+            expected.remove(crate_id(package))
     missing = expected - set().union(*texts.values())
     if missing:
         raise SystemExit(f"Missing licenses for {target}: {sorted(missing)}")
