@@ -18,16 +18,16 @@ def row (mode : Mode) (pinTooLarge marker : Bool) (spare := true) :=
   let afterBlank := restored && !mayRecall restored marker && spare
   let sends := send.toNat + restored.toNat + afterBlank.toNat
   -- Main HTTP, receipts, automatic summary eligibility, restorations,
-  -- number of requests carrying the original assistant evidence.
-  [sends, sends, (eligible state .automatic).toNat, restored.toNat, restored.toNat]
+  -- requests carrying original assistant evidence and actual archives.
+  [sends, sends, (eligible state .automatic).toNat, restored.toNat, restored.toNat, 0]
 
-theorem pinned_no_send : row .checkpoint true false = [0,0,0,0,0] := by decide
+theorem pinned_no_send : row .checkpoint true false = [0,0,0,0,0,0] := by decide
 
 -- A provider may still reject a locally fitting pinned request. No receipt
 -- is delivered, and the overflow cannot authorize a summary or retry.
 def remote :=
   let state : Context := ⟨.checkpoint,false,false,false⟩
-  [1,0,(eligible state .overflow).toNat,0,0]
+  [1,0,(eligible state .overflow).toNat,0,0,0]
 
 def cases := ContextPolicies.replay ++
   [row .projected false false, row .projected false true false, row .projected false true] ++

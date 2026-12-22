@@ -194,6 +194,20 @@ host. No ordinary CLI path auto-loads a graph.
   unknown cost. The unresolved submission survives even the successful retry.
   These fixtures do not estimate a price or confer general retry authority.
 
+### Usage checkpoints
+
+The [compaction driver](compact.rs) captures a current native request
+checkpoint for a three-item prefix, then seeds four independent tasks with
+that synthetic history and checkpoint, **not** the previous spending ledger.
+The 40-token measurement plus short tail fits the 1,000-token threshold.
+The 8,200-character assistant item alone exceeds it without the measurement.
+Changing the prefix at equal length, invalidating the request signature or
+setting the stored measurement to zero each requires one summary and one
+archive. The matching case requires neither. All four compare normalized
+wire messages, selected accounting, archived originals and terminal state
+with the native controls. A missing context estimate is distinct from a
+measured zero **cache read**; the latter is retained in the usage ledger.
+
 ### Loopback compaction
 
 `make benchmark-sigil-full PROGRAM=benchmarks/sigil/coder.sgl` also runs

@@ -246,6 +246,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Design.returns_ready, ``Design.failure_preserves_calls, ``Design.projection, ``Design.executions_agree,
   ``Effort.optimal, ``Effort.offered, ``Effort.preserved, ``Effort.positive, ``Effort.tie_up, ``Effort.nearest,
   ``Transport.step_safe, ``Transport.history_safe, ``Transport.no_reupgrade,
+  ``SigilCheckpoint.stale, ``SigilCheckpoint.zero_unknown, ``SigilCheckpoint.decision,
   ``SigilSteered.all_once, ``SigilSteered.no_rollback_on_refusal, ``SigilManual.only_caller,
   ``SigilRepair.once, ``SigilRepair.prefer_accepted, ``SigilRepair.repair_unsettled,
   ``SigilProjection.not_twice, ``SigilProjection.pinned_no_send,

@@ -228,7 +228,7 @@ restrictions. Never attribute speculative savings to the baseline.
 | Surface or policy | Sigil coverage | Independent native comparison |
 | --- | --- | --- |
 | Offline scripted `Coder` | Full text scripts; no actual grants | Six case projections |
-| Loopback Responses, Full | Marked task directory, fresh-process resume, text, repair, compaction, fixed tools, cancellation | Historical master, native default and explicit Full, 46 HTTP cases |
+| Loopback Responses, Full | Marked task directory, fresh-process resume, text, repair, compaction, fixed tools, cancellation | Historical master, native default and explicit Full, 50 HTTP cases including four [usage checkpoints](../benchmarks/sigil/README.md#usage-checkpoints) |
 | [Caller fixtures](../benchmarks/sigil/README.md#trusted-caller-fixtures) | Fixed local WebSocket notes and explicit `CompactContext` entry | Two steering and two manual cases vs plain native controls including historical master |
 | Full, marked, rolling, hybrid, selective | Three-process history projection; hybrid fit and one-shot recall | Current native policy settings only |
 | Core, cache-first, economic, adaptive | Short resume; both pinned rejection paths for the three checkpoint policies | Current native policy settings only |
@@ -290,8 +290,11 @@ and selected durable accounting independently of the graph report. The separate
 [projection](../verification/Coder/Sigil/Projection.lean), [repair](../verification/Coder/Sigil/Repair.lean),
 [tool](../verification/Coder/Sigil/Tools.lean), [steering](../verification/Coder/Sigil/Steered.lean)
 and [manual](../verification/Coder/Sigil/Manual.lean) models extend the bounded
-comparisons to all fifteen rows. Keep P-C open: e.g. rejecting a stale
-checkpoint mutation is distinct from rejecting an edited transcript.
+comparisons to all fifteen rows. The [checkpoint model](../verification/Coder/Sigil/Checkpoint.lean)
+requires a matching request, matching prefix and positive measurement.
+Changing the prefix at equal length, changing the request signature or
+zeroing the count must invalidate the baseline. These are identity checks,
+not integrity guarantees for adversarial storage.
 
 For each family below, first capture a legacy trace using the existing Rust
 fixtures. Then run the graph host on the same scripted observations, including
@@ -303,7 +306,7 @@ relationships. Use fake providers and disposable directories only.
 
 - [ ] **P-A** Startup/queue: [steering](../tests/cli/steering.rs), [progress](../tests/cli/progress.rs), [spending](../tests/cli/spending.rs). Mutate queue order or omit the post-summary cap check.
 - [ ] **P-B** Errors: [limits](../tests/cli/limits.rs), [history](../tests/cli/history.rs), [Copilot](../tests/cli/copilot.rs). Count a reasoning resend as an outer turn or drop a refused charge.
-- [ ] **P-C** Compaction: [compaction](../tests/cli/compaction.rs), [context policy](../tests/cli/context_policy.rs). Force the second overflow, permit an unresolved chunk, replace pinned evidence or trust a stale checkpoint. All must be detected.
+- [x] **P-C** Compaction: [compaction](../tests/cli/compaction.rs), [context policy](../tests/cli/context_policy.rs). Force the second overflow, permit an unresolved chunk, replace pinned evidence or trust a stale checkpoint. All must be detected.
 - [ ] **P-T** Tools: [limits](../tests/cli/limits.rs), [task recovery](../tests/cli/task_start.rs). Interrupt between every placeholder, launch, result and journal boundary. Assert no extra shell launch.
 - [ ] **P-H** Surfaces: [product](../tests/cli/product.rs), [ACP](../tests/cli/acp.rs), [terminal](../tests/cli/terminal_product.rs). Test identical scripted failures through each supported launch path. Report unsupported paths, never silently invoke the reference loop.
 

@@ -24,6 +24,7 @@ import Coder.Sigil.Repair
 import Coder.Sigil.Projection
 import Coder.Sigil.Steered
 import Coder.Sigil.Manual
+import Coder.Sigil.Checkpoint
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments

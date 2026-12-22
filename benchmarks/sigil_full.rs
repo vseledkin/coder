@@ -52,6 +52,8 @@ struct Args {
     steering_observations: Option<PathBuf>,
     #[arg(long)]
     manual_observations: Option<PathBuf>,
+    #[arg(long)]
+    checkpoint_observations: Option<PathBuf>,
 }
 
 #[derive(PartialEq)]
@@ -604,6 +606,10 @@ fn main() -> Result<()> {
             .cloned(),
     );
     ensure!(scenarios.len() == 6, "incomplete comparison inventory");
+    let checkpoints = compact::checkpoints(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.checkpoint_observations {
+        fs::write(path, serde_json::to_vec(&checkpoints)?)?;
+    }
     let steering_rows = steering::compare(&bin, &program, master.as_deref())?;
     if let Some(path) = args.steering_observations {
         fs::write(path, serde_json::to_vec(&steering_rows)?)?;

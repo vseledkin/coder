@@ -128,21 +128,22 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 - [ ] **07.5 · Review C1** Inspect the smallest mismatch and the full offline parity report. Keep legacy behavior available. No default migration until step 16.
 
 - [x] **07.6** Inventory the Rust loop, compaction and caller contracts and make automatic and overflow compaction visible in the [target graph](../benchmarks/sigil/coder.sgl). This is a design audit, not executable parity.
-- [ ] **07.7** Reconcile the [summary protocol](sigil-parity.md#the-batch-protocol) and [first 15 traces](sigil-parity.md#5-scripted-comparison-cases-to-capture-first) with actual Rust billing, archive, rollback and recovery traces; include manual `/compact` separately. Require the P-C controls to fail on deliberate mutations.
+- [x] **07.7** Reconcile the [summary protocol](sigil-parity.md#the-batch-protocol) and [first 15 traces](sigil-parity.md#5-scripted-comparison-cases-to-capture-first) with actual Rust billing, archive, rollback and recovery traces; include manual `/compact` separately. Require the P-C controls to fail on deliberate mutations.
 - [ ] **07.8** Benchmark both implementations against the same scripted traces under all nine policies, including interrupted tool batches, same-iteration reasoning resend, steering, refusal and restart. Report differences and interpreter overhead separately from model quality.
 
 - [x] **07.9** Preserve the native Full control and [compare the supplied program](../benchmarks/sigil/README.md#full-comparison) with the original master binary, current default and explicit Full on six synthetic text-turn cases. Check native-only resume separately. This does not close 07.1–07.8.
 
 - [x] **07.10 · G2.1** Run the supplied `Coder` graph through the [loopback text host](../src/agent/loopback.rs). Compare six HTTP request histories, durable transcripts, selected accounting, terminal results and a fresh-process resume with independent Full controls. Check failure settlement against [Lean](../verification/Coder/Sigil/Loopback.lean). No automatic rewrite, paid dispatch or tools.
 
-- [x] **07.11 · G2.2** Execute `CompactContext` one operation at a time for automatic and forced Full batches. [Compare HTTP and durable state](../benchmarks/sigil/compact.rs) across 20 local cases with [independent Lean projections](../verification/Coder/Sigil/Recovery.lean). Manual entry, projected policies and exhaustive storage faults remain outside this slice; keep 07.7 and P-C open.
+- [x] **07.11 · G2.2** Execute `CompactContext` one operation at a time for automatic and forced Full batches. [Compare HTTP and durable state](../benchmarks/sigil/compact.rs) across 20 local cases with [independent Lean projections](../verification/Coder/Sigil/Recovery.lean). Manual entry, projected policies and exhaustive storage faults remain outside this slice; 07.7 and P-C were still open at this stage.
 
 - [x] **07.12 · G2.3** Compare [ordered tool batches and interrupted recovery](../benchmarks/sigil/tools.rs) with [Lean](../verification/Coder/Sigil/Tools.lean) and the three native controls (D10–D11). Fixed operations only; no arbitrary shell grant or general tool parity.
 
 - [x] **07.13 · G2.4a** [Repair and projection](../benchmarks/sigil/README.md#repair-and-projection): D04–D05, D08–D09, D12 and D14 plus cooperative SIGINT. Verify one-shot recall, spending-independent request counts, preserved raw evidence, receipt and result boundaries. This does not complete 07.3, 07.7 or 07.8.
 - [x] **07.14 · G2.4b** Compare [acknowledged steering and manual recovery](../benchmarks/sigil/README.md#trusted-caller-fixtures) (D13 and D15) with trusted caller input; neither provider replies nor graph transitions can mint these permissions.
 
-- [ ] **07.15** Complete the remaining P-C mutations including stale checkpoints. Extend steering to unconsumed input and disconnects before claiming general queue parity. Keep timed reminders, storage fault sweeps, ACP and interpreter overhead separate from D01–D15 fixture coverage.
+- [x] **07.15** Complete the named P-C controls including [stale usage checkpoints](../verification/Coder/Sigil/Checkpoint.lean) and independent pinned archive counts. This closes the bounded D01–D15 inventory, not general agent parity.
+- [ ] **07.16** Extend steering to unconsumed input and disconnects before claiming general queue parity. Keep timed reminders, storage fault sweeps, ACP and interpreter overhead separate from D01–D15 fixture coverage.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

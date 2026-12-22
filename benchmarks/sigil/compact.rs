@@ -40,6 +40,7 @@ const CASES: [&str; 20] = [
 
 struct Capture {
     bodies: Vec<Value>,
+    checkpoint: Value,
     receipts: Vec<Value>,
     history: Value,
     archives: Vec<Value>,
@@ -113,6 +114,16 @@ fn reply(case: &str, summary: bool, overflow: bool, index: usize) -> (u16, Value
 }
 
 fn run(bin: &Path, mode: Mode<'_>, case: &str, pending: &str) -> Result<Capture> {
+    exercise(bin, mode, case, pending, None)
+}
+
+fn exercise(
+    bin: &Path,
+    mode: Mode<'_>,
+    case: &str,
+    pending: &str,
+    prior: Option<&Capture>,
+) -> Result<Capture> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
     let task = root.join("task");
@@ -129,7 +140,7 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str, pending: &str) -> Result<Capture>
         "overflow" | "repeat" | "limit" | "no-cut" | "forced-invalid" | "rearmed"
     );
     let turns = if case == "limit" { 1 } else { 3 };
-    let mut cfg = policy(case, forced);
+    let mut cfg = policy(case, forced || case == "measure");
     let length = if cfg["pricing_per_token"]["long"].is_object() {
         // The 11,008-byte chunk limit includes role labels and separators.
         // 22,000 bytes plus these labels just crosses the second boundary.
@@ -137,7 +148,14 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str, pending: &str) -> Result<Capture>
     } else {
         8200
     };
-    let seed = if case == "no-cut" {
+    let seed = if let Some(capture) = prior {
+        let mut items = capture.history["items"].clone();
+        if case == "stale-prefix" {
+            // The same length and shape cannot identify the same history.
+            items[0]["content"] = json!("new request");
+        }
+        items
+    } else if case == "no-cut" {
         json!([])
     } else {
         json!([{"role":"user","content":"old request"},{"role":"assistant","content":"x".repeat(length)}])
@@ -147,6 +165,15 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str, pending: &str) -> Result<Capture>
         json!({"items":seed}).to_string(),
     )?;
     let mut meta = json!({"turn":0,"model_calls":0,"cost_usd":0.0,"cost_known":true});
+    if let Some(capture) = prior {
+        let mut checkpoint = capture.checkpoint.clone();
+        if case == "stale-request" {
+            checkpoint["request"] = json!("0".repeat(64));
+        } else if case == "zero" {
+            checkpoint["tokens"] = json!(0);
+        }
+        meta["compaction_usage"] = checkpoint;
+    }
     if case == "restart" {
         // A prior process persisted its intent but did not record an outcome.
         meta["summary_submission"] =
@@ -409,6 +436,7 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str, pending: &str) -> Result<Capture>
         uncertain
     ]);
     Ok(Capture {
+        checkpoint: meta["compaction_usage"].clone(),
         bodies,
         receipts,
         history,
@@ -450,5 +478,47 @@ pub(super) fn compare(bin: &Path, program: &Path, master: Option<&Path>) -> Resu
         rows.push(graph.row);
     }
     eprintln!("Full: {} HTTP compaction cases matched", rows.len());
+    Ok(rows)
+}
+
+/// Copy only a native usage checkpoint and synthetic history, not the meter
+/// or any outstanding debit. Compare the following activation's effects.
+pub(super) fn checkpoints(
+    bin: &Path,
+    program: &Path,
+    master: Option<&Path>,
+) -> Result<Vec<Vec<u64>>> {
+    let seed = run(bin, Mode::Full, "measure", "")?;
+    ensure!(
+        seed.bodies.len() == 1
+            && seed.checkpoint["count"] == 3
+            && seed.checkpoint["tokens"] == 40
+            && seed.history["items"][0]["content"] == "old request",
+        "missing native measurement"
+    );
+    let mut rows = vec![];
+    for case in ["same", "stale-prefix", "stale-request", "zero"] {
+        let full = exercise(bin, Mode::Full, case, "", Some(&seed))?;
+        let graph = exercise(bin, Mode::Graph(program), case, "", Some(&seed))?;
+        full.compare(&graph)
+            .with_context(|| format!("checkpoint {case}"))?;
+        for path in std::iter::once(bin).chain(master) {
+            full.compare(&exercise(path, Mode::Default, case, "", Some(&seed))?)?;
+        }
+        let expected = usize::from(case != "same");
+        ensure!(
+            graph.bodies.len() == expected + 1 && graph.archives.len() == expected,
+            "wrong checkpoint decision for {case}"
+        );
+        // The regular compaction trace ends with the known flag and price.
+        ensure!(
+            graph.row.len() >= 11 && graph.row[graph.row.len() - 2] == 1,
+            "missing priced checkpoint receipt"
+        );
+        let mut row = graph.row[2..5].to_vec();
+        row.extend_from_slice(&graph.row[8..graph.row.len() - 2]);
+        rows.push(row);
+    }
+    eprintln!("Full: 4 persisted measurement identity cases matched");
     Ok(rows)
 }

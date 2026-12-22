@@ -1358,3 +1358,10 @@ both explicit caller authority and admission. `sigilSteered` and `sigilManual`
 are compared with the [caller fixtures](../benchmarks/sigil/README.md#trusted-caller-fixtures).
 The gate rejects dropped inputs, duplicate charges, erased uncertainty and
 manual retry despite denied admission. No price is inferred from these counts.
+
+[SigilCheckpoint](Coder/Sigil/Checkpoint.lean) models when a stored positive
+measurement may be extended with a short tail. `sigilCheckpoint` compares
+four [seeded CLI histories](../benchmarks/sigil/README.md#usage-checkpoints)
+by summary sends, reported replies, archives and child visits. Pinned projection
+observations also count actual archive files. The gate mutates a matched and
+a stale decision and invents a pinned archive without a summary request.

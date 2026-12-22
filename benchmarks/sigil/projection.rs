@@ -282,10 +282,13 @@ fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<C
             _ => {}
         }
     }
+    let archives = fs::read_dir(task.join("log/outputs"))?
+        .collect::<Result<Vec<_>, _>>()?
+        .len();
     ensure!(
         receipts + u64::from(test == Test::Overflow) == requests.len() as u64
             && summaries == 0
-            && fs::read_dir(task.join("log/outputs"))?.next().is_none(),
+            && archives == 0,
         "unexpected archive or usage"
     );
     let row = if test == Test::Replay {
@@ -325,6 +328,7 @@ fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<C
             summaries,
             restored,
             original as u64,
+            archives as u64,
         ]
     };
     Ok(Capture {
