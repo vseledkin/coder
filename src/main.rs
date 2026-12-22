@@ -169,6 +169,8 @@ struct Login {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Replay numeric work plans from stdin offline; never dispatch workers
+    PlanWork,
     /// Run or resume a trusted container task directory in place
     RunSession {
         /// Directory containing config.json, prompt.md and task.md
@@ -359,6 +361,10 @@ fn main() -> Result<ExitCode> {
 }
 
 fn dispatch(mut cli: Cli) -> Result<ExitCode> {
+    if matches!(cli.command, Some(Action::PlanWork)) {
+        agent::planner::run()?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let store = Store::new()?;
     let client = Client::builder()
         .user_agent(concat!("coder/", env!("CARGO_PKG_VERSION")))
@@ -396,7 +402,9 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         }
     };
     match cli.command.take() {
-        Some(Action::RunSession { .. } | Action::Logout { .. }) => unreachable!("handled above"),
+        Some(Action::PlanWork | Action::RunSession { .. } | Action::Logout { .. }) => {
+            unreachable!("handled above")
+        }
         Some(Action::Acp {
             allow_bash,
             model,

@@ -4,6 +4,10 @@ Start with the [project instructions](../AGENTS.md) and the
 [numbered backlog](backlog/backlog.md). Use the Coder item ID in tests,
 commits or follow-up discussions when it helps identify the work.
 
+For the programmable agent roadmap, use the [numbered Coder, Sigil and Scope
+implementation checklist](../doc-for-human/implementation-plan.md). Keep proof,
+implementation and benchmark evidence separate when updating a step.
+
 The [comparison guide](../doc-for-human/parity-tests.md) explains how to test
 Coder against Freehand. The [Freehand bug log](../freehand-bugs.md) records upstream
 defects to avoid reproducing in Coder.
@@ -36,6 +40,8 @@ for other projects, copy its directory to `$CODER_HOME/skills/` (default
   or expose it to external pull requests. Retain the normal Lean gates.
 
 ## Context benchmarks
+
+[Work planner design and gates](../doc-for-human/agent-plan.md): `coder plan-work` is offline Rust replay, not permission to dispatch. Keep Lean out of production. Never equate synthetic grades with live worker performance.
 
 Check the [task registry](../benchmarks/tasks/README.md) before selecting a task.
 Use `trajectory tasks list`, `tasks show 001` and `tasks validate` on the rebuilt

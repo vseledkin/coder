@@ -30,6 +30,17 @@ pub(crate) struct Input {
 }
 
 impl Input {
+    /// Quote a planner request in exact integer units, rejecting overflow.
+    pub(crate) fn quote_units(&self, output: u32, rates: [u32; 5]) -> Option<u64> {
+        let [plain, cached, short, long] = self.parts;
+        [plain, cached, short, long, output.into()]
+            .into_iter()
+            .zip(rates)
+            .try_fold(0u64, |sum, (n, rate)| {
+                sum.checked_add(n.checked_mul(u64::from(rate))?)
+            })
+    }
+
     pub(crate) fn new(total: u64, cached: u64, written: u64, extended: u64) -> Option<Self> {
         Some(Self {
             measured: true,

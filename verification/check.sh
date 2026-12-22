@@ -107,6 +107,8 @@ echo configMigration >> "$dir/observations"
 echo milestoneBudget >> "$dir/observations"
 echo milestoneGrades >> "$dir/observations"
 echo paretoFront >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked --example work_planner -- "$CARGO_TARGET_DIR/debug/coder") > "$dir/workPlanner.json"
+echo workPlanner >> "$dir/observations"
 (cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
 echo buildReuse >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked --example trajectory -- tasks validate) > "$dir/task-registry.json"
@@ -149,8 +151,15 @@ cp ../src/session/recovery.rs "$dir/recovery.rs"
 cp ../src/compaction/boundary.rs "$dir/boundary.rs"
 cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
-# Audit.lean builds kernel-checked proofs of the complete source equalities.
+# Sigil has no parser yet. Check only the two modeled retry edges, not the whole fixture.
+sed -n '/^[[:space:]]*finish[.]empty/p' ../benchmarks/sigil/coder.sgl > "$dir/empty.sgl"
+# Audit.lean builds kernel-checked proofs of the source equalities.
 cat >> "$dir/Replay.lean" <<'EOF'
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedSigilCoderSource : (include_str "empty.sgl") = Coder.SigilCoder.source := by check_source
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSigilCoderSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -315,13 +324,14 @@ reject_changed_source() {
     file=$2
     change=$3
     label=$4
-    sed "$change" "$dir/$file.rs" > "$dir/$file-mutated.rs"
+    ext=${5:-rs}
+    sed "$change" "$dir/$file.$ext" > "$dir/$file-mutated.$ext"
     {
         echo 'import Coder'
         echo 'set_option maxRecDepth 8192 in'
         echo 'set_option maxHeartbeats 1200000 in'
         # Require an independent refutation, not a failure of the source tactic.
-        sed -n "/^theorem checked${name}Source /s/\"$file.rs\"/\"$file-mutated.rs\"/p" "$dir/Replay.lean" |
+        sed -n "/^theorem checked${name}Source /s/\"$file.$ext\"/\"$file-mutated.$ext\"/p" "$dir/Replay.lean" |
             sed 's/by check_source$/by decide/'
     } > "$dir/${name}SourceMutation.lean"
     log="$dir/$file-mutation.log"
@@ -334,6 +344,7 @@ reject_changed_source() {
     fi
     echo "Lean rejected $label as expected."
 }
+reject_changed_source SigilCoder empty 's/consecutive_empty < 3/consecutive_empty < 4/' 'a fourth empty reply in the Sigil graph' sgl
 reject_changed_source TraceDelta delta 's/keep <= len/keep >= len/' 'a prefix longer than the previous request'
 reject_changed_source Faults faults 's/!terminal \&\&/terminal \&\&/' 'retrying terminal provider faults'
 reject_changed_source Hooks hooks 's/if blocking/if !blocking/' 'an inverted blocking hook policy'
@@ -408,6 +419,7 @@ reject_changed_observation configMigration "letting stale seconds override moder
 reject_changed_observation milestoneBudget "renewing the full turn limit at each milestone" 's/70,5,14/70,5,70/'
 reject_changed_observation milestoneGrades "ignoring the failed bridge checkpoint" 's/1,0,1,1,0/1,0,1,1,1/'
 reject_changed_observation paretoFront "putting a failed repair on the Pareto frontier" 's/22,1,0,0/22,1,0,1/'
+reject_changed_observation workPlanner "omitting the paid merge from a four-worker wave" 's/4,1,188,15,300/4,1,160,15,300/'
 reject_changed_observation buildReuse "claiming local reuse with zero hits" 's/1,0,0,0,0/1,0,0,0,1/'
 reject_changed_observation usageRepair "replaying the last settled payment twice" 's/524\],\[31/524],[38/'
 reject_changed_observation semanticReplay "losing the shipping deadline in the core view" 's/5,0,6,0,8,0,9,0/5,0,8,0,9,0/'

@@ -128,6 +128,7 @@ test:
 
 benchmark:
 	$(MBX_CARGO) build --quiet --locked --bin coder
+	$(MBX_CARGO) run --quiet --locked --example work_planner -- "$$CARGO_TARGET_DIR/debug/coder"
 	$(MBX_CARGO) test --quiet --locked --bin coder agent::context_bench::marked_replay -- --exact
 	$(MBX_CARGO) test --quiet --locked --example cache_replay
 	$(MBX_CARGO) test --quiet --locked --example build_reuse

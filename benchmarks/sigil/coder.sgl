@@ -1,0 +1,37 @@
+sigil 0
+
+agent Coder {
+    input task : Text
+    output answer : Answer
+    needs model, workspace.shell?
+
+    node open     : OpenSession { task = input.task }
+    node turn     : BeginTurn { session = open.session, limit = host.turn_limit }
+    node context  : Prepare { turn = turn.current, policy = host.context_policy }
+    node ask      : Ask { role = host.worker, context = context.view, tools = host.permitted_tools }
+    node classify : Classify { turn = turn.current, reply = ask.reply }
+    node recall   : Restore { turn = turn.current, request = classify.request }
+    node tools    : PerformOrdered { turn = turn.current, calls = classify.calls }
+    node finish   : FinishTurn { turn = turn.current, result = classify.result }
+    node queue    : DeliverNext { session = open.session }
+
+    start             -> open
+    open.ready        -> turn
+    turn.ready        -> context
+    turn.exhausted    -> fail TurnLimit
+    context.ready     -> ask
+    ask.replied       -> classify
+    classify.recall   -> recall
+    recall.restored   -> finish
+    classify.tools    -> tools
+    tools.completed   -> finish
+    classify.cutoff   -> finish
+    classify.empty    -> finish
+    classify.final    -> finish
+    finish.more       -> turn
+    finish.empty      -> turn when finish.consecutive_empty < 3
+    finish.empty      -> fail EmptyReply otherwise
+    finish.final      -> queue
+    queue.delivered   -> turn
+    queue.done        -> success(answer = finish.answer)
+}

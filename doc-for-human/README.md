@@ -30,6 +30,10 @@
 
 ## Connect tools and automate tasks
 
+- [Coder, Sigil and Scope: numbered implementation checklist for review](implementation-plan.md)
+- [Rust work planner: architecture, scaling, proofs and benchmark roadmap](agent-plan.md)
+- [Sigil agent language and Coder Scope desktop design](sigil.md)
+
 - [Run bounded tasks and process JSON output](scripting.md)
 - [Add skills and MCP servers](skills-mcp.md)
 - [Connect an editor with ACP](acp.md)

@@ -11,6 +11,8 @@ import Coder.UsageRepair
 import Coder.SchedulerRepair
 import Coder.ConfigMigration
 import Coder.Pareto
+import Coder.WorkPlanner
+import Coder.SigilCoder
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments

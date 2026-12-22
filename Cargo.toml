@@ -92,3 +92,7 @@ path = "benchmarks/usage_repair.rs"
 [[example]]
 name = "build_reuse"
 path = "benchmarks/build_reuse.rs"
+
+[[example]]
+name = "work_planner"
+path = "benchmarks/work_planner.rs"

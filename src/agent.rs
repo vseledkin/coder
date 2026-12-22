@@ -10,6 +10,7 @@ pub(crate) mod context;
 #[path = "../benchmarks/context_bench.rs"]
 mod context_bench;
 mod options;
+pub(crate) mod planner;
 
 use crate::{
     auth::{Store, field},

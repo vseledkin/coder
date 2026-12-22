@@ -1234,3 +1234,36 @@ all 32 combinations; the negative control admits a missing link. The Rust
 adapter tests separately check the link-only worker file, malformed and
 private-only inputs and exact model selection. Live authentication and provider
 availability are external checks, not assumptions verified by the fixture.
+
+## Sigil and Coder consistency
+
+[Sigil](../doc-for-human/sigil.md#lean-contract-for-sigil-and-coder) uses `.sgl`
+source. [Sigil.lean](Coder/Sigil.lean) defines permitted guarded transitions
+and proves equivalence to an evaluator that rejects ambiguous routes, even
+with a fallback. [SigilCoder.lean](Coder/SigilCoder.lean) projects one reply
+to a modeled transition using the journal for tool launches. It proves equality
+with [Agent.lean](Coder/Agent.lean) at each step and over arbitrary finite
+reply histories, and connects this observation to [Design.lean](Coder/Design.lean).
+The assumptions are a single prompt, fixed permission, at most one tool per
+reply and no steering, recall, queued work or compaction.
+
+The implementation gate checks the two `finish.empty` source lines from
+[the design fixture](../benchmarks/sigil/coder.sgl) and requires rejection
+of an edited threshold. This checks source text, not the semantics of a full
+file. There is no Rust Sigil interpreter yet. Its eventual CLI observations
+must be checked independently of the model-to-model proofs.
+
+## Work planner
+
+[WorkPlanner.lean](Coder/WorkPlanner.lean) specifies a bounded checkpoint
+controller. It proves admissibility, weighted minimum and Pareto efficiency
+on supplied forecasts, team capacity, cache-aware billing including the merge,
+measured resource deductions, verdict gating and decreasing rank. See the
+[claim boundaries and roadmap](../doc-for-human/agent-plan.md).
+The [independent Rust driver](../benchmarks/work_planner.rs) runs the actual
+`coder plan-work` process with its environment cleared. `workPlanner` covers
+48 numeric observations including admission, routing, a per-call tariff
+boundary, short and extended writes, missing reads, slots, settlement, stale
+tickets and retries. The mutation removes 28 price units from a four-worker
+wave by ignoring its merge. These are synthetic inputs; the model does not
+verify the statistical calibration or the behavior of real workers.

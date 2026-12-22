@@ -300,3 +300,18 @@ builds with **separate** reports. Do not remove failed trials to obtain a report
   [offline replay](reports/TRAJECTORIES.md). Missing telemetry is not zero.
 - `peak_input` is the largest submitted input in tokens; `provider_seconds`
   sums logged request latency, **not** end-to-end task wall time.
+
+## Rust work-planner benchmark
+
+[Architecture and research plan](../doc-for-human/agent-plan.md) · [Protocol and width checks](planner/README.md) · [Example input](planner/example.json) · [CLI replay](work_planner.rs)
+
+```sh
+./scripts/mbx-cargo build --locked --release --bin coder --example work_planner
+./target/release/coder plan-work < benchmarks/planner/example.json
+./target/release/examples/work_planner ./target/release/coder
+```
+
+This exercises the actual Rust CLI with a cleared environment, no API calls,
+no dispatch and no Lean runtime. The numeric rows are synthetic conformance
+cases, not speed measurements. `make benchmark` runs the driver; `make check`
+independently compares all 48 observations in Lean and tests a free-merge mutation.
