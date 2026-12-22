@@ -229,10 +229,11 @@ restrictions. Never attribute speculative savings to the baseline.
 | --- | --- | --- |
 | Offline scripted `Coder` | Full text scripts; no actual grants | Six case projections |
 | Loopback Responses, Full | Marked task directory, fresh-process resume, text, repair, compaction, fixed tools, cancellation | Historical master, native default and explicit Full, 46 HTTP cases |
+| [Caller fixtures](../benchmarks/sigil/README.md#trusted-caller-fixtures) | Fixed local WebSocket notes and explicit `CompactContext` entry | Two steering and two manual cases vs plain native controls including historical master |
 | Full, marked, rolling, hybrid, selective | Three-process history projection; hybrid fit and one-shot recall | Current native policy settings only |
 | Core, cache-first, economic, adaptive | Short resume; both pinned rejection paths for the three checkpoint policies | Current native policy settings only |
 | Ordinary CLI, interactive, `run-session`, ACP, maintenance, preview | No Sigil replacement; native paths remain available independently | Not an interpreter fallback |
-| Remote providers, authenticated or streaming calls, WebSocket steering, hooks, general shell, manual `/compact` | Not supported by the loopback host | Outside this comparison |
+| Remote providers, authenticated or streaming calls, interactive steering, hooks, general shell, console commands | Not supported by the loopback host | Outside this comparison |
 
 These rows are fixture coverage, not certification of policy equivalence.
 
@@ -244,7 +245,9 @@ D02 (`pending`, `restart`), D03 (`cap`, `split-cap`), D06 (`repeat`) and D07
 (`limit`) against independent native controls. [Tool and repair comparisons](../benchmarks/sigil/tools.rs) cover D08–D11 and D14;
 D08 compares progress visits, not a timed interactive reminder. [Projection
 comparisons](../benchmarks/sigil/projection.rs) exercise D04, D05 and D12
-against current native Coder. D13 and D15 remain open. Assume a valid session,
+against current native Coder. [D13](../benchmarks/sigil/steering.rs) uses a
+completed refusal, not an interrupted socket. [D15](../benchmarks/sigil/manual.rs)
+compares an admitted retry and a denial with unknown cost. Assume a valid session,
 enough turns, no queued messages or unrelated retries unless specified.
 Record the reference result first. Count attempts separately from billing;
 the fixture supplies usage and rejection facts. Do not compare wall clocks.
@@ -283,9 +286,12 @@ faithfulness. The gate checks selected graph lines, not full graph semantics.
 observations for C01–C10, including the D06 overflow latch, pending-prompt
 suppression, admission, settlement before decode and archive counts. The
 [driver](../benchmarks/sigil/compact.rs) compares original archive contents
-and selected durable accounting independently of the graph report. These
-checks do not cover projection, manual compaction, all interrupted storage
-boundaries, or the complete D01–D15 inventory.
+and selected durable accounting independently of the graph report. The separate
+[projection](../verification/Coder/Sigil/Projection.lean), [repair](../verification/Coder/Sigil/Repair.lean),
+[tool](../verification/Coder/Sigil/Tools.lean), [steering](../verification/Coder/Sigil/Steered.lean)
+and [manual](../verification/Coder/Sigil/Manual.lean) models extend the bounded
+comparisons to all fifteen rows. Keep P-C open: e.g. rejecting a stale
+checkpoint mutation is distinct from rejecting an edited transcript.
 
 For each family below, first capture a legacy trace using the existing Rust
 fixtures. Then run the graph host on the same scripted observations, including

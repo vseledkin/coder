@@ -29,7 +29,7 @@ applies only to the scripted host. Do not send these inputs to a provider.
    the two `finish.empty` edges against Retry and checks six overflow edges.
    The Rust checker also validates all 42 nodes and both entries. The offline
    runtime requires an explicit Full script for `Coder`. `CompactContext`
-   requires host handles, so only a parent graph can invoke it. The frozen manifest digest is
+   requires host handles, supplied by a parent graph or the [explicit manual entry](#trusted-caller-fixtures). The frozen manifest digest is
    for the **older** sketch at its recorded revision, not this working graph.
 5. [Brief](brief.sgl) reserves the team extension. A Core-only loader rejects
    it as unsupported. In the team profile, reverse completion order without
@@ -105,8 +105,7 @@ selected local port. Stdout is one JSON result with native-style `status`,
 `summary`, `usage` and a `graph` report. `--loopback-turns` is 1–64 (default
 1); a turn-limit stop is not a process error. Neither a script nor a graph
 can select a URL or grant tools. The host uses an isolated store, no auth,
-no proxy, no redirects, no hooks and no retries. Steering, non-Responses
-providers and general shell execution are unsupported.
+no proxy, no redirects, no hooks and no HTTP retries. Only the [fixed steering fixture](#trusted-caller-fixtures) opts into WebSockets. Non-Responses providers and general shell execution are unsupported.
 
 The driver checks receipt counts in the journal, a measured cache read of 8
 out of 40 input tokens, a measured zero on resume and 2 output tokens per
@@ -161,6 +160,39 @@ limit, or issue a third, projected request with a three-turn limit.
 Each of `cache-first`, `economic` and `adaptive` has two pinned failures:
 local oversize sends nothing; remote overflow sends once, without a reported
 receipt. Neither authorizes a summary or archive. No savings are inferred.
+
+### Trusted caller fixtures
+
+The Full suite includes two special caller comparisons for each of D13 and
+D15. Both use `--plain` native controls in fresh private homes with the
+interactive reasoning-summary default explicitly disabled to match the task
+host. No ordinary CLI path auto-loads a graph.
+
+- **[Steering](steering.rs)**: add `--loopback-steering` to a text invocation.
+  It opts into a local Responses WebSocket and queues three fixed notes A/B/A,
+  not terminal or provider-supplied commands. It conflicts with policy and tool
+  flags. The plain native controls receive these inputs on a disposable PTY.
+  The fixture delivers one or two earlier replies followed by a **completed
+  refusal**. Compare ordered inputs, roles, journaled receipts and transcript
+  after a new process resumes. The graph uses ordinary HTTP on resume, native
+  uses another socket. This compares durable message order and selected
+  accounting, not identical transport frames or disconnect behavior.
+- **[Manual compaction](manual.rs)**: only the caller can open a manual batch,
+  on an existing marked task. No `-p`, tool, turn or steering flag. With the
+  same `bin`, `root`, `PORT` and optional policy file as above:
+
+  ```sh
+  "$bin" --program benchmarks/sigil/coder.sgl --entry CompactContext \
+    --loopback-task "$root/task" --loopback-port "$PORT" --loopback-compact
+  ```
+
+  The result is `compacted`, `unchanged` or `error` with usage and a graph
+  report. No main request or prompt append. A lost automatic summary followed
+  by a refusal leaves the original prompt hash and billing ID unresolved.
+  Compare against explicit native `/compact`: retry the identical prompt once
+  and archive before replacing, or deny admission under a spending cap with
+  unknown cost. The unresolved submission survives even the successful retry.
+  These fixtures do not estimate a price or confer general retry authority.
 
 ### Loopback compaction
 

@@ -37,6 +37,13 @@ impl Batch {
         }
     }
 
+    pub(crate) fn manual() -> Self {
+        Self {
+            force: Some("manual"),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn forced(&self) -> bool {
         self.force.is_some()
     }
@@ -95,6 +102,7 @@ impl Batch {
         tools: &[serde_json::Value],
     ) -> Result<bool> {
         let r = http.route;
+        let manual = self.force == Some("manual");
         if matches!(op, SummaryOp::Measure) {
             let measured = Measurement::new(s, r, tools)?;
             let policy = control.context_policy;
@@ -115,8 +123,9 @@ impl Batch {
         let measured = self.measurement.as_ref().context("Missing measurement")?;
         let policy = &measured.policy;
         let reason = measured.reason(self.force);
+        let ceiling = policy.price_ceiling.filter(|_| !manual);
         if matches!(op, SummaryOp::Plan) {
-            self.plan = plan(&r.provider, &s.items, policy.keep, policy.price_ceiling);
+            self.plan = plan(&r.provider, &s.items, policy.keep, ceiling);
             if self.plan.is_none() {
                 return Ok(false);
             }
@@ -129,7 +138,7 @@ impl Batch {
         match op {
             SummaryOp::Preflight => {
                 s.save_meta("running")?;
-                self.hashes = work.preflight(s, false)?;
+                self.hashes = work.preflight(s, manual)?;
             }
             SummaryOp::Next => return Ok(i < work.tasks.len()),
             SummaryOp::Admit => {
@@ -138,7 +147,7 @@ impl Batch {
                     s,
                     control,
                     &part()?.0,
-                    policy.price_ceiling.or(policy.window),
+                    ceiling.or(policy.window),
                 )?);
             }
             SummaryOp::Send => {

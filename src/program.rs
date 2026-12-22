@@ -14,12 +14,18 @@ use std::{
 
 #[derive(Args, Default)]
 pub(super) struct Offline {
+    /// Run one caller-authorized CompactContext batch on a marked task
+    #[arg(long,requires="loopback_task",conflicts_with_all=["prompt","loopback_tools","loopback_steering","loopback_turns"])]
+    loopback_compact: bool,
     /// Use a dedicated local fixture session, never a normal user session
-    #[arg(long, requires_all=["program","entry","prompt","loopback_port"],conflicts_with_all=["script","input"])]
+    #[arg(long, requires_all=["program","entry","loopback_port"],conflicts_with_all=["script","input"])]
     loopback_task: Option<PathBuf>,
     /// Permit only the built-in, fixed loopback tool fixtures (never arbitrary Bash)
     #[arg(long, requires = "loopback_task")]
     loopback_tools: bool,
+    /// Send three fixed note fixtures over the local Responses WebSocket
+    #[arg(long, requires="loopback_task", conflicts_with_all=["loopback_policy","loopback_tools"])]
+    loopback_steering: bool,
     /// Local fake Responses server at 127.0.0.1 (no credentials)
     #[arg(long, requires = "loopback_task")]
     loopback_port: Option<std::num::NonZeroU16>,
@@ -100,8 +106,13 @@ pub(super) fn dispatch(cli: &super::Cli, inspect: Option<&Inspect>) -> Result<Ex
         Some(Inspect::Graph { .. }) => ui_println!("{}", serde_json::to_string(&program)?),
         None if opts.loopback_task.is_some() => {
             ensure!(
-                opts.entry.as_deref() == Some("Coder"),
-                "Expected --entry Coder for loopback"
+                opts.entry.as_deref()
+                    == Some(if opts.loopback_compact {
+                        "CompactContext"
+                    } else {
+                        "Coder"
+                    }),
+                "Wrong loopback entry"
             );
             return crate::agent::loopback::run(
                 &program,
@@ -111,15 +122,27 @@ pub(super) fn dispatch(cli: &super::Cli, inspect: Option<&Inspect>) -> Result<Ex
                 opts.loopback_port
                     .ok_or_else(|| anyhow!("Missing loopback port"))?,
                 opts.loopback_turns.unwrap_or(1),
-                opts.loopback_tools,
+                if opts.loopback_compact {
+                    crate::agent::loopback::Fixture::Manual
+                } else if opts.loopback_tools {
+                    crate::agent::loopback::Fixture::Tools
+                } else if opts.loopback_steering {
+                    crate::agent::loopback::Fixture::Steering
+                } else {
+                    crate::agent::loopback::Fixture::Text
+                },
                 opts.loopback_policy
                     .as_deref()
                     .map(json)
                     .transpose()?
                     .unwrap_or_default(),
-                cli.prompt
-                    .as_deref()
-                    .ok_or_else(|| anyhow!("Missing prompt"))?,
+                if opts.loopback_compact {
+                    ""
+                } else {
+                    cli.prompt
+                        .as_deref()
+                        .ok_or_else(|| anyhow!("Missing prompt"))?
+                },
             );
         }
         None => {

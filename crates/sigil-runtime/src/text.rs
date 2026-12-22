@@ -11,6 +11,7 @@ use crate::{Input, Profile, Program, Report, Script};
 #[derive(Debug)]
 pub enum Action<'a> {
     Open(&'a str),
+    OpenManual,
     Begin,
     PrepareEdit,
     CheckCost,
@@ -24,6 +25,7 @@ pub enum Action<'a> {
     FinishView,
     Send { fixture_tools: bool },
     RepairReasoning,
+    DrainContinuations,
     Decode,
     RepairImage,
     RestoreAccepted,
@@ -112,4 +114,16 @@ pub fn execute<'a>(
         script,
         Some(adapter),
     )
+}
+
+/// Run only the summary subgraph. The caller must authorize a manual retry;
+/// scripts and ordinary program inputs cannot construct this entry.
+pub fn compact<'a>(program: &'a Program, adapter: &mut dyn Adapter) -> Report<'a> {
+    let script = Script {
+        profile: Profile::Full,
+        grants: vec!["model".into()],
+        activation_limit: 10_000,
+        ..Default::default()
+    };
+    crate::with_host(program, script, Some(adapter), |run| run.manual())
 }

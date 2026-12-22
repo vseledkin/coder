@@ -622,8 +622,17 @@ fn interpret<'a>(
     program: &'a Program,
     entry: Option<&str>,
     input: Input,
+    script: Script,
+    adapter: Option<&mut dyn text::Adapter>,
+) -> Report<'a> {
+    with_host(program, script, adapter, |run| run.start(entry, input))
+}
+
+fn with_host<'a>(
+    program: &'a Program,
     mut script: Script,
     adapter: Option<&mut dyn text::Adapter>,
+    start: impl FnOnce(&mut Run<'a, '_>) -> Result<BTreeMap<String, Scalar>, &'a str>,
 ) -> Report<'a> {
     if script.profile == Profile::Full {
         // The bounded Full fixture has no projection or automatic threshold
@@ -645,7 +654,7 @@ fn interpret<'a>(
             batch: summary::Batch::default(),
         },
     };
-    let result = run.start(entry, input);
+    let result = start(&mut run);
     Report {
         exit: result.as_ref().err().copied().unwrap_or("success"),
         calls: run.host.calls,

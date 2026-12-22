@@ -54,7 +54,7 @@ impl Host<'_> {
             return Err("SG103");
         }
         let label = match kind {
-            // Neither profile has queued input or steering.
+            // Neither profile has an interactive editor queue.
             "PrepareEdit" => {
                 self.notify(Action::PrepareEdit)?;
                 "ready"
@@ -139,7 +139,10 @@ impl Host<'_> {
                     _ => return Err("UnexpectedObservation"),
                 }
             }
-            "DrainContinuations" => "drained",
+            "DrainContinuations" => {
+                self.notify(Action::DrainContinuations)?;
+                "drained"
+            }
             "DecodeBatch" => {
                 let Value::MainAttempt(t, id, reply) = args["attempt"] else {
                     return Err("SG103");

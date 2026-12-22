@@ -22,6 +22,14 @@ use sigil_lang::Program;
 use sigil_runtime::text::{self, Action, Adapter, Observation, SummaryOp};
 use std::{fs, num::NonZeroU16, os::unix::fs::DirBuilderExt, path::Path, process::ExitCode};
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Fixture {
+    Manual,
+    Text,
+    Tools,
+    Steering,
+}
+
 const MARKER: &str = ".sigil-loopback-v1";
 
 // Refuse ordinary task directories, including empty pre-existing directories.
@@ -70,6 +78,7 @@ enum Phase {
     Guarded,
     Restoring,
     Received,
+    Drained,
     Refusal,
     Unusable,
     Decoded,
@@ -108,11 +117,20 @@ struct Local<'a> {
 }
 
 impl Local<'_> {
-    fn open(&mut self, prompt: &str) -> Result<()> {
+    fn open(&mut self, prompt: &str, manual: bool) -> Result<()> {
         ensure!(
             prompt == self.prompt && self.session.is_none(),
             "Invalid task binding"
         );
+        if manual {
+            ensure!(
+                self.path
+                    .join(MARKER)
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file()),
+                "Manual fixture requires a marked task"
+            );
+        }
         let dir = directory(self.path)?;
         let route = self.http.route;
         let mut record = Record::new(route, !self.tools.is_empty(), dir.clone(), "")?;
@@ -132,11 +150,38 @@ impl Local<'_> {
             false,
         )?;
         self.http.configure_session(&s)?;
-        super::check_cost(&s, self.control)?;
-        task::append_prompt(&mut s, route, prompt)?;
-        super::prepare_context(&mut s, self.control.context_policy);
+        self.http
+            .configure_steering(&self.settings["mid_turn_steering"]);
+        if manual {
+            ensure!(s.resumed, "Manual fixture requires a saved session");
+            s.prepare(route)?;
+            self.batch = crate::compaction::graph::Batch::manual();
+            self.phase = Phase::Compacting;
+        } else {
+            super::check_cost(&s, self.control)?;
+            task::append_prompt(&mut s, route, prompt)?;
+            super::prepare_context(&mut s, self.control.context_policy);
+        }
         self.session = Some(s);
         self.control.begin();
+        Ok(())
+    }
+
+    // Persist only batches released by a completed socket exchange. The
+    // transport owns the acknowledgement order and returns unconsumed inputs.
+    fn drain_continuations(&mut self) -> Result<()> {
+        let s = self.session.as_mut().context("Session not open")?;
+        let route = self.http.route;
+        for (mut prior, inputs) in self.http.continued.take() {
+            s.record_summaries(self.control)?;
+            s.log(json!({"type":"assistant","text":prior.text}))?;
+            prior.record_cutoff(route)?;
+            s.finish_turn(route, prior.items, &prior.usage, false)?;
+            for input in inputs {
+                s.submit_queued(self.http.store, &Value::Null, route, &input, true)?;
+            }
+            s.log(json!({"type":"model_call","steered":true}))?;
+        }
         Ok(())
     }
 
@@ -144,6 +189,9 @@ impl Local<'_> {
     // the receipt even then. Taking it before settlement prevents a second
     // accounting attempt on an I/O error.
     fn account_pending(&mut self) -> Result<()> {
+        if !self.http.continued.borrow().is_empty() {
+            self.drain_continuations()?;
+        }
         if let Some(usage) = self.usage.take() {
             let s = self.session.as_mut().context("Session not open")?;
             s.account(self.http.route, &usage, None)?;
@@ -154,7 +202,11 @@ impl Local<'_> {
 
     fn apply(&mut self, action: Action<'_>) -> Result<Observation> {
         if let Action::Open(prompt) = action {
-            self.open(prompt)?;
+            self.open(prompt, false)?;
+            return Ok(Observation::Ready);
+        }
+        if matches!(action, Action::OpenManual) {
+            self.open("", true)?;
             return Ok(Observation::Ready);
         }
         let s = self.session.as_mut().context("Session not open")?;
@@ -334,7 +386,17 @@ impl Local<'_> {
                 self.phase = Phase::Overflow;
                 return Ok(Observation::Overflow);
             }
-            (Phase::Received, Action::Decode) => {
+            (Phase::Received, Action::DrainContinuations) => {
+                self.drain_continuations()?;
+                self.phase = Phase::Drained;
+            }
+            (
+                Phase::Unresolved | Phase::Rejected | Phase::Image(_) | Phase::Input(_),
+                Action::DrainContinuations,
+            ) => {
+                self.drain_continuations()?;
+            }
+            (Phase::Drained, Action::Decode) => {
                 let reply = self.received.take().context("No new response")?;
                 let (category, discarded) = reply.refusal_metadata();
                 let mut turn = match reply.decode(&s.items, &mut s.anthropic_ends) {
@@ -504,11 +566,19 @@ pub(crate) fn run(
     path: &Path,
     port: NonZeroU16,
     limit: u32,
-    fixtures: bool,
+    fixture: Fixture,
     policy: serde_json::Map<String, Value>,
     prompt: &str,
 ) -> Result<ExitCode> {
-    ensure!(!prompt.trim().is_empty(), "Provide a nonempty message");
+    let manual = fixture == Fixture::Manual;
+    ensure!(
+        if manual {
+            prompt.is_empty()
+        } else {
+            !prompt.trim().is_empty()
+        },
+        "Invalid loopback prompt"
+    );
     let isolated = tempfile::tempdir()?;
     let store = Store(isolated.path().to_owned());
     let mut settings = json!({
@@ -532,7 +602,10 @@ pub(crate) fn run(
         );
         settings[key] = value;
     }
-    let tools = if fixtures {
+    if fixture == Fixture::Steering {
+        settings["mid_turn_steering"] = json!(true);
+    }
+    let tools = if fixture == Fixture::Tools {
         ensure!(
             program
                 .agents()
@@ -556,6 +629,9 @@ pub(crate) fn run(
     );
     let mut control = Control::task(&cli)?;
     control.configure(&cli, &settings)?;
+    if fixture == Fixture::Steering {
+        control.fixture_notes();
+    }
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -589,7 +665,11 @@ pub(crate) fn run(
         reservation: None,
         invalid: None,
     };
-    let report = text::execute(program, "Coder", prompt.to_owned(), limit, &mut local);
+    let report = if manual {
+        text::compact(program, &mut local)
+    } else {
+        text::execute(program, "Coder", prompt.to_owned(), limit, &mut local)
+    };
     let pending = local.usage.is_some();
     local.account_pending()?;
     let Some(session) = local.session.as_mut() else {
@@ -597,6 +677,26 @@ pub(crate) fn run(
     };
     if let Err(error) = local.batch.close(session, &route) {
         local.fault = Some(error);
+    }
+    if manual {
+        let ok = report.succeeded()
+            && local.fault.is_none()
+            && matches!(local.phase, Phase::Measured | Phase::Replaced);
+        let status = if !ok {
+            "error"
+        } else if local.phase == Phase::Replaced {
+            "compacted"
+        } else {
+            "unchanged"
+        };
+        let output =
+            json!({"type":"result","status":status,"usage":session.meter.meta(),"graph":report});
+        ui_println!("{output}");
+        return Ok(if ok {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
     }
     let (status, summary) = match report.exit() {
         _ if local.fault.is_some()

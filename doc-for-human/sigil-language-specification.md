@@ -117,7 +117,11 @@ edges cannot change the selected route. No trailing commas in revision 0.
 **Entry:** with one agent infer it, otherwise require an explicit entry name.
 A file containing child agents needs an explicit `--entry Coder` for the coding
 example. Only the host can bind opaque handles, including a manual compaction
-trigger. Neither text nor JSON can create one.
+trigger. Neither text nor JSON can create one. The [manual fixture](../benchmarks/sigil/README.md#trusted-caller-fixtures)
+requires `--entry CompactContext --loopback-compact`, the exact session,
+trigger and report signature and only summary-batch primitives. A normal
+`Coder` invocation cannot select manual mode. `DrainContinuations` persists
+completed steering batches by acknowledgement position before final decoding.
 Bind `-p` only to a sole `Text` input. Structured input uses an object with
 exactly the declared fields. Reject duplicates, surplus or missing fields and
 conflicting input methods. Check graph and inputs before opening a run. Never

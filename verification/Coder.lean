@@ -22,6 +22,8 @@ import Coder.Sigil.Recovery
 import Coder.Sigil.Tools
 import Coder.Sigil.Repair
 import Coder.Sigil.Projection
+import Coder.Sigil.Steered
+import Coder.Sigil.Manual
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments

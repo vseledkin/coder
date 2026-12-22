@@ -1350,3 +1350,11 @@ compares five replay rows and nine fit/recall/overflow rows; four additional
 short resumes compare native and graph outputs directly. SIGINT in `sigilTools`
 retains a physical effect without inventing a process exit. See the [fixture
 contracts](../benchmarks/sigil/README.md#repair-and-projection).
+
+[Steered](Coder/Sigil/Steered.lean) uses the existing steering chain to
+predict receipt counts and message order across a completed refusal and
+resume. [Manual](Coder/Sigil/Manual.lean) proves that unresolved work needs
+both explicit caller authority and admission. `sigilSteered` and `sigilManual`
+are compared with the [caller fixtures](../benchmarks/sigil/README.md#trusted-caller-fixtures).
+The gate rejects dropped inputs, duplicate charges, erased uncertainty and
+manual retry despite denied admission. No price is inferred from these counts.

@@ -49,6 +49,7 @@ pub struct Control {
     pub(crate) summaries: RefCell<VecDeque<Vec<String>>>,
     tty: bool,
     pub ws_off: Cell<bool>,
+    fixture_steering: bool,
     _screen: Option<crate::terminal::Guard>,
 }
 
@@ -193,6 +194,7 @@ impl Control {
             summaries: RefCell::default(),
             tty: io::stdin().is_terminal(),
             ws_off: Cell::new(false),
+            fixture_steering: false,
         }
     }
 
@@ -321,8 +323,20 @@ impl Control {
     pub fn queue(&self) -> Option<&crate::terminal::Queue> {
         self._screen.as_ref().map(|guard| &guard.1)
     }
+    /// A dedicated localhost fixture has no terminal input channel. Do not
+    /// interpret instructions from the graph or provider as queued input.
+    pub(crate) fn fixture_notes(&mut self) {
+        self.fixture_steering = true;
+        self.unreserve(
+            ["fixture note A", "fixture note B", "fixture note A"]
+                .into_iter()
+                .map(|note| Input::from(note.to_owned())),
+        );
+    }
     pub fn can_steer(&self) -> bool {
-        (self.tty && self.interactive || self.task.as_ref().is_some_and(|task| task.message))
+        (self.fixture_steering
+            || self.tty && self.interactive
+            || self.task.as_ref().is_some_and(|task| task.message))
             && !self.ws_off.get()
             && self.cost_limit.is_none()
     }

@@ -140,7 +140,9 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 - [x] **07.12 · G2.3** Compare [ordered tool batches and interrupted recovery](../benchmarks/sigil/tools.rs) with [Lean](../verification/Coder/Sigil/Tools.lean) and the three native controls (D10–D11). Fixed operations only; no arbitrary shell grant or general tool parity.
 
 - [x] **07.13 · G2.4a** [Repair and projection](../benchmarks/sigil/README.md#repair-and-projection): D04–D05, D08–D09, D12 and D14 plus cooperative SIGINT. Verify one-shot recall, spending-independent request counts, preserved raw evidence, receipt and result boundaries. This does not complete 07.3, 07.7 or 07.8.
-- [ ] **07.14 · G2.4b** Compare acknowledged steering and manual recovery (D13 and D15) with trusted caller input; neither provider replies nor graph transitions can mint these permissions.
+- [x] **07.14 · G2.4b** Compare [acknowledged steering and manual recovery](../benchmarks/sigil/README.md#trusted-caller-fixtures) (D13 and D15) with trusted caller input; neither provider replies nor graph transitions can mint these permissions.
+
+- [ ] **07.15** Complete the remaining P-C mutations including stale checkpoints. Extend steering to unconsumed input and disconnects before claiming general queue parity. Keep timed reminders, storage fault sweeps, ACP and interpreter overhead separate from D01–D15 fixture coverage.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

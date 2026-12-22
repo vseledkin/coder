@@ -8,8 +8,12 @@
 
 #[path = "sigil/compact.rs"]
 mod compact;
+#[path = "sigil/manual.rs"]
+mod manual;
 #[path = "sigil/projection.rs"]
 mod projection;
+#[path = "sigil/steering.rs"]
+mod steering;
 #[path = "sigil/tools.rs"]
 mod tools;
 
@@ -44,6 +48,10 @@ struct Args {
     repair_observations: Option<PathBuf>,
     #[arg(long)]
     projection_observations: Option<PathBuf>,
+    #[arg(long)]
+    steering_observations: Option<PathBuf>,
+    #[arg(long)]
+    manual_observations: Option<PathBuf>,
 }
 
 #[derive(PartialEq)]
@@ -136,6 +144,9 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
         vec!["--loopback-policy", "unsafe.json"],
         vec!["--loopback-policy", "invalid.json"],
         vec!["--loopback-tools"],
+        vec!["--loopback-compact"],
+        vec!["--loopback-steering", "--loopback-tools"],
+        vec!["--loopback-steering", "--loopback-policy", "invalid.json"],
     ] {
         let ordinary = extra.is_empty();
         let missing_declaration = extra.first() == Some(&"--loopback-tools");
@@ -174,6 +185,27 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
             status.code() == Some(if runtime_denial { 1 } else { 2 }),
             "wrong denial code for invalid loopback launch: {status}"
         );
+    }
+    for (entry, flags) in [
+        ("CompactContext", vec!["-p", "/compact"]),
+        ("Coder", vec!["--loopback-compact"]),
+        ("CompactContext", vec!["--loopback-compact"]),
+    ] {
+        let status = child(bin, root.path())
+            .arg("--program")
+            .arg(program)
+            .args([
+                "--entry",
+                entry,
+                "--loopback-port",
+                &port,
+                "--loopback-task",
+                "new",
+            ])
+            .args(flags)
+            .stdout(Stdio::null())
+            .status()?;
+        ensure!(status.code() == Some(1), "manual entry denial failed");
     }
     ensure!(
         fs::read_dir(task)?.next().is_none()
@@ -572,6 +604,14 @@ fn main() -> Result<()> {
             .cloned(),
     );
     ensure!(scenarios.len() == 6, "incomplete comparison inventory");
+    let steering_rows = steering::compare(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.steering_observations {
+        fs::write(path, serde_json::to_vec(&steering_rows)?)?;
+    }
+    let manual_rows = manual::compare(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.manual_observations {
+        fs::write(path, serde_json::to_vec(&manual_rows)?)?;
+    }
     let repair_rows = tools::compare(&bin, &program, master.as_deref(), true)?;
     if let Some(path) = args.repair_observations {
         fs::write(path, serde_json::to_vec(&repair_rows)?)?;

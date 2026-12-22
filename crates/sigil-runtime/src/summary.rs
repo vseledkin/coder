@@ -316,3 +316,69 @@ impl Host<'_> {
         Ok((label, out))
     }
 }
+
+impl<'a> super::Run<'a, '_> {
+    /// Manual authority enters through this API, never an edge, script or
+    /// input binding. Only the closed batch vocabulary is available here.
+    pub(super) fn manual(
+        &mut self,
+    ) -> Result<std::collections::BTreeMap<String, super::Scalar>, &'a str> {
+        let (name, entry) = self
+            .program
+            .agents()
+            .get_key_value("CompactContext")
+            .ok_or("SG101")?;
+        if entry.inputs.len() != 2
+            || !entry.inputs.get("session").is_some_and(|t| t == "Session")
+            || !entry
+                .inputs
+                .get("trigger")
+                .is_some_and(|t| t == "CompactionTrigger")
+            || entry.outputs.len() != 1
+            || !entry
+                .outputs
+                .get("report")
+                .is_some_and(|t| t == "CompactionReport")
+            || entry.needs.len() != 1
+            || entry.needs.get("model") != Some(&false)
+            || entry.nodes.values().any(|n| {
+                !supports(&n.kind)
+                    || matches!(
+                        n.kind.as_str(),
+                        "AutomaticGate" | "OverflowGate" | "RecoveryResult"
+                    )
+            })
+        {
+            return Err("SG302");
+        }
+        self.host.notify(Action::OpenManual)?;
+        self.host.active = Some(0);
+        self.host.batch = Batch {
+            generation: 1,
+            phase: Phase::Trigger,
+            ..Default::default()
+        };
+        let args = Fields::from([
+            ("session", Value::Session(0)),
+            ("trigger", Value::Summary(1, Handle::Trigger)),
+        ]);
+        let result = self.invoke(
+            name,
+            0,
+            args,
+            super::Grants {
+                model: true,
+                fixture_tools: false,
+            },
+        )?;
+        if self.host.batch.phase != Phase::Finished
+            || !matches!(
+                result.get("report"),
+                Some(Value::Summary(1, Handle::Report(_)))
+            )
+        {
+            return Err("SG103");
+        }
+        Ok(Default::default())
+    }
+}
