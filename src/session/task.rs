@@ -186,13 +186,7 @@ fn execute(
         Err(error) => Err(error),
         Ok(()) => {
             if let Some(text) = prompt {
-                let item = message(&route.provider, "user", text);
-                if let Some(previous) = &mut session.rollback {
-                    previous.push(item.clone());
-                }
-                session.items.push(item);
-                session.log(json!({"type":"user","text":text,"images":0}))?;
-                session.save("running")?;
+                append_prompt(session, &route, text)?;
             } else if !session.resumed {
                 let task = history::files::text(dir, "task.md").context("Cannot read task.md")?;
                 session.items.push(message(&route.provider, "user", &task));
@@ -243,4 +237,16 @@ fn execute(
         "error" | "stopped_usage_limit" => ExitCode::FAILURE,
         _ => ExitCode::SUCCESS,
     })
+}
+
+/// Persist the task input under the session lease before any request.
+pub(crate) fn append_prompt(session: &mut Session, route: &Route, text: &str) -> Result<()> {
+    let item = message(&route.provider, "user", text);
+    if let Some(previous) = &mut session.rollback {
+        previous.push(item.clone());
+    }
+    session.items.push(item);
+    session.log(json!({"type":"user","text":text,"images":0}))?;
+    session.save("running")?;
+    Ok(())
 }

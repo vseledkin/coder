@@ -297,15 +297,17 @@ fn json_argument_failure() -> bool {
     let Ok(args) = Cli::command().ignore_errors(true).try_get_matches() else {
         return false;
     };
+    // A partial parse can stop before clap installs flag defaults.
+    let has_json = |m: &clap::ArgMatches| m.get_one::<bool>("json").copied().unwrap_or(false);
     if let Some(task) = args.subcommand_matches("run-session") {
-        return args.get_flag("json") || task.get_flag("json");
+        return has_json(&args) || has_json(task);
     }
     if args.subcommand_name().is_some() {
-        return args.get_flag("json") && args.contains_id("prompt");
+        return has_json(&args) && args.contains_id("prompt");
     }
     // An invalid value may precede either task flag. Inspect only options
     // before the literal separator, never the contents of a value.
-    let mut json = args.get_flag("json");
+    let mut json = has_json(&args);
     let mut print = args.contains_id("prompt");
     for arg in env::args_os().skip(1).take_while(|s| s != "--") {
         let Some(flag) = arg.to_str() else { continue };

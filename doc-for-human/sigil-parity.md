@@ -15,9 +15,10 @@ independent control paths. Shared Rust adapters are appropriate. Calling
 boundaries, not every Coder feature. The revised `.sgl` is a **design target**.
 Rust validates both definitions and exports the graph: 31 + 11 sites,
 54 + 21 outcome edges and two starts. The interpreter runs `--entry Coder`
-under the scripted Full profile. Six text-turn comparisons cover successful,
-empty, exhausted and cutoff histories. Only the native binaries are compared
-on wire requests, transcripts, accounting and resume. A
+under scripted Full and a [loopback-only Responses host](../benchmarks/sigil/README.md#loopback-text-host). Six successful, empty, exhausted and cutoff histories compare the
+HTTP graph with native Full on request JSON, transcripts, selected accounting,
+results and a fresh-process resume. The loopback host rejects tools and fails
+closed when automatic compaction is required. A
 [synthetic parent](../benchmarks/sigil/README.md#automatic-compaction-probe)
 now invokes the unchanged `CompactContext` child. Nine checked traces exercise
 selected automatic branches of C01–C10. They assume measurements, cut decisions,

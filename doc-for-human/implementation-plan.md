@@ -12,7 +12,7 @@ acceptance**. A lower price never excuses a failed task or a forbidden effect.
 [review fixtures](../benchmarks/sigil/README.md), a Scope mockup and initial
 Lean consistency proofs exist. The Rust checker validates `coder.sgl` and
 its compaction child. The interpreter runs scripted Core subgraphs and one
-[automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted Full](../benchmarks/sigil/README.md#full-comparison) covers text turns in `Coder`, not all Coding behavior. No live dispatch, safety kernel or desktop yet.
+[automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted and loopback Full](../benchmarks/sigil/README.md#full-comparison) cover text turns in `Coder`, not all Coding behavior. No remote dispatch, safety kernel or desktop yet.
 
 This is the tracking file. The linked designs explain why. Keep the numbered
 IDs stable. Mark a box only when its specific deliverable exists; attach a
@@ -132,6 +132,8 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 - [ ] **07.8** Benchmark both implementations against the same scripted traces under all nine policies, including interrupted tool batches, same-iteration reasoning resend, steering, refusal and restart. Report differences and interpreter overhead separately from model quality.
 
 - [x] **07.9** Preserve the native Full control and [compare the supplied program](../benchmarks/sigil/README.md#full-comparison) with the original master binary, current default and explicit Full on six synthetic text-turn cases. Check native-only resume separately. This does not close 07.1–07.8.
+
+- [x] **07.10 · G2.1** Run the supplied `Coder` graph through the [loopback text host](../src/agent/loopback.rs). Compare six HTTP request histories, durable transcripts, selected accounting, terminal results and a fresh-process resume with independent Full controls. Check failure settlement against [Lean](../verification/Coder/Sigil/Loopback.lean). No automatic rewrite, paid dispatch or tools.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

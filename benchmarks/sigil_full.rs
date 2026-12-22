@@ -1,8 +1,8 @@
 //! Compare a supplied Sigil program with unprojected Coder using local processes.
 //!
 //! The immutable master CLI predates --context-policy. Compare its default
-//! wire traffic to current default and explicit Full. The scripted graph has
-//! no transport, so only compare their common text-turn boundaries.
+//! wire traffic to current default, explicit Full and the loopback graph.
+//! Keep the offline scripted projection as a separate comparison.
 
 // Rust guideline compliant 2026-08-12
 
@@ -27,18 +27,40 @@ struct Args {
     /// Optional frozen CLI, built by build-master.sh outside the working tree.
     #[arg(long)]
     master: Option<PathBuf>,
+    #[arg(long)]
+    loopback_observations: Option<PathBuf>,
 }
 
 #[derive(PartialEq)]
-struct Legacy {
+struct Observation {
     requests: Vec<Value>,
     usage: Value,
     transcript: Value,
-    resumed: Option<Box<Legacy>>,
+    resumed: Option<Box<Observation>>,
     status: u64,
     summary: String,
 }
-impl Legacy {
+impl Observation {
+    fn row(&self) -> Result<Vec<u64>> {
+        let mut row = vec![
+            self.status,
+            self.requests.len() as u64,
+            self.usage["model_calls"]
+                .as_u64()
+                .context("Missing call count")?,
+        ];
+        for request in &self.requests {
+            row.push(request["input"].as_array().context("Missing input")?.len() as u64);
+        }
+        row.push(
+            self.transcript["items"]
+                .as_array()
+                .context("Missing history")?
+                .len() as u64,
+        );
+        Ok(row)
+    }
+
     fn compare(&self, other: &Self) -> Result<()> {
         ensure!(
             self.requests == other.requests,
@@ -69,9 +91,59 @@ fn child(bin: &Path, root: &Path) -> Command {
     c
 }
 
+// Invalid launch combinations must fail before touching the task or server.
+fn boundaries(bin: &Path, program: &Path) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let task = root.path().join("ordinary");
+    fs::create_dir(&task)?;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let port = listener.local_addr()?.port().to_string();
+    for extra in [
+        vec![],
+        vec!["--allow-bash"],
+        vec!["--api-base", "http://127.0.0.1"],
+        vec!["--script", "-"],
+        vec!["--loopback-turns", "65"],
+    ] {
+        let ordinary = extra.is_empty();
+        let status = child(bin, root.path())
+            .arg("--program")
+            .arg(program)
+            .args([
+                "--entry",
+                "Coder",
+                "-p",
+                "test",
+                "--loopback-port",
+                &port,
+                "--loopback-task",
+                if ordinary { "ordinary" } else { "new" },
+            ])
+            .args(extra)
+            .stdout(Stdio::null())
+            .status()?;
+        ensure!(
+            status.code() == Some(if ordinary { 1 } else { 2 }),
+            "wrong denial code for invalid loopback launch: {status}"
+        );
+    }
+    ensure!(
+        fs::read_dir(task)?.next().is_none()
+            && !root.path().join("new").try_exists()?
+            && listener
+                .accept()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock),
+        "denied launch performed an effect"
+    );
+    Ok(())
+}
+
 fn response(reply: &Value) -> Result<Value> {
     let text = match reply.as_str() {
         Some("answer") => "answer",
+        Some("followup") => "second response",
+        Some("refusal" | "invalid" | "tool" | "abort" | "interrupted") => "discarded",
         Some("empty") => "",
         Some("cutoff") => "partial",
         _ => bail!("unknown script response"),
@@ -82,23 +154,42 @@ fn response(reply: &Value) -> Result<Value> {
         data["status"] = json!("incomplete");
         data["incomplete_details"] = json!({"reason":"max_output_tokens"});
     }
+    match reply.as_str() {
+        Some("refusal") => data["refusal"] = json!({"category":"fixture"}),
+        Some("invalid") => data["output"][0]["content"] = Value::Null,
+        Some("interrupted") => data["output"] = Value::Null,
+        Some("followup") => data["usage"]["input_tokens_details"]["cached_tokens"] = json!(0),
+        Some("tool") => {
+            data["output"] = json!([{"type":"function_call","name":"bash","call_id":"unexpected","arguments":"{}"}])
+        }
+        _ => {}
+    }
     Ok(data)
 }
 
-fn legacy(bin: &Path, explicit: bool, script: &Value) -> Result<Legacy> {
+#[derive(Clone, Copy)]
+enum Mode<'a> {
+    Default,
+    Full,
+    Graph(&'a Path),
+}
+
+fn exercise(bin: &Path, mode: Mode<'_>, script: &Value) -> Result<Observation> {
     let tmp = tempfile::tempdir()?;
     let task = tmp.path().join("task");
-    fs::create_dir(&task)?;
+
     let server =
         Server::http("127.0.0.1:0").map_err(|_| anyhow::anyhow!("loopback unavailable"))?;
     let cfg = json!({"provider":"openai-responses","api_base":format!("http://{}",server.server_addr()),"auth":"none","model":"local","stream":false,"workdir":".","mid_turn_steering":false,"max_turns":script["turn_limit"],"request_max_retries":0,"stream_max_retries":0,"unbounded_connection_retries":false});
-    fs::write(task.join("config.json"), serde_json::to_vec(&cfg)?)?;
-    // Resume the direct-answer case in a new CLI process. This extra
-    // request is a legacy-only check and not part of the Sigil projection.
+    if !matches!(mode, Mode::Graph(_)) {
+        fs::create_dir(&task)?;
+        fs::write(task.join("config.json"), serde_json::to_vec(&cfg)?)?;
+    }
+    // Resume the direct-answer case in a new CLI process for every path.
     let mut key = None;
-    let mut result = submit(bin, explicit, tmp.path(), &server, script, false, &mut key)?;
-    if script["turn_limit"] == 1 {
-        let next = submit(bin, explicit, tmp.path(), &server, script, true, &mut key)?;
+    let mut result = submit(bin, mode, tmp.path(), &server, script, false, &mut key)?;
+    if script["turn_limit"] == 1 && script["replies"][0] == "answer" {
+        let next = submit(bin, mode, tmp.path(), &server, script, true, &mut key)?;
         let history = next.requests[0]["input"]
             .as_array()
             .context("missing resumed input")?;
@@ -117,31 +208,50 @@ fn legacy(bin: &Path, explicit: bool, script: &Value) -> Result<Legacy> {
 
 fn submit(
     bin: &Path,
-    explicit: bool,
+    mode: Mode<'_>,
     root: &Path,
     server: &Server,
     script: &Value,
     resumed: bool,
     cache_key: &mut Option<Option<Value>>,
-) -> Result<Legacy> {
+) -> Result<Observation> {
     let task = root.join("task");
     let mut cmd = child(bin, root);
-    if explicit {
-        cmd.args(["--context-policy", "full"]);
-    }
-    let log = root.join("events");
-    let mut process = cmd
-        .args([
+    let message = if resumed { "follow-up" } else { "test" };
+    if let Mode::Graph(program) = mode {
+        let port = server
+            .server_addr()
+            .to_ip()
+            .context("Missing loopback address")?
+            .port();
+        cmd.arg("--program").arg(program).args([
+            "--entry",
+            "Coder",
+            "-p",
+            message,
+            "--loopback-task",
+            "task",
+            "--loopback-port",
+            &port.to_string(),
+            "--loopback-turns",
+            &script["turn_limit"].to_string(),
+        ]);
+    } else {
+        if matches!(mode, Mode::Full) {
+            cmd.args(["--context-policy", "full"]);
+        }
+        cmd.args([
             "--timeout-s",
             "15",
             "run-session",
             "task",
             "--message",
-            if resumed { "follow-up" } else { "test" },
+            message,
             "--json",
-        ])
-        .stdout(fs::File::create(&log)?)
-        .spawn()?;
+        ]);
+    }
+    let log = root.join("events");
+    let mut process = cmd.stdout(fs::File::create(&log)?).spawn()?;
     let mut requests = vec![];
 
     let start = Instant::now();
@@ -158,6 +268,10 @@ fn submit(
                 continue;
             };
             ensure!(req.url() == "/responses", "unexpected endpoint");
+            ensure!(
+                !req.headers().iter().any(|h| h.field.equiv("Authorization")),
+                "unexpected authentication"
+            );
             let mut body: Value = serde_json::from_reader(req.as_reader())?;
             ensure!(
                 body["tools"] == json!([]) && body["input"].to_string().contains("test"),
@@ -167,13 +281,21 @@ fn submit(
             // rotation inside a run before comparing the remaining request.
             let key = body.get("prompt_cache_key").cloned();
             ensure!(
+                key.as_ref().is_some_and(Value::is_string),
+                "missing cache identity"
+            );
+            ensure!(
                 cache_key.get_or_insert_with(|| key.clone()) == &key,
                 "cache key rotated"
             );
             if key.is_some() {
                 body["prompt_cache_key"] = json!("SESSION");
             }
-            let reply = response(&script["replies"][requests.len()])?;
+            let reply = if resumed {
+                response(&json!("followup"))?
+            } else {
+                response(&script["replies"][requests.len()])?
+            };
             requests.push(body);
             req.respond(
                 Response::from_string(reply.to_string()).with_header(
@@ -196,15 +318,62 @@ fn submit(
         .context("missing summary")?
         .to_owned();
     let status = match result["status"].as_str() {
-        Some("replied") if summary == "answer" => 0,
+        Some("replied") if summary == if resumed { "second response" } else { "answer" } => 0,
         Some("error") if summary.contains("3 consecutive responses") => 1,
         Some("stopped_max_turns") => 2,
-        _ => bail!("unexpected legacy exit after {} requests", requests.len()),
+        Some("stopped_refusal") => 3,
+        Some("error") if script["replies"][0] == "interrupted" => 5,
+        Some("error")
+            if matches!(
+                script["replies"][0].as_str(),
+                Some("invalid" | "tool" | "abort")
+            ) =>
+        {
+            4
+        }
+        _ => bail!(
+            "unexpected fixture exit after {} requests ({})",
+            requests.len(),
+            result["graph"]["exit"]
+        ),
     };
     ensure!(
-        code.code() == Some(i32::from(status == 1)),
+        code.code() == Some(i32::from(matches!(status, 1 | 4 | 5))),
         "unexpected legacy process status"
     );
+    if matches!(mode, Mode::Graph(_)) {
+        let r = &result["graph"];
+        let exit = match status {
+            0 => "success",
+            1 => "EmptyReply",
+            2 => "TurnLimit",
+            3 => "Refused",
+            5 => "LoopbackFailure",
+            4 if script["replies"][0] == "abort" => "Abort",
+            _ => "InvalidReply",
+        };
+        ensure!(
+            r["exit"] == exit && r["calls"] == if status == 5 { 0 } else { requests.len() },
+            "unexpected host exit or calls"
+        );
+        if status == 0 {
+            ensure!(
+                r["output"] == json!({"answer":summary}),
+                "graph answer mismatch"
+            );
+        }
+        if status == 5 {
+            ensure!(
+                r["visits"]
+                    .as_array()
+                    .and_then(|v| v.last())
+                    .is_some_and(|v| v["site"] == "ask" && v["outcome"] == "failed"),
+                "missing failed request"
+            );
+        } else {
+            trace(r, status)?;
+        }
+    }
     let mut usage = json!({});
     for key in [
         "turn",
@@ -222,12 +391,52 @@ fn submit(
             .context("missing accounting field")?
             .clone();
     }
+    let n = if status == 5 {
+        0
+    } else {
+        requests.len() + usize::from(resumed)
+    };
     ensure!(
-        usage["model_calls"] == requests.len() + usize::from(resumed) && !requests.is_empty(),
+        usage["model_calls"] == n && !requests.is_empty() && (status != 5 || requests.len() == 1),
         "call accounting mismatch"
     );
+
+    ensure!(
+        usage["input_tokens"] == 40 * n
+            && usage["output_tokens"] == 2 * n
+            && usage["cached_tokens"] == 8 * (n - usize::from(resumed))
+            && (n == 0 || usage["cost_known"] == false),
+        "fixture usage mismatch"
+    );
+    if matches!(mode, Mode::Graph(_)) {
+        let journal = fs::read_to_string(task.join("log/journal.jsonl"))?;
+        let entries = journal
+            .lines()
+            .map(serde_json::from_str::<Value>)
+            .collect::<Result<Vec<_>, _>>()?;
+        let receipts = entries
+            .iter()
+            .filter(|e| e["type"] == "usage")
+            .collect::<Vec<_>>();
+        ensure!(
+            receipts.len() == n
+                && receipts
+                    .iter()
+                    .enumerate()
+                    .all(|(i, e)| e["cache_measured"] == true
+                        && e["cached_tokens"] == if resumed && i == 1 { 0 } else { 8 }
+                        && e["cost_known"] == false),
+            "incorrect durable receipts"
+        );
+        ensure!(
+            !journal.contains("discarded\"")
+                && !journal.contains("unexpected")
+                && !entries.iter().any(|e| e["type"] == "tool_start"),
+            "untrusted output persisted or executed"
+        );
+    }
     let transcript = serde_json::from_slice(&fs::read(task.join("transcript.json"))?)?;
-    Ok(Legacy {
+    Ok(Observation {
         requests,
         status,
         usage,
@@ -256,6 +465,10 @@ fn graph(bin: &Path, program: &Path, script: &Value) -> Result<[u64; 4]> {
         out.status.code() == Some(i32::from(exit != 0)),
         "wrong graph process exit"
     );
+    trace(&r, exit)
+}
+
+fn trace(r: &Value, exit: u64) -> Result<[u64; 4]> {
     let visits = r["visits"].as_array().context("missing frame trace")?;
     let count = |agent: &str, site: &str, outcome: &str| {
         visits
@@ -295,6 +508,7 @@ fn main() -> Result<()> {
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
     eprintln!("Candidate SHA-256: {digest}");
+    boundaries(&bin, &program)?;
     let master = args.master.map(fs::canonicalize).transpose()?;
     ensure!(
         master.as_ref() != Some(&bin),
@@ -312,15 +526,17 @@ fn main() -> Result<()> {
     );
     ensure!(scenarios.len() == 6, "incomplete comparison inventory");
     let mut rows = vec![];
+    let mut observed = vec![];
+    let mut resumed = None;
     for (index, case) in scenarios.iter().enumerate() {
         let script = json!({"profile":"full","grants":["model"],"activation_limit":256,"turn_limit":case["turn_limit"],"replies":case["replies"]});
         let candidate =
             graph(&bin, &program, &script).with_context(|| format!("graph case {index}"))?;
-        let default = legacy(&bin, false, &script)?;
-        let full = legacy(&bin, true, &script)?;
+        let default = exercise(&bin, Mode::Default, &script)?;
+        let full = exercise(&bin, Mode::Full, &script)?;
         default.compare(&full).context("default vs explicit Full")?;
         if let Some(master) = &master {
-            legacy(master, false, &script)?
+            exercise(master, Mode::Default, &script)?
                 .compare(&full)
                 .context("frozen master vs explicit Full")?;
         }
@@ -334,11 +550,48 @@ fn main() -> Result<()> {
             row[..2] == candidate[..2],
             "graph disagrees with Full on case {index}"
         );
+        let live = exercise(&bin, Mode::Graph(&program), &script)
+            .with_context(|| format!("loopback case {index}"))?;
+        full.compare(&live)
+            .with_context(|| format!("Full vs loopback case {index}"))?;
+        observed.push(live.row()?);
+        if let Some(next) = live.resumed {
+            resumed = Some(next.row()?);
+        }
         row.extend(candidate);
         rows.push(row);
     }
+    observed.push(resumed.context("missing resumed result")?);
+    for failure in ["refusal", "invalid", "tool", "interrupted"] {
+        let script = json!({"turn_limit":1,"replies":[failure]});
+        let live = exercise(&bin, Mode::Graph(&program), &script)
+            .with_context(|| format!("loopback {failure}"))?;
+        if failure == "refusal" {
+            exercise(&bin, Mode::Full, &script)?.compare(&live)?;
+        }
+        observed.push(live.row()?);
+    }
+    // Mutate the reference fixture, not the caller's file. A graph exit after a
+    // complete response must still settle the receipt, without appending text.
+    let mutant = snapshot.path().join("abort.sgl");
+    let abort = include_str!("sigil/coder.sgl").replace(
+        "ask.returned      -> prior",
+        "ask.returned      -> fail Abort",
+    );
+    fs::write(&mutant, abort)?;
+    observed.push(
+        exercise(
+            &bin,
+            Mode::Graph(&mutant),
+            &json!({"turn_limit":1,"replies":["abort"]}),
+        )?
+        .row()?,
+    );
+    if let Some(file) = args.loopback_observations {
+        fs::write(file, serde_json::to_vec(&observed)?)?;
+    }
     eprintln!(
-        "Full: {} text cases matched; historical master {}.",
+        "Full: {} scripted and HTTP text cases matched, including resume; refusal, invalid reply and tool rejection checked; historical master {}.",
         rows.len(),
         if master.is_some() {
             "compared"

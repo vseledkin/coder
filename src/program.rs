@@ -14,7 +14,16 @@ use std::{
 
 #[derive(Args, Default)]
 pub(super) struct Offline {
-    /// Interpret a Sigil graph offline (no live providers or tools)
+    /// Use a dedicated local fixture session, never a normal user session
+    #[arg(long, requires_all=["program","entry","prompt","loopback_port"],conflicts_with_all=["script","input"])]
+    loopback_task: Option<PathBuf>,
+    /// Local fake Responses server at 127.0.0.1 (no credentials or tools)
+    #[arg(long, requires = "loopback_task")]
+    loopback_port: Option<std::num::NonZeroU16>,
+    /// Bound the number of loopback turns (default 1)
+    #[arg(long,requires="loopback_task",value_parser=clap::value_parser!(u32).range(1..=64))]
+    loopback_turns: Option<u32>,
+    /// Interpret a Sigil graph (offline unless a loopback fixture is selected)
     #[arg(long,conflicts_with_all=["first","cont","resume","fork","switch_provider","json","max_cost_usd","timeout_s","worktree","model","effort","max_turns","context_policy","allow_bash","no_bash","provider","api_base","api_key_env","auth","plain"])]
     pub program: Option<PathBuf>,
     /// Name the agent to enter in a multi-agent file
@@ -83,6 +92,24 @@ pub(super) fn dispatch(cli: &super::Cli, inspect: Option<&Inspect>) -> Result<Ex
             ui_println!("Sigil 0: {} agent(s) checked", program.agents().len())
         }
         Some(Inspect::Graph { .. }) => ui_println!("{}", serde_json::to_string(&program)?),
+        None if opts.loopback_task.is_some() => {
+            ensure!(
+                opts.entry.as_deref() == Some("Coder"),
+                "Expected --entry Coder for loopback"
+            );
+            return crate::agent::loopback::run(
+                &program,
+                opts.loopback_task
+                    .as_deref()
+                    .ok_or_else(|| anyhow!("Missing loopback task"))?,
+                opts.loopback_port
+                    .ok_or_else(|| anyhow!("Missing loopback port"))?,
+                opts.loopback_turns.unwrap_or(1),
+                cli.prompt
+                    .as_deref()
+                    .ok_or_else(|| anyhow!("Missing prompt"))?,
+            );
+        }
         None => {
             ensure!(
                 !(opts.input.as_deref() == Some(Path::new("-")) && opts.script == opts.input),

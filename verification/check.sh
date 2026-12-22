@@ -111,8 +111,8 @@ echo paretoFront >> "$dir/observations"
 echo workPlanner >> "$dir/observations"
 lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/cases.json
 (cd .. && "$mbx_cargo" run --quiet --locked --example sigil_replay -- "$CARGO_TARGET_DIR/debug/coder" "$dir/sigilGraph.json" "$dir/sigilFrames.json") > "$dir/sigilReplay.json"
-(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl) > "$dir/sigilFull.json"
-printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json") > "$dir/sigilFull.json"
+printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback >> "$dir/observations"
 (cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
 echo buildReuse >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked --example trajectory -- tasks validate) > "$dir/task-registry.json"
@@ -440,6 +440,9 @@ reject_changed_observation sigilFrames "a summary send before a blocked later ch
 reject_changed_observation sigilFrames "discarding an invalid summary receipt" 's/0,2,2,0,1,2,3/0,2,1,0,1,2,3/'
 reject_changed_observation sigilFull "a default Full call lost after a cutoff" 's/0,6,0,6,0,6/0,5,0,6,0,6/'
 reject_changed_observation sigilFull "Sigil skipping Full cost recheck" 's/0,1,0,1,0,1,1,1/0,1,0,1,0,1,1,0/'
+reject_changed_observation sigilLoopback "a resumed request missing the prior exchange" 's/0,1,2,3,4/0,1,2,1,4/'
+reject_changed_observation sigilLoopback "an unaccounted completed refusal" 's/3,1,1,1,1/3,1,0,1,1/'
+reject_changed_observation sigilLoopback "a fabricated receipt after interrupted transport" 's/5,1,0,1,1/5,1,1,1,1/'
 reject_changed_observation sigilGraph "a Sigil edge bypassing Ask" 's/3,1,4,0/3,1,5,0/'
 reject_changed_observation sigilReplay "a fourth scripted call after three blanks" 's/1,3,1,2,3,4/1,4,1,2,3,4/'
 reject_changed_observation sigilReplay "Sigil reporting success after three blanks" 's/1,3,1,2,3,4/0,3,1,2,3,4/'

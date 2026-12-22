@@ -1,12 +1,15 @@
 //! Deterministic, synchronous execution of the offline Sigil profile.
 //!
-//! All inputs and synthetic observations are supplied up front. The only
-//! host is an in-memory script; no file, network or process adapters exist.
+//! Default execution is scripted. The opt-in text adapter is supplied by
+//! the caller; this crate opens no files, connections or processes.
 
 // Rust guideline compliant 2026-08-12
 
 mod full;
 mod summary;
+pub mod text;
+
+use text::{Action, Observation};
 
 use serde::{
     Deserialize, Serialize,
@@ -125,6 +128,10 @@ pub struct Report<'a> {
     output: Option<BTreeMap<String, Scalar>>,
 }
 impl Report<'_> {
+    /// Terminal outcome label, independent of the process exit code.
+    pub fn exit(&self) -> &str {
+        self.exit
+    }
     /// Whether the graph took a successful exit.
     pub fn succeeded(&self) -> bool {
         self.output.is_some()
@@ -149,10 +156,11 @@ enum Value {
     ToolSet,
     Turn(u64),
     View(u64),
-    MainAttempt(u64, Reply),
+    MainAttempt(u64, Option<Reply>),
+    Receipt(u64),
     Reply(u64, Reply),
     Classified(u64, Reply),
-    Answer,
+    Answer(Rc<String>),
 }
 impl Value {
     fn nat(&self) -> Step<u64> {
@@ -167,7 +175,8 @@ impl Value {
 type Step<T> = Result<T, &'static str>;
 type Fields<'a> = BTreeMap<&'a str, Value>;
 
-struct Host {
+struct Host<'h> {
+    adapter: Option<&'h mut dyn text::Adapter>,
     script: Script,
     turns: u64,
     active: Option<usize>,
@@ -178,7 +187,16 @@ struct Host {
     batch: summary::Batch,
     calls: usize,
 }
-impl Host {
+impl Host<'_> {
+    fn notify(&mut self, op: Action<'_>) -> Step<()> {
+        if let Some(host) = self.adapter.as_deref_mut()
+            && !matches!(host.perform(op)?, Observation::Ready)
+        {
+            return Err("UnexpectedObservation");
+        }
+        Ok(())
+    }
+
     fn ask(&mut self, view: &Value, granted: bool) -> Step<Value> {
         if !granted {
             return Err("SG301");
@@ -222,6 +240,13 @@ impl Host {
                 "done"
             }
             "OpenSession" => {
+                let Value::Scalar(task) = &args["task"] else {
+                    return Err("SG102");
+                };
+                let Scalar::Text(prompt) = task.as_ref() else {
+                    return Err("SG102");
+                };
+                self.notify(Action::Open(prompt))?;
                 out.insert("session", Value::Session(self.blanks.len()));
                 self.blanks.push(0);
                 "ready"
@@ -233,6 +258,7 @@ impl Host {
                 if self.turns >= args["limit"].nat()?.min(self.script.turn_limit) {
                     "exhausted"
                 } else {
+                    self.notify(Action::Begin)?;
                     self.pending_view = None;
                     self.turns += 1;
                     let Value::Session(id) = args["session"] else {
@@ -244,6 +270,7 @@ impl Host {
                 }
             }
             "Prepare" => {
+                self.notify(Action::Prepare)?;
                 out.insert("view", Value::View(self.turns));
                 "ready"
             }
@@ -272,6 +299,15 @@ impl Host {
                 if t != self.turns {
                     return Err("SG103");
                 }
+                let answer = if let Some(host) = self.adapter.as_deref_mut() {
+                    match (r, host.perform(Action::Finish)?) {
+                        (Reply::Answer, Observation::Answer(text)) => Some(text),
+                        (Reply::Cutoff | Reply::Empty, Observation::Ready) => None,
+                        _ => return Err("UnexpectedObservation"),
+                    }
+                } else {
+                    None
+                };
                 let session = self.active.take().ok_or("SG103")?;
                 self.pending_view = (!matches!(r, Reply::Empty)).then_some(t);
                 let blanks = &mut self.blanks[session];
@@ -290,7 +326,10 @@ impl Host {
                     }
                     Reply::Cutoff => "more",
                     Reply::Answer => {
-                        out.insert("answer", Value::Answer);
+                        out.insert(
+                            "answer",
+                            Value::Answer(Rc::new(answer.unwrap_or_else(|| "answer".into()))),
+                        );
                         "final"
                     }
                 }
@@ -299,6 +338,9 @@ impl Host {
                 return self.full_step(kind, args, granted);
             }
             _ => {
+                if kind == "MeasureContext" {
+                    self.notify(Action::Measure)?;
+                }
                 return self.batch.step(
                     kind,
                     args,
@@ -421,13 +463,13 @@ fn preflight(program: &Program, entry: &str, script: &Script) -> Step<()> {
     Ok(())
 }
 
-struct Run<'a> {
+struct Run<'a, 'h> {
     program: &'a Program,
-    host: Host,
+    host: Host<'h>,
     visits: Vec<Visit<'a>>,
 }
 
-impl<'a> Run<'a> {
+impl<'a> Run<'a, '_> {
     // Calls are synchronous. Static acyclicity and the loader's 64-agent
     // bound limit stack depth; loops consume visits without stack growth.
     fn invoke(
@@ -529,7 +571,7 @@ impl<'a> Run<'a> {
         for (k, v) in self.invoke(name, 0, arguments, grant)? {
             let value = match v {
                 Value::Scalar(s) => (*s).clone(),
-                Value::Answer => Scalar::Text("answer".into()),
+                Value::Answer(text) => Scalar::Text((*text).clone()),
                 _ => return Err("SG302"),
             };
             out.insert(k.to_owned(), value);
@@ -546,7 +588,16 @@ pub fn execute<'a>(
     input: Input,
     script: Script,
 ) -> Report<'a> {
-    let mut script = script;
+    interpret(program, entry, input, script, None)
+}
+
+fn interpret<'a>(
+    program: &'a Program,
+    entry: Option<&str>,
+    input: Input,
+    mut script: Script,
+    adapter: Option<&mut dyn text::Adapter>,
+) -> Report<'a> {
     if script.profile == Profile::Full {
         // The bounded Full fixture has no projection or automatic threshold
         // crossing unless the host supplies an explicit observation.
@@ -556,6 +607,7 @@ pub fn execute<'a>(
         program,
         visits: vec![],
         host: Host {
+            adapter,
             script,
             turns: 0,
             active: None,

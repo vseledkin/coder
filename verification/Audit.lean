@@ -246,6 +246,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Design.returns_ready, ``Design.failure_preserves_calls, ``Design.projection, ``Design.executions_agree,
   ``Effort.optimal, ``Effort.offered, ``Effort.preserved, ``Effort.positive, ``Effort.tie_up, ``Effort.nearest,
   ``Transport.step_safe, ``Transport.history_safe, ``Transport.no_reupgrade,
+  ``SigilLoopback.admit, ``SigilLoopback.close_once, ``SigilLoopback.history_count,
   ``SigilFull.finalize_once, ``SigilFull.legacy_iff, ``SigilFull.text_agrees,
   ``SigilFrames.enter_spec, ``SigilFrames.no_resume, ``SigilFrames.returns,
   ``SigilFrames.bounded, ``SigilFrames.pending_blocks, ``SigilFrames.commit_iff,

@@ -1,8 +1,8 @@
-# Sigil offline interpreter and review fixtures
+# Sigil interpreter and local review fixtures
 
 [Language specification](../../doc-for-human/sigil-language-specification.md) · [Implementation checklist](../../doc-for-human/implementation-plan.md) · [Pre-interpreter baseline](baseline.toml)
 
-**Runnable now:** [Coder with scripted Full text turns](#full-comparison), Echo, BoundedLoop, Retry, [NestedRetry](nested-retry.sgl)
+**Runnable now:** [Coder with scripted and loopback Full text turns](#full-comparison), Echo, BoundedLoop, Retry, [NestedRetry](nested-retry.sgl)
 and an [automatic compaction probe](#automatic-compaction-probe). The [independent CLI driver](../sigil_replay.rs)
 uses [cases.json](cases.json) to run each execution twice with an empty `PATH`, no
 credentials and a disposable missing home directory. It checks byte-for-byte
@@ -64,9 +64,11 @@ master's default, today's default and today's explicit Full for request JSON
 terminal status, answer and selected usage fields. The direct-answer case also
 checks a fresh process resuming the same task with its intact prior exchange.
 
-The fourth path is `--program FILE --entry Coder` with synthetic observations.
-Compare **only** the common terminal outcome, fixed answer and main call count.
-The runner also checks graph probes, post-probe cost-check visits and finalization.
+The fourth path runs `--program FILE --entry Coder` against the same HTTP
+fixture and compares those same fields, including resume and the stable cache
+key. The fifth path uses `--script` and compares **only** the common terminal
+outcome, fixed answer and main call count. Both interpreter paths must also
+match graph probes, post-probe cost-check visits and finalization.
 `make benchmark` and the Lean implementation gate use current default, explicit
 Full and Sigil, without assuming historical Git objects in CI.
 
@@ -79,7 +81,45 @@ Full and Sigil, without assuming historical Git objects in CI.
 | Three blanks on the exact limit | 3 | EmptyReply | 3 |
 | Two blanks, cutoff, two blanks, answer | 6 | success | 6 |
 
-To run the graph alone after `make build`:
+### Loopback text host
+
+Use the benchmark above to start disposable fake servers automatically. For a
+manual test, start your own trusted, non-streaming Responses fixture on
+`127.0.0.1` and set `PORT` to its listening port. Use synthetic data only.
+After `make build`, from the repository root:
+
+```sh
+bin=target/mbx/dev/debug/coder
+root=$(mktemp -d)
+for message in test follow-up; do
+  "$bin" --program benchmarks/sigil/coder.sgl --entry Coder -p "$message" \
+    --loopback-task "$root/task" --loopback-port "$PORT" --loopback-turns 3
+done
+```
+
+The task path must be new on first use. Later invocations resume that marked
+fixture directory, including the transcript, meter and provider session ID.
+Use a private trusted directory, not a normal Coder session or a sandbox for
+untrusted files. Each invocation sends the full history to the explicitly
+selected local port. Stdout is one JSON result with native-style `status`,
+`summary`, `usage` and a `graph` report. `--loopback-turns` is 1–64 (default
+1); a turn-limit stop is not a process error. Neither a script nor a graph
+can select a URL or grant tools. The host uses an isolated store, no auth,
+no proxy, no redirects, no hooks and no retries. Above-threshold compaction,
+steering, non-Responses providers and tool execution are unsupported.
+
+The driver checks receipt counts in the journal, a measured cache read of 8
+out of 40 input tokens, a measured zero on resume and 2 output tokens per
+completed reply. No write charges or prices are inferred: the fixture supplies
+no tariff. A refusal, malformed message, unsolicited function call or deliberate
+graph exit after a completed send retains one receipt without adding an answer.
+An interrupted envelope is one HTTP request but no delivered reply or reported
+usage; this is not proof of zero cost. These checks do not cover process death
+during settlement or paid services.
+
+### Scripted text host
+
+To run the graph without a server after `make build`:
 
 ```sh
 printf '%s\n' '{"profile":"full","grants":["model"],"turn_limit":3,"replies":["empty","empty","answer"]}' |

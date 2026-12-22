@@ -1291,7 +1291,17 @@ current default and explicit Full via loopback and the supplied `coder.sgl` via
 synthetic replies. `sigilFull` records three (exit, call count) pairs and graph
 probe/recheck counts. These six cases and two negative controls are independent
 of the [optional historical rebuild](../benchmarks/sigil/README.md#full-comparison).
-The candidate has no provider transport; do not infer wire or billing equivalence.
+
+[Loopback](Coder/Sigil/Loopback.lean) proves one outstanding receipt at most,
+idempotent settlement and the request-history length invariant. The driver
+also runs the graph with local HTTP, separately from the script. `sigilLoopback`
+rows contain exit class, physical requests, cumulative accounted calls, ordered
+request input lengths and persisted transcript length. Six text cases are
+followed by fresh-process resume, refusal, malformed content, unsolicited tool,
+interrupted envelope and a graph mutation exiting immediately after receipt.
+Mutations drop resumed history, erase refusal accounting or fabricate usage.
+The driver compares normalized request JSON and durable transcripts directly;
+Lean checks the bounded projections, not arbitrary HTTP, storage or prices.
 
 ## Work planner
 

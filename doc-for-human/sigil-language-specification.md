@@ -3,7 +3,7 @@
 [All guides](README.md) · [Implementation checklist](implementation-plan.md) · [Scope and runtime design](sigil.md) · [Review fixtures](../benchmarks/sigil/README.md)
 
 **G0 review draft.** Source files end in `.sgl`. This document specifies what
-a conforming implementation must do. The [offline Rust subset](../benchmarks/sigil/README.md)
+a conforming implementation must do. The [Rust subset](../benchmarks/sigil/README.md)
 checks Core and the Coding fixture and runs synchronous subgraphs with
 scripted replies, including the [bounded Full text path](../benchmarks/sigil/README.md#full-comparison) and a synthetic automatic compaction probe.
 It accepts up to 256 KiB per file, 64 agents, 64 inputs and outputs each,
@@ -50,7 +50,9 @@ an empty string. This graph has no model or shell capability.
   The explicit scripted Full profile recognizes the Coding registry but
   supplies only text replies and automatic probes. Visiting an unavailable
   recovery or tool operation fails rather than emulating success. No implicit
-  call to the old agent loop.
+  call to the old agent loop. The separately selected [loopback fixture](../benchmarks/sigil/README.md#loopback-text-host) supplies a local Responses transport and persistent task for
+  the below-threshold Full text subset. Its grant comes only from the CLI,
+  never from program data or a script.
 - **Teams:** [Brief](../benchmarks/sigil/brief.sgl) adds structured groups and
   joins. Its syntax is reserved here so the design can be reviewed together.
   A Core-only implementation reports `UnsupportedFeature`, not serial emulation.

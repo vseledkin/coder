@@ -538,6 +538,13 @@ fn prompts(
     chunks
 }
 
+/// Probe Full without dispatching a summary or changing history.
+pub(crate) fn full_fits(s: &Session, route: &Route, tools: &[Value]) -> Result<bool> {
+    Ok(Policy::new(s, route)?
+        .limit
+        .is_none_or(|limit| context(s, route, tools) <= limit))
+}
+
 pub fn compact(
     http: &mut Transport<'_>,
     s: &mut Session,

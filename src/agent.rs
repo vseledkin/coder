@@ -9,6 +9,7 @@ pub(crate) mod context;
 #[cfg(test)]
 #[path = "../benchmarks/context_bench.rs"]
 mod context_bench;
+pub(crate) mod loopback;
 mod options;
 pub(crate) mod planner;
 

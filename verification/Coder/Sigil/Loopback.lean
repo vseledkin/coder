@@ -1,0 +1,65 @@
+import Coder.Sigil.Full
+
+/-! Text-only loopback. One provider response is admitted at a time. Its
+usage remains owed until settlement, even on an early graph exit. The
+numbers below count observations, not dollars or inferred prices. -/
+namespace Coder.SigilLoopback
+
+structure Ledger where
+  received : Nat := 0
+  settled : Nat := 0
+  pending : Bool := false
+  deriving DecidableEq
+
+def valid (l : Ledger) := l.settled + l.pending.toNat = l.received
+
+def receive (l : Ledger) : Option Ledger :=
+  if l.pending then none else some {l with received := l.received + 1, pending := true}
+
+def settle (l : Ledger) : Ledger :=
+  if l.pending then {l with settled := l.settled + 1, pending := false} else l
+
+theorem admit (l n : Ledger) (h : valid l) (ok : receive l = some n) :
+    valid n ∧ receive n = none := by
+  cases l with | mk r s p => cases p <;> simp [receive] at ok <;> subst n <;> simp_all [valid, receive]
+
+theorem close_once (l : Ledger) (h : valid l) :
+    (settle l).settled = l.received ∧ settle (settle l) = settle l := by
+  cases l with | mk r s p => cases p <;> simp_all [settle, valid]
+
+-- Native Full and the interpreter must expose the same transcript length
+-- at every request. Empty replies add nothing; a cutoff appends its partial
+-- answer and a developer continuation note. A fresh user input costs one item.
+def added : Agent.Reply → Nat
+  | .empty => 0
+  | .cutoff => 2
+  | .answer => 1
+  | _ => 0 -- tools are rejected by this host
+
+def history (n : Nat) : List Agent.Reply → List Nat
+  | [] => [n]
+  | r :: rs => n :: history (n + added r) rs
+
+theorem history_count (n : Nat) (rs : List Agent.Reply) :
+    (history n rs).length = rs.length + 1 := by
+  induction rs generalizing n with
+  | nil => rfl
+  | cons r rs ih => simp [history, ih]
+
+-- Exit, observed HTTP requests, accounted calls, input lengths and final
+-- transcript length. A second process resumes case 0 with one more prompt.
+def row (limit : Nat) (rs : List Agent.Reply) :=
+  let t := Agent.run limit false rs
+  [SigilReplay.status t.status, t.calls, t.calls] ++ history 1 (rs.take t.calls)
+
+-- A rejected envelope delivers no ProviderReply. Refusal, malformed content,
+-- unexpected tools and an early graph exit all retain one receipt.
+def stopped (code : Nat) (completed : Bool) :=
+  let ledger := if completed then (receive {}).getD {} else {}
+  [code, 1, (settle ledger).settled, 1, 1]
+
+end Coder.SigilLoopback
+
+def Coder.sigilLoopback := (SigilFull.scenarios.map fun (limit,rs) => SigilLoopback.row limit rs) ++
+  [[0,1,2,3,4], SigilLoopback.stopped 3 true, SigilLoopback.stopped 4 true,
+    SigilLoopback.stopped 4 true, SigilLoopback.stopped 5 false, SigilLoopback.stopped 4 true]

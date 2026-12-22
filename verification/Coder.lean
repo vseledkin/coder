@@ -17,6 +17,7 @@ import Coder.Sigil.Compaction
 import Coder.Sigil.Replay
 import Coder.Sigil.Frames
 import Coder.Sigil.Full
+import Coder.Sigil.Loopback
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments
