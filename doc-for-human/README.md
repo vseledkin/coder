@@ -35,6 +35,7 @@
 - [Coder-to-Sigil behavioral parity audit and compaction contract](sigil-parity.md)
 - [Sigil 0 language specification: grammar, ports and hybrid execution](sigil-language-specification.md)
 - [Sigil agent language and Coder Scope desktop design](sigil.md)
+- [Edit Sigil files in Winc](../editors/winc/sigil/README.md)
 
 - [Run bounded tasks and process JSON output](scripting.md)
 - [Add skills and MCP servers](skills-mcp.md)
