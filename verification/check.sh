@@ -99,8 +99,14 @@ echo continuationReplay >> "$dir/observations"
 (cd .. && CODER_TEST_RECEIPTS="$dir" CODER_TRAJECTORY_BINARY="$CARGO_TARGET_DIR/debug/coder" "$mbx_cargo" test --quiet --locked --example trajectory -- --include-ignored)
 echo trajectoryEvidence >> "$dir/observations"
 echo coordinatorDecisions >> "$dir/observations"
+echo liveRoutes >> "$dir/observations"
 echo cleanupDecisions >> "$dir/observations"
 echo taskAdmission >> "$dir/observations"
+echo schedulerRepair >> "$dir/observations"
+echo configMigration >> "$dir/observations"
+echo milestoneBudget >> "$dir/observations"
+echo milestoneGrades >> "$dir/observations"
+echo paretoFront >> "$dir/observations"
 (cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
 echo buildReuse >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked --example trajectory -- tasks validate) > "$dir/task-registry.json"
@@ -394,8 +400,14 @@ reject_changed_observation riskReplay "accepting a risk-adjusted tie" 's/1,1,0,0
 reject_changed_observation nativePolicies "dropping fresh tool evidence in checkpoint mode" 's/1,0,1,1/1,0,1,0/'
 reject_changed_observation trajectoryEvidence "counting missing telemetry as accounted" 's/1,1,0,1/1,1,1,1/'
 reject_changed_observation coordinatorDecisions "passing an ungraded ACP completion" 's/1,1,0,0,0,1/1,1,1,0,0,0/'
+reject_changed_observation liveRoutes "substituting an API key for missing Codex authorization" 's/1,1,1,0,1,0/1,1,1,0,1,1/'
 reject_changed_observation cleanupDecisions "cleaning up before journal persistence" 's/1,1,1,1,0,0/1,1,1,1,0,1/'
 reject_changed_observation taskAdmission "admitting a planned task for execution" 's/0,1,1,1,0/0,1,1,1,1/'
+reject_changed_observation schedulerRepair "a stale lease finishing a reissued job" 's/42\],\[\],\[8,4/42],[41],[8,4/'
+reject_changed_observation configMigration "letting stale seconds override modern milliseconds" 's/25,3,1,300/4000,3,1,300/'
+reject_changed_observation milestoneBudget "renewing the full turn limit at each milestone" 's/70,5,14/70,5,70/'
+reject_changed_observation milestoneGrades "ignoring the failed bridge checkpoint" 's/1,0,1,1,0/1,0,1,1,1/'
+reject_changed_observation paretoFront "putting a failed repair on the Pareto frontier" 's/22,1,0,0/22,1,0,1/'
 reject_changed_observation buildReuse "claiming local reuse with zero hits" 's/1,0,0,0,0/1,0,0,0,1/'
 reject_changed_observation usageRepair "replaying the last settled payment twice" 's/524\],\[31/524],[38/'
 reject_changed_observation semanticReplay "losing the shipping deadline in the core view" 's/5,0,6,0,8,0,9,0/5,0,8,0,9,0/'

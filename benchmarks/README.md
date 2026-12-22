@@ -9,10 +9,10 @@ make benchmark
 ```
 
 This runs the offline request replay, cache simulation tests, four-policy ACP
-archive drill and usage-repair calibration. The drill starts real local Coder
+archive drills and calibration of all three validated tasks. The drill starts real local Coder
 processes against loopback responses. No provider credentials or paid requests
 are needed. Cargo may need to fetch locked dependencies on a fresh checkout.
-For just the calibration, with a single JSON result on stdout:
+For just Usage Repair calibration, with one JSON result on stdout:
 
 ```sh
 ./scripts/mbx-cargo run --quiet --locked --example usage_repair -- check
@@ -43,8 +43,31 @@ The default task is `001` (Usage Repair). Only validated tasks can run.
 ./scripts/mbx-cargo run --quiet --locked --example trajectory -- tasks validate
 ```
 
-Append `--task 001` or `--suite core` to `run` or `lab`. A suite creates a
-separate `BATCH-ID` record per task. The four policies run for every task.
+Append `--task 001`, `--task 002` (Concurrent Scheduler) or `--task 003`
+([five-stage configuration migration](tasks/README.md#task-003--configuration-migration))
+to `run` or `lab`. Use `tasks show 003` to review the complete sequence.
+`--suite core` still selects `001` alone. `--suite repairs` runs `001` and `002`,
+creating a separate `BATCH-ID` record per task. Four policies run for each task.
+
+## Price–time Pareto chart
+
+New verified live batches save `pareto.svg` and `pareto.json` beside `results.json`.
+[View E001](experiments/20261221T222112700Z-a83c6d87fb9f4f6f86c9a5a6978ab2a5/pareto.svg) · [Read the comparison](../doc-for-human/context-benchmark.md#read-the-pareto-chart).
+Reproduce from the public report alone, without a batch, account or provider:
+
+```sh
+./scripts/mbx-cargo run --quiet --locked --example trajectory -- pareto \
+  benchmarks/experiments/20261221T222112700Z-a83c6d87fb9f4f6f86c9a5a6978ab2a5
+```
+
+The command accepts a directory containing one matched, graded, fully accounted
+schema 2 live report with a registered identity and authentication route. It
+checks the reported flags and settings, not the private archive. Use `verify`
+for that. Regeneration accepts identical files but never overwrites changes.
+The JSON records the SHA-256 of the exact source bytes, integer microdollars,
+wall milliseconds, frontier membership and which policies dominate each result.
+Failed and interrupted attempts are retained, never plotted as successes.
+Scripted rehearsals do not produce fronts.
 
 ## What lives here
 
@@ -141,15 +164,37 @@ with `team --socket "$TEAM_SOCKET" recv --agent benchmark`.
   --docker-socket "$DOCKER_SOCKET" --team-socket "$TEAM_SOCKET"
 ```
 
-**Paid:** only after explicit budget approval and a successful isolated
-rehearsal, provide `OPENAI_API_KEY` through the environment. Do not put it in
-arguments, a fixture or the checkout. Live mode uses OpenAI Responses,
-`gpt-6.1-sol`, `medium`, no benchmark retries, and a per-session pre-request
-USD guard. Four sessions run concurrently; the last response in **each** can
-overshoot the threshold. This is not a hard spending ceiling.
+**Live:** only after explicit approval for the entire batch and a successful
+isolated rehearsal. Choose the route deliberately:
+
+- `--auth codex` uses [Coder's linked shared Codex login](../doc-for-human/codex-auth.md).
+  Check `coder status` and `coder --auth codex models --metadata` locally.
+  The runner passes only the account fingerprint to each fresh Coder home,
+  points the host process at the shared `CODEX_HOME` and checks the exact model
+  and effort from a restricted temporary home before dispatch. Coder enforces
+  account continuity and the fixed Codex endpoint. Private-only, expired or
+  interactive logins that need an external helper must be resolved **outside**
+  the lab. No login command, token copying or API-key fallback is performed.
+- `--auth api-key` (the compatibility default) uses `OPENAI_API_KEY` from the
+  environment. Never put credentials in command arguments or the checkout.
+
+Both routes use `gpt-6.1-sol`, `medium`, no benchmark retries, and a per-session
+pre-request USD guard. Divide the authorized combined nominal threshold by
+four for a single task. The final response from **each** worker can overshoot;
+this is not a hard ceiling. With Codex, logged costs are API-equivalent
+estimates, not an invoice or a measure of remaining plan quota. New live
+profiles record the route, not the identity. Do not pool routes.
 
 ```sh
-"$rec" --batch usage-repair-r01 run --live --max-cost-usd "$PER_AGENT_USD" \
+# Set PER_AGENT_USD only after approval. Use a new batch label each time.
+"$rec" --batch usage-repair-codex-r01 lab --task 001 --live --auth codex \
+  --max-cost-usd "$PER_AGENT_USD"
+```
+
+For a separately managed Docker and team environment using an API key:
+
+```sh
+"$rec" --batch usage-repair-r01 run --live --auth api-key --max-cost-usd "$PER_AGENT_USD" \
   --turns 30 --timeout-s 900 --image "$RUST_IMAGE_ID" \
   --docker-socket "$DOCKER_SOCKET" --team-socket "$TEAM_SOCKET"
 ```

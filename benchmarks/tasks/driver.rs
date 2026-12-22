@@ -15,7 +15,13 @@ mod usage;
 pub(crate) use usage::USAGE;
 
 pub(crate) type Mutation = (&'static str, &'static str, &'static str);
+pub(crate) struct Milestone {
+    pub(crate) prompt: &'static str,
+    pub(crate) test: &'static str,
+    pub(crate) mutation: Option<usize>,
+}
 pub(crate) struct Driver {
+    pub(crate) earlier: &'static [Milestone],
     pub(crate) prompt: &'static str,
     pub(crate) probe: &'static str,
     pub(crate) files: &'static [(&'static str, &'static str)],
@@ -25,6 +31,48 @@ pub(crate) struct Driver {
 pub(crate) type Workspace = Vec<(&'static str, String)>;
 
 impl Driver {
+    pub(crate) fn prompts(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.earlier
+            .iter()
+            .map(|m| m.prompt)
+            .chain(std::iter::once(self.prompt))
+    }
+
+    pub(crate) fn reference(&self, index: usize) -> Result<Workspace> {
+        let edits = match self.earlier.get(index).and_then(|stage| stage.mutation) {
+            Some(i) => {
+                std::slice::from_ref(self.defects.get(i).context("Unknown milestone mutation")?)
+            }
+            None => &[],
+        };
+        self.fixture(edits)
+    }
+
+    pub(crate) fn checkpoint(
+        &self,
+        index: usize,
+        files: &Workspace,
+        command: impl Fn(&Path) -> Command,
+        parent: &Path,
+    ) -> Result<bool> {
+        let stage = self.earlier.get(index).context("Unknown milestone")?;
+        let dir = tempfile::tempdir_in(parent)?;
+        let root = dir.path();
+        write(root, files)?;
+        fs::write(root.join("tests/checkpoint.rs"), stage.test)?;
+        let status = command(root)
+            .args(["test", "--quiet", "--frozen", "--test", "checkpoint"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?;
+        ensure!(
+            matches!(status.code(), Some(0 | 101)),
+            "Checkpoint grader unavailable"
+        );
+        Ok(status.success())
+    }
+
     pub(crate) fn fixture(&self, defects: &[Mutation]) -> Result<Workspace> {
         let mut files: Workspace = self
             .files
@@ -47,6 +95,13 @@ impl Driver {
 
     pub(crate) fn fingerprint(&self, files: &Workspace) -> String {
         let mut hash = Sha256::new();
+        for stage in self.earlier {
+            for field in [stage.prompt, stage.test] {
+                hash.update((field.len() as u64).to_be_bytes());
+                hash.update(field);
+            }
+            hash.update((stage.mutation.map_or(0, |i| i + 1) as u64).to_be_bytes());
+        }
         for field in [self.prompt, self.probe]
             .into_iter()
             .chain(files.iter().flat_map(|(p, s)| [*p, s.as_str()]))
@@ -175,7 +230,25 @@ impl Driver {
 
     /// Verify the reference, the broken starter and every isolated mutation offline.
     pub(crate) fn calibrate(&self) -> Result<Score> {
+        ensure!(
+            self.prompts().all(|prompt| !prompt.trim().is_empty()),
+            "Empty prompt"
+        );
         let score = |files: &Workspace| self.grade_at(files, local, &std::env::temp_dir());
+        for (i, stage) in self.earlier.iter().enumerate() {
+            ensure!(
+                !stage.prompt.trim().is_empty() && !stage.test.trim().is_empty(),
+                "Empty milestone"
+            );
+            let check = |files: &Workspace| self.checkpoint(i, files, local, &std::env::temp_dir());
+            ensure!(check(&self.reference(i)?)?, "Milestone reference failed");
+            if stage.mutation.is_some() {
+                ensure!(
+                    !check(&self.fixture(&[])?)?,
+                    "Obsolete milestone accepted final-only solution"
+                );
+            }
+        }
         let reference = score(&self.fixture(&[])?)?;
         ensure!(reference.passed(), "Reference failed");
         let n = self.defects.len();

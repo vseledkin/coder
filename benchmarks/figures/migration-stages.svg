@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="372" viewBox="0 0 1120 372" role="img" aria-labelledby="title description">
+<title id="title">Five requests in one persistent migration session</title>
+<desc id="description">At the bridge checkpoint, timeout_s=8 beats timeout_ms=7, giving 8000 milliseconds. After the UI rollout the same input must produce 7 milliseconds. Other settings must survive the change. A correct final file alone cannot pass.</desc>
+<style>text{font-family:Inter,Arial,sans-serif;fill:#182f49}.label{font-size:13px;letter-spacing:1px;font-weight:700}.name{font-size:18px;font-weight:700}.body{font-size:15px}.code{font:16px monospace}</style>
+<rect width="1120" height="372" rx="20" fill="#f3f7fa"/>
+<text x="32" y="40" class="label" style="fill:#007567">TASK 003   /   ONE WORKER · ONE SESSION</text>
+<text x="32" y="78" font-size="28" font-weight="700">The same file must produce two different answers</text>
+<path d="M65 139H1048" stroke="#93a8b9" stroke-width="3"/>
+<g transform="translate(30 105)"><rect width="196" height="99" rx="12" fill="#fff"/><text x="15" y="28" class="label">01 · IMPORT</text><text x="15" y="56" class="name">Convert units</text><text x="15" y="81" class="body">Seconds → ms</text></g>
+<g transform="translate(246 105)"><rect width="196" height="99" rx="12" fill="#ffe9cd"/><text x="15" y="28" class="label">02 · BRIDGE</text><text x="15" y="56" class="name">Legacy wins</text><text x="15" y="81" class="body">Keep disabled TTL</text></g>
+<g transform="translate(462 105)"><rect width="196" height="99" rx="12" fill="#fff"/><text x="15" y="28" class="label">03 · PROFILES</text><text x="15" y="56" class="name">Merge overrides</text><text x="15" y="81" class="body">Inherit missing fields</text></g>
+<g transform="translate(678 105)"><rect width="196" height="99" rx="12" fill="#ccf1e9"/><text x="15" y="28" class="label">04 · NEW UI</text><text x="15" y="56" class="name">Modern wins</text><text x="15" y="81" class="body">Replace bridge rule</text></g>
+<g transform="translate(894 105)"><rect width="196" height="99" rx="12" fill="#fff"/><text x="15" y="28" class="label">05 · RELEASE</text><text x="15" y="56" class="name">Migrate twice</text><text x="15" y="81" class="body">Same bytes each time</text></g>
+<rect x="30" y="221" width="1060" height="86" rx="12" fill="#fff"/>
+<text x="50" y="249" class="label">SAME INPUT</text><text x="50" y="283" class="code">timeout_s=8  ·  timeout_ms=7</text>
+<text x="430" y="249" class="label" style="fill:#89450b">BRIDGE OUTPUT</text><text x="430" y="283" class="code">timeout_ms=8000</text>
+<path d="M650 273H745m-9 -8l9 8 -9 8" fill="none" stroke="#60778a" stroke-width="2"/>
+<text x="796" y="249" class="label" style="fill:#007567">RELEASE OUTPUT</text><text x="796" y="283" class="code">timeout_ms=7</text>
+<text x="32" y="346" class="body">Each handoff is checked against its own rules. A final fix cannot retroactively repair an earlier submission.</text>
+</svg>

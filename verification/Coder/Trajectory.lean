@@ -105,3 +105,26 @@ def Coder.cleanupDecisions :=
   flags.flatMap fun a => flags.flatMap fun b => flags.flatMap fun c =>
     flags.flatMap fun d => flags.map fun e => [a.toNat,b.toNat,c.toNat,d.toNat,e.toNat,
       (Trajectory.cleanup ⟨a,b,c,d,e⟩).toNat]
+
+namespace Coder.Trajectory
+
+/-! The selected live route must independently qualify. An API key cannot
+rescue a missing Codex link or an unavailable model. The shared login is
+checked by Coder's existing account and workspace authentication policy. -/
+def liveReady (codex guard key shared model : Bool) :=
+  guard && (if codex then shared && model else key)
+
+theorem codex_requires_link (guard key shared model : Bool)
+    (h : liveReady true guard key shared model) : guard ∧ shared ∧ model := by
+  simpa [liveReady] using h
+
+theorem guard_required (codex key shared model : Bool) :
+    liveReady codex false key shared model = false := by simp [liveReady]
+
+end Coder.Trajectory
+
+def Coder.liveRoutes :=
+  let flags := [false,true]
+  flags.flatMap fun c => flags.flatMap fun g => flags.flatMap fun k =>
+    flags.flatMap fun s => flags.map fun m =>
+      [c,g,k,s,m,Trajectory.liveReady c g k s m].map Bool.toNat

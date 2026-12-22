@@ -28,8 +28,12 @@ mod evidence;
 mod experiment;
 #[path = "trajectory/lab.rs"]
 mod lab;
+#[path = "trajectory/login.rs"]
+mod login;
 #[path = "trajectory/observe.rs"]
 mod observe;
+#[path = "trajectory/pareto.rs"]
+mod pareto;
 #[path = "trajectory/peer.rs"]
 mod peer;
 #[path = "tasks/registry.rs"]
@@ -57,6 +61,8 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Operation {
+    /// Reproduce a verified live experiment’s chart from its results.json directory.
+    Pareto { directory: PathBuf },
     /// Inspect or calibrate the embedded benchmark registry without a batch.
     Tasks {
         #[command(subcommand)]
@@ -194,6 +200,43 @@ fn save(path: &Path, value: &impl Serialize) -> Result<()> {
     file.persist_noclobber(path)?;
     File::open(parent)?.sync_all()?;
     Ok(())
+}
+
+fn accepts(required: usize, checks: &[bool]) -> bool {
+    checks.len() == required && checks.iter().all(|v| *v)
+}
+
+#[cfg(test)]
+#[test]
+fn milestone_grades() -> Result<()> {
+    let mut rows = Vec::new();
+    let variants = (0..16).map(|bits| [8, 4, 2, 1].map(|mask| bits & mask != 0).to_vec());
+    for checks in variants.chain([vec![], vec![true; 3], vec![true; 5]]) {
+        let mut row = checks.iter().copied().map(u8::from).collect::<Vec<_>>();
+        row.push(accepts(4, &checks).into());
+        rows.push(row);
+    }
+    assert_eq!(rows.iter().filter(|row| row.last() == Some(&1)).count(), 1);
+    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+        save(&Path::new(&dir).join("milestoneGrades.json"), &rows)?;
+    }
+    Ok(())
+}
+
+fn checkpoints_passed(row: &serde_json::Value, count: usize) -> Result<bool> {
+    if count == 0 {
+        return Ok(true);
+    }
+    let checks = row["checkpoints"]
+        .as_array()
+        .context("Missing historical checks")?;
+    ensure!(
+        row["completed_prompts"] == count + 1
+            && checks.len() == count
+            && checks.iter().all(serde_json::Value::is_boolean),
+        "Invalid milestone count"
+    );
+    Ok(checks.iter().all(|v| v == true))
 }
 
 struct Archive {
@@ -369,6 +412,43 @@ impl Archive {
             .status()?
             .success();
         let mut e = evidence::inspect(&root, policy, verified)?;
+        if let Some(task) = plan
+            .profile
+            .as_ref()
+            .and_then(|profile| profile.task.as_ref())
+        {
+            let expected = task.driver()?.earlier.len();
+            if expected > 0 {
+                let row = m.outcome.as_ref().context("Missing milestone receipt")?;
+                let hashes = row["checkpoint_digests"]
+                    .as_array()
+                    .context("Missing checkpoint digests")?;
+                ensure!(
+                    row["completed_prompts"] == e.completed
+                        && e.completed <= expected + 1
+                        && hashes.len() == expected.min(e.completed),
+                    "Milestone sequence mismatch"
+                );
+                for (i, hash) in hashes.iter().enumerate() {
+                    ensure!(
+                        hash == &digest(&dir.join(format!("checkpoint-{i}.json")))?,
+                        "Checkpoint changed"
+                    );
+                }
+                if matches!(m.grade, Grade::Passed | Grade::Failed) {
+                    let stages = checkpoints_passed(row, expected)?;
+                    let final_checks = row["checks"].as_array().context("Missing final checks")?;
+                    let success = stages
+                        && row["public"] == true
+                        && final_checks.len() == task.driver()?.expected.len()
+                        && final_checks.iter().all(|v| v == true);
+                    ensure!(
+                        success == (m.grade == Grade::Passed),
+                        "Inconsistent staged grade"
+                    );
+                }
+            }
+        }
         e.outcome = m.outcome;
         Ok((plan, m.grade, e))
     }
@@ -456,6 +536,9 @@ fn run() -> Result<()> {
         return sandbox::shell();
     }
     let args = Args::parse();
+    if let Operation::Pareto { directory } = &args.command {
+        return pareto::generate(directory).inspect_err(|e| eprintln!("Pareto: {e}"));
+    }
     if let Operation::Tasks { action } = args.command {
         return registry::command(action).inspect_err(|e| eprintln!("Task registry: {e}"));
     }
@@ -505,7 +588,10 @@ fn run() -> Result<()> {
     let archive = Archive::new(&home, batch, &args.coder)?;
     match args.command {
         Operation::Teardown => lab::execute(&archive, &Operation::Teardown, None)?,
-        Operation::Run(_) | Operation::Lab(_) | Operation::Tasks { .. } => {
+        Operation::Run(_)
+        | Operation::Lab(_)
+        | Operation::Tasks { .. }
+        | Operation::Pareto { .. } => {
             unreachable!("Handled before opening the archive")
         }
         Operation::Begin {

@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 
+#[path = "003-config-migration/task.rs"]
+mod migration;
+#[path = "002-concurrent-scheduler/task.rs"]
+mod scheduler;
+
 const SOURCE: &str = include_str!("registry.toml");
 
 #[derive(clap::Subcommand)]
@@ -28,7 +33,7 @@ pub(super) struct Selection {
     #[arg(long)]
     pub(super) suite: Option<String>,
     /// Lower the per-task turn limit.
-    #[arg(long,value_parser=clap::value_parser!(u32).range(1..=30))]
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..=70))]
     pub(super) turns: Option<u32>,
     /// Lower the per-task timeout.
     #[arg(long,value_parser=clap::value_parser!(u64).range(1..=7200))]
@@ -117,6 +122,8 @@ fn allowed(status: Status, driver: bool, pinned: bool, limits: bool) -> bool {
 fn adapter(id: &str, version: u32, name: &str) -> Option<&'static task::Driver> {
     match (id, version, name) {
         ("001", 1, "usage-repair") => Some(&task::USAGE),
+        ("002", 1, "concurrent-scheduler") => Some(&scheduler::SCHEDULER),
+        ("003", 1, "config-migration") => Some(&migration::MIGRATION),
         _ => None,
     }
 }
@@ -133,6 +140,10 @@ impl Identity {
     pub(super) fn driver(&self) -> Result<&'static task::Driver> {
         adapter(&self.id, self.version, &self.slug).context("Missing historical driver")
     }
+}
+
+pub(super) fn budget(total: u32, stages: usize) -> u32 {
+    total / stages as u32
 }
 
 impl Entry {
@@ -164,7 +175,8 @@ impl Entry {
         let pinned = identity
             .as_ref()
             .is_some_and(|i| i.valid(self.fixture_sha256.as_deref()));
-        let limits = (1..=self.max_turns.min(30)).contains(&turns)
+        let limits = (1..=self.max_turns.min(70)).contains(&turns)
+            && driver.is_some_and(|d| budget(turns, d.earlier.len() + 1) > 0)
             && (1..=self.timeout_s).contains(&timeout_s);
         ensure!(
             allowed(self.status, driver.is_some(), pinned, limits),
@@ -286,8 +298,13 @@ pub(super) fn command(action: Action) -> Result<()> {
             let e = registry.get(&id)?;
             let driver = e.driver();
             let prompt = driver
-                .map(|d| d.prompt.trim_end())
-                .or(e.draft_prompt.as_deref());
+                .map(|d| {
+                    d.prompts()
+                        .map(str::trim_end)
+                        .collect::<Vec<_>>()
+                        .join("\n\n")
+                })
+                .or_else(|| e.draft_prompt.clone());
             json!({"entry":e,"identity":driver.map(|d|e.identity(d)).transpose()?,"prompt":prompt,"runnable":e.status==Status::Validated})
         }
         Action::Validate => {
@@ -296,7 +313,7 @@ pub(super) fn command(action: Action) -> Result<()> {
                 if matches!(e.status, Status::Validated | Status::Implemented) {
                     let driver = e.driver().context("Missing driver")?;
                     let score = driver.calibrate()?;
-                    checked.push(json!({"identity":e.identity(driver)?,"checks":score.rows.len(),"defects":driver.defects.len()}));
+                    checked.push(json!({"identity":e.identity(driver)?,"checks":score.rows.len(),"defects":driver.defects.len(),"milestones":driver.earlier.len()+1}));
                 }
             }
             json!({"valid":true,"tasks":registry.tasks.len(),"calibrated":checked,"suites":registry.suites})
@@ -310,6 +327,45 @@ pub(super) fn command(action: Action) -> Result<()> {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn migration_reference() -> Result<()> {
+        let d = &migration::MIGRATION;
+        let r: Registry = toml::from_str(SOURCE)?;
+        assert_eq!(
+            d.fingerprint(&d.fixture(d.defects)?),
+            r.get("003")?.fixture_sha256.as_deref().unwrap_or_default()
+        );
+        let score = d.grade_at(&d.fixture(&[])?, task::local, &std::env::temp_dir())?;
+        assert!(score.passed(), "{:?}", score.rows);
+        let mut limits = Vec::new();
+        for turns in [0, 1, 4, 5, 9, 10, 30, 50, 69, 70] {
+            for stages in [1, 5] {
+                limits.push([turns, stages, budget(turns, stages as usize)]);
+            }
+        }
+        if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+            super::super::save(&Path::new(&dir).join("configMigration.json"), &score.rows)?;
+            super::super::save(&Path::new(&dir).join("milestoneBudget.json"), &limits)?;
+        }
+        Ok(())
+    }
+    #[test]
+    fn scheduler_reference() -> Result<()> {
+        let d = &scheduler::SCHEDULER;
+        let actual = d.fingerprint(&d.fixture(d.defects)?);
+        let r: Registry = toml::from_str(SOURCE)?;
+        assert_eq!(
+            actual,
+            r.get("002")?.fixture_sha256.as_deref().unwrap_or_default()
+        );
+        let score = d.grade_at(&d.fixture(&[])?, task::local, &std::env::temp_dir())?;
+        assert!(score.passed());
+        if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+            super::super::save(&Path::new(&dir).join("schedulerRepair.json"), &score.rows)?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn admission_receipt() -> Result<()> {
@@ -353,7 +409,55 @@ mod tests {
         assert_eq!((default.turns, default.timeout_s), (30, 900));
         assert_eq!(suite.len(), 1);
         assert!(suite[0].identity == default.identity);
-        for id in ["002", "003", "004", "005", "1", "000", "999"] {
+        let pair = r.jobs(&Selection {
+            suite: Some("repairs".into()),
+            ..Selection::default()
+        })?;
+        assert_eq!(pair.len(), 2);
+        for (id, turns, admit) in [
+            ("002", 51, false),
+            ("003", 4, false),
+            ("003", 5, true),
+            ("003", 70, true),
+            ("003", 71, false),
+        ] {
+            assert_eq!(
+                r.jobs(&Selection {
+                    task: Some(id.into()),
+                    turns: Some(turns),
+                    ..Default::default()
+                })
+                .is_ok(),
+                admit
+            );
+        }
+        assert!(pair[0].identity == default.identity);
+        assert_eq!(pair[1].identity.id, "002");
+        assert_eq!((pair[1].turns, pair[1].timeout_s), (50, 1800));
+        assert!(
+            r.jobs(&Selection {
+                turns: Some(31),
+                ..Selection::default()
+            })
+            .is_err()
+        );
+        assert!(
+            r.jobs(&Selection {
+                suite: Some("repairs".into()),
+                turns: Some(31),
+                ..Selection::default()
+            })
+            .is_err()
+        );
+        assert!(
+            r.jobs(&Selection {
+                task: Some("002".into()),
+                turns: Some(50),
+                ..Selection::default()
+            })
+            .is_ok()
+        );
+        for id in ["004", "005", "1", "000", "999"] {
             assert!(
                 r.jobs(&Selection {
                     task: Some(id.to_owned()),
@@ -394,7 +498,7 @@ mod tests {
             ("a4d2c86c", "00000000"),
             ("timeout_s = 900", "timeout_s = 899"),
             ("core = [\"001\"]", "core = []"),
-            ("core = [\"001\"]", "core = [\"001\",\"002\"]"),
+            ("core = [\"001\"]", "core = [\"001\",\"004\"]"),
             ("core = [\"001\"]", "core = [\"001\",\"999\"]"),
             ("core = [\"001\"]", "core = [\"001\",\"001\"]"),
         ] {

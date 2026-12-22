@@ -1181,6 +1181,40 @@ selector conflicts and incomplete suites. The conformance gate runs `tasks
 validate` against the embedded registry, including reference and mutation
 calibration. The model does not prove the TOML decoder or hash implementation.
 
+## Scheduler and Pareto observations
+
+[SchedulerRepair.lean](Coder/SchedulerRepair.lean) models atomic queue operations,
+proving that stale leases have no effect, settlement prevents a second finish,
+and draining does not make a retired ID reusable. `schedulerRepair` compares 16
+predictions with the [Rust probe](../benchmarks/tasks/002-concurrent-scheduler/probe.rs).
+Two concurrent scenarios check winner-independent invariants. The negative
+control lets a stale worker finish a reissued job. This is not a proof of thread
+scheduling, lock correctness or every possible interleaving.
+
+[Pareto.lean](Coder/Pareto.lean) proves successful eligibility, absence of a
+strictly better alternative and tie behavior for already accounted coordinates.
+`paretoFront` compares the [Rust classifier](../benchmarks/trajectory/pareto.rs)
+with seven cache-priced examples, including same-axis improvements and a failed
+attempt cheaper and faster than all successes. Lean rejects promoting that
+failure. Rendering uses recorded ledger amounts, not the synthetic example
+prices. Rust checks the pilot, report validation, ties and an empty frontier.
+
+## Staged configuration migration
+
+[ConfigMigration.lean](Coder/ConfigMigration.lean) proves canonical stability,
+idempotence, modern alias precedence, cross-layer overrides and rejection of
+invalid bases for parsed numeric settings. `configMigration` compares 21 rows
+with the [concrete migration probe](../benchmarks/tasks/003-config-migration/probe.rs).
+Concrete grammar, extensions, byte stability and the temporary legacy-first
+bridge are tested in Rust, not proved by the numeric model.
+
+`milestoneBudget` compares 20 turn allocations. Lean proves the sum of equal
+per-prompt caps cannot exceed the selected total. `milestoneGrades` checks 19
+checkpoint vectors, including the wrong lengths. Negative controls reverse
+alias precedence, renew the entire turn limit, and ignore a failed handoff.
+The ACP drill also exercises a changed private checkpoint and interruption
+before follow-ups. This is not a proof of Docker or filesystem isolation.
+
 ## Local build reuse
 
 [BuildReuse.lean](Coder/BuildReuse.lean) models when one observed build can
@@ -1190,3 +1224,13 @@ tests both transfer directions and rejects a zero-hit mutation. This tests the
 interpretation of counters, not the correctness of MBX itself. `make prove` always runs Rust through the MBX adapter. The model-only gate
 still runs without Rust or MBX. See the
 [build guide](../doc-for-human/build-acceleration.md) for trust boundaries.
+
+## Live benchmark authentication
+
+`Trajectory.liveReady` requires a positive guard and the selected credential
+route. For shared Codex, an unrelated API key never substitutes for Coder's
+account link or the model/effort preflight. The `liveRoutes` receipt covers
+all 32 combinations; the negative control admits a missing link. The Rust
+adapter tests separately check the link-only worker file, malformed and
+private-only inputs and exact model selection. Live authentication and provider
+availability are external checks, not assumptions verified by the fixture.

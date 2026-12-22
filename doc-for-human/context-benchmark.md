@@ -8,16 +8,21 @@ much of their earlier work they show the model on the next request.
 
 ![One prompt and one starter split into four separate sessions: Full, Core, Economic and Adaptive. Each completed repair faces the same public tests and 14 held-out checks.](../benchmarks/figures/matched-batch.svg)
 
-> **What we know so far.** Three Colima rehearsals produced 12 replayable
-> attempts. All 12 passed the public tests and all 14 held-out checks. A local
-> server supplied the repair. This validates the experiment setup; it does
-> **not** tell us which policy solves problems better, faster or more cheaply.
+> **First live pilot.** All four policies solved Usage Repair under Codex.
+> None of the 23 projection decisions changed history. This short task verifies
+> the live workflow but cannot establish a savings advantage. See the
+> [measured results](../benchmarks/experiments/20261221T222112700Z-a83c6d87fb9f4f6f86c9a5a6978ab2a5/results.json)
+> and [analysis](../benchmarks/experiments/README.md).
 
 ## Choose the task
 
 The [versioned registry](../benchmarks/tasks/README.md) lists five tasks.
-**001 · Usage accounting repair** is the only validated task. The scheduler,
-configuration migration, repository refactor and extended session are planned.
+Three are validated. **001 · Usage accounting repair** is the default shown above.
+**002 · Concurrent scheduler repair** asks workers to repair a shared queue,
+including a race between cancellation and completion. It has seven public tests
+and 16 held-out checks. **003 · Configuration migration** tests whether the
+agent can replace a superseded requirement without forgetting unrelated ones.
+The last two tasks are planned.
 A draft prompt does not mean the task has a working grader.
 
 ```sh
@@ -25,13 +30,27 @@ A draft prompt does not mean the task has a working grader.
 rec=./target/release/examples/trajectory
 "$rec" tasks list
 "$rec" tasks show 001
+"$rec" tasks show 002
+"$rec" tasks show 003
 "$rec" tasks validate
 ```
 
 These are offline commands. Check `runnable` in `show` and the task's version
 and fingerprints under `identity`. A **task** is the problem; a **suite** is a
 list of problems. Each problem still runs under all four policies. For example,
-`--suite core` currently selects just `001`, not just the Core policy.
+`--suite core` selects just `001`, not just the Core policy. `--suite repairs`
+runs `001` and `002` separately, for eight attempts in total.
+
+### What changes during a migration?
+
+![One session advances through import, bridge, profiles, new UI and release. The same mixed file must give 8000 ms at the bridge and 7 ms after rollout.](../benchmarks/figures/migration-stages.svg)
+
+In [Task 003](../benchmarks/tasks/README.md#task-003--configuration-migration),
+each worker answers five prompts in the **same** session. The coordinator
+saves the code after each answer. Milestone 4 reverses a rule from milestone 2,
+but must preserve the profile behavior introduced in milestone 3. The grader
+checks the four handoffs as well as the final public tests and 21 held-out
+observations. Only a successful five-stage repair can enter the Pareto chart.
 
 ## What changes between workers?
 
@@ -52,7 +71,8 @@ limits](context.md#cache-first-and-economic-checkpoints).
 
 ### What stays fixed?
 
-- **Task.** The [prompt](../benchmarks/tasks/001-usage-repair/prompt.txt) asks for a repair
+- **Task.** Every worker receives the same starter and prompt for the selected task.
+  For example, the [Usage Repair prompt](../benchmarks/tasks/001-usage-repair/prompt.txt) asks for a repair
   without API or test changes. Each copy has the same five faults: double-billed
   cache reads, overlapping write durations, missing telemetry treated as zero,
   a price change at the wrong boundary and a payment counted twice after restart.
@@ -60,7 +80,9 @@ limits](context.md#cache-first-and-economic-checkpoints).
   and workspace per policy. The coordinator runs them in parallel. `team`
   carries lifecycle messages, not solutions. No benchmark retries.
 - **Live configuration.** OpenAI Responses, `gpt-6.1-sol`, medium effort.
-  Defaults: 30 turns and 900 seconds per attempt. The provider chooses what it
+  Limits: 30 turns / 900 seconds for `001`; 50 turns / 1,800 seconds for `002`;
+  five prompts of up to 14 turns sharing 2,400 seconds for `003`.
+  The provider chooses what it
   actually caches. Matching settings does **not** guarantee equal cache hits.
 - **Grading.** After the ACP writer stops, the grader checks the protected files
   and runs public tests and a [separate API probe](../benchmarks/tasks/001-usage-repair/probe.rs)
@@ -146,6 +168,24 @@ scripted usage, not a payment. Then ask three separate questions:
 
 A failed repair can have a perfectly valid archive. **A successful `verify`
 command does not mean all four repairs passed.**
+
+### Read the Pareto chart
+
+![E001: Full was cheapest and Economic fastest. Each was both cheaper and faster than Adaptive and Core.](../benchmarks/experiments/20261221T222112700Z-a83c6d87fb9f4f6f86c9a5a6978ab2a5/pareto.svg)
+
+**Look toward the lower left.** Moving left means less time; moving down means
+lower API-equivalent cost. A successful repair is on the frontier if no other
+success is at least as good on both axes and strictly better on one. Exact ties
+share a marker. The steps connect observed choices, not extra measurements.
+
+In E001, switching from Full to Economic bought **1.700 seconds** for an extra
+**$0.000970**. Neither dominated the other. Both dominated Adaptive and Core.
+This is one observation per policy, with no history rewrites. It is not evidence
+that either policy usually wins. [Reproduce the chart](../benchmarks/README.md#pricetime-pareto-chart)
+without provider access.
+
+The chart excludes failed and interrupted attempts from the frontier, **not**
+from spending. Use the calculation below for repeated experiments.
 
 ### Compare repetitions
 

@@ -114,6 +114,21 @@ impl Experiment {
                 "grade":grade,"checks":checks,"public":outcome["public"].as_bool(),"wall_ms":outcome["wall_ms"].as_u64(),
                 "requests":e.requests.len(),"tools":e.tools.len(),"projections":e.projections,"usage":e.metrics(),
                 "recorded":e.recorded(),"accounted":e.accounted()}));
+            if let Some(n) = outcome["completed_prompts"].as_u64() {
+                let row = rows.last_mut().context("Missing measurement")?;
+                row["completed_prompts"] = json!(n);
+                if let Some(values) = outcome["checkpoints"].as_array() {
+                    let checks = values
+                        .iter()
+                        .map(Value::as_bool)
+                        .collect::<Option<Vec<_>>>()
+                        .context("Malformed checkpoints")?;
+                    row["checkpoints"] = json!(checks);
+                }
+            }
+            if let Some(auth) = profile.auth {
+                rows.last_mut().context("Missing measurement")?["auth"] = json!(auth);
+            }
         }
         ensure!(identities.len() == 1, "Mismatched task definitions");
         if let Some(task) = identities.into_iter().next().flatten() {
@@ -137,6 +152,10 @@ impl Experiment {
         self.log("results_saved")?;
         let verified = super::observe::compare(std::slice::from_ref(a)).is_ok();
         ensure!(verified, "Incomplete archive; retaining scratch");
+        if profile.live && profile.auth.is_some() && profile.task.is_some() {
+            super::pareto::generate(&self.path)?;
+            self.log("pareto_saved")?;
+        }
         if !work.try_exists()? {
             return self.log("already_clean");
         }

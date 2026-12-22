@@ -42,6 +42,18 @@ Use `trajectory tasks list`, `tasks show 001` and `tasks validate` on the rebuil
 example. Only validated tasks may run. Never silently change a released task
 definition, reuse its version or compare results from different task identities.
 
+`--task 002` selects the scheduler (50 turns / 1,800 s); `--suite repairs`
+runs `001` and `002`, doubling the number of guards relative to `--suite core`.
+Select `--task 003` separately for migration. Use the staged coordinator: five
+successive prompts, one session and spending guard per policy, 14 turns per
+prompt and 2,400 seconds total by default. Do not concatenate prompts or expose
+future requirements. Check four historical grades and 21 final observations.
+Never export private `checkpoint-N.json` files.
+Rehearse the selected task in Colima. Do not pool different task definitions.
+For a verified live report, [reproduce the Pareto chart](../benchmarks/README.md#pricetime-pareto-chart)
+with `trajectory pareto DIRECTORY`. Keep failures in cost per success. Inspect
+actual history changes, not just projection counts, before attributing savings.
+
 Keep Rust drivers, task fixtures and reproducibility instructions in
 [benchmarks/](../benchmarks/README.md). Run `make benchmark` from the checkout
 for offline checks. For changes to grading, capture or context behavior, update
@@ -50,6 +62,10 @@ listed in [AGENTS.md](../AGENTS.md).
 
 - Use the [four-policy ACP coordinator](../benchmarks/README.md#run-the-four-policy-acp-coordinator)
   with a fresh batch label. Rehearsals use scripted repairs, not autonomous inference.
+- Match the approved authentication route. For shared Codex use `--auth codex`
+  explicitly. Never substitute an API key, copy a bearer into a worker home,
+  or mount a login directory into a tool container. Divide a one-task nominal
+  authorization by four. Treat plan costs as API-equivalent estimates.
 - Never add `--live` without explicit spending approval and a successful isolated
   rehearsal. The USD guard applies separately to each worker and can overshoot.
 - Keep all attempts private, including failures and interruptions. If capture

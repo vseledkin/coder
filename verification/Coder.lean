@@ -8,6 +8,9 @@ import Coder.Trajectory
 import Coder.TaskRegistry
 import Coder.BuildReuse
 import Coder.UsageRepair
+import Coder.SchedulerRepair
+import Coder.ConfigMigration
+import Coder.Pareto
 import Coder.Selection
 import Coder.Trust
 import Coder.Attachments

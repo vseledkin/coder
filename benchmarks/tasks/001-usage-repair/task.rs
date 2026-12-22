@@ -62,6 +62,7 @@ const EXPECTED: &[&[u64]] = &[
 ];
 
 pub(crate) static USAGE: Driver = Driver {
+    earlier: &[],
     prompt: PROMPT,
     probe: PROBE,
     files: FILES,

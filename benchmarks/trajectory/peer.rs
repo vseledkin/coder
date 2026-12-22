@@ -50,6 +50,10 @@ impl Peer {
             deadline: Instant::now() + timeout,
         })
     }
+    /// Keep one deadline across all prompts, even when the ACP clock resets.
+    pub(super) fn constrain(&mut self, deadline: Instant) {
+        self.deadline = self.deadline.min(deadline);
+    }
     pub(super) fn send(&mut self, id: u64, method: &str, params: Value) -> Result<()> {
         writeln!(
             self.input,

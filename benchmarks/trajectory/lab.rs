@@ -18,6 +18,9 @@ pub(super) struct Settings {
     /// Paid inference instead of the scripted local rehearsal.
     #[arg(long, requires = "max_cost_usd")]
     live: bool,
+    /// Live authentication: api-key (default) or Coder’s existing shared Codex login.
+    #[arg(long, requires = "live", value_enum)]
+    auth: Option<super::login::Route>,
     /// Per-worker stop threshold, not a hard cap.
     #[arg(long, requires = "live")]
     max_cost_usd: Option<f64>,
@@ -193,8 +196,7 @@ fn managed(
         ensure!(
             settings
                 .max_cost_usd
-                .is_some_and(|n| n.is_finite() && n > 0.)
-                && env::var_os("OPENAI_API_KEY").is_some_and(|s| !s.is_empty()),
+                .is_some_and(|n| n.is_finite() && n > 0.),
             "Missing live guard"
         );
     }
@@ -216,6 +218,7 @@ fn managed(
             a,
             &coordinator::Options {
                 live: settings.live,
+                auth: settings.auth,
                 max_cost_usd: settings.max_cost_usd,
                 selection: settings.selection.clone(),
                 docker_socket: Some(runtime.socket.clone()),

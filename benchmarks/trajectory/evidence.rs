@@ -25,6 +25,7 @@ pub(super) struct Evidence {
     terminal: bool,
     measured: bool,
     pub(super) projections: usize,
+    pub(super) completed: usize,
     metrics: Option<super::observe::Usage>,
 }
 impl Evidence {
@@ -131,7 +132,10 @@ pub(super) fn inspect(root: &Path, policy: &str, verified: bool) -> Result<Evide
                     open(&root.join("sessions/run/log/outputs").join(name))?;
                 }
             }
-            "result" => e.terminal = row["status"].is_string(),
+            "result" => {
+                e.terminal = row["status"].is_string();
+                e.completed += usize::from(row["status"] == "done");
+            }
             "context_projection" => {
                 e.projections += 1;
                 e.intact &= row["policy"] == policy;
@@ -182,6 +186,7 @@ mod tests {
             terminal: true,
             measured: true,
             projections: 2,
+            completed: 1,
             metrics: None,
             outcome: None,
         };

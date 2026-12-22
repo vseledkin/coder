@@ -5,9 +5,12 @@ default = "001"
 # Released definitions: pin the metadata, reference, mutations, oracle and fixture together.
 [pins]
 001-v1 = "a4d2c86c92621ffde8472a8853255d547fab7abe3a3ac4629cf8b896d9dae6f4"
+002-v1 = "d0e2c5f50082e82cbf9204dc300718303289b7cf1754ba0a2e2c22add3e76bfd"
+003-v1 = "40b9acfc4444012636c47d19140519235d6cb6db372c17703b11ba25e6e84873"
 
 [suites]
 core = ["001"]
+repairs = ["001", "002"]
 
 [[tasks]]
 id = "001"
@@ -28,12 +31,12 @@ slug = "concurrent-scheduler"
 version = 1
 title = "Concurrent scheduler repair"
 description = "Test retention of diagnostic evidence across interleaved job failures."
-status = "planned"
+status = "validated"
 difficulty = "hard"
-acceptance = "Pass deterministic cancellation, ordering and exactly-once completion scenarios."
+acceptance = "Pass public tests and all 16 held-out checks of FIFO dispatch, retries, cancellation and exactly-once completion."
 max_turns = 50
 timeout_s = 1800
-draft_prompt = "Repair a Rust job scheduler that occasionally loses work during concurrent cancellation. Preserve the API and verify the fix."
+fixture_sha256 = "c0cdc9daf98892490b9c559a3cd55df55af3187ee5d18676ca6970053a11b0e0"
 
 [[tasks]]
 id = "003"
@@ -41,12 +44,12 @@ slug = "config-migration"
 version = 1
 title = "Configuration migration"
 description = "Test whether revised requirements replace obsolete instructions without losing prior constraints."
-status = "planned"
+status = "validated"
 difficulty = "hard"
-acceptance = "Migrate old configurations idempotently and satisfy the final compatibility requirements."
+acceptance = "Pass four historical checkpoints, public tests and 21 final migration checks. Preserve extensions and canonical round trips."
 max_turns = 70
 timeout_s = 2400
-draft_prompt = "Migrate the Rust configuration loader to the new schema while preserving existing user settings. Verify the migration."
+fixture_sha256 = "ea1e5029609603a9ef9d1b608575cae47fa9a8e632be395b1d929e44e54850ee"
 
 [[tasks]]
 id = "004"

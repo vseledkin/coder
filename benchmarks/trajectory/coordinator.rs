@@ -7,6 +7,7 @@ use super::{
     ensure, fs, json, peer::Peer, sandbox::Docker, save, task,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::Value;
 use std::{
     env,
@@ -24,6 +25,9 @@ pub(super) struct Options {
     /// Submit real OpenAI Responses requests. Requires isolation and a spending guard.
     #[arg(long, requires_all=["max_cost_usd","image","docker_socket","team_socket"])]
     pub(super) live: bool,
+    /// Select live authentication. Codex uses Coder’s existing shared ChatGPT link.
+    #[arg(long, requires = "live", value_enum)]
+    pub(super) auth: Option<super::login::Route>,
     /// Per-session USD stop threshold checked before calls; not a hard ceiling.
     #[arg(long, requires = "live")]
     pub(super) max_cost_usd: Option<f64>,
@@ -44,6 +48,8 @@ pub(super) struct Profile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) task: Option<super::registry::Identity>,
     pub(super) live: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) auth: Option<super::login::Route>,
     pub(super) turns: u32,
     pub(super) timeout_s: u64,
     pub(super) threshold: Option<String>,
@@ -70,25 +76,35 @@ fn notify(opts: &Options, policy: &str, event: &str) -> Result<()> {
     Ok(())
 }
 
-// Two known responses, with no model or externally supplied shell input.
+// Each scripted prompt applies its own reviewed source and finishes normally.
 fn loopback(driver: &task::Driver) -> Result<String> {
     let server = Server::http("127.0.0.1:0").map_err(|_| anyhow::anyhow!("Local listener"))?;
     let url = format!("http://{}", server.server_addr());
-    let mut command = String::new();
-    for (name, source) in driver.fixture(&[])? {
-        if name.starts_with("src/") {
-            command.push_str(&format!("cat > {name} <<'RUST'\n{source}RUST\n"));
+    let mut outputs = Vec::new();
+    for stage in 0..=driver.earlier.len() {
+        let mut command = String::new();
+        for (name, source) in driver.reference(stage)? {
+            if name.starts_with("src/") {
+                command.push_str(&format!("cat > {name} <<'RUST'\n{source}RUST\n"));
+            }
         }
+        outputs.push(json!({"type":"function_call","name":"bash","call_id":format!("calibration-{stage}"),"arguments":json!({"command":command,"description":"Apply the fixed synthetic calibration patch"}).to_string()}));
+        outputs.push(json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic calibration only"}]}));
     }
     std::thread::spawn(move || {
-        for (n,output) in [
-            json!({"type":"function_call","name":"bash","call_id":"calibration","arguments":json!({"command":command,"description":"Apply the fixed synthetic calibration patch"}).to_string()}),
-            json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic calibration only"}]})
-        ].into_iter().enumerate() {
-            let Ok(Some(request))=server.recv_timeout(Duration::from_secs(30)) else {break};
-            let body=json!({"status":"completed","output":[output],"usage":{"input_tokens":3000,"input_tokens_details":{"cached_tokens":1024*n},"output_tokens":30}});
-            let header=Header::from_bytes("Content-Type","application/json").expect("Static HTTP header");
-            if request.respond(Response::from_string(body.to_string()).with_header(header)).is_err(){break;}
+        for (n, output) in outputs.into_iter().enumerate() {
+            let Ok(Some(request)) = server.recv_timeout(Duration::from_secs(30)) else {
+                break;
+            };
+            let body = json!({"status":"completed","output":[output],"usage":{"input_tokens":3000,"input_tokens_details":{"cached_tokens":if n==0 {0} else {1024}},"output_tokens":30}});
+            let header =
+                Header::from_bytes("Content-Type", "application/json").expect("Static HTTP header");
+            if request
+                .respond(Response::from_string(body.to_string()).with_header(header))
+                .is_err()
+            {
+                break;
+            }
         }
     });
     Ok(url)
@@ -109,6 +125,7 @@ fn decide(registered: bool, ended: bool, score: Option<(bool, bool)>) -> Option<
 struct Batch<'a> {
     archive: &'a Archive,
     options: &'a Options,
+    login: Option<super::login::Login>,
     docker: Option<Docker>,
     stop: Arc<AtomicBool>,
     job: &'a super::registry::Job,
@@ -142,7 +159,7 @@ impl Batch<'_> {
                 "--context-policy",
                 policy,
                 "--max-turns",
-                &job.turns.to_string(),
+                &super::registry::budget(job.turns, driver.earlier.len() + 1).to_string(),
                 "--timeout-s",
                 &job.timeout_s.to_string(),
             ]);
@@ -156,14 +173,9 @@ impl Batch<'_> {
             cmd.env("PATH", "/usr/bin:/bin");
             &work
         };
-        if opts.live {
-            cmd.env(
-                "OPENAI_API_KEY",
-                env::var_os("OPENAI_API_KEY").context("Missing key")?,
-            )
-            .args([
-                "--auth",
-                "api_key",
+        if let Some(login) = &self.login {
+            login.configure(&mut cmd, &home)?;
+            cmd.args([
                 "--max-cost-usd",
                 &opts.max_cost_usd.context("Missing guard")?.to_string(),
             ]);
@@ -190,28 +202,67 @@ impl Batch<'_> {
         a.begin(policy, sid, Some(driver.fingerprint(&self.starter)))?;
         // From registration onward never return before stopping the writer and sealing.
         let start = Instant::now();
-        let reply = (|| -> Result<Value> {
-            ensure!(!self.stop.load(Ordering::Relaxed), "Interrupted");
-            peer.send(
-                3,
-                "session/prompt",
-                json!({"sessionId":sid,"prompt":[{"type":"text","text":driver.prompt.trim_end()}]}),
-            )?;
-            peer.until(3, &self.stop)
+        if !driver.earlier.is_empty() {
+            peer.constrain(start + Duration::from_secs(job.timeout_s));
+        }
+        let mut earlier = Vec::new();
+        let mut hashes = Vec::new();
+        let mut completed = 0;
+        let exchange = (|| -> Result<()> {
+            for (i, prompt) in driver.prompts().enumerate() {
+                ensure!(
+                    !self.stop.load(Ordering::Relaxed)
+                        && start.elapsed() < Duration::from_secs(job.timeout_s),
+                    "Interrupted"
+                );
+                let id = 3 + i as u64;
+                peer.send(
+                    id,
+                    "session/prompt",
+                    json!({"sessionId":sid,"prompt":[{"type":"text","text":prompt.trim_end()}]}),
+                )?;
+                ensure!(
+                    peer.until(id, &self.stop)?["stopReason"] == "end_turn",
+                    "Incomplete prompt"
+                );
+                completed += 1;
+                if i < driver.earlier.len() {
+                    // Capture while the peer is idle. Never mount historical submissions
+                    // in the worker, or run untrusted tests until the writer has stopped.
+                    let files = driver.candidate(&work)?;
+                    let path = a.slot(policy)?.join(format!("checkpoint-{i}.json"));
+                    save(&path, &files)?;
+                    hashes.push(super::digest(&path)?);
+                    earlier.push(files);
+                }
+            }
+            Ok(())
         })();
         let elapsed = start.elapsed().as_millis();
         drop(peer);
-        let ended = reply.is_ok_and(|r| r["stopReason"] == "end_turn");
+        let ended = exchange.is_ok();
         let mut outcome = json!({"wall_ms":elapsed,"ended":ended});
+        if !driver.earlier.is_empty() {
+            outcome["completed_prompts"] = json!(completed);
+            outcome["checkpoint_digests"] = json!(hashes);
+        }
+        let mut checkpoints = Vec::new();
         let score = if ended {
             driver
                 .candidate(&work)
                 .and_then(|files| {
                     outcome["candidate_sha256"] = json!(driver.fingerprint(&files));
-                    match &self.docker {
-                        Some(d) => driver.grade_at(&files, |root| d.command(root, true), &a.root),
-                        None => driver.grade_at(&files, task::local, &a.root),
+                    let command = |root: &std::path::Path| match &self.docker {
+                        Some(d) => d.command(root, true),
+                        None => task::local(root),
+                    };
+                    for (i, previous) in earlier.iter().enumerate() {
+                        checkpoints.push(driver.checkpoint(i, previous, command, &a.root)?);
                     }
+                    if !checkpoints.is_empty() {
+                        outcome["checkpoints"] = json!(checkpoints);
+                    }
+                    driver.grade_at(&files, command, &a.root)
                 })
                 .ok()
         } else {
@@ -220,7 +271,10 @@ impl Batch<'_> {
         let checks = score.as_ref().map(|s| {
             outcome["public"] = json!(s.public);
             outcome["checks"] = json!(s.matches());
-            (s.public, s.passed())
+            (
+                s.public,
+                s.passed() && super::accepts(driver.earlier.len(), &checkpoints),
+            )
         });
         let grade = decide(true, ended, checks).expect("Registered attempt");
         a.seal_with(policy, grade, Some(outcome))?;
@@ -243,13 +297,22 @@ pub(super) fn run(a: &Archive, opts: &Options, job: &super::registry::Job) -> Re
         fs::read_dir(&a.root)?.all(|e| e.is_ok_and(|e| e.file_name() == "experiment.json")),
         "Use a fresh batch"
     );
-    if opts.live {
-        ensure!(
-            opts.max_cost_usd.is_some_and(|n| n.is_finite() && n > 0.)
-                && env::var_os("OPENAI_API_KEY").is_some_and(|s| !s.is_empty()),
-            "Require credentials and positive guard"
-        );
-    }
+    let login = opts
+        .live
+        .then(|| {
+            super::login::Login::prepare(
+                opts.auth.unwrap_or_default(),
+                opts.max_cost_usd,
+                &a.home,
+                &a.coder,
+            )
+        })
+        .transpose()
+        .inspect_err(|_| {
+            eprintln!(
+                "Live preflight failed: check the selected login, model, effort and spending guard."
+            )
+        })?;
     let docker = if opts.image.is_some() {
         ensure!(
             !nix::unistd::getuid().is_root() && !a.root.to_string_lossy().contains(':'),
@@ -275,6 +338,17 @@ pub(super) fn run(a: &Archive, opts: &Options, job: &super::registry::Job) -> Re
                 .passed(),
             "Isolated grader unavailable"
         );
+        for i in 0..driver.earlier.len() {
+            ensure!(
+                driver.checkpoint(
+                    i,
+                    &driver.reference(i)?,
+                    |root| docker.command(root, true),
+                    &a.root
+                )?,
+                "Isolated checkpoint grader unavailable"
+            );
+        }
         Some(docker)
     } else {
         None
@@ -287,6 +361,7 @@ pub(super) fn run(a: &Archive, opts: &Options, job: &super::registry::Job) -> Re
     let profile = Profile {
         task: Some(job.identity.clone()),
         live: opts.live,
+        auth: opts.live.then(|| opts.auth.unwrap_or_default()),
         turns: job.turns,
         timeout_s: job.timeout_s,
         threshold: opts.max_cost_usd.map(|v| v.to_string()),
@@ -299,6 +374,7 @@ pub(super) fn run(a: &Archive, opts: &Options, job: &super::registry::Job) -> Re
     let batch = Batch {
         archive: a,
         options: opts,
+        login,
         job,
         docker,
         stop,
@@ -352,6 +428,7 @@ fn matched_drill() -> Result<()> {
     let coder = PathBuf::from(env::var_os("CODER_TRAJECTORY_BINARY").context("Missing binary")?);
     let options = Options {
         live: false,
+        auth: None,
         max_cost_usd: None,
         image: None,
         docker_socket: None,
@@ -438,7 +515,8 @@ fn require_live_guards() {
     assert!(parse(&[]).is_ok());
     assert!(parse(&["--task", "001", "--suite", "core"]).is_err());
     assert!(parse(&["--live"]).is_err());
-    assert!(parse(&["--turns", "31"]).is_err());
+    assert!(parse(&["--auth", "codex"]).is_err());
+    assert!(parse(&["--turns", "71"]).is_err());
     assert!(parse(&["--max-cost-usd", "1"]).is_err());
     assert!(
         parse(&[
@@ -452,4 +530,62 @@ fn require_live_guards() {
         ])
         .is_err()
     );
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires Coder; covered by make benchmark and the conformance gate"]
+fn migration_drill() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let coder = PathBuf::from(env::var_os("CODER_TRAJECTORY_BINARY").context("Missing binary")?);
+    let options = Options {
+        live: false,
+        auth: None,
+        max_cost_usd: None,
+        image: None,
+        docker_socket: None,
+        team_socket: None,
+        selection: Default::default(),
+    };
+    let selected = |turns| {
+        super::registry::jobs(&super::registry::Selection {
+            task: Some("003".into()),
+            turns: Some(turns),
+            timeout_s: Some(90),
+            ..Default::default()
+        })
+        .map(|mut v| v.remove(0))
+    };
+    let a = Archive::new(home.path(), "migration".into(), &coder)?;
+    run(&a, &options, &selected(10)?)?;
+    for policy in POLICIES {
+        let (_, grade, e) = a.check(policy)?;
+        assert!(grade == Grade::Passed && e.accounted());
+        assert_eq!(e.requests.len(), 10);
+        assert_eq!(e.completed, 5);
+        let outcome = e.outcome.context("No stage results")?;
+        assert_eq!(outcome["checkpoints"], json!(vec![true; 4]));
+    }
+    let logs = tempfile::tempdir()?;
+    let record = super::experiment::Experiment::start(&a, logs.path(), false)?;
+    record.teardown(&a)?;
+    let id: String = serde_json::from_reader(super::open(&a.root.join("experiment.json"))?)?;
+    let report: Value =
+        serde_json::from_reader(super::open(&logs.path().join(id).join("results.json"))?)?;
+    assert_eq!(report["attempts"][0]["checkpoints"], json!(vec![true; 4]));
+    assert!(report["attempts"][0].get("checkpoint_digests").is_none());
+    let path = a.slot("core")?.join("checkpoint-1.json");
+    let original = fs::read(&path)?;
+    fs::write(&path, b"altered synthetic submission")?;
+    assert!(a.check("core").is_err());
+    fs::write(path, original)?;
+    assert!(a.check("core").is_ok());
+    let stopped = Archive::new(home.path(), "migration-stopped".into(), &coder)?;
+    run(&stopped, &options, &selected(5)?)?;
+    for policy in POLICIES {
+        let (_, grade, e) = stopped.check(policy)?;
+        assert!(grade == Grade::Interrupted && e.accounted());
+        assert_eq!((e.completed, e.requests.len()), (0, 1));
+    }
+    Ok(())
 }
