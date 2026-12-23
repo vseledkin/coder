@@ -6,7 +6,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Action, Fields, Grants, Host, Observation, Reply, Step, Value};
+use super::{Action, Fields, Grants, Host, Observation, Reply, Step, ToolGrant, Value};
 
 pub(super) fn supports(kind: &str) -> bool {
     matches!(
@@ -43,6 +43,7 @@ impl Host<'_> {
     ) -> Step<(&'static str, Fields<'static>)> {
         let mut out = Fields::new();
         let turn = self.turns;
+        let grant = grants.tools;
         if let Some(view) = args.get("view")
             && !matches!(view,Value::View(t,id) if *t==turn && *id==self.views)
         {
@@ -93,9 +94,8 @@ impl Host<'_> {
                         .adapter
                         .as_deref_mut()
                         .ok_or("SG103")?
-                        .perform(Action::Send {
-                            fixture_tools: grants.fixture_tools,
-                        })? {
+                        .perform(Action::Send { grant })?
+                    {
                         Observation::Ready => {}
                         Observation::BadReasoning => outcome = "badReasoning",
                         _ => return Err("UnexpectedObservation"),
@@ -179,7 +179,7 @@ impl Host<'_> {
                         Observation::Empty => Reply::Empty,
                         Observation::Cutoff => Reply::Cutoff,
                         Observation::Final => Reply::Answer,
-                        Observation::Tools if grants.fixture_tools => Reply::Tools,
+                        Observation::Tools if grant != ToolGrant::Denied => Reply::Tools,
                         failure @ (Observation::Refusal | Observation::Unusable) => {
                             out.insert("receipt", Value::Receipt(t));
                             return Ok((
@@ -215,17 +215,17 @@ impl Host<'_> {
                 "recorded"
             }
             "ReserveBatch" | "PerformOrdered" => {
-                if !grants.fixture_tools {
+                if grant == ToolGrant::Denied {
                     return Err("SG301");
                 }
                 if !matches!(args["calls"],Value::Calls(t) if t==turn) {
                     return Err("SG103");
                 }
                 if kind == "ReserveBatch" {
-                    self.notify(Action::Reserve)?;
+                    self.notify(Action::Reserve { grant })?;
                     "durable"
                 } else {
-                    self.notify(Action::Perform)?;
+                    self.notify(Action::Perform { grant })?;
                     "completed"
                 }
             }

@@ -21,7 +21,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use sigil_lang::Program;
-use sigil_runtime::text::{self, Action, Adapter, Observation, SummaryOp};
+use sigil_runtime::text::{self, Action, Adapter, Observation, SummaryOp, ToolGrant};
 use std::{
     fs, num::NonZeroU16, os::unix::fs::DirBuilderExt, path::Path, process::ExitCode, time::Instant,
 };
@@ -168,6 +168,7 @@ struct Local<'a> {
     // Recoverable provider errors stay local until the graph chooses an exit.
     rejection: Option<anyhow::Error>,
     fault: Option<anyhow::Error>,
+    grant: ToolGrant,
     tools: Vec<Value>,
     seen: std::collections::HashSet<String>,
     reservation: Option<super::Reservation>,
@@ -180,8 +181,12 @@ impl<'a> Local<'a> {
         settings: &'a Value,
         control: &'a Control,
         http: Transport<'a>,
-        tools: Vec<Value>,
+        grant: ToolGrant,
     ) -> Self {
+        let tools = match grant {
+            ToolGrant::Denied => vec![],
+            ToolGrant::Fixture | ToolGrant::Workspace => vec![crate::shell::spec()],
+        };
         Self {
             binding,
             settings,
@@ -204,6 +209,7 @@ impl<'a> Local<'a> {
             finalization: None,
             rejection: None,
             fault: None,
+            grant,
             tools,
             seen: Default::default(),
             reservation: None,
@@ -223,7 +229,10 @@ impl<'a> Local<'a> {
             Binding::Borrowed(s) => {
                 // The caller already started control and submitted the prompt.
                 ensure!(
-                    !manual && prompt.is_empty() && self.tools.is_empty(),
+                    !manual
+                        && prompt.is_empty()
+                        && self.grant
+                            == crate::program::check_session(self.control, self.http.route, s)?,
                     "Invalid native session binding"
                 );
                 self.http.configure_session(s)?;
@@ -238,7 +247,7 @@ impl<'a> Local<'a> {
                 path,
                 prompt: expected,
                 settings,
-            } if prompt == *expected => (*path, *settings),
+            } if prompt == *expected && self.grant != ToolGrant::Workspace => (*path, *settings),
             _ => bail!("Invalid task binding"),
         };
         if manual {
@@ -319,6 +328,11 @@ impl<'a> Local<'a> {
         if !self.http.continued.borrow().is_empty() {
             self.drain_continuations()?;
         }
+        // A durable reservation owns its usage until settlement or recovery,
+        // including loss of authority before the first physical launch.
+        if self.reservation.is_some() {
+            return Ok(());
+        }
         if let Some(usage) = self.usage.take() {
             let s = self.binding.session().context("Session not open")?;
             s.account(self.http.route, &usage, None)?;
@@ -340,6 +354,17 @@ impl<'a> Local<'a> {
         let s = self.binding.session().context("Session not open")?;
         let route = self.http.route;
         let policy = self.control.context_policy;
+        if let Action::Send { grant } | Action::Reserve { grant } | Action::Perform { grant } =
+            &action
+        {
+            ensure!(*grant == self.grant, "Unexpected Sigil tool grant");
+            if native {
+                ensure!(
+                    *grant == crate::program::check_session(self.control, route, s)?,
+                    "Sigil session grant changed"
+                );
+            }
+        }
         match (self.phase, action) {
             (Phase::Idle, Action::Begin) => {
                 ensure!(
@@ -464,11 +489,7 @@ impl<'a> Local<'a> {
                 }
                 self.phase = Phase::Guarded;
             }
-            (Phase::Guarded, Action::Send { fixture_tools }) => {
-                ensure!(
-                    fixture_tools != self.tools.is_empty(),
-                    "Missing local tool declaration"
-                );
+            (Phase::Guarded, Action::Send { .. }) => {
                 self.control.check()?;
                 ensure!(self.usage.is_none(), "Unsettled response");
                 let (items, instructions, ends) = match &self.view {
@@ -580,7 +601,9 @@ impl<'a> Local<'a> {
                 let mut turn = match reply.decode(&s.items, &mut s.anthropic_ends) {
                     Ok(t) if t.calls.is_empty() || !self.tools.is_empty() => {
                         if t.calls.iter().any(|c| !self.seen.insert(c.id.clone())) {
-                            self.invalid = Some("Duplicate tool call ID");
+                            let message = "Duplicate tool call ID";
+                            self.invalid = Some(message);
+                            self.rejection = Some(anyhow::anyhow!(message));
                             self.phase = Phase::Unusable;
                             return Ok(Observation::Unusable);
                         }
@@ -711,23 +734,31 @@ impl<'a> Local<'a> {
                 self.phase = Phase::Idle;
                 return Ok(Observation::Delivered);
             }
-            (Phase::Accepted, Action::Reserve) if !self.tools.is_empty() => {
+            (Phase::Accepted, Action::Reserve { .. }) if !self.tools.is_empty() => {
                 let turn = self.turn.as_mut().context("No tool turn")?;
                 ensure!(!turn.calls.is_empty(), "Missing tool calls");
                 let visible = crate::progress::visible(&turn.text);
                 if visible {
                     s.log(json!({"type":"assistant","text":turn.text}))?;
+                    if native {
+                        self.control.complete(&turn.text);
+                    }
+                } else if native {
+                    self.control.reset_stream();
                 }
                 self.progress.observe(visible, Instant::now());
                 self.reservation = Some(super::reserve(s, route, turn)?);
                 self.phase = Phase::Reserved;
             }
-            (Phase::Reserved, Action::Perform) if !self.tools.is_empty() => {
+            (Phase::Reserved, Action::Perform { grant }) => {
+                let dispatch = match grant {
+                    ToolGrant::Fixture if !native => crate::shell::fixture,
+                    ToolGrant::Workspace if native => crate::shell::call,
+                    _ => bail!("No dispatcher for this Sigil tool grant"),
+                };
                 let token = self.reservation.take().context("No durable reservation")?;
                 let turn = self.turn.as_mut().context("No tool turn")?;
-                if let Err(error) =
-                    super::perform(token, s, route, self.control, turn, crate::shell::fixture)
-                {
+                if let Err(error) = super::perform(token, s, route, self.control, turn, dispatch) {
                     // Reservation persisted usage and its billing ID before the
                     // first launch. Recovery, not error cleanup, settles this tail.
                     self.usage = None;
@@ -749,7 +780,7 @@ impl<'a> Local<'a> {
                     if native {
                         self.control.complete(&turn.text);
                     }
-                } else if native {
+                } else if native && turn.calls.is_empty() {
                     self.control.reset_stream();
                 }
                 if complete && !visible {
@@ -781,8 +812,8 @@ impl<'a> Local<'a> {
 }
 
 impl Adapter for Local<'_> {
-    fn fixture_tools(&self) -> bool {
-        !self.tools.is_empty()
+    fn tool_grant(&self) -> ToolGrant {
+        self.grant
     }
     fn perform(&mut self, action: Action<'_>) -> Result<Observation, &'static str> {
         self.apply(action).map_err(|error| {
@@ -805,7 +836,7 @@ pub(crate) fn compact_session(
         &Value::Null,
         control,
         http,
-        vec![],
+        ToolGrant::Denied,
     );
     let report = text::compact(program, &mut local);
     if local.phase == Phase::Compacting {
@@ -845,7 +876,7 @@ impl ManualStatus {
     }
 }
 
-/// Run the validated Coder graph on a caller's tool-free Responses session.
+/// Run the validated Coder graph on the caller's Responses session.
 ///
 /// The caller begins control, submits the prompt, and records the final status.
 ///
@@ -867,15 +898,14 @@ pub(crate) fn run_session(
 ) -> Result<String> {
     ensure!(!route.model.is_empty(), "Set --model");
     ensure!(
-        !session.record.agent
-            && route.provider == RESPONSES
-            && control.context_policy == super::context::Policy::Full,
-        "Expected a tool-free Full Responses session"
+        control.session_program.is_some(),
+        "Missing Sigil session controller"
     );
+    let grant = crate::program::check_session(control, route, session)?;
     // Match the bounded Coder graph's turn range in program.rs.
     ensure!((1..=64).contains(&limit), "Expected 1 to 64 Coder turns");
     let http = Transport::new(store, route, oauth, Some(control))?;
-    let mut local = Local::new(Binding::Borrowed(session), settings, control, http, vec![]);
+    let mut local = Local::new(Binding::Borrowed(session), settings, control, http, grant);
     // OpenSession binds the existing transcript. No prompt data enters the graph.
     let report = text::execute(program, "Coder", String::new(), limit, &mut local);
     if local.phase == Phase::Compacting {
@@ -964,7 +994,7 @@ pub(crate) fn run(
         // Steering fixtures do not accept policy files. Match the interactive agent.
         settings["progress_updates"] = json!(true);
     }
-    let tools = if fixed_tools {
+    let grant = if fixed_tools {
         ensure!(
             program
                 .agents()
@@ -973,9 +1003,9 @@ pub(crate) fn run(
             "Missing optional shell declaration"
         );
         settings["status_line"] = json!(false);
-        vec![crate::shell::spec()]
+        ToolGrant::Fixture
     } else {
-        vec![]
+        ToolGrant::Denied
     };
     let cli = Cli {
         timeout_s: Some(15),
@@ -1002,7 +1032,7 @@ pub(crate) fn run(
         prompt,
         settings: &settings,
     };
-    let mut local = Local::new(binding, &Value::Null, &control, http, tools);
+    let mut local = Local::new(binding, &Value::Null, &control, http, grant);
     let report = if manual {
         text::compact(program, &mut local)
     } else {

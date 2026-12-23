@@ -279,6 +279,14 @@ fn execute(
         }
         _ => std::env::current_dir()?,
     };
+    // Check before hooks and file creation, not just before spawning.
+    let workspace = control
+        .session_program
+        .as_ref()
+        .filter(|_| !fixture && log.is_some());
+    if let Some(program) = workspace {
+        program.check_launch(control, session, &cwd)?;
+    }
     if !fixture && control.check_dir.is_none() {
         if let Err(error) = crate::hooks::run(
             session,
@@ -340,6 +348,12 @@ fn execute(
     } else {
         crate::git::isolate_linked(&mut command, &cwd);
         command.current_dir(&cwd);
+    }
+    // A hook or an earlier command in the same response may have moved
+    // the workspace. Recheck each Sigil model launch, not manual commands.
+    if let Some(program) = workspace {
+        program.check_launch(control, session, &cwd)?;
+        control.check()?;
     }
     let mut child = command
         .env("CODER_SESSION", session)

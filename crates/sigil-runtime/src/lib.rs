@@ -9,7 +9,7 @@ mod full;
 mod summary;
 pub mod text;
 
-use text::{Action, Observation};
+use text::{Action, Observation, ToolGrant};
 
 use serde::{
     Deserialize, Serialize,
@@ -177,7 +177,7 @@ type Fields<'a> = BTreeMap<&'a str, Value>;
 #[derive(Clone, Copy)]
 struct Grants {
     model: bool,
-    fixture_tools: bool,
+    tools: ToolGrant,
 }
 
 struct Host<'h> {
@@ -310,7 +310,7 @@ impl Host<'_> {
                         "recall"
                     }
                     Reply::Recall => return Err("SG302"),
-                    Reply::Tools if kind == "Classify" && grants.fixture_tools => {
+                    Reply::Tools if kind == "Classify" && grants.tools != ToolGrant::Denied => {
                         out.insert("calls", Value::Calls(t));
                         "tools"
                     }
@@ -507,8 +507,11 @@ impl<'a> Run<'a, '_> {
         let agent = &self.program.agents()[name];
         let granted = Grants {
             model: parent.model && agent.needs.contains_key("model"),
-            fixture_tools: parent.fixture_tools
-                && agent.needs.get("workspace.shell") == Some(&true),
+            tools: if agent.needs.get("workspace.shell") == Some(&true) {
+                parent.tools
+            } else {
+                ToolGrant::Denied
+            },
         };
         if agent
             .needs
@@ -599,11 +602,11 @@ impl<'a> Run<'a, '_> {
         let mut out = BTreeMap::new();
         let grants = Grants {
             model: grant,
-            fixture_tools: self
+            tools: self
                 .host
                 .adapter
                 .as_deref()
-                .is_some_and(text::Adapter::fixture_tools),
+                .map_or(ToolGrant::Denied, text::Adapter::tool_grant),
         };
         for (k, v) in self.invoke(name, 0, arguments, grants)? {
             let value = match v {

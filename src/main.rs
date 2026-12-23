@@ -80,6 +80,11 @@ struct Cli {
     /// Use the reviewed Sigil Full graph with ordinary Responses sessions (no tools, at most 64 turns)
     #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with_all=["program","allow_bash"])]
     session_program: Option<program::SessionProgram>,
+    /// Run reviewed Sigil Full on a new print task with unsandboxed Bash as you
+    #[arg(long, value_name="FILE", value_parser=program::session_file(),
+        requires_all=["allow_bash", "prompt"],
+        conflicts_with_all=["session_program", "program", "cont", "resume", "fork", "worktree", "switch_provider", "no_bash"])]
+    agent_program: Option<program::SessionProgram>,
     #[command(subcommand)]
     command: Option<Action>,
     /// First message in an interactive conversation
@@ -375,6 +380,23 @@ fn main() -> Result<ExitCode> {
 }
 
 fn dispatch(mut cli: Cli) -> Result<ExitCode> {
+    if let Some(program) = cli.agent_program.take() {
+        ensure!(
+            cli.command.is_none()
+                && cli.session_program.is_none()
+                && cli.offline.program.is_none()
+                && cli.prompt.is_some()
+                && cli.allow_bash
+                && !cli.no_bash
+                && !cli.cont
+                && cli.resume.is_none()
+                && !cli.fork
+                && cli.worktree.is_none()
+                && !cli.switch_provider,
+            "Use --agent-program only with --allow-bash and a fresh print task"
+        );
+        cli.session_program = Some(program.for_workspace()?);
+    }
     ensure!(
         cli.session_program.is_none() || cli.command.is_none(),
         "Use --session-program only for console or print mode"
@@ -382,8 +404,11 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     if let Some(Action::Acp { program, .. }) = &mut cli.command {
         cli.session_program = program.take();
     }
-    if cli.session_program.is_some() {
-        ensure!(!cli.allow_bash, "Sigil sessions do not allow Bash");
+    if let Some(program) = &cli.session_program {
+        ensure!(
+            cli.allow_bash == program.workspace_enabled(),
+            "Sigil shell grant mismatch"
+        );
         ensure!(
             cli.max_turns.is_none_or(|n| n.get() <= 64),
             "Sigil sessions allow at most 64 turns"

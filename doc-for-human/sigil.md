@@ -8,7 +8,7 @@ Coder Scope is the optional native egui viewer. Implement mechanisms in Rust
 and compose behavior in Sigil. A Sigil agent is itself a reusable node.
 
 **Status:** the [Rust interpreter](../benchmarks/sigil/README.md) runs
-synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
+synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP. A separate [workspace print task](#workspace-print-tasks) can run Bash with explicit permission. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
 cover a subset. Full Coding execution, Teams and Scope remain design targets.
 
 **One program, many tasks.** The program defines roles, decisions, allowed
@@ -94,6 +94,36 @@ chat prompt. An explicit retry can make another paid request; it does not
 cancel uncertainty about an earlier summary or override spending controls.
 For ordinary chat turns read `result` for the actual host status, e.g. an
 interruption. See [verified cases and remaining gaps](sigil-parity.md#host-acceptance-gaps).
+
+### Workspace print tasks
+
+**Bash is unsandboxed.** Use this only in a trusted workspace with a
+trusted provider. Commands run with your user permissions and are not
+confined to the launch directory. Command output can reach the provider.
+Both commands below use ordinary credentials, settings and hooks and may
+incur charges. Choose **one**, not both, for a real task.
+
+```sh
+# Independent native Full
+coder --context-policy full --allow-bash -p 'Explain the build'
+
+# Reviewed Sigil graph, fresh print task only
+coder --agent-program benchmarks/sigil/coder.sgl --allow-bash -p 'Explain the build'
+```
+
+`--agent-program` requires `--allow-bash`, `-p`, the reviewed graph and
+Full Responses. It has the same 64-turn ceiling as `--session-program`.
+Use an absolute graph path if running from another project. It rejects
+resume, continue, fork, worktree creation, provider switching, subcommands
+and other program selectors. The host checks workspace and session directory
+identity again before dispatch. These checks do not sandbox the shell or
+make path lookup atomic.
+
+To discuss the result later **without tools**, use
+`coder --session-program benchmarks/sigil/coder.sgl -c -p 'Summarize the result'`.
+The new invocation retains history and billing but not permission to launch
+another command. A recorded result or interruption notice is not permission
+to retry. If you need interactive or editor tools, use native Coder.
 
 ### First move: express today's Coder
 

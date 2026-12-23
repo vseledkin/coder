@@ -72,11 +72,16 @@ fn dispatch(cut: u8) {
             message,
         ];
         if cut != 0 {
-            // Only the original native prompt can execute the fixed call.
-            args.extend(["--context-policy", "full", "--allow-bash"]);
+            // Only the first prompt gets a grant. Neither restart inherits it.
+            args.push("--allow-bash");
+            args.extend(if mode == "agent" {
+                ["--agent-program", "coder.sgl"]
+            } else {
+                ["--context-policy", "full"]
+            });
         } else {
             args.push("-c");
-            args.extend(if mode == "graph" {
+            args.extend(if mode != "native" {
                 ["--session-program", "coder.sgl"]
             } else {
                 ["--context-policy", "full"]
@@ -174,11 +179,15 @@ enum Host {
     Fixture,
     NativePrint,
     GraphPrint,
+    AgentPrint,
 }
 
 impl Host {
     fn print(self) -> bool {
-        matches!(self, Self::NativePrint | Self::GraphPrint)
+        matches!(
+            self,
+            Self::NativePrint | Self::GraphPrint | Self::AgentPrint
+        )
     }
 
     fn directory(self, root: &Path) -> std::path::PathBuf {
@@ -206,7 +215,9 @@ fn submit(root: &Path, server: &Server, host: Host, cut: u8, recovering: bool) -
     if host.print() {
         cmd.env("CODER_HOME", root).env(
             PRINT,
-            if host == Host::GraphPrint {
+            if host == Host::AgentPrint {
+                "agent"
+            } else if host == Host::GraphPrint {
                 "graph"
             } else {
                 "native"
@@ -302,7 +313,7 @@ fn exercise(host: Host, cut: u8) -> Observation {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let server = Server::http("127.0.0.1:0").unwrap();
-    if matches!(host, Host::Fixture | Host::GraphPrint) {
+    if matches!(host, Host::Fixture | Host::GraphPrint | Host::AgentPrint) {
         fs::write(
             root.join("coder.sgl"),
             include_str!("../../benchmarks/sigil/coder.sgl"),
@@ -417,7 +428,10 @@ fn exercise(host: Host, cut: u8) -> Observation {
     let results = events(&log, "result");
     assert_eq!(results.len(), 1);
     let markers = events(&log, "sigil_graph");
-    assert_eq!(markers.len(), usize::from(host == Host::GraphPrint));
+    assert_eq!(
+        markers.len(),
+        usize::from(matches!(host, Host::GraphPrint | Host::AgentPrint))
+    );
     if let Some(marker) = markers.first() {
         assert_eq!(marker["exit"], "success");
         assert_eq!(marker["revision"], crate::program::FULL_REVISION);
@@ -502,4 +516,20 @@ fn tool_free_handoff() {
         row
     });
     crate::receipts::observe("sigilHandoff.json", &rows);
+}
+
+#[test]
+fn workspace_interruptions() {
+    let rows = [1, 2, 3, 4, 5, 6, 7].map(|cut| {
+        let native = exercise(Host::NativePrint, cut);
+        let graph = exercise(Host::AgentPrint, cut);
+        assert_eq!(native.row, graph.row);
+        assert_eq!(native.requests, graph.requests);
+        let mut row = graph.row.to_vec();
+        row.push(graph.requests[0]["tools"].as_array().unwrap().len());
+        row.push(graph.requests[1]["tools"].as_array().unwrap().len());
+        row.push(graph.markers);
+        row
+    });
+    crate::receipts::observe("sigilAgentCut.json", &rows);
 }

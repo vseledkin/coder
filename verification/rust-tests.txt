@@ -610,3 +610,10 @@ core agent::tool_cut::interrupted_tool sigilToolCut
 core sigil_manual::explicit_retry sigilManualSession
 core sigil_authority::deny_tools_across_hosts sigilAuthority
 core agent::tool_cut::tool_free_handoff sigilHandoff
+core sigil_guard::agent_admission sigilAgentAdmission
+core sigil_guard::moved_workspace sigilMoved
+core agent::tool_cut::workspace_interruptions sigilAgentCut
+core sigil_workspace::workspace_turns sigilWorkspace
+core sigil_guard::cancel_batch sigilAgentCancel
+core sigil_guard::clipped_output sigilAgentClip
+core sigil_guard::duplicate_batch sigilAgentDuplicate

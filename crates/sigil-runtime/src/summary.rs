@@ -368,7 +368,7 @@ impl<'a> super::Run<'a, '_> {
             args,
             super::Grants {
                 model: true,
-                fixture_tools: false,
+                tools: super::ToolGrant::Denied,
             },
         )?;
         if self.host.batch.phase != Phase::Finished

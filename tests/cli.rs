@@ -60,6 +60,8 @@ mod setup;
 mod sigil;
 #[path = "cli/sigil_authority.rs"]
 mod sigil_authority;
+#[path = "cli/sigil_guard.rs"]
+mod sigil_guard;
 #[path = "cli/sigil_history.rs"]
 mod sigil_history;
 #[path = "cli/sigil_manual.rs"]
@@ -70,6 +72,8 @@ mod sigil_provider;
 mod sigil_spending;
 #[path = "cli/sigil_terminal.rs"]
 mod sigil_terminal;
+#[path = "cli/sigil_workspace.rs"]
+mod sigil_workspace;
 #[path = "cli/skill_parity.rs"]
 mod skill_parity;
 #[path = "cli/snapshots.rs"]

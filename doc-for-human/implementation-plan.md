@@ -13,7 +13,7 @@ acceptance**. A lower price never excuses a failed task or a forbidden effect.
 Lean consistency proofs exist. The Rust checker validates `coder.sgl` and
 its compaction child. The interpreter runs scripted Core subgraphs and one
 [automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted and loopback Full](../benchmarks/sigil/README.md#full-comparison) cover text turns in `Coder`. The loopback host also exercises [automatic and forced compaction](../benchmarks/sigil/README.md#loopback-compaction), not all Coding behavior. The [reviewed session controller](sigil.md#persistent-sessions) is opt-in for
-tool-free Responses chats. No remote team dispatch, safety kernel or desktop yet.
+tool-free Responses chats. A [separate print selector](sigil.md#workspace-print-tasks) enables explicitly authorized workspace Bash. No remote team dispatch, safety kernel or desktop yet.
 
 This is the tracking file. The linked designs explain why. Keep the numbered
 IDs stable. Mark a box only when its specific deliverable exists; attach a
@@ -254,8 +254,8 @@ program and frozen historical control are unchanged.
 - [x] **07.29.3 · Host authority** Review shell and editor effect boundaries, denial paths and pending recovery before expanding available grants. No default migration or implicit tool authority.
 
 - [ ] **07.30 · P-T and P-H · Positive grants** Keep the existing tool-free session selector and the fixed loopback dispatcher distinct. A real effect requires explicit host consent and a reviewed effect declaration. Do not treat completing the denial review as permission to run tools.
-- [ ] **07.30.1 · Dispatch contract** Separate denied, fixed fixture and caller-authorized tool dispatch. Check that declaration, selection and per-invocation consent are all necessary before advertising or launching a tool. Keep ordinary native Full independently callable.
-- [ ] **07.30.2 · Workspace comparison** Compare an explicitly authorized reviewed program with native Full in disposable workspaces. Check ordered mixed batches, output limits, cancellation, lease ownership and restart. Never exercise the user's actual workspace or paid provider in this suite.
+- [x] **07.30.1 · Dispatch contract** Separate denied, fixed fixture and caller-authorized tool dispatch. Check that declaration, selection and per-invocation consent are all necessary before advertising or launching a tool. Keep ordinary native Full independently callable.
+- [x] **07.30.2 · Workspace comparison** Compare an explicitly authorized reviewed program with native Full in disposable workspaces. Check ordered mixed batches, output limits, cancellation, lease ownership and restart. Never exercise the user's actual workspace or paid provider in this suite.
 - [ ] **07.30.3 · Editor comparison** Verify session-scoped grants, editor server identity, binding and permission failures, cancellation, reload and ACP event order separately. Do not derive authority from a saved session, the program, a benchmark or a development worker.
 
 **07.26 evidence:** [Twelve print schedules and a queued PTY follow-up](../tests/cli/sigil_spending.rs)
@@ -328,6 +328,33 @@ source files and 198 behavior comparisons and rejected 276 mutations. Both
 benchmarks and `make check` passed. Of the 74 bounded Full comparisons, 74
 match current native and 72 match historical master. The 18 current-only
 policy comparisons and host tests remain separate.
+
+**07.30.1–07.30.2 evidence:** [Workspace print](sigil.md#workspace-print-tasks)
+requires a fresh task, exact reviewed graph and explicit unsandboxed Bash
+consent. [Typed grants](../crates/sigil-runtime/src/text.rs) distinguish
+no tools, fixed fixtures and real workspace calls. [Five differential cases](../tests/cli/sigil_workspace.rs)
+exercise append/read order, unknown and malformed calls, incomplete output,
+a turn cap and fresh-process tool-free resume. [Guards](../tests/cli/sigil_guard.rs)
+cover thirteen rejected launches, a replaced workspace, odd Unicode clipping,
+duplicate IDs, contention and cancellation. Seven [process cuts](../src/agent/tool_cut.rs)
+now also start in the real graph print controller. These cases compare
+current native Full and are not extra historical benchmark cases.
+
+Two discrepancies were resolved: the turn-limit print process exits 1,
+not the replay model's abstract status code 2; and Sigil lost the native
+`Duplicate tool call ID` diagnostic despite correctly denying the batch.
+The [verification notes](../verification/README.md#sigil-workspace-print)
+distinguish policy, runtime evidence and remaining limitations. Interactive
+and ACP tool authority remain open; neither existing chat selector grants Bash.
+
+**07.30.1–07.30.2 verification:** After cleaning both Cargo targets, the
+rebuild used MBX (not a cold-cache measurement). The model gate audited 801
+declarations. Full conformance checked 607 root Rust results, 11 reference
+results and the minimal TLS rerun, 30 source files and 205 behavior
+comparisons. All 291 mutations were rejected. Both benchmarks, formatting,
+Clippy and `make check` passed. The existing 74 current Full matches, 72
+historical matches plus two documented status differences, and 18 separate
+policy comparisons remain unchanged. No live provider was benchmarked.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

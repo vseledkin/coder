@@ -1,4 +1,4 @@
-//! Narrow synchronous adapter for Full fixture turns.
+//! Narrow synchronous adapter for Full text turns.
 //!
 //! The interpreter chooses the operation. Only the host can produce an
 //! observation, and no operation conveys an endpoint, command or credential.
@@ -6,6 +6,20 @@
 // Rust guideline compliant 2026-08-12
 
 use crate::{Input, Profile, Program, Report, Script};
+
+/// Shell access supplied by the host and restricted by each agent.
+///
+/// Only agents declaring `workspace.shell?` retain their caller's grant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolGrant {
+    /// Do not advertise or execute tools.
+    #[default]
+    Denied,
+    /// Use only the fixed fixture, never the workspace shell.
+    Fixture,
+    /// Allow the host's workspace shell dispatcher.
+    Workspace,
+}
 
 /// A single selected primitive at the host boundary.
 #[derive(Debug)]
@@ -29,8 +43,9 @@ pub enum Action<'a> {
     ProjectionGuard,
     Restore,
     FinishView,
+    /// Advertise only tools allowed by the current agent's grant.
     Send {
-        fixture_tools: bool,
+        grant: ToolGrant,
     },
     RepairReasoning,
     DrainContinuations,
@@ -38,8 +53,14 @@ pub enum Action<'a> {
     RepairImage,
     RestoreAccepted,
     Accept,
-    Reserve,
-    Perform,
+    /// Reserve the accepted calls under the current agent's grant.
+    Reserve {
+        grant: ToolGrant,
+    },
+    /// Execute the reserved calls under the current agent's grant.
+    Perform {
+        grant: ToolGrant,
+    },
     Finish,
     /// Deliver queued input after a finalized answer with another turn available.
     DeliverNext,
@@ -92,9 +113,9 @@ pub enum Observation {
 
 /// Caller-owned adapter, with the raw response kept outside the graph.
 pub trait Adapter {
-    /// Host opt-in is independent of the graph's optional shell declaration.
-    fn fixture_tools(&self) -> bool {
-        false
+    /// Return the host grant before the graph's declarations restrict it.
+    fn tool_grant(&self) -> ToolGrant {
+        ToolGrant::Denied
     }
     /// Execute a bounded operation or return a payload-free failure code.
     ///

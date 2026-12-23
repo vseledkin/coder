@@ -1659,3 +1659,36 @@ controllers does not turn checkpoint recovery into shell authority.
   Resumed print publishes `replied` and leaves the session `idle`. The new
   controller does not relaunch the old call, even when a log exists without
   a durable result. This test does not grant shell or MCP access to Sigil.
+
+### Sigil workspace print
+
+[Workspace](Coder/Sigil/Workspace.lean) models grant attenuation, ordered
+slots and the print controller. [WorkspaceGuard](Coder/Sigil/WorkspaceGuard.lean)
+uses the journal, lease and interrupted batch models for adverse observations.
+An optional shell declaration preserves the host choice; it cannot create a
+grant or upgrade a fixture. The workspace offer and live permission must both
+agree. A tool-free restart retains the session key and ordered history without
+relaunching prior work. These are model theorems, not a filesystem sandbox.
+
+The [workspace tests](../tests/cli/sigil_workspace.rs) compare fresh native
+Full and reviewed graph print processes using synthetic localhost Responses
+and disposable directories. An append followed by a read detects reordering
+and replay. Compare normalized requests, saved history, ordered journals,
+physical output files, graph markers, billing IDs and cache identity across a
+tool-free restart. Each completed call reports 40 input, two output, eight
+cached tokens on the first request and measured zero thereafter, zero cache
+writes and unknown price. No tariff or live-provider cost is inferred.
+
+| Receipt | Observed columns |
+| --- | --- |
+| `sigilWorkspace` | First print exit, requests, starts, ends, shell exits, file written, postings, tools after reopen, total postings, graph markers, cached tokens. Cases: ordered, mixed unknown, malformed then valid, incomplete write and turn cap. `stopped_max_turns` is print exit 1, not symbolic status code 2. |
+| `sigilAgentAdmission` | Case index, rejected, session opened, request sent. See the [CLI guard tests](../tests/cli/sigil_guard.rs) for the ordered inputs. |
+| `sigilMoved` | Advertised tools, starts, proof writes, usage postings and graph markers after directory replacement during inference. |
+| `sigilAgentCancel` | SIGINT exit, competing print exit (1, unlike the task CLI's 2), starts, ends, postings, results and retained slots. The started command and never-launched suffix have different interruption text. |
+| `sigilAgentClip` | Original character count, retained head, omitted middle and retained tail. The complete Unicode log remains local; this case is below the byte limit. |
+| `sigilAgentDuplicate` | Exit, starts, ends, postings and results for a rejected duplicate batch. Both controllers must report `Duplicate tool call ID`. |
+| `sigilAgentCut` | [Tool cut](#sigil-tool-process-cuts) row plus tools offered initially, tools offered on resume and graph markers. The initial agent process exits before publication; only the resumed graph emits a marker. |
+
+These tests grant Bash only to new print tasks in isolated temporary homes.
+They do not establish safe execution of arbitrary commands, atomic directory
+checks, idempotence of external effects, MCP permission or ACP grant isolation.

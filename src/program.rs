@@ -4,12 +4,14 @@
 
 use anyhow::{Result, anyhow, ensure};
 use clap::{Args, Subcommand};
-use sigil_runtime::{Input, Script};
+use sigil_runtime::{Input, Script, text::ToolGrant};
 use std::{
     fs::File,
     io::{self, Read},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::{Arc, OnceLock},
 };
 
 // Session mode can use the operator's real provider and persistent history.
@@ -19,16 +21,91 @@ pub(crate) const FULL_REVISION: &str =
     "784672e17ee79902d5e4301810698b7fdc01a54714b2275c6db0aa1f7ef11e2c";
 
 #[derive(Clone)]
-pub(crate) struct SessionProgram(std::sync::Arc<sigil_lang::Program>);
+pub(crate) struct SessionProgram {
+    graph: Arc<sigil_lang::Program>,
+    workspace: Option<Arc<Workspace>>,
+}
+
+// Never serialized. Only a fresh print invocation can bind this grant, to
+// the first session it opens and the directory selected at launch.
+struct Workspace {
+    cwd: PathBuf,
+    identity: (u64, u64),
+    session: OnceLock<(PathBuf, (u64, u64))>,
+}
+
+fn identity(dir: &Path) -> Result<(u64, u64)> {
+    let meta = dir.symlink_metadata()?;
+    ensure!(
+        meta.is_dir(),
+        "Expected a Sigil workspace or session directory"
+    );
+    Ok((meta.dev(), meta.ino()))
+}
 
 impl SessionProgram {
+    pub(super) fn for_workspace(mut self) -> Result<Self> {
+        ensure!(
+            self.graph
+                .agents()
+                .get("Coder")
+                .is_some_and(|a| a.needs.get("workspace.shell") == Some(&true)),
+            "Missing optional shell declaration"
+        );
+        let cwd = std::env::current_dir()?.canonicalize()?;
+        self.workspace = Some(Arc::new(Workspace {
+            identity: identity(&cwd)?,
+            cwd,
+            session: OnceLock::new(),
+        }));
+        Ok(self)
+    }
+
+    pub(super) fn workspace_enabled(&self) -> bool {
+        self.workspace.is_some()
+    }
+
+    pub(crate) fn check_launch(
+        &self,
+        control: &crate::control::Control,
+        dir: &Path,
+        cwd: &Path,
+    ) -> Result<()> {
+        let workspace = self
+            .workspace
+            .as_ref()
+            .ok_or_else(|| anyhow!("No Sigil workspace grant"))?;
+        let (session, bound) = workspace
+            .session
+            .get()
+            .ok_or_else(|| anyhow!("Unbound Sigil session"))?;
+        ensure!(
+            control.allow_bash
+                && !control.interactive
+                && control.acp.is_none()
+                && control.task.is_none()
+                && control.check_dir.is_none()
+                && session == dir
+                && identity(dir)? == *bound
+                && workspace.cwd == cwd
+                && std::env::current_dir()?.canonicalize()? == cwd
+                && identity(cwd)? == workspace.identity,
+            "Sigil workspace grant does not match this session or directory"
+        );
+        Ok(())
+    }
+
     pub(crate) fn compact(
         &self,
         http: crate::transport::Transport<'_>,
         session: &mut crate::session::Session,
         control: &crate::control::Control,
     ) -> Result<bool> {
-        crate::agent::loopback::compact_session(&self.0, http, session, control)
+        ensure!(
+            !self.workspace_enabled(),
+            "Manual compaction requires a chat session"
+        );
+        crate::agent::loopback::compact_session(&self.graph, http, session, control)
     }
 }
 
@@ -42,7 +119,10 @@ pub(super) fn session_file() -> impl clap::builder::TypedValueParser<Value = Ses
             "Session mode requires the reviewed benchmarks/sigil/coder.sgl revision"
         );
         let program = sigil_lang::load(std::str::from_utf8(&bytes)?)?;
-        Ok(SessionProgram(std::sync::Arc::new(program)))
+        Ok(SessionProgram {
+            graph: Arc::new(program),
+            workspace: None,
+        })
     })
 }
 
@@ -72,8 +152,8 @@ pub(crate) fn check_session(
     control: &crate::control::Control,
     route: &crate::config::Route,
     session: &crate::session::Session,
-) -> Result<()> {
-    if control.session_program.is_some() {
+) -> Result<ToolGrant> {
+    if let Some(program) = &control.session_program {
         ensure!(
             route.provider == crate::config::RESPONSES,
             "Sigil sessions require the Responses provider"
@@ -82,12 +162,26 @@ pub(crate) fn check_session(
             control.context_policy == crate::agent::context::Policy::Full,
             "Sigil sessions require Full"
         );
+        if let Some(workspace) = &program.workspace {
+            ensure!(
+                session.record.agent && !session.resumed,
+                "Expected a fresh Sigil agent session"
+            );
+            if workspace.session.get().is_none() {
+                let id = identity(&session.dir.0)?;
+                workspace
+                    .session
+                    .get_or_init(|| (session.dir.0.clone(), id));
+            }
+            program.check_launch(control, &session.dir.0, &session.record.cwd)?;
+            return Ok(ToolGrant::Workspace);
+        }
         ensure!(
             !session.record.agent && !control.allow_bash,
             "Sigil sessions do not allow tools"
         );
     }
-    Ok(())
+    Ok(ToolGrant::Denied)
 }
 
 pub(crate) fn run_turn(
@@ -101,19 +195,16 @@ pub(crate) fn run_turn(
 ) -> Result<String> {
     match &control.session_program {
         None => crate::agent::run(store, settings, route, oauth, session, limit, control),
-        Some(program) => {
-            check_session(control, route, session)?;
-            crate::agent::loopback::run_session(
-                &program.0,
-                store,
-                settings,
-                route,
-                oauth,
-                session,
-                limit.min(64),
-                control,
-            )
-        }
+        Some(program) => crate::agent::loopback::run_session(
+            &program.graph,
+            store,
+            settings,
+            route,
+            oauth,
+            session,
+            limit.min(64),
+            control,
+        ),
     }
 }
 

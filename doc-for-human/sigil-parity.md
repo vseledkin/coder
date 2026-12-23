@@ -234,7 +234,7 @@ native session, not its control loop. These tests are not historical cases.
 | --- | --- | --- |
 | P-A | Task contention, queue restoration, [joint tool and reminder schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders), deadline resets, [spending admission and resume](../verification/README.md#sigil-session-spending) | Broader startup controls and multi-request spending under steering |
 | P-B | [Responses retry layers, refusal, cutoff and edited history](../verification/README.md#sigil-provider-and-edited-history), interrupted receipt recovery | Other providers, token refresh, editor-specific failure and retry paths |
-| P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts), [tool-free handoff](../verification/README.md#sigil-authority-and-native-handoff) | Real workspace and editor authority, mixed batches and arbitrary external effects |
+| P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts), [tool-free handoff](../verification/README.md#sigil-authority-and-native-handoff), [workspace print](../verification/README.md#sigil-workspace-print) | Editor and interactive authority, broader mixed failure schedules and arbitrary external effects |
 | P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload, [terminal and editor denials](../tests/cli/sigil_authority.rs) | More editor and terminal commands, tool-enabled sessions, images, MCP, cross-provider and hook lifecycle |
 
 - [Native to graph handoff](../src/agent/tool_cut.rs): begin in native print
@@ -273,29 +273,27 @@ native session, not its control loop. These tests are not historical cases.
 
 ### Tool dispatch boundary
 
-The [runtime](../crates/sigil-runtime/src/lib.rs) currently intersects the
-adapter's `fixture_tools` bit with each frame's optional `workspace.shell?`
-declaration. The [adapter](../src/agent/loopback.rs) supplies a schema only
-for an explicitly enabled fixed fixture. Its `Perform` action consumes a
-durable reservation and passes `shell::fixture` to the shared ordered runner.
-A borrowed session and the manual child have no such authority. Changing that
-single Boolean to mean general Bash would conflate two different powers:
-sending the same schema does not make the two dispatchers interchangeable.
+The [runtime](../crates/sigil-runtime/src/lib.rs) restricts a typed
+`ToolGrant` at each frame. A declaring child retains the caller's dispatcher;
+a nondeclaring child loses it. No frame can promote `Fixture` to `Workspace`.
+The [adapter](../src/agent/loopback.rs) checks agreement on send, reservation
+and ordered execution. Native Full stays independently callable.
 
-| Caller today | Advertised Bash | Execution boundary |
+| Caller | Advertised Bash | Execution boundary |
 | --- | --- | --- |
 | Script, tool-free graph, manual graph | No | No dispatcher; an unsolicited call cannot authorize itself |
-| Marked loopback task, `--loopback-tools`, declared optional shell | Yes | Fixed allowlist only, including with `--loopback-steering` |
+| Marked loopback task, `--loopback-tools`, declared optional shell | Yes | Fixed `shell::fixture` allowlist only, including with `--loopback-steering` |
+| Fresh `--agent-program FILE --allow-bash -p TASK` | Yes | Reviewed graph, Full Responses and `shell::call` under explicit print consent |
 | Native Full with applicable host permission | Yes | Native host policy and `shell::call`, independent of the graph |
 
-For **07.30** require a distinct host-owned grant before exposing a workspace
-schema or invoking a workspace dispatcher. Bind the grant to the selected
-session, workspace and host lifetime. A child must be able to narrow it, never
-promote a fixture to a workspace. Verify permission before advertisement and
-again before execution, including cancellation and grant loss after reservation.
-Keep MCP binding and editor consent separate. Recover old tool slots and charges
-without synthesizing a new grant, even on a stale checkpoint. No new positive
-Sigil grant is implemented by this review.
+The print host binds permission in memory to the launch directory and first
+session directory (paths, device and inode). Recheck before advertising,
+reserving, performing and each physical launch, including after a pre-hook.
+A duplicate call ID rejects the entire batch before reservation. Lost
+permission cannot turn a reservation into permission to launch. A pending
+receipt belongs to recovery until settlement. Directory observations are
+not race-free confinement; this is the native **unsandboxed** dispatcher.
+The print selector does not grant any ACP, MCP or interactive access.
 
 ### Executable support matrix
 
@@ -313,7 +311,8 @@ Sigil grant is implemented by this review.
 | [Console `/compact`](../tests/cli/sigil_manual.rs) | Caller-only `CompactContext` on the open session, no tools or main request | Current Full: empty history, manual retry and admission denial |
 | Print, interactive terminal, ACP | Explicit reviewed session graph, tool-free Full Responses | Current native only, local synthetic servers |
 | `run-session`, maintenance, preview | No graph replacement; native paths remain available independently | Not an interpreter fallback |
-| Live providers, real credentials, general shell, hooks, full command inventory | Not verified by the local host tests | Separate authorization for live trials |
+| [Workspace print](sigil.md#workspace-print-tasks) | Explicit fresh Full Responses print with unsandboxed Bash | Current native: ordered and skipped calls, clipping, cancellation, busy lease, interruption and tool-free resume |
+| Live providers, real credentials, interactive and editor tools, full hook and command inventory | Not verified by the local host tests | Separate authorization for live trials |
 
 The Full comparison covers 74 cases: 51 HTTP, seven steering, two manual,
 two archive failures, four summary persistence, four progress and four joint

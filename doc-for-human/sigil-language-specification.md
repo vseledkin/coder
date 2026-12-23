@@ -64,6 +64,14 @@ an empty string. This graph has no model or shell capability.
   receives no second copy of the prompt. The binding borrows the session
   for one invocation, including continuation settlement; the host retains
   its lease, cancellation flag, presentation and publication responsibilities.
+  A distinct [agent print profile](sigil.md#workspace-print-tasks) binds a
+  fresh session only. The host supplies one `ToolGrant`: `Denied`, `Fixture`
+  or `Workspace`. `workspace.shell?` preserves the inherited value, never
+  changes it. Without this declaration the frame receives `Denied` and no
+  descendant may restore the lost capability. `SendAttempt`, `ReserveBatch`
+  and `PerformOrdered` must agree on the grant. The host, not the schema,
+  selects the dispatcher and retains the command data. A grant is not a
+  graph literal, script input, prompt, receipt or persisted session flag.
   A separate manual binding accepts only the local `/compact` entry, not
   `OpenSession`. The console supplies the prepared session to `CompactContext`
   without appending a user item or authorizing a main model turn.
