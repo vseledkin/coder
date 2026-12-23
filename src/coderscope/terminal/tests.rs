@@ -1,0 +1,249 @@
+//! Drive a real session against localhost and a separate headless reader.
+
+// Rust guideline compliant 2026-08-12
+
+use super::*;
+use crate::{
+    Cli,
+    auth::Store,
+    config::Route,
+    control::Control,
+    history::Record,
+    oauth::OpenAi,
+    session::{Delivery, OpenMode, Session},
+};
+use clap::Parser;
+use scope_window::dispatch::Validator;
+use serde_json::{Value, json};
+use std::{env, fs, io::Read, process::Command, thread};
+
+fn wait_for(path: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !path.exists() {
+        assert!(Instant::now() < deadline, "missing viewer signal");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+// Re-exec only this test, never a program discovered from the workspace.
+fn read_child(path: &Path) {
+    let mut stream = pair::connect(path, crate::program::FULL_REVISION).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut validator = Validator::default();
+    let mut sends = 0;
+    let mut roots = 0;
+    let mut calls = 0;
+    loop {
+        let mut bytes = [0; 21];
+        stream.read_exact(&mut bytes).unwrap();
+        let message = Message::decode(bytes).unwrap();
+        assert!(validator.accept(message));
+        let Message::Visit(v) = message else { break };
+        if v.phase == Phase::Running {
+            match v.site {
+                1 => roots += 1,
+                32 => {
+                    assert!(v.frame > 0);
+                    calls += 1;
+                }
+                12 => {
+                    sends += 1;
+                    if Path::new("drop").exists() {
+                        drop(stream);
+                        fs::write("pending-1", []).unwrap();
+                        return;
+                    }
+                    fs::write(format!("pending-{sends}"), []).unwrap();
+                }
+                _ => (),
+            }
+        }
+    }
+    assert_eq!((sends, roots, calls), (2, 2, 2));
+    fs::write("finished", []).unwrap();
+}
+
+fn run(mode: &str) -> (Vec<Value>, Value) {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    let store = Store(home.clone());
+    fs::create_dir(store.sessions().unwrap()).unwrap();
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let settings = json!({"provider":"openai-responses","api_base":format!("http://{}",server.server_addr()),"auth":"none","model":"unpriced-local","stream":false,"request_max_retries":0,"session_titles":"off","project_instructions":false,"mid_turn_steering":false});
+    store
+        .write("config.json", settings.to_string().as_bytes())
+        .unwrap();
+    let cli = Cli::try_parse_from([
+        "coder",
+        "--session-program",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl"),
+        "--scope",
+        if mode == "off" { "off" } else { "on" },
+    ])
+    .unwrap();
+    let route = Route::new(&cli, &settings).unwrap();
+    let mut record = Record::new(&route, false, home.clone(), "").unwrap();
+    record.cwd = home.clone();
+    record.info["interactive"] = json!(true);
+    let mut session = Session::open(&store, &settings, record, OpenMode::New, false).unwrap();
+    let mut control = Control::task(&cli).unwrap();
+    control.interactive = true;
+    control.configure(&cli, &session.record.config).unwrap();
+    let watching = mode != "off";
+    if watching {
+        if mode == "drop" {
+            fs::write(home.join("drop"), []).unwrap();
+        }
+        let test = thread::current().name().unwrap().to_owned();
+        let stream = pair_child(&home, |endpoint| {
+            Command::new(env::current_exe()?)
+                .env_clear()
+                .env("CODER_TEST_CHILD_PAIR", endpoint)
+                .current_dir(&home)
+                .stdout(std::process::Stdio::null())
+                .args(["--exact", &test, "--nocapture"])
+                .spawn()
+        })
+        .unwrap();
+        control.scope = Some(Tap {
+            stream: RefCell::new(Some(stream)),
+            high: Cell::new(0),
+            session: session.record.id.clone(),
+        });
+    }
+    let viewer = home.clone();
+    let dropping = mode == "drop";
+    let requests = thread::spawn(move || {
+        let mut requests = Vec::new();
+        for n in 1..=2 {
+            let mut req = server
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+                .unwrap();
+            assert_eq!(req.url(), "/responses");
+            let data: Value = serde_json::from_reader(req.as_reader()).unwrap();
+            assert!(data["tools"].is_null() || data["tools"] == json!([]));
+            requests.push(data);
+            if watching && (n == 1 || !dropping) {
+                wait_for(&viewer.join(format!("pending-{n}")));
+            }
+            let response = json!({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"private reply"}]}],"usage":{"input_tokens":40,"output_tokens":2,"input_tokens_details":{"cached_tokens":if n==1{0}else{8}}}});
+            req.respond(
+                tiny_http::Response::from_string(response.to_string()).with_header(
+                    tiny_http::Header::from_bytes("Content-Type", "application/json").unwrap(),
+                ),
+            )
+            .unwrap();
+        }
+        requests
+    });
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let oauth = OpenAi::new(&client);
+    for text in ["private prompt", "second prompt"] {
+        control.begin();
+        session
+            .user(&store, &settings, &route, text, None, Delivery::Turn)
+            .unwrap();
+        let answer =
+            crate::program::run_turn(&store, &settings, &route, &oauth, &mut session, 2, &control)
+                .unwrap();
+        assert_eq!(answer, "private reply");
+    }
+    drop(control);
+    if mode == "on" {
+        wait_for(&home.join("finished"));
+    }
+    assert_eq!(session.meter.known_cost(), None);
+    let meta = session.meter.meta();
+    let usage = json!([
+        meta["model_calls"],
+        meta["input_tokens"],
+        meta["output_tokens"],
+        meta["cached_tokens"],
+        meta["cost_known"],
+        meta["cost_usd"]
+    ]);
+    assert_eq!(usage, json!([2, 80, 4, 8, false, 0.0]));
+    let mut requests = requests.join().unwrap();
+    let key = session.extra["session_id"].as_str().unwrap();
+    assert_eq!(key.len(), 32);
+    for request in &mut requests {
+        assert_eq!(request["prompt_cache_key"], key);
+        request["prompt_cache_key"] = json!("SESSION");
+    }
+    (requests, usage)
+}
+
+#[test]
+fn paired_turns_preserve_requests_and_usage() {
+    if let Some(path) = env::var_os("CODER_TEST_CHILD_PAIR") {
+        return read_child(Path::new(&path));
+    }
+    let baseline = run("off");
+    for mode in ["on", "drop"] {
+        assert_eq!(baseline, run(mode));
+    }
+}
+
+#[test]
+fn stalled_or_foreign_observers_lose_the_stream() {
+    let (sender, _receiver) = UnixStream::pair().unwrap();
+    sender.set_nonblocking(true).unwrap();
+    let mut stream = Some(sender);
+    for _ in 0..100_000 {
+        publish(&mut stream, Message::End);
+        if stream.is_none() {
+            break;
+        }
+    }
+    assert!(stream.is_none());
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("pair");
+    let listener = UnixListener::bind(&path).unwrap();
+    let mut client = UnixStream::connect(&path).unwrap();
+    assert_eq!(
+        pair::authorize(
+            listener.accept().unwrap().0,
+            std::process::id() + 1,
+            crate::program::FULL_REVISION
+        )
+        .unwrap_err()
+        .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(client.read(&mut [0]).unwrap(), 0);
+    for change in ["session", "hook", "tool"] {
+        let (sender, mut reader) = UnixStream::pair().unwrap();
+        let tap = Tap {
+            stream: RefCell::new(Some(sender)),
+            high: Cell::new(0),
+            session: "a".into(),
+        };
+        let store = Store(home.path().to_owned());
+        store
+            .write(
+                "config.json",
+                if change == "hook" {
+                    br#"{"hooks":{}}"#
+                } else {
+                    b"{}"
+                },
+            )
+            .unwrap();
+        assert!(!tap.permits(
+            if change == "session" { "b" } else { "a" },
+            &store,
+            if change == "tool" {
+                text::ToolGrant::Workspace
+            } else {
+                text::ToolGrant::Denied
+            }
+        ));
+        assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+    }
+}

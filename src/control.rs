@@ -20,6 +20,7 @@ use std::{
 };
 
 pub struct Control {
+    pub(crate) scope: Option<crate::coderscope::terminal::Tap>,
     pub(crate) session_program: Option<crate::program::SessionProgram>,
     pub(crate) context_policy: crate::agent::context::Policy,
     pub(crate) task: Option<crate::session::task::Runtime>,
@@ -174,6 +175,7 @@ impl Control {
 
     fn base(cancelled: Arc<AtomicBool>) -> Self {
         Self {
+            scope: None,
             task: None,
             session_program: None,
             context_policy: Default::default(),

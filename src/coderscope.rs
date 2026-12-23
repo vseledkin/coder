@@ -2,6 +2,14 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub(crate) mod terminal;
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Mode {
+    On,
+    Off,
+}
+
 use anyhow::{Context, Result, ensure};
 use nix::unistd::{Uid, User};
 use std::{
@@ -57,17 +65,18 @@ fn installed(home: &Path, cwd: &Path, uid: u32) -> Option<PathBuf> {
     None
 }
 
-fn viewer(exe: &Path, home: &Path, root: &Path) -> Command {
+fn viewer(exe: &Path, home: &Path, root: Option<&Path>) -> Command {
     let mut cmd = Command::new(exe);
-    cmd.arg("--sessions")
-        .current_dir("/")
+    cmd.current_dir("/")
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .env_clear()
-        .env("HOME", home)
-        .env("CODER_HOME", root);
+        .env("HOME", home);
+    if let Some(root) = root {
+        cmd.arg("--sessions").env("CODER_HOME", root);
+    }
     // Only the desktop connection and locale, not API keys, session grants,
     // dynamic loader settings, project configuration, or shell startup files.
     for key in [
@@ -85,21 +94,7 @@ fn viewer(exe: &Path, home: &Path, root: &Path) -> Command {
     cmd
 }
 
-pub(crate) fn open(root: Option<&Path>) -> Result<()> {
-    let root = match root {
-        Some(path) => path.to_owned(),
-        None => env::var_os("CODER_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or(env::home_dir().context("Set CODER_HOME")?.join(".coder")),
-    };
-    let root = std::path::absolute(root)?;
-    if scope_window::focus(&root)
-        .context("Scope requires a private, owner-only Coder home and a safe window lock")?
-    {
-        ui_println!("Requested Sessions refresh in Coder Scope");
-        return Ok(());
-    }
+fn executable() -> Result<(PathBuf, PathBuf)> {
     let uid = Uid::effective();
     let account = User::from_uid(uid)?.context("Cannot resolve the local desktop account")?;
     let here = env::current_dir()?.canonicalize()?;
@@ -123,8 +118,27 @@ pub(crate) fn open(root: Option<&Path>) -> Result<()> {
         env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some(),
         "Coder Scope needs a local graphical display"
     );
+    Ok((exe, account.dir))
+}
+
+pub(crate) fn open(root: Option<&Path>) -> Result<()> {
+    let root = match root {
+        Some(path) => path.to_owned(),
+        None => env::var_os("CODER_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or(env::home_dir().context("Set CODER_HOME")?.join(".coder")),
+    };
+    let root = std::path::absolute(root)?;
+    if scope_window::focus(&root)
+        .context("Scope requires a private, owner-only Coder home and a safe window lock")?
+    {
+        ui_println!("Requested Sessions refresh in Coder Scope");
+        return Ok(());
+    }
+    let (exe, home) = executable()?;
     ensure!(!root.is_symlink(), "Use a local Coder home, not a symlink");
-    let mut child = viewer(&exe, &account.dir, &root)
+    let mut child = viewer(&exe, &home, Some(&root))
         .spawn()
         .context("Cannot start Coder Scope")?;
     // Interactive commands must neither wait for the window nor leave zombies.
@@ -166,7 +180,7 @@ mod tests {
         fs::rename(&exe, &project).unwrap();
         symlink(&project, &exe).unwrap();
         assert_ne!(installed(home, &project, uid), Some(project));
-        let cmd = viewer(&exe, home, home);
+        let cmd = viewer(&exe, home, Some(home));
         assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["--sessions"]);
         assert!(cmd.get_envs().all(|(key, _)| !matches!(
             key.to_str(),

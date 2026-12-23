@@ -10,6 +10,44 @@ observation stream; Scope owns only its display. The offline `Replay` format
 is not this wire protocol. It includes fixture names that would not be safe
 to send for arbitrary programs.
 
+## Terminal push channel
+
+**Implemented separately from v1.** The [tool-free terminal](coder-scope.md#watch-a-terminal-chat)
+uses `scope-terminal/1`, a one-way stream for a dedicated child window, not
+an extension of the JSON protocol. No background daemon, discovery socket,
+window-lease authorization, session identifier, request cursor or replay.
+
+1. Only launch on explicit request for a reviewed full-screen chat. Reject
+   tools, configured hooks, CI and known SSH indicators. Recheck the chat
+   binding, denied tool grant and hook configuration before observing a turn.
+   This assumes a trusted local desktop account and installed executable;
+   ownership and permissions are not code signing. Environment indicators are
+   not proof of locality. No protection against an adversary controlling the
+   account, debugger or OS is claimed. Do not use with untrusted same-account
+   workers. Bash and editor agent profiles are not eligible.
+2. Coder temporarily binds a Unix stream in a private 0700 directory under
+   the root-owned sticky system `/tmp` outside the workspace. The path passed
+   to the child is **not** a grant. Remove the rendezvous on first accept;
+   reject the wrong effective UID or PID on either side (unreaped child and
+   spawning parent; Darwin `getpeereid`/`LOCAL_PEERPID`, Linux `SO_PEERCRED`).
+   The child sends literal `scope-terminal/1:` and the pinned 64-character
+   revision. It must echo 32 fresh random bytes and close its write half.
+   This proves liveness on the checked connection, not identity by itself.
+   The connected socket is the capability. There is no reusable secret.
+3. Coder only writes fixed 21-byte records: phase byte (1 running, 2 returned,
+   3 failed), big-endian site `u32`, visit `u64` and caller `u64`. Sites use
+   approved source order. IDs increase from one across prompts, frame zero
+   denotes a root. A nested frame names the active root. Close in stack order.
+   All zeros ends an idle stream. No arbitrary strings or host data. Caller
+   identity is explicit here; **v1 still has no caller field**.
+4. A nonblocking short or failed write drops the feed, never retries or waits
+   during dispatch. A partial/invalid record or EOF without End marks a
+   disconnect. The viewer alone buffers records, projects them through the
+   bounded producer and reader, and validates declared edges. Starting a new
+   window cannot recover earlier events. A fresh connection starts at ID one.
+
+The remaining sections describe **only the proposed v1 pull protocol**.
+
 ## Authority and transport
 
 One authenticated connection to one run on a local `AF_UNIX` stream. No TCP,

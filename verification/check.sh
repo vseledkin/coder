@@ -54,7 +54,7 @@ run_tests() {
 "$mbx_cargo" test --locked -p sigil-runtime
 # Scope runs CPU-only egui tests; neither executable starts a window here.
 mkdir "$dir/viewer"
-SCOPE_TEST_RECEIPTS="$dir/viewer" "$mbx_cargo" test --locked -p coder-observe -p coder-scope
+SCOPE_TEST_RECEIPTS="$dir/viewer" "$mbx_cargo" test --locked -p coder-observe -p coder-scope -p scope-window
 "$mbx_cargo" test --locked -p coder-scope --example scope_live
 "$mbx_cargo" tree --locked -p coder-scope --edges normal,build --prefix none > "$dir/scope-tree"
 if grep -Eq '^(coder|sigil-runtime) ' "$dir/scope-tree"; then
@@ -114,6 +114,8 @@ cp "$dir/viewer/scopeCatalog.json" "$dir/scopeCatalog.json"
 echo scopeCatalog >> "$dir/observations"
 cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
 echo scopeNavigation >> "$dir/observations"
+cp "$dir/viewer/scopeAttach.json" "$dir/scopeAttach.json"
+echo scopeAttach >> "$dir/observations"
 # The example uses a loopback Responses server (no --live) and emits numeric
 # observations from the CLI traces, production split function and quote filter.
 (cd .. && "$mbx_cargo" run --quiet --locked --example context_once -- --structured --model gpt-6.3-astra --coder "$CARGO_TARGET_DIR/debug/coder") > "$dir/semanticReplay.json"
@@ -462,6 +464,10 @@ reject_changed_observation scopeProducer "serving a future cursor" 's/8,8,9,0,1,
 reject_changed_observation scopeProducer "reading through an expired prefix" 's/1,8,3,1,1,0,0,0,0/1,8,3,1,0,8,1,8,8/'
 reject_changed_observation scopeProducer "consuming history on a prior read" 's/8,8,1,0,0,3,2,2,3/8,8,1,0,0,4,2,3,4/'
 reject_changed_observation scopeProducer "advancing an idle reader" 's/1,1,1,0,0,1,0,0,0/1,1,1,0,0,2,0,0,0/'
+reject_changed_observation scopeAttach "authorizing a foreign PID" 's/0,191,0/0,191,1/'
+reject_changed_observation scopeAttach "accepting a wrong challenge" 's/0,127,0/0,127,1/'
+reject_changed_observation scopeAttach "closing a caller before its child" 's/1,3,0/1,3,1/'
+reject_changed_observation scopeAttach "reopening a closed stream" 's/1,15,0/1,15,1/'
 reject_changed_observation scopeNavigation "using the wrong zoom step" 's/115,230,120,60/125,250,120,60/'
 reject_changed_observation scopeNavigation "changing magnification on recenter" 's/115,230,0,0/100,200,0,0/'
 reject_changed_observation scopeNavigation "resetting position with zoom" 's/100,200,103,51/100,200,0,0/'

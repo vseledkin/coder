@@ -4,6 +4,9 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub mod dispatch;
+pub mod pair;
+
 use rustix::fs::{Mode, OFlags, open, openat};
 use std::{
     fs::{self, File},

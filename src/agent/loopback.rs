@@ -912,9 +912,16 @@ pub(crate) fn run_session(
     // Match the bounded Coder graph's turn range in program.rs.
     ensure!((1..=64).contains(&limit), "Expected 1 to 64 Coder turns");
     let http = Transport::new(store, route, oauth, Some(control))?;
+    let tap = control
+        .scope
+        .as_ref()
+        .filter(|tap| tap.permits(&session.record.id, store, grant));
     let mut local = Local::new(Binding::Borrowed(session), settings, control, http, grant);
     // OpenSession binds the existing transcript. No prompt data enters the graph.
-    let report = text::execute(program, "Coder", String::new(), limit, &mut local);
+    let report = match tap {
+        Some(tap) => tap.observe(program, limit, &mut local),
+        None => text::execute(program, "Coder", String::new(), limit, &mut local),
+    };
     if local.phase == Phase::Compacting {
         crate::terminal::compacting(false);
     }

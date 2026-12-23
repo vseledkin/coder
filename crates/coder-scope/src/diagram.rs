@@ -549,7 +549,9 @@ pub(crate) fn live(
 ) -> Option<String> {
     use crate::live::Link;
     if feed.visits.is_empty() {
-        ui.weak(if feed.incomplete {
+        ui.weak(if feed.ended && !feed.incomplete {
+            "Feed closed before the first visit."
+        } else if feed.incomplete {
             "History unavailable. No active visits in the snapshot."
         } else {
             "Waiting for the first visit…"

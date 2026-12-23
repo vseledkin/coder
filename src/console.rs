@@ -326,7 +326,7 @@ pub fn run(
         } else {
             bash::resolve(store, &session, &driver.cli, launch)?
         };
-        launch = false;
+        driver.control.scope = None;
         session.set_bash(enabled)?;
         driver.control.allow_bash = enabled;
         driver.hints = Default::default();
@@ -360,6 +360,18 @@ pub fn run(
         if let Some(message) = setup_message.take() {
             ui_println!("{message}");
         }
+        if launch
+            && driver.cli.scope == Some(crate::coderscope::Mode::On)
+            && let Err(error) = crate::coderscope::terminal::attach(
+                &driver.cli,
+                &mut driver.control,
+                &session,
+                store,
+            )
+        {
+            ui_eprintln!("Live Scope unavailable: {error}");
+        }
+        launch = false;
         let mut reload_required = false;
         loop {
             crate::terminal::status(&session, &route, store);
@@ -743,6 +755,10 @@ impl Console<'_> {
                 Ok(_) => (),
             }
             s.refresh_profile(self.store, route)?;
+        }
+        if cmd == "/coderscope" && args == "live" {
+            crate::coderscope::terminal::attach(&self.cli, &mut self.control, s, self.store)?;
+            return Ok(false);
         }
         if live_command(cmd) && (cmd != "/help" || crate::terminal::enabled()) {
             Live::new(s).run(self.store, route, cmd, args)?;

@@ -53,6 +53,42 @@ refresh, not access to a session. It carries no data or authority. The lock
 is released automatically on exit. Without an accessible home, graph-only
 browsing still works. The separate live fixture does not join this browser.
 
+## Watch a terminal chat
+
+For a local, full-screen **tool-free** Sigil chat, use a matching CLI and
+installed viewer from a trusted checkout. Installation is optional for Coder,
+but required for this mode even if the standalone browser is open.
+
+```sh
+make build
+make install-scope
+./target/mbx/dev/debug/coder --session-program benchmarks/sigil/coder.sgl --scope on
+```
+
+This uses your normal Responses connection. **Sending a prompt can incur
+provider charges.** To test without a provider, use `make scope-live` instead.
+No observer starts by default. With `--session-program` you can also type
+`/coderscope live` while idle to watch subsequent turns. `--scope off` disables
+live attachment for that invocation. Plain `/coderscope` still opens Sessions.
+
+![Native terminal observer with a pending local test request at Coder.ask](../benchmarks/figures/scope-terminal.png)
+
+The dedicated **TERMINAL · READ ONLY** window starts empty. Send a message:
+Activity grows as the interpreter dispatches nodes. Click the latest visit to
+locate it in Program. `Running` at `Coder.ask` means the send has not returned;
+it does not establish a provider's internal state. `Returned` is not verification.
+**Pause view** freezes the display, not Coder. The window retains up to 256
+visits and marks incomplete history. `FEED CLOSED` means observation ended,
+not that the task passed. `DISCONNECTED` means the stream broke; any running
+cards are last observations, not current status.
+
+Closing Scope does not stop the chat. Use `/coderscope live` again to start a
+fresh window for **future turns only**, without replay. Switching chats ends
+the binding. Saved rows do not confer live access. There is no automatic
+reconnect, combined live-session list or support for Bash, ACP, print tasks,
+manual `/compact`, lifecycle hooks, or remote terminals. Attachment failure
+leaves the normal chat available. See the [pairing boundary](scope-protocol.md#terminal-push-channel).
+
 ## Navigate the graphs
 
 Each pane has a floating control bar at the lower right. From left to right:
@@ -180,7 +216,6 @@ It never displays a final receipt before that visit ends.
 ## Limits
 
 Saved sessions are listed independently from synthetic replays and checked definitions.
-`make scope-live` observes only the two bundled fixtures. Neither supports
-attachment to a production session, automatic startup with every chat, file import,
-editing, minimap, persistent history or execution controls.
-No `--scope` switch is available on the CLI yet.
+`make scope-live` observes only the two bundled fixtures. The separate
+[terminal observer](#watch-a-terminal-chat) is opt-in. Neither provides
+file import, editing, minimap, persistent history or execution controls.

@@ -81,6 +81,9 @@ struct Cli {
     /// Use the reviewed Sigil Full graph with ordinary Responses sessions (no tools, at most 64 turns)
     #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with_all=["program","allow_bash"])]
     session_program: Option<program::SessionProgram>,
+    /// Watch this tool-free Sigil terminal in a dedicated read-only Scope window
+    #[arg(long,value_enum,requires="session_program",conflicts_with_all=["plain","prompt"])]
+    scope: Option<coderscope::Mode>,
     /// Run reviewed Sigil Full on a new print task with unsandboxed Bash as you
     #[arg(long, value_name="FILE", value_parser=program::session_file(),
         requires_all=["allow_bash", "prompt"],

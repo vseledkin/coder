@@ -1,9 +1,9 @@
-//! One-way, in-process demonstration channel for the compiled-in Coder graph.
-//!
-//! Only the trusted local harness creates a pair. This is not an IPC grant.
-//! The writer has no reader handle, and a bounded queue is its only output.
+//! Bounded structural feeds for a local demonstration or a dedicated terminal.
 
 // Rust guideline compliant 2026-08-12
+
+mod terminal;
+pub use terminal::connect;
 
 use coder_observe::{
     producer::Producer,
@@ -81,7 +81,7 @@ impl Recorder {
     }
 }
 
-/// An observed edge in the local, synchronous fixture only.
+/// An observed edge in the reviewed synchronous graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link {
     /// The graph routed from a returned visit in this exact frame.
@@ -144,6 +144,8 @@ pub struct Feed {
     reader: Reader,
     names: Vec<String>,
     pub(crate) visits: BTreeMap<u64, Active>,
+    pub(crate) terminal: bool,
+    pub(crate) disconnected: bool,
     pub(crate) paused: bool,
     pub(crate) ended: bool,
     pub(crate) incomplete: bool,
@@ -214,6 +216,8 @@ pub fn channel(run: u64, retention: usize) -> Option<(Recorder, Feed)> {
             reader,
             names,
             visits: BTreeMap::new(),
+            terminal: false,
+            disconnected: false,
             paused: false,
             ended: false,
             incomplete: false,
@@ -258,6 +262,7 @@ impl Feed {
                     Err(TryRecvError::Empty) => break,
                     _ => {
                         self.ended = true;
+                        self.disconnected = true;
                         self.incomplete = true;
                         break;
                     }
@@ -269,6 +274,7 @@ impl Feed {
         }
         if self.cursor() != self.source.through() && !self.commit() {
             self.reader.disconnect();
+            self.disconnected = true;
             self.incomplete = true;
             self.ended = true;
         }

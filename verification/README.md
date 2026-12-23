@@ -1947,6 +1947,26 @@ send edge. Tests cover missing frame metadata, invalid routes, active calls
 across polls and clearing stale predecessors after a resnapshot. This is a
 local synchronous fixture, not a causal-link extension to the v1 protocol.
 
+### Scope terminal attachment
+
+[ScopeAttach](Coder/ScopeAttach.lean) models explicit terminal eligibility,
+peer checks and a synchronous two-level stack over decoded events. Proofs
+cover exact closes, rejection without mutation, stack depth, monotone IDs
+and final closure. `scopeAttach` compares ten guard combinations and fifteen
+record admissions from [Rust](../crates/scope-window/src/pair.rs), including
+crossed returns, wrong frames, skipped IDs and premature end. Mutations change
+PID, challenge, nesting and finality decisions. The model assumes credential
+and challenge evidence; it does not prove OS security, byte decoding or
+finite counter limits. Additional Rust tests cover malformed bytes and overflow.
+
+[Session tests](../src/coderscope/terminal/tests.rs) use a separate headless
+reader process and localhost Responses provider. They compare two actual
+Sigil turns off, connected and dropped mid-send, checking the session cache
+key before normalizing it, the request bodies, answers, measured reads and
+unknown price. They exercise pairing and the turn path, not installed binary
+lookup. PTY tests check refusals; manual macOS evidence uses a disposable
+installation prefix. No provider traffic outside localhost or cost claim.
+
 ### Scope desktop controls
 
 [ScopeCatalog](Coder/ScopeCatalog.lean) specifies a metadata-only projection,

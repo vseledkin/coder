@@ -126,7 +126,10 @@ impl Live {
                 );
             }
             "/coderscope" => {
-                ensure!(args.is_empty(), "Use /coderscope without arguments");
+                ensure!(
+                    args.is_empty(),
+                    "Use /coderscope without arguments, or /coderscope live while idle"
+                );
                 crate::coderscope::open(Some(&store.0))?;
             }
             "/status" => {

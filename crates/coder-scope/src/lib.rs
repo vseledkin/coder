@@ -163,7 +163,11 @@ impl Scope {
             ui.heading(RichText::new("Coder Scope").color(LILAC));
             ui.separator();
             if let Some(feed) = &mut self.feed {
-                ui.label("coder.sgl  /  SCRIPTED HOST");
+                ui.label(if feed.terminal {
+                    "coder.sgl  /  TERMINAL · READ ONLY"
+                } else {
+                    "coder.sgl  /  SCRIPTED HOST"
+                });
                 if ui
                     .button(if feed.paused {
                         "Resume view"
@@ -218,10 +222,16 @@ impl Scope {
             }
             ui.label(
                 RichText::new(if let Some(feed) = &self.feed {
-                    if feed.paused {
+                    if feed.disconnected {
+                        "DISCONNECTED"
+                    } else if feed.paused {
                         "PAUSED VIEW"
                     } else if feed.pending() {
-                        "LIVE FIXTURE"
+                        if feed.terminal {
+                            "CONNECTED"
+                        } else {
+                            "LIVE FIXTURE"
+                        }
                     } else {
                         "FEED CLOSED"
                     }
@@ -623,7 +633,7 @@ impl eframe::App for Desktop {
     }
 }
 
-/// Open the offline viewer or watch isolated in-process fixture feeds.
+/// Open the offline viewer or watch isolated read-only feeds.
 ///
 /// # Errors
 /// Returns native window and graphics initialization errors from eframe.
