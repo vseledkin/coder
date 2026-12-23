@@ -42,7 +42,7 @@ const REPAIRS: [&str; 10] = [
 ];
 const PAUSE: &str = "printf alpha; exec /bin/sleep 1";
 
-fn call(id: &str, cmd: &str) -> Value {
+pub(super) fn call(id: &str, cmd: &str) -> Value {
     json!({"type":"function_call","call_id":id,"name":"bash","arguments":json!({"command":cmd,"description":"Run the fixed local fixture operation"}).to_string()})
 }
 // Inject an edit while the first tool response is still in flight. The
@@ -123,7 +123,7 @@ fn response(case: &str, n: usize) -> Result<Value> {
 
 // Normalize only the timed suffix of completed fixture calls. Do not hide
 // output, exit status, tool ID, skipped slots, order or cutoff notices.
-fn normalize(items: &mut Value) -> Result<Vec<u64>> {
+pub(super) fn normalize(items: &mut Value) -> Result<Vec<u64>> {
     let mut slots = vec![];
     for item in items.as_array_mut().context("missing native history")? {
         if item["type"] != "function_call_output" {
@@ -174,7 +174,7 @@ struct Capture {
     row: Vec<u64>,
 }
 
-fn launch(
+pub(super) fn launch(
     bin: &Path,
     mode: Mode<'_>,
     root: &Path,

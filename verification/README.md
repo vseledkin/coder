@@ -1431,3 +1431,18 @@ missing result. The [tool rows](Coder/Sigil/Tools.lean) include a real failed
 checkpoint write; the final row appends the failing exit flag and usage rows
 posted before restart. Mutations also test losing older IDs, duplicate outbox
 posting, false usage completeness and repeated archive creation.
+
+
+### Sigil progress
+
+[SigilProgress](Coder/Sigil/Progress.lean) reuses `Coder.Progress` to model
+polling, visibility, resets, bounded reminders and same-turn retries. The
+visible/silent schedule agrees with `Progress.requests`. `sigilProgress`
+compares four [CLI scenarios](../benchmarks/sigil/README.md#progress-reminders).
+Each row starts with progress visits, physical requests, usage events, completed
+tools and reminder count, then contains cumulative notes in each request and
+individual reminder numbers in journal order. `sigilClock` separately checks
+the host helper at controlled instants: `0,1,0,2,0,1`. Zero means no note.
+Mutations test premature emission, lost resets, missing or disabled notes,
+resend polling and an extra turn past the cap. No live-provider timing or
+joint steering-and-shell session is inferred from these separate tests.

@@ -156,7 +156,7 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 
 - [x] **07.21 · Archive failure** [Block an archive write](../benchmarks/sigil/README.md#archive-write-failure) after a summary receipt. Compare automatic and forced recovery, original messages, durable accounting and failure status. Do not infer atomicity after later writes.
 - [x] **07.22 · Persistence** Exercise the [bounded fault matrix](#0722-fault-matrix--bounded-evidence) for transcript, metadata, checkpoint and journal failures. Compare accepted history and unresolved billing by ID. Process-level publication remains in 07.25.
-- [ ] **07.23 · Progress** Check reminder timing, resets on queued delivery and suppression on reasoning resends with controlled time.
+- [x] **07.23 · Progress** Compare [four reminder schedules](../benchmarks/sigil/README.md#progress-reminders) and the queued-reset helper under controlled time. The CLI does not combine steering and tool grants.
 - [ ] **07.24 · Measurement** Report interpreter overhead separately from provider and process time after matching behavior. Keep native Full independently callable.
 - [ ] **07.25 · Host acceptance** Compare terminal and ACP session ownership, cancellation and resume. Require a separate authorization decision before live-provider trials; report remaining P-A, P-B, P-T and P-H gaps.
 
@@ -193,6 +193,12 @@ storage-status exceptions. Lean audited 713 declarations and checked 30 source
 files and 179 behavior comparisons, with 213 mutations rejected. The root
 inventory contained 584 Rust results plus 11 reference tests and the minimal
 TLS rerun. Both benchmarks and `make check` passed.
+
+**07.23 verification:** 70 Full cases matched current native, including 68
+matches against historical master and the same two storage-status exceptions.
+Lean audited 720 declarations and checked 30 source files and 181 behavior
+comparisons, with 219 mutations rejected. Both benchmarks and `make check`
+passed, including 585 root Rust results and the interpreter regressions.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

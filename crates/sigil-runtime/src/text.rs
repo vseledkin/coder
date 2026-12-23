@@ -19,6 +19,8 @@ pub enum Action<'a> {
     DrainSteering {
         first: bool,
     },
+    /// Poll for a progress reminder once per admitted outer turn.
+    BeforeRequest,
     AutomaticGate,
     OverflowGate,
     Summary(SummaryOp),

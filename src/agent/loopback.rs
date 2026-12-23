@@ -13,6 +13,7 @@ use crate::{
     control::Control,
     history::Record,
     oauth::OpenAi,
+    progress::Reminder,
     session::{OpenMode, Session, task},
     transport::Transport,
 };
@@ -20,7 +21,9 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use sigil_lang::Program;
 use sigil_runtime::text::{self, Action, Adapter, Observation, SummaryOp};
-use std::{fs, num::NonZeroU16, os::unix::fs::DirBuilderExt, path::Path, process::ExitCode};
+use std::{
+    fs, num::NonZeroU16, os::unix::fs::DirBuilderExt, path::Path, process::ExitCode, time::Instant,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Fixture {
@@ -75,6 +78,7 @@ enum Phase {
     Replaced,
     Measured,
     Admitted,
+    Polled,
     Prepared,
     Guarded,
     Restoring,
@@ -89,6 +93,27 @@ enum Phase {
     Closed,
 }
 
+#[derive(Default)]
+struct Progress(Option<Reminder>);
+
+impl Progress {
+    fn queued(&mut self, now: Instant) {
+        if let Some(reminder) = &mut self.0 {
+            *reminder = Reminder::new(now);
+        }
+    }
+
+    fn due(&mut self, now: Instant) -> Option<u8> {
+        self.0.as_mut()?.due(now)
+    }
+
+    fn observe(&mut self, visible: bool, now: Instant) {
+        if let Some(reminder) = &mut self.0 {
+            reminder.observe(visible, now);
+        }
+    }
+}
+
 struct Local<'a> {
     path: &'a Path,
     prompt: &'a str,
@@ -101,6 +126,7 @@ struct Local<'a> {
     turn: Option<Turn>,
     usage: Option<Value>,
     phase: Phase,
+    progress: Progress,
     answer: Option<String>,
     batch: crate::compaction::graph::Batch,
     latched: bool,
@@ -162,6 +188,9 @@ impl Local<'_> {
             super::check_cost(&s, self.control)?;
             task::append_prompt(&mut s, route, prompt)?;
             super::prepare_context(&mut s, self.control.context_policy);
+            if s.record.agent && s.record.config["progress_updates"] == true {
+                self.progress = Progress(Some(Reminder::new(Instant::now())));
+            }
         }
         self.session = Some(s);
         self.control.begin();
@@ -181,6 +210,7 @@ impl Local<'_> {
             for input in inputs {
                 s.submit_queued(self.http.store, &Value::Null, route, &input, true)?;
             }
+            self.progress.queued(Instant::now());
             s.log(json!({"type":"model_call","steered":true}))?;
         }
         Ok(())
@@ -236,8 +266,10 @@ impl Local<'_> {
                 };
             }
             (Phase::Checked, Action::DrainSteering { first }) => {
-                if !first {
-                    super::deliver_queue(self.control, s, self.http.store, &Value::Null, route)?;
+                if !first
+                    && super::deliver_queue(self.control, s, self.http.store, &Value::Null, route)?
+                {
+                    self.progress.queued(Instant::now());
                 }
                 self.phase = Phase::SteeringDrained;
             }
@@ -289,7 +321,13 @@ impl Local<'_> {
                 self.checkpoint = None;
                 self.phase = Phase::Idle;
             }
-            (Phase::Admitted, Action::Prepare) => {
+            (Phase::Admitted, Action::BeforeRequest) => {
+                if let Some(count) = self.progress.due(Instant::now()) {
+                    s.progress_reminder(route, count)?;
+                }
+                self.phase = Phase::Polled;
+            }
+            (Phase::Polled, Action::Prepare) => {
                 if !self.resent {
                     s.log(json!({"type":"model_call","turn":s.meter.meta()["turn"].as_u64().unwrap_or(0)+1,"model":route.model}))?;
                 }
@@ -368,7 +406,8 @@ impl Local<'_> {
                 }
                 self.control.discard_stream();
                 self.resent = true;
-                self.phase = Phase::Admitted;
+                // Rebuild the view in the same turn without polling again.
+                self.phase = Phase::Polled;
             }
             (Phase::Unresolved, Action::Decode) => {
                 return Err(crate::transport::InvalidReasoning.into());
@@ -513,6 +552,7 @@ impl Local<'_> {
                 {
                     return Ok(Observation::Skip);
                 }
+                // The visible final answer already reset the progress interval.
                 self.answer = None;
                 self.phase = Phase::Idle;
                 return Ok(Observation::Delivered);
@@ -520,9 +560,11 @@ impl Local<'_> {
             (Phase::Accepted, Action::Reserve) if !self.tools.is_empty() => {
                 let turn = self.turn.as_mut().context("No tool turn")?;
                 ensure!(!turn.calls.is_empty(), "Missing tool calls");
-                if crate::progress::visible(&turn.text) {
+                let visible = crate::progress::visible(&turn.text);
+                if visible {
                     s.log(json!({"type":"assistant","text":turn.text}))?;
                 }
+                self.progress.observe(visible, Instant::now());
                 self.reservation = Some(super::reserve(s, route, turn)?);
                 self.phase = Phase::Reserved;
             }
@@ -553,6 +595,9 @@ impl Local<'_> {
                 }
                 if complete && !visible {
                     turn.items.retain(|item| item["role"] == "user");
+                } else if turn.calls.is_empty() {
+                    // Tool replies were observed before reservation. Empty retries don't count.
+                    self.progress.observe(visible, Instant::now());
                 }
                 turn.record_cutoff(route)?;
                 let usage = self.usage.take().context("Missing receipt")?;
@@ -624,7 +669,7 @@ pub(crate) fn run(
                     | "max_output_tokens"
                     | "max_cost_usd"
                     | "pricing_per_token"
-            ),
+            ) || (key == "progress_updates" && fixture == Fixture::Tools && value.is_boolean()),
             "Unsupported loopback policy setting"
         );
         settings[key] = value;
@@ -679,6 +724,7 @@ pub(crate) fn run(
         turn: None,
         usage: None,
         phase: Phase::Idle,
+        progress: Progress::default(),
         answer: None,
         batch: Default::default(),
         latched: false,
@@ -808,4 +854,28 @@ pub(crate) fn run(
     } else {
         ExitCode::SUCCESS
     })
+}
+
+#[test]
+fn progress_clock() {
+    let start = Instant::now();
+    let at = |seconds| start + std::time::Duration::from_secs(seconds);
+    let mut progress = Progress(Some(Reminder::new(start)));
+    let mut row = Vec::new();
+    let mut poll = |progress: &mut Progress, seconds| {
+        row.push(progress.due(at(seconds)).unwrap_or(0));
+    };
+    poll(&mut progress, 60);
+    progress.observe(false, at(60));
+    poll(&mut progress, 60);
+    progress.observe(false, at(61));
+    poll(&mut progress, 119);
+    poll(&mut progress, 120);
+    progress.observe(false, at(121));
+    progress.queued(at(122));
+    poll(&mut progress, 182);
+    progress.observe(false, at(182));
+    poll(&mut progress, 182);
+    assert_eq!(row, [0, 1, 0, 2, 0, 1]);
+    crate::receipts::observe("sigilClock.json", &[row]);
 }

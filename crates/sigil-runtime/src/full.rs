@@ -63,7 +63,10 @@ impl Host<'_> {
                 self.notify(Action::DrainSteering { first: turn == 1 })?;
                 "ready"
             }
-            "BeforeRequest" => "ready",
+            "BeforeRequest" => {
+                self.notify(Action::BeforeRequest)?;
+                "ready"
+            }
             "ProjectionGuard" => match self.adapter.as_deref_mut() {
                 None => "ready",
                 Some(host) => match host.perform(Action::ProjectionGuard)? {

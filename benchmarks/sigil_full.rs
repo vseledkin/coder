@@ -14,6 +14,8 @@ mod checkpoint;
 mod compact;
 #[path = "sigil/manual.rs"]
 mod manual;
+#[path = "sigil/progress.rs"]
+mod progress;
 #[path = "sigil/projection.rs"]
 mod projection;
 #[path = "sigil/steering.rs"]
@@ -68,6 +70,8 @@ struct Args {
     billing_observations: Option<PathBuf>,
     #[arg(long)]
     replacement_observations: Option<PathBuf>,
+    #[arg(long)]
+    progress_observations: Option<PathBuf>,
 }
 
 #[derive(PartialEq)]
@@ -146,6 +150,14 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
         root.path().join("invalid.json"),
         br#"{"context_policy":"invented"}"#,
     )?;
+    fs::write(
+        root.path().join("progress.json"),
+        br#"{"progress_updates":true}"#,
+    )?;
+    fs::write(
+        root.path().join("bad-progress.json"),
+        br#"{"progress_updates":"yes"}"#,
+    )?;
     let missing = root.path().join("missing.sgl");
     fs::write(
         &missing,
@@ -158,6 +170,8 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
         vec!["--script", "-"],
         vec!["--loopback-turns", "65"],
         vec!["--loopback-policy", "unsafe.json"],
+        vec!["--loopback-policy", "progress.json"],
+        vec!["--loopback-policy", "bad-progress.json", "--loopback-tools"],
         vec!["--loopback-policy", "invalid.json"],
         vec!["--loopback-tools"],
         vec!["--loopback-compact"],
@@ -620,6 +634,10 @@ fn main() -> Result<()> {
             .cloned(),
     );
     ensure!(scenarios.len() == 6, "incomplete comparison inventory");
+    let reminders = progress::compare(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.progress_observations {
+        fs::write(path, serde_json::to_vec(&reminders)?)?;
+    }
     let billing = billing::compare(&bin, &program, master.as_deref())?;
     if let Some(path) = args.billing_observations {
         fs::write(path, serde_json::to_vec(&billing)?)?;

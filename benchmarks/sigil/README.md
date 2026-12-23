@@ -136,6 +136,33 @@ SIGINT instead exits 130: the first slot says `bash: Interrupted` without
 an exit code, its output file already contains `alpha`, and the second slot
 remains a placeholder. Only the graph runs the additional command-denial case. No price is inferred.
 
+### Progress reminders
+
+The loopback policy accepts `{"progress_updates":true}` only with
+`--loopback-tools`. The default is off. Invalid types and activation without
+the fixed tool fixture fail locally. The graph's `BeforeRequest` site samples
+the native scheduler after admission, before constructing the request view.
+Notes are persisted with `Session::progress_reminder`; they do not launch a
+request. Neither graph input nor a provider reply can set a clock.
+
+[Four local comparisons](progress.rs) use fixed tools, isolated homes and
+native controls including the historical binary. The comparison checks the
+ordered requests, note text and position, usage, journal, transcript, output
+files, exits and (for Sigil) graph visits. They finish before the 60-second
+threshold; numbers below are one-based.
+
+| Schedule | Expected observation |
+| --- | --- |
+| Eleven tool replies then answer | Reminders on requests 6 and 12, numbered 1 then 1. Visible text on reply 6 resets the budget; ANSI whitespace and zero-width characters do not. |
+| Disabled, five silent tools then answer | Six requests with no reminder. |
+| Silent tools, reasoning rejection on request 6 | Seven sends but six outer turns and six receipts. Request 7 reuses the existing reminder after the reasoning repair. |
+| Five silent replies, five-turn limit | A note would be due on another turn. No poll, note or request beyond the limit. |
+
+The separate root test `agent::loopback::progress_clock` drives the host
+scheduler at synthetic monotonic instants. It tests the 59/60-second boundary,
+no note before a silent response, and the budget reset for queued delivery.
+It neither sleeps for a minute nor combines WebSockets with shell authority.
+
 ### Repair and projection
 
 [Ten additional Full comparisons](tools.rs) begin with one fixed tool call.
@@ -238,7 +265,7 @@ session, summary prompts, tariff, caps and archive; the graph cannot provide
 any of those as credentials or handles. The native control uses its own loop.
 
 For manual testing, pass `--loopback-policy FILE` on **each** fixture launch.
-It accepts only `context_policy`, `compaction`, `context_window`, `max_output_tokens`,
+Apart from [tool progress](#progress-reminders), it accepts only `context_policy`, `compaction`, `context_window`, `max_output_tokens`,
 `pricing_per_token` and `max_cost_usd` using native task settings. Example:
 
 ```json
