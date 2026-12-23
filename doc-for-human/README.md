@@ -37,6 +37,7 @@
 - [Scope observation protocol v1: read-only frames and recovery](scope-protocol.md)
 - [Coder Scope: browse sessions, navigate graphs and watch Sigil terminals](coder-scope.md)
 - [Sigil agent language and Coder Scope desktop design](sigil.md)
+- [Edit Sigil files in Winc](../editors/winc/sigil/README.md)
 
 - [Run bounded tasks and process JSON output](scripting.md)
 - [Add skills and MCP servers](skills-mcp.md)

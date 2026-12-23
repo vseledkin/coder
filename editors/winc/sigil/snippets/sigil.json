@@ -1,0 +1,67 @@
+{
+  "Sigil file": {
+    "prefix": ["sigil"],
+    "body": [
+      "sigil 0",
+      "",
+      "agent ${1:Name} {",
+      "\tinput ${2:text} : ${3:Text}",
+      "\toutput ${4:result} : ${5:Text}",
+      "",
+      "\tnode ${6:copy} : ${7:Identity} { ${8:value} = input.$2 }",
+      "",
+      "\tstart -> $6",
+      "\t$6.${9:done} -> success($4 = $6.${10:value})$0",
+      "}"
+    ],
+    "description": "A complete file with one agent"
+  },
+  "Agent": {
+    "prefix": ["agent"],
+    "body": [
+      "agent ${1:Name} {",
+      "\tinput ${2:text} : ${3:Text}",
+      "\toutput ${4:result} : ${5:Text}",
+      "",
+      "\tnode ${6:copy} : ${7:Identity} { ${8:value} = input.$2 }",
+      "",
+      "\tstart -> $6",
+      "\t$6.${9:done} -> success($4 = $6.${10:value})$0",
+      "}"
+    ],
+    "description": "An agent definition"
+  },
+  "Input port": {
+    "prefix": ["input"],
+    "body": "input ${1:name} : ${2:Text}$0",
+    "description": "An input port"
+  },
+  "Output port": {
+    "prefix": ["output"],
+    "body": "output ${1:name} : ${2:Text}$0",
+    "description": "An output port"
+  },
+  "Node": {
+    "prefix": ["node"],
+    "body": "node ${1:name} : ${2:Identity} { ${3:value} = ${4:input.text} }$0",
+    "description": "A node with one binding"
+  },
+  "Edge": {
+    "prefix": ["edge"],
+    "body": "${1:site}.${2:done} -> ${3:target}$0",
+    "description": "An edge to another node"
+  },
+  "Guarded edges": {
+    "prefix": ["when"],
+    "body": [
+      "${1:site}.${2:done} -> ${3:target} when $1.${4:count} < ${5:3}",
+      "$1.$2 -> fail ${6:Exhausted} otherwise$0"
+    ],
+    "description": "A guarded edge and its fallback"
+  },
+  "Success": {
+    "prefix": ["success"],
+    "body": "success(${1:result} = ${2:site}.${3:value})$0",
+    "description": "A success exit"
+  }
+}

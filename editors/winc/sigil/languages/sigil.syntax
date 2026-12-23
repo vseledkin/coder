@@ -1,0 +1,42 @@
+# Sigil 0. Follows crates/sigil-lang/src/parse.rs and
+# doc-for-human/sigil-language-specification.md, section 2.
+language sigil
+name Sigil
+extensions sgl
+comment line "//"
+indent-after "{("
+indent-unit "    "
+
+keywords keyword
+  sigil agent input output host needs node start fail success when otherwise each
+keywords builtin
+  true false
+
+# The first matching role wins.
+role word after "." -> property
+role word after agent -> type
+role word after input output -> property
+role word after node -> variable
+role word before "." -> variable
+role word before "=" -> property
+role word capitalized -> type
+
+mode code
+  /[ \t\r]+/   skip
+  /\/\/.*/   comment
+  /"/   string push string
+  /[0-9][A-Za-z0-9_]*/   number
+  /[A-Za-z_][A-Za-z0-9_]*/   word
+  /->/   text push target
+  />=|==/   text
+  /[{}():,=.<>?]/   text
+
+# The site after an arrow. Keywords such as fail and success stay keywords.
+mode target eol-pop fallthrough
+  /[ \t\r]+/   skip
+  /[A-Za-z_][A-Za-z0-9_]*/   word else variable pop
+
+mode string kind string eol-pop
+  /\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4})/   escape
+  /"/   string pop
+  /[^"\\]+/   string
