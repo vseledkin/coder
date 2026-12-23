@@ -244,10 +244,35 @@ program and frozen historical control are unchanged.
 
 #### Next production comparisons
 
-- [ ] **07.26 · P-A** Compare spending denial before the first prompt, after a completed request and on resume. Check unpriced and incomplete usage, provider quotes, pending input and number of physical requests.
+- [x] **07.26 · P-A** Compare spending denial before the first prompt, after a completed request and on resume. Check unpriced and incomplete usage, provider quotes, pending input and number of physical requests.
 - [ ] **07.27 · P-B** Compare Responses retries, refusals, edited history, request repair and cache continuity through the ordinary session binding. Use only local providers and synthetic authentication failures.
 - [ ] **07.28 · P-T** Exercise additional launch, result and journal interruptions using fixed fixtures before considering real tool authority. Keep unconfirmed effects distinct from unlaunched calls.
 - [ ] **07.29 · P-H** Revisit tool and editor capabilities, prompt steering with progress reminders and manual compaction. Do not infer authority from a loaded graph, old session flags or the ACP test harness.
+
+**07.26 evidence:** [Twelve print schedules and a queued PTY follow-up](../tests/cli/sigil_spending.rs)
+compare native Full with the reviewed session controller. A two-cent cap
+blocks another request after a two- or three-cent provider quote. A one-cent
+quote permits a single one-cent retry, not a third send on restart. Missing
+usage and unpriced complete usage both block a capped session. The [editor
+comparison](../tests/cli/spending.rs) repeats seven existing ACP cases and
+checks five invalid settings at print startup. [Lean](../verification/README.md#sigil-session-spending)
+checks cumulative admission and restoration, not provider tariff accuracy.
+
+**07.26 verification:** 747 audited declarations, 594 root Rust results,
+11 reference results and the minimal TLS rerun. `make check` passed with
+30 source files, 191 behavior comparisons and 246 rejected mutations. This
+extension adds tests and models only; the production binary is unchanged.
+
+**07.27 exploratory observation, not a gate:** A disposable local Responses
+server returned only HTTP 503 to a non-streaming print session. Native Full
+and the reviewed session graph both sent twice with `request_max_retries: 1`
+and no advice. With `Retry-After: 0.01` and five stream retries each sent 12
+times: initial batch plus five more batches, two attempts per batch. Zero
+stream retries gave two sends. A cumulative `retry_budget_s` of `0.02` gave
+three sends; `0.005` allowed only the initial attempt. No completed usage
+receipt was reported. Keep physical attempts separate from user prompts,
+outer turns and ledger entries. Reproduce these observations in the permanent
+suite against [Retry](../verification/Coder/Retry.lean) before closing 07.27.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

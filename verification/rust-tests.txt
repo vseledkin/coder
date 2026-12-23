@@ -602,3 +602,5 @@ core sigil::unsolicited_tool_never_runs
 core sigil_terminal::interrupt_and_resume sigilTerminal
 core acp::sigil_session_isolation sigilAcp
 core terminal::sigil_suppresses_but_does_not_revoke_shell_consent sigilGrants
+core sigil_spending::retry_and_resume sigilSpending
+core sigil_spending::blocked_followup_returns_to_composer sigilDeferred

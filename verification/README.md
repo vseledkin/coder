@@ -1510,3 +1510,30 @@ model existing usage records, not a new tariff. The publication probe checks
 measured cache reads of eight then zero. Interrupted host streams have no
 completed usage receipt; the tests infer neither a free call nor a price.
 See the [acceptance gaps](../doc-for-human/sigil-parity.md#host-acceptance-gaps).
+
+### Sigil session spending
+
+[SigilSpending](Coder/Sigil/Spending.lean) uses the shared [admission
+policy](Coder/Spending.lean) on supplied amounts in cents, not a new price
+estimate. A completed blank can require another request in the same prompt.
+A fresh process can accept another prompt only if the same ledger allows it.
+The model proves that a blocked ledger admits neither, that a capped retry
+requires a known total below the limit, and that blocked pending text returns
+to the composer in order.
+
+- `sigilSpending` compares [twelve native and graph print histories](../tests/cli/sigil_spending.rs).
+  Columns: initial and resumed decisions (0 successful, 1 cap, 2 unknown),
+  sends before and after reopen, total calls, recorded prompts, known cost,
+  complete usage, first cache measurement present and cumulative cached tokens.
+  Each scenario runs with a direct answer and with an initial blank. The first
+  priced call reports 40 input, eight cached, zero writes and two output;
+  subsequent calls report measured zero reads. The tests check provider quotes,
+  journal entries and normalized requests before emitting the graph rows.
+- `sigilDeferred` compares PTY user entries, usage events, results, restored
+  drafts and unwanted transcript copies after the first answer consumes the cap.
+- [ACP and startup](../tests/cli/spending.rs) compare the graph with existing
+  native `spending` editor rows (including an image on the next prompt) and
+  check the five invalid settings from `spendingData` before any request.
+
+No aggregate price is inferred from an incomplete ledger. The budget checks
+use quotes as inputs. They do not prove a cache saving or price a live model.

@@ -33,6 +33,7 @@ import Coder.Sigil.Overhead
 import Coder.Sigil.Lease
 import Coder.Sigil.PublishCut
 import Coder.Sigil.Session
+import Coder.Sigil.Spending
 import Coder.Sigil.Hosts
 import Coder.Sigil.Manual
 import Coder.Sigil.Checkpoint

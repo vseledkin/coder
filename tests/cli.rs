@@ -58,6 +58,8 @@ mod runtime;
 mod setup;
 #[path = "cli/sigil.rs"]
 mod sigil;
+#[path = "cli/sigil_spending.rs"]
+mod sigil_spending;
 #[path = "cli/sigil_terminal.rs"]
 mod sigil_terminal;
 #[path = "cli/skill_parity.rs"]
