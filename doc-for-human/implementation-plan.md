@@ -245,8 +245,8 @@ program and frozen historical control are unchanged.
 #### Next production comparisons
 
 - [x] **07.26 · P-A** Compare spending denial before the first prompt, after a completed request and on resume. Check unpriced and incomplete usage, provider quotes, pending input and number of physical requests.
-- [ ] **07.27 · P-B** Compare Responses retries, refusals, edited history, request repair and cache continuity through the ordinary session binding. Use only local providers and synthetic authentication failures.
-- [ ] **07.28 · P-T** Exercise additional launch, result and journal interruptions using fixed fixtures before considering real tool authority. Keep unconfirmed effects distinct from unlaunched calls.
+- [x] **07.27 · P-B** Compare Responses retries, refusals, edited history, request repair and cache continuity through the ordinary session binding. Use only local providers and synthetic authentication failures.
+- [x] **07.28 · P-T** Exercise additional launch, result and journal interruptions using fixed fixtures before considering real tool authority. Keep unconfirmed effects distinct from unlaunched calls.
 - [ ] **07.29 · P-H** Revisit tool and editor capabilities, prompt steering with progress reminders and manual compaction. Do not infer authority from a loaded graph, old session flags or the ACP test harness.
 
 **07.26 evidence:** [Twelve print schedules and a queued PTY follow-up](../tests/cli/sigil_spending.rs)
@@ -263,7 +263,7 @@ checks cumulative admission and restoration, not provider tariff accuracy.
 30 source files, 191 behavior comparisons and 246 rejected mutations. This
 extension adds tests and models only; the production binary is unchanged.
 
-**07.27 exploratory observation, not a gate:** A disposable local Responses
+**07.27 evidence:** A disposable local Responses
 server returned only HTTP 503 to a non-streaming print session. Native Full
 and the reviewed session graph both sent twice with `request_max_retries: 1`
 and no advice. With `Retry-After: 0.01` and five stream retries each sent 12
@@ -271,8 +271,24 @@ times: initial batch plus five more batches, two attempts per batch. Zero
 stream retries gave two sends. A cumulative `retry_budget_s` of `0.02` gave
 three sends; `0.005` allowed only the initial attempt. No completed usage
 receipt was reported. Keep physical attempts separate from user prompts,
-outer turns and ledger entries. Reproduce these observations in the permanent
-suite against [Retry](../verification/Coder/Retry.lean) before closing 07.27.
+outer turns and ledger entries. The [permanent suite](../verification/README.md#sigil-provider-and-edited-history)
+checks 17 provider schedules and seven edited or repaired histories. It
+separates advised 429 stream recovery from 503 request batches, checks a
+synthetic 401 without credentials and follows a saved exchange through
+three fresh processes. This does not certify token refresh or other providers.
+
+**07.28 evidence:** [Seven process exits](../verification/README.md#sigil-tool-process-cuts)
+distinguish reservation, start, shell return, saved result, journal end,
+usage posting and transcript commit. The same test-only cuts run through
+native Full and fixed-tool graph dispatch. A visible effect before its
+checkpoint retains the interruption warning. Neither path relaunches the
+call, and the original billing ID posts once. Real session tools remain off.
+
+**07.27–07.28 verification:** 768 audited declarations, 597 root Rust
+results, 11 reference results and the minimal TLS rerun. Both benchmarks
+and `make check` passed with 30 source files, 194 behavior comparisons and
+262 rejected mutations. The new tests compare current controllers and do
+not change the historical denominator or add production fault switches.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

@@ -1537,3 +1537,64 @@ to the composer in order.
 
 No aggregate price is inferred from an incomplete ledger. The budget checks
 use quotes as inputs. They do not prove a cache saving or price a live model.
+
+### Sigil provider and edited history
+
+[Provider](Coder/Sigil/Provider.lean) and the [print processes](../tests/cli/sigil_provider.rs)
+cover 17 local Responses schedules. `sigilProvider` records status (done,
+error, refusal), physical sends, request retries, stream retries, postings,
+graph events, successful graph events and measured reads. The attempts and
+ordered retry labels are observed separately on the wire and in JSON output.
+A cutoff starts another outer turn. Invalid and refused completed envelopes
+still have one receipt. Refused text is absent from assistant history, output,
+metadata and the result file. No price is inferred from transport failures.
+
+The first model put 429 and 503 in the same request batch. Rust's two
+controllers both reported a **stream** retry on advised 429. The shared
+[Retry](Coder/Retry.lean) policy excludes stream causes from the batch rule.
+`throttle_budget` bounds these retries separately. An unadvised, generic 429
+without a rate-limit marker stops. An advised 503 can consume a request retry
+and then a stream retry to open another batch. `wait_limit` covers the shared
+wait budget across batches. The model uses milliseconds for the prescribed
+waits, not wall time or a prediction of random jitter. Mutation checks reject
+swapped layers, double posting, ignored wait limits and a missing cutoff turn.
+
+[History](Coder/Sigil/History.lean) uses the existing repair decision on a
+saved exchange, a rejected follow-up and a third process. `sigilHistory`
+records the middle status (success, error, turn limit), total physical sends,
+outer model calls, usage postings, reasoning recoveries, restores, image
+removals and copies of the prior answer, follow-up and repaired answer before
+the third prompt. The [CLI comparison](../tests/cli/sigil_history.rs) checks
+normalized request bodies, unique billing IDs, stable cache key and exact
+resumed input. The local null assistant ID is not sent on Responses. The
+first completed reply reports eight cached tokens, later ones measured zero;
+all report 40 input, two output, no writes and unknown cost.
+
+### Sigil tool process cuts
+
+[ToolCut](Coder/Sigil/ToolCut.lean) projects the ordered journal and single
+reserved slot through the shared [Journal](Coder/Journal.lean) model. The
+[process test](../src/agent/tool_cut.rs) dispatches a single `printf alpha`
+through native Full and the fixed Sigil fixture. Each cut is a fresh child
+of the test executable, not a crash flag in the shipped CLI. Each follow-up
+runs in another process. The observer checks the physical output file, the
+reserved stamp, transcript, request, ledger and journal. A saved result is
+not deduced from a `tool_start` or from a visible effect.
+
+| Cut after | Start / end events | Physical output | Resumed slot | Original debit already posted | Pending tail |
+| --- | --- | --- | --- | --- | --- |
+| Reservation | 0 / 0 | No | Interrupted | No | Merge |
+| Start event | 1 / 0 | No | Interrupted | No | Merge |
+| Shell return | 1 / 0 | Yes | Interrupted | No | Merge |
+| Saved result | 1 / 0 | Yes | Confirmed | No | Merge |
+| End event | 1 / 1 | Yes | Confirmed | No | Merge |
+| Usage posting | 1 / 1 | Yes | Confirmed | Yes | Merge without another debit |
+| Transcript commit | 1 / 1 | Yes | Confirmed | Yes | Discard stale checkpoint |
+
+`sigilToolCut` records cut index and exit, starts, ends and physical logs at
+the cut, confirmed and interrupted slots on reopen, total original-ID postings,
+final start, end and physical counts, postings before reopen, stale generation
+and recovery events. The interrupted exchange has one original posting; the
+follow-up has its own. This is not proof of arbitrary shell idempotence or
+power-loss durability. The test neither grants real session tools nor claims
+that an interrupted external effect can always be diagnosed after the fact.

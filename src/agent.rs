@@ -12,6 +12,8 @@ mod context_bench;
 pub(crate) mod loopback;
 mod options;
 pub(crate) mod planner;
+#[cfg(test)]
+pub(crate) mod tool_cut;
 
 use crate::{
     auth::{Store, field},
@@ -1102,6 +1104,8 @@ fn reserve(session: &mut Session, route: &Route, turn: &mut Turn) -> Result<Rese
     }
     session.pending(&turn.items, &turn.usage)?;
     session.checkpoints.wait();
+    #[cfg(test)]
+    tool_cut::boundary(tool_cut::Reserved);
     Ok(Reservation(start))
 }
 
@@ -1125,6 +1129,8 @@ fn perform(
         }
         let args: Value = serde_json::from_str(&c.args).unwrap_or_default();
         session.log(json!({"type":"tool_start","name":c.name,"call_id":c.id,"args":args}))?;
+        #[cfg(test)]
+        tool_cut::boundary(tool_cut::Started);
         if let Some(s) = &control.acp {
             s.start(&c.name, &args);
         }
@@ -1142,6 +1148,8 @@ fn perform(
         } else {
             dispatch(&c.name, &c.args, session.path(), control, Some(&log))
         };
+        #[cfg(test)]
+        tool_cut::boundary(tool_cut::Returned);
         let code = outcome.exit_code;
         let output = outcome.text;
         session.extra["tool_calls"] =
@@ -1172,11 +1180,15 @@ fn perform(
         };
         *slot = json!(output);
         session.pending(&turn.items, &turn.usage)?;
+        #[cfg(test)]
+        tool_cut::boundary(tool_cut::Recorded);
         session.log(
             json!({"type":"tool_end","tool":c.name,"name":c.name,"call_id":c.id,"result":output,
             "exit_code":code,"duration_s":outcome.duration.as_secs_f64(),"killed":outcome.killed,
             "chars":outcome.chars,"output":code.map(|_|log)}),
         )?;
+        #[cfg(test)]
+        tool_cut::boundary(tool_cut::Ended);
     }
     Ok(())
 }

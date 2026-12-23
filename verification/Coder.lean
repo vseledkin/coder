@@ -21,6 +21,9 @@ import Coder.Sigil.Loopback
 import Coder.Sigil.Recovery
 import Coder.Sigil.Tools
 import Coder.Sigil.Repair
+import Coder.Sigil.History
+import Coder.Sigil.Provider
+import Coder.Sigil.ToolCut
 import Coder.Sigil.Projection
 import Coder.Sigil.Steered
 import Coder.Sigil.Queue

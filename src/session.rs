@@ -1875,6 +1875,8 @@ impl Session {
         done: bool,
     ) -> Result<()> {
         self.account(route, usage, None)?;
+        #[cfg(test)]
+        crate::agent::tool_cut::boundary(crate::agent::tool_cut::Posted);
         self.merge_turn(route, tail, done, None)
     }
 
@@ -1915,6 +1917,8 @@ impl Session {
         }
         self.save(if done { "done" } else { "running" })?;
         if self.dir.0.join(PENDING).exists() {
+            #[cfg(test)]
+            crate::agent::tool_cut::boundary(crate::agent::tool_cut::Merged);
             fs::remove_file(self.dir.0.join(PENDING))?;
         }
         Ok(())

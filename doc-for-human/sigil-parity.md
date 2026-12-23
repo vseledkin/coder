@@ -233,8 +233,8 @@ native session, not its control loop. These tests are not historical cases.
 | Gate | Observed now | Still required |
 | --- | --- | --- |
 | P-A | Task contention, queue restoration, reminders, deadline resets, [spending admission and resume](../verification/README.md#sigil-session-spending) | Combined queue delivery and reminder scheduling, broader startup controls and multi-request spending under steering |
-| P-B | Loopback rejection, repair and interrupted receipt recovery | Provider-specific errors, refresh and retry limits, edited history across hosts |
-| P-T | Fixed tools, cancellation, interrupted ordered prefixes, unsolicited tool denial | Remaining launch/result/journal cuts; real workspace and editor authority |
+| P-B | [Responses retry layers, refusal, cutoff and edited history](../verification/README.md#sigil-provider-and-edited-history), interrupted receipt recovery | Other providers, token refresh, editor-specific failure and retry paths |
+| P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts) | Real workspace and editor authority, mixed batches and arbitrary external effects |
 | P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload | More editor and terminal commands, tool-enabled sessions, images, MCP, cross-provider and hook lifecycle |
 
 - [Publication cut](../src/session/publication.rs): two child test binaries
