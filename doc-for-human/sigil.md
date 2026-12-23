@@ -9,7 +9,9 @@ and compose behavior in Sigil. A Sigil agent is itself a reusable node.
 
 **Status:** the [Rust interpreter](../benchmarks/sigil/README.md) runs
 synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP, and supports [standalone tasks](#standalone-tasks). Separate [workspace print tasks](#workspace-print-tasks), [terminal agents](#terminal-agents) and [editor agents](#editor-agents) can run Bash with explicit permission. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
-cover a subset. Full Coding execution, Teams and Scope remain design targets.
+cover a subset. [Coder Scope](coder-scope.md) now displays checked bundled
+definitions and synthetic replays. Full Coding equivalence, executable Teams
+and live observation remain design targets.
 
 **One program, many tasks.** The program defines roles, decisions, allowed
 routes, retries and success conditions. A task supplies data. A deployment
@@ -459,6 +461,10 @@ lossy and is never an execution log or source of authority.
 
 ## 4. Coder Scope: two linked infinite canvases
 
+**Offline today:** [run `make scope`](coder-scope.md) for the native viewer.
+The rest of this section describes the design target, not a claim that all
+features are implemented. The mockup is not a screenshot.
+
 Use the native egui approach of Semanteka's `src/desktop/premise_chart_window.rs`
 (pointer-centered zoom, drag and smooth pan) and `hyperbolic_tree/widget.rs`
 (clipped interaction, keyboard navigation and overlays). No WebView, browser,
@@ -507,7 +513,7 @@ on a named reference Mac and p95 event-to-paint below 250 ms under normal load.
 
 ## 5. Automatic discovery and local socket
 
-Agterm's documented separation of a tree snapshot and `events.read` with a
+**Planned, not active.** Agterm's documented separation of a tree snapshot and `events.read` with a
 run ID and sequence cursor is the inspiration. Use a distinct **read-only**
 protocol, not Agterm's socket, control commands or wire format. Coder owns the
 run and its local endpoint. Scope can exit and reconnect without owning the run.

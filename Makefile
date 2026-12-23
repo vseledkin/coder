@@ -8,7 +8,7 @@
 # Do not export the adapter as CARGO: MBX needs to resolve the actual toolchain.
 MBX_CARGO := ./scripts/mbx-cargo
 CODER = $(MBX_CARGO) run --quiet --locked --
-DEV_GOALS = build test benchmark benchmark-sigil-full benchmark-sigil-overhead check mbx-benchmark parity parity-neovim parity-neovim-coder \
+DEV_GOALS = scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check mbx-benchmark parity parity-neovim parity-neovim-coder \
 	parity-copilot parity-runtime parity-terminal parity-cli parity-acp parity-harbor \
 	test-harbor-adapter prove-harbor-native prove-harbor login status models logout trust \
 	untrust sessions stats skills mcp login-openai logout-openai hello run run-openai \
@@ -52,6 +52,7 @@ help:
 		'  make untrust        Skip project instructions in agent tasks' \
 		'  make logout-openai  Remove the saved OpenAI key' \
 		'  make logout         Sign out of ChatGPT' \
+		'  make scope          Open the native offline Sigil viewer' \
 		'  make build          Build the CLI with MBX' \
 		'  make install        Install the release binary with Cargo' \
 		'  make licenses       Check license policy and generate dependency notices' \
@@ -150,6 +151,10 @@ benchmark:
 	$(MBX_CARGO) test --quiet --locked --example build_reuse
 	CODER_TRAJECTORY_BINARY="$${CARGO_TARGET_DIR:-target}/debug/coder" $(MBX_CARGO) test --quiet --locked --example trajectory -- --include-ignored
 	$(MBX_CARGO) run --quiet --locked --example trajectory -- tasks validate
+
+.PHONY: scope
+scope:
+	$(MBX_CARGO) run --locked -p coder-scope
 
 check:
 	$(MBX_CARGO) fmt --all --check

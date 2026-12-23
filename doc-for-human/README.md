@@ -34,6 +34,7 @@
 - [Rust work planner: architecture, scaling, proofs and benchmark roadmap](agent-plan.md)
 - [Coder-to-Sigil behavioral parity audit and compaction contract](sigil-parity.md)
 - [Sigil 0 language specification: grammar, ports and hybrid execution](sigil-language-specification.md)
+- [Coder Scope: run the native offline viewer and replay the Brief illustration](coder-scope.md)
 - [Sigil agent language and Coder Scope desktop design](sigil.md)
 
 - [Run bounded tasks and process JSON output](scripting.md)

@@ -1,3 +1,4 @@
+import Coder.Scope
 import Coder.Release
 import Coder.ContextState
 import Coder.ContextPolicies

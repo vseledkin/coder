@@ -9,11 +9,11 @@ lowest cost and elapsed time **subject to authorization, safety and independent
 acceptance**. A lower price never excuses a failed task or a forbidden effect.
 
 **Status:** the planner is an offline numeric simulator. The Sigil 0 grammar,
-[review fixtures](../benchmarks/sigil/README.md), a Scope mockup and initial
+[review fixtures](../benchmarks/sigil/README.md), a [native Scope viewer](coder-scope.md) and initial
 Lean consistency proofs exist. The Rust checker validates `coder.sgl` and
 its compaction child. The interpreter runs scripted Core subgraphs and one
 [automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted and loopback Full](../benchmarks/sigil/README.md#full-comparison) cover text turns in `Coder`. The loopback host also exercises [automatic and forced compaction](../benchmarks/sigil/README.md#loopback-compaction), not all Coding behavior. The [reviewed session controller](sigil.md#persistent-sessions) is opt-in for
-tool-free Responses chats. A [separate print selector](sigil.md#workspace-print-tasks) enables explicitly authorized workspace Bash. No remote team dispatch, safety kernel or desktop yet.
+tool-free Responses chats. A [separate print selector](sigil.md#workspace-print-tasks) enables explicitly authorized workspace Bash. No remote team dispatch, safety kernel or live viewer connection yet.
 
 This is the tracking file. The linked designs explain why. Keep the numbered
 IDs stable. Mark a box only when its specific deliverable exists; attach a
@@ -463,12 +463,25 @@ those gaps or introducing a new execution strategy.
 
 ## 08. Build Coder Scope as a separate native app — U1
 
-- [ ] **08.1** Create `crates/coder-observe` for the versioned observation schema and `crates/coder-scope` for egui and eframe. Keep GUI dependencies out of the default CLI build. Use synthetic replay first.
-- [ ] **08.2** Implement the definition canvas from the exported graph, not a second parser. Show nodes, named outcomes, guards, loops, subgraphs and optional typed data edges. Preserve positions across activity updates.
-- [ ] **08.3** Implement the activity canvas: independent lanes, parent links, worker visits, retries, holds, joins, cancellations, verification, cost and time. Show unknowns explicitly. A returned answer is not a verified pass.
-- [ ] **08.4** Provide independent infinite pan and pointer-anchored zoom, pinch, drag, keyboard navigation, home, fit, search, folding, selection and follow. Distinguish states with text and shapes as well as color.
-- [ ] **08.5** Link one definition to all its activations and each visit back to the exact source revision. Double-click a composite to open its child graph. Pause freezes the display only.
+- [x] **08.1** Create `crates/coder-observe` for the versioned observation schema and `crates/coder-scope` for egui and eframe. Keep GUI dependencies out of the default CLI build. Use synthetic replay first.
+- [x] **08.2** Implement the definition canvas from the exported graph, not a second parser. Show nodes, named outcomes, guards, loops, subgraphs and optional typed data edges. Preserve positions across activity updates.
+- [x] **08.3** Implement the activity canvas: independent lanes, parent links, worker visits, retries, holds, joins, cancellations, verification, cost and time. Show unknowns explicitly. A returned answer is not a verified pass.
+- [x] **08.4** Provide independent infinite pan and pointer-anchored zoom, pinch, drag, keyboard navigation, home, fit, search, folding, selection and follow. Distinguish states with text and shapes as well as color.
+- [x] **08.5** Link one definition to all its activations and each visit back to the exact source revision. Double-click a composite to open its child graph. Pause freezes the display only.
 - [ ] **08.6 · Review C2** Compare with the [mockup](../benchmarks/figures/sigil-scope.svg). Show two simulated analysts finishing in reverse order, one join in input order, and a failed run without losing graph positions.
+
+**08.1–5 evidence:** [Launch and walkthrough](coder-scope.md) ·
+[replay schema](../crates/coder-observe/src/lib.rs) ·
+[graph projection](../crates/coder-scope/src/definition.rs) ·
+[cameras](../crates/coder-scope/src/camera.rs) ·
+[headless UI tests](../crates/coder-scope/src/main.rs) ·
+[Lean contract and observations](../verification/README.md#scope-replay).
+`make scope` opens a separate native app; `make build` remains CLI-only.
+The two checked programs are definition-only. Brief is an illustration,
+not a checked Teams program. The [C2 exercise](coder-scope.md#replay-the-brief-illustration)
+reproduces the mockup's linked selection and join behavior, replacing the
+proposed Live badge with an explicit synthetic label. Desktop review remains
+with the reviewer; CPU rendering tests do not certify native display behavior.
 
 ## 09. Connect Scope automatically and safely — U2
 

@@ -403,7 +403,22 @@ impl Graph<'_> {
     }
 }
 
-fn check_agent(p: &Program, a: &Agent) -> Result<()> {
+impl Program {
+    /// Resolve input types for each site of a checked agent, including
+    /// polymorphic identities. This optional view does not change graph JSON.
+    pub fn binding_types(&self, agent: &str) -> Option<BTreeMap<&str, BTreeMap<String, String>>> {
+        let checked = check_agent(self, self.agents.get(agent)?).ok()?;
+        Some(
+            checked
+                .signatures
+                .into_iter()
+                .map(|(site, contract)| (site, contract.inputs))
+                .collect(),
+        )
+    }
+}
+
+fn check_agent<'a>(p: &Program, a: &'a Agent) -> Result<Graph<'a>> {
     let mut g = Graph {
         agent: a,
         signatures: BTreeMap::new(),
@@ -479,5 +494,6 @@ fn check_agent(p: &Program, a: &Agent) -> Result<()> {
             "unreachable node, missing success or closed component",
         ));
     }
-    g.check_types()
+    g.check_types()?;
+    Ok(g)
 }

@@ -1841,3 +1841,36 @@ Each has two output tokens. Subsequent receipts report measured zero reads
 and writes. The tariff is unknown. The separate cap tests use supplied
 quotes, not derived prices. All comparisons are local, synthetic, current-host
 evidence and do not count as additional historical cases.
+
+### Scope replay
+
+[Scope.lean](Coder/Scope.lean) specifies cursor visibility, causality,
+selection, ordered dependencies, acceptance, retry separation and display
+pause independently of [the Rust schema](../crates/coder-observe/src/lib.rs).
+A successful parent starts strictly earlier and finishes by the child start.
+A retry instead references an earlier unsuccessful attempt at the same site
+and lane. Pause does not stop the modeled live clock. There is no live host
+attached to the viewer yet.
+
+`check.sh` tests the observation and GUI packages separately from the exact
+CLI test inventory, checks that normal and build edges of `coder` exclude
+the desktop stack, then runs the [Rust replay example](../crates/coder-observe/examples/scope_replay.rs).
+It round-trips each synthetic fixture through bounded JSON before observing
+it. `scopeReplay` has 19 rows of nine integers:
+
+- Pass (0) and fail (1): scenario, cursor in ms, visible count, linked analyst
+  count, completion order, join input order, returned writers, verified and
+  failed counts. Orders encode these single-digit IDs as decimal digits only
+  for this comparison. At 3,600 ms the writer has returned but acceptance
+  is unknown. The two cases diverge at 4,200 ms.
+- Interrupted (2): scenario, cursor, visible count, analyst count, retry
+  target or zero, denied, waiting, canceled and verified counts. The denied
+  attempt is not a successful parent. The retry is invisible before 1,000 ms.
+
+The mutation gate changes sibling count, finish order, join order, premature
+acceptance, failed validation, future retry and canceled acceptance. The
+headless rendering tests independently exercise both pane arrangements and
+all five examples, wheel/pinch isolation, keyboard focus and fit, layout,
+selection and pause. They use CPU tessellation without creating an OS window.
+These are bounded fixture checks, not a proof about pixels, socket security,
+execution speed, a pricing model or general graph equivalence.

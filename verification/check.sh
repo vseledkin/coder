@@ -52,6 +52,13 @@ run_tests() {
 # The default workspace member is the CLI, not the interpreter. Exercise
 # adversarial graph transitions separately from the CLI result inventory.
 "$mbx_cargo" test --locked -p sigil-runtime
+# Scope runs CPU-only egui tests; neither executable starts a window here.
+"$mbx_cargo" test --locked -p coder-observe -p coder-scope
+"$mbx_cargo" tree --locked -p coder --edges normal,build --prefix none > "$dir/cli-tree"
+if grep -Eq '^(coder-scope|coder-observe|eframe|egui|egui-winit|winit) ' "$dir/cli-tree"; then
+    echo 'Desktop dependencies must not enter the default Coder build' >&2
+    exit 1
+fi
 "$mbx_cargo" test --locked --all-features -- --list --format terse > "$dir/compiled.log"
 # Snapshot the editor prerequisite independently of the test result. The
 # reference-only pass must never provision external tools on a cold checkout.
@@ -86,6 +93,8 @@ echo 'Lean rejected the missing Rust result as expected.'
 # receipt separate from the exact Rust inventory audited in Suite.lean.
 (cd .. && python3 verification/release_evidence.py) > "$dir/releaseGate.json"
 echo releaseGate >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked -p coder-observe --example scope_replay) > "$dir/scopeReplay.json"
+echo scopeReplay >> "$dir/observations"
 # The example uses a loopback Responses server (no --live) and emits numeric
 # observations from the CLI traces, production split function and quote filter.
 (cd .. && "$mbx_cargo" run --quiet --locked --example context_once -- --structured --model gpt-6.3-astra --coder "$CARGO_TARGET_DIR/debug/coder") > "$dir/semanticReplay.json"
@@ -415,6 +424,13 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation scopeReplay "losing one concurrent analyst" 's/400,3,2,0/400,2,1,0/'
+reject_changed_observation scopeReplay "finishing analysts in submission order" 's/2100,3,2,32/2100,3,2,23/'
+reject_changed_observation scopeReplay "joining by finish order" 's/2500,4,2,32,23/2500,4,2,32,32/'
+reject_changed_observation scopeReplay "verifying an unchecked answer" 's/3600,5,2,32,23,1,0,0/3600,5,2,32,23,1,1,0/'
+reject_changed_observation scopeReplay "showing a failed validation as verified" 's/1,4200,6,2,32,23,1,0,1/1,4200,6,2,32,23,1,1,0/'
+reject_changed_observation scopeReplay "exposing a future retry" 's/2,999,3,2,0/2,999,3,2,2/'
+reject_changed_observation scopeReplay "turning cancellation into verification" 's/2,1800,4,3,2,1,1,1,0/2,1800,4,3,2,1,1,0,1/'
 reject_changed_observation policyReplay "dropping a pinned user prompt" 's/1,0,1,1/0,0,1,1/'
 reject_changed_observation coreReplay "dropping a pinned requirement in Core" 's/1,0,0,1,1/0,0,0,1,1/'
 reject_changed_observation coreEdges "hiding a failed Cargo command without new evidence" 's/4,0,3,0/4,3,3,0/'
