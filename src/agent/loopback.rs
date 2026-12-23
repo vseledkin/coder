@@ -1,6 +1,6 @@
-//! Run graph-selected Coder turns against a local Responses fixture.
+//! Run graph-selected Coder turns on a fixture or an open Responses session.
 //!
-//! No credentials, arbitrary shell, hooks, user settings or caller URL.
+//! Only isolated fixtures can open tasks, compact manually, or use fixture tools.
 //! The adapter retains opaque messages and usage until the graph settles them.
 
 // Rust guideline compliant 2026-08-12
@@ -61,6 +61,7 @@ fn directory(path: &Path) -> Result<std::path::PathBuf> {
 // In particular, settling a rejected reply cannot re-arm the same turn.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
+    Unopened,
     Idle,
     Begun,
     Edited,
@@ -97,6 +98,13 @@ enum Phase {
 struct Progress(Option<Reminder>);
 
 impl Progress {
+    fn new(s: &Session) -> Self {
+        Self(
+            (s.record.agent && s.record.config["progress_updates"] == true)
+                .then(|| Reminder::new(Instant::now())),
+        )
+    }
+
     fn queued(&mut self, now: Instant) {
         if let Some(reminder) = &mut self.0 {
             *reminder = Reminder::new(now);
@@ -114,13 +122,31 @@ impl Progress {
     }
 }
 
+enum Binding<'a> {
+    Fixture {
+        path: &'a Path,
+        prompt: &'a str,
+        settings: &'a Value,
+    },
+    Owned(Box<Session>),
+    Borrowed(&'a mut Session),
+}
+
+impl Binding<'_> {
+    fn session(&mut self) -> Option<&mut Session> {
+        match self {
+            Self::Fixture { .. } => None,
+            Self::Owned(s) => Some(s),
+            Self::Borrowed(s) => Some(s),
+        }
+    }
+}
+
 struct Local<'a> {
-    path: &'a Path,
-    prompt: &'a str,
-    settings: Value,
+    binding: Binding<'a>,
+    settings: &'a Value,
     control: &'a Control,
     http: Transport<'a>,
-    session: Option<Session>,
     checkpoint: Option<Value>,
     received: Option<ProviderReply>,
     turn: Option<Turn>,
@@ -136,6 +162,8 @@ struct Local<'a> {
     view: Option<super::context::View>,
     note: Option<String>,
     finalization: Option<(usize, bool, Value)>,
+    // Recoverable provider errors stay local until the graph chooses an exit.
+    rejection: Option<anyhow::Error>,
     fault: Option<anyhow::Error>,
     tools: Vec<Value>,
     seen: std::collections::HashSet<String>,
@@ -143,22 +171,76 @@ struct Local<'a> {
     invalid: Option<&'static str>,
 }
 
-impl Local<'_> {
+impl<'a> Local<'a> {
+    fn new(
+        binding: Binding<'a>,
+        settings: &'a Value,
+        control: &'a Control,
+        http: Transport<'a>,
+        tools: Vec<Value>,
+    ) -> Self {
+        Self {
+            binding,
+            settings,
+            control,
+            http,
+            checkpoint: None,
+            received: None,
+            turn: None,
+            usage: None,
+            phase: Phase::Unopened,
+            progress: Progress::default(),
+            answer: None,
+            batch: Default::default(),
+            latched: false,
+            resent: false,
+            recall: false,
+            recalled: false,
+            view: None,
+            note: None,
+            finalization: None,
+            rejection: None,
+            fault: None,
+            tools,
+            seen: Default::default(),
+            reservation: None,
+            invalid: None,
+        }
+    }
+
     fn open(&mut self, prompt: &str, manual: bool) -> Result<()> {
-        ensure!(
-            prompt == self.prompt && self.session.is_none(),
-            "Invalid task binding"
-        );
+        ensure!(self.phase == Phase::Unopened, "Invalid task binding");
+        let (path, settings) = match &mut self.binding {
+            Binding::Borrowed(s) => {
+                // The caller already started control and submitted the prompt.
+                ensure!(
+                    !manual && prompt.is_empty() && self.tools.is_empty(),
+                    "Invalid native session binding"
+                );
+                self.http.configure_session(s)?;
+                super::prepare_context(s, self.control.context_policy);
+                self.http
+                    .configure_steering(&s.record.config["mid_turn_steering"]);
+                self.progress = Progress::new(s);
+                self.phase = Phase::Idle;
+                return Ok(());
+            }
+            Binding::Fixture {
+                path,
+                prompt: expected,
+                settings,
+            } if prompt == *expected => (*path, *settings),
+            _ => bail!("Invalid task binding"),
+        };
         if manual {
             ensure!(
-                self.path
-                    .join(MARKER)
+                path.join(MARKER)
                     .symlink_metadata()
                     .is_ok_and(|m| m.is_file()),
                 "Manual fixture requires a marked task"
             );
         }
-        let dir = directory(self.path)?;
+        let dir = directory(path)?;
         let route = self.http.route;
         let mut record = Record::new(route, !self.tools.is_empty(), dir.clone(), "")?;
         record.cwd = dir.clone();
@@ -168,7 +250,7 @@ impl Local<'_> {
             .to_string_lossy()
             .into_owned();
         record.info["interactive"] = json!(false);
-        record.config = self.settings.clone();
+        record.config = settings.clone();
         let mut s = Session::open(
             self.http.store,
             &Value::Null,
@@ -177,8 +259,7 @@ impl Local<'_> {
             false,
         )?;
         self.http.configure_session(&s)?;
-        self.http
-            .configure_steering(&self.settings["mid_turn_steering"]);
+        self.http.configure_steering(&settings["mid_turn_steering"]);
         if manual {
             ensure!(s.resumed, "Manual fixture requires a saved session");
             s.prepare(route)?;
@@ -188,11 +269,10 @@ impl Local<'_> {
             super::check_cost(&s, self.control)?;
             task::append_prompt(&mut s, route, prompt)?;
             super::prepare_context(&mut s, self.control.context_policy);
-            if s.record.agent && s.record.config["progress_updates"] == true {
-                self.progress = Progress(Some(Reminder::new(Instant::now())));
-            }
+            self.progress = Progress::new(&s);
+            self.phase = Phase::Idle;
         }
-        self.session = Some(s);
+        self.binding = Binding::Owned(Box::new(s));
         self.control.begin();
         Ok(())
     }
@@ -200,18 +280,25 @@ impl Local<'_> {
     // Persist only batches released by a completed socket exchange. The
     // transport owns the acknowledgement order and returns unconsumed inputs.
     fn drain_continuations(&mut self) -> Result<()> {
-        let s = self.session.as_mut().context("Session not open")?;
+        let native = matches!(self.binding, Binding::Borrowed(_));
+        let s = self.binding.session().context("Session not open")?;
         let route = self.http.route;
         for (mut prior, inputs) in self.http.continued.take() {
+            if native && s.record.config["keep_reasoning_items"] == false {
+                super::omit_reasoning(&mut prior.items, &route.provider);
+            }
             s.record_summaries(self.control)?;
             s.log(json!({"type":"assistant","text":prior.text}))?;
             prior.record_cutoff(route)?;
             s.finish_turn(route, prior.items, &prior.usage, false)?;
             for input in inputs {
-                s.submit_queued(self.http.store, &Value::Null, route, &input, true)?;
+                s.submit_queued(self.http.store, self.settings, route, &input, true)?;
             }
             self.progress.queued(Instant::now());
             s.log(json!({"type":"model_call","steered":true}))?;
+        }
+        if native {
+            s.meter.observe(self.http.timing.take());
         }
         Ok(())
     }
@@ -224,7 +311,7 @@ impl Local<'_> {
             self.drain_continuations()?;
         }
         if let Some(usage) = self.usage.take() {
-            let s = self.session.as_mut().context("Session not open")?;
+            let s = self.binding.session().context("Session not open")?;
             s.account(self.http.route, &usage, None)?;
             s.save_meta("running")?;
         }
@@ -240,7 +327,8 @@ impl Local<'_> {
             self.open("", true)?;
             return Ok(Observation::Ready);
         }
-        let s = self.session.as_mut().context("Session not open")?;
+        let native = matches!(self.binding, Binding::Borrowed(_));
+        let s = self.binding.session().context("Session not open")?;
         let route = self.http.route;
         let policy = self.control.context_policy;
         match (self.phase, action) {
@@ -267,7 +355,7 @@ impl Local<'_> {
             }
             (Phase::Checked, Action::DrainSteering { first }) => {
                 if !first
-                    && super::deliver_queue(self.control, s, self.http.store, &Value::Null, route)?
+                    && super::deliver_queue(self.control, s, self.http.store, self.settings, route)?
                 {
                     self.progress.queued(Instant::now());
                 }
@@ -291,6 +379,9 @@ impl Local<'_> {
                 self.phase = Phase::Compacting;
             }
             (Phase::Compacting, Action::Summary(op)) => {
+                if native && matches!(op, SummaryOp::Failure) {
+                    crate::terminal::compacting(false);
+                }
                 let result =
                     match self
                         .batch
@@ -304,6 +395,10 @@ impl Local<'_> {
                         }
                         Err(error) => return Err(error),
                     };
+                if native && matches!((op, &result), (SummaryOp::Plan, Observation::Ready)) {
+                    ui_eprintln!("Compacting context…");
+                    crate::terminal::compacting(true);
+                }
                 match (op, &result) {
                     (SummaryOp::Commit, Observation::Ready) if self.batch.forced() => {
                         self.phase = Phase::Replaced
@@ -318,12 +413,17 @@ impl Local<'_> {
             }
             (Phase::Replaced, Action::Recover) => {
                 self.latched = true;
+                self.rejection = None;
                 self.checkpoint = None;
                 self.phase = Phase::Idle;
             }
             (Phase::Admitted, Action::BeforeRequest) => {
                 if let Some(count) = self.progress.due(Instant::now()) {
                     s.progress_reminder(route, count)?;
+                }
+                if native {
+                    self.control.summaries.borrow_mut().clear();
+                    crate::terminal::status(s, route, self.http.store);
                 }
                 self.phase = Phase::Polled;
             }
@@ -374,10 +474,14 @@ impl Local<'_> {
                     &s.record.cwd,
                     ends,
                 );
-                s.meter.observe(self.http.timing.take());
+                // Native continuations are accounted before the final request timing.
+                if !native {
+                    s.meter.observe(self.http.timing.take());
+                }
                 let reply = match result {
                     Ok(reply) => reply,
                     Err(e) if e.is::<crate::transport::InvalidReasoning>() => {
+                        self.rejection = Some(e);
                         self.phase = Phase::Reasoning;
                         return Ok(Observation::BadReasoning);
                     }
@@ -390,8 +494,16 @@ impl Local<'_> {
                         } else if e.is::<crate::transport::InvalidInput>() {
                             Phase::Input(status)
                         } else {
+                            if native {
+                                self.drain_continuations()?;
+                                if let Some(refusal) = e.downcast_ref::<Refusal>() {
+                                    let s = self.binding.session().context("Session not open")?;
+                                    s.finish_turn(route, vec![], &refusal.0, false)?;
+                                }
+                            }
                             return Err(e);
                         };
+                        self.rejection = Some(e);
                         return Ok(Observation::Ready);
                     }
                 };
@@ -405,12 +517,16 @@ impl Local<'_> {
                     return Ok(Observation::Blocked);
                 }
                 self.control.discard_stream();
+                self.rejection = None;
                 self.resent = true;
                 // Rebuild the view in the same turn without polling again.
                 self.phase = Phase::Polled;
             }
             (Phase::Unresolved, Action::Decode) => {
-                return Err(crate::transport::InvalidReasoning.into());
+                return Err(self
+                    .rejection
+                    .take()
+                    .context("Missing reasoning rejection")?);
             }
             (Phase::Image(status), Action::Decode) => {
                 self.phase = Phase::RepairImage(status);
@@ -429,9 +545,13 @@ impl Local<'_> {
                     return Ok(Observation::Blocked);
                 }
                 self.control.discard_stream();
+                self.rejection = None;
                 self.phase = Phase::Idle;
             }
             (Phase::Rejected, Action::Decode) => {
+                if native {
+                    self.control.discard_stream();
+                }
                 self.phase = Phase::Overflow;
                 return Ok(Observation::Overflow);
             }
@@ -458,21 +578,40 @@ impl Local<'_> {
                         t
                     }
                     Err(e) if e.is::<Refusal>() => {
+                        if native {
+                            self.control.reset_stream();
+                            if let Some(trace) = s.trace()
+                                && let Err(error) = trace.refusal(category.as_deref(), discarded)
+                            {
+                                ui_eprintln!("Could not record refusal: {error}");
+                            }
+                        }
+                        self.rejection = Some(e);
                         s.log(json!({"type":"refusal","category":category,"discarded_blocks":discarded}))?;
                         self.phase = Phase::Refusal;
                         return Ok(Observation::Refusal);
                     }
-                    Err(e) if e.to_string() == "Missing message content" => {
-                        self.invalid = Some("Missing message content");
+                    Err(e) => {
+                        if e.to_string() == "Missing message content" {
+                            self.invalid = Some("Missing message content");
+                        }
+                        self.rejection = Some(e);
                         self.phase = Phase::Unusable;
                         return Ok(Observation::Unusable);
                     }
                     // An unsolicited tool call must never reach the shell.
-                    _ => {
+                    Ok(_) => {
+                        self.rejection = Some(anyhow::anyhow!("Unexpected tool call"));
                         self.phase = Phase::Unusable;
                         return Ok(Observation::Unusable);
                     }
                 };
+                if native {
+                    if s.record.config["keep_reasoning_items"] == false {
+                        super::omit_reasoning(&mut turn.items, &route.provider);
+                    }
+                    s.record_summaries(self.control)?;
+                }
                 self.recall = false;
                 let complete = turn.cutoff.is_none() && !turn.calls.iter().any(|c| c.incomplete);
                 let restoring = complete
@@ -548,7 +687,13 @@ impl Local<'_> {
             }
             (Phase::Closed, Action::DeliverNext) if self.answer.is_some() => {
                 if self.control.queue().is_some()
-                    || !super::deliver_queue(self.control, s, self.http.store, &Value::Null, route)?
+                    || !super::deliver_queue(
+                        self.control,
+                        s,
+                        self.http.store,
+                        self.settings,
+                        route,
+                    )?
                 {
                     return Ok(Observation::Skip);
                 }
@@ -592,6 +737,11 @@ impl Local<'_> {
                 let done = complete && visible;
                 if visible && turn.calls.is_empty() {
                     s.log(json!({"type":"assistant","text":turn.text}))?;
+                    if native {
+                        self.control.complete(&turn.text);
+                    }
+                } else if native {
+                    self.control.reset_stream();
                 }
                 if complete && !visible {
                     turn.items.retain(|item| item["role"] == "user");
@@ -630,6 +780,73 @@ impl Adapter for Local<'_> {
             self.fault = Some(error);
             "LoopbackFailure"
         })
+    }
+}
+
+/// Run the validated Coder graph on a caller's tool-free Responses session.
+///
+/// The caller begins control, submits the prompt, and records the final status.
+///
+/// # Errors
+/// Returns native provider, session, cancellation, and limit errors, or a graph failure.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Native turn arguments plus the validated graph"
+)]
+pub(crate) fn run_session(
+    program: &Program,
+    store: &Store,
+    settings: &Value,
+    route: &Route,
+    oauth: &OpenAi,
+    session: &mut Session,
+    limit: u32,
+    control: &Control,
+) -> Result<String> {
+    ensure!(!route.model.is_empty(), "Set --model");
+    ensure!(
+        !session.record.agent
+            && route.provider == RESPONSES
+            && control.context_policy == super::context::Policy::Full,
+        "Expected a tool-free Full Responses session"
+    );
+    // Match the bounded Coder graph's turn range in program.rs.
+    ensure!((1..=64).contains(&limit), "Expected 1 to 64 Coder turns");
+    let http = Transport::new(store, route, oauth, Some(control))?;
+    let mut local = Local::new(Binding::Borrowed(session), settings, control, http, vec![]);
+    // OpenSession binds the existing transcript. No prompt data enters the graph.
+    let report = text::execute(program, "Coder", String::new(), limit, &mut local);
+    if local.phase == Phase::Compacting {
+        crate::terminal::compacting(false);
+    }
+    let pending = local.usage.is_some();
+    local.account_pending()?;
+    let s = local.binding.session().context("Session not open")?;
+    local.batch.close(s, route)?;
+    // Persist only the controller identity and outcome, never graph inputs.
+    s.log(
+        json!({"type":"sigil_graph","revision":crate::program::FULL_REVISION,"exit":report.exit()}),
+    )?;
+    if let Some(error) = local.fault {
+        return Err(error);
+    }
+    ensure!(!pending, "Graph exited with an unsettled reply");
+    match report.exit() {
+        "success" if report.succeeded() && local.phase == Phase::Closed => {
+            local.answer.context("Missing final answer")
+        }
+        "TurnLimit" if local.phase == Phase::Idle => Err(super::Limit::Turns(limit).into()),
+        "EmptyReply" => {
+            bail!("The model returned 3 consecutive responses with no final answer or tool calls.")
+        }
+        "ContextFull" => Err(local
+            .rejection
+            .context("Missing overflow rejection")?
+            .context(super::context_full(s))),
+        "Refused" | "InvalidReply" | "InvalidImage" | "InvalidInput" => {
+            Err(local.rejection.context("Missing provider rejection")?)
+        }
+        _ => bail!("Coder graph failed: {}", report.exit()),
     }
 }
 
@@ -712,34 +929,12 @@ pub(crate) fn run(
         .build()?;
     let oauth = OpenAi::new(&client);
     let http = Transport::new(&store, &route, &oauth, Some(&control))?;
-    let mut local = Local {
+    let binding = Binding::Fixture {
         path,
         prompt,
-        settings,
-        control: &control,
-        http,
-        session: None,
-        checkpoint: None,
-        received: None,
-        turn: None,
-        usage: None,
-        phase: Phase::Idle,
-        progress: Progress::default(),
-        answer: None,
-        batch: Default::default(),
-        latched: false,
-        resent: false,
-        recall: false,
-        recalled: false,
-        view: None,
-        note: None,
-        finalization: None,
-        fault: None,
-        tools,
-        seen: Default::default(),
-        reservation: None,
-        invalid: None,
+        settings: &settings,
     };
+    let mut local = Local::new(binding, &Value::Null, &control, http, tools);
     let report = if manual {
         text::compact(program, &mut local)
     } else {
@@ -747,7 +942,7 @@ pub(crate) fn run(
     };
     let pending = local.usage.is_some();
     local.account_pending()?;
-    let Some(session) = local.session.as_mut() else {
+    let Some(session) = local.binding.session() else {
         // Match run-session's busy exit. The contender owns no session and
         // must not write a task diagnostic or publish a graph result.
         if let Some(error) = &local.fault

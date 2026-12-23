@@ -4,6 +4,13 @@
 
 Run `coder acp` as a subprocess of your editor. Start without shell access and add `--allow-bash` only for a trusted client.
 
+For the [experimental Sigil Full controller](sigil.md#persistent-sessions),
+use `coder acp --program /absolute/path/to/benchmarks/sigil/coder.sgl` with
+no Bash grant or editor MCP servers. This serves real editor sessions on the
+configured Responses provider, not the offline script runner. Omit the flag
+to keep native ACP. Graph selection is fixed for the life of the server and
+is never requested by a JSON-RPC client.
+
 ## Configure the editor
 
 Coder implements [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview)

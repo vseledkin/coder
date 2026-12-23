@@ -56,6 +56,10 @@ mod receipts;
 mod runtime;
 #[path = "cli/setup.rs"]
 mod setup;
+#[path = "cli/sigil.rs"]
+mod sigil;
+#[path = "cli/sigil_terminal.rs"]
+mod sigil_terminal;
 #[path = "cli/skill_parity.rs"]
 mod skill_parity;
 #[path = "cli/snapshots.rs"]

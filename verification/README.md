@@ -1472,3 +1472,41 @@ contender exit, busy diagnostic, file change flag, extra request flag, owner
 calls, cumulative calls after resume and resumed wire input length. Mutations
 exercise a generic error, disk change, surplus send and missing prior answer.
 The Rust comparison observes one contender; it is not a proof about OS locks.
+
+### Sigil publication and persistent hosts
+
+Run `make lean-verify-model` and `make lean-verify-implementation-conform-to-model`.
+The observations below are from disposable local sessions. No live-provider
+access is needed. They do not increase the historical benchmark case count.
+
+- [PublishCut](Coder/Sigil/PublishCut.lean) separates committing an exchange
+  from publishing its result. `sigilPublishCut` reports child exit, committed
+  calls, saved items and results at interruption, then total sends, resumed
+  input length, original ID postings, usage events, results and final items.
+  The [test process](../src/session/publication.rs) exits at the start of
+  `Session::result` without unwinding. Reopen cannot publish the first answer.
+  This is a bounded process interruption, not a power-loss guarantee.
+- [Session](Coder/Sigil/Session.lean) checks explicit controller selection,
+  authority and text behavior. `sigilAdmission` records rejection, session
+  creation and HTTP traffic for fourteen invalid launches or editor opens.
+  `sigilPrint` compares status, sends, completed calls and controller events
+  with four [print scripts](../tests/cli/sigil.rs). `sigilGrants` reuses
+  [BashGrants](Coder/BashGrants.lean): advertised Bash tool and terminal
+  indicator for a native grant, graph suppression, native resume, explicit
+  graph revocation and native resume. Suppression alone cannot change consent.
+- [Hosts](Coder/Sigil/Hosts.lean) projects a sequence of editor events onto
+  sessions by identity. Its native and graph reply steps use separate turn
+  models. `sigilTerminal` reports sends, interrupts, resumed partials and
+  interruption notes, usage events, results, graph exits, successful exits,
+  restored draft count and discarded drafts in the next request. The [PTY
+  test](../tests/cli/sigil_terminal.rs) checks the composer and journal as
+  well as the wire. `sigilAcp` reports sends, A cancellations, B completions,
+  A partials on replay, resume and export, A completions, A and B postings,
+  graph exits and successful exits. [Real editor pipes](../tests/cli/acp.rs)
+  distinguish an interrupted session from its concurrently running neighbor.
+
+These projections assume successful local writes and synthetic replies. They
+model existing usage records, not a new tariff. The publication probe checks
+measured cache reads of eight then zero. Interrupted host streams have no
+completed usage receipt; the tests infer neither a free call nor a price.
+See the [acceptance gaps](../doc-for-human/sigil-parity.md#host-acceptance-gaps).

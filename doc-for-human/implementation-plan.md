@@ -12,7 +12,8 @@ acceptance**. A lower price never excuses a failed task or a forbidden effect.
 [review fixtures](../benchmarks/sigil/README.md), a Scope mockup and initial
 Lean consistency proofs exist. The Rust checker validates `coder.sgl` and
 its compaction child. The interpreter runs scripted Core subgraphs and one
-[automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted and loopback Full](../benchmarks/sigil/README.md#full-comparison) cover text turns in `Coder`. The loopback host also exercises [automatic and forced compaction](../benchmarks/sigil/README.md#loopback-compaction), not all Coding behavior. No remote dispatch, safety kernel or desktop yet.
+[automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted and loopback Full](../benchmarks/sigil/README.md#full-comparison) cover text turns in `Coder`. The loopback host also exercises [automatic and forced compaction](../benchmarks/sigil/README.md#loopback-compaction), not all Coding behavior. The [reviewed session controller](sigil.md#persistent-sessions) is opt-in for
+tool-free Responses chats. No remote team dispatch, safety kernel or desktop yet.
 
 This is the tracking file. The linked designs explain why. Keep the numbered
 IDs stable. Mark a box only when its specific deliverable exists; attach a
@@ -155,10 +156,10 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 ### Next gates before production parity
 
 - [x] **07.21 · Archive failure** [Block an archive write](../benchmarks/sigil/README.md#archive-write-failure) after a summary receipt. Compare automatic and forced recovery, original messages, durable accounting and failure status. Do not infer atomicity after later writes.
-- [x] **07.22 · Persistence** Exercise the [bounded fault matrix](#0722-fault-matrix--bounded-evidence) for transcript, metadata, checkpoint and journal failures. Compare accepted history and unresolved billing by ID. Process-level publication remains in 07.25.
+- [x] **07.22 · Persistence** Exercise the [bounded fault matrix](#0722-fault-matrix--bounded-evidence) for transcript, metadata, checkpoint and journal failures. Compare accepted history and unresolved billing by ID. Process-level publication is checked separately in 07.25.2.
 - [x] **07.23 · Progress** Compare [four reminder schedules](../benchmarks/sigil/README.md#progress-reminders) and the queued-reset helper under controlled time. The CLI does not combine steering and tool grants.
 - [x] **07.24 · Measurement** [Measure the six matched text scripts](../benchmarks/sigil/README.md#measuring-overhead) separately from the paired CLI comparison. No live timing or optimization claim.
-- [ ] **07.25 · Host acceptance** Compare terminal and ACP session ownership, cancellation and resume. Require a separate authorization decision before live-provider trials; report remaining P-A, P-B, P-T and P-H gaps.
+- [x] **07.25 · Host acceptance** Compare terminal and ACP session ownership, cancellation and resume. Require a separate authorization decision before live-provider trials; report remaining P-A, P-B, P-T and P-H gaps.
 
 **07.16–07.21 verification:** [61 Full comparisons](sigil-parity.md#executable-support-matrix)
 against current native, 60 matches and one forced-storage status difference
@@ -184,9 +185,8 @@ The [intent and publication tests](../src/session/billing.rs) use the shared
 session directly, not a separate CLI or an arbitrary power loss. The other
 three rows use the historical and current controls and the supplied graph.
 The already-appended state is reconstructed from an actual outbox. A fault
-not observably injected is inconclusive, never a pass. Follow up with a
-process-level pre-publication interruption and its next provider request
-before claiming complete host lifecycle coverage.
+not observably injected is inconclusive, never a pass. [07.25.2](#0725-host-acceptance--remaining-gaps)
+adds a separate process interruption and the next physical request.
 
 **07.22 verification:** 66 Full cases, including 64 matches and two historical
 storage-status exceptions. Lean audited 713 declarations and checked 30 source
@@ -211,10 +211,10 @@ comparisons, and rejected 223 mutations. All three benchmark targets and
 #### 07.25 host acceptance — [remaining gaps](sigil-parity.md#host-acceptance-gaps)
 
 - [x] **07.25.1 · Task ownership** [Hold the first HTTP request](../benchmarks/sigil/README.md#task-ownership-and-resume), reject a second process with exit 2, and compare task contents and resume after release. Check explicit rejection of unsupported host combinations. No additional Full case counted.
-- [ ] **07.25.2 · Publication** Demonstrate a process-level interruption between the saved answer and publication. Check the next request and receipt identity. A blocked `log/result.md` is not this fault in interactive mode.
-- [ ] **07.25.3 · Terminal** Compare PTY interruption, pending queue, saved status, session identity and resume against native Full. An unsupported launch is not a match.
-- [ ] **07.25.4 · ACP** Compare two simultaneous sessions on editor pipes. Cancel one, finish the other, reload and export the interrupted one once. Compare ordered updates, stop reasons and receipt ownership.
-- [ ] **07.25.5 · Acceptance review** Reconcile P-A, P-B, P-T and P-H gaps. Keep live-provider trials behind a separate authorization decision.
+- [x] **07.25.2 · Publication** Demonstrate a process-level interruption between the saved answer and publication. Check the next request and receipt identity. A blocked `log/result.md` is not this fault in interactive mode.
+- [x] **07.25.3 · Terminal** Compare PTY interruption, pending queue, saved status, session identity and resume against native Full. An unsupported launch is not a match.
+- [x] **07.25.4 · ACP** Compare two simultaneous sessions on editor pipes. Cancel one, finish the other, reload and export the interrupted one once. Compare ordered updates, stop reasons and receipt ownership.
+- [x] **07.25.5 · Acceptance review** Reconcile P-A, P-B, P-T and P-H gaps. Keep live-provider trials behind a separate authorization decision.
 
 **07.25.1 verification:** The lease probe reproduced a generic exit 1 before
 the fix. All four paths now report busy, with no additional request or
@@ -223,6 +223,31 @@ three items. Both benchmark gates and `make check` passed. Lean audited 728
 declarations and checked 30 source files and 183 behavior comparisons, with
 227 mutations rejected. The inventory included 585 root Rust results, 11
 reference results and the minimal TLS rerun.
+
+**07.25.2–07.25.5 evidence:** [Process interruption](../src/session/publication.rs)
+exits 86 after commit and before publication. The original receipt survives
+once; only the follow-up publishes. The supplied graph now drives real
+[print](../tests/cli/sigil.rs), [PTY](../tests/cli/sigil_terminal.rs) and
+[editor](../tests/cli/acp.rs) paths with fake local Responses providers. The
+PTY restores an unsent draft and resumes the interrupted exchange. ACP cancels
+one session without stopping its neighbor and reloads the partial once. A
+configured rolling policy initially created a session before rejection. The
+shared admission check now runs before opening it. Keep [host evidence](../verification/README.md#sigil-publication-and-persistent-hosts)
+separate from the 70 historical cases. This completes the bounded host
+checklist, **not** production parity or permission to run paid trials.
+
+**07.25.2–07.25.5 verification:** 743 declarations audited, 592 root Rust
+results, 11 reference results and the minimal TLS rerun, 30 source files,
+189 behavior comparisons and 241 deliberate mutations rejected. Historical
+and general benchmarks and `make check` passed. The native loop, reviewed
+program and frozen historical control are unchanged.
+
+#### Next production comparisons
+
+- [ ] **07.26 · P-A** Compare spending denial before the first prompt, after a completed request and on resume. Check unpriced and incomplete usage, provider quotes, pending input and number of physical requests.
+- [ ] **07.27 · P-B** Compare Responses retries, refusals, edited history, request repair and cache continuity through the ordinary session binding. Use only local providers and synthetic authentication failures.
+- [ ] **07.28 · P-T** Exercise additional launch, result and journal interruptions using fixed fixtures before considering real tool authority. Keep unconfirmed effects distinct from unlaunched calls.
+- [ ] **07.29 · P-H** Revisit tool and editor capabilities, prompt steering with progress reminders and manual compaction. Do not infer authority from a loaded graph, old session flags or the ACP test harness.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

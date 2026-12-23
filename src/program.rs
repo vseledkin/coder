@@ -1,4 +1,4 @@
-//! Inspect and execute explicitly selected Sigil programs before Coder startup.
+//! Select offline graphs or an explicitly authorized controller for normal sessions.
 
 // Rust guideline compliant 2026-08-12
 
@@ -11,6 +11,100 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
+
+// Session mode can use the operator's real provider and persistent history.
+// Admit only the reviewed graph. A different revision requires a new review;
+// a syntactically valid program alone is not authorization for these effects.
+pub(crate) const FULL_REVISION: &str =
+    "784672e17ee79902d5e4301810698b7fdc01a54714b2275c6db0aa1f7ef11e2c";
+
+#[derive(Clone)]
+pub(crate) struct SessionProgram(std::sync::Arc<sigil_lang::Program>);
+
+pub(super) fn session_file() -> impl clap::builder::TypedValueParser<Value = SessionProgram> {
+    use clap::builder::{PathBufValueParser, TypedValueParser};
+    use sha2::{Digest, Sha256};
+    PathBufValueParser::new().try_map(|path| -> Result<SessionProgram> {
+        let bytes = read(File::open(path)?)?;
+        ensure!(
+            crate::session::hex(&Sha256::digest(&bytes)) == FULL_REVISION,
+            "Session mode requires the reviewed benchmarks/sigil/coder.sgl revision"
+        );
+        let program = sigil_lang::load(std::str::from_utf8(&bytes)?)?;
+        Ok(SessionProgram(std::sync::Arc::new(program)))
+    })
+}
+
+// New sessions inherit today's policy, but a resume uses the saved settings.
+// Validate before the host creates or reopens the session and runs its hooks.
+pub(crate) fn check_profile(
+    cli: &crate::Cli,
+    route: &crate::config::Route,
+    settings: &serde_json::Value,
+) -> Result<()> {
+    if cli.session_program.is_some() {
+        ensure!(
+            route.provider == crate::config::RESPONSES,
+            "Sigil sessions require the Responses provider"
+        );
+        ensure!(
+            crate::control::Control::policy(cli, settings)? == crate::agent::context::Policy::Full,
+            "Sigil sessions require Full"
+        );
+    }
+    Ok(())
+}
+
+// Check again on each prompt: terminal resume and ACP reload can change the
+// route or policy. Never turn a rejected graph selection into a native run.
+pub(crate) fn check_session(
+    control: &crate::control::Control,
+    route: &crate::config::Route,
+    session: &crate::session::Session,
+) -> Result<()> {
+    if control.session_program.is_some() {
+        ensure!(
+            route.provider == crate::config::RESPONSES,
+            "Sigil sessions require the Responses provider"
+        );
+        ensure!(
+            control.context_policy == crate::agent::context::Policy::Full,
+            "Sigil sessions require Full"
+        );
+        ensure!(
+            !session.record.agent && !control.allow_bash,
+            "Sigil sessions do not allow tools"
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn run_turn(
+    store: &crate::auth::Store,
+    settings: &serde_json::Value,
+    route: &crate::config::Route,
+    oauth: &crate::oauth::OpenAi,
+    session: &mut crate::session::Session,
+    limit: u32,
+    control: &crate::control::Control,
+) -> Result<String> {
+    match &control.session_program {
+        None => crate::agent::run(store, settings, route, oauth, session, limit, control),
+        Some(program) => {
+            check_session(control, route, session)?;
+            crate::agent::loopback::run_session(
+                &program.0,
+                store,
+                settings,
+                route,
+                oauth,
+                session,
+                limit.min(64),
+                control,
+            )
+        }
+    }
+}
 
 #[derive(Args, Default)]
 pub(super) struct Offline {

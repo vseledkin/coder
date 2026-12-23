@@ -6,6 +6,8 @@ mod attachments;
 mod billing;
 mod edits;
 mod pairs;
+#[cfg(test)]
+mod publication;
 mod recovery;
 mod rewind;
 mod shared;
@@ -1460,6 +1462,8 @@ impl Session {
     }
 
     pub fn result(&mut self, status: &str, summary: &str, interactive: bool) -> Result<()> {
+        #[cfg(test)]
+        publication::before_result();
         crate::agent::context::end_task(self, status);
         let status =
             if (interactive && matches!(status, "done" | "interrupted")) || status == "replied" {

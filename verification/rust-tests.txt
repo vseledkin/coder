@@ -579,6 +579,7 @@ core compaction::interrupted_summary_reconciles_submission_and_journal_once summ
 core pairs::pending_usage_keeps_its_original_model_and_rates
 core session::billing::blocked_intent_cannot_be_revived_by_a_later_save sigilIntent
 core session::billing::turn_commit_does_not_publish_a_result sigilPublication
+core session::publication::interrupted_before_result sigilPublishCut
 core session::billing::changed_transcript_without_rollback_preserves_expenses
 core compaction::unresolved_summary_stops_automatic_replay_across_overflow_and_restart summaryReplay
 core compaction::summary_admission_preserves_usage_and_blocks_ambiguous_retries summaryAdmission
@@ -595,3 +596,9 @@ core context_policy::checkpoint_policies_on_wire nativePolicies
 core context_policy::adaptive_resume_recall_and_frozen_reference
 core context_policy::adaptive_penalty_can_veto_a_positive_mean
 core context_policy::adaptive_stops_when_pinned_input_cannot_fit
+core sigil::session_admission sigilAdmission
+core sigil::print_turns sigilPrint
+core sigil::unsolicited_tool_never_runs
+core sigil_terminal::interrupt_and_resume sigilTerminal
+core acp::sigil_session_isolation sigilAcp
+core terminal::sigil_suppresses_but_does_not_revoke_shell_consent sigilGrants

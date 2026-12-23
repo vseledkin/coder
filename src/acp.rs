@@ -147,6 +147,10 @@ impl Server {
         let mut settings = crate::config::settings(&self.store).map_err(|_| FAILED)?;
         let servers =
             crate::mcp::editor::validate(&p["mcpServers"], &settings).map_err(|_| INVALID)?;
+        if self.cli.session_program.is_some() && servers.as_object().is_some_and(|m| !m.is_empty())
+        {
+            return Err(INVALID);
+        }
         let mut record = if load {
             let sid = field(p, "sessionId").ok_or(INVALID)?;
             if self.chats.get(sid).is_some_and(|s| s.job.is_some()) {
@@ -169,6 +173,12 @@ impl Server {
             record.config["max_turns"] = json!(self.cli.max_turns.map(|n| n.get()));
             record
         };
+        crate::program::check_profile(
+            &self.cli,
+            &record.route,
+            if load { &record.config } else { &settings },
+        )
+        .map_err(|_| INVALID)?;
         let sid = record.id.clone();
         if self.chats.len() >= 64 && !self.chats.contains_key(&sid) {
             return Err((-32001, "Too many open sessions."));
@@ -291,6 +301,8 @@ impl Server {
         control
             .configure(&self.cli, &session.record.config)
             .map_err(|_| FAILED)?;
+        crate::program::check_session(&control, &session.record.route, &session)
+            .map_err(|_| INVALID)?;
         // The session lock covers both this check and the worker's first write.
         agent::check_cost(&session, &control).map_err(|error| {
             let reason = if error.is::<agent::Limit>() {
@@ -442,7 +454,7 @@ impl Turn {
         }
         control.check()?;
         session.submit(&store, &settings, &route, &prompt.text, &prompt.images)?;
-        let answer = agent::run(
+        let answer = crate::program::run_turn(
             &store,
             &settings,
             &route,

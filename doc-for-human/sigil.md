@@ -8,7 +8,7 @@ Coder Scope is the optional native egui viewer. Implement mechanisms in Rust
 and compose behavior in Sigil. A Sigil agent is itself a reusable node.
 
 **Status:** the [Rust interpreter](../benchmarks/sigil/README.md) runs
-synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
+synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
 cover a subset. Full Coding execution, Teams and Scope remain design targets.
 
 **One program, many tasks.** The program defines roles, decisions, allowed
@@ -45,7 +45,47 @@ With one exported agent, infer its entry. Otherwise require `--entry`. Bind `-p`
 validate structured inputs against the entry schema. Reject ambiguous bindings
 before allocating a run. Never auto-execute a file discovered in a repository.
 A missing, incompatible or invalid requested program is an error, not a reason
-to silently fall back to the built-in agent. Omitting `--program` keeps today's behavior.
+to silently fall back to the built-in agent. Omitting all graph selectors keeps native Coder.
+
+### Persistent sessions
+
+**These commands can make paid requests.** Unlike top-level `--program`,
+they use ordinary Coder settings, credentials, hooks and session storage.
+Use `coder program check FILE` for offline validation. Run the following
+from the repository root with a build of this branch:
+
+```sh
+graph="$PWD/benchmarks/sigil/coder.sgl"
+coder --session-program "$graph" -p 'Explain how git bisect works'
+coder --session-program "$graph"
+coder --session-program "$graph" -c
+coder acp --program "$graph"
+```
+
+Use `--context-policy full` **without a graph selector** for the independent
+native control. The selector is per invocation, not saved in the chat. Supply
+it again when resuming or launching another editor. `--program FILE acp` is
+not equivalent to `acp --program FILE`: the former is rejected, so an offline
+command cannot silently become an authenticated session.
+
+The first session profile accepts only the reviewed bytes of
+[`coder.sgl`](../benchmarks/sigil/coder.sgl). Coder reads, verifies and parses
+the file once before running the host. A different file, even a valid edit,
+requires a new review. Use the [offline comparison](../benchmarks/sigil/README.md#full-comparison)
+for experimental graphs. The graph entry is `Coder`, the provider must be
+`openai-responses` and the context policy must be Full. The graph has at
+most 64 outer turns per prompt. A lower session limit still applies; an
+explicit `--max-turns` above 64 is rejected. For ACP place `--max-turns`
+before `acp`.
+
+This is **tool-free chat**, not an agent sandbox. Bash grants, `/tools`
+enablement and editor-supplied MCP servers are not supported. A saved
+terminal shell grant is not inherited or revoked by graph selection alone;
+an explicit `--no-bash` still revokes it. The host still owns its ordinary
+settings, user commands, lifecycle and hooks. The journal's `sigil_graph`
+event records the controller revision and graph exit, not the answer or
+billing information. Read `result` for the actual host status, e.g. an
+interruption. See [verified cases and remaining gaps](sigil-parity.md#host-acceptance-gaps).
 
 ### First move: express today's Coder
 

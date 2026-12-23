@@ -37,7 +37,7 @@ applies only to the scripted host. Do not send these inputs to a provider.
 
 ## Full comparison
 
-**Preserve two separate paths.** With no program option, the existing CLI
+**Preserve two separate paths.** With no graph selector, the existing CLI
 continues to use the native Rust loop. Full is the default in a clean session;
 `--context-policy full` explicitly selects it over a configured alternative.
 It does not load Sigil. A supplied `--program` uses only the interpreter and
@@ -100,6 +100,9 @@ before the snapshot, or test hostile filesystems. The loopback task is not
 an editor session. With `--program`, the driver separately checks rejection
 of `acp`, `run-session`, `--plain`, `--resume` and `--continue` in empty
 homes. None may create files or dispatch native Full behind the caller's back.
+The separate [persistent session profile](../../doc-for-human/sigil.md#persistent-sessions)
+uses `--session-program FILE` or `acp --program FILE`. Its PTY, print and
+editor acceptance tests are part of `make check`, not extra historical cases.
 
 ### Measuring overhead
 

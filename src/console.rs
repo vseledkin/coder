@@ -143,6 +143,11 @@ pub fn run(
         }
         None => Route::new(&cli, settings)?,
     };
+    crate::program::check_profile(
+        &cli,
+        &route,
+        previous.as_ref().map_or(settings, |r| &r.config),
+    )?;
     if cli.effort.is_some() {
         let offered = crate::catalog::efforts(store, &route);
         if !offered.contains(&route.effort.as_str()) {
@@ -194,6 +199,7 @@ pub fn run(
             });
         }
         refreshed = crate::config::settings(store)?;
+        crate::program::check_profile(&cli, &route, &refreshed)?;
         &refreshed
     } else {
         settings
@@ -306,7 +312,13 @@ pub fn run(
     }
     let mut launch = true;
     'chat: loop {
-        let enabled = bash::resolve(store, &session, &driver.cli, launch)?;
+        // A chat's saved shell grant cannot expand the graph's authority.
+        // Do not revoke that grant merely because this invocation is tool-free.
+        let enabled = if driver.cli.session_program.is_some() && !driver.cli.no_bash {
+            false
+        } else {
+            bash::resolve(store, &session, &driver.cli, launch)?
+        };
         launch = false;
         session.set_bash(enabled)?;
         driver.control.allow_bash = enabled;
@@ -531,6 +543,7 @@ impl Console<'_> {
         prompt: &str,
         input: Option<&crate::terminal::Input>,
     ) -> Result<LoggedTurn> {
+        crate::program::check_session(&self.control, route, s)?;
         // A new prompt resets the step budget, never the spending limit.
         // Check before recording the prompt or creating a rewind checkpoint.
         if let Err(error) = agent::check_cost(s, &self.control) {
@@ -598,7 +611,7 @@ impl Console<'_> {
             } else {
                 1000
             });
-        let result = agent::run(
+        let result = crate::program::run_turn(
             self.store,
             &self.settings,
             route,
@@ -666,6 +679,7 @@ impl Console<'_> {
         }
         if let Some((mut next, settings)) = login.next {
             let home = crate::config::settings(self.store)?;
+            crate::program::check_profile(&self.cli, &next, &s.record.config)?;
             s.change_connection(self.store, &mut next, &settings)?;
             self.settings = home;
             *route = next;
@@ -684,6 +698,7 @@ impl Console<'_> {
         settings: &Value,
         limit: Option<u32>,
     ) -> Result<Session> {
+        crate::program::check_profile(&self.cli, next, settings)?;
         let mut record = Record::new(next, false, s.record.project.clone(), "")?;
         record.info["interactive"] = json!(true);
         record.info["worktree"] = s.record.info["worktree"].clone();
@@ -726,6 +741,10 @@ impl Console<'_> {
         match cmd {
             "/tools" => {
                 ensure!(args.is_empty(), "Use /tools to choose Bash access.");
+                ensure!(
+                    self.cli.session_program.is_none(),
+                    "Sigil sessions do not allow tools"
+                );
                 bash::tools(self.store, s, &mut self.control, self.cli.no_bash)?;
             }
             "/login" if crate::terminal::enabled() => {
@@ -752,6 +771,7 @@ impl Console<'_> {
             "/resume" => {
                 let record =
                     history::find(self.store, Some(args))?.context("No matching session")?;
+                crate::program::check_profile(&self.cli, &record.route, &record.config)?;
                 let next =
                     Session::open(self.store, &self.settings, record, OpenMode::Resume, false)?;
                 env::set_current_dir(&next.record.cwd)?;

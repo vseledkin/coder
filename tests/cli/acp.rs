@@ -140,6 +140,230 @@ fn cancelled_stream_survives_reload_and_export_once() {
         "{md}"
     );
 }
+
+#[test]
+fn sigil_session_isolation() {
+    const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl");
+    const PARTIAL: &str = "alpha fragment";
+    const NOTE: &str = "[harness] the user interrupted your previous turn.";
+
+    let run = |graph: bool| {
+        let f = Fixture::new();
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({"api_base":f.base,"auth":"none","model":"custom",
+                "session_titles":"off","mid_turn_steering":false})
+            .to_string(),
+        )
+        .unwrap();
+        let args = if graph {
+            ["acp", "--program", PROGRAM]
+        } else {
+            ["acp", "--context-policy", "full"]
+        };
+        let start = || Peer::start(f.cmd(&args));
+        let prompt =
+            |sid: &str, text: &str| json!({"sessionId":sid,"prompt":[{"type":"text","text":text}]});
+        let mut requests = Vec::new();
+        let mut request = || {
+            let mut req = f.request("/responses");
+            let sent = body(&mut req);
+            assert_eq!(sent["tools"], json!([]));
+            requests.push(sent);
+            req
+        };
+        let answer = |req, value: &str| {
+            let mut response = text(value);
+            response["usage"] = json!({"input_tokens":40,"input_tokens_details":{"cached_tokens":8},"output_tokens":2});
+            reply(req, 200, response);
+        };
+        // Peer::until keeps only the inner update, so check routing on the wire.
+        let chunk = |p: &Peer, sid: &str, value: &str| {
+            let msg = p.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(msg["method"], "session/update");
+            assert_eq!(msg["params"]["sessionId"], sid);
+            assert_eq!(
+                msg["params"]["update"]["sessionUpdate"],
+                "agent_message_chunk"
+            );
+            assert_eq!(msg["params"]["update"]["content"]["text"], value);
+        };
+        let stop = |p: &mut Peer, id, reason: &str| {
+            let reply = p.until(id);
+            let actual = &reply["result"]["stopReason"];
+            assert_eq!(actual, reason, "{reply}");
+            usize::from(actual == reason)
+        };
+        let mut p = start();
+        let [a, b] = [2, 3].map(|id| {
+            p.send(
+                id,
+                "session/new",
+                json!({"cwd":f.home.path(),"mcpServers":[]}),
+            );
+            p.until(id)["result"]["sessionId"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        });
+        assert_ne!(a, b);
+        p.send(4, "session/prompt", prompt(&a, "start alpha"));
+        let mut stream = request().into_writer();
+        let delta = json!({"type":"response.output_text.delta","delta":format!("{PARTIAL}\n")});
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {delta}\n\n").unwrap();
+        stream.flush().unwrap();
+        chunk(&p, &a, &format!("{PARTIAL}\n"));
+
+        // Keep both transports open until the editor acknowledges only A's cancellation.
+        p.send(5, "session/prompt", prompt(&b, "start beta"));
+        let pending = request();
+        p.send(0, "session/cancel", json!({"sessionId":a}));
+        let cancelled = stop(&mut p, 4, "cancelled");
+        drop(stream);
+        answer(pending, "beta done");
+        chunk(&p, &b, "beta done");
+        let finished_b = stop(&mut p, 5, "end_turn");
+        assert!(p.events.is_empty());
+        drop(p);
+
+        let mut p = start();
+        p.send(
+            6,
+            "session/load",
+            json!({"sessionId":a,"cwd":f.home.path(),"mcpServers":[]}),
+        );
+        assert_eq!(p.until(6)["result"], json!({}));
+        let before = f.read(&format!("sessions/{a}/.state/meta.json"));
+        assert_eq!(before["status"], "idle");
+        assert_eq!(before["model_calls"], 0);
+        let replayed = p
+            .events
+            .iter()
+            .filter(|e| e["content"]["text"] == PARTIAL)
+            .count();
+        assert_eq!(p.events.len(), 2);
+        assert_eq!(p.events[0]["content"]["text"], "start alpha");
+        assert_eq!(p.events[1]["sessionUpdate"], "agent_message_chunk");
+        p.send(7, "session/prompt", prompt(&a, "resume alpha"));
+        answer(request(), "alpha done");
+        chunk(&p, &a, "alpha done");
+        let finished_a = stop(&mut p, 7, "end_turn");
+        assert_eq!(p.events.len(), 2);
+        drop(p);
+        assert!(f.server.try_recv().unwrap().is_none());
+
+        let md = super::success(f.cmd(&["sessions", "export", &a]).spawn().unwrap());
+        assert!(md.contains(&format!(
+            "{PARTIAL}\n\n> Interrupted\n\n## You\n\nresume alpha"
+        )));
+        assert!(!md.contains("beta"));
+        let resumed = requests[2]["input"].to_string();
+        assert_eq!(
+            requests[0]["prompt_cache_key"],
+            requests[2]["prompt_cache_key"]
+        );
+        assert_ne!(
+            requests[0]["prompt_cache_key"],
+            requests[1]["prompt_cache_key"]
+        );
+
+        let mut graph_events = 0;
+        let mut successes = 0;
+        let [usage_a, usage_b] = [(&a, &requests[0]), (&b, &requests[1])].map(|(sid, first)| {
+            let root = format!("sessions/{sid}");
+            let meta = f.read(&format!("{root}/.state/meta.json"));
+            assert_eq!(meta["status"], "idle");
+            assert!(meta["finish_summary"].is_null());
+            assert_eq!(meta["model_calls"], 1);
+            let transcript = f.read(&format!("{root}/transcript.json"));
+            let items = transcript["items"].as_array().unwrap();
+            assert!(first["prompt_cache_key"].is_string());
+            assert_eq!(first["prompt_cache_key"], meta["session_id"]);
+            assert_eq!(first["input"].as_array().unwrap(), &items[..1]);
+            let foreign = if sid == &a { "beta" } else { "alpha" };
+            assert!(!transcript.to_string().contains(foreign));
+            let raw =
+                fs::read_to_string(f.home.path().join(&root).join("log/journal.jsonl")).unwrap();
+            assert!(!raw.contains(foreign));
+            let events: Vec<Value> = raw
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            let fields = |kind: &str, key: &str| {
+                events
+                    .iter()
+                    .filter(|e| e["type"] == kind)
+                    .map(|e| e[key].as_str().unwrap())
+                    .collect::<Vec<_>>()
+            };
+            let texts: Vec<_> = items
+                .iter()
+                .map(|item| item["content"][0]["text"].as_str().unwrap())
+                .collect();
+            let interrupted = events.iter().filter(|e| e["type"] == "interrupt").count();
+            assert_eq!(interrupted, usize::from(sid == &a));
+            if sid == &a {
+                assert_eq!(
+                    texts,
+                    ["start alpha", PARTIAL, NOTE, "resume alpha", "alpha done"]
+                );
+                assert_eq!(requests[2]["input"].as_array().unwrap(), &items[..4]);
+                assert_eq!(fields("user", "text"), ["start alpha", "resume alpha"]);
+                assert_eq!(fields("assistant", "text"), [PARTIAL, "alpha done"]);
+                assert_eq!(fields("result", "status"), ["interrupted", "done"]);
+            } else {
+                assert_eq!(texts, ["start beta", "beta done"]);
+                assert_eq!(fields("user", "text"), ["start beta"]);
+                assert_eq!(fields("assistant", "text"), ["beta done"]);
+                assert_eq!(fields("result", "status"), ["done"]);
+            }
+            let turns = fields("sigil_graph", "exit");
+            if graph && sid == &a {
+                assert_eq!(turns, ["LoopbackFailure", "success"]);
+            } else if graph {
+                assert_eq!(turns, ["success"]);
+            } else {
+                assert!(turns.is_empty());
+            }
+            graph_events += turns.len();
+            successes += turns.into_iter().filter(|&exit| exit == "success").count();
+            let calls: Vec<_> = events.iter().filter(|e| e["type"] == "usage").collect();
+            assert_eq!(calls.len(), 1);
+            let call = calls[0];
+            assert_eq!(call["cache_measured"], true);
+            assert!(call["cost_usd"].is_null());
+            for record in [call, &meta] {
+                assert_eq!(record["input_tokens"], 40);
+                assert_eq!(record["cached_tokens"], 8);
+                assert_eq!(record["output_tokens"], 2);
+                assert_eq!(record["cost_known"], false);
+            }
+            calls.len()
+        });
+        let common = [
+            requests.len(),
+            cancelled,
+            finished_b,
+            replayed,
+            resumed.matches(PARTIAL).count(),
+            md.matches(PARTIAL).count(),
+            finished_a,
+            usage_a,
+            usage_b,
+        ];
+        (common, [graph_events, successes])
+    };
+    let (native, native_events) = run(false);
+    let (graph, graph_events) = run(true);
+    assert_eq!(native_events, [0, 0]);
+    assert_eq!(graph_events, [3, 2]);
+    assert_eq!(graph, native);
+    assert_eq!(graph, [3, 1, 1, 1, 1, 1, 1, 1, 1]);
+    let mut row = graph.to_vec();
+    row.extend(graph_events);
+    super::receipts::observe("sigilAcp.json", &[row]);
+}
+
 #[test]
 fn editor_image_tool_replay_and_cancellation() {
     let f = Fixture::new();

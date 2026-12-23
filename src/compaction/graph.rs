@@ -175,6 +175,10 @@ impl Batch {
             SummaryOp::Commit => {
                 let candidate = self.candidate.take().context("Missing candidate")?;
                 let event = measured.commit(s, candidate, reason)?;
+                if control.session_program.is_some() {
+                    crate::terminal::compacting(false);
+                    crate::terminal::context_edit(s, &event);
+                }
                 s.log(event)?;
             }
             _ => anyhow::bail!("Invalid compaction phase"),

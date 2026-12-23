@@ -1,0 +1,78 @@
+import Coder.BashGrants
+import Coder.Sigil.Full
+
+/-! Admission of an explicit session controller. A checked revision is a
+host decision, not a permission the program can grant itself. The print
+projection uses direct text replies with no transport retries or tools. -/
+namespace Coder.SigilSession
+
+structure Request where
+  reviewed : Bool := true
+  bash : Bool := false
+  editorTools : Bool := false
+  full : Bool := true
+  limit : Nat := 64
+  oneHost : Bool := true
+  responses : Bool := true
+
+def admit (r : Request) : Bool :=
+  r.reviewed && !r.bash && !r.editorTools && r.full && (0 < r.limit && r.limit ≤ 64) && r.oneHost && r.responses
+
+theorem restricted (r : Request) (h : admit r = true) :
+    r.reviewed = true ∧ r.bash = false ∧ r.editorTools = false ∧ r.full = true ∧ 0 < r.limit ∧ r.limit ≤ 64 ∧
+    r.oneHost = true ∧ r.responses = true := by
+  simp [admit] at h
+  grind
+
+def select (r : Request) := SigilFull.select true (admit r)
+
+theorem no_fallback (r : Request) : select r ≠ .legacy := by
+  simp [select, SigilFull.legacy_iff]
+
+def admission (r : Request) : List Nat :=
+  match select r with
+  | .rejected => [1, 0, 0]
+  | _ => [0, 1, 1]
+
+-- Console then ACP, both placements of a shell grant, mixed selectors.
+def invalid : List Request := [
+  {reviewed := false}, {bash := true}, {full := false}, {limit := 65},
+  {reviewed := false}, {bash := true}, {bash := true}, {oneHost := false}, {oneHost := false},
+  -- Configured non-Full and non-Responses (console and editor), then editor MCP.
+  {full := false}, {full := false}, {responses := false}, {responses := false}, {editorTools := true}]
+
+theorem denied : ∀ r ∈ invalid, select r = .rejected := by decide
+
+def printRow (limit : Nat) (rs : List Agent.Reply) : List Nat :=
+  let result := rs.foldl (SigilCoder.advance limit false) ({} : Agent.Turn)
+  [SigilReplay.status result.status, result.calls, result.calls, 1]
+
+theorem print_agrees (limit : Nat) (rs : List Agent.Reply) :
+    let t := Agent.run limit false rs
+    printRow limit rs = [SigilReplay.status t.status, t.calls, t.calls, 1] ∧ t.runs = 0 := by
+  exact ⟨by simp [printRow, SigilCoder.history_agrees], (Agent.valid_history limit false rs).2.2.2.1 rfl⟩
+
+open BashGrants
+
+-- A graph launch cannot inherit a shell grant. Only an explicit --no-bash
+-- revokes the original permission for the next native terminal launch.
+def graphSelection (key identity : Nat) (revoke : Bool) : Selection :=
+  ⟨key, identity, revoke, if revoke then .revoke else .inheritGrant⟩
+
+theorem grant_isolation (g : Grants) (key identity : Nat) (revoke : Bool) :
+    let s := graphSelection key identity revoke
+    let resume : Selection := ⟨key, identity, true, .inheritGrant⟩
+    enabled g s = false ∧ enabled (write g s) resume = (!revoke && enabled g resume) := by
+  cases revoke <;> simp [graphSelection, enabled, write]
+
+end Coder.SigilSession
+
+def Coder.sigilGrants := BashGrants.trace (fun _ => none) [
+  ⟨0,0,true,.allow⟩, SigilSession.graphSelection 0 0 false, ⟨0,0,true,.inheritGrant⟩,
+  SigilSession.graphSelection 0 0 true, ⟨0,0,true,.inheritGrant⟩]
+
+def Coder.sigilAdmission := SigilSession.invalid.map SigilSession.admission
+
+def Coder.sigilPrint := [SigilSession.printRow 1 [.answer],
+  SigilSession.printRow 3 [.empty,.empty,.answer], SigilSession.printRow 2 [.empty,.empty],
+  SigilSession.printRow 3 [.empty,.empty,.empty]]

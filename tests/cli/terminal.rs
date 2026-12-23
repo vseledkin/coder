@@ -3028,3 +3028,29 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     );
     receipts::observe("compactionTotals.json", &rows);
 }
+
+#[test]
+fn sigil_suppresses_but_does_not_revoke_shell_consent() {
+    let f = grant_fixture();
+    let program = concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl");
+    let mut rows = vec![check_chat(&f, &["--allow-bash"], true)];
+    let folder = super::runtime::session(&f);
+    let id = folder.file_name().unwrap().to_str().unwrap();
+    for revoke in [false, true] {
+        let mut args = vec!["--resume", id, "--session-program", program];
+        if revoke {
+            args.push("--no-bash");
+        }
+        rows.push(check_chat(&f, &args, false));
+        rows.push(check_chat(&f, &["--resume", id], !revoke));
+    }
+    let journal = fs::read_to_string(folder.join("log/journal.jsonl")).unwrap();
+    assert_eq!(
+        journal
+            .lines()
+            .filter(|line| serde_json::from_str::<Value>(line).unwrap()["type"] == "sigil_graph")
+            .count(),
+        2
+    );
+    super::receipts::observe("sigilGrants.json", &rows);
+}

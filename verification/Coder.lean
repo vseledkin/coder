@@ -31,6 +31,9 @@ import Coder.Sigil.Persistence
 import Coder.Sigil.Progress
 import Coder.Sigil.Overhead
 import Coder.Sigil.Lease
+import Coder.Sigil.PublishCut
+import Coder.Sigil.Session
+import Coder.Sigil.Hosts
 import Coder.Sigil.Manual
 import Coder.Sigil.Checkpoint
 import Coder.Selection

@@ -10,7 +10,8 @@ It accepts up to 256 KiB per file, 64 agents, 64 inputs and outputs each,
 256 sites and 1,024 outcome edges per agent, 128-byte identifiers and u64
 naturals. It reports the first error at a primary token, not all related spans.
 Generic schemas, parallel children, suspension and durable replay remain open. The [proof boundary](#9-proof-boundary) is narrower than
-the language. No new program may dispatch live effects in this milestone.
+the language. Validation does not authorize live effects. Only the reviewed
+`coder.sgl` revision is admitted by the explicit [persistent session profile](sigil.md#persistent-sessions).
 
 ## 1. The graph is the program
 
@@ -57,6 +58,12 @@ an empty string. This graph has no model or shell capability.
   within the turn; each view and attempt gets a fresh identity. Image or
   input repair consumes the turn. Recall grants one original-evidence view
   per invocation, not another inference budget.
+  The [persistent session profile](sigil.md#persistent-sessions) binds an
+  existing tool-free Full Responses session to `OpenSession`. The host
+  submits the user input exactly once before entering the graph. The graph
+  receives no second copy of the prompt. The binding borrows the session
+  for one invocation, including continuation settlement; the host retains
+  its lease, cancellation flag, presentation and publication responsibilities.
 - **Teams:** [Brief](../benchmarks/sigil/brief.sgl) adds structured groups and
   joins. Its syntax is reserved here so the design can be reviewed together.
   A Core-only implementation reports `UnsupportedFeature`, not serial emulation.

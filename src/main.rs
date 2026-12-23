@@ -77,6 +77,9 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 struct Cli {
     #[command(flatten)]
     offline: program::Offline,
+    /// Use the reviewed Sigil Full graph with ordinary Responses sessions (no tools, at most 64 turns)
+    #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with_all=["program","allow_bash"])]
+    session_program: Option<program::SessionProgram>,
     #[command(subcommand)]
     command: Option<Action>,
     /// First message in an interactive conversation
@@ -193,6 +196,9 @@ enum Action {
     },
     /// Serve the Agent Client Protocol over standard input and output
     Acp {
+        /// Use the reviewed Sigil Full graph for Responses chats (no tools, at most 64 turns)
+        #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with="allow_bash")]
+        program: Option<program::SessionProgram>,
         /// Enable unsandboxed shell commands for this editor connection
         #[arg(long)]
         allow_bash: bool,
@@ -369,6 +375,25 @@ fn main() -> Result<ExitCode> {
 }
 
 fn dispatch(mut cli: Cli) -> Result<ExitCode> {
+    ensure!(
+        cli.session_program.is_none() || cli.command.is_none(),
+        "Use --session-program only for console or print mode"
+    );
+    if let Some(Action::Acp { program, .. }) = &mut cli.command {
+        cli.session_program = program.take();
+    }
+    if cli.session_program.is_some() {
+        ensure!(!cli.allow_bash, "Sigil sessions do not allow Bash");
+        ensure!(
+            cli.max_turns.is_none_or(|n| n.get() <= 64),
+            "Sigil sessions allow at most 64 turns"
+        );
+        ensure!(
+            cli.context_policy
+                .is_none_or(|p| p == agent::context::Policy::Full),
+            "Sigil sessions require Full"
+        );
+    }
     if cli.offline.program.is_some() {
         ensure!(
             cli.command.is_none(),
@@ -429,6 +454,7 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
             unreachable!("handled above")
         }
         Some(Action::Acp {
+            program: _,
             allow_bash,
             model,
             provider,

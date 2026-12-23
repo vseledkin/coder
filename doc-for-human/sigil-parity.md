@@ -15,7 +15,7 @@ independent control paths. Shared Rust adapters are appropriate. Calling
 boundaries, not every Coder feature. The revised `.sgl` is a **design target**.
 Rust validates both definitions and exports the graph: 31 + 11 sites,
 54 + 21 outcome edges and two starts. The interpreter runs `--entry Coder`
-under scripted Full and a [loopback-only Responses host](../benchmarks/sigil/README.md#loopback-text-host). Six successful, empty, exhausted and cutoff histories compare the
+under scripted Full, a [loopback-only Responses host](../benchmarks/sigil/README.md#loopback-text-host) and the [reviewed session profile](sigil.md#persistent-sessions). Six successful, empty, exhausted and cutoff histories compare the
 HTTP graph with native Full on request JSON, transcripts, selected accounting,
 results and a fresh-process resume. [Twenty HTTP compaction cases](../benchmarks/sigil/README.md#loopback-compaction)
 exercise actual automatic and forced batches under Full. The loopback host
@@ -226,26 +226,41 @@ restrictions. Never attribute speculative savings to the baseline.
 ### Host acceptance gaps
 
 [Task lease contention](../benchmarks/sigil/README.md#task-ownership-and-resume)
-compares H02 on disposable tasks. It does not exercise editor ownership.
-Rejecting unsupported paths prevents a silent fallback but does not close H01
-or H03. Keep these controls distinct:
+checks H02. Additional host tests compare the reviewed graph to **current**
+native Full using synthetic local Responses traffic. The graph borrows the
+native session, not its control loop. These tests are not historical cases.
 
 | Gate | Observed now | Still required |
 | --- | --- | --- |
-| P-A | Explicit task contention, queue restoration, reminders and controlled deadline resets | Joint queue delivery and reminder scheduling, interactive startup and spending controls |
+| P-A | Task contention, queue restoration, reminders and deadline resets | Combined queue delivery and reminder scheduling, broader startup and spending controls |
 | P-B | Loopback rejection, repair and interrupted receipt recovery | Provider-specific errors, refresh and retry limits, edited history across hosts |
-| P-T | Fixed tools, cancellation, interrupted ordered prefixes, blocked checkpoint | Remaining launch/result/journal cuts; real workspace and editor authority |
-| P-H | Task owner and resume, explicit unsupported-path denials | Terminal and ACP lifecycle, cancellation isolation, reload and result publication |
+| P-T | Fixed tools, cancellation, interrupted ordered prefixes, unsolicited tool denial | Remaining launch/result/journal cuts; real workspace and editor authority |
+| P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload | More editor and terminal commands, tool-enabled sessions, images, MCP, cross-provider and hook lifecycle |
 
-For terminal acceptance start from [interruption and resume](../tests/cli/terminal_product.rs).
-For ACP use the [real editor pipes](../tests/cli/acp.rs): hold two sessions,
-cancel one, complete the other, then reload and export the interrupted one
-exactly once. Compare task IDs by bijection and ordered update and stop
-reasons; never grant the graph the test harness's shell or authentication.
-For pre-publication interruption, `Session::result` skips `log/result.md`
-when `interactive` is true. Blocking that file does **not** inject a fault
-in the message-driven task or graph. Require evidence after `finish_turn`
-and before the result event, followed by the next physical request.
+- [Publication cut](../src/session/publication.rs): two child test binaries
+  dispatch real CLI arguments per path. Only the test build arms a thread-local
+  exit at entry to `Session::result`. The first process exits 86 without
+  unwinding. Its status is `done`, with one answer and one original billed ID
+  but no terminal event. A new process sends the prior exchange and follow-up,
+  posts one new charge and publishes only the second answer. This is not an
+  arbitrary power loss or a test of unmodified historical binaries.
+- [Print mode](../tests/cli/sigil.rs): answer, two empty replies then answer,
+  exhaustion and three consecutive blanks. Check request bodies, receipts,
+  controller selection, rejection of mixed authority and unsolicited calls.
+  Fourteen admission denials include settings-derived policy and provider
+  errors before a session is created, and a valid editor MCP configuration
+  that this profile must reject.
+- [Terminal](../tests/cli/sigil_terminal.rs): hold an SSE stream on a real PTY,
+  queue a draft, interrupt, verify its return to the composer, discard it,
+  exit and reopen with `-c`. The next input retains exactly one partial and
+  interruption note and no discarded draft. Compare cache identity and results.
+  A separate [grant test](../tests/cli/terminal.rs) alternates native and
+  graph launches on one chat. The model tool list and UI indicator both
+  follow `on, off, on, off, off` with an explicit revocation on launch four.
+- [ACP](../tests/cli/acp.rs): hold two prompts in one editor, cancel only A,
+  complete B, reload A in a fresh editor and resume it. Check ordered updates,
+  results, separated cache keys, usage ownership, replay and export. The lack
+  of a completed receipt for an interrupted exchange does not imply zero cost.
 
 ### Executable support matrix
 
@@ -259,8 +274,9 @@ and before the result event, followed by the next physical request.
 | [Progress reminders](../benchmarks/sigil/README.md#progress-reminders) | Tool-enabled Full only, including visibility, disabled, reasoning resend and cap | Four comparisons against all native controls. Time and queued resets checked separately with a controlled clock. |
 | Full, marked, rolling, hybrid, selective | Three-process history projection; hybrid fit and one-shot recall | Current native policy settings only |
 | Core, cache-first, economic, adaptive | Short resume; both pinned rejection paths for the three checkpoint policies | Current native policy settings only |
-| Ordinary CLI, interactive, `run-session`, ACP, maintenance, preview | No Sigil replacement; native paths remain available independently | Not an interpreter fallback |
-| Remote providers, authenticated calls, arbitrary streaming or interactive steering, hooks, general shell, console commands | Not supported by the loopback host | Outside this comparison |
+| Print, interactive terminal, ACP | Explicit reviewed session graph, tool-free Full Responses | Current native only, local synthetic servers |
+| `run-session`, maintenance, preview | No graph replacement; native paths remain available independently | Not an interpreter fallback |
+| Live providers, real credentials, general shell, hooks, full command inventory | Not verified by the local host tests | Separate authorization for live trials |
 
 The Full comparison covers 70 cases: 51 HTTP, seven steering, two manual,
 two archive failures, four summary persistence and four progress cases. Sixty-eight match

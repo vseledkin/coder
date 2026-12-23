@@ -20,6 +20,7 @@ use std::{
 };
 
 pub struct Control {
+    pub(crate) session_program: Option<crate::program::SessionProgram>,
     pub(crate) context_policy: crate::agent::context::Policy,
     pub(crate) task: Option<crate::session::task::Runtime>,
     pub check_stream: Cell<usize>,
@@ -150,6 +151,7 @@ impl Control {
         interactive: bool,
     ) -> Result<Self> {
         let mut control = Self {
+            session_program: cli.session_program.clone(),
             interactive,
             _screen: screen,
             allow_bash: cli.allow_bash,
@@ -165,6 +167,7 @@ impl Control {
     fn base(cancelled: Arc<AtomicBool>) -> Self {
         Self {
             task: None,
+            session_program: None,
             context_policy: Default::default(),
             check_stream: Cell::new(0),
             check_tool: Cell::new(false),
@@ -198,14 +201,18 @@ impl Control {
         }
     }
 
-    pub fn configure(&mut self, cli: &Cli, settings: &Value) -> Result<()> {
-        self.context_policy = match (cli.context_policy, &settings["context_policy"]) {
+    pub(crate) fn policy(cli: &Cli, settings: &Value) -> Result<crate::agent::context::Policy> {
+        Ok(match (cli.context_policy, &settings["context_policy"]) {
             (Some(policy), _) => policy,
             (None, Value::Null) => Default::default(),
             (None, value) => {
                 serde_json::from_value(value.clone()).context("Invalid context_policy")?
             }
-        };
+        })
+    }
+
+    pub fn configure(&mut self, cli: &Cli, settings: &Value) -> Result<()> {
+        self.context_policy = Self::policy(cli, settings)?;
         let cost_limit = match (cli.max_cost_usd, &settings["max_cost_usd"]) {
             (Some(cap), _) => Some(cap),
             (_, Value::Null) => None,
