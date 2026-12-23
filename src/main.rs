@@ -85,6 +85,10 @@ struct Cli {
         requires_all=["allow_bash", "prompt"],
         conflicts_with_all=["session_program", "program", "cont", "resume", "fork", "worktree", "switch_provider", "no_bash"])]
     agent_program: Option<program::SessionProgram>,
+    /// Start a fresh full-screen Sigil chat with temporary unsandboxed Bash
+    #[arg(long, value_name="FILE", value_parser=program::session_file(), requires="allow_bash",
+        conflicts_with_all=["agent_program", "session_program", "program", "cont", "resume", "fork", "worktree", "switch_provider", "no_bash", "plain", "prompt"])]
+    terminal_program: Option<program::SessionProgram>,
     #[command(subcommand)]
     command: Option<Action>,
     /// First message in an interactive conversation
@@ -386,6 +390,13 @@ fn main() -> Result<ExitCode> {
 }
 
 fn dispatch(mut cli: Cli) -> Result<ExitCode> {
+    if let Some(program) = cli.terminal_program.take() {
+        ensure!(
+            cli.command.is_none() && cli.allow_bash && control::full_screen(&cli),
+            "Use --terminal-program only with --allow-bash and a fresh full-screen terminal"
+        );
+        cli.session_program = Some(program.for_terminal()?);
+    }
     if let Some(program) = cli.agent_program.take() {
         ensure!(
             cli.command.is_none()

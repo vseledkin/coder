@@ -283,7 +283,7 @@ fn execute(
     let workspace = control
         .session_program
         .as_ref()
-        .filter(|_| !fixture && log.is_some());
+        .filter(|p| !fixture && (log.is_some() || p.terminal_bound()));
     if let Some(program) = workspace {
         program.check_launch(control, session, &cwd)?;
     }
@@ -350,7 +350,7 @@ fn execute(
         command.current_dir(&cwd);
     }
     // A hook or an earlier command in the same response may have moved
-    // the workspace. Recheck each Sigil model launch, not manual commands.
+    // the workspace. Recheck both model launches and terminal commands.
     if let Some(program) = workspace {
         program.check_launch(control, session, &cwd)?;
         control.check()?;

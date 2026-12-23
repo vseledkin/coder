@@ -1734,3 +1734,38 @@ not a new inference. No savings or live-provider charges are inferred.
 The selection, restricted recovery and identity-loss cases check reviewed
 host policy directly. They do not assert that native Full enforces the new
 Sigil selectors. None of these seven receipts increases the historical count.
+
+### Sigil terminal agents
+
+[TerminalAgent](Coder/Sigil/TerminalAgent.lean) reuses the native consent,
+manual shell, draft, Full and accounting models. It proves that arbitrary
+sequences of temporary menu choices do not modify the native grant store,
+that a private command does not add context, and that cancellation cannot
+settle the running tool twice. Native agreement is for the modeled schedules,
+not persisted consent. [TerminalGuard](Coder/Sigil/TerminalGuard.lean) proves
+that a changed selection cannot inherit launch permission, a stale identity
+blocks manual and model writes, and summary sections receive no tools.
+The host supplies identity observations. No proof establishes atomic file
+operations or confidentiality of side effects from arbitrary shell programs.
+
+The [transition](../tests/cli/sigil_tty.rs), [cancellation](../tests/cli/sigil_tty_cancel.rs)
+and [guard](../tests/cli/sigil_tty_guard.rs) tests run the real binary under
+pseudo-terminals in disposable directories with synthetic localhost Responses.
+Each measured reply reports 40 input and two output tokens. The differential
+histories start with eight measured cached reads and then measured zero, no
+cache writes and an unknown tariff. This is not an estimate of real cost.
+
+| Receipt | Observed columns |
+| --- | --- |
+| `sigilTty` | Tools on four requests (initial, follow-up, off, on), shared and private context present, starts, ends, successful write, usage postings, cached reads, main and manual graph markers, persistent permission. Native Full remembers the grant; Sigil does not. |
+| `sigilTtyCancel` | Initial tools, restored drafts, starts, ends, physical marker writes, interrupted results, resumed tools, draft submissions, cumulative postings, cached reads, graph markers. The original pending billing ID settles once. |
+| `sigilTtyAdmission` | Index, rejected, session opened, HTTP sent for one piped and 17 PTY attempts. |
+| `sigilTtySwitch` | New, fork or resume index; native and initial graph offers, switched offer, foreground writes, saved native grant unchanged, native offer on restart. |
+| `sigilTtyMoved` | Replacement of project (0) or connection ID (1), initial offer, starts, model writes, manual writes, postings, graph markers. Both lose authority after the request but before reservation. |
+| `sigilTtyCompact` | Bash offers on two main, two summary and one resumed main request, user items, postings, compactions, total graph markers and completed manual entries. The Rust comparison also checks the post-compaction estimate against native Full. |
+
+These are current-host checks, not extra cases against historical master.
+The cancellation case clears the restored draft before quitting; it does
+not claim that an unsent draft survives process loss. A private `!!` command
+is omitted from the model input and session journal in the tested scenario,
+not sandboxed. No actual project, provider account or paid trial is involved.

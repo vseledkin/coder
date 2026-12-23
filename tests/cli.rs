@@ -78,6 +78,12 @@ mod sigil_provider;
 mod sigil_spending;
 #[path = "cli/sigil_terminal.rs"]
 mod sigil_terminal;
+#[path = "cli/sigil_tty.rs"]
+mod sigil_tty;
+#[path = "cli/sigil_tty_cancel.rs"]
+mod sigil_tty_cancel;
+#[path = "cli/sigil_tty_guard.rs"]
+mod sigil_tty_guard;
 #[path = "cli/sigil_workspace.rs"]
 mod sigil_workspace;
 #[path = "cli/skill_parity.rs"]

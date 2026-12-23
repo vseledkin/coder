@@ -234,8 +234,8 @@ native session, not its control loop. These tests are not historical cases.
 | --- | --- | --- |
 | P-A | Task contention, queue restoration, [joint tool and reminder schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders), deadline resets, [spending admission and resume](../verification/README.md#sigil-session-spending) | Broader startup controls and multi-request spending under steering |
 | P-B | [Responses retry layers, refusal, cutoff and edited history](../verification/README.md#sigil-provider-and-edited-history), interrupted receipt recovery | Other providers, token refresh, editor-specific failure and retry paths |
-| P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts), [tool-free handoff](../verification/README.md#sigil-authority-and-native-handoff), [workspace print](../verification/README.md#sigil-workspace-print) and [editor agents](../verification/README.md#sigil-editor-agents) | Interactive authority, broader mixed failure schedules and arbitrary external effects |
-| P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload, [terminal and editor denials](../tests/cli/sigil_authority.rs), [editor leases and broker refresh](../tests/cli/sigil_mcp.rs) | More editor and terminal commands, interactive tools, images, cross-provider and hook lifecycle |
+| P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts), [tool-free handoff](../verification/README.md#sigil-authority-and-native-handoff), [workspace print](../verification/README.md#sigil-workspace-print), [editor agents](../verification/README.md#sigil-editor-agents) and [terminal agents](../verification/README.md#sigil-terminal-agents) | Broader mixed failure schedules and arbitrary external effects |
+| P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload, [terminal and editor denials](../tests/cli/sigil_authority.rs), [editor leases and broker refresh](../tests/cli/sigil_mcp.rs) and [PTY tool transitions](../tests/cli/sigil_tty.rs) | More editor and terminal commands, images, cross-provider and hook lifecycle |
 
 - [Native to graph handoff](../src/agent/tool_cut.rs): begin in native print
   with one permitted fixed call, stop at each of seven checkpoints, then
@@ -284,6 +284,7 @@ and ordered execution. Native Full stays independently callable.
 | Script, tool-free graph, manual graph | No | No dispatcher; an unsolicited call cannot authorize itself |
 | Marked loopback task, `--loopback-tools`, declared optional shell | Yes | Fixed `shell::fixture` allowlist only, including with `--loopback-steering` |
 | Fresh `--agent-program FILE --allow-bash -p TASK` | Yes | Reviewed graph, Full Responses and `shell::call` under explicit print consent |
+| Fresh `--terminal-program FILE --allow-bash` | Initially yes | Full-screen only. Temporary `/tools` state; no authority after a chat or connection switch. |
 | `acp --agent-program FILE --allow-bash` | Yes | Chat-specific binding under the editor lease. Accept nonempty editor registrations only with `--allow-editor-mcp`. |
 | Native Full with applicable host permission | Yes | Native host policy and `shell::call`, independent of the graph |
 
@@ -314,7 +315,8 @@ The print selector does not grant any ACP, MCP or interactive access.
 | `run-session`, maintenance, preview | No graph replacement; native paths remain available independently | Not an interpreter fallback |
 | [Workspace print](sigil.md#workspace-print-tasks) | Explicit fresh Full Responses print with unsandboxed Bash | Current native: ordered and skipped calls, clipping, cancellation, busy lease, interruption and tool-free resume |
 | [Editor agents](sigil.md#editor-agents) | Explicit Full Responses with Bash and optional editor MCP registrations | Current native: two projects, ordered updates, cancellation, reload, broker reuse and hook refusal. Additional graph-only checks for stale identities and admission. |
-| Live providers, real credentials, interactive terminal tools, full hook and command inventory | Not verified by the local host tests | Separate authorization for live trials |
+| [Terminal agents](sigil.md#terminal-agents) | Explicit fresh full-screen Full Responses with temporary Bash | Native comparison of `!` vs `!!`, `/tools`, model execution, queued draft cancellation, manual compaction and tool-free restart. Graph-specific denial tests. |
+| Live providers, real credentials, full hook and command inventory | Not verified by the local host tests | Separate authorization for live trials |
 
 The Full comparison covers 74 cases: 51 HTTP, seven steering, two manual,
 two archive failures, four summary persistence, four progress and four joint
@@ -323,6 +325,27 @@ the pinned master on their stated contracts. The two forced persistence
 failures have **intentional status differences** pinned against master and C10. Do not count the six offline projections
 again or include the 18 additional current-native policy comparisons in that
 historical denominator. These are bounded checks, not policy certification.
+
+### Host review after positive grants
+
+The selector is the boundary. [Console](../src/console.rs) and [ACP](../src/acp.rs)
+submit an already prepared prompt to [run_turn](../src/program.rs). With no
+selector the native loop remains the default. A selected graph runs the
+[interpreter adapter](../src/agent/loopback.rs) or returns an error. A graph
+failure is not permission to retry with the native loop.
+
+| Path | Remaining difference or evidence needed |
+| --- | --- |
+| [Standalone task](../src/session/task.rs) | Ordinary `run-session` still calls native Full. A marked loopback fixture is not authorization for a normal task directory. Compare initial `task.md`, `--message`, lease contention, resume, harness log, caps and result publication before offering a reviewed task selector. |
+| [Maintenance](../src/maintenance.rs) and [preview](../src/agent.rs) | Native maintenance has a separate six-turn bound. Preview is a tool-free uncommitted request. Neither is selected by an agent graph. Keep these separate from user turns and billing comparisons. |
+| Launch and resume | The reviewed profiles intentionally require exact bytes, Responses, Full and a bounded turn limit. Print and terminal agent launches cannot resume with tools. ACP can reload under explicit new consent. Native persisted grants are not a graph capability. |
+| Providers and surfaces | Other wire protocols, auth refresh, title generation, image inputs and provider-specific retries need independent comparisons. Do not infer support from the shared transport or from synthetic Responses replies. |
+| Effects and recovery | Test combined steering, caps, cancellation, hooks and partially recorded multi-call batches across hosts. Device/inode checks and marker checks cannot guarantee isolation of arbitrary shell effects, power-loss durability or atomic path resolution. |
+
+**Decision:** keep native Full and the historical negative controls. The
+positive-grant review closes the scoped host comparison, not P-A, P-B, P-T,
+P-H, the nine-policy cross-product, or production parity. Neither Coder Scope
+nor an optimized execution strategy is required to run these comparisons.
 
 ## 5. Scripted comparison cases to capture first
 

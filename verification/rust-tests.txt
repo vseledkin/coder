@@ -624,3 +624,9 @@ core sigil_editor_guard::reopen sigilEditorReopen
 core sigil_editor_guard::changed_identity sigilEditorChanged
 core sigil_editor_guard::hook_denial sigilEditorHook
 core sigil_mcp::after_cancel sigilEditorReset
+core sigil_tty::transitions sigilTty
+core sigil_tty_cancel::interrupt sigilTtyCancel
+core sigil_tty_guard::admission sigilTtyAdmission
+core sigil_tty_guard::switch sigilTtySwitch
+core sigil_tty_guard::moved sigilTtyMoved
+core sigil_tty_guard::compact sigilTtyCompact

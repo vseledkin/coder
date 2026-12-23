@@ -80,6 +80,11 @@ the new provider gets a fresh request UUID.
 
 ## Remember or revoke Bash access
 
+This section describes **native** terminal grants. A [Sigil terminal agent](sigil.md#terminal-agents)
+uses temporary authority and does not persist menu choices or inherit a
+native grant. A tool-free graph resume does not revoke a native grant unless
+you explicitly pass `--no-bash`.
+
 In an idle full-screen chat, type `/tools`, select **Enable Bash** or
 **Disable Bash** with the arrow keys, and press Enter. Esc keeps the current
 setting. This changes both the model's Bash tool and your `!` and `!!` commands

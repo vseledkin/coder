@@ -8,7 +8,7 @@ Coder Scope is the optional native egui viewer. Implement mechanisms in Rust
 and compose behavior in Sigil. A Sigil agent is itself a reusable node.
 
 **Status:** the [Rust interpreter](../benchmarks/sigil/README.md) runs
-synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP. Separate [workspace print tasks](#workspace-print-tasks) and [editor agents](#editor-agents) can run Bash with explicit permission. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
+synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP. Separate [workspace print tasks](#workspace-print-tasks), [terminal agents](#terminal-agents) and [editor agents](#editor-agents) can run Bash with explicit permission. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
 cover a subset. Full Coding execution, Teams and Scope remain design targets.
 
 **One program, many tasks.** The program defines roles, decisions, allowed
@@ -123,7 +123,49 @@ To discuss the result later **without tools**, use
 `coder --session-program benchmarks/sigil/coder.sgl -c -p 'Summarize the result'`.
 The new invocation retains history and billing but not permission to launch
 another command. A recorded result or interruption notice is not permission
-to retry. For interactive terminal tools, use native Coder.
+to retry.
+
+### Terminal agents
+
+Start a **fresh full-screen chat** in a trusted project. Choose one of the
+following launches. Both use ordinary settings, hooks and credentials and
+can incur provider charges. Bash is **unsandboxed**: commands can access
+files outside the working directory and their output can reach the provider.
+
+```sh
+# Native Full, with the usual remembered terminal permission
+coder --context-policy full --allow-bash
+
+# Reviewed Sigil Full, with permission for this initial open chat only
+coder --terminal-program /absolute/path/to/benchmarks/sigil/coder.sgl --allow-bash
+```
+
+The terminal selector requires the exact reviewed graph, Full Responses,
+up to 64 outer turns per prompt and an interactive terminal on all three
+standard streams. It rejects plain mode, `-p`, piped input, launch-time
+resume, fork, worktree creation, provider switching and other selectors.
+Use the separate print or editor profile for those hosts.
+
+- `/tools` can turn Bash off or on **in the initial chat**. Both the model
+  and your foreground shell follow that setting. Sigil neither reads nor
+  writes the native Bash consent file on this launch. Project instruction
+  trust is a separate choice.
+- `!command` shares completed output as context; `!!command` runs without
+  adding that output to the model conversation. Neither is a model tool
+  call. A private command can still have external effects.
+- `/compact` runs `CompactContext` without invoking the main agent. Its
+  summary requests have no tools. The next main turn retains its own setting.
+- `/new`, `/fork`, `/resume` or a successful connection switch leave the
+  graph selected but drop shell authority. Reopening a saved chat does not
+  restore it. Use `coder --session-program /path/to/coder.sgl -c` to resume
+  without tools. Use native Coder for remembered Bash access.
+- Escape can stop a running tool and restore an unsent queued draft. Check
+  for side effects before retrying. If the project, session or connection
+  has been replaced, verify its identity before a new launch. Identity checks
+  are not atomic confinement.
+
+See the [terminal evidence](../verification/README.md#sigil-terminal-agents)
+for the exact local comparisons and limitations.
 
 ### Editor agents
 

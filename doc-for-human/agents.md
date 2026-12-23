@@ -23,6 +23,11 @@ Use `/tools` in an idle full-screen chat to enable or disable Bash.
 You can also revoke it with `coder --resume ID --no-bash`. For scripts, including `-p`,
 pass `--allow-bash` each time.
 
+The experimental [Sigil terminal agent](sigil.md#terminal-agents) is different:
+`coder --terminal-program benchmarks/sigil/coder.sgl --allow-bash` grants
+Bash for the initial open chat only. Its `/tools` choices do not change
+saved native grants. Switching chats drops that permission.
+
 Run `make trust` once to include project instructions automatically, or
 `make untrust` to exclude them. Both update the current repository's entry
 in the shared Coder settings. Outside a repository they apply to the

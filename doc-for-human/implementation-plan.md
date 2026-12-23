@@ -253,15 +253,18 @@ program and frozen historical control are unchanged.
 - [x] **07.29.2 · Joint queue and reminders** Compare queued delivery and reminder reset with ordered fixed tool calls. Keep fixture authority separate from real workspace permission.
 - [x] **07.29.3 · Host authority** Review shell and editor effect boundaries, denial paths and pending recovery before expanding available grants. No default migration or implicit tool authority.
 
-- [ ] **07.30 · P-T and P-H · Positive grants** Keep the existing tool-free session selector and the fixed loopback dispatcher distinct. A real effect requires explicit host consent and a reviewed effect declaration. Do not treat completing the denial review as permission to run tools.
+- [x] **07.30 · P-T and P-H · Positive grants** Keep the existing tool-free session selector and the fixed loopback dispatcher distinct. A real effect requires explicit host consent and a reviewed effect declaration. Do not treat completing the denial review as permission to run tools.
 - [x] **07.30.1 · Dispatch contract** Separate denied, fixed fixture and caller-authorized tool dispatch. Check that declaration, selection and per-invocation consent are all necessary before advertising or launching a tool. Keep ordinary native Full independently callable.
 - [x] **07.30.2 · Workspace comparison** Compare an explicitly authorized reviewed program with native Full in disposable workspaces. Check ordered mixed batches, output limits, cancellation, lease ownership and restart. Never exercise the user's actual workspace or paid provider in this suite.
 - [x] **07.30.3 · Editor comparison** Verify session-scoped grants, editor server identity, binding and permission failures, cancellation, reload and ACP event order separately. Do not derive authority from a saved session, the program, a benchmark or a development worker.
 
-- [ ] **07.30.4 · Interactive comparison** Separate explicit interactive authority from the tool-free terminal selector and saved grants. Compare PTY cancellation, queue restoration, local commands, tool mode transitions and restart with native Full.
-  - [ ] **07.30.4a · Terminal admission** Trace `console::bash::resolve` and `console::bash::tools`. Native full-screen consent can persist outside the session. Do not read or write that grant as a side effect of selecting a graph. Bind explicit permission only to a checked chat, workspace and connection. Never transfer it to `/new`, `/resume`, a fork or a different connection.
-  - [ ] **07.30.4b · Terminal effects** Compare user shell commands separately from graph-dispatched tools. Check the UI, command output, `/compact`, interruption and the next provider input through an isolated PTY. Verify tool-free restart without revoking a prior independent native grant.
-- [ ] **07.30.5 · Host review** Inventory unsupported launch, provider and effect paths before claiming production parity. Keep native Full available and report historical differences separately.
+- [x] **07.30.4 · Interactive comparison** Separate explicit interactive authority from the tool-free terminal selector and saved grants. Compare PTY cancellation, queue restoration, local commands, tool mode transitions and restart with native Full.
+  - [x] **07.30.4a · Terminal admission** Trace `console::bash::resolve` and `console::bash::tools`. Native full-screen consent can persist outside the session. Do not read or write that grant as a side effect of selecting a graph. Bind explicit permission only to a checked chat, workspace and connection. Never transfer it to `/new`, `/resume`, a fork or a different connection.
+  - [x] **07.30.4b · Terminal effects** Compare user shell commands separately from graph-dispatched tools. Check the UI, command output, `/compact`, interruption and the next provider input through an isolated PTY. Verify tool-free restart without revoking a prior independent native grant.
+- [x] **07.30.5 · Host review** Inventory unsupported launch, provider and effect paths before claiming production parity. Keep native Full available and report historical differences separately.
+
+- [ ] **07.31 · P-H · Standalone tasks** Compare `run-session` under an explicit reviewed selector with native Full. Begin tool-free with a disposable task, `--message`, busy lease, cost admission, restart and result publication. Do not infer permission from a task directory or use the loopback marker as a production grant.
+- [ ] **07.32 · P-A/P-B/P-T** Extend the [remaining host comparisons](sigil-parity.md#host-review-after-positive-grants) to provider-specific traffic and combined steering, caps, cancellation and tool recovery before a parity decision.
 
 **07.26 evidence:** [Twelve print schedules and a queued PTY follow-up](../tests/cli/sigil_spending.rs)
 compare native Full with the reviewed session controller. A two-cent cap
@@ -383,6 +386,31 @@ results, 11 reference results, the minimal TLS rerun, 30 source files and
 benchmarks passed. The 74 current Full matches, 72 historical matches plus
 two documented storage-status differences, and 18 additional policy
 comparisons are unchanged. No live provider was benchmarked.
+
+**07.30.4 evidence:** [Temporary full-screen agents](sigil.md#terminal-agents)
+bind the launch workspace, chat and connection. [PTY transitions](../tests/cli/sigil_tty.rs)
+compare private and shared manual commands, model tools and `/tools` off/on.
+[Cancellation](../tests/cli/sigil_tty_cancel.rs) restores a draft, terminates
+the tool, preserves the original usage identity and resumes without tools.
+[Guards](../tests/cli/sigil_tty_guard.rs) cover 18 invalid launches, three
+chat changes, directory and connection replacement during inference, and a
+nonempty manual compaction. The two summary sends have no tools; the next
+main request and projected context estimate match native Full. See the
+[proofs and observations](../verification/README.md#sigil-terminal-agents).
+
+**07.30.5 decision:** The [host inventory](sigil-parity.md#host-review-after-positive-grants)
+separates native-only surfaces, intentional consent differences and missing
+evidence. Close the positive-grant comparison only. Keep the broad parity
+items open, including 07.1–07.3, 07.5 and 07.8. No default change.
+
+**07.30.4–07.30.5 verification:** The model gate audited 843 declarations.
+`make check` passed, including formatting, Clippy and implementation
+conformance: 620 root Rust results, 11 reference results, the minimal TLS
+rerun, 30 source files and 218 behavior comparisons. Lean rejected all 322
+mutations. Both benchmarks passed: 74 matches with current native Full, 72
+with historical master plus two documented storage-status differences, and
+18 extra policy comparisons. The six terminal receipts are current-host
+evidence only. No live-provider trial or desktop build was run.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

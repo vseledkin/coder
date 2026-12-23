@@ -220,7 +220,14 @@ impl<'a> Local<'a> {
     fn open(&mut self, prompt: &str, manual: bool) -> Result<()> {
         ensure!(self.phase == Phase::Unopened, "Invalid task binding");
         let (path, settings) = match &mut self.binding {
-            Binding::Manual(_) if manual && prompt.is_empty() && self.tools.is_empty() => {
+            Binding::Manual(s)
+                if manual && prompt.is_empty() && self.grant == ToolGrant::Denied =>
+            {
+                // Measure the next main turn with its schema. The summary
+                // child itself has neither a tool offer nor a dispatcher.
+                if s.record.agent {
+                    self.tools = vec![crate::shell::spec()];
+                }
                 // /compact already prepared the transcript and configured transport.
                 self.batch = crate::compaction::graph::Batch::manual();
                 self.phase = Phase::Compacting;

@@ -7,6 +7,10 @@ Start with `coder`. Type `?` on an empty draft for keyboard help or `/` to find 
 Use `/tools` between turns to [enable or disable Bash](sessions.md#remember-or-revoke-bash-access)
 for the model and your own shell commands. Bash runs as you without a sandbox.
 
+When using a [Sigil terminal agent](sigil.md#terminal-agents), `/tools`
+changes only the initial open chat. The tool-free `--session-program`
+profile cannot enable Bash from the menu.
+
 ## Read the screen
 
 Run `coder` in a terminal for the full-screen conversation. Ratatui

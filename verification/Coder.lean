@@ -38,6 +38,8 @@ import Coder.Sigil.Workspace
 import Coder.Sigil.WorkspaceGuard
 import Coder.Sigil.Editor
 import Coder.Sigil.EditorGuard
+import Coder.Sigil.TerminalAgent
+import Coder.Sigil.TerminalGuard
 import Coder.Sigil.Overhead
 import Coder.Sigil.Lease
 import Coder.Sigil.PublishCut

@@ -70,6 +70,10 @@ an empty string. This graph has no model or shell capability.
   its ACP lease to a session ID, directory identities and the published MCP
   marker (including removed names). Editor registrations need separate consent.
   A changed binding cannot dispatch a call, even after a previous offer.
+  A [terminal agent](sigil.md#terminal-agents) binds only the initial
+  full-screen chat, its connection and the launch directory. A menu can
+  disable and restore that live grant but cannot change native grant storage.
+  Selecting another session or connection attenuates to tool-free chat.
   The host supplies one `ToolGrant`: `Denied`, `Fixture`
   or `Workspace`. `workspace.shell?` preserves the inherited value, never
   changes it. Without this declaration the frame receives `Denied` and no
@@ -79,7 +83,9 @@ an empty string. This graph has no model or shell capability.
   graph literal, script input, prompt, receipt or persisted session flag.
   A separate manual binding accepts only the local `/compact` entry, not
   `OpenSession`. The console supplies the prepared session to `CompactContext`
-  without appending a user item or authorizing a main model turn.
+  without appending a user item or authorizing a main model turn. Include
+  the parent's active tool schema when measuring the projected context,
+  not in the summary request or the child grant.
 - **Teams:** [Brief](../benchmarks/sigil/brief.sgl) adds structured groups and
   joins. Its syntax is reserved here so the design can be reviewed together.
   A Core-only implementation reports `UnsupportedFeature`, not serial emulation.

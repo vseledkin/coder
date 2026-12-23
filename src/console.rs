@@ -314,8 +314,15 @@ pub fn run(
     'chat: loop {
         // A chat's saved shell grant cannot expand the graph's authority.
         // Do not revoke that grant merely because this invocation is tool-free.
-        let enabled = if driver.cli.session_program.is_some() && !driver.cli.no_bash {
-            false
+        let enabled = if let Some(program) = &driver.cli.session_program {
+            driver.control.set_bash(false);
+            let selected = program.select_terminal(&session, launch)?;
+            let enabled = selected.terminal_bound();
+            driver.control.session_program = Some(selected);
+            if driver.cli.no_bash {
+                bash::resolve(store, &session, &driver.cli, launch)?;
+            }
+            enabled
         } else {
             bash::resolve(store, &session, &driver.cli, launch)?
         };
@@ -441,7 +448,10 @@ pub fn run(
                 input
             };
             if let crate::terminal::Origin::Context(id) = input.origin {
-                if id == session.record.id && driver.control.allow_bash {
+                if id == session.record.id
+                    && driver.control.allow_bash
+                    && crate::program::check_session(&driver.control, &route, &session).is_ok()
+                {
                     session.shell_context(&route, &input.text)?;
                 } else {
                     ui_eprintln!("The session changed. Command output was not shared.");
@@ -741,10 +751,13 @@ impl Console<'_> {
         match cmd {
             "/tools" => {
                 ensure!(args.is_empty(), "Use /tools to choose Bash access.");
-                ensure!(
-                    self.cli.session_program.is_none(),
-                    "Sigil sessions do not allow tools"
-                );
+                if let Some(program) = &self.control.session_program {
+                    ensure!(
+                        program.terminal_bound(),
+                        "Sigil sessions do not allow tools"
+                    );
+                    crate::program::check_session(&self.control, route, s)?;
+                }
                 bash::tools(self.store, s, &mut self.control, self.cli.no_bash)?;
             }
             "/login" if crate::terminal::enabled() => {
@@ -859,6 +872,7 @@ impl Console<'_> {
                             args.to_owned()
                         };
                         next.select_model(&name);
+                        crate::program::check_profile(&self.cli, &next, &s.record.config)?;
                         s.change_model(self.store, &mut next)?;
                         *route = next;
                     }

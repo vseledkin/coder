@@ -58,6 +58,7 @@ pub struct Control {
 /// execution limits. Its cancellation flag and deadline belong to it alone.
 #[derive(Clone)]
 pub(crate) struct Manual {
+    program: Option<crate::program::SessionProgram>,
     timeout: Option<Duration>,
     bash_timeout: Value,
     output_chars: usize,
@@ -67,6 +68,8 @@ pub(crate) struct Manual {
 impl Manual {
     pub(crate) fn start(self, cancelled: Arc<AtomicBool>) -> Control {
         let control = Control {
+            interactive: self.program.is_some(),
+            session_program: self.program,
             allow_bash: true,
             bash_timeout: self.bash_timeout,
             output_chars: self.output_chars,
@@ -80,6 +83,15 @@ impl Manual {
     }
 }
 
+pub(crate) fn full_screen(cli: &Cli) -> bool {
+    cli.prompt.is_none()
+        && !cli.plain
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && io::stderr().is_terminal()
+        && std::env::var("TERM").as_deref() != Ok("dumb")
+}
+
 impl Control {
     pub fn new(cli: &Cli) -> Result<Self> {
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -89,12 +101,7 @@ impl Control {
         let mut screen = None;
         let input = if interactive {
             let (tx, rx) = mpsc::channel();
-            if !cli.plain
-                && io::stdin().is_terminal()
-                && io::stdout().is_terminal()
-                && io::stderr().is_terminal()
-                && std::env::var("TERM").as_deref() != Ok("dumb")
-            {
+            if full_screen(cli) {
                 screen = Some(crate::terminal::Guard::start(
                     tx,
                     cancelled.clone(),
@@ -154,7 +161,8 @@ impl Control {
             session_program: cli.session_program.clone(),
             interactive,
             _screen: screen,
-            allow_bash: cli.allow_bash,
+            // A terminal template cannot start a manual worker during setup.
+            allow_bash: cli.allow_bash && !(interactive && cli.session_program.is_some()),
             json: cli.json,
             timeout: cli.timeout_s.map(Duration::from_secs),
             input,
@@ -248,6 +256,7 @@ impl Control {
         self.allow_bash = enabled;
         if self._screen.is_some() {
             crate::terminal::manual_settings(enabled.then(|| Manual {
+                program: self.session_program.clone(),
                 timeout: self.timeout,
                 bash_timeout: self.bash_timeout.clone(),
                 output_chars: self.output_chars,

@@ -119,7 +119,8 @@ pub(super) fn tools(
     );
     ensure!(!no_bash, "Bash is locked off by --no-bash for this run.");
     let _questions = dialog::Questions;
-    let scope = if s.record.interactive() {
+    let persistent = s.record.interactive() && control.session_program.is_none();
+    let scope = if persistent {
         "Remembered for this chat and connection."
     } else {
         "Applies to this open chat only."
@@ -150,12 +151,12 @@ pub(super) fn tools(
     }
     // A failed write must not enable execution. A failed removal must not
     // leave this terminal running commands while the user repairs storage.
-    if enabled && s.record.interactive() {
+    if enabled && persistent {
         grant(store, s, Choice::Allow)?;
     }
     s.set_bash(enabled)?;
     control.set_bash(enabled);
-    if !enabled && s.record.interactive() {
+    if !enabled && persistent {
         grant(store, s, Choice::Revoke)
             .context("Bash is off here, but the saved grant could not be removed")?;
     }

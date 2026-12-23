@@ -177,7 +177,7 @@ impl Terminal {
         raw
     }
 
-    fn wait_exit(mut self) -> (std::process::ExitStatus, String) {
+    pub(super) fn wait_exit(mut self) -> (std::process::ExitStatus, String) {
         let status = self
             .child
             .wait_timeout(Duration::from_secs(5))
