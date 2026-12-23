@@ -64,3 +64,34 @@ def rows (run : Nat) (fail : Bool) : List (List Nat) :=
 end Coder.ScopeDispatch
 
 def Coder.scopeDispatch := ScopeDispatch.rows 1 false ++ ScopeDispatch.rows 2 true
+
+
+namespace Coder.ScopeDispatch
+
+-- Independent specification for this pinned fixture: Measure is the only
+-- nested admission. It neither consumes nor advances the caller's route.
+structure Spine where
+  caller : Nat := 0
+  rows : List (List Nat) := []
+
+def add (run : Nat) (s : Spine) (e : Event) : Spine :=
+  if e.phase != .running then s else
+    let child := e.site == 32
+    let kind := if child then 2 else if s.caller == 0 then 0 else 1
+    ⟨if child then s.caller else e.id, s.rows ++ [[run, e.id, s.caller, kind]]⟩
+
+theorem child_preserves_caller (run id : Nat) (s : Spine) :
+    (add run s ⟨id,32,.running⟩).caller = s.caller := by simp [add]
+
+theorem terminal_no_edge (run : Nat) (e : Event) (s : Spine) (h : e.phase ≠ .running) :
+    add run s e = s := by simp [add, h]
+
+def edges (run : Nat) (fail : Bool) := ((schedule fail).foldl (add run) {}).rows
+
+theorem always_forward (fail : Bool) :
+    (edges 1 fail).all (fun r => r[2]! < r[1]!) = true := by
+  cases fail <;> decide
+
+end Coder.ScopeDispatch
+
+def Coder.scopeEdges := ScopeDispatch.edges 1 false ++ ScopeDispatch.edges 2 true

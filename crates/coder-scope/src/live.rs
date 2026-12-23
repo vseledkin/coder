@@ -11,7 +11,7 @@ use coder_observe::{
 };
 use sigil_lang::Target;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
 };
 
@@ -26,7 +26,7 @@ const HISTORY: usize = 256;
 
 #[derive(Debug)]
 enum Update {
-    Visit(Active),
+    Visit(Active, Option<u64>),
     End,
 }
 
@@ -41,6 +41,16 @@ pub struct Recorder {
 impl Recorder {
     /// Resolve local names before enqueueing. Never send source text or outputs.
     pub fn record(&mut self, agent: &str, site: &str, id: usize, phase: State) {
+        self.send(agent, site, id, None, phase);
+    }
+
+    /// Record the synchronous interpreter frame, not an event sequence number.
+    /// The local frame alias never enters an observation protocol v1 frame.
+    pub fn dispatch(&mut self, agent: &str, site: &str, id: usize, frame: usize, phase: State) {
+        self.send(agent, site, id, Some(frame as u64), phase);
+    }
+
+    fn send(&mut self, agent: &str, site: &str, id: usize, frame: Option<u64>, phase: State) {
         let Some(tx) = &self.tx else { return };
         if !matches!(phase, State::Running | State::Returned | State::Failed) {
             self.tx = None;
@@ -56,7 +66,7 @@ impl Recorder {
             lane: 0,
             phase,
         };
-        if tx.try_send(Update::Visit(event)).is_err() {
+        if tx.try_send(Update::Visit(event, frame)).is_err() {
             self.tx = None;
         }
     }
@@ -67,6 +77,61 @@ impl Recorder {
             // Dropping the sole sender after an explicit end distinguishes a
             // complete feed from a bridge failure, not success from failure.
             let _ = tx.try_send(Update::End);
+        }
+    }
+}
+
+/// An observed edge in the local, synchronous fixture only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// The graph routed from a returned visit in this exact frame.
+    Control(u64),
+    /// A composite invoked its child's start site.
+    Call(u64),
+}
+
+#[derive(Debug, Default)]
+struct Topology {
+    routes: BTreeSet<[u32; 2]>,
+    calls: BTreeSet<[u32; 2]>,
+    // The local sidecar is keyed by one-use activation ID. Consume it only
+    // after the reader has accepted the complete matching start batch.
+    staged: BTreeMap<u64, u64>,
+    last: BTreeMap<u64, u64>,
+    incoming: BTreeMap<u64, Link>,
+}
+
+impl Topology {
+    fn admit(&mut self, v: Active, committed: &BTreeMap<u64, Active>) {
+        let Some(frame) = self.staged.remove(&v.id) else {
+            // An unframed event breaks continuity. Do not bridge across it.
+            self.last.clear();
+            return;
+        };
+        // Only Coder can call CompactContext in the reviewed graph. A
+        // snapshot alone does not establish the current call stack.
+        if frame != 0
+            && (self.last.get(&0) != Some(&frame)
+                || !committed
+                    .get(&frame)
+                    .is_some_and(|v| v.phase == State::Running))
+        {
+            self.last.remove(&frame);
+            return;
+        }
+        let link = if let Some(previous) = self.last.insert(frame, v.id) {
+            committed
+                .get(&previous)
+                .filter(|p| p.phase == State::Returned && self.routes.contains(&[p.site, v.site]))
+                .map(|_| Link::Control(previous))
+        } else {
+            committed
+                .get(&frame)
+                .filter(|p| p.phase == State::Running && self.calls.contains(&[p.site, v.site]))
+                .map(|_| Link::Call(frame))
+        };
+        if let Some(link) = link {
+            self.incoming.insert(v.id, link);
         }
     }
 }
@@ -82,7 +147,7 @@ pub struct Feed {
     pub(crate) paused: bool,
     pub(crate) ended: bool,
     pub(crate) incomplete: bool,
-    pub(crate) page: Option<usize>,
+    topology: Topology,
 }
 
 /// Create one independent local pair with a fresh nonzero run alias.
@@ -122,6 +187,19 @@ pub fn channel(run: u64, retention: usize) -> Option<(Recorder, Feed)> {
             }
         }
     }
+    let mut topology = Topology {
+        routes: edges.iter().copied().collect(),
+        ..Topology::default()
+    };
+    for (agent, def) in program.agents() {
+        for (name, node) in &def.nodes {
+            if let Some(child) = program.agents().get(&node.kind) {
+                topology
+                    .calls
+                    .insert([ids[agent][name], ids[&node.kind][&child.start]]);
+            }
+        }
+    }
     let source = Producer::new(run, 1, (1..=names.len() as u32).collect(), edges, retention)?;
     let mut reader = Reader::new(run, 1, BODY, BATCH)?;
     if reader.receive(&source.snapshot(BODY)?) != Change::Replaced {
@@ -139,7 +217,7 @@ pub fn channel(run: u64, retention: usize) -> Option<(Recorder, Feed)> {
             paused: false,
             ended: false,
             incomplete: false,
-            page: None,
+            topology,
         },
     ))
 }
@@ -167,7 +245,16 @@ impl Feed {
                         self.ended = true;
                         break;
                     }
-                    Ok(Update::Visit(event)) if self.source.publish(event) => {}
+                    Ok(Update::Visit(event, frame)) if self.source.publish(event) => {
+                        if event.phase == State::Running
+                            && let Some(frame) = frame
+                        {
+                            self.topology.staged.insert(event.id, frame);
+                            if self.topology.staged.len() > HISTORY {
+                                self.topology.staged.pop_first();
+                            }
+                        }
+                    }
                     Err(TryRecvError::Empty) => break,
                     _ => {
                         self.ended = true;
@@ -198,6 +285,17 @@ impl Feed {
         self.reader.last_batch()
     }
 
+    /// Return the observed predecessor of a committed visit, if retained.
+    pub fn incoming(&self, id: u64) -> Option<Link> {
+        self.topology
+            .incoming
+            .get(&id)
+            .copied()
+            .filter(|link| match link {
+                Link::Control(from) | Link::Call(from) => self.visits.contains_key(from),
+            })
+    }
+
     fn commit(&mut self) -> bool {
         let Some(frame) = self.source.read(self.cursor(), BATCH, BODY) else {
             return false;
@@ -205,9 +303,18 @@ impl Feed {
         match self.reader.receive(&frame) {
             Change::Applied => {
                 for (_, event) in self.reader.last_batch() {
+                    if event.phase == State::Running {
+                        self.topology.admit(event, &self.visits);
+                    } else {
+                        // This composite can no longer admit children.
+                        self.topology.last.remove(&event.id);
+                    }
                     self.visits.insert(event.id, event);
                     if self.visits.len() > HISTORY {
-                        self.visits.pop_first();
+                        if let Some((old, _)) = self.visits.pop_first() {
+                            self.topology.incoming.remove(&old);
+                            self.topology.last.remove(&old);
+                        }
                         self.incomplete = true;
                     }
                 }
@@ -222,7 +329,9 @@ impl Feed {
                 }
                 self.visits
                     .clone_from(&self.reader.view().expect("committed snapshot").active);
-                self.page = None;
+                self.topology.staged.clear();
+                self.topology.incoming.clear();
+                self.topology.last.clear();
             }
             _ => return false,
         }
@@ -306,5 +415,83 @@ mod tests {
             assert!(feed.incomplete && !feed.pending());
             assert_eq!(feed.visits[&1].phase, State::Running);
         }
+    }
+    #[test]
+    fn calls_branch_and_continuations_resume_the_caller_across_polls() {
+        use super::Link;
+        let (mut writer, mut feed) = channel(60, 32).unwrap();
+        writer.dispatch("Coder", "gate", 1, 0, State::Running);
+        writer.dispatch("Coder", "gate", 1, 0, State::Returned);
+        writer.dispatch("Coder", "auto", 2, 0, State::Running);
+        feed.poll();
+        assert_eq!(feed.incoming(2), Some(Link::Control(1)));
+        let before = crate::diagram::layout(&feed);
+        feed.paused = true;
+        writer.dispatch("CompactContext", "measure", 3, 2, State::Running);
+        feed.poll();
+        assert_eq!(feed.incoming(3), None);
+        feed.paused = false;
+        feed.poll();
+        assert_eq!(feed.incoming(3), Some(Link::Call(2)));
+        writer.dispatch("CompactContext", "measure", 3, 2, State::Returned);
+        writer.dispatch("Coder", "auto", 2, 0, State::Returned);
+        writer.dispatch("Coder", "recheck", 4, 0, State::Running);
+        feed.poll();
+        assert_eq!(feed.incoming(4), Some(Link::Control(2)));
+        let now = crate::diagram::layout(&feed);
+        for (id, pos) in before {
+            assert_eq!(now[&id], pos);
+        }
+        assert_eq!(now[&3].x, now[&2].x);
+        assert!(now[&3].y > now[&2].y);
+        assert_eq!(now[&4].y, now[&2].y);
+        for (id, p) in &now {
+            for q in now.range(..id).map(|(_, p)| p) {
+                assert!((p.x - q.x).abs() >= 220. || (p.y - q.y).abs() >= 70.);
+            }
+        }
+    }
+
+    #[test]
+    fn a_gap_clears_links_even_when_a_composite_is_still_running() {
+        let (mut writer, mut feed) = channel(61, 1).unwrap();
+        writer.dispatch("Coder", "gate", 1, 0, State::Running);
+        feed.poll();
+        writer.dispatch("Coder", "gate", 1, 0, State::Returned);
+        feed.poll();
+        writer.dispatch("Coder", "auto", 2, 0, State::Running);
+        feed.poll();
+        assert!(feed.incoming(2).is_some());
+        writer.dispatch("CompactContext", "measure", 3, 2, State::Running);
+        writer.dispatch("CompactContext", "measure", 3, 2, State::Returned);
+        feed.poll();
+        assert!(feed.incomplete);
+        assert_eq!(feed.visits.len(), 1);
+        assert_eq!(feed.incoming(2), None);
+        writer.dispatch("CompactContext", "measure", 4, 2, State::Running);
+        feed.poll();
+        assert_eq!(feed.incoming(4), None);
+    }
+
+    #[test]
+    fn neither_visit_order_nor_unchecked_frame_ids_create_arrows() {
+        for (src, dest, frame, terminal) in [
+            ("open", "ask", 0, State::Returned),
+            ("open", "turn", 0, State::Failed),
+            ("open", "turn", 98, State::Returned),
+        ] {
+            let (mut writer, mut feed) = channel(62, 32).unwrap();
+            writer.dispatch("Coder", src, 1, 0, State::Running);
+            writer.dispatch("Coder", src, 1, 0, terminal);
+            writer.dispatch("Coder", dest, 2, frame, State::Running);
+            feed.poll();
+            assert_eq!(feed.incoming(2), None);
+        }
+        let (mut writer, mut feed) = channel(63, 32).unwrap();
+        writer.record("Coder", "open", 1, State::Running);
+        writer.record("Coder", "open", 1, State::Returned);
+        writer.record("Coder", "turn", 2, State::Running);
+        feed.poll();
+        assert_eq!(feed.incoming(2), None);
     }
 }

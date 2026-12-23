@@ -29,15 +29,19 @@ the approved SHA-256. The control flow is real; the
 scripted. The interpreter is a development dependency, not part of the
 standalone viewer. No discovery or external observation endpoint is opened.
 
+![Native Scope showing Coder.auto calling CompactContext.measure and continuing to Coder.recheck](../benchmarks/figures/scope-live.png)
+
 1. Switch between **Run 1** and **Run 2**. Both run whether or not their tab
-   is visible. The program is on the left. The right pane shows admissions
-   in ID order, with **Running**, **Returned** or **Failed** states. Each
-   tab has its own cursor, selection, cameras and pause state. No arrows imply
-   causality, and a returned dispatch is not task acceptance.
-2. Both hosts start with a cutoff. Each turn enters `Coder.auto`, invokes
-   `CompactContext.measure` and returns to the caller. Click the child card
-   to focus that definition. Click **Previous** or a numbered visit at the
-   bottom to find an earlier page. **Latest page** follows new admissions.
+   is visible. **Program** shows the checked definition. **Activity** draws a
+   distinct node for each actual visit on a single pannable canvas. Follow the
+   arrows: rows alternate direction. The mint path shows control flow; amber
+   leads to a running visit and red to a failure. A return is not verification.
+2. Watch `Coder.auto` (#7) call `CompactContext.measure` (#8) on a separate
+   branch marked **call**. The next step in the caller is `Coder.recheck`
+   (#9), so the control arrow starts at #7, not #8. Each turn repeats the
+   probe. **Follow** tracks new activity. **Fit** frames the retained graph.
+   Click a card to locate its definition, a numbered chip below the panes to
+   find an earlier visit, or the latest status in the toolbar to focus both.
 3. Run 1 returns an answer on send two (38 visits, 76 notifications). Run 2
    fails at the second `Coder.ask` (31 visits, 62 notifications). **Feed
    closed** means only that observation stopped. Cost, reads, writes and token
@@ -50,12 +54,15 @@ standalone viewer. No discovery or external observation endpoint is opened.
    drops the receivers; the harness still waits for both hosts to finish.
 
 The producer consumes a bounded local queue independently of display pause.
-Only the approved phase, one-based declaration and visit aliases, and lane 0
-enter it. The queue can hold both notifications for all 256 possible visits
+It receives only the approved phase, numeric site and visit aliases, lane 0
+and a local caller alias (zero at the root). The queue can hold both notifications for all 256 possible visits
 and one end marker. An unknown site, prohibited phase or full queue disables
 the writer, not the graph. The viewer processes at most 128 updates per poll,
-checks complete v1 frames, and updates at most 256 retained cards in pages
-of 24 without relaying out the definition graph. No private session data,
+checks complete v1 frames, and retains at most 256 cards without moving the
+definition graph. It checks control links against declared routes in the same
+frame and child calls against the composite's declared start site. A gap
+clears the links. The caller alias is local to this example and is **not**
+a v1 wire field. No private session data,
 control messages or credentials cross the channel. This same-process example
 is not a security boundary for untrusted workers.
 

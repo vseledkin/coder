@@ -293,6 +293,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``ScopeProducer.batch_bounds, ``ScopeProducer.snapshot_read, ``ScopeProducer.fanout_independent,
   ``ScopeProducer.noninterference,
   ``ScopeDispatch.boundaries, ``ScopeDispatch.balanced,
+  ``ScopeDispatch.child_preserves_caller, ``ScopeDispatch.terminal_no_edge,
+  ``ScopeDispatch.always_forward,
   ``Scope.demo_valid, ``Scope.visible_iff, ``Scope.cursor_prefix, ``Scope.visible_parent,
   ``Scope.linked_selection, ``Scope.two_visits, ``Scope.reverse_finish, ``Scope.join_input_order,
   ``Scope.returned_not_verified, ``Scope.validation_outcome, ``Scope.pause_view_only,

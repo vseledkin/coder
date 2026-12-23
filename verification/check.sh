@@ -107,6 +107,8 @@ echo scopeStream >> "$dir/observations"
 echo scopeProducer >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked -p coder-scope --example scope_live -- --receipt) > "$dir/scopeDispatch.json"
 echo scopeDispatch >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked -p coder-scope --example scope_live -- --edges) > "$dir/scopeEdges.json"
+echo scopeEdges >> "$dir/observations"
 # The example uses a loopback Responses server (no --live) and emits numeric
 # observations from the CLI traces, production split function and quote filter.
 (cd .. && "$mbx_cargo" run --quiet --locked --example context_once -- --structured --model gpt-6.3-astra --coder "$CARGO_TARGET_DIR/debug/coder") > "$dir/semanticReplay.json"
@@ -455,6 +457,10 @@ reject_changed_observation scopeProducer "serving a future cursor" 's/8,8,9,0,1,
 reject_changed_observation scopeProducer "reading through an expired prefix" 's/1,8,3,1,1,0,0,0,0/1,8,3,1,0,8,1,8,8/'
 reject_changed_observation scopeProducer "consuming history on a prior read" 's/8,8,1,0,0,3,2,2,3/8,8,1,0,0,4,2,3,4/'
 reject_changed_observation scopeProducer "advancing an idle reader" 's/1,1,1,0,0,1,0,0,0/1,1,1,0,0,2,0,0,0/'
+reject_changed_observation scopeEdges "linking a child as a control successor" 's/1,8,7,2/1,8,7,1/'
+reject_changed_observation scopeEdges "routing the continuation from the child" 's/1,9,7,1/1,9,8,1/'
+reject_changed_observation scopeEdges "linking a repeated probe to the earlier call" 's/2,26,25,2/2,26,7,2/'
+reject_changed_observation scopeEdges "losing the edge to the failed send" 's/2,31,30,1/2,31,0,0/'
 reject_changed_observation scopeDispatch "showing a nested visit as its caller" 's/1,14,8,32,1,0/1,14,7,7,1,0/'
 reject_changed_observation scopeDispatch "claiming a return before the child finishes" 's/1,15,8,32,2,0/1,15,7,7,2,0/'
 reject_changed_observation scopeDispatch "moving an activation between runs" 's/2,61,31,12,1,0/1,61,31,12,1,0/'

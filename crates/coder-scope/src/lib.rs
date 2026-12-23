@@ -35,6 +35,10 @@ impl Example {
     }
 }
 
+fn linked_label(count: usize) -> String {
+    format!("{count} linked visit{}", if count == 1 { "" } else { "s" })
+}
+
 struct Scope {
     example: Example,
     feed: Option<live::Feed>,
@@ -153,7 +157,7 @@ impl Scope {
     fn header(&mut self, ui: &mut Ui) {
         ui.add_space(7.);
         ui.horizontal_wrapped(|ui| {
-            ui.heading(RichText::new("◈  Coder Scope").color(LILAC));
+            ui.heading(RichText::new("Coder Scope").color(LILAC));
             ui.separator();
             if let Some(feed) = &mut self.feed {
                 ui.label("coder.sgl  /  SCRIPTED HOST");
@@ -169,8 +173,24 @@ impl Scope {
                     ui.ctx().request_repaint();
                 }
                 ui.monospace(format!("through {}", feed.cursor()));
+                let mut locate = None;
+                if let Some(v) = feed.visits.values().next_back() {
+                    let (phase, color) = diagram::live_style(v.phase);
+                    let name = feed.name(v.site);
+                    if ui
+                        .button(RichText::new(format!("#{} {name} · {phase}", v.id)).color(color))
+                        .on_hover_text("Locate latest visit in both graphs")
+                        .clicked()
+                    {
+                        locate = Some(name.to_owned());
+                        self.right.focus = diagram::layout(feed).get(&v.id).copied();
+                    }
+                }
                 if feed.incomplete {
                     ui.colored_label(Color32::LIGHT_RED, "History incomplete");
+                }
+                if let Some(name) = locate {
+                    self.locate(name);
                 }
             } else {
                 for ex in [
@@ -333,6 +353,19 @@ impl Scope {
         self.visit = None;
         self.left.pane.reset();
     }
+    fn locate(&mut self, name: String) {
+        if let Some((agent, _)) = name.split_once('.')
+            && let Some(site) = self
+                .defs
+                .graphs
+                .get(agent)
+                .and_then(|g| g.sites.iter().find(|n| n.name == name))
+        {
+            self.agent = agent.to_owned();
+            self.left.pane.focus = Some(site.pos);
+            self.selected = name;
+        }
+    }
     fn activity(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Activity");
@@ -341,7 +374,7 @@ impl Scope {
                     .visible(self.cursor)
                     .filter(|v| v.site == self.selected)
                     .count();
-                ui.colored_label(LILAC, format!("{count} linked visits"));
+                ui.colored_label(LILAC, linked_label(count));
                 ui.label("·  Synthetic timeline");
             }
         });
@@ -352,19 +385,11 @@ impl Scope {
                 .filter(|v| feed.name(v.site) == self.selected)
                 .count();
             ui.label(format!(
-                "{linked} linked visits  ·  Admission order  ·  Usage and cost unknown"
+                "{}  ·  Control flow  ·  Purple: child call  ·  Cost unknown",
+                linked_label(linked)
             ));
-            if let Some(name) = diagram::live(ui, &mut self.right, feed, &self.selected)
-                && let Some((agent, _)) = name.split_once('.')
-                && let Some(site) = self
-                    .defs
-                    .graphs
-                    .get(agent)
-                    .and_then(|g| g.sites.iter().find(|n| n.name == name))
-            {
-                self.agent = agent.to_owned();
-                self.left.pane.focus = Some(site.pos);
-                self.selected = name;
+            if let Some(name) = diagram::live(ui, &mut self.right, feed, &self.selected) {
+                self.locate(name);
             }
         } else if let Some(replay) = &self.replay {
             if let Some(id) =
@@ -404,7 +429,7 @@ impl Scope {
                         } else {
                             link.from
                         }];
-                        let dir = if link.from == index { "→" } else { "←" };
+                        let dir = if link.from == index { "to" } else { "from" };
                         if ui
                             .link(format!(
                                 "{} {dir} {} · {}",
@@ -429,14 +454,13 @@ impl Scope {
             ui.monospace(format!("rev {}", &self.defs.revision[..12]))
                 .on_hover_text(&self.defs.revision);
             if let Some(feed) = &mut self.feed {
-                for (i, visit) in feed.visits.values().enumerate() {
+                for visit in feed.visits.values() {
                     if feed.name(visit.site) == self.selected
                         && ui
                             .small_button(format!("#{} · {:?}", visit.id, visit.phase))
                             .clicked()
                     {
-                        feed.page = Some(i / diagram::PAGE);
-                        self.right.reset();
+                        self.right.focus = diagram::layout(feed).get(&visit.id).copied();
                         self.right.follow = false;
                     }
                 }
@@ -508,6 +532,7 @@ impl Desktop {
             .map(|feed| {
                 let mut scope = Scope::new(Example::Coder);
                 scope.feed = Some(feed);
+                scope.right.follow = true;
                 scope
             })
             .collect();
@@ -563,6 +588,8 @@ pub fn run(feeds: Vec<live::Feed>) -> eframe::Result {
             let mut visuals = egui::Visuals::dark();
             visuals.panel_fill = Color32::from_rgb(25, 37, 49);
             visuals.selection.bg_fill = Color32::from_rgb(71, 58, 111);
+            visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(199, 213, 228);
+            visuals.weak_text_color = Some(Color32::from_rgb(157, 178, 197));
             cc.egui_ctx.set_visuals(visuals);
             Ok(Box::new(Desktop::new(feeds)))
         }),

@@ -13,18 +13,18 @@ pub(crate) const MINT: Color32 = Color32::from_rgb(119, 225, 195);
 const MUTED: Color32 = Color32::from_rgb(164, 187, 205);
 const AMBER: Color32 = Color32::from_rgb(255, 201, 126);
 const RED: Color32 = Color32::from_rgb(255, 135, 142);
-const SLATE: Color32 = Color32::from_rgb(81, 107, 129);
+const SLATE: Color32 = Color32::from_rgb(116, 147, 170);
 const INK: Color32 = Color32::from_rgb(20, 31, 42);
 
 pub(crate) fn style(phase: Phase) -> (&'static str, Color32) {
     match phase {
-        Phase::Running => ("» Running", AMBER),
-        Phase::Waiting => ("… Waiting", AMBER),
-        Phase::Failed => ("× Failed", RED),
-        Phase::Verified => ("✓ Verified", MINT),
-        Phase::Cancelled => ("– Canceled", MUTED),
-        Phase::Denied => ("! Denied", RED),
-        Phase::Returned => ("↩ Returned", MINT),
+        Phase::Running => ("Running", AMBER),
+        Phase::Waiting => ("Waiting", AMBER),
+        Phase::Failed => ("Failed", RED),
+        Phase::Verified => ("Verified", MINT),
+        Phase::Cancelled => ("Canceled", MUTED),
+        Phase::Denied => ("Denied", RED),
+        Phase::Returned => ("Returned", MINT),
     }
 }
 
@@ -44,7 +44,7 @@ impl Pane {
     fn canvas(&mut self, ui: &mut Ui, bounds: Rect, latest: Option<Pos2>) -> Canvas {
         let mut scale = 1.;
         let mut home = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.small_button("Fit").clicked() {
                 self.reset();
                 self.follow = false;
@@ -80,7 +80,7 @@ impl Pane {
         }
         if let Some(p) = self.focus.take() {
             self.camera.center(p);
-            self.camera.zoom = self.camera.zoom.max(0.8);
+            self.camera.zoom = self.camera.zoom.max(0.94);
             self.follow = false;
         }
         if self.follow
@@ -124,7 +124,7 @@ impl Canvas {
             self.at(p),
             Align2::CENTER_CENTER,
             text,
-            FontId::proportional((size * self.zoom).clamp(9., 28.)),
+            FontId::proportional((size * self.zoom).clamp(11., 28.)),
             color,
         );
     }
@@ -141,12 +141,17 @@ impl Canvas {
                 .line_segment([self.at(pair[0]), self.at(pair[1])], stroke);
         }
         let start = self.at(points[n - 2]);
-        self.paint
-            .arrow(start, self.at(points[n - 1]) - start, stroke);
-        if !label.is_empty() && (self.zoom > 0.55 || highlight) {
+        let end = self.at(points[n - 1]);
+        // egui derives the arrowhead size from the segment length. Cap the
+        // arrow portion so long loopbacks don't sprout canvas-wide chevrons.
+        let delta = end - start;
+        let tip = delta.normalized() * delta.length().min(28.);
+        self.paint.line_segment([start, end - tip], stroke);
+        self.paint.arrow(end - tip, tip, stroke);
+        if !label.is_empty() && (self.zoom > 0.65 || (highlight && self.zoom >= 0.4)) {
             let mid = points[1].lerp(points[2], 0.5);
             let at = self.at(mid);
-            let font = FontId::monospace((11.5 * self.zoom).clamp(9., 17.));
+            let font = FontId::monospace((11.5 * self.zoom).clamp(10., 17.));
             let galley = self.paint.layout_no_wrap(label.into(), font, color);
             let rect = Rect::from_center_size(at, galley.size());
             self.paint.rect_filled(rect.expand(3.), 3, INK);
@@ -180,31 +185,43 @@ impl Canvas {
             StrokeKind::Inside,
         );
         if self.zoom >= 0.34 {
-            let short = |s: &str| {
-                if s.chars().count() > 25 {
-                    format!("{}…", s.chars().take(24).collect::<String>())
-                } else {
-                    s.to_owned()
-                }
-            };
             let paint = self
                 .paint
                 .with_clip_rect(self.paint.clip_rect().intersect(rect));
-            let font = FontId::proportional((16. * self.zoom).clamp(8., 34.));
-            paint.text(
-                self.at(pos - vec2(0., 11.)),
-                Align2::CENTER_CENTER,
-                short(title),
-                font,
+            // Fit measured glyph advances rather than guessing by character count.
+            // At overview scale keep one readable title instead of two tiny lines.
+            let lines = rect.height() >= 32.;
+            let line = |text: &str, font: FontId, y: f32, ink: Color32| {
+                let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, ink);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 10.);
+                let text = paint.layout_job(job);
+                let origin = rect.center() + vec2(0., y) - text.size() * 0.5;
+                paint.galley(origin, text, ink);
+            };
+            let dy = (12. * self.zoom).max(8.);
+            line(
+                title,
+                FontId::proportional((16. * self.zoom).clamp(12., 34.)),
+                if lines { -dy } else { 0. },
                 Color32::WHITE,
             );
-            paint.text(
-                self.at(pos + vec2(0., 13.)),
-                Align2::CENTER_CENTER,
-                short(detail),
-                FontId::monospace((12. * self.zoom).clamp(7., 27.)),
-                if selected { LILAC } else { color },
-            );
+            if lines {
+                let font = if self.zoom < 0.8 {
+                    FontId::proportional(11.)
+                } else {
+                    FontId::monospace((12. * self.zoom).clamp(11., 27.))
+                };
+                line(
+                    detail,
+                    font,
+                    dy,
+                    if selected && color == MUTED {
+                        LILAC
+                    } else {
+                        color
+                    },
+                );
+            }
         }
         if hover {
             self.response
@@ -242,6 +259,16 @@ impl DefinitionPane {
                 .collect::<Vec<_>>(),
         )
         .expand2(vec2(145., 56.));
+        // Reserve Fit for the overview. Dense programs should open with a
+        // legible neighborhood instead of an entire wall of unlabeled nodes.
+        if !self.pane.framed
+            && self.pane.focus.is_none()
+            && graph.sites.len() > 8
+            && let Some(site) = graph.sites.iter().find(|s| s.name == selected)
+        {
+            let room = (ui.available_height() - 30.).max(0.);
+            self.pane.focus = Some(site.pos + vec2(0., (room * 0.28).min(180.)));
+        }
         let c = self.pane.canvas(ui, bounds, None);
         for e in &graph.links {
             if (!self.data && e.data) || !shown(e.from) || !shown(e.to) {
@@ -298,12 +325,16 @@ impl DefinitionPane {
                 r.visible(cursor).filter(|v| v.site == n.name).count()
             });
             let detail = if replay.is_some() {
-                format!("{} · {visits} visits", n.name)
+                format!(
+                    "{} · {visits} visit{}",
+                    n.name,
+                    if visits == 1 { "" } else { "s" }
+                )
             } else {
                 format!("{} · L{}", n.name, n.line.unwrap_or(0))
             };
             let title = if n.child.is_some() {
-                format!("▸ {}", n.kind)
+                format!("+ {}", n.kind)
             } else {
                 n.kind.clone()
             };
@@ -331,7 +362,7 @@ fn positions(r: &Replay) -> std::collections::BTreeMap<u32, Pos2> {
         .iter()
         .map(|v| {
             if last.is_some_and(|t| t != v.start) {
-                x += 294.;
+                x += 266.;
             }
             last = Some(v.start);
             (v.id, pos2(x, v.lane as f32 * 178.))
@@ -349,7 +380,7 @@ pub(crate) fn activity(
     let coords = positions(r);
     let latest = r.visible(cursor).last().map(|v| coords[&v.id]);
     let bounds =
-        Rect::from_points(&coords.values().copied().collect::<Vec<_>>()).expand2(vec2(156., 114.));
+        Rect::from_points(&coords.values().copied().collect::<Vec<_>>()).expand2(vec2(130., 114.));
     let c = pane.canvas(ui, bounds, latest);
     for (lane, name) in ["COORDINATOR", "ANALYST 01", "ANALYST 02"]
         .iter()
@@ -381,7 +412,7 @@ pub(crate) fn activity(
             let label = if v.retry_of.is_some() {
                 "Retry".into()
             } else if sources.len() > 1 {
-                format!("in {}", slot + 1)
+                (slot + 1).to_string()
             } else {
                 String::new()
             };
@@ -397,7 +428,11 @@ pub(crate) fn activity(
         let p = coords[&v.id];
         let (state, color) = style(v.at(cursor));
         let detail = format!("{state} · {} ms", cursor.min(v.end) - v.start);
-        let title = format!("#{}  {}", v.id, v.site);
+        let title = format!(
+            "#{}  {}",
+            v.id,
+            v.site.strip_prefix("Brief.").unwrap_or(&v.site)
+        );
         if c.card(p, &title, &detail, color, selected == v.site) {
             return Some(v.id);
         }
@@ -424,76 +459,140 @@ pub(crate) fn number(n: Option<u64>) -> String {
     n.map_or_else(|| "unknown".into(), |n| n.to_string())
 }
 
-// Admission order is not a causal edge. Each page has fixed coordinates,
-// independent of phase changes or of how many later visits have arrived.
-pub(crate) const PAGE: usize = 24;
+pub(crate) fn live_style(state: coder_observe::stream::State) -> (&'static str, Color32) {
+    use coder_observe::stream::State;
+    let phase = match state {
+        State::Running => Phase::Running,
+        State::Waiting => Phase::Waiting,
+        State::Failed => Phase::Failed,
+        State::Returned => Phase::Returned,
+        State::Denied => Phase::Denied,
+        State::Verified => Phase::Verified,
+        State::Cancelled => Phase::Cancelled,
+    };
+    style(phase)
+}
+
+// Wrap the Coder spine at three columns. The child of a composite occupies
+// a separate band, never a step on the caller's route. This layout is for the
+// single child depth of the pinned graph; it does not schedule execution.
+const STEP: f32 = 296.;
+const ROW: f32 = 122.;
+
+pub(crate) fn layout(feed: &crate::live::Feed) -> std::collections::BTreeMap<u64, Pos2> {
+    use crate::live::Link;
+    let mut positions = std::collections::BTreeMap::new();
+    let mut roots = 0;
+    let mut y = 0.;
+    let mut child_row = false;
+    for &id in feed.visits.keys() {
+        if let Some(Link::Call(parent)) = feed.incoming(id)
+            && let Some(&p) = positions.get(&parent)
+        {
+            positions.insert(id, p + vec2(0., ROW));
+            child_row = true;
+        } else {
+            let col = roots % 3;
+            if roots > 0 && col == 0 {
+                y += if child_row { 2. * ROW } else { ROW };
+                child_row = false;
+            }
+            let col = if (roots / 3) % 2 == 0 { col } else { 2 - col };
+            positions.insert(id, pos2(col as f32 * STEP, y));
+            roots += 1;
+        }
+    }
+    positions
+}
 
 pub(crate) fn live(
     ui: &mut Ui,
     pane: &mut Pane,
-    feed: &mut crate::live::Feed,
+    feed: &crate::live::Feed,
     selected: &str,
 ) -> Option<String> {
-    let last = feed.visits.len().saturating_sub(1) / PAGE;
-    let mut page = feed.page.unwrap_or(last).min(last);
-    ui.horizontal(|ui| {
-        if ui
-            .add_enabled(page > 0, egui::Button::new("Previous"))
-            .clicked()
-        {
-            page = page.saturating_sub(1);
-            feed.page = Some(page);
-            pane.reset();
-            pane.follow = false;
-        }
-        ui.label(format!("Page {} / {}", page + 1, last + 1));
-        if ui
-            .add_enabled(page < last, egui::Button::new("Next"))
-            .clicked()
-        {
-            page += 1;
-            feed.page = Some(page);
-            pane.reset();
-        }
-        if ui
-            .selectable_label(feed.page.is_none(), "Latest page")
-            .clicked()
-        {
-            feed.page = None;
-            page = last;
-            pane.reset();
-        }
-    });
-    let at = |i: usize| pos2((i % 3) as f32 * 248., (i / 3) as f32 * 102.);
-    let count = (feed.visits.len() - page * PAGE).min(PAGE);
-    let bounds = Rect::from_min_max(Pos2::ZERO, at(PAGE - 1)).expand2(vec2(128., 52.));
-    let c = pane.canvas(ui, bounds, count.checked_sub(1).map(at));
-    for (i, v) in feed
-        .visits
-        .values()
-        .skip(page * PAGE)
-        .take(PAGE)
-        .enumerate()
-    {
-        let pos = at(i);
-        if !c
-            .response
-            .rect
-            .intersects(Rect::from_center_size(c.at(pos), vec2(220., 70.) * c.zoom))
-        {
+    use crate::live::Link;
+    if feed.visits.is_empty() {
+        ui.weak(if feed.incomplete {
+            "History unavailable. No active visits in the snapshot."
+        } else {
+            "Waiting for the first visit…"
+        });
+        return None;
+    }
+    let coords = layout(feed);
+    let last = coords.values().next_back().copied()?;
+    let bottom = coords.values().map(|p| p.y).fold(0., f32::max);
+    let bounds = Rect::from_min_max(Pos2::ZERO, pos2(STEP * 2., bottom)).expand2(vec2(148., 62.));
+    // Follow a readable neighborhood rather than shrinking the graph on every
+    // arrival. Fit and manual navigation still use the full retained extent.
+    let view = ui.available_size();
+    let width_scale = ((view.x - 20.) / bounds.width()).clamp(0.60, 1.);
+    if !pane.framed && pane.follow {
+        pane.camera.zoom = width_scale;
+        pane.framed = true;
+    }
+    let half = ((view.y - 30.).max(0.) * 0.5 / pane.camera.zoom - 72.).max(0.);
+    let track = pos2(STEP, (bottom - half).max(half));
+    let c = pane.canvas(
+        ui,
+        bounds,
+        Some(if pane.camera.zoom * bounds.width() > view.x + 4. {
+            last
+        } else {
+            track
+        }),
+    );
+    for visit in feed.visits.values() {
+        let Some(edge) = feed.incoming(visit.id) else {
             continue;
-        }
-        use coder_observe::stream::State;
-        let phase = match v.phase {
-            State::Running => Phase::Running,
-            State::Waiting => Phase::Waiting,
-            State::Failed => Phase::Failed,
-            State::Returned => Phase::Returned,
-            State::Denied => Phase::Denied,
-            State::Verified => Phase::Verified,
-            State::Cancelled => Phase::Cancelled,
         };
-        let (state, color) = style(phase);
+        let (from, call) = match edge {
+            Link::Call(from) => (from, true),
+            Link::Control(from) => (from, false),
+        };
+        let p = coords[&from];
+        let q = coords[&visit.id];
+        let color = match visit.phase {
+            coder_observe::stream::State::Failed => RED,
+            coder_observe::stream::State::Running => AMBER,
+            _ if call => LILAC,
+            _ => MINT,
+        };
+        let label = if call { "call" } else { "" };
+        if q.y == p.y {
+            let offset = vec2((q.x - p.x).signum() * 110., 0.);
+            let mid = p.lerp(q, 0.5);
+            c.path(&[p + offset, mid, mid, q - offset], color, label, true);
+        } else if q.y - p.y > ROW && coords.values().any(|&v| v == p + vec2(0., ROW)) {
+            // An outer-row composite has a child directly below it. Route
+            // around the child, not through it or from the child's output.
+            let side = if p.x < STEP { -1. } else { 1. };
+            let x = p.x + side * 134.;
+            c.path(
+                &[
+                    p + vec2(side * 110., 0.),
+                    pos2(x, p.y),
+                    pos2(x, q.y),
+                    q + vec2(side * 110., 0.),
+                ],
+                color,
+                label,
+                true,
+            );
+        } else {
+            let mid = p.lerp(q, 0.5);
+            c.path(
+                &[p + vec2(0., 35.), mid, mid, q - vec2(0., 35.)],
+                color,
+                label,
+                true,
+            );
+        }
+    }
+    for v in feed.visits.values() {
+        let pos = coords[&v.id];
+        let (state, color) = live_style(v.phase);
         let name = feed.name(v.site);
         if c.card(
             pos,

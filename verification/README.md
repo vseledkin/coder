@@ -1932,3 +1932,17 @@ false success. Focused tests exercise queue exhaustion, invalid names,
 forbidden acceptance, unwinding callbacks, display-only pause, resnapshot,
 and CPU painting of two independent views. No authorization, provider,
 transport, cache pricing or desktop presentation result is inferred.
+
+
+`scopeEdges` compares the local graph's actual incoming links against a
+separate prediction over the two `ScopeDispatch` schedules. The 69 rows
+contain run, target visit, source visit (zero for a root) and kind (0 root,
+1 control, 2 call). The model preserves the caller across a measurement,
+never adds edges on completion, and checks forward IDs on both paths.
+The viewer instead receives an interpreter frame ID, validates the source
+and destination against the checked graph and resolves the link only after
+the reader commits a start. No link is inferred from adjacent event numbers.
+Four mutations change the call type, resume source, repeated caller or failed
+send edge. Tests cover missing frame metadata, invalid routes, active calls
+across polls and clearing stale predecessors after a resnapshot. This is a
+local synchronous fixture, not a causal-link extension to the v1 protocol.

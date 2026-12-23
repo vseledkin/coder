@@ -154,7 +154,7 @@ impl Definitions {
                         " · {}.{} in [{lower}, {})",
                         selector.site,
                         selector.name,
-                        upper.map_or_else(|| "∞".into(), |v| v.to_string())
+                        upper.map_or_else(|| "unbounded".into(), |v| v.to_string())
                     ),
                 };
                 graph.links.push(Link {
@@ -173,7 +173,7 @@ impl Definitions {
                             from,
                             to: ids[name],
                             label: format!(
-                                "{} → {binding}: {}",
+                                "{} -> {binding}: {}",
                                 port.name,
                                 types[name.as_str()][binding]
                             ),
@@ -268,7 +268,7 @@ mod tests {
             guarded.graphs["BoundedLoop"]
                 .links
                 .iter()
-                .any(|e| e.data && e.label == "value → value: Nat")
+                .any(|e| e.data && e.label == "value -> value: Nat")
         );
         assert!(
             guarded.graphs["BoundedLoop"]

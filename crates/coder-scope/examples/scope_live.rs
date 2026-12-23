@@ -56,11 +56,12 @@ fn observe<'a>(
         "fixture input".into(),
         2,
         host,
-        &mut |agent, site, id, _, phase| {
-            recorder.record(
+        &mut |agent, site, id, frame, phase| {
+            recorder.dispatch(
                 agent,
                 site,
                 id,
+                frame,
                 match phase {
                     VisitPhase::Running => State::Running,
                     VisitPhase::Returned => State::Returned,
@@ -92,7 +93,8 @@ fn execute(recorder: Option<Recorder>, fail: bool, delay: Duration) -> Vec<u8> {
 
 // No window or clock input to this receipt. The report comparison is performed
 // before projecting the reader's independently decoded, atomic observations.
-fn receipt() {
+fn receipt(links: bool) {
+    let mut edges = Vec::new();
     let mut rows = Vec::new();
     for fail in [false, true] {
         let run = 1 + u64::from(fail);
@@ -101,6 +103,15 @@ fn receipt() {
         assert_eq!(execute(Some(writer), fail, Duration::ZERO), baseline);
         feed.poll();
         for (seq, event) in feed.batch() {
+            if event.phase == State::Running {
+                use live::Link;
+                let (from, kind) = match feed.incoming(event.id) {
+                    None => (0, 0),
+                    Some(Link::Control(id)) => (id, 1),
+                    Some(Link::Call(id)) => (id, 2),
+                };
+                edges.push([run, event.id, from, kind]);
+            }
             let code = match event.phase {
                 State::Running => 1,
                 State::Returned => 2,
@@ -124,12 +135,18 @@ fn receipt() {
         feed.poll();
         assert!(feed.batch().next().is_none());
     }
-    println!("{}", serde_json::to_string(&rows).unwrap());
+    if links {
+        println!("{}", serde_json::to_string(&edges).unwrap());
+    } else {
+        println!("{}", serde_json::to_string(&rows).unwrap());
+    }
 }
 
 fn main() -> eframe::Result {
-    if std::env::args().nth(1).as_deref() == Some("--receipt") {
-        receipt();
+    if let Some(arg) = std::env::args().nth(1)
+        && matches!(arg.as_str(), "--receipt" | "--edges")
+    {
+        receipt(arg == "--edges");
         return Ok(());
     }
     let mut feeds = Vec::new();

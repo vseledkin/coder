@@ -518,7 +518,12 @@ These are not additional Full benchmark cases.
   discovery, installation lookup, endpoint or export. A same-user worker
   cannot be assumed isolated. 09.3 and the IPC part of 09.4 stay open.
 - [x] **09.5a** Incremental in-process cards, independent tabs and cameras,
-  page navigation, display-only pause, explicit losses and resnapshot.
+  display-only pause, explicit losses and resnapshot. The initial page view
+  was replaced by the connected activity graph in 09.5b.
+- [x] **09.5b** [Native graph walkthrough and capture](coder-scope.md#watch-the-interpreter).
+  Draw the actual same-frame route and composite calls, preserve earlier
+  visits under pan/zoom, follow new activity, and locate the latest dispatch
+  in both panes. Tested on macOS with the bundled synchronous hosts, not IPC.
 - [x] **09.6a** [Synthetic pressure and CPU tessellation](../benchmarks/sigil/README.md#scope-pressure).
   Not a native frame, resident memory, worker or IPC performance certification.
 - [x] **09.7a** [Watch the reviewed graph](coder-scope.md#watch-the-interpreter).
@@ -537,7 +542,9 @@ The first full pass had a journal-count mismatch in `session_cost_admission`
 full rerun produced identical spending receipts; the cause remains unknown.
 The 42 focused tests include a reader dropped during a pending send.
 The offline Full, overhead, context and Scope pressure benchmarks passed.
-No external session, native display or worker isolation was certified.
+That checkpoint did not certify external sessions, native display or worker
+isolation. In 09.5b the native windows were visually checked with fixture
+data only. External attachment and worker isolation remain open.
 
 ## 10. Enforce policy before effects — S004 first, then S001–S010
 
