@@ -707,11 +707,24 @@ mod tests {
             frame(vec![], pane);
         };
         let last = area.right_bottom() - vec2(35., 34.);
+        // Use the actual minus button past the floor, then reset via the percentage.
+        let zoom_out = |pane: &mut Pane| {
+            for _ in 0..20 {
+                click(last - vec2(142., 0.), pane);
+            }
+            let camera = pane.full.as_ref().unwrap_or(&pane.camera);
+            assert!((camera.ratio() - 0.1).abs() < 0.00001);
+            click(last - vec2(101., 0.), pane);
+            let camera = pane.full.as_ref().unwrap_or(&pane.camera);
+            assert!((camera.ratio() - 1.).abs() < 0.00001);
+        };
+        zoom_out(&mut pane);
         click(last - vec2(60., 0.), &mut pane);
         assert!((pane.camera.ratio() - 1.15).abs() < 0.001);
         let before = pane.camera.project(area, bounds.min);
         click(last, &mut pane);
         assert!(pane.expanded());
+        zoom_out(&mut pane);
         click(last - vec2(60., 0.), &mut pane);
         assert!((pane.full.as_ref().unwrap().ratio() - 1.15).abs() < 0.001);
         let key = |key| Event::Key {
