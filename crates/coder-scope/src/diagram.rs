@@ -116,9 +116,6 @@ impl Pane {
         }
         let palette = Palette::of(ui);
         paint.rect_filled(area, if expanded { 0 } else { 8 }, palette.canvas);
-        if response.has_focus() {
-            paint.rect_stroke(area, 0, Stroke::new(2., palette.accent), StrokeKind::Inside);
-        }
         let step = (24. * zoom).clamp(15., 42.);
         let dots = |min: f32, max: f32, at: f32| {
             let start = min + (at - min).rem_euclid(step);
