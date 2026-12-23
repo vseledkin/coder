@@ -26,6 +26,8 @@ import Coder.Sigil.Steered
 import Coder.Sigil.Queue
 import Coder.Sigil.Disconnect
 import Coder.Sigil.Storage
+import Coder.Sigil.Intent
+import Coder.Sigil.Persistence
 import Coder.Sigil.Manual
 import Coder.Sigil.Checkpoint
 import Coder.Selection

@@ -228,18 +228,19 @@ restrictions. Never attribute speculative savings to the baseline.
 | Surface or policy | Sigil coverage | Independent native comparison |
 | --- | --- | --- |
 | Offline scripted `Coder` | Full text scripts; no actual grants | Six case projections |
-| Loopback Responses, Full | Marked task directory, fresh-process resume, text, repair, compaction, fixed tools, cancellation | Historical master, native default and explicit Full, 50 HTTP cases including four [usage checkpoints](../benchmarks/sigil/README.md#usage-checkpoints) |
+| Loopback Responses, Full | Marked task directory, fresh-process resume, text, repair, compaction, fixed tools, cancellation | Historical master, native default and explicit Full, 51 HTTP cases including a failed tool checkpoint and four [usage checkpoints](../benchmarks/sigil/README.md#usage-checkpoints) |
 | [Caller fixtures](../benchmarks/sigil/README.md#trusted-caller-fixtures) | Fixed local WebSocket notes and explicit `CompactContext` entry | Seven steering (including mixed acknowledgements and streaming HTTP fallback) and two manual cases vs plain native controls including historical master |
 | [Archive-write failure](../benchmarks/sigil/README.md#archive-write-failure) | Real obstruction before replacement; automatic and overflow-forced | Both match current Full. Master matches automatic; forced effects agree but master masks the storage error as `context_full` (exit 0). |
+| [Summary persistence](../benchmarks/sigil/README.md#persistence-and-restart) | Held request, blocked journal, restored outbox and interrupted replacement; two fresh resumes each | All four match current native. Master matches recovered effects but masks the last-good replacement failure as `context_full`. |
 | Full, marked, rolling, hybrid, selective | Three-process history projection; hybrid fit and one-shot recall | Current native policy settings only |
 | Core, cache-first, economic, adaptive | Short resume; both pinned rejection paths for the three checkpoint policies | Current native policy settings only |
 | Ordinary CLI, interactive, `run-session`, ACP, maintenance, preview | No Sigil replacement; native paths remain available independently | Not an interpreter fallback |
 | Remote providers, authenticated calls, arbitrary streaming or interactive steering, hooks, general shell, console commands | Not supported by the loopback host | Outside this comparison |
 
-The Full comparison covers 61 cases: 50 HTTP, seven steering, two manual and
-two archive failures. Sixty match the pinned master on their stated contracts.
-The forced archive failure is the one **intentional status difference**, pinned
-separately against master and C10. Do not count the six offline projections
+The Full comparison covers 66 cases: 51 HTTP, seven steering, two manual,
+two archive failures and four summary persistence cases. Sixty-four match
+the pinned master on their stated contracts. The two forced persistence
+failures have **intentional status differences** pinned against master and C10. Do not count the six offline projections
 again or include the 18 additional current-native policy comparisons in that
 historical denominator. These are bounded checks, not policy certification.
 

@@ -126,9 +126,9 @@ It supplies constant shell source, a cleared environment with session paths,
 no hooks and the fixture directory. Other commands return a denial; without
 opt-in the tool reply is unusable. This is not an arbitrary-shell sandbox.
 
-[The driver](tools.rs) compares ten cases: ordered calls, two incomplete
+[The driver](tools.rs) compares eleven cases: ordered calls, two incomplete
 cutoffs, malformed arguments with an unknown tool and a nonzero exit,
-duplicate and reused IDs, turn exhaustion, SIGINT, and two process kills. It observes
+duplicate and reused IDs, turn exhaustion, SIGINT, two process kills and a [failed prefix write](#persistence-and-restart). It observes
 output files before killing the CLI, checks both pending slots and resumes
 in a fresh process. A placeholder can coexist with real output; recovery
 merges the saved prefix without relaunching or duplicating its receipt.
@@ -301,6 +301,41 @@ The driver compares the actual journal error category, request bodies,
 transcripts, archive counts, usage and charges separately from terminal wording.
 See [Storage.lean](../../verification/Coder/Sigil/Storage.lean). This covers a
 failure **before** replacement, not arbitrary partial writes or power loss.
+
+### Persistence and restart
+
+The Full comparison runs five more failure schedules in disposable tasks.
+Use the same `make benchmark-sigil-full PROGRAM=benchmarks/sigil/coder.sgl`
+command. `--billing-observations` and `--replacement-observations` on the
+`sigil_full` example write the two numeric projections. The failed prefix
+write is in `--tool-observations`. No fault switch is exposed to the program.
+
+| Trigger | What actually happens | Required evidence |
+| --- | --- | --- |
+| [Held summary](billing.rs) | Kill the CLI while the server holds its first summary request. | One original hash/ID pair remains uncertain. Missing usage is not a measured zero or a free request. |
+| [Blocked journal](billing.rs) | Replace the journal path by a directory before returning the summary, then restore the original journal after the process fails. | The committed metadata receipt is posted exactly once with its original ID and timestamp. |
+| [Already posted](billing.rs) | Same obstruction, then seed the journal with that exact outbox event and its journal envelope. | Reopen clears the outbox without posting a second copy. This is a constructed crash boundary, not a second kill. |
+| [Interrupted replacement](checkpoint.rs) | Force overflow, then obstruct `transcript.last_good.json` before replying to the summary. | Archive and updated transcript exist, checkpoint retains the original rollback. Reopen consumes the checkpoint once, retains the compacted prefix and does not archive again. |
+| [Failed prefix write](tools.rs) | After the second tool produces `alpha`, move the durable prefix aside, put a directory at `pending.json` and let the write fail. Restore the prefix before reopening. | Two physical outputs, one recorded exit, a placeholder for the second slot, and no usage event before recovery. Reopen posts the original reservation ID once, without relaunching either tool. |
+
+Each summary case runs **two fresh resumes**, with automatic compaction above
+the fixture size. Each resume appends one prompt and one answer. Verify the
+original cache identity, HTTP history, journal, billing IDs, measured reads,
+writes, output and meter; do not infer a retry policy from a high threshold.
+Only the held summary has unknown usage. The old seeded transcript lacks
+historical totals, even when all new receipts are complete.
+
+Both forced filesystem failures (archive and last-good replacement) return
+`error` in current Full and Sigil. Frozen master returns `context_full` in
+both. Compare actual effects and recovery separately from that status.
+
+Two additional [session tests](../../src/session/billing.rs) are not CLI
+comparisons. An intent write blocked before transport must leave no new
+submission to resurrect on a later successful save, including when an older
+unresolved ID exists. Reopening a session closed after `finish_turn` but
+before `result` must retain the answer and charge without inventing a
+terminal event. These tests do not simulate a power loss or prove arbitrary
+filesystem atomicity.
 
 ### Scripted text host
 

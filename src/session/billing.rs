@@ -41,7 +41,12 @@ impl Session {
         intent["prompt_hash"] = json!(prompt_hash);
         intent["model"] = json!(self.record.route.model);
         self.extra["summary_submission"] = intent;
-        self.save_meta("running")?;
+        if let Err(error) = self.save_meta("running") {
+            // Transport has not started. Do not let an unrelated later save
+            // turn this failed write into a recoverable submission.
+            self.extra["summary_submission"] = Value::Null;
+            return Err(error);
+        }
         Ok(self.meter.summary_id())
     }
 
@@ -255,4 +260,161 @@ fn pending_recovery_replays_only_unfinished_work() {
         }
     }
     crate::receipts::observe("pendingBilling.json", &rows);
+}
+
+#[test]
+fn blocked_intent_cannot_be_revived_by_a_later_save() {
+    use super::{OpenMode, Record, Store};
+    use crate::{
+        agent::SummaryAttempt,
+        config::{RESPONSES, Route},
+        oauth::OpenAi,
+        transport::Transport,
+    };
+    use std::{fs, time::Duration};
+    let mut rows = vec![];
+    for prior in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store(tmp.path().to_owned());
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let route = Route {
+            provider: RESPONSES.into(),
+            base: format!("http://{}", server.server_addr()),
+            model: "fixture".into(),
+            effort: "high".into(),
+            mode: "none".into(),
+            key: None,
+            gateway: Value::Null,
+        };
+        let record = Record::new(&route, false, store.0.clone(), "").unwrap();
+        let mut s = Session::open(&store, &json!({}), record, OpenMode::New, false).unwrap();
+        let dir = Store(s.dir.0.clone());
+        let meta = dir.0.join(".state/meta.json");
+        let backup = dir.0.join(".state/before.json");
+        let charges = || {
+            fs::read_to_string(dir.0.join(files::JOURNAL))
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|e| e["type"] == "usage")
+                .collect::<Vec<_>>()
+        };
+        s.meter.begin_compaction();
+        if prior {
+            let id = s.submit_summary("older").unwrap();
+            s.uncertain_summary(id).unwrap();
+        }
+        let before = charges();
+        let old = s.extra["uncertain_summaries"]["older"].clone();
+        assert_eq!(old.is_string(), prior);
+        s.save_meta("idle").unwrap();
+        fs::rename(&meta, &backup).unwrap();
+        fs::create_dir(&meta).unwrap();
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let oauth = OpenAi::new(&client);
+        let mut http = Transport::new(&store, &route, &oauth, None).unwrap();
+        let requests = std::thread::scope(|scope| {
+            let listener = scope.spawn(|| {
+                if let Some(req) = server.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    req.respond(tiny_http::Response::empty(400)).unwrap();
+                    1
+                } else {
+                    0
+                }
+            });
+            let error = SummaryAttempt::send(&mut http, &mut s, &[], "fixture", 256, "new")
+                .err()
+                .expect("blocked intent");
+            server.unblock();
+            assert!(error.is::<tempfile::PersistError>());
+            listener.join().unwrap()
+        });
+        let pending = !s.extra["summary_submission"].is_null();
+        fs::remove_dir(&meta).unwrap();
+        fs::rename(&backup, &meta).unwrap();
+        // A subsequent unrelated status save must not resurrect an unsent attempt.
+        s.save_meta("idle").unwrap();
+        drop(s);
+        let record = Record::load(&dir).unwrap();
+        let reopened = Session::open(&store, &json!({}), record, OpenMode::Resume, false).unwrap();
+        let after = charges();
+        let kept = old.is_string() && reopened.extra["uncertain_summaries"]["older"] == old;
+        rows.push([
+            before.len(),
+            requests,
+            usize::from(pending),
+            after.len(),
+            usize::from(kept),
+            usize::from(reopened.summary_pending("new")),
+        ]);
+        assert_eq!(after.len(), before.len(), "unsubmitted request was charged");
+        assert_eq!(after, before);
+        assert_eq!(reopened.meter.meta()["model_calls"], before.len());
+        assert_eq!(kept, prior);
+        assert!(!pending && !reopened.summary_pending("new") && requests == 0);
+    }
+    crate::receipts::observe("sigilIntent.json", &rows);
+}
+
+#[test]
+fn turn_commit_does_not_publish_a_result() {
+    use super::{OpenMode, Record, Store};
+    use crate::config::{RESPONSES, Route};
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store(tmp.path().to_owned());
+    let route = Route {
+        provider: RESPONSES.into(),
+        base: "https://example.invalid".into(),
+        model: "fixture".into(),
+        effort: "high".into(),
+        mode: "none".into(),
+        key: None,
+        gateway: Value::Null,
+    };
+    let record = Record::new(&route, false, store.0.clone(), "").unwrap();
+    let mut s = Session::open(&store, &json!({}), record, OpenMode::New, false).unwrap();
+    let dir = Store(s.dir.0.clone());
+    super::task::append_prompt(&mut s, &route, "test").unwrap();
+    let answer = json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]});
+    let usage =
+        json!({"input_tokens":40,"input_tokens_details":{"cached_tokens":0},"output_tokens":2});
+    s.finish_turn(&route, vec![answer.clone()], &usage, true)
+        .unwrap();
+    let id = s.extra["last_billing_id"].clone();
+    assert!(id.is_string());
+    let mut rows = vec![];
+    for step in 0..=2 {
+        if step > 0 {
+            // Close at the boundary before Session::result or its journal event.
+            drop(s);
+            let record = Record::load(&dir).unwrap();
+            s = Session::open(&store, &json!({}), record, OpenMode::Resume, false).unwrap();
+        }
+        let events = std::fs::read_to_string(dir.0.join(files::JOURNAL))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        let usage = events
+            .iter()
+            .filter(|e| e["type"] == "usage")
+            .collect::<Vec<_>>();
+        assert_eq!(usage.len(), 1);
+        assert_eq!(usage[0]["billing_id"], id);
+        assert_eq!(s.meter.meta()["model_calls"], 1);
+        assert!(s.extra["billing_receipt"].is_null());
+        assert_eq!(s.items.last(), Some(&answer));
+        assert!(!dir.0.join("log/result.md").exists());
+        let results = events.iter().filter(|e| e["type"] == "result").count();
+        assert_eq!(results, 0);
+        rows.push([
+            usage.len(),
+            s.items.iter().filter(|item| **item == answer).count(),
+            results,
+        ]);
+    }
+    crate::receipts::observe("sigilPublication.json", &rows);
 }

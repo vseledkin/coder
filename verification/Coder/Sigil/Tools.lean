@@ -55,10 +55,16 @@ def cancelled (suffix : Nat) :=
 theorem cancelled_suffix (n : Nat) : (cancelled n).drop 8 = List.replicate n 7 := by
   simp [cancelled]
 
+-- The failed write follows a visible second launch. Only the earlier result
+-- is durable. The reservation retains its debit until recovery on reopen.
+def writeFailure := row 0 2 [.alpha] 1 ++ [1,0]
+
+theorem writeFailure_prefix : writeFailure.drop 7 = [1,7,1,0] := by decide
+
 def cases := [row 0 2 [.alpha,.beta], row 0 2 [.alpha,.incomplete],
   row 0 2 [.alpha,.incomplete], row 0 2 [.malformed,.unknown,.nonzero],
   row 1 1 [], row 1 2 [.alpha], row 2 1 [.alpha], row 0 2 [.denied],
-  row 0 2 [] 2, row 0 2 [.alpha] 1, cancelled 1]
+  row 0 2 [] 2, row 0 2 [.alpha] 1, cancelled 1, writeFailure]
 end Coder.SigilTools
 
 def Coder.sigilTools := SigilTools.cases

@@ -114,8 +114,8 @@ echo paretoFront >> "$dir/observations"
 echo workPlanner >> "$dir/observations"
 lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/cases.json
 (cd .. && "$mbx_cargo" run --quiet --locked --example sigil_replay -- "$CARGO_TARGET_DIR/debug/coder" "$dir/sigilGraph.json" "$dir/sigilFrames.json") > "$dir/sigilReplay.json"
-(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json" --recovery-observations "$dir/sigilRecovery.json" --tool-observations "$dir/sigilTools.json" --repair-observations "$dir/sigilRepair.json" --projection-observations "$dir/sigilProjection.json" --steering-observations "$dir/sigilSteered.json" --manual-observations "$dir/sigilManual.json" --checkpoint-observations "$dir/sigilCheckpoint.json" --queue-observations "$dir/sigilQueue.json" --disconnect-observations "$dir/sigilDisconnect.json" --storage-observations "$dir/sigilStorage.json") > "$dir/sigilFull.json"
-printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection sigilSteered sigilManual sigilCheckpoint sigilQueue sigilDisconnect sigilStorage >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json" --recovery-observations "$dir/sigilRecovery.json" --tool-observations "$dir/sigilTools.json" --repair-observations "$dir/sigilRepair.json" --projection-observations "$dir/sigilProjection.json" --steering-observations "$dir/sigilSteered.json" --manual-observations "$dir/sigilManual.json" --checkpoint-observations "$dir/sigilCheckpoint.json" --queue-observations "$dir/sigilQueue.json" --disconnect-observations "$dir/sigilDisconnect.json" --storage-observations "$dir/sigilStorage.json" --billing-observations "$dir/sigilBilling.json" --replacement-observations "$dir/sigilReplacement.json") > "$dir/sigilFull.json"
+printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection sigilSteered sigilManual sigilCheckpoint sigilQueue sigilDisconnect sigilStorage sigilBilling sigilReplacement >> "$dir/observations"
 (cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
 echo buildReuse >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked --example trajectory -- tasks validate) > "$dir/task-registry.json"
@@ -474,6 +474,15 @@ reject_changed_observation sigilQueue "losing the note at the turn limit" 's/1,2
 reject_changed_observation sigilQueue "draining a cutoff at the final answer site" 's/2,3,2,1,0,2/2,3,2,1,1,2/'
 reject_changed_observation sigilDisconnect "settling an abandoned socket continuation" 's/1,2,2,0,3,1,2/1,2,3,2,3,1,2/'
 reject_changed_observation sigilDisconnect "reordering the restored queue after disconnect" 's/3,4,3/3,3,4/'
+reject_changed_observation sigilBilling "turning unresolved usage into a complete receipt" 's/1,1,1,2,2,1,1,0,0,1,0/1,1,1,2,2,1,0,0,0,1,1/'
+reject_changed_observation sigilBilling "posting the recovered outbox twice" 's/1,2,1,3,3,1,0,0,0,1,1/1,2,2,4,3,1,0,0,0,1,1/'
+reject_changed_observation sigilBilling "resending a summary after a journal interruption" 's/1,1,1,2,2,1,0,0,0,1,1/2,1,1,2,2,1,0,0,0,1,1/'
+reject_changed_observation sigilReplacement "archiving the same replacement twice" 's/1,3,1,3,3,1,0,1,1,1/1,3,1,3,3,2,0,1,1,1/'
+reject_changed_observation sigilReplacement "retaining a stale checkpoint on first reopen" 's/1,2,1,2,2,1,0,1,1,1/1,2,1,2,2,1,1,1,1,1/'
+reject_changed_observation sigilPublication "publishing a terminal result from a saved answer" 's/1,1,0/1,1,1/'
+reject_changed_observation sigilTools "settling a failed prefix checkpoint before reopen" 's/0,2,2,1,1,2,1,1,7,1,0/0,2,2,1,1,2,1,1,7,1,1/'
+reject_changed_observation sigilIntent "posting a debit for an unsent summary" 's/0,0,0,0,0,0/0,0,1,1,0,1/'
+reject_changed_observation sigilIntent "forgetting an older uncertain submission" 's/1,0,0,1,1,0/1,0,0,0,0,0/'
 reject_changed_observation sigilStorage "discarding the original transcript after a failed archive" 's/0,1,1,1,1,0,1,0,1/0,1,1,1,1,0,1,0,0/'
 reject_changed_observation sigilStorage "masking forced archive failure as context full" 's/1,1,1,1,0,0,1,0,1/0,1,1,1,0,0,1,0,1/'
 reject_changed_observation sigilStorage "erasing the settled summary receipt after archive failure" 's/1,1,1,1,0,0,1,0,1/1,1,1,0,0,0,1,0,1/'

@@ -6,6 +6,10 @@
 
 // Rust guideline compliant 2026-08-12
 
+#[path = "sigil/billing.rs"]
+mod billing;
+#[path = "sigil/checkpoint.rs"]
+mod checkpoint;
 #[path = "sigil/compact.rs"]
 mod compact;
 #[path = "sigil/manual.rs"]
@@ -60,6 +64,10 @@ struct Args {
     disconnect_observations: Option<PathBuf>,
     #[arg(long)]
     storage_observations: Option<PathBuf>,
+    #[arg(long)]
+    billing_observations: Option<PathBuf>,
+    #[arg(long)]
+    replacement_observations: Option<PathBuf>,
 }
 
 #[derive(PartialEq)]
@@ -612,6 +620,18 @@ fn main() -> Result<()> {
             .cloned(),
     );
     ensure!(scenarios.len() == 6, "incomplete comparison inventory");
+    let billing = billing::compare(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.billing_observations {
+        fs::write(path, serde_json::to_vec(&billing)?)?;
+    }
+    let replacement = checkpoint::compare(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.replacement_observations {
+        fs::write(path, serde_json::to_vec(&replacement)?)?;
+    }
+    let tool_rows = tools::compare(&bin, &program, master.as_deref(), false)?;
+    if let Some(path) = args.tool_observations {
+        fs::write(path, serde_json::to_vec(&tool_rows)?)?;
+    }
     let storage = compact::storage(&bin, &program, master.as_deref())?;
     if let Some(path) = args.storage_observations {
         fs::write(path, serde_json::to_vec(&storage)?)?;
@@ -643,10 +663,6 @@ fn main() -> Result<()> {
     let projections = projection::compare(&bin, &program)?;
     if let Some(path) = args.projection_observations {
         fs::write(path, serde_json::to_vec(&projections)?)?;
-    }
-    let tool_rows = tools::compare(&bin, &program, master.as_deref(), false)?;
-    if let Some(path) = args.tool_observations {
-        fs::write(path, serde_json::to_vec(&tool_rows)?)?;
     }
     let mut rows = vec![];
     let mut observed = vec![];

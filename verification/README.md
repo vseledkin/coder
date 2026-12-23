@@ -1404,3 +1404,30 @@ The [driver](../benchmarks/sigil/README.md#archive-write-failure) checks cache
 telemetry and charges directly across controls. The model does not derive a
 price from these counters. The frozen master's differing forced status is
 checked in the optional historical run, not used as the Lean oracle.
+
+
+### Sigil persistence
+
+[Persistence](Coder/Sigil/Persistence.lean) models a single interrupted
+submission and a matching checkpoint, followed by any number of successful
+ordinary turns. Recovery clears transient state and is idempotent. The
+proofs pin the complete ordered receipt list, including the original summary
+ID, and the exact transcript and archive. They assume fresh main IDs, no
+concurrent edits, and repaired storage before reopening. The [driver](../benchmarks/sigil/README.md#persistence-and-restart)
+compares two resumes per failure schedule, including raw IDs within each task.
+
+Both `sigilBilling` and `sigilReplacement` start with physical summary and
+main requests, postings for the original submission, all journaled usage rows
+and the model-call counter. Billing then checks summary calls, matching
+uncertainty, active intent, outbox, original prefix and receipt completeness.
+Replacement checks archive count, checkpoint presence, compacted prefix,
+original archive and receipt completeness. The initial overflow counts as a
+physical request, not a delivered reply. These projections do not price calls.
+
+[Intent](Coder/Sigil/Intent.lean) independently checks `sigilIntent` and
+`sigilPublication` against tests of the shared Rust session. A failed intent
+must not introduce a pending ID, send or debit. Reopen cannot publish a
+missing result. The [tool rows](Coder/Sigil/Tools.lean) include a real failed
+checkpoint write; the final row appends the failing exit flag and usage rows
+posted before restart. Mutations also test losing older IDs, duplicate outbox
+posting, false usage completeness and repeated archive creation.

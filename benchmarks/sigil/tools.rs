@@ -14,7 +14,7 @@ use std::{
 };
 use tiny_http::{Header, Response, Server};
 
-const CASES: [&str; 11] = [
+const CASES: [&str; 12] = [
     "ordered",
     "cutoff",
     "partial",
@@ -26,6 +26,7 @@ const CASES: [&str; 11] = [
     "crash",
     "prefix",
     "cancel",
+    "write-failure",
 ];
 const REPAIRS: [&str; 10] = [
     "reason",
@@ -113,7 +114,7 @@ fn response(case: &str, n: usize) -> Result<Value> {
         "reused" | "limit" => vec![a],
         "denied" => vec![call("a", "printf alpha; printf denied")],
         "crash" | "cancel" => vec![call("a", PAUSE), b],
-        "prefix" => vec![a, call("b", PAUSE)],
+        "prefix" | "write-failure" => vec![a, call("b", PAUSE)],
         _ => bail!("unknown fixture"),
     };
     data["output"] = json!(batch);
@@ -235,7 +236,9 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
         let cfg = json!({"provider":"openai-responses","api_base":format!("http://127.0.0.1:{port}"),"auth":"none","model":"local","workdir":".","mid_turn_steering":false,"stream":false,"status_line":false,"max_turns":turns,"shell_environment_policy":{"inherit":"none"},"request_max_retries":0,"stream_max_retries":0,"unbounded_connection_retries":false});
         fs::write(task.join("config.json"), cfg.to_string())?;
     }
-    let crash = matches!(case, "crash" | "prefix");
+    let blocked = case == "write-failure";
+    let crash = blocked || matches!(case, "crash" | "prefix");
+    let mut failure_evidence = vec![];
     let log = root.join("events");
     let mut requests = vec![];
     let mut key = None;
@@ -302,8 +305,36 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
                         "t001_c2.txt"
                     });
                     if fs::read_to_string(path).is_ok_and(|s| s.ends_with("\nalpha")) {
-                        process.kill()?;
-                        process.wait()?;
+                        if blocked {
+                            // The second launch is externally visible but its result
+                            // has not yet replaced the durable first prefix.
+                            use wait_timeout::ChildExt;
+                            let saved = root.join("saved-prefix");
+                            fs::rename(&pending, &saved)?;
+                            fs::create_dir(&pending)?;
+                            let status = process
+                                .wait_timeout(Duration::from_secs(8))?
+                                .context("checkpoint failure timeout")?;
+                            ensure!(status.code() == Some(1), "checkpoint failure hidden");
+                            fs::remove_dir(&pending)?;
+                            fs::rename(saved, &pending)?;
+                            let journal = fs::read_to_string(task.join("log/journal.jsonl"))?
+                                .lines()
+                                .map(serde_json::from_str::<Value>)
+                                .collect::<Result<Vec<_>, _>>()?;
+                            let posted = journal.iter().filter(|e| e["type"] == "usage").count();
+                            ensure!(
+                                journal.iter().filter(|e| e["type"] == "tool_end").count() == 1
+                                    && journal.last().is_some_and(
+                                        |e| e["type"] == "result" && e["status"] == "error"
+                                    ),
+                                "unexpected tool checkpoint result"
+                            );
+                            failure_evidence.extend([u64::from(!status.success()), posted as u64]);
+                        } else {
+                            process.kill()?;
+                            process.wait()?;
+                        }
                         let state: Value = serde_json::from_slice(&fs::read(&pending)?)?;
                         let mut tail = state["tail"].clone();
                         ensure!(
@@ -561,6 +592,7 @@ fn run(bin: &Path, mode: Mode<'_>, case: &str) -> Result<Capture> {
         row.extend(counts);
     }
     row.extend(slots);
+    row.extend(failure_evidence);
     let result = json!([
         result["status"],
         result["summary"],
@@ -602,6 +634,16 @@ pub(super) fn compare(
                     native.history == graph.history,
                     "transcript mismatch in {case}"
                 );
+                ensure!(
+                    native.row == graph.row,
+                    "tool counters in {case}: native {:?}, graph {:?}",
+                    native.row,
+                    graph.row
+                );
+                ensure!(
+                    native.events == graph.events,
+                    "journal order mismatch in {case}"
+                );
                 ensure!(native == graph, "tool event or result mismatch in {case}");
             }
         }
@@ -610,7 +652,7 @@ pub(super) fn compare(
     if repair {
         eprintln!("Full: 10 rejection, repair and settlement cases matched");
     } else {
-        eprintln!("Full: 10 ordered tool cases matched; graph-only denial checked");
+        eprintln!("Full: 11 ordered tool cases matched; graph-only denial checked");
     }
     Ok(rows)
 }

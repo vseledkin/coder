@@ -85,7 +85,7 @@ fn policy(case: &str, forced: bool) -> Value {
     v
 }
 
-fn reply(case: &str, summary: bool, overflow: bool, index: usize) -> (u16, Value) {
+pub(super) fn reply(case: &str, summary: bool, overflow: bool, index: usize) -> (u16, Value) {
     if overflow {
         return (400, json!({"error":{"message":"prompt is too long"}}));
     }
@@ -111,6 +111,98 @@ fn reply(case: &str, summary: bool, overflow: bool, index: usize) -> (u16, Value
         200,
         json!({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":text}]}],"usage":usage}),
     )
+}
+
+fn command(
+    bin: &Path,
+    mode: Mode<'_>,
+    root: &Path,
+    port: u16,
+    prompt: &str,
+    turns: u32,
+    cfg: &mut Value,
+) -> Result<std::process::Command> {
+    let mut cmd = child(bin, root);
+    if let Mode::Graph(program) = mode {
+        fs::write(root.join("policy.json"), cfg.to_string())?;
+        cmd.arg("--program").arg(program).args([
+            "--entry",
+            "Coder",
+            "-p",
+            prompt,
+            "--loopback-task",
+            "task",
+            "--loopback-port",
+            &port.to_string(),
+            "--loopback-policy",
+            "policy.json",
+            "--loopback-turns",
+            &turns.to_string(),
+        ]);
+    } else {
+        cfg.as_object_mut().context("policy")?.extend(serde_json::from_value::<serde_json::Map<String,Value>>(json!({"provider":"openai-responses","api_base":format!("http://127.0.0.1:{port}"),"auth":"none","model":"local","stream":false,"workdir":".","mid_turn_steering":false,"max_turns":turns,"request_max_retries":0,"stream_max_retries":0,"unbounded_connection_retries":false}))?);
+        fs::write(root.join("task/config.json"), cfg.to_string())?;
+        if matches!(mode, Mode::Full) {
+            cmd.args(["--context-policy", "full"]);
+        }
+        cmd.args([
+            "--timeout-s",
+            "15",
+            "run-session",
+            "task",
+            "--message",
+            prompt,
+            "--json",
+        ]);
+    }
+    Ok(cmd)
+}
+
+// All recovery cases start with the same uncharged synthetic history.
+pub(super) fn seed(task: &Path, mode: Mode<'_>) -> Result<Vec<Value>> {
+    fs::create_dir_all(task.join(".state"))?;
+    if matches!(mode, Mode::Graph(_)) {
+        fs::write(task.join(".sigil-loopback-v1"), "")?;
+    }
+    let items = vec![
+        json!({"role":"user","content":"old request"}),
+        json!({"role":"assistant","content":"x".repeat(8200)}),
+    ];
+    fs::write(
+        task.join("transcript.json"),
+        json!({"items":items}).to_string(),
+    )?;
+    fs::write(
+        task.join(".state/meta.json"),
+        json!({"turn":0,"model_calls":0,"cost_usd":0.0,"cost_known":true}).to_string(),
+    )?;
+    Ok(items)
+}
+
+pub(super) fn restart(
+    bin: &Path,
+    mode: Mode<'_>,
+    root: &Path,
+    port: u16,
+    prompt: &str,
+    automatic: bool,
+) -> Result<std::process::Command> {
+    let mut cmd = command(
+        bin,
+        mode,
+        root,
+        port,
+        prompt,
+        3,
+        &mut policy("auto", !automatic),
+    )?;
+    // A killed graph cannot clean up its temporary store.
+    cmd.env("TMPDIR", root);
+    Ok(cmd)
+}
+
+pub(super) fn read(path: &Path) -> Result<Value> {
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
 fn run(bin: &Path, mode: Mode<'_>, case: &str, pending: &str) -> Result<Capture> {
@@ -189,40 +281,10 @@ fn exercise(
         meta["uncertain_summaries"][pending] = json!("prior-uncertain");
     }
     fs::write(task.join(".state/meta.json"), meta.to_string())?;
-    let mut cmd = child(bin, root);
-    if let Mode::Graph(program) = mode {
+    if matches!(mode, Mode::Graph(_)) {
         fs::write(task.join(".sigil-loopback-v1"), "")?;
-        fs::write(root.join("policy.json"), cfg.to_string())?;
-        cmd.arg("--program").arg(program).args([
-            "--entry",
-            "Coder",
-            "-p",
-            "test",
-            "--loopback-task",
-            "task",
-            "--loopback-port",
-            &port.to_string(),
-            "--loopback-policy",
-            "policy.json",
-            "--loopback-turns",
-            &turns.to_string(),
-        ]);
-    } else {
-        cfg.as_object_mut().context("policy")?.extend(serde_json::from_value::<serde_json::Map<String,Value>>(json!({"provider":"openai-responses","api_base":format!("http://127.0.0.1:{port}"),"auth":"none","model":"local","stream":false,"workdir":".","mid_turn_steering":false,"max_turns":turns,"request_max_retries":0,"stream_max_retries":0,"unbounded_connection_retries":false}))?);
-        fs::write(task.join("config.json"), cfg.to_string())?;
-        if matches!(mode, Mode::Full) {
-            cmd.args(["--context-policy", "full"]);
-        }
-        cmd.args([
-            "--timeout-s",
-            "15",
-            "run-session",
-            "task",
-            "--message",
-            "test",
-            "--json",
-        ]);
     }
+    let mut cmd = command(bin, mode, root, port, "test", turns, &mut cfg)?;
     let log = root.join("events");
     let mut child = cmd.stdout(fs::File::create(&log)?).spawn()?;
     let mut bodies = vec![];

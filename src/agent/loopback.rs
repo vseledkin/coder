@@ -529,7 +529,14 @@ impl Local<'_> {
             (Phase::Reserved, Action::Perform) if !self.tools.is_empty() => {
                 let token = self.reservation.take().context("No durable reservation")?;
                 let turn = self.turn.as_mut().context("No tool turn")?;
-                super::perform(token, s, route, self.control, turn, crate::shell::fixture)?;
+                if let Err(error) =
+                    super::perform(token, s, route, self.control, turn, crate::shell::fixture)
+                {
+                    // Reservation persisted usage and its billing ID before the
+                    // first launch. Recovery, not error cleanup, settles this tail.
+                    self.usage = None;
+                    return Err(error);
+                }
                 self.phase = Phase::Performed;
             }
             (Phase::Accepted | Phase::Performed, Action::Finish) => {

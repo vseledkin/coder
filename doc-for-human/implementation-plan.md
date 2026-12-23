@@ -155,7 +155,7 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 ### Next gates before production parity
 
 - [x] **07.21 · Archive failure** [Block an archive write](../benchmarks/sigil/README.md#archive-write-failure) after a summary receipt. Compare automatic and forced recovery, original messages, durable accounting and failure status. Do not infer atomicity after later writes.
-- [ ] **07.22 · Persistence** Sweep transcript, metadata, checkpoint and journal failures and restart boundaries. Compare accepted history and unresolved billing by ID.
+- [x] **07.22 · Persistence** Exercise the [bounded fault matrix](#0722-fault-matrix--bounded-evidence) for transcript, metadata, checkpoint and journal failures. Compare accepted history and unresolved billing by ID. Process-level publication remains in 07.25.
 - [ ] **07.23 · Progress** Check reminder timing, resets on queued delivery and suppression on reasoning resends with controlled time.
 - [ ] **07.24 · Measurement** Report interpreter overhead separately from provider and process time after matching behavior. Keep native Full independently callable.
 - [ ] **07.25 · Host acceptance** Compare terminal and ACP session ownership, cancellation and resume. Require a separate authorization decision before live-provider trials; report remaining P-A, P-B, P-T and P-H gaps.
@@ -170,7 +170,7 @@ rejected 204 deliberate changes. Both `make benchmark` and
 `make benchmark-sigil-full PROGRAM=benchmarks/sigil/coder.sgl` passed. This
 is not general editor, storage or production parity.
 
-#### 07.22 fault matrix — planned, not verified
+#### 07.22 fault matrix — [bounded evidence](../benchmarks/sigil/README.md#persistence-and-restart)
 
 | Boundary | Inject only in disposable tasks | Independent observations before acceptance |
 | --- | --- | --- |
@@ -180,10 +180,19 @@ is not general editor, storage or production parity.
 | Tool prefix | Fail checkpoint after an external effect | Preserve recorded prefix and placeholders; count launches independently on restart |
 | Result boundary | Stop after the transcript write before terminal result | Inspect recovered task status, journal multiplicity and next request without inventing success |
 
-For each row: first specify permitted durable outcomes in Lean, then exercise
-unmodified control binaries and Sigil on the same schedule. Prefer a server
-barrier or a deterministic filesystem obstruction to sleeps. A fault not
-observably injected is an inconclusive run, never a passing case.
+The [intent and publication tests](../src/session/billing.rs) use the shared
+session directly, not a separate CLI or an arbitrary power loss. The other
+three rows use the historical and current controls and the supplied graph.
+The already-appended state is reconstructed from an actual outbox. A fault
+not observably injected is inconclusive, never a pass. Follow up with a
+process-level pre-publication interruption and its next provider request
+before claiming complete host lifecycle coverage.
+
+**07.22 verification:** 66 Full cases, including 64 matches and two historical
+storage-status exceptions. Lean audited 713 declarations and checked 30 source
+files and 179 behavior comparisons, with 213 mutations rejected. The root
+inventory contained 584 Rust results plus 11 reference tests and the minimal
+TLS rerun. Both benchmarks and `make check` passed.
 
 ## 08. Build Coder Scope as a separate native app — U1
 
