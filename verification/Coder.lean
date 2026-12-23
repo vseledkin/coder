@@ -32,6 +32,8 @@ import Coder.Sigil.Storage
 import Coder.Sigil.Intent
 import Coder.Sigil.Persistence
 import Coder.Sigil.Progress
+import Coder.Sigil.Joint
+import Coder.Sigil.Authority
 import Coder.Sigil.Overhead
 import Coder.Sigil.Lease
 import Coder.Sigil.PublishCut

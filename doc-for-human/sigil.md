@@ -81,7 +81,10 @@ before `acp`.
 This is **tool-free chat**, not an agent sandbox. Bash grants, `/tools`
 enablement and editor-supplied MCP servers are not supported. A saved
 terminal shell grant is not inherited or revoked by graph selection alone;
-an explicit `--no-bash` still revokes it. The host still owns its ordinary
+an explicit `--no-bash` still revokes it. [Recovering a native tool turn](../verification/README.md#sigil-authority-and-native-handoff)
+restores recorded results or interruption notices, not permission to run
+more tools. If a result is missing, check side effects before retrying.
+The host still owns its ordinary
 settings, user commands, lifecycle and hooks. The journal's `sigil_graph`
 event records the controller revision and graph exit, not the answer or
 billing information. A local `/compact` command runs only the reviewed

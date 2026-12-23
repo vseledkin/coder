@@ -78,6 +78,8 @@ struct Args {
     replacement_observations: Option<PathBuf>,
     #[arg(long)]
     progress_observations: Option<PathBuf>,
+    #[arg(long)]
+    joint_observations: Option<PathBuf>,
     /// Write deterministic workload evidence, excluding all noisy clocks.
     #[arg(long)]
     overhead_observations: Option<PathBuf>,
@@ -221,7 +223,14 @@ fn boundaries(bin: &Path, program: &Path) -> Result<()> {
         vec!["--loopback-policy", "invalid.json"],
         vec!["--loopback-tools"],
         vec!["--loopback-compact"],
-        vec!["--loopback-steering", "--loopback-tools"],
+        vec!["--loopback-tools", "--loopback-steering"],
+        vec!["--loopback-steering", "--loopback-tools", "--allow-bash"],
+        vec![
+            "--loopback-steering",
+            "--loopback-tools",
+            "--loopback-policy",
+            "progress.json",
+        ],
         vec!["--loopback-steering", "--loopback-policy", "invalid.json"],
     ] {
         let ordinary = extra.is_empty();
@@ -738,6 +747,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
     boundaries(&bin, &program)?;
+    let joint = steering::joint(&bin, &program, master.as_deref())?;
+    if let Some(path) = args.joint_observations {
+        fs::write(path, serde_json::to_vec(&joint)?)?;
+    }
     let reminders = progress::compare(&bin, &program, master.as_deref())?;
     if let Some(path) = args.progress_observations {
         fs::write(path, serde_json::to_vec(&reminders)?)?;

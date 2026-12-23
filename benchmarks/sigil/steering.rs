@@ -17,6 +17,12 @@ use std::{
 use tokio_tungstenite::tungstenite::{Message, WebSocket, accept};
 use wait_timeout::ChildExt;
 
+#[path = "joint.rs"]
+mod joint;
+#[path = "joint_capture.rs"]
+mod joint_capture;
+pub(super) use joint::compare as joint;
+
 const NOTES: [&str; 3] = ["fixture note A", "fixture note B", "fixture note A"];
 const WAIT: Duration = Duration::from_secs(8);
 
@@ -37,6 +43,10 @@ fn complete(ws: &mut WebSocket<TcpStream>, text: &str) -> Result<()> {
     send(ws, json!({"type":"response.completed","response":data}))
 }
 fn open(server: &TcpListener) -> Result<(WebSocket<TcpStream>, Value)> {
+    upgrade(incoming(server)?)
+}
+
+fn incoming(server: &TcpListener) -> Result<TcpStream> {
     let start = Instant::now();
     let stream = loop {
         match server.accept() {
@@ -47,17 +57,23 @@ fn open(server: &TcpListener) -> Result<(WebSocket<TcpStream>, Value)> {
             _ => bail!("missing steering socket"),
         }
     };
-    upgrade(stream)
+    Ok(stream)
 }
 
 fn upgrade(stream: TcpStream) -> Result<(WebSocket<TcpStream>, Value)> {
+    let (ws, request) = create(stream)?;
+    ensure!(request["tools"] == json!([]), "unexpected steering tool");
+    Ok((ws, request))
+}
+
+fn create(stream: TcpStream) -> Result<(WebSocket<TcpStream>, Value)> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(WAIT))?;
     stream.set_write_timeout(Some(WAIT))?;
     let mut ws = accept(stream).map_err(|_| anyhow::anyhow!("upgrade failed"))?;
     let request = packet(&mut ws)?;
     ensure!(
-        request["type"] == "response.create" && request["tools"] == json!([]),
+        request["type"] == "response.create",
         "unexpected steering request"
     );
     send(

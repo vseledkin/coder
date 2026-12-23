@@ -132,6 +132,12 @@ requires `--entry CompactContext --loopback-compact`, the exact session,
 trigger and report signature and only summary-batch primitives. A normal
 `Coder` invocation cannot select manual mode. `DrainContinuations` persists
 completed steering batches by acknowledgement position before final decoding.
+An acknowledgement without a continuation does not consume a position.
+A tool response ends the socket exchange. Unconsumed positions return in
+original order, including duplicates. After a tool turn, ordinary delivery
+on the next admitted turn resets the progress interval **before** polling
+`BeforeRequest`. An earlier continued reply has its own usage but does not
+cause an extra progress visit. See [joint schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders).
 A dropped continuation releases no batch. Its HTTP fallback is still part
 of the same `SendAttempt`. `DrainSteering` skips delivery on the first outer
 turn and submits pending input before later automatic probes. `DeliverNext`

@@ -1618,3 +1618,44 @@ normalized events and saved data must agree before checking the graph rows.
 The historical D15 cases remain separate: they test the marked fixture,
 not this ordinary session binding. The comparison uses a synthetic local
 provider, not a real account or tariff.
+
+### Joint steering and tool progress
+
+[Joint](Coder/Sigil/Joint.lean) composes the positional steering model with
+`SigilQueue.drain` and the progress scheduler. When the first turn ends in a
+tool, only positions consumed by a continuation count as steered. For these
+three socket patterns at least one ordinary note reaches the second drain.
+The proof resets the interval there and derives the cumulative reminder count
+for any further silent tool run, bounded by the existing reminder budget.
+Elapsed time is held at zero in the model; the [benchmark](../benchmarks/sigil/joint.rs)
+uses short exchanges, not a wall-clock proof.
+
+`sigilJoint` columns are graph progress visits, physical creates, usage
+postings, completed tools, steered notes, ordinary queued notes, persisted
+reminders and the cumulative reminder count in each actual request. See the
+[four schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders).
+The [capture](../benchmarks/sigil/joint_capture.rs) checks positions and
+history, not just totals. A continuation owns a separate posting; it is
+not a new outer turn. Price remains unknown.
+
+### Sigil authority and native handoff
+
+[Authority](Coder/Sigil/Authority.lean) applies the grant menu, session
+admission and host history models. It proves that a blocked choice preserves
+grant state, rejected editor loads have no replay or binding, and changing
+controllers does not turn checkpoint recovery into shell authority.
+
+- [Terminal and ACP](../tests/cli/sigil_authority.rs): `sigilAuthority` counts
+  terminal denials, advertised tools, saved grant, successful graph exits,
+  rejected editor load, premature updates, server binding and clean reload
+  updates. An otherwise identical reload without the server must succeed.
+- [Print recovery](../src/agent/tool_cut.rs): `sigilHandoff` extends each
+  [tool cut](#sigil-tool-process-cuts) row with the resumed tool count and
+  graph marker count. Start with native `--allow-bash` under a temporary home
+  and a local server returning only the fixed call. Resume without that flag,
+  comparing native Full with `--session-program` in independent processes.
+  Check original cache identity, measured eight then zero reads, unknown
+  price, billing ID, physical logs and full requests before comparing rows.
+  Resumed print publishes `replied` and leaves the session `idle`. The new
+  controller does not relaunch the old call, even when a log exists without
+  a durable result. This test does not grant shell or MCP access to Sigil.

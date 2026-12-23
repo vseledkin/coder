@@ -253,6 +253,38 @@ scheduler at synthetic monotonic instants. It tests the 59/60-second boundary,
 no note before a silent response, and the budget reset for queued delivery.
 It neither sleeps for a minute nor combines WebSockets with shell authority.
 
+### Joint steering and tool reminders
+
+[Four additional schedules](joint.rs) run the same graph with both
+`--loopback-steering` and `--loopback-tools`. This combination enables
+progress updates. It still requires the optional `workspace.shell?` effect,
+a marked task and a loopback port. It rejects `--loopback-policy` and
+`--allow-bash`. The graph gets the fixed fixture dispatcher, **not** a shell
+grant. The independent native controls use `--plain --allow-bash` in private
+homes, a private PTY and a local server returning only `printf alpha`.
+
+The first socket receives A/B/A. Mixed acknowledgements accept A twice and
+reject B. **Only a continuation consumes an accepted position.** A tool reply
+closes the exchange, so any unconsumed notes are delivered in order after
+its result and before the second request. Delivery restarts the silent-response
+interval. The final request answers without a tool. Request numbers start at 1.
+
+| First socket | Silent tool replies | Ordinary notes | Creates / postings | New reminders |
+| --- | ---: | --- | --- | --- |
+| Mixed acknowledgements only | 5 | A/B/A | 6 / 6 | None |
+| Mixed acknowledgements only | 6 | A/B/A | 7 / 7 | 7 |
+| Mixed, then continued reply | 6 | B | 7 / 8 | 7 |
+| No acknowledgements | 11 | A/B/A | 12 / 12 | 7 and 12 |
+
+[The capture](joint_capture.rs) replays the ordered journal against every
+wire prefix and the final transcript, including tool results and developer
+notes. Compare full requests after checking and normalizing the interactive
+environment and instruction line, transcript path, session cache key and
+measured tool durations. Check physical logs, billing identities and graph
+visits separately. Each synthetic posting reports 40 input tokens, eight
+measured cache reads, zero cache writes and two output tokens. The local
+model has unknown price. No cost or savings are inferred.
+
 ### Repair and projection
 
 [Ten additional Full comparisons](tools.rs) begin with one fixed tool call.
@@ -287,8 +319,8 @@ host. No ordinary CLI path auto-loads a graph.
 
 - **[Steering](steering.rs)**: add `--loopback-steering` to a text invocation.
   It opts into a local Responses WebSocket and queues three fixed notes A/B/A,
-  not terminal or provider-supplied commands. It conflicts with policy and tool
-  flags. The plain native controls receive these inputs on a disposable PTY.
+  not terminal or provider-supplied commands. Policy files are excluded.
+  With the explicit tools flag see [joint schedules](#joint-steering-and-tool-reminders). The plain native controls receive these inputs on a disposable PTY.
   The fixture delivers one or two earlier replies followed by a **completed
   refusal**. Compare ordered inputs, roles, journaled receipts and transcript
   after a new process resumes. The graph uses ordinary HTTP on resume, native

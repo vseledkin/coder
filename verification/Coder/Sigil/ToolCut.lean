@@ -62,13 +62,22 @@ theorem boundaries : ∀ n ∈ List.range 7,
     ((reopen s true).tool.slot = .saved ↔ 4 ≤ n + 1) ∧
     ((reopen s true).tool.slot = .interrupted ↔ n + 1 < 4) := by decide
 
-def row (point : Nat) :=
+def observe (point : Nat) (grant : Bool) :=
   let s := cut point
-  let next := reopen s true
+  let next := reopen s grant
   [point, 80 + point, s.starts, s.ends, s.tool.executions,
    (next.tool.slot == .saved).toNat, (next.tool.slot == .interrupted).toNat,
    s.posted.toNat + recoveredCharge s, next.starts, next.ends, next.tool.executions,
    s.posted.toNat, s.merged.toNat, (!s.merged).toNat]
+
+def row (point : Nat) := observe point true
+
+-- A host grant is neither needed to merge a reserved tail nor evidence
+-- that its output is confirmed. Stale generations bypass the merge.
+theorem recovery_independent (point : Nat) (grant : Bool) :
+    observe point grant = row point := by
+  simp only [row, observe, reopen]
+  split <;> rfl
 
 end Coder.SigilToolCut
 

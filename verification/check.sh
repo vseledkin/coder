@@ -114,8 +114,8 @@ echo paretoFront >> "$dir/observations"
 echo workPlanner >> "$dir/observations"
 lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/cases.json
 (cd .. && "$mbx_cargo" run --quiet --locked --example sigil_replay -- "$CARGO_TARGET_DIR/debug/coder" "$dir/sigilGraph.json" "$dir/sigilFrames.json") > "$dir/sigilReplay.json"
-(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json" --recovery-observations "$dir/sigilRecovery.json" --tool-observations "$dir/sigilTools.json" --repair-observations "$dir/sigilRepair.json" --projection-observations "$dir/sigilProjection.json" --steering-observations "$dir/sigilSteered.json" --manual-observations "$dir/sigilManual.json" --checkpoint-observations "$dir/sigilCheckpoint.json" --queue-observations "$dir/sigilQueue.json" --disconnect-observations "$dir/sigilDisconnect.json" --storage-observations "$dir/sigilStorage.json" --billing-observations "$dir/sigilBilling.json" --replacement-observations "$dir/sigilReplacement.json" --progress-observations "$dir/sigilProgress.json" --overhead-observations "$dir/sigilOverhead.json" --lease-observations "$dir/sigilLease.json") > "$dir/sigilFull.json"
-printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection sigilSteered sigilManual sigilCheckpoint sigilQueue sigilDisconnect sigilStorage sigilBilling sigilReplacement sigilProgress sigilOverhead sigilLease >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json" --recovery-observations "$dir/sigilRecovery.json" --tool-observations "$dir/sigilTools.json" --repair-observations "$dir/sigilRepair.json" --projection-observations "$dir/sigilProjection.json" --steering-observations "$dir/sigilSteered.json" --manual-observations "$dir/sigilManual.json" --checkpoint-observations "$dir/sigilCheckpoint.json" --queue-observations "$dir/sigilQueue.json" --disconnect-observations "$dir/sigilDisconnect.json" --storage-observations "$dir/sigilStorage.json" --billing-observations "$dir/sigilBilling.json" --replacement-observations "$dir/sigilReplacement.json" --progress-observations "$dir/sigilProgress.json" --joint-observations "$dir/sigilJoint.json" --overhead-observations "$dir/sigilOverhead.json" --lease-observations "$dir/sigilLease.json") > "$dir/sigilFull.json"
+printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection sigilSteered sigilManual sigilCheckpoint sigilQueue sigilDisconnect sigilStorage sigilBilling sigilReplacement sigilProgress sigilJoint sigilOverhead sigilLease >> "$dir/observations"
 (cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
 echo buildReuse >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked --example trajectory -- tasks validate) > "$dir/task-registry.json"
@@ -492,6 +492,17 @@ reject_changed_observation sigilOverhead "submitting a summary during a below-th
 reject_changed_observation sigilClock "polling before 60 seconds of silence" 's/0,1,0,2,0,0,1/0,1,2,0,0,0,1/'
 reject_changed_observation sigilClock "retaining the prior reminder budget across queued delivery" 's/0,1,0,2,0,0,1/0,1,0,2,0,0,3/'
 reject_changed_observation sigilClock "reusing the old deadline after queued delivery" 's/0,1,0,2,0,0,1/0,1,0,2,0,1,0/'
+reject_changed_observation sigilJoint "treating acknowledged steering as delivered without continuation" 's/6,6,6,5,0,3,0/6,6,6,5,2,1,0/'
+reject_changed_observation sigilJoint "ignoring ordinary queued delivery when polling progress" 's/7,7,7,6,0,3,1,0,0,0,0,0,0,1/7,7,7,6,0,3,1,0,0,0,0,0,1,1/'
+reject_changed_observation sigilJoint "missing a posting for a continued tool response" 's/7,7,8,6,2,1,1/7,7,7,6,2,1,1/'
+reject_changed_observation sigilJoint "counting a continuation as a second progress poll" 's/7,7,8,6,2,1,1/8,7,8,6,2,1,1/'
+reject_changed_observation sigilJoint "losing a second reminder after unacknowledged notes" 's/12,12,12,11,0,3,2/12,12,12,11,0,3,1/'
+reject_changed_observation sigilAuthority "saving a grant after a blocked tools menu" 's/1,0,0,1,1,0,0,2/1,0,1,1,1,0,0,2/'
+reject_changed_observation sigilAuthority "replaying history during rejected editor reload" 's/1,0,0,1,1,0,0,2/1,0,0,1,1,2,0,2/'
+reject_changed_observation sigilAuthority "registering a rejected editor server" 's/1,0,0,1,1,0,0,2/1,0,0,1,1,0,1,2/'
+reject_changed_observation sigilHandoff "inheriting shell authority from the interrupted native prompt" 's/1,81,0,0,0,0,1,1,0,0,0,0,0,1,0,1/1,81,0,0,0,0,1,1,0,0,0,0,0,1,1,1/'
+reject_changed_observation sigilHandoff "relaunching the unconfirmed native effect at handoff" 's/3,83,1,0,1,0,1,1,1,0,1/3,83,1,0,1,0,1,1,2,0,2/'
+reject_changed_observation sigilHandoff "posting the original billing identity twice on graph handoff" 's/6,86,1,1,1,1,0,1/6,86,1,1,1,1,0,2/'
 reject_changed_observation sigilProgress "omitting a reminder after a visible update and five silent tools" 's/12,12,12,11,2/12,12,12,11,1/'
 reject_changed_observation sigilProgress "emitting a disabled reminder" 's/6,6,6,5,0/6,6,6,5,1/'
 reject_changed_observation sigilProgress "polling again on a reasoning resend" 's/6,7,6,5,1/7,7,6,5,1/'

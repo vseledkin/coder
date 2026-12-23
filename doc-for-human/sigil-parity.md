@@ -232,11 +232,20 @@ native session, not its control loop. These tests are not historical cases.
 
 | Gate | Observed now | Still required |
 | --- | --- | --- |
-| P-A | Task contention, queue restoration, reminders, deadline resets, [spending admission and resume](../verification/README.md#sigil-session-spending) | Combined queue delivery and reminder scheduling, broader startup controls and multi-request spending under steering |
+| P-A | Task contention, queue restoration, [joint tool and reminder schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders), deadline resets, [spending admission and resume](../verification/README.md#sigil-session-spending) | Broader startup controls and multi-request spending under steering |
 | P-B | [Responses retry layers, refusal, cutoff and edited history](../verification/README.md#sigil-provider-and-edited-history), interrupted receipt recovery | Other providers, token refresh, editor-specific failure and retry paths |
-| P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts) | Real workspace and editor authority, mixed batches and arbitrary external effects |
-| P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload | More editor and terminal commands, tool-enabled sessions, images, MCP, cross-provider and hook lifecycle |
+| P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts), [tool-free handoff](../verification/README.md#sigil-authority-and-native-handoff) | Real workspace and editor authority, mixed batches and arbitrary external effects |
+| P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload, [terminal and editor denials](../tests/cli/sigil_authority.rs) | More editor and terminal commands, tool-enabled sessions, images, MCP, cross-provider and hook lifecycle |
 
+- [Native to graph handoff](../src/agent/tool_cut.rs): begin in native print
+  with one permitted fixed call, stop at each of seven checkpoints, then
+  resume once without tools on either controller. An earlier call and its
+  recorded result or interruption placeholder are history, never a grant.
+  Current Full and Sigil agree on replay, original billing identity and
+  physical launches. The graph must publish its own success marker.
+- [Terminal to editor](../tests/cli/sigil_authority.rs): `/tools` is refused
+  locally. Supplying an MCP server on ACP reload rejects the load before any
+  replay or binding. Removing only that server allows the two messages to replay.
 - [Publication cut](../src/session/publication.rs): two child test binaries
   dispatch real CLI arguments per path. Only the test build arms a thread-local
   exit at entry to `Session::result`. The first process exits 86 without
@@ -262,6 +271,32 @@ native session, not its control loop. These tests are not historical cases.
   results, separated cache keys, usage ownership, replay and export. The lack
   of a completed receipt for an interrupted exchange does not imply zero cost.
 
+### Tool dispatch boundary
+
+The [runtime](../crates/sigil-runtime/src/lib.rs) currently intersects the
+adapter's `fixture_tools` bit with each frame's optional `workspace.shell?`
+declaration. The [adapter](../src/agent/loopback.rs) supplies a schema only
+for an explicitly enabled fixed fixture. Its `Perform` action consumes a
+durable reservation and passes `shell::fixture` to the shared ordered runner.
+A borrowed session and the manual child have no such authority. Changing that
+single Boolean to mean general Bash would conflate two different powers:
+sending the same schema does not make the two dispatchers interchangeable.
+
+| Caller today | Advertised Bash | Execution boundary |
+| --- | --- | --- |
+| Script, tool-free graph, manual graph | No | No dispatcher; an unsolicited call cannot authorize itself |
+| Marked loopback task, `--loopback-tools`, declared optional shell | Yes | Fixed allowlist only, including with `--loopback-steering` |
+| Native Full with applicable host permission | Yes | Native host policy and `shell::call`, independent of the graph |
+
+For **07.30** require a distinct host-owned grant before exposing a workspace
+schema or invoking a workspace dispatcher. Bind the grant to the selected
+session, workspace and host lifetime. A child must be able to narrow it, never
+promote a fixture to a workspace. Verify permission before advertisement and
+again before execution, including cancellation and grant loss after reservation.
+Keep MCP binding and editor consent separate. Recover old tool slots and charges
+without synthesizing a new grant, even on a stale checkpoint. No new positive
+Sigil grant is implemented by this review.
+
 ### Executable support matrix
 
 | Surface or policy | Sigil coverage | Independent native comparison |
@@ -272,6 +307,7 @@ native session, not its control loop. These tests are not historical cases.
 | [Archive-write failure](../benchmarks/sigil/README.md#archive-write-failure) | Real obstruction before replacement; automatic and overflow-forced | Both match current Full. Master matches automatic; forced effects agree but master masks the storage error as `context_full` (exit 0). |
 | [Summary persistence](../benchmarks/sigil/README.md#persistence-and-restart) | Held request, blocked journal, restored outbox and interrupted replacement; two fresh resumes each | All four match current native. Master matches recovered effects but masks the last-good replacement failure as `context_full`. |
 | [Progress reminders](../benchmarks/sigil/README.md#progress-reminders) | Tool-enabled Full only, including visibility, disabled, reasoning resend and cap | Four comparisons against all native controls. Time and queued resets checked separately with a controlled clock. |
+| [Joint schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders) | Steering at a fixed tool reply; ordinary queued delivery resets progress | Four plain-mode comparisons, including continuation and unacknowledged input |
 | Full, marked, rolling, hybrid, selective | Three-process history projection; hybrid fit and one-shot recall | Current native policy settings only |
 | Core, cache-first, economic, adaptive | Short resume; both pinned rejection paths for the three checkpoint policies | Current native policy settings only |
 | [Console `/compact`](../tests/cli/sigil_manual.rs) | Caller-only `CompactContext` on the open session, no tools or main request | Current Full: empty history, manual retry and admission denial |
@@ -279,8 +315,9 @@ native session, not its control loop. These tests are not historical cases.
 | `run-session`, maintenance, preview | No graph replacement; native paths remain available independently | Not an interpreter fallback |
 | Live providers, real credentials, general shell, hooks, full command inventory | Not verified by the local host tests | Separate authorization for live trials |
 
-The Full comparison covers 70 cases: 51 HTTP, seven steering, two manual,
-two archive failures, four summary persistence and four progress cases. Sixty-eight match
+The Full comparison covers 74 cases: 51 HTTP, seven steering, two manual,
+two archive failures, four summary persistence, four progress and four joint
+schedules. Seventy-two match
 the pinned master on their stated contracts. The two forced persistence
 failures have **intentional status differences** pinned against master and C10. Do not count the six offline projections
 again or include the 18 additional current-native policy comparisons in that

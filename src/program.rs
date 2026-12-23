@@ -129,7 +129,7 @@ pub(super) struct Offline {
     #[arg(long, requires = "loopback_task")]
     loopback_tools: bool,
     /// Send three fixed note fixtures over the local Responses WebSocket
-    #[arg(long, requires="loopback_task", conflicts_with_all=["loopback_policy","loopback_tools"])]
+    #[arg(long, requires = "loopback_task", conflicts_with = "loopback_policy")]
     loopback_steering: bool,
     /// Local fake Responses server at 127.0.0.1 (no credentials)
     #[arg(long, requires = "loopback_task")]
@@ -229,6 +229,8 @@ pub(super) fn dispatch(cli: &super::Cli, inspect: Option<&Inspect>) -> Result<Ex
                 opts.loopback_turns.unwrap_or(1),
                 if opts.loopback_compact {
                     crate::agent::loopback::Fixture::Manual
+                } else if opts.loopback_tools && opts.loopback_steering {
+                    crate::agent::loopback::Fixture::SteeredTools
                 } else if opts.loopback_tools {
                     crate::agent::loopback::Fixture::Tools
                 } else if opts.loopback_steering {

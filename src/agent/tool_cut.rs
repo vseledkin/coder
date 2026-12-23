@@ -20,6 +20,7 @@ const CHILD_ARGS: [&str; 3] = [
 ];
 const CHILD: &str = "CODER_TEST_TOOL_CUT";
 const PORT: &str = "CODER_TEST_TOOL_PORT";
+const PRINT: &str = "CODER_TEST_TOOL_PRINT";
 const PENDING: &str = ".state/pending.json";
 const META: &str = ".state/meta.json";
 const MISSING: &str =
@@ -60,7 +61,29 @@ fn dispatch(cut: u8) {
     );
     assert!(cut <= Merged as u8);
     let message = if cut == 0 { "follow-up" } else { "test" };
-    let cli = if let Ok(port) = env::var(PORT) {
+    let cli = if let Ok(mode) = env::var(PRINT) {
+        let mut args = vec![
+            "coder",
+            "--timeout-s",
+            "15",
+            "--max-turns",
+            "1",
+            "-p",
+            message,
+        ];
+        if cut != 0 {
+            // Only the original native prompt can execute the fixed call.
+            args.extend(["--context-policy", "full", "--allow-bash"]);
+        } else {
+            args.push("-c");
+            args.extend(if mode == "graph" {
+                ["--session-program", "coder.sgl"]
+            } else {
+                ["--context-policy", "full"]
+            });
+        }
+        crate::Cli::try_parse_from(args)
+    } else if let Ok(port) = env::var(PORT) {
         crate::Cli::try_parse_from([
             "coder",
             "--program",
@@ -145,7 +168,31 @@ fn user(text: &str) -> Value {
     json!({"type":"message","role":"user","content":[{"type":"input_text","text":text}]})
 }
 
-fn submit(root: &Path, server: &Server, graph: bool, cut: u8, recovering: bool) -> (usize, Value) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host {
+    NativeTask,
+    Fixture,
+    NativePrint,
+    GraphPrint,
+}
+
+impl Host {
+    fn print(self) -> bool {
+        matches!(self, Self::NativePrint | Self::GraphPrint)
+    }
+
+    fn directory(self, root: &Path) -> std::path::PathBuf {
+        if !self.print() {
+            return root.join("task");
+        }
+        let mut dirs = fs::read_dir(root.join("sessions")).unwrap();
+        let dir = dirs.next().unwrap().unwrap().path();
+        assert!(dirs.next().is_none());
+        dir
+    }
+}
+
+fn submit(root: &Path, server: &Server, host: Host, cut: u8, recovering: bool) -> (usize, Value) {
     let mut cmd = Command::new(env::current_exe().unwrap());
     cmd.args(CHILD_ARGS)
         .current_dir(root)
@@ -156,7 +203,16 @@ fn submit(root: &Path, server: &Server, graph: bool, cut: u8, recovering: bool) 
         .env(CHILD, cut.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null());
-    if graph {
+    if host.print() {
+        cmd.env("CODER_HOME", root).env(
+            PRINT,
+            if host == Host::GraphPrint {
+                "graph"
+            } else {
+                "native"
+            },
+        );
+    } else if host == Host::Fixture {
         let port = server.server_addr().to_ip().unwrap().port();
         cmd.env(PORT, port.to_string());
     }
@@ -180,11 +236,15 @@ fn submit(root: &Path, server: &Server, graph: bool, cut: u8, recovering: bool) 
         assert!(!req.headers().iter().any(|h| h.field.equiv("Authorization")));
         let body: Value = serde_json::from_reader(req.as_reader()).unwrap();
         assert_eq!(body["model"], "local");
-        assert_eq!(body["tools"].as_array().unwrap().len(), 1);
-        assert_eq!(body["tools"][0]["name"], "bash");
+        if host.print() && cut == 0 {
+            assert_eq!(body["tools"], json!([]));
+        } else {
+            assert_eq!(body["tools"].as_array().unwrap().len(), 1);
+            assert_eq!(body["tools"][0]["name"], "bash");
+        }
         let (output, cached) = if cut == 0 {
             // Observe recovery before the follow-up can post its own usage.
-            let task = root.join("task");
+            let task = host.directory(root);
             assert!(!task.join(PENDING).try_exists().unwrap());
             let log = journal(&task);
             let usage = events(&log, "usage");
@@ -201,7 +261,18 @@ fn submit(root: &Path, server: &Server, graph: bool, cut: u8, recovering: bool) 
             });
             (answer, 0)
         } else {
-            assert_eq!(body["input"], json!([user("test")]));
+            if host.print() {
+                assert_eq!(body["input"].as_array().unwrap().len(), 1);
+                assert_eq!(body["input"][0]["role"], "user");
+                assert!(
+                    body["input"][0]["content"][0]["text"]
+                        .as_str()
+                        .unwrap()
+                        .ends_with("</environment>\n</context>\n\ntest\n")
+                );
+            } else {
+                assert_eq!(body["input"], json!([user("test")]));
+            }
             (call(), 8)
         };
         request = Some(body);
@@ -221,31 +292,43 @@ fn submit(root: &Path, server: &Server, graph: bool, cut: u8, recovering: bool) 
     (exit as usize, request.expect("missing HTTP request"))
 }
 
-fn exercise(graph: bool, cut: u8) -> ([usize; 14], [Value; 2]) {
+struct Observation {
+    row: [usize; 14],
+    requests: [Value; 2],
+    markers: usize,
+}
+
+fn exercise(host: Host, cut: u8) -> Observation {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
-    let task = root.join("task");
     let server = Server::http("127.0.0.1:0").unwrap();
-    if graph {
+    if matches!(host, Host::Fixture | Host::GraphPrint) {
         fs::write(
             root.join("coder.sgl"),
             include_str!("../../benchmarks/sigil/coder.sgl"),
         )
         .unwrap();
-    } else {
-        fs::create_dir(&task).unwrap();
+    }
+    if host != Host::Fixture {
+        let task = if host.print() {
+            root.to_owned()
+        } else {
+            root.join("task")
+        };
+        fs::create_dir_all(&task).unwrap();
         let config = json!({
             "provider":"openai-responses", "api_base":format!("http://{}",server.server_addr()),
             "auth":"none", "model":"local", "stream":false, "workdir":".", "status_line":false,
             "shell_environment_policy":{"inherit":"none"}, "mid_turn_steering":false,
-            "max_turns":1, "request_max_retries":0, "stream_max_retries":0,
+            "session_titles":"off", "project_instructions":false, "max_turns":1, "request_max_retries":0, "stream_max_retries":0,
             "unbounded_connection_retries":false
         });
         fs::write(task.join("config.json"), config.to_string()).unwrap();
     }
 
     let recovering = cut != Merged as u8;
-    let (exit, first) = submit(root, &server, graph, cut, false);
+    let (exit, first) = submit(root, &server, host, cut, false);
+    let task = host.directory(root);
     let pending = read(&task.join(PENDING));
     let id = pending["stamp"]["id"].as_str().unwrap();
     assert!(!id.is_empty());
@@ -273,10 +356,10 @@ fn exercise(graph: bool, cut: u8) -> ([usize; 14], [Value; 2]) {
     }
     let launched = effects(&task);
 
-    let (_, mut resumed) = submit(root, &server, graph, 0, recovering);
+    let (_, mut resumed) = submit(root, &server, host, 0, recovering);
     assert_eq!(
         resumed["input"],
-        json!([user("test"), tail[0], tail[1], user("follow-up")])
+        json!([first["input"][0], tail[0], tail[1], user("follow-up")])
     );
     let history = read(&task.join("transcript.json"));
     let items = history["items"].as_array().unwrap();
@@ -333,6 +416,12 @@ fn exercise(graph: bool, cut: u8) -> ([usize; 14], [Value; 2]) {
     }
     let results = events(&log, "result");
     assert_eq!(results.len(), 1);
+    let markers = events(&log, "sigil_graph");
+    assert_eq!(markers.len(), usize::from(host == Host::GraphPrint));
+    if let Some(marker) = markers.first() {
+        assert_eq!(marker["exit"], "success");
+        assert_eq!(marker["revision"], crate::program::FULL_REVISION);
+    }
     assert_eq!(results[0]["status"], "replied");
     assert_eq!(results[0]["summary"], "answer");
 
@@ -357,14 +446,32 @@ fn exercise(graph: bool, cut: u8) -> ([usize; 14], [Value; 2]) {
     let mut requests = [first, resumed];
     let path = task.canonicalize().unwrap().join("transcript.json");
     let path = path.to_str().unwrap();
-    for request in &mut requests {
+    for (index, request) in requests.iter_mut().enumerate() {
         assert_eq!(request["prompt_cache_key"], meta["session_id"]);
         request["prompt_cache_key"] = json!("SESSION");
+        if host.print() {
+            let text = &mut request["input"][0]["content"][0]["text"];
+            let prefix = format!(
+                "<context>\n<environment>\ncwd: {}\n",
+                root.canonicalize().unwrap().display()
+            );
+            let body = text.as_str().unwrap().strip_prefix(&prefix).unwrap();
+            let (system, rest) = body.split_once("\ndate: ").unwrap();
+            let (date, suffix) = rest.split_once('\n').unwrap();
+            assert!(!date.is_empty());
+            *text = json!(format!(
+                "<context>\n<environment>\ncwd: ROOT\n{system}\ndate: DATE\n{suffix}"
+            ));
+        }
         let instructions = request["instructions"].as_str().unwrap();
-        assert!(instructions.contains(path));
+        assert_eq!(instructions.contains(path), !host.print() || index == 0);
         request["instructions"] = json!(instructions.replace(path, "TRANSCRIPT"));
     }
-    (row, requests)
+    Observation {
+        row,
+        requests,
+        markers: markers.len(),
+    }
 }
 
 #[test]
@@ -373,10 +480,26 @@ fn interrupted_tool() {
         return dispatch(cut.parse().unwrap());
     }
     let rows = [1, 2, 3, 4, 5, 6, 7].map(|cut| {
-        let native = exercise(false, cut);
-        let graph = exercise(true, cut);
-        assert_eq!(native, graph);
-        native.0
+        let native = exercise(Host::NativeTask, cut);
+        let graph = exercise(Host::Fixture, cut);
+        assert_eq!(native.requests, graph.requests);
+        assert_eq!(native.row, graph.row);
+        native.row
     });
     crate::receipts::observe("sigilToolCut.json", &rows);
+}
+
+#[test]
+fn tool_free_handoff() {
+    let rows = [1, 2, 3, 4, 5, 6, 7].map(|cut| {
+        let native = exercise(Host::NativePrint, cut);
+        let graph = exercise(Host::GraphPrint, cut);
+        assert_eq!(native.row, graph.row);
+        assert_eq!(native.requests, graph.requests);
+        let mut row = graph.row.to_vec();
+        row.push(graph.requests[1]["tools"].as_array().unwrap().len());
+        row.push(graph.markers);
+        row
+    });
+    crate::receipts::observe("sigilHandoff.json", &rows);
 }

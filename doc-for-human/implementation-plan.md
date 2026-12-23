@@ -157,7 +157,7 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 
 - [x] **07.21 · Archive failure** [Block an archive write](../benchmarks/sigil/README.md#archive-write-failure) after a summary receipt. Compare automatic and forced recovery, original messages, durable accounting and failure status. Do not infer atomicity after later writes.
 - [x] **07.22 · Persistence** Exercise the [bounded fault matrix](#0722-fault-matrix--bounded-evidence) for transcript, metadata, checkpoint and journal failures. Compare accepted history and unresolved billing by ID. Process-level publication is checked separately in 07.25.2.
-- [x] **07.23 · Progress** Compare [four reminder schedules](../benchmarks/sigil/README.md#progress-reminders) and the queued-reset helper under controlled time. The CLI does not combine steering and tool grants.
+- [x] **07.23 · Progress** Compare [four reminder schedules](../benchmarks/sigil/README.md#progress-reminders) and the queued-reset helper under controlled time. This step tested steering and fixed tools separately; 07.29.2 combines them.
 - [x] **07.24 · Measurement** [Measure the six matched text scripts](../benchmarks/sigil/README.md#measuring-overhead) separately from the paired CLI comparison. No live timing or optimization claim.
 - [x] **07.25 · Host acceptance** Compare terminal and ACP session ownership, cancellation and resume. Require a separate authorization decision before live-provider trials; report remaining P-A, P-B, P-T and P-H gaps.
 
@@ -247,11 +247,16 @@ program and frozen historical control are unchanged.
 - [x] **07.26 · P-A** Compare spending denial before the first prompt, after a completed request and on resume. Check unpriced and incomplete usage, provider quotes, pending input and number of physical requests.
 - [x] **07.27 · P-B** Compare Responses retries, refusals, edited history, request repair and cache continuity through the ordinary session binding. Use only local providers and synthetic authentication failures.
 - [x] **07.28 · P-T** Exercise additional launch, result and journal interruptions using fixed fixtures before considering real tool authority. Keep unconfirmed effects distinct from unlaunched calls.
-- [ ] **07.29 · P-H** Revisit tool and editor capabilities, prompt steering with progress reminders and manual compaction. Do not infer authority from a loaded graph, old session flags or the ACP test harness.
+- [x] **07.29 · P-H** Revisit tool and editor capabilities, prompt steering with progress reminders and manual compaction. Do not infer authority from a loaded graph, old session flags or the ACP test harness.
 
 - [x] **07.29.1 · Manual command** Bind `/compact` to `CompactContext` in a reviewed graph chat. [Compare](../tests/cli/sigil_manual.rs) empty history, explicit retry after ambiguous summary failure and admission denial. The initial test found zero manual graph events instead of two. The new binding logs the child outcome without a user submission or extra main inference.
-- [ ] **07.29.2 · Joint queue and reminders** Compare queued delivery and reminder reset with ordered fixed tool calls. Keep fixture authority separate from real workspace permission.
-- [ ] **07.29.3 · Host authority** Review shell and editor effect boundaries, denial paths and pending recovery before expanding available grants. No default migration or implicit tool authority.
+- [x] **07.29.2 · Joint queue and reminders** Compare queued delivery and reminder reset with ordered fixed tool calls. Keep fixture authority separate from real workspace permission.
+- [x] **07.29.3 · Host authority** Review shell and editor effect boundaries, denial paths and pending recovery before expanding available grants. No default migration or implicit tool authority.
+
+- [ ] **07.30 · P-T and P-H · Positive grants** Keep the existing tool-free session selector and the fixed loopback dispatcher distinct. A real effect requires explicit host consent and a reviewed effect declaration. Do not treat completing the denial review as permission to run tools.
+- [ ] **07.30.1 · Dispatch contract** Separate denied, fixed fixture and caller-authorized tool dispatch. Check that declaration, selection and per-invocation consent are all necessary before advertising or launching a tool. Keep ordinary native Full independently callable.
+- [ ] **07.30.2 · Workspace comparison** Compare an explicitly authorized reviewed program with native Full in disposable workspaces. Check ordered mixed batches, output limits, cancellation, lease ownership and restart. Never exercise the user's actual workspace or paid provider in this suite.
+- [ ] **07.30.3 · Editor comparison** Verify session-scoped grants, editor server identity, binding and permission failures, cancellation, reload and ACP event order separately. Do not derive authority from a saved session, the program, a benchmark or a development worker.
 
 **07.26 evidence:** [Twelve print schedules and a queued PTY follow-up](../tests/cli/sigil_spending.rs)
 compare native Full with the reviewed session controller. A two-cent cap
@@ -301,6 +306,28 @@ the minimal TLS rerun, and compared 30 source files and 195 behaviors.
 All 265 mutations were rejected. The historical and general benchmarks,
 formatting, Clippy and `make check` passed. This is local plain-console
 evidence; it does not authorize editor commands or general shell access.
+
+**07.29.2–07.29.3 evidence:** [Four combined schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders)
+bring the Full comparison to 74 cases. The first tool ends the exchange:
+acknowledgement alone does not consume a note. Ordinary delivery resets
+progress, so the earliest reminder moves from request six to seven. A
+continuation adds a posting but not another request. All four matched the
+historical binary, current default and explicit Full. The two historical
+storage-status differences remain.
+
+[Host authority review](../verification/README.md#sigil-authority-and-native-handoff)
+checks denial and recovery, not positive access. A reviewed graph neither
+opens the terminal tools menu nor registers an editor server on reload.
+Across seven native print interruption points, a tool-free Sigil resume
+sends the same history as a native tool-free resume. This does not close
+07.1, P-T or P-H. Keep the native controller for general tools.
+
+**07.29.2–07.29.3 verification:** 781 audited declarations, 600 root Rust
+results, 11 reference results and the minimal TLS rerun. Lean checked 30
+source files and 198 behavior comparisons and rejected 276 mutations. Both
+benchmarks and `make check` passed. Of the 74 bounded Full comparisons, 74
+match current native and 72 match historical master. The 18 current-only
+policy comparisons and host tests remain separate.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

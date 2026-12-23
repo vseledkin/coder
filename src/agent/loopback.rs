@@ -32,6 +32,7 @@ pub(crate) enum Fixture {
     Text,
     Tools,
     Steering,
+    SteeredTools,
 }
 
 const MARKER: &str = ".sigil-loopback-v1";
@@ -921,6 +922,8 @@ pub(crate) fn run(
     prompt: &str,
 ) -> Result<ExitCode> {
     let manual = fixture == Fixture::Manual;
+    let steering = matches!(fixture, Fixture::Steering | Fixture::SteeredTools);
+    let fixed_tools = matches!(fixture, Fixture::Tools | Fixture::SteeredTools);
     ensure!(
         if manual {
             prompt.is_empty()
@@ -952,12 +955,16 @@ pub(crate) fn run(
         );
         settings[key] = value;
     }
-    if fixture == Fixture::Steering {
+    if steering {
         settings["mid_turn_steering"] = json!(true);
         // Match plain mode if a lost socket falls back to HTTP.
         settings["stream"] = json!(true);
     }
-    let tools = if fixture == Fixture::Tools {
+    if fixture == Fixture::SteeredTools {
+        // Steering fixtures do not accept policy files. Match the interactive agent.
+        settings["progress_updates"] = json!(true);
+    }
+    let tools = if fixed_tools {
         ensure!(
             program
                 .agents()
@@ -981,7 +988,7 @@ pub(crate) fn run(
     );
     let mut control = Control::task(&cli)?;
     control.configure(&cli, &settings)?;
-    if fixture == Fixture::Steering {
+    if steering {
         control.fixture_notes();
     }
     let client = reqwest::blocking::Client::builder()
@@ -1095,7 +1102,7 @@ pub(crate) fn run(
     session.log(result.clone())?;
     let mut output = result;
     output["graph"] = serde_json::to_value(report)?;
-    if fixture == Fixture::Steering {
+    if steering {
         // The fixture has no editor. Return its remaining fixed notes to
         // the caller, not to the transcript or the next provider request.
         output["pending_notes"] = json!(

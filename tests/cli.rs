@@ -58,6 +58,8 @@ mod runtime;
 mod setup;
 #[path = "cli/sigil.rs"]
 mod sigil;
+#[path = "cli/sigil_authority.rs"]
+mod sigil_authority;
 #[path = "cli/sigil_history.rs"]
 mod sigil_history;
 #[path = "cli/sigil_manual.rs"]
