@@ -330,3 +330,181 @@ fn batch_delivery_and_recovery() {
     rows.push(run(5, End::Refusal));
     observe("steering.json", &rows);
 }
+
+// Even when steering is configured, a capped request must use ordinary HTTP.
+// The tool runs in the current turn; the next admission precedes queue delivery.
+fn budget(graph: bool, cap: Option<u64>) -> Vec<u64> {
+    const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl");
+    const NOTE: &str = "hold pending note";
+    const LIVE: &str = "live accepted note";
+    let f = Fixture::new();
+    let home = f.home.path().canonicalize().unwrap();
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    let base = if cap.is_some() {
+        f.base.clone()
+    } else {
+        format!("http://{}", server.local_addr().unwrap())
+    };
+    let settings = json!({"api_base":base,"mid_turn_steering":true,"model":"unpriced-local","auth":"none",
+        "session_titles":"off","project_instructions":false,"status_line":false,"progress_updates":false,
+        "projects":{(home.to_str().unwrap()):"trusted"}, "shell_environment_policy":{"inherit":"none"},
+        "max_cost_usd":cap.map(|c| c as f64/100.),"stream_max_retries":0,"request_max_retries":0,
+        "unbounded_connection_retries":false});
+    fs::write(home.join("config.json"), settings.to_string()).unwrap();
+    let args = if graph {
+        ["--terminal-program", PROGRAM, "--allow-bash"]
+    } else {
+        ["--context-policy", "full", "--allow-bash"]
+    };
+    let mut terminal = Terminal::sized(&f, &args, 45, 126);
+    terminal.wait("Ask anything");
+    terminal.send("start work\r");
+    let measured = |mut payload: Value, first: bool| {
+        payload["usage"] = json!({"input_tokens":40,"output_tokens":2,"input_tokens_details":{"cached_tokens":if first {8} else {0}},"cost_usd":if first {0.02} else {0.01}});
+        payload
+    };
+    let call = bash("printf x >> marker; printf finished");
+    let first = if cap.is_none() {
+        let (mut ws, first) = open(&server);
+        terminal.wait("esc to interrupt");
+        terminal.send(&format!("{LIVE}\r{NOTE}\r"));
+        for note in [LIVE, NOTE] {
+            assert_eq!(
+                receive(&mut ws),
+                json!({"type":"response.steer","previous_response_id":"initial","input":note})
+            );
+        }
+        send(&mut ws, json!({"type":"response.steer.accepted"}));
+        send(&mut ws, json!({"type":"response.steer.failed"}));
+        send(
+            &mut ws,
+            json!({"type":"response.completed","response":measured(text("initial reply"),true)}),
+        );
+        send(
+            &mut ws,
+            json!({"type":"response.created","response":{"id":"continued"}}),
+        );
+        send(
+            &mut ws,
+            json!({"type":"response.completed","response":measured(call,false)}),
+        );
+        first
+    } else {
+        let mut req = f.request("/responses");
+        assert_eq!(req.method().as_str(), "POST");
+        let first = body(&mut req);
+        terminal.wait("esc to interrupt");
+        terminal.send(&format!("{NOTE}\r"));
+        terminal.wait("take back");
+        reply(req, 200, measured(call, true));
+        first
+    };
+    assert_eq!(first["tools"][0]["name"], "bash");
+    let blocked = cap == Some(2);
+    let mut restored = 0;
+    let mut sends = 1;
+    if blocked {
+        terminal.wait_for("1 back in the input", "take back");
+        terminal.wait(&format!("› {NOTE}"));
+        restored = terminal.visible().matches(NOTE).count();
+        assert_eq!(restored, 1);
+        terminal.send("\x15");
+        terminal.wait("Ask anything");
+    } else {
+        let answer = measured(text("all finished"), false);
+        let next = if cap.is_none() {
+            let (mut ws, next) = open(&server);
+            send(
+                &mut ws,
+                json!({"type":"response.completed","response":answer}),
+            );
+            next
+        } else {
+            let mut req = f.request("/responses");
+            assert_eq!(req.method().as_str(), "POST");
+            let next = body(&mut req);
+            reply(req, 200, answer);
+            next
+        };
+        sends += 1;
+        assert_eq!(first["prompt_cache_key"], next["prompt_cache_key"]);
+        let input = next["input"].to_string();
+        assert_eq!(input.matches(LIVE).count(), usize::from(cap.is_none()));
+        assert_eq!(input.matches(NOTE).count(), 1);
+        assert!(input.find("function_call_output").unwrap() < input.find(NOTE).unwrap());
+        if cap.is_none() {
+            assert!(input.find(LIVE).unwrap() < input.find("function_call_output").unwrap());
+        }
+        terminal.wait("all finished");
+        terminal.wait_for("shortcuts", "esc to interrupt");
+    }
+    terminal.finish();
+    assert!(f.server.try_recv().unwrap().is_none());
+    assert!(
+        server
+            .accept()
+            .is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock)
+    );
+    let written = fs::read_to_string(home.join("marker")).unwrap();
+    assert_eq!(written, "x");
+    let dir = session(&f);
+    let log = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
+    let events: Vec<Value> = log
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    let kind = |name: &str| {
+        events
+            .iter()
+            .filter(|e| e["type"] == name)
+            .collect::<Vec<_>>()
+    };
+    let queued = kind("user")
+        .into_iter()
+        .filter(|e| e["queued"] == true)
+        .collect::<Vec<_>>();
+    let live = queued.iter().filter(|e| e["steered"] == true).count();
+    let usage = kind("usage");
+    for (i, e) in usage.iter().enumerate() {
+        assert_eq!(e["cache_measured"], true);
+        assert_eq!(e["cached_tokens"], if i == 0 { 8 } else { 0 });
+        assert_eq!(e["cache_write_tokens"], 0);
+        assert_eq!(e["cost_usd"], if i == 0 { 0.02 } else { 0.01 });
+    }
+    assert_eq!(usage.len(), sends + usize::from(cap.is_none()));
+    assert_eq!(kind("tool_start").len(), 1);
+    assert_eq!(kind("tool_end").len(), 1);
+    assert_eq!(kind("sigil_graph").len(), usize::from(graph));
+    let result = kind("result");
+    assert_eq!(result.len(), 1);
+    assert_eq!(
+        result[0]["status"],
+        if blocked { "stopped_max_cost" } else { "done" }
+    );
+    let transcript = fs::read_to_string(dir.join("transcript.json")).unwrap();
+    assert_eq!(transcript.matches(NOTE).count(), usize::from(!blocked));
+    assert_eq!(transcript.matches(LIVE).count(), usize::from(cap.is_none()));
+    vec![
+        cap.unwrap_or(0),
+        sends as u64,
+        usage.len() as u64,
+        live as u64,
+        (queued.len() - live) as u64,
+        restored as u64,
+        written.len() as u64,
+        (result[0]["status"] == "stopped_max_cost").into(),
+    ]
+}
+
+#[test]
+fn sigil_budget() {
+    let mut rows = Vec::new();
+    for cap in [None, Some(2), Some(3)] {
+        let native = budget(false, cap);
+        let graph = budget(true, cap);
+        assert_eq!(graph, native);
+        rows.push(graph);
+    }
+    observe("sigilSteerBudget.json", &rows);
+}

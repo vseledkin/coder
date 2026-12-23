@@ -1,4 +1,4 @@
-//! Run graph-selected Coder turns on a fixture or an open Responses session.
+//! Run graph-selected Coder turns on a fixture or an open provider session.
 //!
 //! Only isolated fixtures can open tasks or use fixture tools. Manual summary
 //! authority comes from a distinct caller binding, never a model response.

@@ -113,6 +113,9 @@ compare current native Full without adding to the historical case count.
 [Standalone task checks](../../verification/README.md#sigil-standalone-tasks)
 select `run-session DIR --program FILE`, not the offline command. They use
 real task leases and synthetic local traffic, not extra historical cases.
+The [07.32 protocol tests](../../verification/README.md#sigil-protocol-and-recovery)
+also compare Chat and Messages on the current tool-free task host. They do
+not change the loopback transport or expand the historical denominator.
 Loopback grants never enable the workspace dispatcher.
 
 ### Measuring overhead

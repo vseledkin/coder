@@ -40,6 +40,8 @@ import Coder.Sigil.Editor
 import Coder.Sigil.EditorGuard
 import Coder.Sigil.Standalone
 import Coder.Sigil.StandaloneGuard
+import Coder.Sigil.Protocol
+import Coder.Sigil.Wire
 import Coder.Sigil.TerminalAgent
 import Coder.Sigil.TerminalGuard
 import Coder.Sigil.Overhead
@@ -806,6 +808,9 @@ def compaction : List (List Nat) :=
       let archives := (Compaction.replace b true true [] [1]).length
       [api, i, b.attempts, sent.toNat, b.meter.calls - 1, archives, status, m.turns, m.calls,
        m.context.getD 0, m.known.toNat, m.subtotal]
+
+-- The same settlement model predicts the independent tool-free task runs.
+def sigilWireSummaries := compaction
 
 -- These replies carry both token counts or neither. On disk an absent
 -- measurement is stored as zero, with usage_complete marking the gap.

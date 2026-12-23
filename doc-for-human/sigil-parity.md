@@ -227,13 +227,13 @@ restrictions. Never attribute speculative savings to the baseline.
 
 [Task lease contention](../benchmarks/sigil/README.md#task-ownership-and-resume)
 checks H02. Additional host tests compare the reviewed graph to **current**
-native Full using synthetic local Responses traffic. The graph borrows the
+native Full using synthetic local Responses, Chat and Messages traffic. The graph borrows the
 native session, not its control loop. These tests are not historical cases.
 
 | Gate | Observed now | Still required |
 | --- | --- | --- |
 | P-A | Task contention, queue restoration, [joint tool and reminder schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders), deadline resets, [spending admission and resume](../verification/README.md#sigil-session-spending) | Broader startup controls and multi-request spending under steering |
-| P-B | [Responses retry layers, refusal, cutoff and edited history](../verification/README.md#sigil-provider-and-edited-history), interrupted receipt recovery | Other providers, token refresh, editor-specific failure and retry paths |
+| P-B | [Responses retry layers, refusal, cutoff and edited history](../verification/README.md#sigil-provider-and-edited-history), interrupted receipt recovery, [direct Chat and Messages tasks](../verification/README.md#sigil-protocol-and-recovery) | Other surfaces, Copilot, gateway routing, token refresh and provider-specific retries |
 | P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts), [tool-free handoff](../verification/README.md#sigil-authority-and-native-handoff), [workspace print](../verification/README.md#sigil-workspace-print), [editor agents](../verification/README.md#sigil-editor-agents) and [terminal agents](../verification/README.md#sigil-terminal-agents) | Broader mixed failure schedules and arbitrary external effects |
 | P-H | [Standalone task admission, publication and restart](../verification/README.md#sigil-standalone-tasks), terminal draft restore and resume, ACP cancellation isolation and reload, [terminal and editor denials](../tests/cli/sigil_authority.rs), [editor leases and broker refresh](../tests/cli/sigil_mcp.rs) and [PTY tool transitions](../tests/cli/sigil_tty.rs) | More editor and terminal commands, images, cross-provider and hook lifecycle |
 
@@ -339,9 +339,16 @@ failure is not permission to retry with the native loop.
 | --- | --- |
 | [Standalone task](../src/session/task.rs) | Native by default. [07.31](../verification/README.md#sigil-standalone-tasks) covers explicit tool-free selection. At a one-turn cap, native records a skipped unsolicited call and stops at the cap; Sigil rejects the reply before reservation. Neither executes Bash. No reviewed standalone Bash profile. Hook failures and arbitrary filesystem interruption schedules remain open. |
 | [Maintenance](../src/maintenance.rs) and [preview](../src/agent.rs) | Native maintenance has a separate six-turn bound. Preview is a tool-free uncommitted request. Neither is selected by an agent graph. Keep these separate from user turns and billing comparisons. |
-| Launch and resume | The reviewed profiles intentionally require exact bytes, Responses, Full and a bounded turn limit. Print and terminal agent launches cannot resume with tools. ACP can reload under explicit new consent. Native persisted grants are not a graph capability. |
-| Providers and surfaces | Other wire protocols, auth refresh, title generation, image inputs and provider-specific retries need independent comparisons. Do not infer support from the shared transport or from synthetic Responses replies. |
-| Effects and recovery | Test combined steering, caps, cancellation, hooks and partially recorded multi-call batches across hosts. Device/inode checks and marker checks cannot guarantee isolation of arbitrary shell effects, power-loss durability or atomic path resolution. |
+| Launch and resume | The reviewed profiles require exact bytes, Full and a bounded turn limit. Only standalone tasks can explicitly assert direct Chat or Messages instead of Responses. Print and terminal agent launches cannot resume with tools. ACP can reload under explicit new consent. Native persisted grants are not a graph capability. |
+| Providers and surfaces | The [direct protocol checks](../verification/README.md#sigil-protocol-and-recovery) cover text, split streams and compaction. Copilot, auth refresh, title generation, image inputs and provider-specific retries need independent comparisons. Do not infer support from the shared transport or from synthetic Responses replies. |
+| Effects and recovery | PTY coverage includes capped queue restoration and two-call cancellation with tool-free recovery. Broader hook, cross-host and multi-call failure combinations remain untested. Device/inode checks and marker checks cannot guarantee isolation of arbitrary shell effects, power-loss durability or atomic path resolution. |
+
+**07.32 decision:** Keep the [provider and interruption comparisons](../verification/README.md#sigil-protocol-and-recovery)
+separate from the historical 74. The spending limit intentionally disables
+live steering. An uncapped continuation can add a posting without a new
+socket request, while a capped HTTP call must check cost before delivering
+a queued note. Cancellation of an active first tool does not authorize a
+second launch. These are bounded results, not a general equivalence proof.
 
 **Decision:** keep native Full and the historical negative controls. The
 positive-grant review closes the scoped host comparison, not P-A, P-B, P-T,

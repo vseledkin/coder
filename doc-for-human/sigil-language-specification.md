@@ -69,6 +69,10 @@ an empty string. This graph has no model or shell capability.
   cumulative spending before submitting input. A resume without `--message`
   reuses saved history, not a second copy of `task.md`. Neither directory
   contents nor a loopback marker can select the controller or grant tools.
+  For tool-free standalone work only, the caller may explicitly require a
+  matching direct Chat or Messages route instead of Responses. This check
+  does not alter routing. The same graph receives normalized outcomes from
+  the native protocol decoder and never handles raw provider replies.
   A distinct [agent print profile](sigil.md#workspace-print-tasks) binds a
   fresh session only. For an [editor agent](sigil.md#editor-agents), the
   connection template cannot execute. The host binds a distinct chat under

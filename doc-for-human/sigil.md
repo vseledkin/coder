@@ -107,7 +107,13 @@ coder --context-policy full run-session /path/to/task --json
 coder run-session /path/to/task --program "$PWD/benchmarks/sigil/coder.sgl" --json
 ```
 
-The same reviewed bytes, Full and Responses restrictions apply. Only the
+The same reviewed bytes and Full restrictions apply. Responses is the
+only default protocol. For a direct Chat Completions or Anthropic Messages
+task, [assert the protocol](task-directories.md#select-the-reviewed-sigil-controller)
+with `--program-provider openai-chat` or `--program-provider anthropic`.
+This is a tool-free standalone option only. It neither switches providers
+nor extends the terminal, editor or print grants. See [protocol and recovery
+evidence](../verification/README.md#sigil-protocol-and-recovery). Only the
 subcommand accepts this selector. Top-level `--program FILE run-session ...`
 is rejected. Do not combine it with `--session-program` or `--allow-bash`.
 Pass `--max-turns N` before `run-session` to override the task limit with

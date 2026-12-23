@@ -264,7 +264,7 @@ program and frozen historical control are unchanged.
 - [x] **07.30.5 · Host review** Inventory unsupported launch, provider and effect paths before claiming production parity. Keep native Full available and report historical differences separately.
 
 - [x] **07.31 · P-H · Standalone tasks** Compare `run-session` under an explicit reviewed selector with native Full. Begin tool-free with a disposable task, `--message`, busy lease, cost admission, restart and result publication. Do not infer permission from a task directory or use the loopback marker as a production grant.
-- [ ] **07.32 · P-A/P-B/P-T** Extend the [remaining host comparisons](sigil-parity.md#host-review-after-positive-grants) to provider-specific traffic and combined steering, caps, cancellation and tool recovery before a parity decision.
+- [x] **07.32 · P-A/P-B/P-T** Extend the [remaining host comparisons](sigil-parity.md#host-review-after-positive-grants) to provider-specific traffic and combined steering, caps, cancellation and tool recovery before a parity decision.
 
 **07.26 evidence:** [Twelve print schedules and a queued PTY follow-up](../tests/cli/sigil_spending.rs)
 compare native Full with the reviewed session controller. A two-cent cap
@@ -435,6 +435,31 @@ receipts compare current hosts only. The 74-case Full benchmark still
 matches current native Full, with 72 matches and two documented status
 differences against historical master. All 18 additional policy comparisons
 matched. No live provider or desktop application was involved.
+
+**07.32 evidence:** [Direct wire checks](../tests/cli/sigil_wire.rs) cover
+eight non-streaming and four streaming Chat and Anthropic histories. The
+[summary comparison](../tests/cli/compaction.rs) exercises 36 tool-free
+schedules across three protocols. [Nine negative cases](../tests/cli/sigil_task_guard.rs)
+check opt-in boundaries. [Steering](../tests/cli/steering.rs) compares
+uncapped WebSocket continuation with capped HTTP follow-up and draft
+restoration. [Cancellation](../tests/cli/sigil_tty_cancel.rs) interrupts the
+first of two ordered commands, blocks a restart at the cap and resumes
+without tools at a higher cap. See the [models and observed columns](../verification/README.md#sigil-protocol-and-recovery).
+
+**07.32 verification:** Both benchmarks and `make check` passed. Lean audited
+879 declarations and checked 631 root Rust results, 11 reference results,
+the minimal TLS rerun, 30 source files and 229 behavior comparisons. All
+351 mutations were rejected. Six additional receipts cover current hosts;
+the historical Full denominator is still 74, with the same two documented
+storage-status differences. All 74 current Full and 18 additional policy
+comparisons matched. No external provider was contacted by these fixtures.
+
+**Parity decision:** retain independent native Full. Additional direct
+protocols are explicit standalone options only. No inferred authority,
+no default migration and no general parity claim. The [remaining gaps](sigil-parity.md#host-review-after-positive-grants)
+include auth refresh, Copilot, gateway paths, other surfaces and arbitrary
+effect failures. The synthetic desktop replay does not depend on closing
+those gaps or introducing a new execution strategy.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

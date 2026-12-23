@@ -33,7 +33,23 @@ coder run-session /path/to/task --program "$graph" --json
 coder run-session /path/to/task --program "$graph" --message 'Summarize the result'
 ```
 
-Use Full context and `openai-responses`. This selector does not allow Bash,
+Use Full context. The default protocol is `openai-responses`. For a task
+already configured for a direct Chat or Messages route, explicitly name the
+matching protocol **on each invocation**. For example:
+
+```sh
+coder run-session /path/to/chat-task --program "$graph" --program-provider openai-chat
+coder run-session /path/to/messages-task --program "$graph" --program-provider anthropic
+```
+
+`--program-provider` checks the resolved protocol; it does not pick an
+endpoint, change credentials or convert a transcript. It does **not** check
+that a destination is trustworthy. Inspect `config.json`, including the API
+base, before running. The two new profiles require direct routing and `auto`,
+`api_key` or `none` authentication. No gateway or Google Cloud wrapper is
+admitted by these profiles. A mismatch fails before input submission.
+
+The reviewed task selector does not allow Bash,
 even if a previous invocation did. It does **not** disable normal user hooks,
 protect secrets in the transcript or isolate the process. Omit `--program`
 on any invocation to use native Coder. To compare the two controllers from

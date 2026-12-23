@@ -1812,3 +1812,32 @@ zero thereafter. Stop cases report measured zero. Prices are unknown outside
 the quoted spending fixtures. A missing usage report is not a measured zero.
 These current-host checks do not extend the historical benchmark, simulate
 all storage failures or exercise live credentials, hooks or provider billing.
+
+### Sigil protocol and recovery
+
+[Protocol](Coder/Sigil/Protocol.lean) checks that explicit direct route
+selection cannot silently switch protocols and that a capped session has no
+live socket. It reuses the steering acknowledgment chain, cumulative spending
+policy and follow-up dispatch. [Wire](Coder/Sigil/Wire.lean) models completed
+provider replies, role order, known cache counters, durable reservation slots,
+quoted spending and restart. It proves that neither slot can relaunch after
+cancellation, that a blocked restart leaves modeled state unchanged, and that
+the raised cap admits the new prompt without granting tools. The stream
+parser and OS are tested boundaries, not verified by the functional model.
+
+| Receipt | Observed columns and scope |
+| --- | --- |
+| `sigilProtocol` | [Case](../tests/cli/sigil_task_guard.rs), exit code, task diagnostic, saved transcript, send. Missing graph, invalid protocol, Bash, three protocol mismatches, Google mode, gateway and non-Full policy. |
+| `sigilWire` | [Protocol](../tests/cli/sigil_wire.rs) (0 Chat, 1 Anthropic), schedule (restart, blank, refusal, invalid), physical sends, postings, input, reads, writes, output, graph exits, status (done, replied, stopped refusal, error), tool count. The native comparison checks actual request bodies, journal, result and trace reconstruction. |
+| `sigilWireStreams` | Same columns for restart and blank with streamed text. Chat ends with a usage-only chunk. Messages splits usage across start and delta. This does not cover arbitrary stream interruptions. |
+| `sigilWireSummaries` | The 36 [compaction](../tests/cli/compaction.rs) rows use the same independent predictions as `compaction`, with separate native and graph tool-free runs. Protocol, scenario, summary attempts, main sends, summary postings, archives, status, turns, calls, context, known price and subtotal in cents. Includes refusal, retry, rejected and ambiguous submission, split summary and resuming the main request. |
+| `sigilSteerBudget` | [Cap](../tests/cli/steering.rs) in cents (0 means uncapped), creates or POSTs, postings, live notes, ordinary deliveries, restored drafts, marker writes, capped result. The first socket consumes only the accepted note; the rejected one follows the tool output. A two-cent quote blocks delivery at two cents but permits it at three. |
+| `sigilTtyCap` | [Restored draft](../tests/cli/sigil_tty_cancel.rs), starts, ends, writes for each tool, sends on denied then admitted restart, resumed tools, draft leakage, recovered output slots, postings, cached reads and graph markers. The active command is interrupted after its marker. The second pending slot retains its interruption notice. Neither command is replayed. |
+
+The Chat fixture's 40 prompt tokens already include eight cached reads.
+Messages reports 28 uncached, eight read and four created (one five-minute,
+three one-hour). Creation details partition writes; they are not extra input.
+Each has two output tokens. Subsequent receipts report measured zero reads
+and writes. The tariff is unknown. The separate cap tests use supplied
+quotes, not derived prices. All comparisons are local, synthetic, current-host
+evidence and do not count as additional historical cases.

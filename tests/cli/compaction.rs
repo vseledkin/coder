@@ -115,24 +115,36 @@ fn check_options(provider: &str, data: &Value, main: bool) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Controller {
+    NativeAgent,
+    NativeChat,
+    Graph,
+}
+
 fn exchange(
+    controller: Controller,
     f: &Fixture,
     provider: &str,
     path: &str,
     outcome: Outcome,
 ) -> (std::process::Output, u64, u64, usize) {
     use Outcome::*;
-    let mut child = f
-        .cmd(&[
-            "--allow-bash",
-            "--timeout-s",
-            "6",
-            "run-session",
-            "task",
-            "--json",
-        ])
-        .spawn()
-        .unwrap();
+    let mut command = f.cmd(&[]);
+    if controller == Controller::NativeAgent {
+        command.arg("--allow-bash");
+    }
+    command.args(["--timeout-s", "6", "run-session", "task", "--json"]);
+    if controller == Controller::Graph {
+        command.args([
+            "--program",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl"),
+        ]);
+        if provider != "openai-responses" {
+            command.args(["--program-provider", provider]);
+        }
+    }
+    let mut child = command.spawn().unwrap();
     let start = Instant::now();
     let (mut attempts, mut mains) = (0, 0);
     let mut summaries = 0;
@@ -147,7 +159,12 @@ fn exchange(
         };
         assert_eq!(req.url(), path);
         let data = body(&mut req);
-        let main = !data["tools"].as_array().unwrap().is_empty();
+        // Both main and summary requests are tool-free in the chat comparison.
+        let main = !data.to_string().contains("<conversation>");
+        assert_eq!(
+            !data["tools"].as_array().unwrap().is_empty(),
+            main && controller == Controller::NativeAgent
+        );
         check_options(provider, &data, main);
         if main {
             mains += 1;
@@ -194,12 +211,12 @@ fn exchange(
     )
 }
 
-fn run(api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
+fn run(controller: Controller, api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
     use Outcome::*;
     let f = Fixture::new();
     let dir = f.home.path().join("task");
     let original = seed(&f, provider, outcome);
-    let (out, attempts, mains, summaries) = exchange(&f, provider, path, outcome);
+    let (out, attempts, mains, summaries) = exchange(controller, &f, provider, path, outcome);
     let report = String::from_utf8(out.stdout).unwrap();
     let meta = f.read("task/.state/meta.json");
     let transcript = f.read("task/transcript.json");
@@ -208,6 +225,12 @@ fn run(api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
+    let markers = events.iter().filter(|e| e["type"] == "sigil_graph").count();
+    assert_eq!(
+        markers,
+        usize::from(controller == Controller::Graph),
+        "{provider} {outcome:?}: {report}"
+    );
     let charges = events
         .iter()
         .filter(|e| e["kind"] == "model_call" && e["purpose"] == "compaction")
@@ -291,8 +314,7 @@ fn run(api: u64, provider: &str, path: &str, outcome: Outcome) -> Vec<u64> {
     ]
 }
 
-#[test]
-fn summary_charges_and_history() {
+fn summary_cases(controller: Controller) -> Vec<Vec<u64>> {
     use Outcome::*;
     let mut rows = Vec::new();
     for (api, provider, path) in [
@@ -314,10 +336,23 @@ fn summary_charges_and_history() {
             Resume,
             SplitUnknown,
         ] {
-            rows.push(run(api, provider, path, outcome));
+            rows.push(run(controller, api, provider, path, outcome));
         }
     }
-    observe("compaction.json", &rows);
+    rows
+}
+
+#[test]
+fn summary_charges_and_history() {
+    observe("compaction.json", &summary_cases(Controller::NativeAgent));
+}
+
+#[test]
+fn sigil_summaries() {
+    let native = summary_cases(Controller::NativeChat);
+    let graph = summary_cases(Controller::Graph);
+    assert_eq!(graph, native);
+    observe("sigilWireSummaries.json", &graph);
 }
 
 #[test]

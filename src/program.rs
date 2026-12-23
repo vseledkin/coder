@@ -26,11 +26,20 @@ pub(crate) struct SessionProgram {
     authority: Authority,
 }
 
+// This assertion never changes a route. Omission preserves the original
+// Responses-only contract, including existing Responses gateway settings.
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub(super) enum TaskProvider {
+    OpenaiChat,
+    Anthropic,
+}
+
 // A server template cannot execute tools. Each editor session receives
 // its own binding under the ACP lease, never a shared first-chat grant.
 #[derive(Clone)]
 enum Authority {
     Chat,
+    Task(TaskProvider),
     EditorTemplate { allow_mcp: bool },
     TerminalTemplate { cwd: PathBuf, identity: (u64, u64) },
     Bound(Arc<Workspace>),
@@ -124,6 +133,35 @@ impl SessionProgram {
         Ok(())
     }
 
+    pub(super) fn for_task(mut self, provider: Option<TaskProvider>) -> Self {
+        if let Some(protocol) = provider {
+            self.authority = Authority::Task(protocol);
+        }
+        self
+    }
+
+    fn check_route(&self, route: &crate::config::Route) -> Result<()> {
+        use crate::config::{ANTHROPIC, CHAT, RESPONSES};
+        if let Authority::Task(protocol) = self.authority {
+            let expected = match protocol {
+                TaskProvider::OpenaiChat => CHAT,
+                TaskProvider::Anthropic => ANTHROPIC,
+            };
+            ensure!(
+                route.provider == expected
+                    && route.gateway.is_null()
+                    && matches!(route.mode.as_str(), "auto" | "api_key" | "none"),
+                "Sigil task requires a direct {expected} route matching --program-provider"
+            );
+        } else {
+            ensure!(
+                route.provider == RESPONSES,
+                "Sigil sessions require the Responses provider"
+            );
+        }
+        Ok(())
+    }
+
     pub(super) fn for_workspace(mut self) -> Result<Self> {
         self.check_declaration()?;
         let cwd = std::env::current_dir()?.canonicalize()?;
@@ -191,7 +229,7 @@ impl SessionProgram {
     }
 
     pub(super) fn workspace_enabled(&self) -> bool {
-        !matches!(self.authority, Authority::Chat)
+        !matches!(self.authority, Authority::Chat | Authority::Task(_))
     }
 
     pub(super) fn for_editor(mut self, allow_mcp: bool) -> Result<Self> {
@@ -222,7 +260,7 @@ impl SessionProgram {
                     session: OnceLock::from((dir.to_owned(), identity(dir)?)),
                 })),
             }),
-            Authority::Bound(_) | Authority::TerminalTemplate { .. } => {
+            Authority::Task(_) | Authority::Bound(_) | Authority::TerminalTemplate { .. } => {
                 anyhow::bail!("Cannot transfer a Sigil grant")
             }
         }
@@ -233,7 +271,9 @@ impl SessionProgram {
     pub(crate) fn pin_editor(&mut self, binding: crate::mcp::editor::Binding) -> Result<()> {
         match &mut self.authority {
             Authority::Chat => Ok(()),
-            Authority::EditorTemplate { .. } | Authority::TerminalTemplate { .. } => {
+            Authority::Task(_)
+            | Authority::EditorTemplate { .. }
+            | Authority::TerminalTemplate { .. } => {
                 anyhow::bail!("Unbound Sigil editor grant")
             }
             Authority::Bound(workspace) => {
@@ -256,7 +296,9 @@ impl SessionProgram {
     pub(crate) fn check_editor(&self, sid: &str, cwd: &Path, dir: &Path) -> Result<()> {
         match &self.authority {
             Authority::Chat => Ok(()),
-            Authority::EditorTemplate { .. } | Authority::TerminalTemplate { .. } => {
+            Authority::Task(_)
+            | Authority::EditorTemplate { .. }
+            | Authority::TerminalTemplate { .. } => {
                 anyhow::bail!("Unbound Sigil editor grant")
             }
             Authority::Bound(workspace) => {
@@ -338,11 +380,8 @@ pub(crate) fn check_profile(
     route: &crate::config::Route,
     settings: &serde_json::Value,
 ) -> Result<()> {
-    if cli.session_program.is_some() {
-        ensure!(
-            route.provider == crate::config::RESPONSES,
-            "Sigil sessions require the Responses provider"
-        );
+    if let Some(program) = &cli.session_program {
+        program.check_route(route)?;
         ensure!(
             crate::control::Control::policy(cli, settings)? == crate::agent::context::Policy::Full,
             "Sigil sessions require Full"
@@ -359,10 +398,7 @@ pub(crate) fn check_session(
     session: &crate::session::Session,
 ) -> Result<ToolGrant> {
     if let Some(program) = &control.session_program {
-        ensure!(
-            route.provider == crate::config::RESPONSES,
-            "Sigil sessions require the Responses provider"
-        );
+        program.check_route(route)?;
         ensure!(
             control.context_policy == crate::agent::context::Policy::Full,
             "Sigil sessions require Full"
@@ -405,10 +441,15 @@ pub(crate) fn check_session(
             program.check_launch(control, &session.dir.0, &session.record.cwd)?;
             return Ok(ToolGrant::Workspace);
         }
+        let tool_free = match program.authority {
+            Authority::Chat => true,
+            Authority::Task(_) => {
+                control.task.is_some() && control.acp.is_none() && !control.interactive
+            }
+            _ => false,
+        };
         ensure!(
-            matches!(program.authority, Authority::Chat)
-                && !session.record.agent
-                && !control.allow_bash,
+            tool_free && !session.record.agent && !control.allow_bash,
             "Sigil sessions do not allow tools"
         );
     }

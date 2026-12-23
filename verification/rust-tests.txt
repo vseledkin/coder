@@ -635,3 +635,9 @@ core sigil_task::lifecycle sigilTask
 core sigil_task_lease::busy sigilTaskLease
 core sigil_task_guard::selection sigilTaskAdmission
 core sigil_task_guard::stops sigilTaskStops
+core sigil_task_guard::protocol sigilProtocol
+core steering::sigil_budget sigilSteerBudget
+core compaction::sigil_summaries sigilWireSummaries
+core sigil_wire::histories sigilWire
+core sigil_tty_cancel::capped sigilTtyCap
+core sigil_wire::streams sigilWireStreams

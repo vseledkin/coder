@@ -90,6 +90,8 @@ mod sigil_tty;
 mod sigil_tty_cancel;
 #[path = "cli/sigil_tty_guard.rs"]
 mod sigil_tty_guard;
+#[path = "cli/sigil_wire.rs"]
+mod sigil_wire;
 #[path = "cli/sigil_workspace.rs"]
 mod sigil_workspace;
 #[path = "cli/skill_parity.rs"]

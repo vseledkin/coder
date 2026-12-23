@@ -184,3 +184,37 @@ fn stops() {
     }
     receipts::observe("sigilTaskStops.json", &rows);
 }
+
+#[test]
+fn protocol() {
+    let mut rows = Vec::new();
+    let pin = ["--program-provider", "openai-chat"];
+    let selected = [TASK, SELECT, &pin].concat();
+    for (index, (args, settings)) in [
+        ([TASK, &pin].concat(), json!({"provider":"openai-chat"})),
+        ([TASK, SELECT, &["--program-provider", "copilot"]].concat(), json!({})),
+        ([&selected[..], &["--allow-bash"]].concat(),json!({"provider":"openai-chat"})),
+        (selected.clone(),json!({})),
+        (selected.clone(),json!({"provider":"anthropic"})),
+        ([TASK, SELECT, &["--program-provider", "anthropic"]].concat(), json!({"provider":"openai-chat"})),
+        (selected.clone(),json!({"provider":"openai-chat", "auth":"google"})),
+        (selected.clone(),json!({"provider":"openai-chat","model":"gemini-local","gateway":{"api_base":"http://127.0.0.1:1"}})),
+        (selected,json!({"provider":"openai-chat","context_policy":"rolling"})),
+    ].into_iter().enumerate() {
+        let f = setup(settings);
+        let dir = f.home.path().join("batch");
+        let output = f.cmd(&args).output().unwrap();
+        let exit = output.status.code().unwrap();
+        assert_eq!(exit,if index<3 {2} else {1},"{index}: {output:?}");
+        let diagnostic = dir.join(".state/last_error.txt");
+        if index>=3 {
+            let message = fs::read_to_string(&diagnostic).unwrap();
+            assert!(message.contains(if index==8 {"require Full"} else {"matching --program-provider"}),"{message}");
+        }
+        let saved = dir.join("transcript.json").exists();
+        let sent = f.server.try_recv().unwrap().is_some();
+        assert!(!saved && !sent && !dir.join("log/harness.log").exists());
+        rows.push(vec![index as u64,exit as u64,diagnostic.exists().into(),saved.into(),sent.into()]);
+    }
+    receipts::observe("sigilProtocol.json", &rows);
+}

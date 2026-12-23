@@ -196,9 +196,12 @@ enum Action {
         /// Submit a new turn in this directory instead of continuing the saved task
         #[arg(long, allow_hyphen_values = true)]
         message: Option<String>,
-        /// Use the reviewed Sigil Full graph for this Responses task (no tools, at most 64 turns)
+        /// Use the reviewed Sigil Full graph for this task (no tools, at most 64 turns)
         #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with="allow_bash")]
         program: Option<program::SessionProgram>,
+        /// Require this direct task protocol instead of Responses; does not change routing
+        #[arg(long, value_enum, requires = "program")]
+        program_provider: Option<program::TaskProvider>,
         /// Allow the task to run unsandboxed Bash commands in its configured workdir
         #[arg(long)]
         allow_bash: bool,
@@ -423,12 +426,13 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     );
     if let Some(Action::RunSession {
         program,
+        program_provider,
         allow_bash,
         ..
     }) = &mut cli.command
     {
         cli.allow_bash |= *allow_bash;
-        cli.session_program = program.take();
+        cli.session_program = program.take().map(|task| task.for_task(*program_provider));
     }
     if let Some(Action::Acp {
         program,
