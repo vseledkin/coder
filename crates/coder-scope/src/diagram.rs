@@ -32,6 +32,8 @@ pub(crate) fn style(phase: Phase) -> (&'static str, Color32) {
 pub(crate) struct Pane {
     camera: Camera,
     framed: bool,
+    fit_requested: bool,
+    full: Option<Camera>,
     pub follow: bool,
     pub focus: Option<Pos2>,
 }
@@ -39,58 +41,90 @@ pub(crate) struct Pane {
 impl Pane {
     pub fn reset(&mut self) {
         self.framed = false;
+        if self.expanded() {
+            self.full = Some(Camera::default());
+        }
         self.focus = None;
     }
+    pub fn expanded(&self) -> bool {
+        self.full.is_some()
+    }
+    pub fn close(&mut self) {
+        self.full = None;
+    }
+    pub fn controls(&mut self, ui: &mut Ui, follow: bool) {
+        if ui
+            .small_button("Fit")
+            .on_hover_text("Show the whole graph")
+            .clicked()
+        {
+            self.focus = None;
+            self.follow = false;
+            self.fit_requested = true;
+        }
+        if follow {
+            ui.checkbox(&mut self.follow, "Follow");
+        }
+    }
     fn canvas(&mut self, ui: &mut Ui, bounds: Rect, latest: Option<Pos2>) -> Canvas {
-        let mut scale = 1.;
-        let mut home = false;
-        ui.horizontal_wrapped(|ui| {
-            if ui.small_button("Fit").clicked() {
-                self.reset();
-                self.follow = false;
-            }
-            if ui.small_button("Home").clicked() {
-                home = true;
-            }
-            if ui.small_button("−").clicked() {
-                scale = 0.8;
-            }
-            ui.monospace(format!("{:.0}%", self.camera.zoom * 100.));
-            if ui.small_button("+").clicked() {
-                scale = 1.25;
-            }
-            if latest.is_some() {
-                ui.checkbox(&mut self.follow, "Follow");
-            }
-        });
+        use crate::hud::{self, Action};
         let (response, paint) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let area = response.rect;
-        if !self.framed {
-            self.camera.fit(area, bounds);
-            self.framed = true;
+        let expanded = self.expanded();
+        let cam = if let Some(full) = &mut self.full {
+            full.cover(area, bounds);
+            full
+        } else {
+            if !self.framed || self.fit_requested {
+                self.camera.fit(area, bounds);
+                self.framed = true;
+                self.fit_requested = false;
+            }
+            if let Some(p) = self.focus.take() {
+                self.camera.center(p);
+                self.camera.zoom = self.camera.zoom.max(0.94);
+                self.camera.remember();
+                self.follow = false;
+            }
+            &mut self.camera
+        };
+        let action = hud::toolbar(ui, response.id, area, cam.ratio(), expanded);
+        let escape =
+            expanded && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if expanded && !response.has_focus() {
+            response.request_focus();
         }
-        if self.camera.navigate(ui, &response, bounds) || scale != 1. || home {
-            self.follow = false;
+        let manual = cam.navigate(ui, &response, bounds);
+        if let Some(a) = action {
+            cam.apply(a, area);
+            response.request_focus();
+            ui.ctx().request_repaint();
         }
-        if home {
-            self.camera = Camera::default();
+        if !expanded {
+            if manual || action.is_some_and(|a| a != Action::Expand) {
+                self.follow = false;
+            }
+            if self.follow
+                && let Some(p) = latest
+            {
+                cam.center(p);
+            }
         }
-        if scale != 1. {
-            self.camera.zoom_at(area, area.center(), scale);
+        cam.constrain(area, bounds);
+        let origin = cam.project(area, Pos2::ZERO);
+        let zoom = cam.zoom;
+        if escape || action == Some(Action::Close) {
+            self.close();
+            ui.ctx().request_repaint();
+        } else if action == Some(Action::Expand) {
+            self.full = Some(Camera::default());
+            ui.ctx().request_repaint();
         }
-        if let Some(p) = self.focus.take() {
-            self.camera.center(p);
-            self.camera.zoom = self.camera.zoom.max(0.94);
-            self.follow = false;
+        paint.rect_filled(area, if expanded { 0 } else { 8 }, INK);
+        if response.has_focus() {
+            paint.rect_stroke(area, 0, Stroke::new(2., hud::ACCENT), StrokeKind::Inside);
         }
-        if self.follow
-            && let Some(p) = latest
-        {
-            self.camera.center(p);
-        }
-        paint.rect_filled(area, 8, INK);
-        let origin = self.camera.project(area, Pos2::ZERO);
-        let step = (24. * self.camera.zoom).clamp(15., 42.);
+        let step = (24. * zoom).clamp(15., 42.);
         let dots = |min: f32, max: f32, at: f32| {
             let start = min + (at - min).rem_euclid(step);
             (0..((max - start) / step).ceil() as usize).map(move |i| start + i as f32 * step)
@@ -104,7 +138,7 @@ impl Pane {
             response,
             paint,
             origin,
-            zoom: self.camera.zoom,
+            zoom,
         }
     }
 }
@@ -261,12 +295,14 @@ impl DefinitionPane {
         .expand2(vec2(145., 56.));
         // Reserve Fit for the overview. Dense programs should open with a
         // legible neighborhood instead of an entire wall of unlabeled nodes.
-        if !self.pane.framed
+        if !self.pane.expanded()
+            && !self.pane.fit_requested
+            && !self.pane.framed
             && self.pane.focus.is_none()
             && graph.sites.len() > 8
             && let Some(site) = graph.sites.iter().find(|s| s.name == selected)
         {
-            let room = (ui.available_height() - 30.).max(0.);
+            let room = ui.available_height().max(0.);
             self.pane.focus = Some(site.pos + vec2(0., (room * 0.28).min(180.)));
         }
         let c = self.pane.canvas(ui, bounds, None);
@@ -530,6 +566,7 @@ pub(crate) fn live(
     let width_scale = ((view.x - 20.) / bounds.width()).clamp(0.60, 1.);
     if !pane.framed && pane.follow {
         pane.camera.zoom = width_scale;
+        pane.camera.remember();
         pane.framed = true;
     }
     let half = ((view.y - 30.).max(0.) * 0.5 / pane.camera.zoom - 72.).max(0.);
@@ -634,5 +671,67 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn hud_expand_zoom_escape_restores_the_inline_camera() {
+        use egui::{Event, Key, Modifiers, PointerButton};
+        let ctx = egui::Context::default();
+        let mut pane = Pane::default();
+        let bounds = Rect::from_min_size(pos2(-60., -110.), vec2(400., 400.));
+        let frame = |events, pane: &mut Pane| {
+            let input = egui::RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800., 500.))),
+                ..Default::default()
+            };
+            let mut area = Rect::NOTHING;
+            ctx.run_ui(input, |ui| {
+                area = pane.canvas(ui, bounds, None).response.rect;
+            })
+            .drop_without_applying_deltas();
+            area
+        };
+        let area = frame(vec![], &mut pane);
+        let click = |pos, pane: &mut Pane| {
+            frame(vec![Event::PointerMoved(pos)], pane);
+            for pressed in [true, false] {
+                frame(
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                    pane,
+                );
+            }
+            frame(vec![], pane);
+        };
+        let last = area.right_bottom() - vec2(35., 34.);
+        click(last - vec2(60., 0.), &mut pane);
+        assert!((pane.camera.ratio() - 1.15).abs() < 0.001);
+        let before = pane.camera.project(area, bounds.min);
+        click(last, &mut pane);
+        assert!(pane.expanded());
+        click(last - vec2(60., 0.), &mut pane);
+        assert!((pane.full.as_ref().unwrap().ratio() - 1.15).abs() < 0.001);
+        let key = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![key(Key::Num0)], &mut pane);
+        let full = pane.full.as_ref().unwrap();
+        assert!((full.ratio() - 1.).abs() < 0.001);
+        assert!(full.project(area, bounds.min).distance(area.min) < 0.001);
+        frame(vec![key(Key::Escape)], &mut pane);
+        assert!(!pane.expanded());
+        frame(vec![], &mut pane);
+        assert_eq!(before, pane.camera.project(area, bounds.min));
     }
 }

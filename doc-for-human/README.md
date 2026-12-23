@@ -35,7 +35,7 @@
 - [Coder-to-Sigil behavioral parity audit and compaction contract](sigil-parity.md)
 - [Sigil 0 language specification: grammar, ports and hybrid execution](sigil-language-specification.md)
 - [Scope observation protocol v1: read-only frames and recovery](scope-protocol.md)
-- [Coder Scope: watch live interpreter fixtures or replay the Brief illustration](coder-scope.md)
+- [Coder Scope: browse sessions, navigate graphs and watch interpreter fixtures](coder-scope.md)
 - [Sigil agent language and Coder Scope desktop design](sigil.md)
 
 - [Run bounded tasks and process JSON output](scripting.md)

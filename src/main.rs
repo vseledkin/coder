@@ -10,6 +10,7 @@ mod anthropic;
 mod auth;
 mod catalog;
 mod chat;
+mod coderscope;
 mod compaction;
 mod config;
 mod console;
@@ -184,6 +185,8 @@ struct Login {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Open the installed Coder Scope session browser, or focus it if open
+    Coderscope,
     /// Check or export a Sigil graph offline
     #[command(subcommand)]
     Program(program::Inspect),
@@ -482,6 +485,10 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     if let Some(Action::Program(inspect)) = &cli.command {
         return program::dispatch(&cli, Some(inspect));
     }
+    if matches!(cli.command, Some(Action::Coderscope)) {
+        coderscope::open(None)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if matches!(cli.command, Some(Action::PlanWork)) {
         agent::planner::run()?;
         return Ok(ExitCode::SUCCESS);
@@ -524,6 +531,7 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     match cli.command.take() {
         Some(
             Action::Program(_)
+            | Action::Coderscope
             | Action::PlanWork
             | Action::RunSession { .. }
             | Action::Logout { .. },

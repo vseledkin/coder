@@ -17,6 +17,7 @@ pub(crate) fn supported(cmd: &str) -> bool {
             | "/diff"
             | "/usage"
             | "/model-info"
+            | "/coderscope"
             | "/status"
             | "/help"
     )
@@ -123,6 +124,10 @@ impl Live {
                     "Coder efforts  {}",
                     crate::catalog::efforts(store, route).join(" · ")
                 );
+            }
+            "/coderscope" => {
+                ensure!(args.is_empty(), "Use /coderscope without arguments");
+                crate::coderscope::open(Some(&store.0))?;
             }
             "/status" => {
                 let settings = crate::config::settings(store)?;

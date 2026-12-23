@@ -512,10 +512,20 @@ These are not additional Full benchmark cases.
 
 **09.3–7 partial evidence — no production attachment:**
 
+- [x] **09.3a** [Explicit desktop activation and saved session list](coder-scope.md#open-sessions).
+  `coder coderscope` and `/coderscope` focus the existing window for the
+  Coder home or request a known installed executable. An empty lease file
+  carries no session identifier. The desktop reads local metadata only.
+  No automatic launch, execution grants, live session streaming or IPC discovery.
+- [x] **09.3b** Collapsible, resizable Sessions sidebar and [expanded pane
+  navigation](coder-scope.md#navigate-the-graphs). Checked native macOS
+  window captures with disposable metadata: resizing, collapse, activation,
+  zoom steps, position-only and zoom-only resets and split-view return.
+  [Model and observation limits](../verification/README.md#scope-desktop-controls).
 - [x] **09.4a** [Opt-in dispatch taps](../crates/sigil-runtime/src/text.rs),
   [bounded publication](../crates/coder-observe/src/producer.rs) and an
   [allowlisted local channel](../crates/coder-scope/src/live.rs). No CLI
-  discovery, installation lookup, endpoint or export. A same-user worker
+  discovery or installation lookup in this fixture, endpoint or export. A same-user worker
   cannot be assumed isolated. 09.3 and the IPC part of 09.4 stay open.
 - [x] **09.5a** Incremental in-process cards, independent tabs and cameras,
   display-only pause, explicit losses and resnapshot. The initial page view

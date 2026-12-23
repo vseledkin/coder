@@ -10,7 +10,7 @@ and compose behavior in Sigil. A Sigil agent is itself a reusable node.
 **Status:** the [Rust interpreter](../benchmarks/sigil/README.md) runs
 synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP, and supports [standalone tasks](#standalone-tasks). Separate [workspace print tasks](#workspace-print-tasks), [terminal agents](#terminal-agents) and [editor agents](#editor-agents) can run Bash with explicit permission. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
 cover a subset. [Coder Scope](coder-scope.md) now displays checked bundled
-definitions and synthetic replays. A separate developer harness shows a live
+definitions, synthetic replays and a read-only list of local sessions. A separate developer harness shows a live
 pair of reviewed graph runs with scripted hosts. Full Coding equivalence,
 executable Teams and attachment to production sessions remain design targets.
 
@@ -462,7 +462,7 @@ lossy and is never an execution log or source of authority.
 
 ## 4. Coder Scope: two linked infinite canvases
 
-**Available today:** [run `make scope`](coder-scope.md) for the native offline
+**Available today:** [open Sessions with `coder coderscope` or `/coderscope`](coder-scope.md#open-sessions), or [run `make scope`](coder-scope.md) for the native offline
 viewer. [Run `make scope-live`](coder-scope.md#watch-the-interpreter) to
 watch actual interpreter visits in a local fixture, not a provider session.
 The rest of this section describes the design target, not a claim that all
@@ -516,7 +516,7 @@ on a named reference Mac and p95 event-to-paint below 250 ms under normal load.
 
 ## 5. Automatic discovery and local socket
 
-**Planned, not active.** The [v1 contract](scope-protocol.md) and
+**Automatic attachment is not active.** The explicit Sessions command uses a window lock, not a session endpoint. The [v1 contract](scope-protocol.md) and
 [reader and producer models](../verification/README.md#scope-synchronization)
 cover bounded structural observations, not external attachment. The developer
 fixture uses a private in-process channel, not an IPC transport. The richer metadata

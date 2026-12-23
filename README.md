@@ -170,6 +170,7 @@ to work, but the others remain untested against live services. See
 
 | Goal | Command |
 | --- | --- |
+| Open or refresh the [Sessions sidebar](doc-for-human/coder-scope.md#open-sessions) in Coder Scope | `coder coderscope` or `/coderscope` in chat |
 | Explore [Coder Scope](doc-for-human/coder-scope.md) on a desktop from source, offline | `make scope` |
 | Watch two [live Sigil fixtures](doc-for-human/coder-scope.md#watch-the-interpreter) with scripted hosts | `make scope-live` |
 | Try the [reviewed Sigil Full controller](doc-for-human/sigil.md#persistent-sessions) without tools | `coder --session-program benchmarks/sigil/coder.sgl` |

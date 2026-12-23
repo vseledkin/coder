@@ -11,6 +11,10 @@ When using a [Sigil terminal agent](sigil.md#terminal-agents), `/tools`
 changes only the initial open chat. The tool-free `--session-program`
 profile cannot enable Bash from the menu.
 
+Use `/coderscope` to open or refresh the [Sessions sidebar](coder-scope.md#open-sessions)
+in the optional desktop viewer. This does not start a model turn or attach
+a live execution observer.
+
 ## Read the screen
 
 Run `coder` in a terminal for the full-screen conversation. Ratatui

@@ -573,6 +573,7 @@ dependencies = [
  "rmp-serde",
  "rpassword",
  "rustix 1.1.6",
+ "scope-window",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -611,13 +612,18 @@ dependencies = [
 name = "coder-scope"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "coder-observe",
  "eframe",
  "getrandom 0.4.4",
+ "rustix 1.1.6",
+ "scope-window",
+ "serde",
  "serde_json",
  "sha2",
  "sigil-lang",
  "sigil-runtime",
+ "tempfile",
 ]
 
 [[package]]
@@ -3872,6 +3878,13 @@ dependencies = [
  "ref-cast",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "scope-window"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
 ]
 
 [[package]]

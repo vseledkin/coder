@@ -2,9 +2,12 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod browser;
 mod camera;
+mod catalog;
 mod definition;
 mod diagram;
+mod hud;
 pub mod live;
 #[cfg(test)]
 mod pressure;
@@ -275,6 +278,7 @@ impl Scope {
     fn program(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Program");
+            self.left.pane.controls(ui, false);
             let mut agent = self.agent.clone();
             egui::ComboBox::from_id_salt("agent")
                 .selected_text(&agent)
@@ -298,7 +302,7 @@ impl Scope {
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
                     .hint_text("Find site or operation")
-                    .desired_width(158.),
+                    .desired_width((ui.available_width() - 78.).clamp(60., 158.)),
             );
             if (ui.button("Find next").clicked()
                 || edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
@@ -331,6 +335,10 @@ impl Scope {
                 }
             }
         });
+        self.draw_program(ui);
+    }
+    fn draw_program(&mut self, ui: &mut Ui) {
+        let graph = &self.defs.graphs[&self.agent];
         if let Some((index, open)) =
             self.left
                 .draw(ui, graph, self.replay.as_ref(), self.cursor, &self.selected)
@@ -369,6 +377,9 @@ impl Scope {
     fn activity(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Activity");
+            if self.replay.is_some() || self.feed.is_some() {
+                self.right.controls(ui, true);
+            }
             if let Some(r) = &self.replay {
                 let count = r
                     .visible(self.cursor)
@@ -388,6 +399,11 @@ impl Scope {
                 "{}  ·  Control flow  ·  Purple: child call  ·  Cost unknown",
                 linked_label(linked)
             ));
+        }
+        self.draw_activity(ui);
+    }
+    fn draw_activity(&mut self, ui: &mut Ui) {
+        if let Some(feed) = &mut self.feed {
             if let Some(name) = diagram::live(ui, &mut self.right, feed, &self.selected) {
                 self.locate(name);
             }
@@ -501,7 +517,7 @@ impl Scope {
                 }
             }
         });
-        ui.weak("Drag to pan  ·  Wheel or pinch to zoom  ·  Click to link  ·  Double-click a composite to open  ·  Arrows / Home in focused pane");
+        ui.weak("Drag or scroll to pan  ·  Pinch or +/- to zoom  ·  0 resets  ·  Esc exits expanded view  ·  Double-click a composite to open");
     }
     fn show(&mut self, ui: &mut Ui) {
         self.advance(ui.input(|i| (i.stable_dt * 1000.).round() as u64));
@@ -512,7 +528,15 @@ impl Scope {
         } else {
             egui::Panel::left("program_left").default_size(ui.available_width() * 0.39)
         };
-        panel.resizable(true).show(ui, |ui| self.program(ui));
+        let limit = if self.stacked {
+            ui.available_height() - 120.
+        } else {
+            ui.available_width() - 260.
+        };
+        panel
+            .resizable(true)
+            .max_size(limit.max(160.))
+            .show(ui, |ui| self.program(ui));
         egui::CentralPanel::default().show(ui, |ui| self.activity(ui));
         if self.playing {
             ui.ctx().request_repaint_after(Duration::from_millis(16));
@@ -521,6 +545,7 @@ impl Scope {
 }
 
 struct Desktop {
+    browser: Option<browser::Browser>,
     runs: Vec<Scope>,
     current: usize,
 }
@@ -539,7 +564,11 @@ impl Desktop {
         if runs.is_empty() {
             runs.push(Scope::new(Example::Pass));
         }
-        Self { runs, current: 0 }
+        Self {
+            runs,
+            current: 0,
+            browser: None,
+        }
     }
     fn draw(&mut self, ui: &mut Ui) {
         for scope in &mut self.runs {
@@ -549,6 +578,30 @@ impl Desktop {
                     ui.ctx().request_repaint_after(Duration::from_millis(40));
                 }
             }
+        }
+        let scope = &mut self.runs[self.current];
+        if self.browser.as_mut().is_some_and(|b| b.poll(ui)) {
+            scope.left.pane.close();
+            scope.right.close();
+        }
+        if scope.left.pane.expanded() || scope.right.expanded() {
+            scope.advance(ui.input(|i| (i.stable_dt * 1000.).round() as u64));
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| {
+                    if scope.left.pane.expanded() {
+                        scope.draw_program(ui);
+                    } else {
+                        scope.draw_activity(ui);
+                    }
+                });
+            if scope.playing {
+                ui.ctx().request_repaint_after(Duration::from_millis(16));
+            }
+            return;
+        }
+        if let Some(browser) = &mut self.browser {
+            browser.draw(ui);
         }
         if self.runs.len() > 1 {
             egui::Panel::top("runs").show(ui, |ui| {
@@ -575,6 +628,26 @@ impl eframe::App for Desktop {
 /// # Errors
 /// Returns native window and graphics initialization errors from eframe.
 pub fn run(feeds: Vec<live::Feed>) -> eframe::Result {
+    window(Desktop::new(feeds))
+}
+
+/// Launch a desktop browser, or ask the existing window to show Sessions.
+///
+/// # Errors
+/// Returns private directory, window lease or graphics initialization failures.
+pub fn standalone(sessions: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let mut desktop = Desktop::new(Vec::new());
+    match browser::Browser::launch(sessions) {
+        Ok(None) => return Ok(()),
+        Ok(browser) => desktop.browser = browser,
+        Err(e) if sessions => return Err(e.into()),
+        Err(_) => {} // Offline browsing needs neither a home nor saved sessions.
+    }
+    window(desktop)?;
+    Ok(())
+}
+
+fn window(desktop: Desktop) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(vec2(1400., 820.))
@@ -591,7 +664,7 @@ pub fn run(feeds: Vec<live::Feed>) -> eframe::Result {
             visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(199, 213, 228);
             visuals.weak_text_color = Some(Color32::from_rgb(157, 178, 197));
             cc.egui_ctx.set_visuals(visuals);
-            Ok(Box::new(Desktop::new(feeds)))
+            Ok(Box::new(desktop))
         }),
     )
 }

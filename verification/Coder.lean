@@ -2,6 +2,8 @@ import Coder.Scope
 import Coder.ScopeStream
 import Coder.ScopeProducer
 import Coder.ScopeDispatch
+import Coder.ScopeCatalog
+import Coder.ScopeNavigation
 import Coder.Release
 import Coder.ContextState
 import Coder.ContextPolicies

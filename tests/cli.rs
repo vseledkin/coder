@@ -6,6 +6,8 @@
 mod acp;
 #[path = "cli/catalog.rs"]
 mod catalog;
+#[path = "cli/coderscope.rs"]
+mod coderscope;
 #[path = "cli/codex.rs"]
 mod codex;
 #[path = "cli/compaction.rs"]

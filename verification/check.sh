@@ -53,7 +53,8 @@ run_tests() {
 # adversarial graph transitions separately from the CLI result inventory.
 "$mbx_cargo" test --locked -p sigil-runtime
 # Scope runs CPU-only egui tests; neither executable starts a window here.
-"$mbx_cargo" test --locked -p coder-observe -p coder-scope
+mkdir "$dir/viewer"
+SCOPE_TEST_RECEIPTS="$dir/viewer" "$mbx_cargo" test --locked -p coder-observe -p coder-scope
 "$mbx_cargo" test --locked -p coder-scope --example scope_live
 "$mbx_cargo" tree --locked -p coder-scope --edges normal,build --prefix none > "$dir/scope-tree"
 if grep -Eq '^(coder|sigil-runtime) ' "$dir/scope-tree"; then
@@ -109,6 +110,10 @@ echo scopeProducer >> "$dir/observations"
 echo scopeDispatch >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked -p coder-scope --example scope_live -- --edges) > "$dir/scopeEdges.json"
 echo scopeEdges >> "$dir/observations"
+cp "$dir/viewer/scopeCatalog.json" "$dir/scopeCatalog.json"
+echo scopeCatalog >> "$dir/observations"
+cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
+echo scopeNavigation >> "$dir/observations"
 # The example uses a loopback Responses server (no --live) and emits numeric
 # observations from the CLI traces, production split function and quote filter.
 (cd .. && "$mbx_cargo" run --quiet --locked --example context_once -- --structured --model gpt-6.3-astra --coder "$CARGO_TARGET_DIR/debug/coder") > "$dir/semanticReplay.json"
@@ -457,6 +462,14 @@ reject_changed_observation scopeProducer "serving a future cursor" 's/8,8,9,0,1,
 reject_changed_observation scopeProducer "reading through an expired prefix" 's/1,8,3,1,1,0,0,0,0/1,8,3,1,0,8,1,8,8/'
 reject_changed_observation scopeProducer "consuming history on a prior read" 's/8,8,1,0,0,3,2,2,3/8,8,1,0,0,4,2,3,4/'
 reject_changed_observation scopeProducer "advancing an idle reader" 's/1,1,1,0,0,1,0,0,0/1,1,1,0,0,2,0,0,0/'
+reject_changed_observation scopeNavigation "using the wrong zoom step" 's/115,230,120,60/125,250,120,60/'
+reject_changed_observation scopeNavigation "changing magnification on recenter" 's/115,230,0,0/100,200,0,0/'
+reject_changed_observation scopeNavigation "resetting position with zoom" 's/100,200,103,51/100,200,0,0/'
+reject_changed_observation scopeNavigation "exceeding the zoom ceiling" 's/1000,2000,0,0/1100,2200,0,0/'
+reject_changed_observation scopeCatalog "opening twice on held window lease" 's/2,2/2,1/'
+reject_changed_observation scopeCatalog "accepting a redirected window lease" 's/3,0/3,1/'
+reject_changed_observation scopeCatalog "changing the newest saved session" 's/4,3,9,1,1/4,3,8,1,1/'
+reject_changed_observation scopeCatalog "exceeding the local session cap" 's/5,100/5,101/'
 reject_changed_observation scopeEdges "linking a child as a control successor" 's/1,8,7,2/1,8,7,1/'
 reject_changed_observation scopeEdges "routing the continuation from the child" 's/1,9,7,1/1,9,8,1/'
 reject_changed_observation scopeEdges "linking a repeated probe to the earlier call" 's/2,26,25,2/2,26,7,2/'

@@ -17,7 +17,7 @@ $(DEV_GOALS): export CARGO_TARGET_DIR ?= $(CURDIR)/target/mbx/dev
 
 # Packaging and installation must not consume the shared development cache.
 CARGO ?= cargo
-install licenses dist: export MBX_DISABLE := 1
+install install-scope licenses dist: export MBX_DISABLE := 1
 
 # Pass the prompt as one literal argument, including quotes and dollar signs.
 PROMPT ?= Hello
@@ -52,6 +52,7 @@ help:
 		'  make untrust        Skip project instructions in agent tasks' \
 		'  make logout-openai  Remove the saved OpenAI key' \
 		'  make logout         Sign out of ChatGPT' \
+		'  make install-scope Install the optional Coder Scope desktop viewer' \
 		'  make scope-live     Watch two tool-free interpreter fixtures in Scope' \
 		'  make scope          Open the native offline Sigil viewer' \
 		'  make build          Build the CLI with MBX' \
@@ -87,6 +88,10 @@ help:
 
 build:
 	$(MBX_CARGO) build --locked
+
+.PHONY: install-scope
+install-scope:
+	$(CARGO) install --path crates/coder-scope --locked
 
 install:
 	$(CARGO) install --path . --locked

@@ -14,6 +14,67 @@ examples are compiled in. No provider, login, session files, authorization,
 socket, browser or Lean installation is needed at runtime. Cargo may need to
 fetch build dependencies. `make build` still builds only the CLI.
 
+## Open Sessions
+
+Run `coder coderscope` from a shell, or type `/coderscope` inside Coder.
+Both request **Sessions** in the same window for your `CODER_HOME` (default
+`~/.coder`). This works while an answer is streaming. It is a local command,
+not a prompt. If you already have `make scope` open on that home, Coder
+can reuse it without a separate installation.
+
+To make the viewer available when closed, install it separately from a trusted
+checkout with `make install-scope`. Use a Coder CLI built from this revision.
+The standalone entry point is `coder-scope --sessions`. Installation is never
+automatic. Coder looks for `coder-scope` or `coderscope` in the account's
+`.cargo/bin` and `.local/bin`, then `/opt/homebrew/bin`, `/usr/local/bin`
+and `/usr/bin`. It checks owner, permissions and resolved paths, not `PATH`
+or project configuration. It rejects group- or world-writable installations.
+These checks are not code signing or isolation from other software you run.
+
+![Resizable Sessions sidebar alongside Program and Activity, with synthetic session metadata](../benchmarks/figures/scope-sessions.png)
+
+- Click **Sessions** or press **Cmd+B** on macOS / **Ctrl+B** on Linux to
+  collapse or reopen it. Drag the three-dot splitter to change its width.
+  The panel starts at 280 points and remembers its width within the window.
+- **Refresh** rescans the latest 100 local sessions. Filter by ID or choose
+  **Interactive only**. Repeating the command reveals the panel, clears
+  filters and requests focus. The OS controls whether focus is granted.
+- Rows show the session ID, local update time and saved interactive/agent
+  flags, **not** current execution, permissions or a live graph. The graphs
+  next to the list remain examples. Use `coder sessions --all` for the
+  normal CLI index and `coder --resume ID` to resume a conversation.
+
+The viewer reads only `sessions/ID/session.json`, not transcripts, prompts,
+logs, configuration or credentials. It does not display titles or paths.
+It skips nonstandard IDs, mismatched metadata, invalid timestamps, linked
+files and metadata larger than 64 KiB. The Coder home must be owner-only.
+The empty `.scope-window` file holds an OS lock; a timestamp change requests
+refresh, not access to a session. It carries no data or authority. The lock
+is released automatically on exit. Without an accessible home, graph-only
+browsing still works. The separate live fixture does not join this browser.
+
+## Navigate the graphs
+
+Each pane has a floating control bar at the lower right. From left to right:
+
+| Control | Action |
+|---|---|
+| Minus / plus | Zoom out or in by a factor of 1.15, between 60% and 1000% of the starting scale. |
+| Percentage | Restore 100% around the center of the view without recentering. |
+| Target | Restore the starting position without changing magnification. |
+| Corners / close | Expand the pane in this window or return to the split view. |
+
+Drag or scroll to pan. Pinch to zoom about the pointer. In a focused pane,
+use `+`, `=` or `-` to zoom, arrows to pan by 64 points, and `0` to reset
+both position and zoom. **Fit** or **Home** in a split pane frames the whole
+graph. **Stack panes** arranges them vertically. **Follow** tracks the latest
+visible start; manual navigation suspends it.
+
+Expansion uses the D3 Premise convention: anchor at the upper left and scale
+to fill the window without stretching. Pan to see the rest. Click **Close**
+or press **Esc** to restore the split layout and previous camera. The graph
+remains interactive, and neither expansion nor collapse pauses the feed.
+
 ## Watch the interpreter
 
 ```sh
@@ -109,11 +170,7 @@ agent execution. The revision identifies the fixture bytes, not an approval.
    at 1,000 ms, a sibling waiting at 1,300 ms and cancellation at 1,800 ms.
    The retry is not a successful dependency. No join or validation follows.
 
-Each pane has its own camera. Drag to pan, wheel or pinch over a pane to
-zoom about the pointer, or click it and use the arrow keys. **Fit** or the
-Home key frames the graph; the **Home** button restores the origin at 100%.
-Use **Stack panes** for a vertical split. **Follow** tracks the latest visible
-start; manual navigation turns it off. Playback changes only the display.
+[Navigation and expanded view](#navigate-the-graphs) work during replay.
 
 The two synthetic analyst receipts each report 40 input tokens **including**
 eight cache reads, two output tokens and unknown cost. Unreported metrics
@@ -122,8 +179,8 @@ It never displays a final receipt before that visit ends.
 
 ## Limits
 
-`make scope` still has only synthetic replays and checked definitions.
+Saved sessions are listed independently from synthetic replays and checked definitions.
 `make scope-live` observes only the two bundled fixtures. Neither supports
-attachment to a production session, automatic launch, arbitrary file import,
+attachment to a production session, automatic startup with every chat, file import,
 editing, minimap, persistent history or execution controls.
 No `--scope` switch is available on the CLI yet.

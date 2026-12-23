@@ -1946,3 +1946,24 @@ Four mutations change the call type, resume source, repeated caller or failed
 send edge. Tests cover missing frame metadata, invalid routes, active calls
 across polls and clearing stale predecessors after a resnapshot. This is a
 local synchronous fixture, not a causal-link extension to the v1 protocol.
+
+### Scope desktop controls
+
+[ScopeCatalog](Coder/ScopeCatalog.lean) specifies a metadata-only projection,
+ordering by descending update time and ID, top-100 retention and the three
+window activation results. The model sorts a full eligible list recursively;
+Rust uses incremental bounded insertion and descriptor-relative reads.
+`scopeCatalog` combines observed lock outcomes, four accepted rows from nine
+synthetic candidates and the count from 101 records. Mutations challenge
+repeated launch, a redirected lock, ranking and the cap. The file-safety and
+lock outcomes are model inputs, not a proof of OS security. The catalog is
+not a list of authorized live connections.
+
+[ScopeNavigation](Coder/ScopeNavigation.lean) checks relative limits, a
+position-only reset and combined reset. `scopeNavigation` compares eight
+camera states: HUD percent, actual scale times 100, and signed horizontal and
+vertical offsets rounded to points (zigzag encoded to keep the receipt
+unsigned). Tests drive a separate egui click sequence through expand, zoom,
+`0` and Escape. Mutations change the zoom step, reset semantics and ceiling.
+The model covers these discrete observations, not all floating-point inputs,
+native window focus or pixel-perfect rendering.

@@ -4,19 +4,25 @@
 
 use eframe::egui;
 
-// Cover a wide overview through close inspection without singular transforms.
-const MIN_ZOOM: f32 = 1.0 / 1024.0;
-const MAX_ZOOM: f32 = 8.0;
+// Magnification relative to the starting fit, as in D3 Premise.
+const MIN_ZOOM: f32 = 0.6;
+const MAX_ZOOM: f32 = 10.0;
 // Leave a small border on both axes for strokes and selection outlines.
 const FIT_FILL: f32 = 0.9;
 // Arrow keys move the view by the same screen distance at every scale.
-const KEY_STEP: f32 = 32.0;
+const KEY_STEP: f32 = 64.0;
+const STEP: f32 = 1.15;
+const EDGE: f32 = 32.;
 
 #[derive(Debug)]
 pub(crate) struct Camera {
     /// World position at the viewport midpoint, independent of pane layout.
     focus: egui::Pos2,
     pub(crate) zoom: f32,
+    base: f32,
+    start: egui::Pos2,
+    // Expanded charts use upper-left-aligned cover, not centered containment.
+    cover: Option<(egui::Rect, egui::Rect)>,
 }
 
 impl Default for Camera {
@@ -24,6 +30,9 @@ impl Default for Camera {
         Self {
             focus: egui::Pos2::ZERO,
             zoom: 1.0,
+            base: 1.,
+            start: egui::Pos2::ZERO,
+            cover: None,
         }
     }
 }
@@ -53,8 +62,63 @@ impl Camera {
             return;
         }
         let scale = (viewport.width() / bounds.width()).min(viewport.height() / bounds.height());
-        self.zoom = (scale * FIT_FILL).clamp(MIN_ZOOM, MAX_ZOOM);
+        self.zoom = (scale * FIT_FILL).clamp(1. / 1024., MAX_ZOOM);
         self.focus = bounds.center();
+        self.remember();
+    }
+
+    pub(crate) fn remember(&mut self) {
+        self.base = self.zoom;
+        self.start = self.focus;
+    }
+
+    pub(crate) fn ratio(&self) -> f32 {
+        self.zoom / self.base
+    }
+
+    pub(crate) fn cover(&mut self, rect: egui::Rect, bounds: egui::Rect) {
+        if !usable(rect) || !usable(bounds) {
+            return;
+        }
+        let pan = self.cover.map_or(egui::Vec2::ZERO, |(prior, b)| {
+            self.project(prior, b.min) - prior.min
+        });
+        let ratio = self.ratio();
+        self.base = (rect.width() / bounds.width()).max(rect.height() / bounds.height());
+        self.zoom = self.base * ratio;
+        self.cover = Some((rect, bounds));
+        self.focus = bounds.min + (rect.size() * 0.5 - pan) / self.zoom;
+    }
+
+    pub(crate) fn constrain(&mut self, rect: egui::Rect, bounds: egui::Rect) {
+        if !usable(rect) || !usable(bounds) {
+            return;
+        }
+        let size = bounds.size() * self.zoom;
+        let visible = rect.size().min(size).min(egui::Vec2::splat(EDGE));
+        let pan = self.project(rect, bounds.min) - rect.min;
+        let clamped = pan.clamp(visible - size, rect.size() - visible);
+        if pan != clamped {
+            // Reconstruct directly; subtracting a distant pan loses precision.
+            self.center(bounds.min + (rect.size() * 0.5 - clamped) / self.zoom);
+        }
+    }
+
+    pub(crate) fn apply(&mut self, action: crate::hud::Action, viewport: egui::Rect) {
+        use crate::hud::Action;
+        let factor = match action {
+            Action::In => STEP,
+            Action::Out => STEP.recip(),
+            Action::Reset => self.ratio().recip(),
+            Action::Recenter => {
+                self.focus = self.cover.map_or(self.start, |(rect, bounds)| {
+                    bounds.min + rect.size() * 0.5 / self.zoom
+                });
+                return;
+            }
+            Action::Close | Action::Expand => return,
+        };
+        self.zoom_at(viewport, viewport.center(), factor);
     }
 
     /// Focus a selection without changing the current magnification.
@@ -68,7 +132,7 @@ impl Camera {
         if !usable(viewport) || !pointer.is_finite() || !factor.is_finite() || factor <= 0.0 {
             return;
         }
-        let zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+        let zoom = (self.zoom * factor).clamp(self.base * MIN_ZOOM, self.base * MAX_ZOOM);
         if zoom == self.zoom {
             return;
         }
@@ -99,17 +163,23 @@ impl Camera {
         let before = (self.focus, self.zoom);
         if let Some(gesture) = ui.input(|input| input.multi_touch()) {
             // The first finger's synthetic drag must not also pan the graph.
-            if response.hovered() && viewport.contains(gesture.center_pos) {
-                self.zoom_at(viewport, gesture.center_pos, gesture.zoom_delta);
+            if viewport.contains(gesture.start_pos) {
+                self.zoom_at(
+                    viewport,
+                    gesture.center_pos - gesture.translation_delta,
+                    gesture.zoom_delta,
+                );
+                self.center(self.focus - gesture.translation_delta / self.zoom);
             }
         } else {
-            // egui captures the drag for its original pane, even past its edge.
-            let drag = response.drag_delta();
-            if drag != egui::Vec2::ZERO {
-                self.center(self.focus - drag / self.zoom);
+            if response.dragged_by(egui::PointerButton::Primary) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                self.center(self.focus - response.drag_delta() / self.zoom);
             }
             if let Some(pointer) = response.hover_pos() {
-                self.zoom_at(viewport, pointer, pointer_zoom(ui, viewport));
+                let (scroll, zoom) = movement(ui, response.id);
+                self.zoom_at(viewport, pointer, zoom);
+                self.center(self.focus - scroll / self.zoom);
             }
         }
 
@@ -148,13 +218,22 @@ impl Camera {
             else {
                 continue;
             };
+            use crate::hud::Action;
             let step = KEY_STEP / self.zoom;
             match key {
                 egui::Key::ArrowLeft => self.center(self.focus - egui::Vec2::X * step),
                 egui::Key::ArrowRight => self.center(self.focus + egui::Vec2::X * step),
                 egui::Key::ArrowUp => self.center(self.focus - egui::Vec2::Y * step),
                 egui::Key::ArrowDown => self.center(self.focus + egui::Vec2::Y * step),
-                egui::Key::Home if usable(bounds) => self.fit(viewport, bounds),
+                egui::Key::Plus | egui::Key::Equals => self.apply(Action::In, viewport),
+                egui::Key::Minus => self.apply(Action::Out, viewport),
+                egui::Key::Num0 => {
+                    self.apply(Action::Reset, viewport);
+                    self.apply(Action::Recenter, viewport);
+                }
+                egui::Key::Home if self.cover.is_none() && usable(bounds) => {
+                    self.fit(viewport, bounds)
+                }
                 _ => continue,
             }
             manual = true;
@@ -163,33 +242,20 @@ impl Camera {
     }
 }
 
-// Read only current events: a smoothed wheel tail can otherwise zoom a sibling
-// pane when the pointer crosses the divider. Native trackpad pinch emits Zoom.
-fn pointer_zoom(ui: &egui::Ui, viewport: egui::Rect) -> f32 {
-    let options = ui.ctx().options(|options| options.input_options);
-    ui.input(|input| {
-        let mut factor = 1.0;
-        for event in &input.events {
-            match event {
-                egui::Event::Zoom(delta) => factor *= *delta,
-                egui::Event::MouseWheel {
-                    unit,
-                    delta,
-                    phase: egui::TouchPhase::Move,
-                    ..
-                } => {
-                    let points = match unit {
-                        egui::MouseWheelUnit::Point => 1.0,
-                        egui::MouseWheelUnit::Line => options.line_scroll_speed,
-                        egui::MouseWheelUnit::Page => viewport.height(),
-                    };
-                    factor *= (delta.y * points * options.scroll_zoom_speed).exp();
-                }
-                _ => {}
-            }
-        }
-        factor
-    })
+// Keep smoothed scroll tails with the pane that received the original gesture.
+fn movement(ui: &egui::Ui, id: egui::Id) -> (egui::Vec2, f32) {
+    let key = egui::Id::unique("scope-wheel-owner");
+    if ui.input(|i| {
+        i.events
+            .iter()
+            .any(|e| matches!(e, egui::Event::MouseWheel { .. } | egui::Event::Zoom(_)))
+    }) {
+        ui.ctx().data_mut(|d| d.insert_temp(key, id));
+    }
+    if ui.ctx().data(|d| d.get_temp::<egui::Id>(key)) != Some(id) {
+        return (egui::Vec2::ZERO, 1.);
+    }
+    ui.input_mut(|i| (std::mem::take(&mut i.smooth_scroll_delta), i.zoom_delta()))
 }
 
 #[cfg(test)]
@@ -295,7 +361,8 @@ mod tests {
         let moved = Event::PointerMoved(second.center());
         assert_eq!(frame(vec![moved]).1, [false, false]);
         assert_eq!(frame(vec![Event::Zoom(1.5)]).1, [false, true]);
-        assert!(cameras[0].zoom > 1.0);
+        assert_eq!(cameras[0].zoom, 1.0);
+        assert!(cameras[0].focus.y < 0.);
         assert_eq!(cameras[1].zoom, 1.5);
     }
 
@@ -336,5 +403,61 @@ mod tests {
         assert_eq!(home.1, [true, false]);
         close(cameras[0].project(first, first.center()), first.center());
         close(cameras[1].project(second, Pos2::ZERO), second.center());
+    }
+    #[test]
+    fn expanded_navigation_matches_cover_and_independent_resets() {
+        use crate::hud::Action;
+        let view = Rect::from_min_size(pos2(100., 80.), vec2(800., 400.));
+        let bounds = Rect::from_min_size(pos2(-40., -30.), vec2(400., 400.));
+        let mut camera = Camera::default();
+        camera.cover(view, bounds);
+        close(camera.project(view, bounds.min), view.min);
+        assert_eq!(camera.zoom, 2.);
+        // The observation gate only accepts unsigned digits. Zigzag preserves
+        // the sign of the origin displacement even after a scale-only reset.
+        let signed = |d: f32| {
+            let v = d.round() as i32;
+            (v << 1) ^ (v >> 31)
+        };
+        let sample = |cam: &Camera| {
+            let pos = cam.project(view, bounds.min) - view.min;
+            [
+                (cam.ratio() * 100.).round() as i32,
+                (cam.zoom * 100.).round() as i32,
+                signed(-pos.x),
+                signed(-pos.y),
+            ]
+        };
+        let mut rows = vec![sample(&camera)];
+        for action in [
+            Action::In,
+            Action::Recenter,
+            Action::In,
+            Action::Reset,
+            Action::Recenter,
+        ] {
+            camera.apply(action, view);
+            rows.push(sample(&camera));
+        }
+        for action in [Action::Out, Action::In] {
+            for _ in 0..48 {
+                camera.apply(action, view);
+            }
+            camera.apply(Action::Recenter, view);
+            rows.push(sample(&camera));
+        }
+        assert_eq!(camera.ratio(), 10.);
+        camera.center(pos2(1e4, 1e4));
+        camera.constrain(view, bounds);
+        close(camera.project(view, bounds.max), view.min + vec2(32., 32.));
+        camera.center(pos2(-1e4, -1e4));
+        camera.constrain(view, bounds);
+        close(camera.project(view, bounds.min), view.max - vec2(32., 32.));
+        if let Some(dir) = std::env::var_os("SCOPE_TEST_RECEIPTS") {
+            let file =
+                std::fs::File::create_new(std::path::Path::new(&dir).join("scopeNavigation.json"))
+                    .unwrap();
+            serde_json::to_writer(file, &rows).unwrap();
+        }
     }
 }
