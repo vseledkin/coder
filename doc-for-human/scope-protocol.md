@@ -12,39 +12,58 @@ to send for arbitrary programs.
 
 ## Terminal push channel
 
-**Implemented separately from v1.** The [tool-free terminal](coder-scope.md#watch-a-terminal-chat)
-uses `scope-terminal/1`, a one-way stream for a dedicated child window, not
-an extension of the JSON protocol. No background daemon, discovery socket,
-window-lease authorization, session identifier, request cursor or replay.
+**Implemented separately from v1.** [Tool-free terminals](coder-scope.md#watch-a-terminal-chat)
+use `scope-terminal/2` to a dedicated headless relay, followed by
+`scope-hub/2` to the shared desktop. This replaces the first single-window
+terminal push format; incompatible versions fail closed. Neither is an
+extension of the proposed pull protocol. No session ID, titles, prompts,
+paths, credentials, raw usage documents or task outputs appear in the feed.
 
-1. Only launch on explicit request for a reviewed full-screen chat. Reject
-   tools, configured hooks, CI and known SSH indicators. Recheck the chat
-   binding, denied tool grant and hook configuration before observing a turn.
-   This assumes a trusted local desktop account and installed executable;
-   ownership and permissions are not code signing. Environment indicators are
-   not proof of locality. No protection against an adversary controlling the
-   account, debugger or OS is claimed. Do not use with untrusted same-account
-   workers. Bash and editor agent profiles are not eligible.
-2. Coder temporarily binds a Unix stream in a private 0700 directory under
-   the root-owned sticky system `/tmp` outside the workspace. The path passed
-   to the child is **not** a grant. Remove the rendezvous on first accept;
-   reject the wrong effective UID or PID on either side (unreaped child and
-   spawning parent; Darwin `getpeereid`/`LOCAL_PEERPID`, Linux `SO_PEERCRED`).
-   The child sends literal `scope-terminal/1:` and the pinned 64-character
-   revision. It must echo 32 fresh random bytes and close its write half.
-   This proves liveness on the checked connection, not identity by itself.
-   The connected socket is the capability. There is no reusable secret.
-3. Coder only writes fixed 21-byte records: phase byte (1 running, 2 returned,
-   3 failed), big-endian site `u32`, visit `u64` and caller `u64`. Sites use
-   approved source order. IDs increase from one across prompts, frame zero
-   denotes a root. A nested frame names the active root. Close in stack order.
-   All zeros ends an idle stream. No arbitrary strings or host data. Caller
-   identity is explicit here; **v1 still has no caller field**.
-4. A nonblocking short or failed write drops the feed, never retries or waits
-   during dispatch. A partial/invalid record or EOF without End marks a
-   disconnect. The viewer alone buffers records, projects them through the
-   bounded producer and reader, and validates declared edges. Starting a new
-   window cannot recover earlier events. A fresh connection starts at ID one.
+1. Require explicit opt-in, a reviewed full-screen tool-free chat, no
+   configured hooks, no CI or known SSH indicators. Recheck the chat binding,
+   tool grant and hook configuration before observing a turn. Never bind a
+   Bash-capable profile, even when its current grant is temporarily off.
+2. Coder binds a one-shot Unix stream under a private directory in the
+   root-owned sticky system `/tmp`, outside the workspace. A public path in
+   argv is **not** a capability. Remove it on first accept. Verify effective
+   UID and PID on both sides: unreaped child and spawning parent. The child
+   sends `scope-terminal/2:` and the pinned 64-character revision, echoes a
+   fresh 32-byte challenge and closes its write half. The connected socket
+   is the grant. Coder sends a random nonzero u64 alias and only fixed records.
+   A short or failed nonblocking write ends observation, not execution.
+3. The relay uses the same installed executable as the desktop. It requests
+   Sessions once and then reconnects only to an open viewer. The home lock
+   remains a focus signal and exclusive listener lease, never a grant. The
+   listener starts for Sessions in a private 0700 system temp directory keyed
+   by UID and the private home's device and inode. No identity is written in
+   the lock. The relay and desktop check OS credentials and executable path
+   on both ends (Darwin kernel audit token via libproc; Linux `/proc` with
+   device and inode comparison). A different installation cannot take over.
+4. After peer checks, send `scope-hub/2:`, revision and a fresh 32-byte
+   challenge. The desktop replies with the 16-byte home binding and echo.
+   The relay sends alias and last omitted visit ID (two big-endian u64s),
+   waits for `ready`, then pushes the retained suffix and subsequent records.
+   There are no viewer commands. A relay retains 2,048 records in memory,
+   evicting whole root groups, never starting replay inside a child. IDs
+   do not restart on reconnect. The CLI never waits for a desktop reader.
+5. All records are 64 bytes, unused bytes zero. Visit tags 1/2/3 mean
+   running/returned/failed, followed by big-endian site u32, ID u64, caller
+   u64 and elapsed microseconds u64. Aliases use approved source order. IDs
+   increase from one across prompts. A nonzero caller names the active root;
+   close in stack order. All zeros ends an idle stream. Only the push format
+   carries caller IDs; **v1 still has no caller field**.
+6. Tag 4 carries cumulative totals at idle boundaries. A flags byte encodes
+   presence of input, output, cache reads, writes, USD, then the plan flag
+   (bits 0–5). Follow with calls, input, output, reads, writes and IEEE-754
+   USD bits, each big-endian u64. Invalid counts, negative/nonfinite prices,
+   noncanonical fields, decreasing clocks or call counts and crossed visits
+   terminate the feed. A partial record or EOF without End is a disconnect.
+
+This assumes trusted installed software and a trusted desktop account.
+Path/ownership checks are not code signing, and a challenge echo is not
+identity by itself. OS peer checks do not defend against an adversary
+controlling the account, runtime, debugger or OS. Environment checks are not
+proof of locality. Do not run this with untrusted same-account workers.
 
 The remaining sections describe **only the proposed v1 pull protocol**.
 

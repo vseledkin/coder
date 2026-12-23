@@ -12,9 +12,9 @@ synchronous subgraphs with synthetic replies and an [automatic summary probe](..
 cover a subset. [Coder Scope](coder-scope.md) now displays checked bundled
 definitions, synthetic replays and a read-only list of local sessions. A separate developer harness shows a live
 pair of reviewed graph runs with scripted hosts. Full Coding equivalence,
-executable Teams and multi-session discovery remain design targets. A
-[dedicated viewer](coder-scope.md#watch-a-terminal-chat) can observe one
-explicitly selected tool-free Sigil terminal.
+executable Teams and general session discovery remain design targets. A
+[shared viewer](coder-scope.md#watch-a-terminal-chat) can switch among
+explicitly selected tool-free Sigil terminals and reconnect after restart.
 
 **One program, many tasks.** The program defines roles, decisions, allowed
 routes, retries and success conditions. A task supplies data. A deployment
@@ -467,7 +467,7 @@ lossy and is never an execution log or source of authority.
 **Available today:** [open Sessions with `coder coderscope` or `/coderscope`](coder-scope.md#open-sessions), or [run `make scope`](coder-scope.md) for the native offline
 viewer. [Run `make scope-live`](coder-scope.md#watch-the-interpreter) to
 watch actual interpreter visits in a local fixture, not a provider session.
-For a real tool-free terminal use [the opt-in child viewer](coder-scope.md#watch-a-terminal-chat).
+For a real tool-free terminal use [the opt-in shared viewer](coder-scope.md#watch-a-terminal-chat).
 The rest of this section describes the design target, not a claim that all
 features are implemented. The mockup is not a screenshot.
 
@@ -519,7 +519,7 @@ on a named reference Mac and p95 event-to-paint below 250 ms under normal load.
 
 ## 5. Automatic discovery and local socket
 
-**Automatic attachment is not active.** The explicit terminal observer uses a
+**First attachment is explicit. Existing opted-in relays can reconnect.** The explicit terminal observer uses a
 [separate push channel](scope-protocol.md#terminal-push-channel), not v1. The explicit Sessions command uses a window lock, not a session endpoint. The [v1 contract](scope-protocol.md) and
 [reader and producer models](../verification/README.md#scope-synchronization)
 cover bounded structural observations, not external attachment. The developer

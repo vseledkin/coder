@@ -12,8 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .next()
                 .filter(|_| args.next().is_none())
                 .ok_or("Missing terminal endpoint")?;
-            let feed = coder_scope::live::connect(std::path::Path::new(&path))?;
-            coder_scope::run(vec![feed])?;
+            coder_scope::live::relay(std::path::Path::new(&path))?;
             return Ok(());
         }
         _ => return Err("Usage: coder-scope [--sessions]".into()),

@@ -929,6 +929,9 @@ pub(crate) fn run_session(
     local.account_pending()?;
     let s = local.binding.session().context("Session not open")?;
     local.batch.close(s, route)?;
+    if let Some(tap) = tap {
+        tap.totals(&s.meter);
+    }
     // Persist only the controller identity and outcome, never graph inputs.
     s.log(
         json!({"type":"sigil_graph","revision":crate::program::FULL_REVISION,"exit":report.exit()}),

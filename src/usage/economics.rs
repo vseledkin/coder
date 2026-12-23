@@ -242,6 +242,19 @@ fn charge(tier: &Value, input: &Input, output: u64) -> Option<u64> {
 pub(crate) struct SummaryId(u64, u64);
 
 impl Meter {
+    /// Display evidence only. Never estimate missing reads or a price here.
+    pub(crate) fn scope_totals(&self) -> scope_window::packet::Totals {
+        scope_window::packet::Totals {
+            calls: self.calls,
+            input: self.complete.then_some(self.input),
+            output: self.complete.then_some(self.output),
+            cached: (self.complete && self.economics.missing == Some(0)).then_some(self.cached),
+            written: (self.complete && self.writes_measured).then_some(self.written),
+            usd: self.known_cost(),
+            plan: self.plan_pricing(),
+        }
+    }
+
     pub(crate) fn cache_ratio(&self) -> Option<String> {
         self.economics.ratio()
     }

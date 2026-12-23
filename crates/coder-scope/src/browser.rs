@@ -15,6 +15,7 @@ use std::{
 
 type Scan = io::Result<Vec<Entry>>;
 pub(crate) struct Browser {
+    inbox: Option<Receiver<crate::live::Incoming>>,
     home: PathBuf,
     lease: Lease,
     visible: bool,
@@ -42,7 +43,11 @@ impl Browser {
         let Some(lease) = Lease::acquire(&home)? else {
             return Ok(None);
         };
+        let inbox = show
+            .then(|| crate::live::listen(&home, &lease).ok())
+            .flatten();
         let mut browser = Self {
+            inbox,
             home,
             lease,
             visible: show,
@@ -59,6 +64,12 @@ impl Browser {
         Ok(Some(browser))
     }
 
+    pub(crate) fn incoming(&mut self) -> Option<crate::live::Incoming> {
+        self.inbox.as_ref()?.try_recv().ok()
+    }
+    pub(crate) fn reveal(&mut self) {
+        self.visible = true;
+    }
     fn refresh(&mut self) {
         if self.pending.is_some() {
             self.again = true;
@@ -78,6 +89,9 @@ impl Browser {
         ui.ctx().request_repaint_after(Duration::from_millis(350));
         let requested = self.lease.requested();
         if requested {
+            if self.inbox.is_none() {
+                self.inbox = crate::live::listen(&self.home, &self.lease).ok();
+            }
             self.visible = true;
             self.query.clear();
             self.terminal_only = false;
@@ -104,7 +118,7 @@ impl Browser {
         requested
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut Ui) {
+    pub(crate) fn draw(&mut self, ui: &mut Ui, runs: &[crate::Scope], current: &mut usize) {
         use egui::{Color32, Frame, Id, Margin, Panel, Rect, Stroke, vec2};
         let shortcut = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::B));
         let mut toggle = false;
@@ -122,11 +136,19 @@ impl Browser {
                     toggle = button.clicked();
                     ui.separator();
                     ui.weak("Local only  /  Read-only");
+                    if let Some(feed) = &runs[*current].feed {
+                        ui.separator();
+                        ui.monospace(feed.label());
+                        ui.label(feed.status());
+                    }
                 });
             });
         if shortcut || toggle {
             self.visible = !self.visible;
             if self.visible {
+                if self.inbox.is_none() {
+                    self.inbox = crate::live::listen(&self.home, &self.lease).ok();
+                }
                 self.refresh();
             }
             ui.ctx().request_repaint();
@@ -151,7 +173,28 @@ impl Browser {
                 let rect = ui.max_rect();
                 Frame::NONE
                     .inner_margin(Margin::symmetric(9, 8))
-                    .show(ui, |ui| self.list(ui));
+                    .show(ui, |ui| {
+                        if self.inbox.is_none() {
+                            ui.weak("Live connections unavailable");
+                        }
+                        if runs.len() > 1 {
+                            ui.strong("Terminal sessions");
+                            egui::ScrollArea::vertical()
+                                .id_salt("live")
+                                .max_height(ui.available_height() * 0.42)
+                                .show(ui, |ui| {
+                                    for (index, scope) in runs.iter().enumerate().rev() {
+                                        let label = scope.feed.as_ref().map_or_else(
+                                            || "Offline examples".into(),
+                                            |f| format!("{}  ·  {}", f.label(), f.status()),
+                                        );
+                                        ui.selectable_value(current, index, label);
+                                    }
+                                });
+                            ui.separator();
+                        }
+                        self.list(ui);
+                    });
                 let sash = Rect::from_min_size(rect.right_top(), vec2(4., rect.height() + 1.));
                 let painter = ui
                     .ctx()

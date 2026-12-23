@@ -116,6 +116,10 @@ cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
 echo scopeNavigation >> "$dir/observations"
 cp "$dir/viewer/scopeAttach.json" "$dir/scopeAttach.json"
 echo scopeAttach >> "$dir/observations"
+for check in scopeTelemetry scopeHub; do
+    cp "$dir/viewer/$check.json" "$dir/$check.json"
+    echo "$check" >> "$dir/observations"
+done
 # The example uses a loopback Responses server (no --live) and emits numeric
 # observations from the CLI traces, production split function and quote filter.
 (cd .. && "$mbx_cargo" run --quiet --locked --example context_once -- --structured --model gpt-6.3-astra --coder "$CARGO_TARGET_DIR/debug/coder") > "$dir/semanticReplay.json"
@@ -464,6 +468,13 @@ reject_changed_observation scopeProducer "serving a future cursor" 's/8,8,9,0,1,
 reject_changed_observation scopeProducer "reading through an expired prefix" 's/1,8,3,1,1,0,0,0,0/1,8,3,1,0,8,1,8,8/'
 reject_changed_observation scopeProducer "consuming history on a prior read" 's/8,8,1,0,0,3,2,2,3/8,8,1,0,0,4,2,3,4/'
 reject_changed_observation scopeProducer "advancing an idle reader" 's/1,1,1,0,0,1,0,0,0/1,1,1,0,0,2,0,0,0/'
+reject_changed_observation scopeTelemetry "publishing unsettled usage" 's/\[3,0\]/[3,1]/'
+reject_changed_observation scopeTelemetry "accepting regressed time" 's/\[14,0\]/[14,1]/'
+reject_changed_observation scopeTelemetry "accepting impossible cache evidence" 's/\[9,0\]/[9,1]/'
+reject_changed_observation scopeTelemetry "changing measured zero to rejection" 's/\[8,1\]/[8,0]/'
+reject_changed_observation scopeHub "replacing an active session" 's/\[2,0\]/[2,1]/'
+reject_changed_observation scopeHub "displacing a full live panel" 's/\[5,0\]/[5,1]/'
+reject_changed_observation scopeHub "reconnecting into a different slot" 's/\[4,1\]/[4,2]/'
 reject_changed_observation scopeAttach "authorizing a foreign PID" 's/0,191,0/0,191,1/'
 reject_changed_observation scopeAttach "accepting a wrong challenge" 's/0,127,0/0,127,1/'
 reject_changed_observation scopeAttach "closing a caller before its child" 's/1,3,0/1,3,1/'

@@ -1959,6 +1959,19 @@ PID, challenge, nesting and finality decisions. The model assumes credential
 and challenge evidence; it does not prove OS security, byte decoding or
 finite counter limits. Additional Rust tests cover malformed bytes and overflow.
 
+[ScopeTelemetry](Coder/ScopeTelemetry.lean) independently checks event depth,
+monotonic timestamps and calls, idle-only totals and cache evidence validity.
+The Rust codec and validator supply 21 decisions, including measured zero,
+unknown values, regressed timestamps and impossible cache totals. The model
+consumes no dollar amounts and does not compute prices. Scope displays the
+existing meter's known price or unknown; it introduces no new pricing rule.
+[ScopeHub](Coder/ScopeHub.lean) models active-slot reservation, recovery and
+capacity. Seven observations come from actual desktop slot decisions. Seven
+mutations across these comparisons change ordering, evidence and ownership.
+These models assume valid peer evidence. Rust tests also exercise socket
+home and revision mismatches, retention of complete root groups, replay
+validation, and pause boundaries. They do not prove platform isolation.
+
 [Session tests](../src/coderscope/terminal/tests.rs) use a separate headless
 reader process and localhost Responses provider. They compare two actual
 Sigil turns off, connected and dropped mid-send, checking the session cache

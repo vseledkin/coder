@@ -103,6 +103,13 @@ pub struct Validator {
 }
 
 impl Validator {
+    pub(crate) fn after(last_id: u64) -> Self {
+        Self {
+            last_id,
+            ..Self::default()
+        }
+    }
+
     /// Accepts the next message or returns `false` without changing state.
     ///
     /// Entries consume consecutive IDs. Outcomes must close the innermost

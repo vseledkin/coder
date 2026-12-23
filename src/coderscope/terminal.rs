@@ -1,10 +1,11 @@
-//! Explicit, one-chat terminal observation. No reconnect or viewer commands.
+//! Explicit, one-chat terminal observation. A local relay owns reconnects.
 
 // Rust guideline compliant 2026-08-12
 
 use anyhow::{Result, ensure};
 use scope_window::{
-    dispatch::{Message, Phase, Visit},
+    dispatch::{Phase, Visit},
+    packet::Packet,
     pair,
 };
 use sigil_runtime::text::{self, VisitPhase};
@@ -24,13 +25,17 @@ use std::{
 pub(crate) struct Tap {
     stream: RefCell<Option<UnixStream>>,
     high: Cell<u64>,
+    start: Instant,
     // This binding stays in Coder; no private identifier enters the socket.
     session: String,
 }
 
-fn publish(stream: &mut Option<UnixStream>, message: Message) {
+fn publish(stream: &mut Option<UnixStream>, message: Packet) {
     let Some(writer) = stream else { return };
-    let record = message.encode();
+    let Some(record) = message.encode() else {
+        *stream = None;
+        return;
+    };
     // No retry, buffering, flushing, or waiting. A truncated record invalidates
     // the suffix; EOF without End is a visible interruption in Scope.
     if writer.write(&record).ok() != Some(record.len()) {
@@ -40,7 +45,7 @@ fn publish(stream: &mut Option<UnixStream>, message: Message) {
 
 impl Drop for Tap {
     fn drop(&mut self) {
-        publish(self.stream.get_mut(), Message::End);
+        publish(self.stream.get_mut(), Packet::End);
     }
 }
 
@@ -59,6 +64,13 @@ impl Tap {
             return false;
         }
         true
+    }
+
+    pub(crate) fn totals(&self, meter: &crate::usage::Meter) {
+        publish(
+            &mut self.stream.borrow_mut(),
+            Packet::Totals(meter.scope_totals()),
+        );
     }
 
     pub(crate) fn observe<'a>(
@@ -116,12 +128,15 @@ impl Tap {
                 };
                 publish(
                     &mut stream,
-                    Message::Visit(Visit {
-                        site: site as u32 + 1,
-                        id,
-                        frame,
-                        phase,
-                    }),
+                    Packet::Visit(
+                        Visit {
+                            site: site as u32 + 1,
+                            id,
+                            frame,
+                            phase,
+                        },
+                        u64::try_from(self.start.elapsed().as_micros()).unwrap_or(u64::MAX),
+                    ),
                 );
             },
         )
@@ -132,6 +147,7 @@ impl Tap {
 // outside the workspace. Never use TMPDIR, CODER_HOME or a caller-supplied path.
 fn pair_child(
     workspace: &Path,
+    alias: u64,
     launch: impl FnOnce(&Path) -> io::Result<Child>,
 ) -> Result<UnixStream> {
     let tmp = Path::new("/tmp").canonicalize()?;
@@ -158,9 +174,13 @@ fn pair_child(
                     // child is still unreaped throughout peer verification.
                     drop(listener);
                     dir.close()?;
-                    let socket =
+                    let mut socket =
                         pair::authorize(stream, child.id(), crate::program::FULL_REVISION)?;
                     ensure!(child.try_wait()?.is_none(), "Scope exited during pairing");
+                    ensure!(
+                        alias != 0 && socket.write(&alias.to_be_bytes())? == 8,
+                        "Could not initialize Scope relay"
+                    );
                     return Ok(socket);
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -219,19 +239,27 @@ pub(crate) fn attach(
         "Use a local tool-free --session-program terminal without hooks or --scope off"
     );
     let (exe, home) = super::executable()?;
-    let socket = pair_child(&s.record.cwd, |path| {
+    let mut random = [0; 8];
+    getrandom::fill(&mut random).map_err(|_| anyhow::anyhow!("Cannot allocate live alias"))?;
+    let alias = u64::from_be_bytes(random).max(1);
+    let socket = pair_child(&s.record.cwd, alias, |path| {
         super::viewer(&exe, &home, None)
+            .env("CODER_HOME", std::path::absolute(&store.0)?)
             .arg("--terminal-view")
             .arg(path)
             .spawn()
     })
-    .map_err(|_| anyhow::anyhow!("Could not pair the dedicated Scope viewer"))?;
+    .map_err(|_| anyhow::anyhow!("Could not pair the Scope relay"))?;
     control.scope = Some(Tap {
         stream: RefCell::new(Some(socket)),
         high: Cell::new(0),
+        start: Instant::now(),
         session: s.record.id.clone(),
     });
-    ui_println!("Live Scope attached · read-only");
+    ui_println!(
+        "Live Scope relay attached · Live {:08x} · read-only",
+        alias as u32
+    );
     Ok(())
 }
 

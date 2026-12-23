@@ -2,8 +2,11 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod relay;
 mod terminal;
-pub use terminal::connect;
+pub use relay::run as relay;
+use scope_window::packet::Totals;
+pub(crate) use terminal::{Incoming, listen};
 
 use coder_observe::{
     producer::Producer,
@@ -26,7 +29,8 @@ const HISTORY: usize = 256;
 
 #[derive(Debug)]
 enum Update {
-    Visit(Active, Option<u64>),
+    Visit(Active, Option<u64>, Option<u64>),
+    Totals(Totals),
     End,
 }
 
@@ -66,7 +70,7 @@ impl Recorder {
             lane: 0,
             phase,
         };
-        if tx.try_send(Update::Visit(event, frame)).is_err() {
+        if tx.try_send(Update::Visit(event, frame, None)).is_err() {
             self.tx = None;
         }
     }
@@ -144,7 +148,13 @@ pub struct Feed {
     reader: Reader,
     names: Vec<String>,
     pub(crate) visits: BTreeMap<u64, Active>,
-    pub(crate) terminal: bool,
+    pub(crate) alias: Option<u64>,
+    pub(crate) totals: Option<Totals>,
+    pending_totals: Option<(u64, Totals)>,
+    pub(crate) iterations: u64,
+    staged_time: BTreeMap<u64, u64>,
+    timing: BTreeMap<u64, (u64, Option<u64>)>,
+
     pub(crate) disconnected: bool,
     pub(crate) paused: bool,
     pub(crate) ended: bool,
@@ -216,7 +226,13 @@ pub fn channel(run: u64, retention: usize) -> Option<(Recorder, Feed)> {
             reader,
             names,
             visits: BTreeMap::new(),
-            terminal: false,
+            alias: None,
+            totals: None,
+            pending_totals: None,
+            iterations: 0,
+            staged_time: BTreeMap::new(),
+            timing: BTreeMap::new(),
+
             disconnected: false,
             paused: false,
             ended: false,
@@ -227,8 +243,62 @@ pub fn channel(run: u64, retention: usize) -> Option<(Recorder, Feed)> {
 }
 
 impl Feed {
+    pub(crate) fn label(&self) -> String {
+        format!("Live {:08x}", self.alias.unwrap_or_default() as u32)
+    }
+    pub(crate) fn status(&self) -> &'static str {
+        if self.disconnected {
+            "Disconnected"
+        } else if self.ended {
+            "Closed"
+        } else if self.paused {
+            "Paused view"
+        } else if self
+            .visits
+            .values()
+            .next_back()
+            .is_some_and(|v| v.phase == State::Running)
+        {
+            "Running"
+        } else if self
+            .visits
+            .values()
+            .next_back()
+            .is_some_and(|v| v.phase == State::Failed)
+        {
+            "Dispatch failed"
+        } else {
+            "Connected"
+        }
+    }
+    pub(crate) fn summary(&self) -> String {
+        let Some(t) = self.totals else {
+            return "Session totals · waiting for a settled turn".to_string();
+        };
+        let count = |n: Option<u64>| n.map_or_else(|| "?".to_owned(), |n| n.to_string());
+        let price = t.usd.map_or_else(
+            || "Cost unknown".to_owned(),
+            |amount| format!("${amount:.6}{}", if t.plan { " at API prices" } else { "" }),
+        );
+        format!(
+            "Session · {} {} · {} in · {} out · {} cache read · {} written · {price}",
+            t.calls,
+            if t.calls == 1 { "call" } else { "calls" },
+            count(t.input),
+            count(t.output),
+            count(t.cached),
+            count(t.written)
+        )
+    }
     pub(crate) fn name(&self, site: u32) -> &str {
         &self.names[site as usize - 1]
+    }
+    pub(crate) fn duration(&self, id: u64) -> Option<u64> {
+        if self.visits.get(&id)?.phase == State::Running {
+            return None;
+        }
+        let (start, end) = *self.timing.get(&id)?;
+        end?.checked_sub(start)
     }
     pub(crate) fn cursor(&self) -> u64 {
         self.reader.view().map_or(0, |v| v.through)
@@ -249,7 +319,16 @@ impl Feed {
                         self.ended = true;
                         break;
                     }
-                    Ok(Update::Visit(event, frame)) if self.source.publish(event) => {
+                    Ok(Update::Totals(t)) => {
+                        self.pending_totals = Some((self.source.through(), t));
+                    }
+                    Ok(Update::Visit(event, frame, micros)) if self.source.publish(event) => {
+                        if let Some(t) = micros {
+                            self.staged_time.insert(self.source.through(), t);
+                            if self.staged_time.len() > 1024 {
+                                self.staged_time.pop_first();
+                            }
+                        }
                         if event.phase == State::Running
                             && let Some(frame) = frame
                         {
@@ -277,6 +356,12 @@ impl Feed {
             self.disconnected = true;
             self.incomplete = true;
             self.ended = true;
+        }
+        if let Some((through, t)) = self.pending_totals
+            && self.cursor() >= through
+        {
+            self.totals = Some(t);
+            self.pending_totals = None;
         }
         if self.ended
             && self.cursor() == self.source.through()
@@ -308,7 +393,21 @@ impl Feed {
         };
         match self.reader.receive(&frame) {
             Change::Applied => {
-                for (_, event) in self.reader.last_batch() {
+                for (seq, event) in self.reader.last_batch() {
+                    if let Some(t) = self.staged_time.remove(&seq) {
+                        if event.phase == State::Running {
+                            self.timing.insert(event.id, (t, None));
+                        } else if let Some(entry) = self.timing.get_mut(&event.id) {
+                            entry.1 = Some(t);
+                        }
+                    }
+                    // BeginTurn may exit exhausted. PrepareEdit is admitted once
+                    // per actual outer iteration, independent of physical sends.
+                    if event.phase == State::Running
+                        && self.names[event.site as usize - 1] == "Coder.edit"
+                    {
+                        self.iterations += 1;
+                    }
                     if event.phase == State::Running {
                         self.topology.admit(event, &self.visits);
                     } else {
@@ -318,6 +417,7 @@ impl Feed {
                     self.visits.insert(event.id, event);
                     if self.visits.len() > HISTORY {
                         if let Some((old, _)) = self.visits.pop_first() {
+                            self.timing.remove(&old);
                             self.topology.incoming.remove(&old);
                             self.topology.last.remove(&old);
                         }
@@ -335,6 +435,8 @@ impl Feed {
                 }
                 self.visits
                     .clone_from(&self.reader.view().expect("committed snapshot").active);
+                self.timing.clear();
+                self.staged_time.clear();
                 self.topology.staged.clear();
                 self.topology.incoming.clear();
                 self.topology.last.clear();

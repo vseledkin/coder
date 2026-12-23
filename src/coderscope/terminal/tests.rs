@@ -13,7 +13,7 @@ use crate::{
     session::{Delivery, OpenMode, Session},
 };
 use clap::Parser;
-use scope_window::dispatch::Validator;
+use scope_window::packet::Stream;
 use serde_json::{Value, json};
 use std::{env, fs, io::Read, process::Command, thread};
 
@@ -31,16 +31,33 @@ fn read_child(path: &Path) {
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    let mut validator = Validator::default();
+    let mut alias = [0; 8];
+    stream.read_exact(&mut alias).unwrap();
+    assert_eq!(u64::from_be_bytes(alias), 17);
+    let mut validator = Stream::default();
+    let mut snapshots = 0;
     let mut sends = 0;
     let mut roots = 0;
     let mut calls = 0;
     loop {
-        let mut bytes = [0; 21];
+        let mut bytes = [0; 64];
         stream.read_exact(&mut bytes).unwrap();
-        let message = Message::decode(bytes).unwrap();
+        let message = Packet::decode(bytes).unwrap();
         assert!(validator.accept(message));
-        let Message::Visit(v) = message else { break };
+        let v = match message {
+            Packet::End => break,
+            Packet::Totals(t) => {
+                snapshots += 1;
+                assert_eq!(t.calls, snapshots);
+                assert_eq!(t.input, Some(40 * snapshots));
+                assert_eq!(t.output, Some(2 * snapshots));
+                assert_eq!(t.cached, Some(if snapshots == 1 { 0 } else { 8 }));
+                assert_eq!(t.written, None);
+                assert_eq!(t.usd, None);
+                continue;
+            }
+            Packet::Visit(v, _) => v,
+        };
         if v.phase == Phase::Running {
             match v.site {
                 1 => roots += 1,
@@ -61,6 +78,7 @@ fn read_child(path: &Path) {
             }
         }
     }
+    assert_eq!(snapshots, 2);
     assert_eq!((sends, roots, calls), (2, 2, 2));
     fs::write("finished", []).unwrap();
 }
@@ -97,7 +115,7 @@ fn run(mode: &str) -> (Vec<Value>, Value) {
             fs::write(home.join("drop"), []).unwrap();
         }
         let test = thread::current().name().unwrap().to_owned();
-        let stream = pair_child(&home, |endpoint| {
+        let stream = pair_child(&home, 17, |endpoint| {
             Command::new(env::current_exe()?)
                 .env_clear()
                 .env("CODER_TEST_CHILD_PAIR", endpoint)
@@ -110,6 +128,7 @@ fn run(mode: &str) -> (Vec<Value>, Value) {
         control.scope = Some(Tap {
             stream: RefCell::new(Some(stream)),
             high: Cell::new(0),
+            start: Instant::now(),
             session: session.record.id.clone(),
         });
     }
@@ -196,7 +215,7 @@ fn stalled_or_foreign_observers_lose_the_stream() {
     sender.set_nonblocking(true).unwrap();
     let mut stream = Some(sender);
     for _ in 0..100_000 {
-        publish(&mut stream, Message::End);
+        publish(&mut stream, Packet::End);
         if stream.is_none() {
             break;
         }
@@ -222,6 +241,7 @@ fn stalled_or_foreign_observers_lose_the_stream() {
         let tap = Tap {
             stream: RefCell::new(Some(sender)),
             high: Cell::new(0),
+            start: Instant::now(),
             session: "a".into(),
         };
         let store = Store(home.path().to_owned());

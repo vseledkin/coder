@@ -636,7 +636,16 @@ pub(crate) fn live(
         if c.card(
             pos,
             name,
-            &format!("#{}  {state}", v.id),
+            &feed.duration(v.id).map_or_else(
+                || format!("#{}  {state}", v.id),
+                |us| {
+                    if us < 1000 {
+                        format!("#{} {state} · {us} µs", v.id)
+                    } else {
+                        format!("#{} {state} · {:.2} ms", v.id, us as f64 / 1000.)
+                    }
+                },
+            ),
             color,
             name == selected,
         ) {

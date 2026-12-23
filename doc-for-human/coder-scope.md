@@ -39,9 +39,9 @@ These checks are not code signing or isolation from other software you run.
 - **Refresh** rescans the latest 100 local sessions. Filter by ID or choose
   **Interactive only**. Repeating the command reveals the panel, clears
   filters and requests focus. The OS controls whether focus is granted.
-- Rows show the session ID, local update time and saved interactive/agent
-  flags, **not** current execution, permissions or a live graph. The graphs
-  next to the list remain examples. Use `coder sessions --all` for the
+- **Saved sessions** rows show the session ID, local update time and saved interactive/agent
+  flags, **not** current execution, permissions or a live graph. Only rows
+  under **Terminal sessions** select a live graph. Use `coder sessions --all` for the
   normal CLI index and `coder --resume ID` to resume a conversation.
 
 The viewer reads only `sessions/ID/session.json`, not transcripts, prompts,
@@ -71,23 +71,47 @@ No observer starts by default. With `--session-program` you can also type
 `/coderscope live` while idle to watch subsequent turns. `--scope off` disables
 live attachment for that invocation. Plain `/coderscope` still opens Sessions.
 
-![Native terminal observer with a pending local test request at Coder.ask](../benchmarks/figures/scope-terminal.png)
+![Two local test terminals in one native Scope window, with dispatch times and session usage](../benchmarks/figures/scope-terminal.png)
 
-The dedicated **TERMINAL · READ ONLY** window starts empty. Send a message:
-Activity grows as the interpreter dispatches nodes. Click the latest visit to
-locate it in Program. `Running` at `Coder.ask` means the send has not returned;
-it does not establish a provider's internal state. `Returned` is not verification.
-**Pause view** freezes the display, not Coder. The window retains up to 256
-visits and marks incomplete history. `FEED CLOSED` means observation ended,
-not that the task passed. `DISCONNECTED` means the stream broke; any running
-cards are last observations, not current status.
+### Switch and reconnect
 
-Closing Scope does not stop the chat. Use `/coderscope live` again to start a
-fresh window for **future turns only**, without replay. Switching chats ends
-the binding. Saved rows do not confer live access. There is no automatic
-reconnect, combined live-session list or support for Bash, ACP, print tasks,
-manual `/compact`, lifecycle hooks, or remote terminals. Attachment failure
-leaves the normal chat available. See the [pairing boundary](scope-protocol.md#terminal-push-channel).
+1. Use a private `CODER_HOME` (owner-only, e.g. mode 0700). Close older or
+   checkout-only viewers first. The installed viewer and relay must run from
+   the same executable. Start a second terminal with the command above using
+   the same Coder home. Each chat prints a random **Live** label, not its
+   saved session ID. Use that label in **Sessions → Terminal sessions**.
+2. Click either row to switch. Each has its own cameras, selection, Follow
+   and **Pause view**. The other chat keeps running. **Offline examples**
+   returns to the bundled graphs. Up to 16 feeds can be displayed; at
+   capacity a new feed can replace a closed one, not an active one.
+3. Close Scope while Coder continues. Run `coder coderscope` or type
+   `/coderscope` in a terminal to reopen it. Relays for still-open chats
+   reconnect automatically with their labels and up to 2,048 buffered
+   packets. The desktop displays the latest 256 visits and flags incomplete
+   history. This is in-memory only; a fresh desktop resets camera positions.
+4. Switching to a different chat with `/new` or `/resume` ends the binding.
+   `/coderscope live` starts a **new** observation for subsequent turns,
+   not a replay of a saved session. Use it to recover from a lost relay.
+
+### Read a live graph
+
+- `Running` at `Coder.ask` means the send has not returned. It does not
+  reveal provider-internal status. Click the latest visit to locate it in
+  both panes. `Returned` is not verification. `FEED CLOSED` is an explicit
+  end of observation, not task success. `DISCONNECTED` leaves last-known
+  cards visible; they may no longer be current.
+- Times are elapsed dispatch durations on the terminal's monotonic clock.
+  Composite time includes children. Iterations count observed entries into
+  `Coder.edit` after turn admission, not retries or physical requests. An
+  incomplete count is a lower bound. **Pause view** does not pause Coder.
+- **Session** totals come from the existing meter after settlement. Input
+  includes cache reads and writes. `?` means unknown, not zero. Older saved
+  usage may lack write evidence. A plan equivalent is labeled **at API
+  prices**. Cost is never inferred from elapsed time or token count in Scope.
+
+This mode excludes Bash-capable chats, ACP, print tasks, manual `/compact`,
+lifecycle hooks and remote terminals. No tools or approval controls are
+available through Scope. See the [pairing boundary](scope-protocol.md#terminal-push-channel).
 
 ## Navigate the graphs
 

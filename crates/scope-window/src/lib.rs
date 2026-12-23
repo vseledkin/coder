@@ -5,6 +5,8 @@
 // Rust guideline compliant 2026-08-12
 
 pub mod dispatch;
+pub mod hub;
+pub mod packet;
 pub mod pair;
 
 use rustix::fs::{Mode, OFlags, open, openat};
@@ -32,6 +34,7 @@ pub fn focus(home: &Path) -> io::Result<bool> {
 #[derive(Debug)]
 pub struct Lease {
     file: File,
+    home: [u8; 16],
     seen: SystemTime,
 }
 
@@ -102,7 +105,11 @@ impl Lease {
             }
         }
         match lock {
-            Ok(()) => Ok(Some(Self { file, seen })),
+            Ok(()) => Ok(Some(Self {
+                file,
+                seen,
+                home: hub::binding(&metadata),
+            })),
             Err(fs::TryLockError::WouldBlock) => {
                 // Advance by at least one second even on coarse filesystems.
                 let next = seen

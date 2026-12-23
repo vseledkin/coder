@@ -5,6 +5,8 @@ import Coder.ScopeDispatch
 import Coder.ScopeCatalog
 import Coder.ScopeNavigation
 import Coder.ScopeAttach
+import Coder.ScopeTelemetry
+import Coder.ScopeHub
 import Coder.Release
 import Coder.ContextState
 import Coder.ContextPolicies

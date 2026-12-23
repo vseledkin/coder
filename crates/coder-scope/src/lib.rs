@@ -163,8 +163,8 @@ impl Scope {
             ui.heading(RichText::new("Coder Scope").color(LILAC));
             ui.separator();
             if let Some(feed) = &mut self.feed {
-                ui.label(if feed.terminal {
-                    "coder.sgl  /  TERMINAL · READ ONLY"
+                ui.label(if feed.alias.is_some() {
+                    "coder.sgl  /  TERMINAL"
                 } else {
                     "coder.sgl  /  SCRIPTED HOST"
                 });
@@ -180,6 +180,21 @@ impl Scope {
                     ui.ctx().request_repaint();
                 }
                 ui.monospace(format!("through {}", feed.cursor()));
+                if feed.alias.is_some() {
+                    ui.monospace(format!(
+                        "{}{} {}",
+                        if feed.incomplete { "≥" } else { "" },
+                        feed.iterations,
+                        if feed.iterations == 1 {
+                            "iteration"
+                        } else {
+                            "iterations"
+                        }
+                    ))
+                    .on_hover_text(
+                        "Observed Coder.edit entries · excludes retries and exhausted turns",
+                    );
+                }
                 let mut locate = None;
                 if let Some(v) = feed.visits.values().next_back() {
                     let (phase, color) = diagram::live_style(v.phase);
@@ -227,7 +242,7 @@ impl Scope {
                     } else if feed.paused {
                         "PAUSED VIEW"
                     } else if feed.pending() {
-                        if feed.terminal {
+                        if feed.alias.is_some() {
                             "CONNECTED"
                         } else {
                             "LIVE FIXTURE"
@@ -405,10 +420,14 @@ impl Scope {
                 .values()
                 .filter(|v| feed.name(v.site) == self.selected)
                 .count();
-            ui.label(format!(
-                "{}  ·  Control flow  ·  Purple: child call  ·  Cost unknown",
-                linked_label(linked)
-            ));
+            if feed.alias.is_some() {
+                ui.label(feed.summary()).on_hover_text("Cumulative through the last settled turn. ? = unknown. Cache reads and writes are included in input.");
+            } else {
+                ui.label(format!(
+                    "{}  ·  Control flow  ·  Purple: child call  ·  Cost unknown",
+                    linked_label(linked)
+                ));
+            }
         }
         self.draw_activity(ui);
     }
@@ -580,7 +599,51 @@ impl Desktop {
             browser: None,
         }
     }
+    // Index zero belongs to the offline examples. Never displace a live
+    // observer to admit another connection, even if its alias matches.
+    fn slot(&self, alias: u64) -> Option<usize> {
+        if let Some((index, feed)) = self
+            .runs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| Some((i, s.feed.as_ref()?)))
+            .find(|(_, feed)| feed.alias == Some(alias))
+        {
+            return feed.disconnected.then_some(index);
+        }
+        if self.runs.len() <= 16 {
+            return Some(self.runs.len());
+        }
+        self.runs
+            .iter()
+            .position(|s| s.feed.as_ref().is_some_and(|f| f.ended))
+    }
+    fn connect(&mut self, incoming: live::Incoming) {
+        let Some(slot) = self.slot(incoming.alias) else {
+            return;
+        };
+        let Some(feed) = incoming.start() else {
+            return;
+        };
+        let mut run = Scope::new(Example::Coder);
+        run.feed = Some(feed);
+        run.right.follow = true;
+        if slot == self.runs.len() {
+            self.runs.push(run)
+        } else {
+            self.runs[slot] = run;
+        }
+        if let Some(browser) = &mut self.browser {
+            browser.reveal();
+        }
+        self.runs[self.current].left.pane.close();
+        self.runs[self.current].right.close();
+        self.current = slot;
+    }
     fn draw(&mut self, ui: &mut Ui) {
+        if let Some(incoming) = self.browser.as_mut().and_then(browser::Browser::incoming) {
+            self.connect(incoming);
+        }
         for scope in &mut self.runs {
             if let Some(feed) = &mut scope.feed {
                 feed.poll();
@@ -611,9 +674,9 @@ impl Desktop {
             return;
         }
         if let Some(browser) = &mut self.browser {
-            browser.draw(ui);
+            browser.draw(ui, &self.runs, &mut self.current);
         }
-        if self.runs.len() > 1 {
+        if self.browser.is_none() && self.runs.len() > 1 {
             egui::Panel::top("runs").show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for i in 0..self.runs.len() {
@@ -823,5 +886,43 @@ mod tests {
             desktop.runs[0].feed.as_ref().unwrap().visits[&1].phase,
             State::Returned
         );
+    }
+}
+
+#[test]
+fn live_slots_reserve_active_sessions_and_reconnect_by_alias() {
+    let mut desktop = Desktop::new(vec![]);
+    let add = |desktop: &mut Desktop, id| {
+        let (_, mut feed) = live::channel(id, 64).unwrap();
+        feed.alias = Some(id);
+        let mut scope = Scope::new(Example::Coder);
+        scope.feed = Some(feed);
+        desktop.runs.push(scope);
+    };
+    let mut observed = vec![desktop.slot(11)];
+    add(&mut desktop, 11);
+    observed.push(desktop.slot(11));
+    observed.push(desktop.slot(12));
+    add(&mut desktop, 12);
+    desktop.runs[1].feed.as_mut().unwrap().disconnected = true;
+    observed.push(desktop.slot(11));
+    desktop.runs[1].feed.as_mut().unwrap().disconnected = false;
+    for id in 13..=26 {
+        add(&mut desktop, id);
+    }
+    observed.push(desktop.slot(27));
+    desktop.runs[5].feed.as_mut().unwrap().ended = true;
+    observed.push(desktop.slot(27));
+    observed.push(desktop.slot(12));
+    let rows: Vec<_> = observed
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| [i + 1, s.unwrap_or_default()])
+        .collect();
+    assert_eq!(rows[5], [6, 5]);
+    if let Some(dir) = std::env::var_os("SCOPE_TEST_RECEIPTS") {
+        let file =
+            std::fs::File::create_new(std::path::Path::new(&dir).join("scopeHub.json")).unwrap();
+        serde_json::to_writer(file, &rows).unwrap();
     }
 }

@@ -15,29 +15,29 @@ use std::{
 };
 
 // Distinct from the general discovery/pull protocol. One immutable revision.
-const VERSION: &[u8] = b"scope-terminal/1:";
+const VERSION: &[u8] = b"scope-terminal/2:";
 const TIMEOUT: Duration = Duration::from_secs(2);
 
-fn rejected() -> io::Error {
+pub(super) fn rejected() -> io::Error {
     io::ErrorKind::PermissionDenied.into()
 }
 
 #[cfg(target_os = "macos")]
-fn credentials(stream: &UnixStream) -> io::Result<(u32, i32)> {
+pub(super) fn credentials(stream: &UnixStream) -> io::Result<(u32, i32)> {
     use nix::sys::socket::{getsockopt, sockopt::LocalPeerPid};
     let (uid, _) = nix::unistd::getpeereid(stream)?;
     Ok((uid.as_raw(), getsockopt(stream, LocalPeerPid)?))
 }
 
 #[cfg(target_os = "linux")]
-fn credentials(stream: &UnixStream) -> io::Result<(u32, i32)> {
+pub(super) fn credentials(stream: &UnixStream) -> io::Result<(u32, i32)> {
     use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
     let peer = getsockopt(stream, PeerCredentials)?;
     Ok((peer.uid(), peer.pid()))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn credentials(_: &UnixStream) -> io::Result<(u32, i32)> {
+pub(super) fn credentials(_: &UnixStream) -> io::Result<(u32, i32)> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
@@ -57,7 +57,7 @@ fn matches_peer(uid: u32, pid: i32, expected: u32) -> bool {
     expected > 1 && uid == Uid::effective().as_raw() && u32::try_from(pid).ok() == Some(expected)
 }
 
-fn check(stream: &UnixStream, expected: u32) -> io::Result<()> {
+pub(super) fn check(stream: &UnixStream, expected: u32) -> io::Result<()> {
     let (uid, pid) = credentials(stream)?;
     if !matches_peer(uid, pid, expected) {
         return Err(rejected());
@@ -69,7 +69,7 @@ fn check(stream: &UnixStream, expected: u32) -> io::Result<()> {
     stream.set_write_timeout(Some(TIMEOUT))
 }
 
-fn expect(stream: &mut UnixStream, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn expect(stream: &mut UnixStream, bytes: &[u8]) -> io::Result<()> {
     let mut buf = [0; 64];
     let dst = buf.get_mut(..bytes.len()).ok_or_else(rejected)?;
     stream.read_exact(dst)?;

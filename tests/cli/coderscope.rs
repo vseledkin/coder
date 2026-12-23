@@ -48,22 +48,30 @@ fn opens_sessions_locally_from_console_and_subcommand() {
 #[test]
 fn live_opt_in_refuses_unsafe_terminals_before_launch() {
     const GRAPH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl");
-    for context in ["off", "hooks", "SSH_TTY", "CI"] {
+    for context in ["off", "hooks", "SSH_TTY", "CI", "bash"] {
         let f = Fixture::new();
         let home = f.home.path();
         fs::set_permissions(home, fs::Permissions::from_mode(0o700)).unwrap();
         let mut window = scope_window::Lease::acquire(home).unwrap().unwrap();
         let mut config = json!({"provider":"openai-responses","api_base":f.base,"auth":"none","model":"unpriced-local","stream":false,"session_titles":"off","project_instructions":false,"mid_turn_steering":false});
+        if context == "bash" {
+            config["projects"] =
+                json!({(home.canonicalize().unwrap().to_str().unwrap()):"trusted"});
+        }
         if context == "hooks" {
             config["hooks"] = json!({});
         }
         fs::write(home.join("config.json"), config.to_string()).unwrap();
-        let mut command = f.cmd(&[
-            "--session-program",
-            GRAPH,
-            "--scope",
-            if context == "off" { "off" } else { "on" },
-        ]);
+        let mut command = if context == "bash" {
+            f.cmd(&["--terminal-program", GRAPH, "--allow-bash"])
+        } else {
+            f.cmd(&[
+                "--session-program",
+                GRAPH,
+                "--scope",
+                if context == "off" { "off" } else { "on" },
+            ])
+        };
         if matches!(context, "SSH_TTY" | "CI") {
             command.env(context, "1");
         }
@@ -71,11 +79,14 @@ fn live_opt_in_refuses_unsafe_terminals_before_launch() {
         drop(command); // Release the test parent's copies of the PTY slave.
 
         terminal.wait("Ask anything");
-        if context == "off" {
+        if context == "bash" {
+            terminal.wait("Bash enabled");
+        }
+        if matches!(context, "off" | "bash") {
             terminal.send("/coderscope live\r");
         }
         terminal.wait("Use a local tool-free");
-        assert!(!terminal.finish().contains("Live Scope attached"));
+        assert!(!terminal.finish().contains("Live Scope relay attached"));
         assert!(!window.requested());
         assert!(f.server.try_recv().unwrap().is_none());
     }

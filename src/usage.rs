@@ -64,6 +64,8 @@ pub struct Meter {
     input: u64,
     cached: u64,
     written: u64,
+    // Older snapshots cannot distinguish omitted writes from a measured zero.
+    writes_measured: bool,
     output: u64,
     reasoning: u64,
     cost: f64,
@@ -246,6 +248,7 @@ impl Meter {
             input: 0,
             cached: 0,
             written: 0,
+            writes_measured: true,
             output: 0,
             reasoning: 0,
             cost: 0.0,
@@ -312,6 +315,7 @@ impl Meter {
         self.output = count("output_tokens");
         self.cached = count("cached_tokens");
         self.written = count("cache_write_tokens");
+        self.writes_measured = self.calls == 0 && self.written == 0;
         self.reasoning = count("reasoning_tokens");
         self.cost = evidence::amount(&meta["cost_usd"]).unwrap_or_default();
         self.limit_extra = evidence::amount(&meta["cost_limit_extra_usd"]).unwrap_or_default();
@@ -367,6 +371,14 @@ impl Meter {
         let cache_measured = split.as_ref().is_some_and(|s| s.measured || s.total == 0);
         let complete = split.is_some() && output.is_some();
         self.complete &= complete;
+        let details = if u["input_tokens_details"].is_null() {
+            &u["prompt_tokens_details"]
+        } else {
+            &u["input_tokens_details"]
+        };
+        self.writes_measured &= input == Some(0)
+            || details["cache_write_tokens"].is_u64()
+            || u["cache_creation_input_tokens"].is_u64();
         self.input = self.input.saturating_add(input.unwrap_or_default());
         self.output = self.output.saturating_add(output.unwrap_or_default());
         if let Some(parts) = &split {
