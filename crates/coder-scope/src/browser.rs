@@ -2,7 +2,10 @@
 
 // Rust guideline compliant 2026-08-12
 
-use crate::catalog::{self, Entry};
+use crate::{
+    catalog::{self, Entry},
+    theme::{self, Palette},
+};
 use eframe::egui::{self, Ui, ViewportCommand};
 use scope_window::Lease;
 use std::{
@@ -25,6 +28,7 @@ pub(crate) struct Browser {
     failed: bool,
     query: String,
     terminal_only: bool,
+    saved: Option<String>,
 }
 
 impl Browser {
@@ -34,6 +38,10 @@ impl Browser {
             .map(PathBuf::from)
             .or_else(|| env::home_dir().map(|h| h.join(".coder")))
             .ok_or(io::ErrorKind::NotFound)?;
+        Self::at(home, show)
+    }
+
+    fn at(home: PathBuf, show: bool) -> io::Result<Option<Self>> {
         if show && !home.try_exists()? {
             fs::DirBuilder::new()
                 .recursive(true)
@@ -57,6 +65,7 @@ impl Browser {
             failed: false,
             query: String::new(),
             terminal_only: false,
+            saved: None,
         };
         if show {
             browser.refresh();
@@ -64,6 +73,9 @@ impl Browser {
         Ok(Some(browser))
     }
 
+    pub(crate) fn home(&self) -> &std::path::Path {
+        &self.home
+    }
     pub(crate) fn incoming(&mut self) -> Option<crate::live::Incoming> {
         self.inbox.as_ref()?.try_recv().ok()
     }
@@ -108,6 +120,9 @@ impl Browser {
                 result => {
                     self.failed = !matches!(result, Ok(Ok(_)));
                     self.entries = result.ok().and_then(Result::ok).unwrap_or_default();
+                    if self.selected().is_none() {
+                        self.saved = None;
+                    }
                     self.pending = None;
                     if std::mem::take(&mut self.again) {
                         self.refresh();
@@ -119,13 +134,14 @@ impl Browser {
     }
 
     pub(crate) fn draw(&mut self, ui: &mut Ui, runs: &[crate::Scope], current: &mut usize) {
-        use egui::{Color32, Frame, Id, Margin, Panel, Rect, Stroke, vec2};
+        let palette = Palette::of(ui);
+        use egui::{Frame, Id, Margin, Panel, Rect, Stroke, vec2};
         let shortcut = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::B));
         let mut toggle = false;
         Panel::top("workspace")
             .frame(
                 Frame::NONE
-                    .fill(crate::hud::SURFACE)
+                    .fill(palette.surface)
                     .inner_margin(Margin::symmetric(8, 4)),
             )
             .show(ui, |ui| {
@@ -136,11 +152,17 @@ impl Browser {
                     toggle = button.clicked();
                     ui.separator();
                     ui.weak("Local only  /  Read-only");
-                    if let Some(feed) = &runs[*current].feed {
+                    if self.saved.is_some() {
+                        ui.separator();
+                        ui.label("Saved session");
+                    } else if let Some(feed) = &runs[*current].feed {
                         ui.separator();
                         ui.monospace(feed.label());
                         ui.label(feed.status());
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        theme::switch(ui, Some(&self.home))
+                    });
                 });
             });
         if shortcut || toggle {
@@ -161,7 +183,7 @@ impl Browser {
         Panel::left(id)
             .resizable(true)
             .show_separator_line(false)
-            .frame(Frame::NONE.fill(crate::hud::SURFACE).inner_margin(Margin {
+            .frame(Frame::NONE.fill(palette.surface).inner_margin(Margin {
                 left: 1,
                 right: 4,
                 top: 0,
@@ -188,7 +210,19 @@ impl Browser {
                                             || "Offline examples".into(),
                                             |f| format!("{}  ·  {}", f.label(), f.status()),
                                         );
-                                        ui.selectable_value(current, index, label);
+                                        let selected = self.saved.is_none() && *current == index;
+                                        if row(
+                                            ui,
+                                            egui::Id::unique(("scope-terminal", index)),
+                                            &label,
+                                            None,
+                                            selected,
+                                        )
+                                        .clicked()
+                                        {
+                                            *current = index;
+                                            self.saved = None;
+                                        }
                                     }
                                 });
                             ui.separator();
@@ -206,9 +240,9 @@ impl Browser {
                             .is_some_and(|p| sash.expand2(vec2(2., 0.)).contains(p))
                     })
                 {
-                    painter.rect_filled(sash, 0, crate::hud::ACCENT);
+                    painter.rect_filled(sash, 0, palette.accent);
                 } else {
-                    let ink = Color32::from_rgb(238, 244, 244);
+                    let ink = palette.ink;
                     for x in [sash.left() + 0.5, sash.right() - 0.5] {
                         painter.vline(x, sash.y_range(), Stroke::new(1., ink.gamma_multiply(0.08)));
                     }
@@ -240,10 +274,10 @@ impl Browser {
                 .desired_width(ui.available_width()),
         );
         ui.checkbox(&mut self.terminal_only, "Interactive only");
-        ui.weak("Latest 100 · Not live connections");
+        ui.weak("Latest 100 · Select for details");
         ui.separator();
         if self.failed {
-            ui.colored_label(egui::Color32::LIGHT_RED, "Cannot read session metadata.");
+            ui.colored_label(Palette::of(ui).danger, "Cannot read session metadata.");
             return;
         }
         if self.entries.is_empty() {
@@ -262,35 +296,171 @@ impl Browser {
                         continue;
                     }
                     count += 1;
-                    let time = chrono::DateTime::from_timestamp_millis(e.updated)
-                        .map(|t| {
-                            t.with_timezone(&chrono::Local)
-                                .format("%Y-%m-%d  %H:%M")
-                                .to_string()
-                        })
-                        .unwrap_or_else(|| "Unknown time".into());
-                    ui.add_space(4.);
-                    ui.label(
-                        egui::RichText::new(&e.id)
-                            .monospace()
-                            .size(12.)
-                            .color(crate::hud::ACCENT),
-                    );
-                    ui.weak(time);
-                    ui.small(match (e.interactive, e.agent) {
-                        (true, true) => "Interactive · Agent on",
-                        (true, false) => "Interactive · Agent off",
-                        (false, true) => "Non-interactive · Agent on",
-                        (false, false) => "Non-interactive · Agent off",
-                    });
-                    ui.add_space(3.);
-                    ui.separator();
+                    let meta = format!("{}\n{}", timestamp(e), kind(e));
+                    let selected = self.saved.as_ref() == Some(&e.id);
+                    if row(
+                        ui,
+                        egui::Id::unique(("scope-saved", &e.id)),
+                        &e.id,
+                        Some(&meta),
+                        selected,
+                    )
+                    .clicked()
+                    {
+                        self.saved = Some(e.id.clone());
+                    }
                 }
                 if count == 0 {
                     ui.weak("No matches.");
                 }
             });
     }
+    fn selected(&self) -> Option<&Entry> {
+        let id = self.saved.as_ref()?;
+        self.entries.iter().find(|entry| &entry.id == id)
+    }
+
+    // A catalog ID is not a live alias. Never infer a feed from timestamps
+    // or show the previous graph under another session's name.
+    pub(crate) fn details(&mut self, ui: &mut Ui) -> bool {
+        let Some(entry) = self.selected() else {
+            return false;
+        };
+        let palette = Palette::of(ui);
+        let mut back = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let frame = egui::Frame::NONE.fill(palette.canvas).inner_margin(24);
+        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("saved-details")
+                .show(ui, |ui| {
+                    ui.set_max_width(ui.available_width().min(580.));
+                    back |= ui.button("Back to graph").clicked();
+                    ui.add_space(14.);
+                    ui.heading("Saved session");
+                    ui.add_space(8.);
+                    let card = egui::Frame::NONE
+                        .fill(palette.raised)
+                        .corner_radius(10)
+                        .stroke(egui::Stroke::new(1., palette.line))
+                        .inner_margin(18);
+                    card.show(ui, |ui| session_card(ui, entry));
+                    ui.add_space(12.);
+                    ui.strong("No recorded activity graph");
+                    ui.label(concat!(
+                        "Scope keeps live activity in memory only. To watch a connected ",
+                        "chat, select its Live label under Terminal sessions."
+                    ));
+                });
+        });
+        if back {
+            self.saved = None;
+            ui.ctx().request_repaint();
+        }
+        true
+    }
+}
+
+fn session_card(ui: &mut Ui, entry: &Entry) {
+    ui.set_min_width(ui.available_width());
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            egui::RichText::new(&entry.id)
+                .monospace()
+                .size(17.)
+                .color(Palette::of(ui).accent),
+        );
+        if ui.button("Copy ID").clicked() {
+            ui.ctx().copy_text(entry.id.clone());
+        }
+    });
+    ui.add_space(6.);
+    ui.label(format!("Updated  ·  {}", timestamp(entry)));
+    ui.label(kind(entry));
+    ui.separator();
+    ui.label("Resume in a terminal");
+    let cmd = format!("coder --resume {}", entry.id);
+    ui.horizontal_wrapped(|ui| {
+        ui.code(&cmd);
+        if ui.button("Copy command").clicked() {
+            ui.ctx().copy_text(cmd);
+        }
+    });
+}
+
+fn kind(entry: &Entry) -> &'static str {
+    match (entry.interactive, entry.agent) {
+        (true, true) => "Interactive · Agent on",
+        (true, false) => "Interactive · Agent off",
+        (false, true) => "Non-interactive · Agent on",
+        (false, false) => "Non-interactive · Agent off",
+    }
+}
+fn timestamp(entry: &Entry) -> String {
+    chrono::DateTime::from_timestamp_millis(entry.updated)
+        .map(|t| {
+            t.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d  %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|| "Unknown time".into())
+}
+
+// One focus target for the entire row. IDs survive filtering and resorting.
+fn row(
+    ui: &mut Ui,
+    id: egui::Id,
+    title: &str,
+    meta: Option<&str>,
+    selected: bool,
+) -> egui::Response {
+    use egui::{Align2, FontId, Sense, Stroke, StrokeKind, vec2};
+    let palette = Palette::of(ui);
+    let height = if meta.is_some() { 68. } else { 34. };
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, title));
+    if ui.is_rect_visible(rect) {
+        let active = response.hovered() || response.has_focus();
+        let bg = if selected {
+            palette.selected
+        } else if active {
+            palette.soft
+        } else {
+            palette.raised
+        };
+        let border = if selected || response.has_focus() {
+            palette.accent
+        } else if active {
+            palette.rim
+        } else {
+            palette.line
+        };
+        let p = ui.painter_at(rect);
+        p.rect(rect, 8, bg, Stroke::new(1., border), StrokeKind::Inside);
+        let font = if meta.is_some() {
+            FontId::monospace(12.)
+        } else {
+            FontId::proportional(13.)
+        };
+        let color = if selected {
+            palette.accent
+        } else {
+            palette.ink
+        };
+        let mut job = egui::text::LayoutJob::simple_singleline(title.into(), font, color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width((rect.width() - 18.).max(1.));
+        p.galley(rect.min + vec2(9., 9.), p.layout_job(job), color);
+        if let Some(text) = meta {
+            p.text(
+                rect.min + vec2(9., 27.),
+                Align2::LEFT_TOP,
+                text,
+                FontId::proportional(12.),
+                palette.muted,
+            );
+        }
+    }
+    response.on_hover_text(title)
 }
 
 #[cfg(test)]
@@ -381,3 +551,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod interaction;

@@ -522,6 +522,10 @@ These are not additional Full benchmark cases.
   window captures with disposable metadata: resizing, collapse, activation,
   zoom steps, position-only and zoom-only resets and split-view return.
   [Model and observation limits](../verification/README.md#scope-desktop-controls).
+- [x] **09.3c** [Light, Dark and System appearance](coder-scope.md#appearance)
+  across both panes and the desktop. Select a live row for its feed, or a
+  saved row for metadata and a copyable resume command. The viewer does not
+  execute commands or recover graphs from saved metadata.
 - [x] **09.4a** [Opt-in dispatch taps](../crates/sigil-runtime/src/text.rs),
   [bounded publication](../crates/coder-observe/src/producer.rs) and an
   [allowlisted local channel](../crates/coder-scope/src/live.rs). No CLI

@@ -1989,6 +1989,16 @@ installation prefix. No provider traffic outside localhost or cost claim.
 
 ### Scope desktop controls
 
+[ScopeWorkspace](Coder/ScopeWorkspace.lean) models appearance resolution
+and session selection independently of rendering. [Headless clicks](../crates/coder-scope/src/browser/interaction.rs)
+exercise the actual desktop widgets. `scopeAppearance` records nine triples:
+preference (1 light, 2 dark, 3 system), OS tone (0 unknown, 1 light, 2 dark),
+and observed panel tone. `scopeSelection` records step, graph slot (0 offline)
+and saved ID suffix (0 no detail) across row clicks, reordering and removal.
+Five mutations challenge explicit and automatic appearance, saved ID changes,
+return to a live graph and stale details. These checks do not establish
+pixel-perfect rendering, OS delivery of theme changes or access to a live feed.
+
 [ScopeCatalog](Coder/ScopeCatalog.lean) specifies a metadata-only projection,
 ordering by descending update time and ID, top-100 retention and the three
 window activation results. The model sorts a full eligible list recursively;

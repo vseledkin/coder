@@ -8,23 +8,17 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 
-pub(crate) const LILAC: Color32 = Color32::from_rgb(196, 166, 255);
-pub(crate) const MINT: Color32 = Color32::from_rgb(119, 225, 195);
-const MUTED: Color32 = Color32::from_rgb(164, 187, 205);
-const AMBER: Color32 = Color32::from_rgb(255, 201, 126);
-const RED: Color32 = Color32::from_rgb(255, 135, 142);
-const SLATE: Color32 = Color32::from_rgb(116, 147, 170);
-const INK: Color32 = Color32::from_rgb(20, 31, 42);
+use crate::theme::Palette;
 
-pub(crate) fn style(phase: Phase) -> (&'static str, Color32) {
+pub(crate) fn style(palette: Palette, phase: Phase) -> (&'static str, Color32) {
     match phase {
-        Phase::Running => ("Running", AMBER),
-        Phase::Waiting => ("Waiting", AMBER),
-        Phase::Failed => ("Failed", RED),
-        Phase::Verified => ("Verified", MINT),
-        Phase::Cancelled => ("Canceled", MUTED),
-        Phase::Denied => ("Denied", RED),
-        Phase::Returned => ("Returned", MINT),
+        Phase::Running => ("Running", palette.warning),
+        Phase::Waiting => ("Waiting", palette.warning),
+        Phase::Failed => ("Failed", palette.danger),
+        Phase::Verified => ("Verified", palette.relation),
+        Phase::Cancelled => ("Canceled", palette.muted),
+        Phase::Denied => ("Denied", palette.danger),
+        Phase::Returned => ("Returned", palette.relation),
     }
 }
 
@@ -120,9 +114,10 @@ impl Pane {
             self.full = Some(Camera::default());
             ui.ctx().request_repaint();
         }
-        paint.rect_filled(area, if expanded { 0 } else { 8 }, INK);
+        let palette = Palette::of(ui);
+        paint.rect_filled(area, if expanded { 0 } else { 8 }, palette.canvas);
         if response.has_focus() {
-            paint.rect_stroke(area, 0, Stroke::new(2., hud::ACCENT), StrokeKind::Inside);
+            paint.rect_stroke(area, 0, Stroke::new(2., palette.accent), StrokeKind::Inside);
         }
         let step = (24. * zoom).clamp(15., 42.);
         let dots = |min: f32, max: f32, at: f32| {
@@ -131,10 +126,11 @@ impl Pane {
         };
         for x in dots(area.left(), area.right(), origin.x) {
             for y in dots(area.top(), area.bottom(), origin.y) {
-                paint.circle_filled(pos2(x, y), 1., Color32::from_rgb(45, 64, 79));
+                paint.circle_filled(pos2(x, y), 1., palette.line);
             }
         }
         Canvas {
+            palette,
             response,
             paint,
             origin,
@@ -144,6 +140,7 @@ impl Pane {
 }
 
 struct Canvas {
+    palette: Palette,
     response: egui::Response,
     paint: Painter,
     origin: Pos2,
@@ -188,7 +185,8 @@ impl Canvas {
             let font = FontId::monospace((11.5 * self.zoom).clamp(10., 17.));
             let galley = self.paint.layout_no_wrap(label.into(), font, color);
             let rect = Rect::from_center_size(at, galley.size());
-            self.paint.rect_filled(rect.expand(3.), 3, INK);
+            self.paint
+                .rect_filled(rect.expand(3.), 3, self.palette.canvas);
             self.paint.galley(rect.min, galley, color);
         }
     }
@@ -202,11 +200,11 @@ impl Canvas {
             rect,
             8,
             if selected {
-                Color32::from_rgb(53, 43, 83)
+                self.palette.selected
             } else if hover {
-                Color32::from_rgb(42, 65, 80)
+                self.palette.soft
             } else {
-                Color32::from_rgb(31, 48, 63)
+                self.palette.raised
             },
         );
         self.paint.rect_stroke(
@@ -214,7 +212,7 @@ impl Canvas {
             8,
             Stroke::new(
                 if selected || hover { 2.5 } else { 1.2 },
-                if selected { LILAC } else { color },
+                if selected { self.palette.accent } else { color },
             ),
             StrokeKind::Inside,
         );
@@ -237,7 +235,7 @@ impl Canvas {
                 title,
                 FontId::proportional((16. * self.zoom).clamp(12., 34.)),
                 if lines { -dy } else { 0. },
-                Color32::WHITE,
+                self.palette.ink,
             );
             if lines {
                 let font = if self.zoom < 0.8 {
@@ -249,8 +247,8 @@ impl Canvas {
                     detail,
                     font,
                     dy,
-                    if selected && color == MUTED {
-                        LILAC
+                    if selected && color == self.palette.muted {
+                        self.palette.accent
                     } else {
                         color
                     },
@@ -314,13 +312,13 @@ impl DefinitionPane {
             let b = &graph.sites[e.to];
             let active = selected == a.name || selected == b.name;
             let color = if e.data {
-                MINT
+                c.palette.relation
             } else if active {
-                LILAC
+                c.palette.call
             } else if b.kind.starts_with("Fail:") {
-                RED
+                c.palette.danger
             } else {
-                SLATE
+                c.palette.faint
             };
             let (p, q) = (a.pos, b.pos);
             if q.y > p.y && q.y - p.y < 145. {
@@ -375,11 +373,11 @@ impl DefinitionPane {
                 n.kind.clone()
             };
             let color = if n.kind.starts_with("Fail:") {
-                RED
+                c.palette.danger
             } else if visits > 0 {
-                MINT
+                c.palette.relation
             } else {
-                MUTED
+                c.palette.muted
             };
             if c.card(n.pos, &title, &detail, color, n.name == selected) {
                 return Some((i, c.response.double_clicked()));
@@ -423,10 +421,10 @@ pub(crate) fn activity(
         .enumerate()
     {
         let y = lane as f32 * 178.;
-        c.label(pos2(-18., y - 66.), name, 16., MUTED);
+        c.label(pos2(-18., y - 66.), name, 16., c.palette.muted);
         c.paint.line_segment(
             [c.at(pos2(-120., y)), c.at(pos2(bounds.right() - 32., y))],
-            Stroke::new(1., SLATE),
+            Stroke::new(1., c.palette.faint),
         );
     }
     for v in r.visible(cursor) {
@@ -454,7 +452,11 @@ pub(crate) fn activity(
             };
             c.path(
                 &[a, pos2(x, a.y), pos2(x, b.y), b],
-                if v.retry_of.is_some() { AMBER } else { MUTED },
+                if v.retry_of.is_some() {
+                    c.palette.warning
+                } else {
+                    c.palette.muted
+                },
                 &label,
                 true,
             );
@@ -462,7 +464,7 @@ pub(crate) fn activity(
     }
     for v in r.visible(cursor) {
         let p = coords[&v.id];
-        let (state, color) = style(v.at(cursor));
+        let (state, color) = style(c.palette, v.at(cursor));
         let detail = format!("{state} · {} ms", cursor.min(v.end) - v.start);
         let title = format!(
             "#{}  {}",
@@ -484,7 +486,7 @@ pub(crate) fn activity(
                     number(v.output)
                 ),
                 14.,
-                MUTED,
+                c.palette.muted,
             );
         }
     }
@@ -495,7 +497,10 @@ pub(crate) fn number(n: Option<u64>) -> String {
     n.map_or_else(|| "unknown".into(), |n| n.to_string())
 }
 
-pub(crate) fn live_style(state: coder_observe::stream::State) -> (&'static str, Color32) {
+pub(crate) fn live_style(
+    palette: Palette,
+    state: coder_observe::stream::State,
+) -> (&'static str, Color32) {
     use coder_observe::stream::State;
     let phase = match state {
         State::Running => Phase::Running,
@@ -506,7 +511,7 @@ pub(crate) fn live_style(state: coder_observe::stream::State) -> (&'static str, 
         State::Verified => Phase::Verified,
         State::Cancelled => Phase::Cancelled,
     };
-    style(phase)
+    style(palette, phase)
 }
 
 // Wrap the Coder spine at three columns. The child of a composite occupies
@@ -593,10 +598,10 @@ pub(crate) fn live(
         let p = coords[&from];
         let q = coords[&visit.id];
         let color = match visit.phase {
-            coder_observe::stream::State::Failed => RED,
-            coder_observe::stream::State::Running => AMBER,
-            _ if call => LILAC,
-            _ => MINT,
+            coder_observe::stream::State::Failed => c.palette.danger,
+            coder_observe::stream::State::Running => c.palette.warning,
+            _ if call => c.palette.call,
+            _ => c.palette.relation,
         };
         let label = if call { "call" } else { "" };
         if q.y == p.y {
@@ -631,7 +636,7 @@ pub(crate) fn live(
     }
     for v in feed.visits.values() {
         let pos = coords[&v.id];
-        let (state, color) = live_style(v.phase);
+        let (state, color) = live_style(c.palette, v.phase);
         let name = feed.name(v.site);
         if c.card(
             pos,

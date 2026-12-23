@@ -7,6 +7,7 @@ import Coder.ScopeNavigation
 import Coder.ScopeAttach
 import Coder.ScopeTelemetry
 import Coder.ScopeHub
+import Coder.ScopeWorkspace
 import Coder.Release
 import Coder.ContextState
 import Coder.ContextPolicies

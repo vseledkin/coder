@@ -7,10 +7,8 @@ use eframe::egui::{
     vec2,
 };
 
-pub(crate) const SURFACE: Color32 = Color32::from_rgb(13, 21, 24);
-pub(crate) const ACCENT: Color32 = Color32::from_rgb(212, 175, 102);
-const INK: Color32 = Color32::from_rgb(238, 244, 244);
-const MUTED: Color32 = Color32::from_rgb(155, 176, 181);
+use crate::theme::Palette;
+
 const STEP: f32 = 26.;
 const GAP: f32 = 4.;
 
@@ -47,22 +45,28 @@ fn shadow(p: &Painter, r: Rect, radius: u8, y: i8, blur: u8, alpha: u8) {
 }
 
 // Use a single rounded gradient mesh for the soft bevel, with inset edges.
-fn surface(p: &Painter, r: Rect, hover: bool, down: bool) {
+pub(crate) fn surface(p: &Painter, palette: Palette, r: Rect, hover: bool, down: bool) {
     if down {
-        p.rect_filled(r, 6, Color32::from_rgb(22, 36, 40));
+        p.rect_filled(r, 6, palette.soft);
         p.hline(
             r.shrink(3.).x_range(),
             r.top() + 1.,
-            Stroke::new(1., Color32::from_black_alpha(102)),
+            Stroke::new(1., palette.rim),
         );
         return;
     }
     let (a, b) = if hover {
         shadow(p, r, 6, 3, 8, 76);
-        (Color32::from_rgb(51, 62, 65), Color32::from_rgb(18, 30, 34))
+        (
+            palette.soft.lerp_to_gamma(palette.ink, 0.06),
+            palette.raised,
+        )
     } else {
         shadow(p, r, 6, 2, 5, 56);
-        (Color32::from_rgb(37, 48, 52), Color32::from_rgb(24, 40, 44))
+        (
+            palette.raised.lerp_to_gamma(Color32::WHITE, 0.06),
+            palette.soft,
+        )
     };
     let mut mesh = egui::Mesh::default();
     let offsets = [0., 0.46, 1.76, 3.70, 6.];
@@ -110,13 +114,19 @@ fn button(ui: &mut Ui, id: Id, r: Rect, action: Action, zoom: f32) -> bool {
         .on_hover_text(action.label());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, action.label()));
     let p = ui.painter();
+    let palette = Palette::of(ui);
     surface(
         p,
+        palette,
         r,
         response.hovered(),
         response.is_pointer_button_down_on(),
     );
-    let color = if response.hovered() { INK } else { MUTED };
+    let color = if response.hovered() {
+        palette.ink
+    } else {
+        palette.muted
+    };
     let c = r.center();
     let stroke = Stroke::new(1.2, color);
     match action {
@@ -137,8 +147,8 @@ fn button(ui: &mut Ui, id: Id, r: Rect, action: Action, zoom: f32) -> bool {
             );
         }
         Action::Recenter => {
-            p.circle_stroke(c, 5.5, Stroke::new(1.4, ACCENT));
-            p.circle_filled(c, 1.8, ACCENT);
+            p.circle_stroke(c, 5.5, Stroke::new(1.4, palette.accent));
+            p.circle_filled(c, 1.8, palette.accent);
         }
         Action::Close => {
             for v in [vec2(3.5, 3.5), vec2(3.5, -3.5)] {
@@ -197,12 +207,13 @@ pub(crate) fn toolbar(ui: &Ui, id: Id, bounds: Rect, zoom: f32, expanded: bool) 
         .show(ui.ctx(), |ui| {
             ui.set_min_size(pill.size());
             let p = ui.painter();
+            let palette = Palette::of(ui);
             shadow(p, pill, 9, 2, 8, 64);
             p.rect(
                 pill,
                 9,
-                SURFACE,
-                Stroke::new(1., Color32::from_rgb(28, 45, 50)),
+                palette.surface,
+                Stroke::new(1., palette.line),
                 StrokeKind::Inside,
             );
             let mut clicked = None;

@@ -11,12 +11,14 @@ mod hud;
 pub mod live;
 #[cfg(test)]
 mod pressure;
+mod theme;
 
 use coder_observe::{Phase, Replay};
 use definition::Definitions;
-use diagram::{DefinitionPane, LILAC, MINT, Pane, number, style};
-use eframe::egui::{self, Color32, RichText, Ui, vec2};
+use diagram::{DefinitionPane, Pane, number, style};
+use eframe::egui::{self, RichText, Ui, vec2};
 use std::time::Duration;
+use theme::Palette;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Example {
@@ -158,9 +160,10 @@ impl Scope {
         }
     }
     fn header(&mut self, ui: &mut Ui) {
+        let palette = Palette::of(ui);
         ui.add_space(7.);
         ui.horizontal_wrapped(|ui| {
-            ui.heading(RichText::new("Coder Scope").color(LILAC));
+            ui.heading(RichText::new("Coder Scope").color(palette.accent));
             ui.separator();
             if let Some(feed) = &mut self.feed {
                 ui.label(if feed.alias.is_some() {
@@ -197,7 +200,7 @@ impl Scope {
                 }
                 let mut locate = None;
                 if let Some(v) = feed.visits.values().next_back() {
-                    let (phase, color) = diagram::live_style(v.phase);
+                    let (phase, color) = diagram::live_style(palette, v.phase);
                     let name = feed.name(v.site);
                     if ui
                         .button(RichText::new(format!("#{} {name} · {phase}", v.id)).color(color))
@@ -209,7 +212,7 @@ impl Scope {
                     }
                 }
                 if feed.incomplete {
-                    ui.colored_label(Color32::LIGHT_RED, "History incomplete");
+                    ui.colored_label(palette.danger, "History incomplete");
                 }
                 if let Some(name) = locate {
                     self.locate(name);
@@ -255,7 +258,7 @@ impl Scope {
                 } else {
                     "CHECKED  /  DEFINITION ONLY"
                 })
-                .color(MINT)
+                .color(palette.relation)
                 .monospace(),
             );
         });
@@ -290,10 +293,10 @@ impl Scope {
                 }
                 ui.monospace(format!("{:4} / {end} ms", self.cursor));
                 let (text, color) = match r.visible(self.cursor).last().map(|v| v.at(self.cursor)) {
-                    Some(Phase::Verified) => style(Phase::Verified),
-                    Some(Phase::Failed) => style(Phase::Failed),
-                    Some(Phase::Cancelled) => style(Phase::Cancelled),
-                    _ => ("Not verified", Color32::LIGHT_GRAY),
+                    Some(Phase::Verified) => style(palette, Phase::Verified),
+                    Some(Phase::Failed) => style(palette, Phase::Failed),
+                    Some(Phase::Cancelled) => style(palette, Phase::Cancelled),
+                    _ => ("Not verified", palette.muted),
                 };
                 ui.colored_label(color, text);
             });
@@ -400,6 +403,7 @@ impl Scope {
         }
     }
     fn activity(&mut self, ui: &mut Ui) {
+        let palette = Palette::of(ui);
         ui.horizontal_wrapped(|ui| {
             ui.heading("Activity");
             if self.replay.is_some() || self.feed.is_some() {
@@ -410,7 +414,7 @@ impl Scope {
                     .visible(self.cursor)
                     .filter(|v| v.site == self.selected)
                     .count();
-                ui.colored_label(LILAC, linked_label(count));
+                ui.colored_label(palette.accent, linked_label(count));
                 ui.label("·  Synthetic timeline");
             }
         });
@@ -494,8 +498,9 @@ impl Scope {
         }
     }
     fn details(&mut self, ui: &mut Ui) {
+        let palette = Palette::of(ui);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(&self.selected).strong().color(LILAC));
+            ui.label(RichText::new(&self.selected).strong().color(palette.accent));
             ui.monospace(format!("rev {}", &self.defs.revision[..12]))
                 .on_hover_text(&self.defs.revision);
             if let Some(feed) = &mut self.feed {
@@ -523,7 +528,7 @@ impl Scope {
                     }
                 }
                 if let Some(v) = r.visible(self.cursor).find(|v| Some(v.id) == self.visit) {
-                    let (name, color) = style(v.at(self.cursor));
+                    let (name, color) = style(palette, v.at(self.cursor));
                     ui.colored_label(color, name);
                     if let Some(id) = v.retry_of {
                         ui.label(format!("Retry of #{id}"));
@@ -675,14 +680,22 @@ impl Desktop {
         }
         if let Some(browser) = &mut self.browser {
             browser.draw(ui, &self.runs, &mut self.current);
+            if browser.details(ui) {
+                return;
+            }
         }
-        if self.browser.is_none() && self.runs.len() > 1 {
+        if self.browser.is_none() {
             egui::Panel::top("runs").show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    for i in 0..self.runs.len() {
-                        ui.selectable_value(&mut self.current, i, format!("Run {}", i + 1));
+                    if self.runs.len() > 1 {
+                        for i in 0..self.runs.len() {
+                            ui.selectable_value(&mut self.current, i, format!("Run {}", i + 1));
+                        }
+                        ui.weak("Independent feeds   ·   Return is not verification");
                     }
-                    ui.weak("Independent feeds   ·   Return is not verification");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        theme::switch(ui, None)
+                    });
                 });
             });
         }
@@ -731,12 +744,10 @@ fn window(desktop: Desktop) -> eframe::Result {
         "Coder Scope",
         options,
         Box::new(move |cc| {
-            let mut visuals = egui::Visuals::dark();
-            visuals.panel_fill = Color32::from_rgb(25, 37, 49);
-            visuals.selection.bg_fill = Color32::from_rgb(71, 58, 111);
-            visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(199, 213, 228);
-            visuals.weak_text_color = Some(Color32::from_rgb(157, 178, 197));
-            cc.egui_ctx.set_visuals(visuals);
+            theme::install(
+                &cc.egui_ctx,
+                desktop.browser.as_ref().map(browser::Browser::home),
+            );
             Ok(Box::new(desktop))
         }),
     )

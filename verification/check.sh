@@ -116,7 +116,7 @@ cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
 echo scopeNavigation >> "$dir/observations"
 cp "$dir/viewer/scopeAttach.json" "$dir/scopeAttach.json"
 echo scopeAttach >> "$dir/observations"
-for check in scopeTelemetry scopeHub; do
+for check in scopeTelemetry scopeHub scopeAppearance scopeSelection; do
     cp "$dir/viewer/$check.json" "$dir/$check.json"
     echo "$check" >> "$dir/observations"
 done
@@ -472,6 +472,11 @@ reject_changed_observation scopeTelemetry "publishing unsettled usage" 's/\[3,0\
 reject_changed_observation scopeTelemetry "accepting regressed time" 's/\[14,0\]/[14,1]/'
 reject_changed_observation scopeTelemetry "accepting impossible cache evidence" 's/\[9,0\]/[9,1]/'
 reject_changed_observation scopeTelemetry "changing measured zero to rejection" 's/\[8,1\]/[8,0]/'
+reject_changed_observation scopeAppearance "overriding explicit light with the OS theme" 's/\[1,2,1\]/[1,2,2]/'
+reject_changed_observation scopeAppearance "leaving system light panels dark" 's/\[3,1,1\]/[3,1,2]/'
+reject_changed_observation scopeSelection "ignoring a second saved row click" 's/\[3,1,2\]/[3,1,1]/'
+reject_changed_observation scopeSelection "leaving details over a live graph" 's/\[4,2,0\]/[4,2,2]/'
+reject_changed_observation scopeSelection "keeping stale session details" 's/\[7,2,0\]/[7,2,1]/'
 reject_changed_observation scopeHub "replacing an active session" 's/\[2,0\]/[2,1]/'
 reject_changed_observation scopeHub "displacing a full live panel" 's/\[5,0\]/[5,1]/'
 reject_changed_observation scopeHub "reconnecting into a different slot" 's/\[4,1\]/[4,2]/'

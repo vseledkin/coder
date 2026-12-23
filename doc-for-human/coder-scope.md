@@ -14,6 +14,21 @@ examples are compiled in. No provider, login, session files, authorization,
 socket, browser or Lean installation is needed at runtime. Cargo may need to
 fetch build dependencies. `make build` still builds only the CLI.
 
+## Appearance
+
+At the top right choose **Light** (sun), **Dark** (moon), or **System**
+(monitor). Focus a segment and use the arrow keys to move between choices.
+System follows the desktop and falls back to dark when the OS gives no
+preference. Both graph canvases, the expanded view, the session list and
+floating controls use the same appearance.
+
+A window with a private Coder home remembers your choice in `.scope-theme`.
+The file contains only the appearance code, not your session selection or
+any Coder configuration. Offline fixtures without a browser keep the change
+in memory only.
+
+![Light mode with synthetic sessions and two graph panes](../benchmarks/figures/scope-light.png)
+
 ## Open Sessions
 
 Run `coder coderscope` from a shell, or type `/coderscope` inside Coder.
@@ -39,12 +54,17 @@ These checks are not code signing or isolation from other software you run.
 - **Refresh** rescans the latest 100 local sessions. Filter by ID or choose
   **Interactive only**. Repeating the command reveals the panel, clears
   filters and requests focus. The OS controls whether focus is granted.
-- **Saved sessions** rows show the session ID, local update time and saved interactive/agent
-  flags, **not** current execution, permissions or a live graph. Only rows
-  under **Terminal sessions** select a live graph. Use `coder sessions --all` for the
-  normal CLI index and `coder --resume ID` to resume a conversation.
+- Click anywhere on a **Terminal sessions** row to switch to that live graph.
+  The **Live** label matches the one in your Coder terminal.
+- Click anywhere on a **Saved sessions** row for its ID, update time and
+  saved interactive/agent flags. Use **Copy ID** or **Copy command** to
+  resume it yourself in a terminal. Scope doesn't run the command. Click
+  **Back to graph**, press Escape or select a live row to leave the detail view.
+  A saved ID alone cannot identify a live feed or reconstruct its history.
 
-The viewer reads only `sessions/ID/session.json`, not transcripts, prompts,
+![Saved-session details with an example resume command](../benchmarks/figures/scope-saved.png)
+
+For the session list, the viewer reads only `sessions/ID/session.json`, not transcripts, prompts,
 logs, configuration or credentials. It does not display titles or paths.
 It skips nonstandard IDs, mismatched metadata, invalid timestamps, linked
 files and metadata larger than 64 KiB. The Coder home must be owner-only.
