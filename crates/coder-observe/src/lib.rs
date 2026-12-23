@@ -5,6 +5,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub mod producer;
 pub mod stream;
 
 use serde::{Deserialize, Serialize};

@@ -54,7 +54,7 @@ pub enum Change {
     Disconnected,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
     Running,
@@ -67,7 +67,7 @@ pub enum State {
 }
 
 /// Structural activation aliases; no producer-supplied text.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Active {
     pub id: u64,
@@ -240,6 +240,27 @@ impl Reader {
     }
     pub fn identity(&self) -> (u64, u64) {
         (self.run, self.revision)
+    }
+
+    /// Iterate only the last atomically committed batch, after `Change::Applied`.
+    ///
+    /// A duplicate does not replace this batch. Snapshots and gaps clear it.
+    pub fn last_batch(&self) -> impl Iterator<Item = (u64, Active)> + '_ {
+        let entries = match &self.last {
+            Some(Response::Events { events, .. }) => events.as_slice(),
+            _ => &[],
+        };
+        entries.iter().map(|Named(e)| {
+            (
+                e.seq,
+                Active {
+                    id: e.id,
+                    site: e.site,
+                    lane: e.lane,
+                    phase: e.phase,
+                },
+            )
+        })
     }
 
     /// Keep the last committed view for display, not as a live cursor.

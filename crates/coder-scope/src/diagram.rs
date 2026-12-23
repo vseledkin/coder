@@ -424,6 +424,90 @@ pub(crate) fn number(n: Option<u64>) -> String {
     n.map_or_else(|| "unknown".into(), |n| n.to_string())
 }
 
+// Admission order is not a causal edge. Each page has fixed coordinates,
+// independent of phase changes or of how many later visits have arrived.
+pub(crate) const PAGE: usize = 24;
+
+pub(crate) fn live(
+    ui: &mut Ui,
+    pane: &mut Pane,
+    feed: &mut crate::live::Feed,
+    selected: &str,
+) -> Option<String> {
+    let last = feed.visits.len().saturating_sub(1) / PAGE;
+    let mut page = feed.page.unwrap_or(last).min(last);
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(page > 0, egui::Button::new("Previous"))
+            .clicked()
+        {
+            page = page.saturating_sub(1);
+            feed.page = Some(page);
+            pane.reset();
+            pane.follow = false;
+        }
+        ui.label(format!("Page {} / {}", page + 1, last + 1));
+        if ui
+            .add_enabled(page < last, egui::Button::new("Next"))
+            .clicked()
+        {
+            page += 1;
+            feed.page = Some(page);
+            pane.reset();
+        }
+        if ui
+            .selectable_label(feed.page.is_none(), "Latest page")
+            .clicked()
+        {
+            feed.page = None;
+            page = last;
+            pane.reset();
+        }
+    });
+    let at = |i: usize| pos2((i % 3) as f32 * 248., (i / 3) as f32 * 102.);
+    let count = (feed.visits.len() - page * PAGE).min(PAGE);
+    let bounds = Rect::from_min_max(Pos2::ZERO, at(PAGE - 1)).expand2(vec2(128., 52.));
+    let c = pane.canvas(ui, bounds, count.checked_sub(1).map(at));
+    for (i, v) in feed
+        .visits
+        .values()
+        .skip(page * PAGE)
+        .take(PAGE)
+        .enumerate()
+    {
+        let pos = at(i);
+        if !c
+            .response
+            .rect
+            .intersects(Rect::from_center_size(c.at(pos), vec2(220., 70.) * c.zoom))
+        {
+            continue;
+        }
+        use coder_observe::stream::State;
+        let phase = match v.phase {
+            State::Running => Phase::Running,
+            State::Waiting => Phase::Waiting,
+            State::Failed => Phase::Failed,
+            State::Returned => Phase::Returned,
+            State::Denied => Phase::Denied,
+            State::Verified => Phase::Verified,
+            State::Cancelled => Phase::Cancelled,
+        };
+        let (state, color) = style(phase);
+        let name = feed.name(v.site);
+        if c.card(
+            pos,
+            name,
+            &format!("#{}  {state}", v.id),
+            color,
+            name == selected,
+        ) {
+            return Some(name.to_owned());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

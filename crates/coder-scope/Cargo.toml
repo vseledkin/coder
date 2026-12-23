@@ -10,3 +10,8 @@ coder-observe.workspace = true
 eframe.workspace = true
 sigil-lang.workspace = true
 sha2.workspace = true
+
+[dev-dependencies]
+sigil-runtime.workspace = true
+serde_json.workspace = true
+getrandom = "0.4"

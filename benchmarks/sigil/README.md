@@ -657,3 +657,46 @@ Check `baseline.toml` digests against the recorded Git revision, not the
 current worktree. Reproduce with the pinned tools, automatic installation off,
 and the two listed commands run sequentially. The baseline includes a failed
 fixture attempt and its unchanged rerun; it predates the new G0 proofs.
+
+## Scope pressure
+
+Run `make benchmark-scope` with the trusted development toolchain. The
+[synthetic sweep](../../crates/coder-observe/examples/scope_pressure.rs)
+uses deterministic groups of 1/2/8/64 concurrent activation aliases, **not**
+that many OS threads. It covers 100/1,000/10,000 sites with 16,384 visits
+per cell, then 1,000,000 visits at 64 lanes and 10,000 sites. Each visit
+publishes two transitions to a 1,024-event ring. Absent means no reader
+(publication still enabled), attached reads every 256 events, disconnected
+reads once then leaves, and stalled reads after eviction and resynchronizes.
+The CSV reports elapsed microseconds in publication loops and in the whole
+run including encoding, reader validation and recovery, excluding setup.
+This is serialized test work, not time the interpreter waits on a viewer.
+
+The [headless measurement](../../crates/coder-scope/src/pressure.rs) uses
+one 1400×820 viewport, 20 warm-up and 200 measured frames with one start
+and return per frame. It reports nearest-rank p50/p95/p99 for draw through
+CPU tessellation and enqueue through the same boundary. It excludes native
+scheduling, IPC, compositor, display and vsync. It cannot establish 60 Hz,
+RSS, process CPU utilization or the live event-to-pixel latency target.
+There are no provider requests or pricing observations in either experiment.
+
+### Local measurement, not a release threshold
+
+One Apple M5 Pro, Darwin 27.3.0 arm64, Rust 1.100.1 unoptimized development
+build. All 52 sweep cases passed their cursor and active-set checks where a
+reader was current. For 1,000,000 visits (2,000,000 events, 64 simulated
+lanes, 10,000 aliases), one run gave:
+
+| Reader policy | Event batches decoded | Publish loops, ms | Entire loop, ms |
+|---|---:|---:|---:|
+| Absent | 0 | 616.253 | 616.475 |
+| Attached | 7,813 | 648.761 | 8,776.915 |
+| Stalled, then gap and snapshot | 0 | 653.852 | 669.194 |
+| Disconnected after first batch | 1 | 649.443 | 650.665 |
+
+The attached case spends most of its time outside publication. The other
+three rows **skip most or all event decoding**, not an equal amount of work.
+On the separate headless test, draw through tessellation was 3.096 / 3.428 /
+3.891 ms and enqueue through tessellation was 3.096 / 3.429 / 3.891 ms
+(p50 / p95 / p99). That test starts drawing immediately after enqueue; a
+real window can wait for another repaint. Neither measurement is CLI latency.

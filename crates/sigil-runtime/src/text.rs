@@ -111,6 +111,17 @@ pub enum Observation {
     Answer(String),
 }
 
+/// The dispatch state of an admitted graph visit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VisitPhase {
+    /// The visit was recorded and is about to dispatch.
+    Running,
+    /// The primitive or child returned, before routing its outcome.
+    Returned,
+    /// The primitive or child returned an error.
+    Failed,
+}
+
 /// Caller-owned adapter, with the raw response kept outside the graph.
 pub trait Adapter {
     /// Return the host grant before the graph's declarations restrict it.
@@ -132,21 +143,45 @@ pub fn execute<'a>(
     turns: u32,
     adapter: &mut dyn Adapter,
 ) -> Report<'a> {
-    let script = Script {
+    crate::with_host(program, turn_script(turns), Some(adapter), None, |run| {
+        run.start(Some(entry), Input::Prompt(prompt))
+    })
+}
+
+/// Run with trusted, synchronous dispatch notifications separate from the host.
+///
+/// The observer receives agent and site names, one-based visit ID, calling
+/// visit ID (zero at the root), and phase. It has no access to the host or
+/// arguments through this API. Only use nonblocking local callbacks. Resolve
+/// names to approved aliases before enqueueing. An unwinding observer panic
+/// disables notifications, not execution. This is not an isolation boundary
+/// for untrusted code and does not suppress process panic hooks.
+pub fn execute_observed<'a>(
+    program: &'a Program,
+    entry: &str,
+    prompt: String,
+    turns: u32,
+    adapter: &mut dyn Adapter,
+    observer: &mut dyn FnMut(&str, &str, usize, usize, VisitPhase),
+) -> Report<'a> {
+    crate::with_host(
+        program,
+        turn_script(turns),
+        Some(adapter),
+        Some(observer),
+        |run| run.start(Some(entry), Input::Prompt(prompt)),
+    )
+}
+
+fn turn_script(turns: u32) -> Script {
+    Script {
         profile: Profile::Full,
         grants: vec!["model".into()],
         turn_limit: turns.into(),
         // Include child activations for ordered, multi-part summaries.
         activation_limit: (turns as usize).saturating_mul(128).min(10_000),
         ..Script::default()
-    };
-    crate::interpret(
-        program,
-        Some(entry),
-        Input::Prompt(prompt),
-        script,
-        Some(adapter),
-    )
+    }
 }
 
 /// Run only the summary subgraph. The caller must authorize a manual retry;
@@ -158,5 +193,5 @@ pub fn compact<'a>(program: &'a Program, adapter: &mut dyn Adapter) -> Report<'a
         activation_limit: 10_000,
         ..Default::default()
     };
-    crate::with_host(program, script, Some(adapter), |run| run.manual())
+    crate::with_host(program, script, Some(adapter), None, |run| run.manual())
 }

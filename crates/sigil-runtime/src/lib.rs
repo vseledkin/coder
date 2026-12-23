@@ -9,7 +9,10 @@ mod full;
 mod summary;
 pub mod text;
 
-use text::{Action, Observation, ToolGrant};
+#[cfg(test)]
+mod tests;
+
+use text::{Action, Observation, ToolGrant, VisitPhase};
 
 use serde::{
     Deserialize, Serialize,
@@ -19,6 +22,7 @@ use sigil_lang::{Agent, Bindings, Expr, Guard, Port, Program, Target};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
+    panic::{AssertUnwindSafe, catch_unwind},
     rc::Rc,
 };
 
@@ -488,13 +492,33 @@ fn preflight(program: &Program, entry: &str, script: &Script) -> Step<()> {
     Ok(())
 }
 
+type VisitObserver<'h> = &'h mut dyn FnMut(&str, &str, usize, usize, VisitPhase);
+
 struct Run<'a, 'h> {
     program: &'a Program,
     host: Host<'h>,
+    observer: Option<VisitObserver<'h>>,
     visits: Vec<Visit<'a>>,
 }
 
 impl<'a> Run<'a, '_> {
+    fn observe(&mut self, id: usize, phase: VisitPhase) {
+        let Some(observer) = self.observer.as_deref_mut() else {
+            return;
+        };
+        let visit = &self.visits[id - 1];
+        // Only the callback may unwind here, never dispatch or routing.
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
+            observer(visit.agent, visit.site, id, visit.frame, phase);
+        })) {
+            self.observer = None;
+            // A custom panic payload can itself panic on drop.
+            if let Err(second) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+                std::mem::forget(second);
+            }
+        }
+    }
+
     // Calls are synchronous. Static acyclicity and the loader's 64-agent
     // bound limit stack depth; loops consume visits without stack growth.
     fn invoke(
@@ -550,12 +574,16 @@ impl<'a> Run<'a, '_> {
                 site,
                 outcome: "failed",
             });
-            let (outcome, ports) = if self.program.agents().contains_key(&node.kind) {
-                ("done", self.invoke(&node.kind, id, args, granted)?)
+            self.observe(id, VisitPhase::Running);
+            let result = if self.program.agents().contains_key(&node.kind) {
+                self.invoke(&node.kind, id, args, granted)
+                    .map(|ports| ("done", ports))
             } else {
-                self.host.primitive(&node.kind, args, granted)?
+                self.host.primitive(&node.kind, args, granted)
             };
+            let (outcome, ports) = result.inspect_err(|_| self.observe(id, VisitPhase::Failed))?;
             self.visits[id - 1].outcome = outcome;
+            self.observe(id, VisitPhase::Returned);
             frame.0.insert(site, ports);
             match frame.route(agent, site, outcome)? {
                 Target::Site(next) => site = next,
@@ -629,24 +657,30 @@ pub fn execute<'a>(
     input: Input,
     script: Script,
 ) -> Report<'a> {
-    interpret(program, entry, input, script, None)
+    with_host(program, script, None, None, |run| run.start(entry, input))
 }
 
-fn interpret<'a>(
+/// Run a scripted graph with synchronous visit notifications and no host adapter.
+///
+/// See [`text::execute_observed`] for the trusted callback contract.
+pub fn execute_observed<'a>(
     program: &'a Program,
     entry: Option<&str>,
     input: Input,
     script: Script,
-    adapter: Option<&mut dyn text::Adapter>,
+    observer: &mut dyn FnMut(&str, &str, usize, usize, VisitPhase),
 ) -> Report<'a> {
-    with_host(program, script, adapter, |run| run.start(entry, input))
+    with_host(program, script, None, Some(observer), |run| {
+        run.start(entry, input)
+    })
 }
 
-fn with_host<'a>(
+fn with_host<'a, 'h>(
     program: &'a Program,
     mut script: Script,
-    adapter: Option<&mut dyn text::Adapter>,
-    start: impl FnOnce(&mut Run<'a, '_>) -> Result<BTreeMap<String, Scalar>, &'a str>,
+    adapter: Option<&'h mut dyn text::Adapter>,
+    observer: Option<VisitObserver<'h>>,
+    start: impl FnOnce(&mut Run<'a, 'h>) -> Result<BTreeMap<String, Scalar>, &'a str>,
 ) -> Report<'a> {
     if script.profile == Profile::Full {
         // The bounded Full fixture has no projection or automatic threshold
@@ -656,6 +690,7 @@ fn with_host<'a>(
     let mut run = Run {
         program,
         visits: vec![],
+        observer,
         host: Host {
             adapter,
             script,

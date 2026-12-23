@@ -54,6 +54,12 @@ run_tests() {
 "$mbx_cargo" test --locked -p sigil-runtime
 # Scope runs CPU-only egui tests; neither executable starts a window here.
 "$mbx_cargo" test --locked -p coder-observe -p coder-scope
+"$mbx_cargo" test --locked -p coder-scope --example scope_live
+"$mbx_cargo" tree --locked -p coder-scope --edges normal,build --prefix none > "$dir/scope-tree"
+if grep -Eq '^(coder|sigil-runtime) ' "$dir/scope-tree"; then
+    echo 'Execution must remain outside the standalone viewer build' >&2
+    exit 1
+fi
 "$mbx_cargo" tree --locked -p coder --edges normal,build --prefix none > "$dir/cli-tree"
 if grep -Eq '^(coder-scope|coder-observe|eframe|egui|egui-winit|winit) ' "$dir/cli-tree"; then
     echo 'Desktop dependencies must not enter the default Coder build' >&2
@@ -97,6 +103,10 @@ echo releaseGate >> "$dir/observations"
 echo scopeReplay >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked -p coder-observe --example scope_stream) > "$dir/scopeStream.json"
 echo scopeStream >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked -p coder-observe --example scope_producer) > "$dir/scopeProducer.json"
+echo scopeProducer >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked -p coder-scope --example scope_live -- --receipt) > "$dir/scopeDispatch.json"
+echo scopeDispatch >> "$dir/observations"
 # The example uses a loopback Responses server (no --live) and emits numeric
 # observations from the CLI traces, production split function and quote filter.
 (cd .. && "$mbx_cargo" run --quiet --locked --example context_once -- --structured --model gpt-6.3-astra --coder "$CARGO_TARGET_DIR/debug/coder") > "$dir/semanticReplay.json"
@@ -439,6 +449,16 @@ reject_changed_observation scopeStream "accepting a snapshot below the gap floor
 reject_changed_observation scopeStream "committing a truncated snapshot" 's/7,0,1,5,2,1,0\],\[7,2,1,10/7,2,1,10,3,1,0],[7,2,1,10/'
 reject_changed_observation scopeStream "mixing two independent runs" 's/8,1,0,0,0,0,0/8,1,1,12,4,1,0/'
 reject_changed_observation scopeStream "losing a gap after a zero-cursor snapshot" 's/9,2,1,1,1,1,0/9,2,0,1,1,1,0/'
+reject_changed_observation scopeProducer "losing the eviction marker" 's/1,4,0,1,1,0,0,0,0/1,4,0,0,1,0,0,0,0/'
+reject_changed_observation scopeProducer "rejecting the oldest retained sequence" 's/3,4,1,1,0,3,2,2,3/3,4,1,1,1,0,0,0,0/'
+reject_changed_observation scopeProducer "serving a future cursor" 's/8,8,9,0,1,0,0,0,0/8,8,9,0,0,9,0,0,0/'
+reject_changed_observation scopeProducer "reading through an expired prefix" 's/1,8,3,1,1,0,0,0,0/1,8,3,1,0,8,1,8,8/'
+reject_changed_observation scopeProducer "consuming history on a prior read" 's/8,8,1,0,0,3,2,2,3/8,8,1,0,0,4,2,3,4/'
+reject_changed_observation scopeProducer "advancing an idle reader" 's/1,1,1,0,0,1,0,0,0/1,1,1,0,0,2,0,0,0/'
+reject_changed_observation scopeDispatch "showing a nested visit as its caller" 's/1,14,8,32,1,0/1,14,7,7,1,0/'
+reject_changed_observation scopeDispatch "claiming a return before the child finishes" 's/1,15,8,32,2,0/1,15,7,7,2,0/'
+reject_changed_observation scopeDispatch "moving an activation between runs" 's/2,61,31,12,1,0/1,61,31,12,1,0/'
+reject_changed_observation scopeDispatch "reporting a failed send as returned" 's/2,62,31,12,3,0/2,62,31,12,2,0/'
 reject_changed_observation policyReplay "dropping a pinned user prompt" 's/1,0,1,1/0,0,1,1/'
 reject_changed_observation coreReplay "dropping a pinned requirement in Core" 's/1,0,0,1,1/0,0,0,1,1/'
 reject_changed_observation coreEdges "hiding a failed Cargo command without new evidence" 's/4,0,3,0/4,3,3,0/'

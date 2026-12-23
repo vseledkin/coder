@@ -474,7 +474,7 @@ those gaps or introducing a new execution strategy.
 [replay schema](../crates/coder-observe/src/lib.rs) ·
 [graph projection](../crates/coder-scope/src/definition.rs) ·
 [cameras](../crates/coder-scope/src/camera.rs) ·
-[headless UI tests](../crates/coder-scope/src/main.rs) ·
+[headless UI tests](../crates/coder-scope/src/lib.rs) ·
 [Lean contract and observations](../verification/README.md#scope-replay).
 `make scope` opens a separate native app; `make build` remains CLI-only.
 The two checked programs are definition-only. Brief is an illustration,
@@ -494,7 +494,7 @@ with the reviewer; CPU rendering tests do not certify native display behavior.
 [formal model and independent observations](../verification/README.md#scope-synchronization).
 These checks use in-memory frames and an assumed authorized identity. They
 prove neither platform isolation nor the absence of wall-clock overhead.
-No socket, handshake transport, automatic discovery or producer is enabled.
+At this checkpoint no socket, handshake transport, discovery or producer was enabled.
 
 **09.1–2 verification:** `make lean-verify-model` audited 900 declarations.
 `make check` passed, including 631 root Rust results, 11 reference results,
@@ -509,6 +509,35 @@ These are not additional Full benchmark cases.
 - [ ] **09.5** Use bounded queues, incremental layout, viewport culling and paged history. A slow viewer may lose display events with a visible gap, never execution receipts. The agent must continue if the app disappears.
 - [ ] **09.6** Benchmark absent, attached, stalled and disconnected viewers. Sweep 1/2/8/64 simulated workers, 100/1,000/10,000 sites and up to one million visits. Report CPU, memory, frame time and event-to-paint p50/p95/p99. Test 60 Hz navigation and p95 below 250 ms on a named reference system as targets, not established results.
 - [ ] **09.7 · Review C3** Attach two independent sessions, reopen Scope, recover after an event gap and compare normalized agent traces with Scope off. Reject any leaked field, mixed revision or changed effect.
+
+**09.3–7 partial evidence — no production attachment:**
+
+- [x] **09.4a** [Opt-in dispatch taps](../crates/sigil-runtime/src/text.rs),
+  [bounded publication](../crates/coder-observe/src/producer.rs) and an
+  [allowlisted local channel](../crates/coder-scope/src/live.rs). No CLI
+  discovery, installation lookup, endpoint or export. A same-user worker
+  cannot be assumed isolated. 09.3 and the IPC part of 09.4 stay open.
+- [x] **09.5a** Incremental in-process cards, independent tabs and cameras,
+  page navigation, display-only pause, explicit losses and resnapshot.
+- [x] **09.6a** [Synthetic pressure and CPU tessellation](../benchmarks/sigil/README.md#scope-pressure).
+  Not a native frame, resident memory, worker or IPC performance certification.
+- [x] **09.7a** [Watch the reviewed graph](coder-scope.md#watch-the-interpreter).
+  Two simultaneous tool-free fixtures, not two external sessions. Compare
+  full reports with no observer, attached, dropped and expired readers.
+  [Lean comparisons](../verification/README.md#scope-publication-and-dispatch)
+  check retention and actual dispatch boundaries. C3 still needs authenticated
+  reconnect, real session parity and native visual review.
+
+**09.4a–7a verification:** `make lean-verify-model` audited 912 declarations.
+`make check` passed on rerun: 631 root Rust results, 11 reference results,
+the minimal TLS rerun, 30 source and 233 behavior comparisons, 374 rejected
+mutations. The 60 producer and 138 dispatch rows matched the focused runs.
+The first full pass had a journal-count mismatch in `session_cost_admission`
+(two entries versus one expected). Four isolated passes and the unchanged
+full rerun produced identical spending receipts; the cause remains unknown.
+The 42 focused tests include a reader dropped during a pending send.
+The offline Full, overhead, context and Scope pressure benchmarks passed.
+No external session, native display or worker isolation was certified.
 
 ## 10. Enforce policy before effects — S004 first, then S001–S010
 

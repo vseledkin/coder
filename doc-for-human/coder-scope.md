@@ -1,4 +1,4 @@
-# Coder Scope: offline desktop viewer
+# Coder Scope: native desktop viewer
 
 [All guides](README.md) · [Sigil design](sigil.md#4-coder-scope-two-linked-infinite-canvases) · [Verification](../verification/README.md#scope-replay)
 
@@ -13,6 +13,54 @@ native eframe/egui and OpenGL. It does not run Coder or execute a graph. The
 examples are compiled in. No provider, login, session files, authorization,
 socket, browser or Lean installation is needed at runtime. Cargo may need to
 fetch build dependencies. `make build` still builds only the CLI.
+
+## Watch the interpreter
+
+```sh
+make scope-live
+```
+
+This **developer example** pairs the read-only viewer with two local Rust
+interpreter threads. It does not attach to your CLI, start a provider, use a
+session, accept a program from the workspace or run Bash. The reviewed
+[coder.sgl](../benchmarks/sigil/coder.sgl) is compiled in and checked against
+the approved SHA-256. The control flow is real; the
+[host replies and delays](../crates/coder-scope/examples/scope_live.rs) are
+scripted. The interpreter is a development dependency, not part of the
+standalone viewer. No discovery or external observation endpoint is opened.
+
+1. Switch between **Run 1** and **Run 2**. Both run whether or not their tab
+   is visible. The program is on the left. The right pane shows admissions
+   in ID order, with **Running**, **Returned** or **Failed** states. Each
+   tab has its own cursor, selection, cameras and pause state. No arrows imply
+   causality, and a returned dispatch is not task acceptance.
+2. Both hosts start with a cutoff. Each turn enters `Coder.auto`, invokes
+   `CompactContext.measure` and returns to the caller. Click the child card
+   to focus that definition. Click **Previous** or a numbered visit at the
+   bottom to find an earlier page. **Latest page** follows new admissions.
+3. Run 1 returns an answer on send two (38 visits, 76 notifications). Run 2
+   fails at the second `Coder.ask` (31 visits, 62 notifications). **Feed
+   closed** means only that observation stopped. Cost, reads, writes and token
+   usage are unknown, not zero. No provider bill or saved session exists.
+4. To see recovery, restart the example and **Pause view** on Run 2 before
+   sequence 14. Leave it paused through the second send, then resume. Its
+   48-event ring can no longer supply that prefix. **History incomplete**
+   remains visible after the fresh snapshot; a finished run may have no
+   remaining active cards. Run 1 retains 128 events. Closing the window
+   drops the receivers; the harness still waits for both hosts to finish.
+
+The producer consumes a bounded local queue independently of display pause.
+Only the approved phase, one-based declaration and visit aliases, and lane 0
+enter it. The queue can hold both notifications for all 256 possible visits
+and one end marker. An unknown site, prohibited phase or full queue disables
+the writer, not the graph. The viewer processes at most 128 updates per poll,
+checks complete v1 frames, and updates at most 256 retained cards in pages
+of 24 without relaying out the definition graph. No private session data,
+control messages or credentials cross the channel. This same-process example
+is not a security boundary for untrusted workers.
+
+See [observation checks](../verification/README.md#scope-publication-and-dispatch)
+and [measurement limits](../benchmarks/sigil/README.md#scope-pressure).
 
 ## Explore a definition
 
@@ -67,9 +115,8 @@ It never displays a final receipt before that visit ends.
 
 ## Limits
 
-Unlike the mockup's proposed Live badge, this version always identifies
-synthetic activity or a checked definition without activity. It has no
-connection to a running session, automatic launch, arbitrary file import,
-editing, minimap, persistent history or execution controls. The displayed
-cards and labels are small-fixture views, not a measured performance claim.
+`make scope` still has only synthetic replays and checked definitions.
+`make scope-live` observes only the two bundled fixtures. Neither supports
+attachment to a production session, automatic launch, arbitrary file import,
+editing, minimap, persistent history or execution controls.
 No `--scope` switch is available on the CLI yet.

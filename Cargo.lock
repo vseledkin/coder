@@ -613,8 +613,11 @@ version = "0.1.0"
 dependencies = [
  "coder-observe",
  "eframe",
+ "getrandom 0.4.4",
+ "serde_json",
  "sha2",
  "sigil-lang",
+ "sigil-runtime",
 ]
 
 [[package]]

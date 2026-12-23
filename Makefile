@@ -8,7 +8,7 @@
 # Do not export the adapter as CARGO: MBX needs to resolve the actual toolchain.
 MBX_CARGO := ./scripts/mbx-cargo
 CODER = $(MBX_CARGO) run --quiet --locked --
-DEV_GOALS = scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check mbx-benchmark parity parity-neovim parity-neovim-coder \
+DEV_GOALS = scope scope-live benchmark-scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check mbx-benchmark parity parity-neovim parity-neovim-coder \
 	parity-copilot parity-runtime parity-terminal parity-cli parity-acp parity-harbor \
 	test-harbor-adapter prove-harbor-native prove-harbor login status models logout trust \
 	untrust sessions stats skills mcp login-openai logout-openai hello run run-openai \
@@ -52,12 +52,14 @@ help:
 		'  make untrust        Skip project instructions in agent tasks' \
 		'  make logout-openai  Remove the saved OpenAI key' \
 		'  make logout         Sign out of ChatGPT' \
+		'  make scope-live     Watch two tool-free interpreter fixtures in Scope' \
 		'  make scope          Open the native offline Sigil viewer' \
 		'  make build          Build the CLI with MBX' \
 		'  make install        Install the release binary with Cargo' \
 		'  make licenses       Check license policy and generate dependency notices' \
 		'  make dist           Build the native release archive with notices' \
 		'  make test           Run the default test suite' \
+		'  make benchmark-scope  Measure in-memory observation and CPU rendering' \
 		'  make benchmark-sigil-full  Compare PROGRAM against pinned master and current Full offline' \
 		'  make benchmark-sigil-overhead  Measure matched Full and scripted graph work offline' \
 		'  make benchmark      Run offline Rust context benchmarks and check the repair grader' \
@@ -152,7 +154,14 @@ benchmark:
 	CODER_TRAJECTORY_BINARY="$${CARGO_TARGET_DIR:-target}/debug/coder" $(MBX_CARGO) test --quiet --locked --example trajectory -- --include-ignored
 	$(MBX_CARGO) run --quiet --locked --example trajectory -- tasks validate
 
-.PHONY: scope
+.PHONY: scope scope-live benchmark-scope
+benchmark-scope:
+	$(MBX_CARGO) run --quiet --locked -p coder-observe --example scope_pressure
+	$(MBX_CARGO) test --locked -p coder-scope --lib pressure::measure_frames -- --ignored --nocapture
+
+scope-live:
+	$(MBX_CARGO) run --locked -p coder-scope --example scope_live
+
 scope:
 	$(MBX_CARGO) run --locked -p coder-scope
 

@@ -1900,3 +1900,35 @@ truncation point of a snapshot, size limits, duplicate and forbidden fields,
 changed graph aliases, ID reuse, invalid transitions and sequence overflow.
 The [v1 specification](../doc-for-human/scope-protocol.md) also defines
 future producer and negotiation obligations outside these tests.
+
+### Scope publication and dispatch
+
+[ScopeProducer.lean](Coder/ScopeProducer.lean) specifies suffix retention
+by repeated append and eviction. For a reachable producer, the retained
+sequences are exactly the final `min(capacity, through)` entries. The oldest
+readable *exclusive* cursor is `through - retained`. Reads do not consume
+messages; a gap is required outside that interval. The fanout and execution
+lemmas are statements about the model, not OS isolation or timing guarantees.
+The [Rust receipt](../crates/coder-observe/examples/scope_producer.rs) decodes
+the actual encoder's length-prefixed responses for three capacities, four
+publication boundaries, five cursors and limit two. Each of 60 `scopeProducer`
+rows records capacity, through, after, history-loss bit, gap bit, next, count,
+first and last sequence. Gap tails and absent sequence fields use zero.
+Six mutations challenge expiry, idle reads, future cursors and retention.
+
+[ScopeDispatch.lean](Coder/ScopeDispatch.lean) independently specifies the
+reviewed cutoff → answer and cutoff → send error schedules in declaration
+order. It brackets each dispatch, including the nested automatic summary
+probe. It proves the enclosing boundaries and balanced event count for the
+modeled successful paths; it does not prove every Sigil program terminates.
+The [harness](../crates/coder-scope/examples/scope_live.rs) drives real
+`text::execute_observed` calls with synthetic host effects and no tools.
+It checks serialized reports against `text::execute` with the observer
+absent, attached, dropped or stalled. It takes the 138 `scopeDispatch` rows
+from the reader's validated batches, not the report or a precomputed trace:
+fixture, sequence, visit, declaration alias, phase (1 running, 2 returned,
+3 failed) and lane. Four mutations target nested ordering, run identity and
+false success. Focused tests exercise queue exhaustion, invalid names,
+forbidden acceptance, unwinding callbacks, display-only pause, resnapshot,
+and CPU painting of two independent views. No authorization, provider,
+transport, cache pricing or desktop presentation result is inferred.

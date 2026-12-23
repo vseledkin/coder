@@ -171,6 +171,7 @@ to work, but the others remain untested against live services. See
 | Goal | Command |
 | --- | --- |
 | Explore [Coder Scope](doc-for-human/coder-scope.md) on a desktop from source, offline | `make scope` |
+| Watch two [live Sigil fixtures](doc-for-human/coder-scope.md#watch-the-interpreter) with scripted hosts | `make scope-live` |
 | Try the [reviewed Sigil Full controller](doc-for-human/sigil.md#persistent-sessions) without tools | `coder --session-program benchmarks/sigil/coder.sgl` |
 | Run a [trusted task directory](doc-for-human/task-directories.md#select-the-reviewed-sigil-controller) with Sigil, without model tools | `coder run-session /path/to/task --program benchmarks/sigil/coder.sgl` |
 | Start a fresh [Sigil terminal agent](doc-for-human/sigil.md#terminal-agents) with temporary **unsandboxed Bash** | `coder --terminal-program benchmarks/sigil/coder.sgl --allow-bash` |
