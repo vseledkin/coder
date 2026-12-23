@@ -8,7 +8,7 @@ Coder Scope is the optional native egui viewer. Implement mechanisms in Rust
 and compose behavior in Sigil. A Sigil agent is itself a reusable node.
 
 **Status:** the [Rust interpreter](../benchmarks/sigil/README.md) runs
-synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP. A separate [workspace print task](#workspace-print-tasks) can run Bash with explicit permission. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
+synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP. Separate [workspace print tasks](#workspace-print-tasks) and [editor agents](#editor-agents) can run Bash with explicit permission. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
 cover a subset. Full Coding execution, Teams and Scope remain design targets.
 
 **One program, many tasks.** The program defines roles, decisions, allowed
@@ -111,7 +111,7 @@ coder --context-policy full --allow-bash -p 'Explain the build'
 coder --agent-program benchmarks/sigil/coder.sgl --allow-bash -p 'Explain the build'
 ```
 
-`--agent-program` requires `--allow-bash`, `-p`, the reviewed graph and
+The top-level `--agent-program` requires `--allow-bash`, `-p`, the reviewed graph and
 Full Responses. It has the same 64-turn ceiling as `--session-program`.
 Use an absolute graph path if running from another project. It rejects
 resume, continue, fork, worktree creation, provider switching, subcommands
@@ -123,7 +123,48 @@ To discuss the result later **without tools**, use
 `coder --session-program benchmarks/sigil/coder.sgl -c -p 'Summarize the result'`.
 The new invocation retains history and billing but not permission to launch
 another command. A recorded result or interruption notice is not permission
-to retry. If you need interactive or editor tools, use native Coder.
+to retry. For interactive terminal tools, use native Coder.
+
+### Editor agents
+
+For a trusted [ACP client](acp.md), choose **one** launch profile. Use an
+absolute path to the reviewed graph. As in print mode, use Full Responses,
+with at most 64 outer turns per prompt. These are real sessions using your
+settings, credentials and hooks. Provider charges can apply.
+
+```sh
+graph="$PWD/benchmarks/sigil/coder.sgl"
+
+# Independent native Full with Bash
+coder --context-policy full acp --allow-bash
+
+# Reviewed, tool-free Sigil chat
+coder acp --program "$graph"
+
+# Reviewed agent with Bash; the editor must supply an empty mcpServers array
+coder acp --agent-program "$graph" --allow-bash
+
+# Also allow this trusted editor to supply MCP server definitions
+coder acp --agent-program "$graph" --allow-bash --allow-editor-mcp
+```
+
+Put the agent flags **after `acp`**. Bash runs as you, without a sandbox
+or per-command approval. Trust the editor, projects, provider and any servers
+before granting access. The client chooses the project directory for each
+chat. The MCP opt-in governs only editor-supplied registrations. It does not
+restrict network or file access, your configured servers, or what commands
+can do. Tool output can reach the provider.
+
+Each newly opened or loaded chat gets its own lease and in-memory binding.
+The graph cannot choose a project, grant itself tools or transfer consent
+between chats. A new connection must opt in again. To continue without tools,
+restart with `acp --program` and load with `mcpServers: []`. A saved Bash
+mode or server name is not permission. Cancelled commands may already have
+changed files; check before retrying. Cancellation also drops the live MCP
+worker. The next prompt uses a new broker for the same registrations. If a
+live directory or broker marker unexpectedly
+changes, stop and verify the project and session before reconnecting. These
+checks are not atomic confinement. See the [editor evidence](../verification/README.md#sigil-editor-agents).
 
 ### First move: express today's Coder
 
@@ -131,7 +172,7 @@ The primary parity target is [coder.sgl](../benchmarks/sigil/coder.sgl),
 entry `Coder`, compared to the existing [`agent::run`](../src/agent.rs).
 [Read the behavioral audit](sigil-parity.md) for graph boundaries, native
 adapter obligations, known gaps and the differential test plan. This is not
-a runnable replacement. The [small retry fixture](../benchmarks/sigil/retry.sgl)
+a drop-in replacement for all native hosts. The [small retry fixture](../benchmarks/sigil/retry.sgl)
 is deliberately narrower, not the baseline for live strategy comparisons.
 
 `Coder` invokes `CompactContext` as a **Sigil subgraph** in the same file.

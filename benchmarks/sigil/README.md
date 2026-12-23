@@ -103,9 +103,11 @@ homes. None may create files or dispatch native Full behind the caller's back.
 The separate [persistent session profile](../../doc-for-human/sigil.md#persistent-sessions)
 uses `--session-program FILE` or `acp --program FILE`. Its PTY, print and
 editor acceptance tests are part of `make check`, not extra historical cases.
-[Workspace print](../../doc-for-human/sigil.md#workspace-print-tasks) is also
-separate. Only that reviewed print selector with explicit `--allow-bash`
-can use the actual workspace dispatcher in Sigil. Loopback grants never do.
+[Workspace print](../../doc-for-human/sigil.md#workspace-print-tasks) and
+[editor agents](../../doc-for-human/sigil.md#editor-agents) are separate
+reviewed launches requiring explicit `--allow-bash`. The [editor comparisons](../../verification/README.md#sigil-editor-agents)
+use disposable projects and local synthetic providers in `make check`.
+Loopback grants never enable the workspace dispatcher.
 
 ### Measuring overhead
 

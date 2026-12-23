@@ -234,8 +234,8 @@ native session, not its control loop. These tests are not historical cases.
 | --- | --- | --- |
 | P-A | Task contention, queue restoration, [joint tool and reminder schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders), deadline resets, [spending admission and resume](../verification/README.md#sigil-session-spending) | Broader startup controls and multi-request spending under steering |
 | P-B | [Responses retry layers, refusal, cutoff and edited history](../verification/README.md#sigil-provider-and-edited-history), interrupted receipt recovery | Other providers, token refresh, editor-specific failure and retry paths |
-| P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts), [tool-free handoff](../verification/README.md#sigil-authority-and-native-handoff), [workspace print](../verification/README.md#sigil-workspace-print) | Editor and interactive authority, broader mixed failure schedules and arbitrary external effects |
-| P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload, [terminal and editor denials](../tests/cli/sigil_authority.rs) | More editor and terminal commands, tool-enabled sessions, images, MCP, cross-provider and hook lifecycle |
+| P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts), [tool-free handoff](../verification/README.md#sigil-authority-and-native-handoff), [workspace print](../verification/README.md#sigil-workspace-print) and [editor agents](../verification/README.md#sigil-editor-agents) | Interactive authority, broader mixed failure schedules and arbitrary external effects |
+| P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload, [terminal and editor denials](../tests/cli/sigil_authority.rs), [editor leases and broker refresh](../tests/cli/sigil_mcp.rs) | More editor and terminal commands, interactive tools, images, cross-provider and hook lifecycle |
 
 - [Native to graph handoff](../src/agent/tool_cut.rs): begin in native print
   with one permitted fixed call, stop at each of seven checkpoints, then
@@ -284,6 +284,7 @@ and ordered execution. Native Full stays independently callable.
 | Script, tool-free graph, manual graph | No | No dispatcher; an unsolicited call cannot authorize itself |
 | Marked loopback task, `--loopback-tools`, declared optional shell | Yes | Fixed `shell::fixture` allowlist only, including with `--loopback-steering` |
 | Fresh `--agent-program FILE --allow-bash -p TASK` | Yes | Reviewed graph, Full Responses and `shell::call` under explicit print consent |
+| `acp --agent-program FILE --allow-bash` | Yes | Chat-specific binding under the editor lease. Accept nonempty editor registrations only with `--allow-editor-mcp`. |
 | Native Full with applicable host permission | Yes | Native host policy and `shell::call`, independent of the graph |
 
 The print host binds permission in memory to the launch directory and first
@@ -312,7 +313,8 @@ The print selector does not grant any ACP, MCP or interactive access.
 | Print, interactive terminal, ACP | Explicit reviewed session graph, tool-free Full Responses | Current native only, local synthetic servers |
 | `run-session`, maintenance, preview | No graph replacement; native paths remain available independently | Not an interpreter fallback |
 | [Workspace print](sigil.md#workspace-print-tasks) | Explicit fresh Full Responses print with unsandboxed Bash | Current native: ordered and skipped calls, clipping, cancellation, busy lease, interruption and tool-free resume |
-| Live providers, real credentials, interactive and editor tools, full hook and command inventory | Not verified by the local host tests | Separate authorization for live trials |
+| [Editor agents](sigil.md#editor-agents) | Explicit Full Responses with Bash and optional editor MCP registrations | Current native: two projects, ordered updates, cancellation, reload, broker reuse and hook refusal. Additional graph-only checks for stale identities and admission. |
+| Live providers, real credentials, interactive terminal tools, full hook and command inventory | Not verified by the local host tests | Separate authorization for live trials |
 
 The Full comparison covers 74 cases: 51 HTTP, seven steering, two manual,
 two archive failures, four summary persistence, four progress and four joint

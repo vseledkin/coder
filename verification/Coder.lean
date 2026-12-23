@@ -36,6 +36,8 @@ import Coder.Sigil.Joint
 import Coder.Sigil.Authority
 import Coder.Sigil.Workspace
 import Coder.Sigil.WorkspaceGuard
+import Coder.Sigil.Editor
+import Coder.Sigil.EditorGuard
 import Coder.Sigil.Overhead
 import Coder.Sigil.Lease
 import Coder.Sigil.PublishCut

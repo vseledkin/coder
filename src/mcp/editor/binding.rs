@@ -16,8 +16,8 @@ const MARKER: &str = ".state/acp-mcp.json";
 pub(crate) const UNREADABLE: &str =
     "The session MCP binding is unreadable. Please reconnect the ACP client.";
 
-#[derive(Default, Serialize, Deserialize)]
-struct Binding {
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Binding {
     names: BTreeSet<String>,
     socket: String,
     #[serde(default)]
@@ -25,6 +25,19 @@ struct Binding {
 }
 
 impl Binding {
+    pub(crate) fn same_names(&self, other: &Self) -> bool {
+        self.names == other.names && self.removed == other.removed
+    }
+
+    // Compare with what this lease published, not a second snapshot of a
+    // potentially replaced marker. Check empty and removed bindings too.
+    pub(crate) fn verify(&self, path: &std::path::Path) -> Result<()> {
+        let dir = Store(path.to_owned());
+        let actual = Self::load(&dir, &json!({}), false)?;
+        ensure!(actual.as_ref() == Some(self), UNREADABLE);
+        Ok(())
+    }
+
     fn load(dir: &Store, info: &Value, reconnect: bool) -> Result<Option<Self>> {
         ensure!(info.is_object(), UNREADABLE);
         let historic = info.get("acp_mcp_names");
@@ -113,7 +126,7 @@ pub(super) fn publish(
     cfg: &mut Value,
     names: BTreeSet<String>,
     socket: String,
-) -> Result<()> {
+) -> Result<Binding> {
     let mut removed: BTreeSet<String> = serde_json::from_value(info["acp_mcp_names"].clone())?;
     removed.retain(|name| !names.contains(name));
     let binding = Binding {
@@ -122,7 +135,8 @@ pub(super) fn publish(
         removed,
     };
     binding.apply(cfg, false)?;
-    dir.write(MARKER, &serde_json::to_vec(&binding)?)
+    dir.write(MARKER, &serde_json::to_vec(&binding)?)?;
+    Ok(binding)
 }
 
 pub(crate) fn bind(cfg: &mut Value) -> Result<()> {

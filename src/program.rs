@@ -23,12 +23,27 @@ pub(crate) const FULL_REVISION: &str =
 #[derive(Clone)]
 pub(crate) struct SessionProgram {
     graph: Arc<sigil_lang::Program>,
-    workspace: Option<Arc<Workspace>>,
+    authority: Authority,
 }
 
-// Never serialized. Only a fresh print invocation can bind this grant, to
-// the first session it opens and the directory selected at launch.
+// A server template cannot execute tools. Each editor session receives
+// its own binding under the ACP lease, never a shared first-chat grant.
+#[derive(Clone)]
+enum Authority {
+    Chat,
+    EditorTemplate { allow_mcp: bool },
+    Bound(Arc<Workspace>),
+}
+
+#[derive(Clone)]
+struct Editor {
+    sid: String,
+    binding: Option<crate::mcp::editor::Binding>,
+}
+
+#[derive(Clone)]
 struct Workspace {
+    editor: Option<Editor>,
     cwd: PathBuf,
     identity: (u64, u64),
     session: OnceLock<(PathBuf, (u64, u64))>,
@@ -43,8 +58,32 @@ fn identity(dir: &Path) -> Result<(u64, u64)> {
     Ok((meta.dev(), meta.ino()))
 }
 
+impl Workspace {
+    fn check_paths(&self, dir: &Path, cwd: &Path) -> Result<()> {
+        let (session, bound) = self
+            .session
+            .get()
+            .ok_or_else(|| anyhow!("Unbound Sigil session"))?;
+        ensure!(
+            session == dir
+                && identity(dir)? == *bound
+                && self.cwd == cwd
+                && identity(cwd)? == self.identity,
+            "Sigil workspace grant does not match this session or directory"
+        );
+        if let Some(editor) = &self.editor {
+            editor
+                .binding
+                .as_ref()
+                .ok_or_else(|| anyhow!("Missing editor binding"))?
+                .verify(dir)?;
+        }
+        Ok(())
+    }
+}
+
 impl SessionProgram {
-    pub(super) fn for_workspace(mut self) -> Result<Self> {
+    fn check_declaration(&self) -> Result<()> {
         ensure!(
             self.graph
                 .agents()
@@ -52,8 +91,14 @@ impl SessionProgram {
                 .is_some_and(|a| a.needs.get("workspace.shell") == Some(&true)),
             "Missing optional shell declaration"
         );
+        Ok(())
+    }
+
+    pub(super) fn for_workspace(mut self) -> Result<Self> {
+        self.check_declaration()?;
         let cwd = std::env::current_dir()?.canonicalize()?;
-        self.workspace = Some(Arc::new(Workspace {
+        self.authority = Authority::Bound(Arc::new(Workspace {
+            editor: None,
             identity: identity(&cwd)?,
             cwd,
             session: OnceLock::new(),
@@ -62,7 +107,77 @@ impl SessionProgram {
     }
 
     pub(super) fn workspace_enabled(&self) -> bool {
-        self.workspace.is_some()
+        !matches!(self.authority, Authority::Chat)
+    }
+
+    pub(super) fn for_editor(mut self, allow_mcp: bool) -> Result<Self> {
+        self.check_declaration()?;
+        self.authority = Authority::EditorTemplate { allow_mcp };
+        Ok(self)
+    }
+
+    pub(crate) fn accepts_editor_mcp(&self) -> bool {
+        matches!(
+            self.authority,
+            Authority::EditorTemplate { allow_mcp: true }
+        )
+    }
+
+    pub(crate) fn bind_editor(&self, sid: &str, cwd: &Path, dir: &Path) -> Result<Self> {
+        match self.authority {
+            Authority::Chat => Ok(self.clone()),
+            Authority::EditorTemplate { .. } => Ok(Self {
+                graph: self.graph.clone(),
+                authority: Authority::Bound(Arc::new(Workspace {
+                    editor: Some(Editor {
+                        sid: sid.to_owned(),
+                        binding: None,
+                    }),
+                    cwd: cwd.to_owned(),
+                    identity: identity(cwd)?,
+                    session: OnceLock::from((dir.to_owned(), identity(dir)?)),
+                })),
+            }),
+            Authority::Bound(_) => anyhow::bail!("Cannot transfer a bound Sigil grant"),
+        }
+    }
+
+    // Only a marker returned by the host's broker publisher can be pinned.
+    // After cancellation the socket changes, never the registration or lease.
+    pub(crate) fn pin_editor(&mut self, binding: crate::mcp::editor::Binding) -> Result<()> {
+        match &mut self.authority {
+            Authority::Chat => Ok(()),
+            Authority::EditorTemplate { .. } => anyhow::bail!("Unbound Sigil editor grant"),
+            Authority::Bound(workspace) => {
+                let editor = Arc::make_mut(workspace)
+                    .editor
+                    .as_mut()
+                    .ok_or_else(|| anyhow!("Expected editor grant"))?;
+                ensure!(
+                    editor
+                        .binding
+                        .as_ref()
+                        .is_none_or(|prior| prior.same_names(&binding)),
+                    "Sigil editor registration changed"
+                );
+                editor.binding = Some(binding);
+                Ok(())
+            }
+        }
+    }
+
+    pub(crate) fn check_editor(&self, sid: &str, cwd: &Path, dir: &Path) -> Result<()> {
+        match &self.authority {
+            Authority::Chat => Ok(()),
+            Authority::EditorTemplate { .. } => anyhow::bail!("Unbound Sigil editor grant"),
+            Authority::Bound(workspace) => {
+                ensure!(
+                    workspace.editor.as_ref().is_some_and(|e| e.sid == sid),
+                    "Wrong Sigil editor session"
+                );
+                workspace.check_paths(dir, cwd)
+            }
+        }
     }
 
     pub(crate) fn check_launch(
@@ -71,28 +186,23 @@ impl SessionProgram {
         dir: &Path,
         cwd: &Path,
     ) -> Result<()> {
-        let workspace = self
-            .workspace
-            .as_ref()
-            .ok_or_else(|| anyhow!("No Sigil workspace grant"))?;
-        let (session, bound) = workspace
-            .session
-            .get()
-            .ok_or_else(|| anyhow!("Unbound Sigil session"))?;
+        let Authority::Bound(workspace) = &self.authority else {
+            anyhow::bail!("No Sigil workspace grant");
+        };
+        let host_matches = match (&workspace.editor, &control.acp) {
+            (None, None) => std::env::current_dir()?.canonicalize()? == cwd,
+            (Some(editor), Some(sink)) => editor.sid == sink.sid && sink.cwd == cwd,
+            _ => false,
+        };
         ensure!(
             control.allow_bash
                 && !control.interactive
-                && control.acp.is_none()
                 && control.task.is_none()
                 && control.check_dir.is_none()
-                && session == dir
-                && identity(dir)? == *bound
-                && workspace.cwd == cwd
-                && std::env::current_dir()?.canonicalize()? == cwd
-                && identity(cwd)? == workspace.identity,
+                && host_matches,
             "Sigil workspace grant does not match this session or directory"
         );
-        Ok(())
+        workspace.check_paths(dir, cwd)
     }
 
     pub(crate) fn compact(
@@ -121,7 +231,7 @@ pub(super) fn session_file() -> impl clap::builder::TypedValueParser<Value = Ses
         let program = sigil_lang::load(std::str::from_utf8(&bytes)?)?;
         Ok(SessionProgram {
             graph: Arc::new(program),
-            workspace: None,
+            authority: Authority::Chat,
         })
     })
 }
@@ -162,10 +272,14 @@ pub(crate) fn check_session(
             control.context_policy == crate::agent::context::Policy::Full,
             "Sigil sessions require Full"
         );
-        if let Some(workspace) = &program.workspace {
+        if let Authority::Bound(workspace) = &program.authority {
+            let selected = match &workspace.editor {
+                Some(editor) => editor.sid == session.record.id,
+                None => !session.resumed,
+            };
             ensure!(
-                session.record.agent && !session.resumed,
-                "Expected a fresh Sigil agent session"
+                session.record.agent && selected,
+                "Expected the selected Sigil agent session"
             );
             if workspace.session.get().is_none() {
                 let id = identity(&session.dir.0)?;
@@ -177,7 +291,9 @@ pub(crate) fn check_session(
             return Ok(ToolGrant::Workspace);
         }
         ensure!(
-            !session.record.agent && !control.allow_bash,
+            matches!(program.authority, Authority::Chat)
+                && !session.record.agent
+                && !control.allow_bash,
             "Sigil sessions do not allow tools"
         );
     }

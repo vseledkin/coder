@@ -256,7 +256,12 @@ program and frozen historical control are unchanged.
 - [ ] **07.30 · P-T and P-H · Positive grants** Keep the existing tool-free session selector and the fixed loopback dispatcher distinct. A real effect requires explicit host consent and a reviewed effect declaration. Do not treat completing the denial review as permission to run tools.
 - [x] **07.30.1 · Dispatch contract** Separate denied, fixed fixture and caller-authorized tool dispatch. Check that declaration, selection and per-invocation consent are all necessary before advertising or launching a tool. Keep ordinary native Full independently callable.
 - [x] **07.30.2 · Workspace comparison** Compare an explicitly authorized reviewed program with native Full in disposable workspaces. Check ordered mixed batches, output limits, cancellation, lease ownership and restart. Never exercise the user's actual workspace or paid provider in this suite.
-- [ ] **07.30.3 · Editor comparison** Verify session-scoped grants, editor server identity, binding and permission failures, cancellation, reload and ACP event order separately. Do not derive authority from a saved session, the program, a benchmark or a development worker.
+- [x] **07.30.3 · Editor comparison** Verify session-scoped grants, editor server identity, binding and permission failures, cancellation, reload and ACP event order separately. Do not derive authority from a saved session, the program, a benchmark or a development worker.
+
+- [ ] **07.30.4 · Interactive comparison** Separate explicit interactive authority from the tool-free terminal selector and saved grants. Compare PTY cancellation, queue restoration, local commands, tool mode transitions and restart with native Full.
+  - [ ] **07.30.4a · Terminal admission** Trace `console::bash::resolve` and `console::bash::tools`. Native full-screen consent can persist outside the session. Do not read or write that grant as a side effect of selecting a graph. Bind explicit permission only to a checked chat, workspace and connection. Never transfer it to `/new`, `/resume`, a fork or a different connection.
+  - [ ] **07.30.4b · Terminal effects** Compare user shell commands separately from graph-dispatched tools. Check the UI, command output, `/compact`, interruption and the next provider input through an isolated PTY. Verify tool-free restart without revoking a prior independent native grant.
+- [ ] **07.30.5 · Host review** Inventory unsupported launch, provider and effect paths before claiming production parity. Keep native Full available and report historical differences separately.
 
 **07.26 evidence:** [Twelve print schedules and a queued PTY follow-up](../tests/cli/sigil_spending.rs)
 compare native Full with the reviewed session controller. A two-cent cap
@@ -344,8 +349,8 @@ Two discrepancies were resolved: the turn-limit print process exits 1,
 not the replay model's abstract status code 2; and Sigil lost the native
 `Duplicate tool call ID` diagnostic despite correctly denying the batch.
 The [verification notes](../verification/README.md#sigil-workspace-print)
-distinguish policy, runtime evidence and remaining limitations. Interactive
-and ACP tool authority remain open; neither existing chat selector grants Bash.
+distinguish policy, runtime evidence and remaining limitations. At this stage interactive
+and ACP tool authority remained open; neither existing chat selector grants Bash.
 
 **07.30.1–07.30.2 verification:** After cleaning both Cargo targets, the
 rebuild used MBX (not a cold-cache measurement). The model gate audited 801
@@ -355,6 +360,29 @@ comparisons. All 291 mutations were rejected. Both benchmarks, formatting,
 Clippy and `make check` passed. The existing 74 current Full matches, 72
 historical matches plus two documented status differences, and 18 separate
 policy comparisons remain unchanged. No live provider was benchmarked.
+
+**07.30.3 evidence:** [Editor agents](sigil.md#editor-agents) require
+`acp --agent-program FILE --allow-bash`. A separate `--allow-editor-mcp`
+opts into editor registrations. [The two-project test](../tests/cli/sigil_editor.rs)
+checks B can finish while A is running, ordered ACP updates, cancellation,
+replay and cache identity. [The MCP test](../tests/cli/sigil_mcp.rs) observes
+worker counts 1, 2, then 1 under a new registration. A combined regression
+found that pinning the initial socket indefinitely rejected the next prompt
+after cancellation. Native ACP intentionally drops that broker. The corrected
+binding permits rotation from a fresh host publication under the same lease
+and registration, not by copying another chat's valid marker. [Guard tests](../tests/cli/sigil_editor_guard.rs)
+cover denied selection, hook refusal, binding failures, tool-free handoff,
+a replaced directory and a marker copied from another live chat. See the
+[proof and receipt boundaries](../verification/README.md#sigil-editor-agents).
+These are local host comparisons, not more historical benchmark cases.
+
+**07.30.3 verification:** `make lean-verify-model` audited 826 declarations.
+`make check` passed, including implementation conformance: 614 root Rust
+results, 11 reference results, the minimal TLS rerun, 30 source files and
+212 behavior comparisons. All 307 deliberate mutations were rejected. Both
+benchmarks passed. The 74 current Full matches, 72 historical matches plus
+two documented storage-status differences, and 18 additional policy
+comparisons are unchanged. No live provider was benchmarked.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

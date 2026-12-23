@@ -617,3 +617,10 @@ core sigil_workspace::workspace_turns sigilWorkspace
 core sigil_guard::cancel_batch sigilAgentCancel
 core sigil_guard::clipped_output sigilAgentClip
 core sigil_guard::duplicate_batch sigilAgentDuplicate
+core sigil_editor::isolated_tools sigilEditor
+core sigil_mcp::binding sigilEditorMcp
+core sigil_editor_guard::selection sigilEditorSelection
+core sigil_editor_guard::reopen sigilEditorReopen
+core sigil_editor_guard::changed_identity sigilEditorChanged
+core sigil_editor_guard::hook_denial sigilEditorHook
+core sigil_mcp::after_cancel sigilEditorReset

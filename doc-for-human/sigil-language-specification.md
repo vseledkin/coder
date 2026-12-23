@@ -65,7 +65,12 @@ an empty string. This graph has no model or shell capability.
   for one invocation, including continuation settlement; the host retains
   its lease, cancellation flag, presentation and publication responsibilities.
   A distinct [agent print profile](sigil.md#workspace-print-tasks) binds a
-  fresh session only. The host supplies one `ToolGrant`: `Denied`, `Fixture`
+  fresh session only. For an [editor agent](sigil.md#editor-agents), the
+  connection template cannot execute. The host binds a distinct chat under
+  its ACP lease to a session ID, directory identities and the published MCP
+  marker (including removed names). Editor registrations need separate consent.
+  A changed binding cannot dispatch a call, even after a previous offer.
+  The host supplies one `ToolGrant`: `Denied`, `Fixture`
   or `Workspace`. `workspace.shell?` preserves the inherited value, never
   changes it. Without this declaration the frame receives `Denied` and no
   descendant may restore the lost capability. `SendAttempt`, `ReserveBatch`

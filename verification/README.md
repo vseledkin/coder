@@ -1692,3 +1692,45 @@ writes and unknown price. No tariff or live-provider cost is inferred.
 These tests grant Bash only to new print tasks in isolated temporary homes.
 They do not establish safe execution of arbitrary commands, atomic directory
 checks, idempotence of external effects, MCP permission or ACP grant isolation.
+
+### Sigil editor agents
+
+[Editor](Coder/Sigil/Editor.lean) projects one chat from an interleaving of
+editor events. It proves isolation from another key, owner-only actions,
+settlement on cancellation, replay without execution, live counter reuse,
+refresh and accounting for completed requests. Controller agreement is for
+the modeled Full replies, not a general equivalence proof for the CLI.
+[EditorGuard](Coder/Sigil/EditorGuard.lean) separates connection consent,
+valid registration and live identity from the optional graph declaration.
+It uses [Binding](Coder/Binding.lean) for removed names and [Hooks](Coder/Hooks.lean)
+for a pre-command refusal. Project and session identity and the published
+marker are host observations. The proof does not assume atomic path checks,
+model arbitrary shell effects or establish broker authenticity against an
+attacker with the user's permissions.
+
+The tests use real ACP pipes, disposable projects and synthetic localhost
+Responses. The [concurrent test](../tests/cli/sigil_editor.rs) compares
+normalized requests with native Full and checks the session ID on each
+update. A writes before cancellation; B answers while A is still running.
+A's failed completion replays without another write. The [MCP test](../tests/cli/sigil_mcp.rs)
+uses a private stdio counter and a new public label on reconnect. The tool
+output precedes a developer status note, not vice versa. No private launch
+configuration is expected in model requests or saved settings. That check
+is for the fixture values, not arbitrary tool outputs. Each reply reports
+40 input, two output, eight measured cached reads on the first request per
+chat and measured zero thereafter, zero writes and unknown price. Replay is
+not a new inference. No savings or live-provider charges are inferred.
+
+| Receipt | Observed columns |
+| --- | --- |
+| `sigilEditor` | Requests A/B, starts and ends A then B, postings A/B, A cancellations, total successful prompts, tools on authorized reload, graph markers, cached reads across both chats. |
+| `sigilEditorMcp` | Three counter values, busy lease rejection, requests, completed tools, successful results, postings and graph markers. |
+| `sigilEditorReset` | Counter values before and after cancellation, cancelled prompt, socket rotated, requests, postings and graph markers. The same owner resumes without a load; the new worker starts at one. |
+| `sigilEditorSelection` | [Guard case](../tests/cli/sigil_editor_guard.rs) index, rejection, request sent. Nine CLI failures then two rejected `session/new` calls. |
+| `sigilEditorReopen` | Initial tools, denied registration, unreadable marker rejection, premature updates, replay updates, resumed tools, removed names, cumulative usage postings. Failed clients remain open during the successful tool-free load. |
+| `sigilEditorChanged` | Project replacement (0) or a different live socket for the same name (1), current failure, next prompt rejection, starts, writes, postings and graph markers. Replacement occurs after the request, before the reply. |
+| `sigilEditorHook` | Starts, ends, failed completions, writes, successful answers, postings and graph markers. Native and graph both report the hook refusal to the model, then answer. |
+
+The selection, restricted recovery and identity-loss cases check reviewed
+host policy directly. They do not assert that native Full enforces the new
+Sigil selectors. None of these seven receipts increases the historical count.

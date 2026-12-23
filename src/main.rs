@@ -204,6 +204,12 @@ enum Action {
         /// Use the reviewed Sigil Full graph for Responses chats (no tools, at most 64 turns)
         #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with="allow_bash")]
         program: Option<program::SessionProgram>,
+        /// Use the reviewed Sigil Full graph with unsandboxed editor Bash
+        #[arg(long, value_name="FILE", value_parser=program::session_file(), requires="allow_bash", conflicts_with="program")]
+        agent_program: Option<program::SessionProgram>,
+        /// Also accept editor-supplied MCP servers for this Sigil agent connection
+        #[arg(long, requires_all=["agent_program", "allow_bash"])]
+        allow_editor_mcp: bool,
         /// Enable unsandboxed shell commands for this editor connection
         #[arg(long)]
         allow_bash: bool,
@@ -401,8 +407,28 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         cli.session_program.is_none() || cli.command.is_none(),
         "Use --session-program only for console or print mode"
     );
-    if let Some(Action::Acp { program, .. }) = &mut cli.command {
-        cli.session_program = program.take();
+    if let Some(Action::Acp {
+        program,
+        agent_program,
+        allow_editor_mcp,
+        allow_bash,
+        ..
+    }) = &mut cli.command
+    {
+        if let Some(agent) = agent_program.take() {
+            ensure!(
+                *allow_bash && !cli.no_bash && program.is_none(),
+                "Sigil editor agents require acp --allow-bash"
+            );
+            cli.allow_bash = true;
+            cli.session_program = Some(agent.for_editor(*allow_editor_mcp)?);
+        } else {
+            ensure!(
+                !*allow_editor_mcp,
+                "Editor MCP opt-in requires acp --agent-program"
+            );
+            cli.session_program = program.take();
+        }
     }
     if let Some(program) = &cli.session_program {
         ensure!(
@@ -480,6 +506,8 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         }
         Some(Action::Acp {
             program: _,
+            agent_program: _,
+            allow_editor_mcp: _,
             allow_bash,
             model,
             provider,

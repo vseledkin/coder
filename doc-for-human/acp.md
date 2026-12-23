@@ -11,6 +11,18 @@ configured Responses provider, not the offline script runner. Omit the flag
 to keep native ACP. Graph selection is fixed for the life of the server and
 is never requested by a JSON-RPC client.
 
+For a separate [Sigil editor agent](sigil.md#editor-agents), start
+`coder acp --agent-program /absolute/path/to/benchmarks/sigil/coder.sgl --allow-bash`.
+This grants **unsandboxed** Bash to chats opened by this trusted client.
+Supply `mcpServers: []` unless the launch also includes `--allow-editor-mcp`.
+This extra flag permits editor-supplied server definitions, not a new model
+schema; the shell can invoke `coder mcp`. It does not limit Bash, change
+native ACP or upgrade `acp --program`. Each agent chat checks its project,
+session and published broker binding before tool dispatch. On reconnect the
+new launch flags apply; history alone never grants access. Cancelling a
+prompt drops its broker. The next prompt on the same chat gets a new socket
+from the host for the same registrations, not the cancelled worker’s state.
+
 ## Configure the editor
 
 Coder implements [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview)

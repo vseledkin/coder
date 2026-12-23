@@ -171,6 +171,7 @@ to work, but the others remain untested against live services. See
 | Goal | Command |
 | --- | --- |
 | Try the [reviewed Sigil Full controller](doc-for-human/sigil.md#persistent-sessions) without tools | `coder --session-program benchmarks/sigil/coder.sgl` |
+| Start a [Sigil editor agent](doc-for-human/sigil.md#editor-agents) with **unsandboxed Bash** | `coder acp --agent-program /absolute/path/to/benchmarks/sigil/coder.sgl --allow-bash` |
 | Run a fresh [Sigil print task](doc-for-human/sigil.md#workspace-print-tasks) with **unsandboxed Bash** | `coder --agent-program benchmarks/sigil/coder.sgl --allow-bash -p "Explain the build"` |
 | Ask a single question | `coder -p "How does git bisect work?"` |
 | Let the agent inspect a project | `coder --allow-bash "Explain how this project builds"` |

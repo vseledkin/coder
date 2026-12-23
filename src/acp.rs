@@ -78,6 +78,7 @@ struct Job {
     thread: thread::JoinHandle<()>,
 }
 struct Chat {
+    program: Option<crate::program::SessionProgram>,
     clients: crate::sdk::Clients,
     broker: Option<crate::mcp::editor::Broker>,
     lease: std::fs::File,
@@ -147,7 +148,12 @@ impl Server {
         let mut settings = crate::config::settings(&self.store).map_err(|_| FAILED)?;
         let servers =
             crate::mcp::editor::validate(&p["mcpServers"], &settings).map_err(|_| INVALID)?;
-        if self.cli.session_program.is_some() && servers.as_object().is_some_and(|m| !m.is_empty())
+        if self
+            .cli
+            .session_program
+            .as_ref()
+            .is_some_and(|p| !p.accepts_editor_mcp())
+            && servers.as_object().is_some_and(|m| !m.is_empty())
         {
             return Err(INVALID);
         }
@@ -187,6 +193,11 @@ impl Server {
         // Share Freehand's ACP lease even when no MCP servers were supplied.
         // Another client must not replace the binding between prompts.
         let lease = if let Some(chat) = self.chats.get(&sid) {
+            if let Some(program) = &chat.program {
+                program
+                    .check_editor(&sid, &cwd, &directory.0)
+                    .map_err(|_| INVALID)?;
+            }
             chat.lease.try_clone().map_err(|_| BUSY)?
         } else {
             if !load {
@@ -201,6 +212,13 @@ impl Server {
                 .map_err(|_| (-32602, "Session is connected to another ACP client."))?;
             file
         };
+        let mut program = self
+            .cli
+            .session_program
+            .as_ref()
+            .map(|p| p.bind_editor(&sid, &cwd, &directory.0))
+            .transpose()
+            .map_err(|_| INVALID)?;
         crate::mcp::editor::reserve(&directory, &mut record.info, &servers)
             .map_err(|_| (-32000, crate::mcp::editor::UNREADABLE))?;
         let mut session = Session::open(
@@ -225,12 +243,19 @@ impl Server {
                 .replay(&session.dir, crate::images::limit(&session.record.config))
                 .map_err(|_| FAILED)?;
         }
-        let broker = crate::mcp::editor::Broker::start(&session, &servers, &mut settings)
+        let (broker, marker) = crate::mcp::editor::Broker::start(&session, &servers, &mut settings)
             .map_err(|_| FAILED)?;
+        if let Some(program) = &mut program {
+            program.pin_editor(marker).map_err(|_| FAILED)?;
+            program
+                .check_editor(&sid, &cwd, &directory.0)
+                .map_err(|_| INVALID)?;
+        }
         crate::hooks::start(&session, None);
         self.chats.insert(
             sid.clone(),
             Chat {
+                program,
                 clients: session.clients,
                 broker,
                 lease,
@@ -263,7 +288,16 @@ impl Server {
         if chat.job.is_some() {
             return Err(BUSY);
         }
+        // Reject a replaced workspace or session before recovery, hooks or sending.
+        if let Some(program) = &chat.program {
+            let dir = self.store.sessions().map_err(|_| INVALID)?.join(&sid);
+            program
+                .check_editor(&sid, &chat.cwd, &dir)
+                .map_err(|_| INVALID)?;
+        }
         let mut record = saved_session(&self.store, &sid, &chat.cwd)?;
+        crate::program::check_profile(&self.cli, &record.route, &record.config)
+            .map_err(|_| INVALID)?;
         if !chat.route.permits_refresh(&record.route) {
             return Err((
                 -32000,
@@ -298,6 +332,7 @@ impl Server {
         let mut control =
             Control::detached(&self.cli, self.sink(&sid, chat.cwd.clone()), cancel.clone())
                 .map_err(|_| FAILED)?;
+        control.session_program = chat.program.clone();
         control
             .configure(&self.cli, &session.record.config)
             .map_err(|_| FAILED)?;
@@ -327,9 +362,19 @@ impl Server {
             && session.record.agent
             && chat.servers.as_object().is_some_and(|s| !s.is_empty())
         {
-            chat.broker =
+            // Cancellation drops the live broker. The old marker was checked
+            // before admission. Rotate only from our own fresh publication.
+            let (broker, marker) =
                 crate::mcp::editor::Broker::start(&session, &chat.servers, &mut chat.settings)
                     .map_err(|_| FAILED)?;
+            if let Some(program) = &mut chat.program {
+                program.pin_editor(marker).map_err(|_| FAILED)?;
+                program
+                    .check_editor(&sid, &chat.cwd, &session.dir.0)
+                    .map_err(|_| INVALID)?;
+                control.session_program = Some(program.clone());
+            }
+            chat.broker = broker;
         }
         let settings = chat.settings.clone();
         let refresh = std::mem::take(&mut chat.refresh);
