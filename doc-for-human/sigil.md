@@ -513,7 +513,10 @@ on a named reference Mac and p95 event-to-paint below 250 ms under normal load.
 
 ## 5. Automatic discovery and local socket
 
-**Planned, not active.** Agterm's documented separation of a tree snapshot and `events.read` with a
+**Planned, not active.** The [v1 contract](scope-protocol.md) and
+[offline reader model](../verification/README.md#scope-synchronization) cover
+bounded structural observations, not a live endpoint. The richer metadata
+below is a future design, not accepted by v1. Agterm's documented separation of a tree snapshot and `events.read` with a
 run ID and sequence cursor is the inspiration. Use a distinct **read-only**
 protocol, not Agterm's socket, control commands or wire format. Coder owns the
 run and its local endpoint. Scope can exit and reconnect without owning the run.

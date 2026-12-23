@@ -95,6 +95,8 @@ echo 'Lean rejected the missing Rust result as expected.'
 echo releaseGate >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked -p coder-observe --example scope_replay) > "$dir/scopeReplay.json"
 echo scopeReplay >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked -p coder-observe --example scope_stream) > "$dir/scopeStream.json"
+echo scopeStream >> "$dir/observations"
 # The example uses a loopback Responses server (no --live) and emits numeric
 # observations from the CLI traces, production split function and quote filter.
 (cd .. && "$mbx_cargo" run --quiet --locked --example context_once -- --structured --model gpt-6.3-astra --coder "$CARGO_TARGET_DIR/debug/coder") > "$dir/semanticReplay.json"
@@ -431,6 +433,12 @@ reject_changed_observation scopeReplay "verifying an unchecked answer" 's/3600,5
 reject_changed_observation scopeReplay "showing a failed validation as verified" 's/1,4200,6,2,32,23,1,0,1/1,4200,6,2,32,23,1,1,0/'
 reject_changed_observation scopeReplay "exposing a future retry" 's/2,999,3,2,0/2,999,3,2,2/'
 reject_changed_observation scopeReplay "turning cancellation into verification" 's/2,1800,4,3,2,1,1,1,0/2,1800,4,3,2,1,1,0,1/'
+reject_changed_observation scopeStream "reapplying a duplicate wait event" 's/7,2,0,2,1,1,1\],\[7,2,0,2,1,1,1/7,2,0,2,1,1,1],[7,2,0,3,1,1,1/'
+reject_changed_observation scopeStream "committing a prefix across a hole" 's/7,1,1,2,1,1,1/7,1,1,3,1,1,0/'
+reject_changed_observation scopeStream "accepting a snapshot below the gap floor" 's/7,0,1,5,2,1,0/7,2,1,8,3,1,0/'
+reject_changed_observation scopeStream "committing a truncated snapshot" 's/7,0,1,5,2,1,0\],\[7,2,1,10/7,2,1,10,3,1,0],[7,2,1,10/'
+reject_changed_observation scopeStream "mixing two independent runs" 's/8,1,0,0,0,0,0/8,1,1,12,4,1,0/'
+reject_changed_observation scopeStream "losing a gap after a zero-cursor snapshot" 's/9,2,1,1,1,1,0/9,2,0,1,1,1,0/'
 reject_changed_observation policyReplay "dropping a pinned user prompt" 's/1,0,1,1/0,0,1,1/'
 reject_changed_observation coreReplay "dropping a pinned requirement in Core" 's/1,0,0,1,1/0,0,0,1,1/'
 reject_changed_observation coreEdges "hiding a failed Cargo command without new evidence" 's/4,0,3,0/4,3,3,0/'

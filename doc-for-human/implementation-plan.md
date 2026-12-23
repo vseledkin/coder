@@ -485,8 +485,25 @@ with the reviewer; CPU rendering tests do not certify native display behavior.
 
 ## 09. Connect Scope automatically and safely — U2
 
-- [ ] **09.1** Specify a read-only Unix-domain socket protocol with version negotiation, bounded frames, snapshot plus high-water cursor, `events.read`, ordered batches, gaps and resynchronization. No approval, execution or mutation commands.
-- [ ] **09.2** Model snapshot consistency, run separation and noninterference in Lean. Check replay against Rust observations after duplicate batches, disconnects, cursor expiry, restart and incomplete snapshots.
+- [x] **09.1** Specify a read-only Unix-domain socket protocol with version negotiation, bounded frames, snapshot plus high-water cursor, `events.read`, ordered batches, gaps and resynchronization. No approval, execution or mutation commands.
+- [x] **09.2** Model snapshot consistency, run separation and noninterference in Lean. Check replay against Rust observations after duplicate batches, disconnects, cursor expiry, restart and incomplete snapshots.
+
+**09.1–2 evidence:** [Read-only protocol](scope-protocol.md) ·
+[offline response reader](../crates/coder-observe/src/stream.rs) ·
+[malformed-frame tests](../crates/coder-observe/tests/stream.rs) ·
+[formal model and independent observations](../verification/README.md#scope-synchronization).
+These checks use in-memory frames and an assumed authorized identity. They
+prove neither platform isolation nor the absence of wall-clock overhead.
+No socket, handshake transport, automatic discovery or producer is enabled.
+
+**09.1–2 verification:** `make lean-verify-model` audited 900 declarations.
+`make check` passed, including 631 root Rust results, 11 reference results,
+the minimal TLS rerun, 30 source comparisons and 231 behavior comparisons.
+All 364 mutations were rejected, including six targeting stream recovery.
+The 20 reader observations matched the focused run. The separate package
+tests passed: seven replay schema, five stream and ten headless viewer tests.
+These are not additional Full benchmark cases.
+
 - [ ] **09.3** Implement trusted app discovery and single-instance background launch on supported desktops. Prefer an existing viewer. Respect `--scope off`; default off for CI, headless, remote, container and scripted runs. Never launch a workspace binary.
 - [ ] **09.4** Protect the endpoint and attachment capability; authenticate peers and isolate workers. Allowlist structural fields before enqueueing. Exclude secrets, raw prompts, commands, outputs, reasoning and private identifiers. Refuse unsafe attachment.
 - [ ] **09.5** Use bounded queues, incremental layout, viewport culling and paged history. A slow viewer may lose display events with a visible gap, never execution receipts. The agent must continue if the app disappears.

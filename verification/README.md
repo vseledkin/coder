@@ -1874,3 +1874,29 @@ all five examples, wheel/pinch isolation, keyboard focus and fit, layout,
 selection and pause. They use CPU tessellation without creating an OS window.
 These are bounded fixture checks, not a proof about pixels, socket security,
 execution speed, a pricing model or general graph equivalence.
+
+### Scope synchronization
+
+[ScopeStream.lean](Coder/ScopeStream.lean) describes a reader for a single
+site and lane, with at most one active visit at a time. It checks atomic
+commit on contiguous ticks, foreign-run rejection, the resnapshot floor,
+disconnect, duplicate suppression, gaps and a valid initial cursor of zero.
+The product theorem preserves an arbitrary execution component across any
+list of modeled display updates. This is separation by construction, **not**
+a security or timing guarantee about a real socket or Coder. Framing,
+notification of an exact duplicate and external authorization are abstract
+inputs to the model. No provider request, pricing or tool authority is involved.
+
+[scope_stream.rs](../crates/coder-observe/examples/scope_stream.rs) independently
+constructs length-prefixed JSON and feeds the [Rust reader](../crates/coder-observe/src/stream.rs).
+`scopeStream` records 20 rows: run alias, status (0 disconnected, 1 snapshot
+required, 2 current), visible history loss, committed cursor, largest issued
+activation ID, active count and waiting count. Cases include a repeated batch,
+a valid prefix followed by a missing sequence number, cursor expiry, stale
+and truncated snapshots, recovery, a foreign response, restart, interleaved
+readers and reconnect from zero. Six adverse changes target those boundaries.
+[Separate tests](../crates/coder-observe/tests/stream.rs) challenge every
+truncation point of a snapshot, size limits, duplicate and forbidden fields,
+changed graph aliases, ID reuse, invalid transitions and sequence overflow.
+The [v1 specification](../doc-for-human/scope-protocol.md) also defines
+future producer and negotiation obligations outside these tests.

@@ -1,4 +1,5 @@
 import Coder.Scope
+import Coder.ScopeStream
 import Coder.Release
 import Coder.ContextState
 import Coder.ContextPolicies
