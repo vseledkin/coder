@@ -160,7 +160,7 @@ Each pane has a floating control bar at the lower right. From left to right:
 
 Drag or scroll to pan. Pinch to zoom about the pointer. In a focused pane,
 use `+`, `=` or `-` to zoom, arrows to pan by 64 points, and `0` to reset
-both position and zoom. **Fit** or **Home** in a split pane frames the whole
+both position and zoom. **Home** in a split pane frames the whole
 graph. **Stack panes** arranges them vertically. **Follow** tracks the latest
 visible start; manual navigation suspends it.
 
@@ -194,7 +194,7 @@ standalone viewer. No discovery or external observation endpoint is opened.
 2. Watch `Coder.auto` (#7) call `CompactContext.measure` (#8) on a separate
    branch marked **call**. The next step in the caller is `Coder.recheck`
    (#9), so the control arrow starts at #7, not #8. Each turn repeats the
-   probe. **Follow** tracks new activity. **Fit** frames the retained graph.
+   probe. **Follow** tracks new activity. **Home** frames the retained graph.
    Click a card to locate its definition, a numbered chip below the panes to
    find an earlier visit, or the latest status in the toolbar to focus both.
 3. Run 1 returns an answer on send two (38 visits, 76 notifications). Run 2

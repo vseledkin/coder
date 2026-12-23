@@ -26,7 +26,6 @@ pub(crate) fn style(palette: Palette, phase: Phase) -> (&'static str, Color32) {
 pub(crate) struct Pane {
     camera: Camera,
     framed: bool,
-    fit_requested: bool,
     full: Option<Camera>,
     pub follow: bool,
     pub focus: Option<Pos2>,
@@ -46,20 +45,6 @@ impl Pane {
     pub fn close(&mut self) {
         self.full = None;
     }
-    pub fn controls(&mut self, ui: &mut Ui, follow: bool) {
-        if ui
-            .small_button("Fit")
-            .on_hover_text("Show the whole graph")
-            .clicked()
-        {
-            self.focus = None;
-            self.follow = false;
-            self.fit_requested = true;
-        }
-        if follow {
-            ui.checkbox(&mut self.follow, "Follow");
-        }
-    }
     fn canvas(&mut self, ui: &mut Ui, bounds: Rect, latest: Option<Pos2>) -> Canvas {
         use crate::hud::{self, Action};
         let (response, paint) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
@@ -69,10 +54,9 @@ impl Pane {
             full.cover(area, bounds);
             full
         } else {
-            if !self.framed || self.fit_requested {
+            if !self.framed {
                 self.camera.fit(area, bounds);
                 self.framed = true;
-                self.fit_requested = false;
             }
             if let Some(p) = self.focus.take() {
                 self.camera.center(p);
@@ -288,10 +272,9 @@ impl DefinitionPane {
                 .collect::<Vec<_>>(),
         )
         .expand2(vec2(145., 56.));
-        // Reserve Fit for the overview. Dense programs should open with a
+        // Reserve Home for the overview. Dense programs should open with a
         // legible neighborhood instead of an entire wall of unlabeled nodes.
         if !self.pane.expanded()
-            && !self.pane.fit_requested
             && !self.pane.framed
             && self.pane.focus.is_none()
             && graph.sites.len() > 8
@@ -565,7 +548,7 @@ pub(crate) fn live(
     let bottom = coords.values().map(|p| p.y).fold(0., f32::max);
     let bounds = Rect::from_min_max(Pos2::ZERO, pos2(STEP * 2., bottom)).expand2(vec2(148., 62.));
     // Follow a readable neighborhood rather than shrinking the graph on every
-    // arrival. Fit and manual navigation still use the full retained extent.
+    // arrival. Home and manual navigation still use the full retained extent.
     let view = ui.available_size();
     let width_scale = ((view.x - 20.) / bounds.width()).clamp(0.60, 1.);
     if !pane.framed && pane.follow {

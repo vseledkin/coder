@@ -306,7 +306,6 @@ impl Scope {
     fn program(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Program");
-            self.left.pane.controls(ui, false);
             let mut agent = self.agent.clone();
             egui::ComboBox::from_id_salt("agent")
                 .selected_text(&agent)
@@ -407,7 +406,7 @@ impl Scope {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Activity");
             if self.replay.is_some() || self.feed.is_some() {
-                self.right.controls(ui, true);
+                ui.checkbox(&mut self.right.follow, "Follow");
             }
             if let Some(r) = &self.replay {
                 let count = r
