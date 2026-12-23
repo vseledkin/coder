@@ -21,6 +21,25 @@ directory. The container default is `/app`. With Bash enabled Coder reads
 Review the task files and provider settings first. Bash executes directly
 as the current user. Run untrusted tasks in an isolated environment.
 
+## Select the reviewed Sigil controller
+
+To run the same task host with the reviewed [Sigil Full graph](sigil.md#standalone-tasks),
+put `--program` **after** `run-session`. These commands use the task's provider
+settings and can incur charges. Inspect the task and destination first.
+
+```sh
+graph="$PWD/benchmarks/sigil/coder.sgl"
+coder run-session /path/to/task --program "$graph" --json
+coder run-session /path/to/task --program "$graph" --message 'Summarize the result'
+```
+
+Use Full context and `openai-responses`. This selector does not allow Bash,
+even if a previous invocation did. It does **not** disable normal user hooks,
+protect secrets in the transcript or isolate the process. Omit `--program`
+on any invocation to use native Coder. To compare the two controllers from
+the same starting point, use separate copies of a disposable task: running
+both commands in the same directory continues the existing conversation.
+
 ## Resume and submit another turn
 
 On the next invocation Coder resumes `transcript.json` without sending the

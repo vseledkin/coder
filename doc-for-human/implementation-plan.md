@@ -263,7 +263,7 @@ program and frozen historical control are unchanged.
   - [x] **07.30.4b · Terminal effects** Compare user shell commands separately from graph-dispatched tools. Check the UI, command output, `/compact`, interruption and the next provider input through an isolated PTY. Verify tool-free restart without revoking a prior independent native grant.
 - [x] **07.30.5 · Host review** Inventory unsupported launch, provider and effect paths before claiming production parity. Keep native Full available and report historical differences separately.
 
-- [ ] **07.31 · P-H · Standalone tasks** Compare `run-session` under an explicit reviewed selector with native Full. Begin tool-free with a disposable task, `--message`, busy lease, cost admission, restart and result publication. Do not infer permission from a task directory or use the loopback marker as a production grant.
+- [x] **07.31 · P-H · Standalone tasks** Compare `run-session` under an explicit reviewed selector with native Full. Begin tool-free with a disposable task, `--message`, busy lease, cost admission, restart and result publication. Do not infer permission from a task directory or use the loopback marker as a production grant.
 - [ ] **07.32 · P-A/P-B/P-T** Extend the [remaining host comparisons](sigil-parity.md#host-review-after-positive-grants) to provider-specific traffic and combined steering, caps, cancellation and tool recovery before a parity decision.
 
 **07.26 evidence:** [Twelve print schedules and a queued PTY follow-up](../tests/cli/sigil_spending.rs)
@@ -411,6 +411,30 @@ mutations. Both benchmarks passed: 74 matches with current native Full, 72
 with historical master plus two documented storage-status differences, and
 18 extra policy comparisons. The six terminal receipts are current-host
 evidence only. No live-provider trial or desktop build was run.
+
+**07.31 evidence:** [Standalone tasks](sigil.md#standalone-tasks) now accept
+`run-session DIR --program FILE` for one reviewed, tool-free invocation.
+The [differential test](../tests/cli/sigil_task.rs) starts with `task.md`,
+continues with `--message`, verifies the trace and published result, then
+omits the selector to switch back to native Full. A [competing runner](../tests/cli/sigil_task_lease.rs)
+exits 2 without changing the observed files. Killing the owner before the
+response and restarting gives two physical requests and one usage posting.
+[Twelve cap schedules](../tests/cli/sigil_spending.rs) cover retries, quoted
+amounts, unknown cost, missing usage and restart. [Guards](../tests/cli/sigil_task_guard.rs)
+check ten invalid launches, the one-turn cap and unsolicited tools. Native
+records a skipped slot; the tool-free graph rejects before reservation.
+No Bash ran. This deliberate distinction and the positive task limit are
+part of the [standalone contract](../verification/README.md#sigil-standalone-tasks),
+not proof of general production parity.
+
+**07.31 verification:** The model gate audited 856 declarations. Both
+benchmarks and `make check` passed. Lean checked 625 root Rust results,
+11 reference results, the minimal TLS rerun, 30 source files and 223
+behavior comparisons. All 335 mutations were rejected. Five new task
+receipts compare current hosts only. The 74-case Full benchmark still
+matches current native Full, with 72 matches and two documented status
+differences against historical master. All 18 additional policy comparisons
+matched. No live provider or desktop application was involved.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

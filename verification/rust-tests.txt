@@ -630,3 +630,8 @@ core sigil_tty_guard::admission sigilTtyAdmission
 core sigil_tty_guard::switch sigilTtySwitch
 core sigil_tty_guard::moved sigilTtyMoved
 core sigil_tty_guard::compact sigilTtyCompact
+core sigil_spending::task_retry_and_resume sigilTaskSpending
+core sigil_task::lifecycle sigilTask
+core sigil_task_lease::busy sigilTaskLease
+core sigil_task_guard::selection sigilTaskAdmission
+core sigil_task_guard::stops sigilTaskStops

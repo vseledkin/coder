@@ -97,7 +97,7 @@ The timed CLI samples do **not** launch contenders.
 This is a check within the existing direct-answer scenario, not an extra
 success in the parity count. It does not detect a transient write undone
 before the snapshot, or test hostile filesystems. The loopback task is not
-an editor session. With `--program`, the driver separately checks rejection
+an editor session. With top-level `--program`, the driver separately checks rejection
 of `acp`, `run-session`, `--plain`, `--resume` and `--continue` in empty
 homes. None may create files or dispatch native Full behind the caller's back.
 The separate [persistent session profile](../../doc-for-human/sigil.md#persistent-sessions)
@@ -110,6 +110,9 @@ reviewed launches requiring explicit `--allow-bash`. The [editor comparisons](..
 use disposable projects and local synthetic providers in `make check`.
 The [PTY tests](../../verification/README.md#sigil-terminal-agents) likewise
 compare current native Full without adding to the historical case count.
+[Standalone task checks](../../verification/README.md#sigil-standalone-tasks)
+select `run-session DIR --program FILE`, not the offline command. They use
+real task leases and synthetic local traffic, not extra historical cases.
 Loopback grants never enable the workspace dispatcher.
 
 ### Measuring overhead

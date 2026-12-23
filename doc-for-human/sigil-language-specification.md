@@ -64,6 +64,11 @@ an empty string. This graph has no model or shell capability.
   receives no second copy of the prompt. The binding borrows the session
   for one invocation, including continuation settlement; the host retains
   its lease, cancellation flag, presentation and publication responsibilities.
+  A [standalone task](sigil.md#standalone-tasks) uses the same borrowed
+  binding with `Denied`. The task host checks the lease, configuration and
+  cumulative spending before submitting input. A resume without `--message`
+  reuses saved history, not a second copy of `task.md`. Neither directory
+  contents nor a loopback marker can select the controller or grant tools.
   A distinct [agent print profile](sigil.md#workspace-print-tasks) binds a
   fresh session only. For an [editor agent](sigil.md#editor-agents), the
   connection template cannot execute. The host binds a distinct chat under

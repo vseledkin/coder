@@ -11,7 +11,14 @@ use std::{
 
 const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl");
 
+#[derive(Clone, Copy, PartialEq)]
+enum Host {
+    Print,
+    Task,
+}
+
 fn exercise(
+    host: Host,
     graph: bool,
     capped: bool,
     quote: Option<u64>,
@@ -23,21 +30,46 @@ fn exercise(
         "api_base": f.base, "model": "unpriced-local", "auth": "none",
         "stream": false, "mid_turn_steering": false
     });
-    fs::write(f.home.path().join("config.json"), settings.to_string()).unwrap();
-    let mut args = vec!["--timeout-s", "4", "--max-turns", "3"];
-    args.extend(if graph {
-        ["--session-program", PROGRAM]
+    let task = host == Host::Task;
+    let batch = f.home.path().join("batch");
+    if task {
+        fs::create_dir(&batch).unwrap();
+        fs::write(batch.join("task.md"), "initial").unwrap();
+        let mut settings = settings;
+        settings["workdir"] = json!(".");
+        fs::write(batch.join("config.json"), settings.to_string()).unwrap();
     } else {
-        ["--context-policy", "full"]
-    });
+        fs::write(f.home.path().join("config.json"), settings.to_string()).unwrap();
+    }
+    let mut args = vec!["--timeout-s", "4", "--max-turns", "3"];
+    if !graph {
+        args.extend(["--context-policy", "full"]);
+    }
     if capped {
         args.extend(["--max-cost-usd", "0.02"]);
+    }
+    if task {
+        args.extend(["run-session", "batch", "--json"]);
+    }
+    if graph {
+        args.extend([
+            if task {
+                "--program"
+            } else {
+                "--session-program"
+            },
+            PROGRAM,
+        ]);
     }
     let mut requests = vec![];
     let mut key = None;
     let mut launch = |resume: bool| {
         let mut cmd = f.cmd(&args);
-        if resume {
+        if task {
+            if resume {
+                cmd.args(["--message", "followup"]);
+            }
+        } else if resume {
             cmd.args(["-c", "-p", "followup"]);
         } else {
             cmd.args(["-p", "initial"]);
@@ -83,7 +115,20 @@ fn exercise(
         }
         let out = child.wait_with_output().unwrap();
         let reason = String::from_utf8_lossy(&out.stderr);
-        let code = if out.status.success() {
+        let code = if task {
+            let events = String::from_utf8(out.stdout).unwrap();
+            let result: Value = serde_json::from_str(events.lines().last().unwrap()).unwrap();
+            assert_eq!(result["type"], "result");
+            let code = match result["status"].as_str().unwrap() {
+                "done" if !resume => 0,
+                "replied" if resume => 0,
+                "stopped_max_cost" => 1,
+                "error" if result["summary"].as_str().unwrap().contains("pricing") => 2,
+                _ => panic!("Unexpected task result: {result}"),
+            };
+            assert_eq!(out.status.code(), Some(i32::from(code == 2)));
+            code
+        } else if out.status.success() {
             assert_eq!(out.stdout, b"answered\n");
             0
         } else {
@@ -95,7 +140,7 @@ fn exercise(
     let (initial, before) = launch(false);
     let (followup, total) = launch(true);
     assert!(f.server.try_recv().unwrap().is_none());
-    let dir = session(&f);
+    let dir = if task { batch } else { session(&f) };
     let meta: Value =
         serde_json::from_slice(&fs::read(dir.join(".state/meta.json")).unwrap()).unwrap();
     let log = fs::read_to_string(dir.join("log/journal.jsonl")).unwrap();
@@ -104,9 +149,26 @@ fn exercise(
         .map(|s| serde_json::from_str(s).unwrap())
         .collect();
     let kind = |k: &str| events.iter().filter(|e| e["type"] == k).collect::<Vec<_>>();
-    let users = kind("user").len() as u64;
+    // Task.md is persisted directly, and even a denied --message publishes
+    // a task result. Neither should add a user event for the rejected input.
+    let users = kind("user").len() as u64 + u64::from(task);
     let results = kind("result");
-    assert_eq!(results.len() as u64, users);
+    assert_eq!(results.len() as u64, if task { 2 } else { users });
+    if task {
+        assert_eq!(
+            results[1]["status"],
+            ["replied", "stopped_max_cost", "error"][followup as usize]
+        );
+        let published = fs::read_to_string(dir.join("log/result.md")).unwrap();
+        assert_eq!(
+            published,
+            format!(
+                "# {}\n\n{}\n",
+                results[0]["status"].as_str().unwrap(),
+                results[0]["summary"].as_str().unwrap()
+            )
+        );
+    }
     assert_eq!(
         results[0]["status"],
         ["done", "stopped_max_cost", "error"][initial as usize]
@@ -117,6 +179,9 @@ fn exercise(
     );
     assert_eq!(meta["model_calls"], total);
     let transcript = fs::read_to_string(dir.join("transcript.json")).unwrap();
+    if task {
+        assert_eq!(transcript.matches("initial").count(), 1);
+    }
     assert_eq!(
         transcript.matches("followup").count(),
         usize::from(followup == 0)
@@ -159,8 +224,7 @@ fn exercise(
     (requests, row)
 }
 
-#[test]
-fn retry_and_resume() {
+fn schedules(host: Host) -> Vec<Vec<u64>> {
     let mut rows = vec![];
     for (cap, quote, measured) in [
         (true, Some(2), true),
@@ -171,13 +235,23 @@ fn retry_and_resume() {
         (false, None, false),
     ] {
         for blank in [false, true] {
-            let native = exercise(false, cap, quote, measured, blank);
-            let graph = exercise(true, cap, quote, measured, blank);
+            let native = exercise(host, false, cap, quote, measured, blank);
+            let graph = exercise(host, true, cap, quote, measured, blank);
             assert_eq!(native, graph);
             rows.push(graph.1);
         }
     }
-    receipts::observe("sigilSpending.json", &rows);
+    rows
+}
+
+#[test]
+fn retry_and_resume() {
+    receipts::observe("sigilSpending.json", &schedules(Host::Print));
+}
+
+#[test]
+fn task_retry_and_resume() {
+    receipts::observe("sigilTaskSpending.json", &schedules(Host::Task));
 }
 
 #[test]

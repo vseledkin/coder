@@ -76,6 +76,12 @@ mod sigil_mcp;
 mod sigil_provider;
 #[path = "cli/sigil_spending.rs"]
 mod sigil_spending;
+#[path = "cli/sigil_task.rs"]
+mod sigil_task;
+#[path = "cli/sigil_task_guard.rs"]
+mod sigil_task_guard;
+#[path = "cli/sigil_task_lease.rs"]
+mod sigil_task_lease;
 #[path = "cli/sigil_terminal.rs"]
 mod sigil_terminal;
 #[path = "cli/sigil_tty.rs"]

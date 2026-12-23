@@ -235,7 +235,7 @@ native session, not its control loop. These tests are not historical cases.
 | P-A | Task contention, queue restoration, [joint tool and reminder schedules](../benchmarks/sigil/README.md#joint-steering-and-tool-reminders), deadline resets, [spending admission and resume](../verification/README.md#sigil-session-spending) | Broader startup controls and multi-request spending under steering |
 | P-B | [Responses retry layers, refusal, cutoff and edited history](../verification/README.md#sigil-provider-and-edited-history), interrupted receipt recovery | Other providers, token refresh, editor-specific failure and retry paths |
 | P-T | Fixed tools, cancellation, interrupted prefixes, unsolicited tool denial, [seven single-call process cuts](../verification/README.md#sigil-tool-process-cuts), [tool-free handoff](../verification/README.md#sigil-authority-and-native-handoff), [workspace print](../verification/README.md#sigil-workspace-print), [editor agents](../verification/README.md#sigil-editor-agents) and [terminal agents](../verification/README.md#sigil-terminal-agents) | Broader mixed failure schedules and arbitrary external effects |
-| P-H | Task publication boundary, terminal draft restore and resume, ACP cancellation isolation and reload, [terminal and editor denials](../tests/cli/sigil_authority.rs), [editor leases and broker refresh](../tests/cli/sigil_mcp.rs) and [PTY tool transitions](../tests/cli/sigil_tty.rs) | More editor and terminal commands, images, cross-provider and hook lifecycle |
+| P-H | [Standalone task admission, publication and restart](../verification/README.md#sigil-standalone-tasks), terminal draft restore and resume, ACP cancellation isolation and reload, [terminal and editor denials](../tests/cli/sigil_authority.rs), [editor leases and broker refresh](../tests/cli/sigil_mcp.rs) and [PTY tool transitions](../tests/cli/sigil_tty.rs) | More editor and terminal commands, images, cross-provider and hook lifecycle |
 
 - [Native to graph handoff](../src/agent/tool_cut.rs): begin in native print
   with one permitted fixed call, stop at each of seven checkpoints, then
@@ -312,7 +312,8 @@ The print selector does not grant any ACP, MCP or interactive access.
 | Core, cache-first, economic, adaptive | Short resume; both pinned rejection paths for the three checkpoint policies | Current native policy settings only |
 | [Console `/compact`](../tests/cli/sigil_manual.rs) | Caller-only `CompactContext` on the open session, no tools or main request | Current Full: empty history, manual retry and admission denial |
 | Print, interactive terminal, ACP | Explicit reviewed session graph, tool-free Full Responses | Current native only, local synthetic servers |
-| `run-session`, maintenance, preview | No graph replacement; native paths remain available independently | Not an interpreter fallback |
+| [Standalone tasks](sigil.md#standalone-tasks) | `run-session DIR --program FILE`, no tools | Current Full: startup, follow-up, lease, process kill, handoff, caps and result publication. Unsolicited call handling differs. |
+| Maintenance, preview | No graph replacement; native paths remain available independently | Not an interpreter fallback |
 | [Workspace print](sigil.md#workspace-print-tasks) | Explicit fresh Full Responses print with unsandboxed Bash | Current native: ordered and skipped calls, clipping, cancellation, busy lease, interruption and tool-free resume |
 | [Editor agents](sigil.md#editor-agents) | Explicit Full Responses with Bash and optional editor MCP registrations | Current native: two projects, ordered updates, cancellation, reload, broker reuse and hook refusal. Additional graph-only checks for stale identities and admission. |
 | [Terminal agents](sigil.md#terminal-agents) | Explicit fresh full-screen Full Responses with temporary Bash | Native comparison of `!` vs `!!`, `/tools`, model execution, queued draft cancellation, manual compaction and tool-free restart. Graph-specific denial tests. |
@@ -328,15 +329,15 @@ historical denominator. These are bounded checks, not policy certification.
 
 ### Host review after positive grants
 
-The selector is the boundary. [Console](../src/console.rs) and [ACP](../src/acp.rs)
-submit an already prepared prompt to [run_turn](../src/program.rs). With no
+The selector is the boundary. [Console](../src/console.rs), [ACP](../src/acp.rs)
+and [standalone tasks](../src/session/task.rs) pass a prepared session to [run_turn](../src/program.rs). With no
 selector the native loop remains the default. A selected graph runs the
 [interpreter adapter](../src/agent/loopback.rs) or returns an error. A graph
 failure is not permission to retry with the native loop.
 
 | Path | Remaining difference or evidence needed |
 | --- | --- |
-| [Standalone task](../src/session/task.rs) | Ordinary `run-session` still calls native Full. A marked loopback fixture is not authorization for a normal task directory. Compare initial `task.md`, `--message`, lease contention, resume, harness log, caps and result publication before offering a reviewed task selector. |
+| [Standalone task](../src/session/task.rs) | Native by default. [07.31](../verification/README.md#sigil-standalone-tasks) covers explicit tool-free selection. At a one-turn cap, native records a skipped unsolicited call and stops at the cap; Sigil rejects the reply before reservation. Neither executes Bash. No reviewed standalone Bash profile. Hook failures and arbitrary filesystem interruption schedules remain open. |
 | [Maintenance](../src/maintenance.rs) and [preview](../src/agent.rs) | Native maintenance has a separate six-turn bound. Preview is a tool-free uncommitted request. Neither is selected by an agent graph. Keep these separate from user turns and billing comparisons. |
 | Launch and resume | The reviewed profiles intentionally require exact bytes, Responses, Full and a bounded turn limit. Print and terminal agent launches cannot resume with tools. ACP can reload under explicit new consent. Native persisted grants are not a graph capability. |
 | Providers and surfaces | Other wire protocols, auth refresh, title generation, image inputs and provider-specific retries need independent comparisons. Do not infer support from the shared transport or from synthetic Responses replies. |

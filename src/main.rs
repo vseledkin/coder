@@ -196,6 +196,9 @@ enum Action {
         /// Submit a new turn in this directory instead of continuing the saved task
         #[arg(long, allow_hyphen_values = true)]
         message: Option<String>,
+        /// Use the reviewed Sigil Full graph for this Responses task (no tools, at most 64 turns)
+        #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with="allow_bash")]
+        program: Option<program::SessionProgram>,
         /// Allow the task to run unsandboxed Bash commands in its configured workdir
         #[arg(long)]
         allow_bash: bool,
@@ -418,6 +421,15 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
         cli.session_program.is_none() || cli.command.is_none(),
         "Use --session-program only for console or print mode"
     );
+    if let Some(Action::RunSession {
+        program,
+        allow_bash,
+        ..
+    }) = &mut cli.command
+    {
+        cli.allow_bash |= *allow_bash;
+        cli.session_program = program.take();
+    }
     if let Some(Action::Acp {
         program,
         agent_program,
@@ -480,11 +492,10 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     if let Some(Action::RunSession {
         directory,
         message,
-        allow_bash,
         json,
+        ..
     }) = &cli.command
     {
-        cli.allow_bash |= *allow_bash;
         cli.json |= *json;
         return session::task::run(&cli, &store, &oauth, directory, message.as_deref());
     }

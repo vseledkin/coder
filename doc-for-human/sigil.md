@@ -8,7 +8,7 @@ Coder Scope is the optional native egui viewer. Implement mechanisms in Rust
 and compose behavior in Sigil. A Sigil agent is itself a reusable node.
 
 **Status:** the [Rust interpreter](../benchmarks/sigil/README.md) runs
-synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP. Separate [workspace print tasks](#workspace-print-tasks), [terminal agents](#terminal-agents) and [editor agents](#editor-agents) can run Bash with explicit permission. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
+synchronous subgraphs with synthetic replies and an [automatic summary probe](../benchmarks/sigil/README.md#automatic-compaction-probe). A [loopback-only host](../benchmarks/sigil/README.md#loopback-text-host) runs persistent Full text turns and [automatic and overflow compaction](../benchmarks/sigil/README.md#loopback-compaction), plus [opt-in fixed tool fixtures](../benchmarks/sigil/README.md#loopback-tools). The [reviewed session profile](#persistent-sessions) runs tool-free Full Responses chats in print mode, the terminal and ACP, and supports [standalone tasks](#standalone-tasks). Separate [workspace print tasks](#workspace-print-tasks), [terminal agents](#terminal-agents) and [editor agents](#editor-agents) can run Bash with explicit permission. The [Lean models and consistency proofs](#lean-contract-for-sigil-and-coder)
 cover a subset. Full Coding execution, Teams and Scope remain design targets.
 
 **One program, many tasks.** The program defines roles, decisions, allowed
@@ -94,6 +94,35 @@ chat prompt. An explicit retry can make another paid request; it does not
 cancel uncertainty about an earlier summary or override spending controls.
 For ordinary chat turns read `result` for the actual host status, e.g. an
 interruption. See [verified cases and remaining gaps](sigil-parity.md#host-acceptance-gaps).
+
+### Standalone tasks
+
+Use a [trusted task directory](task-directories.md#select-the-reviewed-sigil-controller).
+Both paths below can make paid requests. Choose one per invocation:
+
+```sh
+# Native Full
+coder --context-policy full run-session /path/to/task --json
+# Reviewed Sigil Full, no model tools
+coder run-session /path/to/task --program "$PWD/benchmarks/sigil/coder.sgl" --json
+```
+
+The same reviewed bytes, Full and Responses restrictions apply. Only the
+subcommand accepts this selector. Top-level `--program FILE run-session ...`
+is rejected. Do not combine it with `--session-program` or `--allow-bash`.
+Pass `--max-turns N` before `run-session` to override the task limit with
+1–64 turns. Otherwise the graph caps the configured limit at 64, including
+an absent or unlimited setting. A configured zero is a setup error for
+Sigil; native tasks still support zero. An invalid selection never switches
+to native execution.
+
+The task host holds the directory lease and checks cumulative spending before
+adding `task.md` or `--message`. A restart without a message reuses saved
+input. The host publishes the result and owns the trace, hooks and settings;
+the graph borrows the already-open session for this invocation only. A
+fixture marker is neither required nor a grant. An unsolicited tool call
+returns an error before reservation, not a synthetic tool result. See the
+[standalone comparisons](../verification/README.md#sigil-standalone-tasks).
 
 ### Workspace print tasks
 

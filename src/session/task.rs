@@ -110,6 +110,7 @@ fn start(
     );
     let workdir = dir.0.join(settings["workdir"].as_str().unwrap_or("/app"));
     let route = Route::new(cli, &settings)?;
+    crate::program::check_profile(cli, &route, &settings)?;
     let mut record = Record::new(&route, cli.allow_bash, workdir.clone(), "")?;
     record.cwd = workdir.clone();
     record.id = dir
@@ -162,6 +163,12 @@ fn execute(
             .or_else(|| v.as_str()?.trim().parse::<u32>().ok())
             .context("Invalid max_turns. Expected a nonnegative integer or null.")?,
     };
+    // Native tasks can request zero turns. The reviewed graph requires a
+    // positive budget; reject zero before hooks or prompt publication.
+    ensure!(
+        cli.session_program.is_none() || limit > 0,
+        "Sigil tasks require a positive max_turns"
+    );
     let mut control = Control::task(cli)?;
     control.configure(cli, settings)?;
     let runtime = Runtime {
@@ -193,7 +200,7 @@ fn execute(
                 session.save("running")?;
             }
             control.begin();
-            agent::run(home, &Value::Null, &route, oauth, session, limit, &control)
+            crate::program::run_turn(home, &Value::Null, &route, oauth, session, limit, &control)
         }
     };
     let (status, summary) = match answer {

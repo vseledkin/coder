@@ -1769,3 +1769,46 @@ The cancellation case clears the restored draft before quitting; it does
 not claim that an unsent draft survives process loss. A private `!!` command
 is omitted from the model input and session journal in the tested scenario,
 not sandboxed. No actual project, provider account or paid trial is involved.
+
+### Sigil standalone tasks
+
+[Standalone](Coder/Sigil/Standalone.lean) models a trusted directory under an
+exclusive lease. It distinguishes saved input from a live launch, physical
+requests from completed replies and the last headless result from the JSON
+status of a new message. It proves busy exclusion, result preservation,
+input reconstruction, restart after lease release and agreement on the two
+modeled histories except for graph markers. [StandaloneGuard](Coder/Sigil/StandaloneGuard.lean)
+models CLI versus leased startup failures, absence of tool authority and the
+spending check before a follow-up. Billing inputs are quotes or unknowns,
+not a tariff derived from token counts.
+
+`make check` runs the CLI in temporary directories with localhost Responses.
+The [lifecycle](../tests/cli/sigil_task.rs) comparison reconstructs each traced
+request, checks JSON and journal events, harness starts and finishes, and
+compares normalized provider input against native Full. The [lease test](../tests/cli/sigil_task_lease.rs)
+starts with `--message` and no `task.md`. It holds the provider request, checks
+a competing runner, kills the owner, then restarts without a message. Two
+requests reached the fixture; only the second produced a response. This is
+not an exactly-once delivery or real provider billing guarantee.
+
+| Receipt | Observed columns |
+| --- | --- |
+| `sigilTask` | Phase (headless, selected message, native message), cumulative requests, copies of each of three prompts in current input, offered tools, cumulative graph markers, postings and cached reads, JSON `replied`, metadata `idle`, first headless result still present. |
+| `sigilTaskLease` | Busy exit, snapshot unchanged, attempts, owner and loser copies on restart, tools, postings, cached reads, graph markers, published `done` file. |
+| `sigilTaskAdmission` | [Selection](../tests/cli/sigil_task_guard.rs) index, exit code, task diagnostic, transcript saved, request sent. Cases: changed bytes, two Bash placements, two competing selectors, CLI policy and limit, task provider, task policy and zero limit. |
+| `sigilTaskStops` | Unsolicited Bash rather than an empty reply, graph markers, exit code, turn-cap status, tool starts, physical marker writes, usage postings. Native then selected for each reply. |
+| `sigilTaskSpending` | Same columns and predictions as [session spending](#sigil-session-spending), independently captured by [twelve task schedules](../tests/cli/sigil_spending.rs). Even a blocked message produces a task result event; it adds no input and does not replace `log/result.md`. |
+
+The one-turn denial test includes a fixture marker and task-supplied Bash
+settings. Native records a skipped slot and reports `stopped_max_turns`
+(exit 0); the reviewed tool-free profile reports `InvalidReply` and `error`
+(exit 1) without reserving the call. Both post one usage record, execute
+nothing and publish the corresponding status. This is a deliberate boundary,
+not a match on all observables. The empty reply reaches the cap on both.
+
+Measured replies use 40 input, two output and zero cache writes. Lifecycle
+and lease cases report eight cached reads on the first completion, measured
+zero thereafter. Stop cases report measured zero. Prices are unknown outside
+the quoted spending fixtures. A missing usage report is not a measured zero.
+These current-host checks do not extend the historical benchmark, simulate
+all storage failures or exercise live credentials, hooks or provider billing.
