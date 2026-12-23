@@ -1989,6 +1989,19 @@ installation prefix. No provider traffic outside localhost or cost claim.
 
 ### Scope desktop controls
 
+[ScopeActivity](Coder/ScopeActivity.lean) models manual-only focus and
+balanced replay. `scopeActivity` clicks the real off-screen jump widget in
+both camera modes and checks the active ID, button, focus and magnification.
+`scopeResume` disconnects a socket twice and compares the actual cursor,
+iteration count, current ID, reconnect state and history flag after overlapping
+replays. `scopeLate` attaches during a nested dispatch and replaces the relay,
+checking the open stack, absolute IDs and frames. Mutations probe automatic
+movement, changed zoom, duplicate iteration, stale spinner and lost parent.
+A separate headless test clicks **Reconnect**, authenticates a replacement
+socket, and completes a retained visit without duplication.
+These checks assume authentication and a retained ordered suffix. They do not
+prove OS liveness, pixel placement or recovery beyond the retention bound.
+
 [ScopeWorkspace](Coder/ScopeWorkspace.lean) models appearance resolution
 and session selection independently of rendering. [Headless clicks](../crates/coder-scope/src/browser/interaction.rs)
 exercise the actual desktop widgets. `scopeAppearance` records nine triples:

@@ -464,10 +464,10 @@ lossy and is never an execution log or source of authority.
 
 ## 4. Coder Scope: two linked infinite canvases
 
-**Available today:** [open Sessions with `coder coderscope` or `/coderscope`](coder-scope.md#open-sessions), or [run `make scope`](coder-scope.md) for the native offline
+**Available today:** [open Sessions with `coder coderscope`](coder-scope.md#open-sessions), or [run `make scope`](coder-scope.md) for the native offline
 viewer. [Run `make scope-live`](coder-scope.md#watch-the-interpreter) to
 watch actual interpreter visits in a local fixture, not a provider session.
-For a real Sigil terminal use [the opt-in shared viewer](coder-scope.md#watch-a-terminal-chat).
+In a real Sigil terminal type `/coderscope` for [the live shared viewer](coder-scope.md#watch-a-terminal-chat).
 The rest of this section describes the design target, not a claim that all
 features are implemented. The mockup is not a screenshot.
 
@@ -494,8 +494,8 @@ each an independent camera with effectively unbounded world coordinates,
 drag-to-pan, pinch/wheel zoom anchored under the pointer, fit selection, home,
 search, minimap, keyboard equivalents and optional locally pinned nodes. Zoom
 out to groups and counts; zoom in to labels and per-step metadata. Clicking a
-node links selection across panes, not camera positions. Manual navigation
-suspends auto-follow. Pause freezes the display only, never the agent.
+node links selection across panes, not camera positions. Live updates never move the camera. A spinner identifies the active
+node; an off-screen visit has a zoom-preserving jump button. Pause freezes the display only, never the agent.
 
 **Hierarchy and layers.** Open a composite node to inspect its internal graph.
 Show control edges by default and toggle data bindings, child relationships

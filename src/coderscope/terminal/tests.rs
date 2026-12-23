@@ -115,7 +115,7 @@ fn run(mode: &str) -> (Vec<Value>, Value) {
             fs::write(home.join("drop"), []).unwrap();
         }
         let test = thread::current().name().unwrap().to_owned();
-        let stream = pair_child(&home, 17, |endpoint| {
+        let relay = pair_child(&home, 17, |endpoint| {
             Command::new(env::current_exe()?)
                 .env_clear()
                 .env("CODER_TEST_CHILD_PAIR", endpoint)
@@ -125,8 +125,13 @@ fn run(mode: &str) -> (Vec<Value>, Value) {
                 .spawn()
         })
         .unwrap();
+        let link = Arc::new(Link::default());
+        link.start(17, relay, |_| {
+            anyhow::bail!("no replacement in this fixture")
+        })
+        .unwrap();
         control.scope = Some(Tap {
-            stream: RefCell::new(Some(stream)),
+            link,
             high: Cell::new(0),
             start: Instant::now(),
             session: session.record.id.clone(),
@@ -214,14 +219,24 @@ fn paired_turns_preserve_requests_and_usage() {
 fn stalled_or_foreign_observers_lose_the_stream() {
     let (sender, _receiver) = UnixStream::pair().unwrap();
     sender.set_nonblocking(true).unwrap();
-    let mut stream = Some(sender);
+    let link = Arc::new(Link::default());
+    let (_, exited) = mpsc::channel();
+    link.start(
+        17,
+        Relay {
+            socket: sender,
+            exited,
+        },
+        |_| anyhow::bail!("stalled"),
+    )
+    .unwrap();
     for _ in 0..100_000 {
-        publish(&mut stream, Packet::End);
-        if stream.is_none() {
+        link.send(Packet::Totals(Default::default()));
+        if link.closed() {
             break;
         }
     }
-    assert!(stream.is_none());
+    assert!(link.closed());
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("pair");
     let listener = UnixListener::bind(&path).unwrap();
@@ -238,9 +253,9 @@ fn stalled_or_foreign_observers_lose_the_stream() {
     );
     assert_eq!(client.read(&mut [0]).unwrap(), 0);
     for change in ["session", "hook", "tool"] {
-        let (sender, mut reader) = UnixStream::pair().unwrap();
+        let (link, mut reader) = paired_link();
         let tap = Tap {
-            stream: RefCell::new(Some(sender)),
+            link,
             high: Cell::new(0),
             start: Instant::now(),
             session: "a".into(),
@@ -297,10 +312,10 @@ fn observed_grants() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store(dir.path().to_owned());
     let make_tap = |bash_launch| {
-        let (sender, reader) = UnixStream::pair().unwrap();
+        let (link, reader) = paired_link();
         (
             Tap {
-                stream: RefCell::new(Some(sender)),
+                link,
                 high: Cell::new(0),
                 start: Instant::now(),
                 session: "initial".into(),
@@ -328,4 +343,106 @@ fn observed_grants() {
     assert_eq!(reader.read(&mut [0]).unwrap(), 0);
     assert!(!tap.permits("initial", &store, true, Workspace));
     crate::receipts::observe("scopeGrant.json", &rows);
+}
+
+fn paired_link() -> (Arc<Link>, UnixStream) {
+    let (socket, reader) = UnixStream::pair().unwrap();
+    reader
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let link = Arc::new(Link::default());
+    let (_, exited) = mpsc::channel();
+    link.start(17, Relay { socket, exited }, |_| anyhow::bail!("no retry"))
+        .unwrap();
+    (link, reader)
+}
+
+#[test]
+fn late_attach_recovers_the_open_stack_after_relay_exit() {
+    let link = Arc::new(Link::default());
+    let record = |site, id, frame, phase| {
+        link.send(Packet::Visit(
+            Visit {
+                site,
+                id,
+                frame,
+                phase,
+            },
+            id,
+        ))
+    };
+    record(1, 1, 0, Phase::Running);
+    record(1, 1, 0, Phase::Returned);
+    record(7, 2, 0, Phase::Running);
+    record(32, 3, 2, Phase::Running);
+    record(32, 3, 2, Phase::Returned);
+    record(33, 4, 2, Phase::Running);
+    let (socket, mut first) = UnixStream::pair().unwrap();
+    let (exit, exited) = mpsc::channel();
+    let (ready, replacement) = mpsc::sync_channel(1);
+    link.start(17, Relay { socket, exited }, move |base| {
+        let (socket, reader) = UnixStream::pair()?;
+        ready.send((base, reader)).unwrap();
+        let (_, exited) = mpsc::channel();
+        Ok(Relay { socket, exited })
+    })
+    .unwrap();
+    let read = |reader: &mut UnixStream| {
+        reader
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut buf = [0; 64];
+        reader.read_exact(&mut buf).unwrap();
+        Packet::decode(buf).unwrap()
+    };
+    let prefix = [read(&mut first), read(&mut first)];
+    drop(first);
+    exit.send(()).unwrap();
+    let (base, mut reader) = replacement.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(base, 0);
+    assert_eq!([read(&mut reader), read(&mut reader)], prefix);
+    link.send(Packet::Visit(
+        Visit {
+            site: 33,
+            id: 4,
+            frame: 2,
+            phase: Phase::Returned,
+        },
+        5,
+    ));
+    link.send(Packet::Visit(
+        Visit {
+            site: 7,
+            id: 2,
+            frame: 0,
+            phase: Phase::Returned,
+        },
+        6,
+    ));
+    link.send(Packet::Visit(
+        Visit {
+            site: 8,
+            id: 5,
+            frame: 0,
+            phase: Phase::Running,
+        },
+        7,
+    ));
+    let mut validator = Stream::default();
+    let mut rows = Vec::new();
+    for p in prefix.into_iter().chain((0..3).map(|_| read(&mut reader))) {
+        assert!(validator.accept(p));
+        let Packet::Visit(v, _) = p else {
+            panic!("expected visit")
+        };
+        rows.push([
+            v.site as u64,
+            v.id,
+            v.frame,
+            u64::from(v.phase == Phase::Running),
+        ]);
+    }
+    assert_eq!(rows[1], [33, 2, 1, 1]);
+    assert_eq!(rows[4], [8, 3, 0, 1]);
+    crate::receipts::observe("scopeLate.json", &rows);
 }

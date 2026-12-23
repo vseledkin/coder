@@ -82,6 +82,7 @@ struct Status {
     ratio: Option<String>,
 }
 enum Update {
+    Scope(Option<crate::coderscope::terminal::Request>),
     ManualSettings(Option<crate::control::Manual>),
     ModelNames(mpsc::Sender<Option<Vec<String>>>),
     Dialog(dialog::Dialog),
@@ -135,6 +136,9 @@ fn send(update: Update) {
             let _ = tx.send(update);
         }
     });
+}
+pub(crate) fn scope(request: Option<crate::coderscope::terminal::Request>) {
+    send(Update::Scope(request));
 }
 pub fn enabled() -> bool {
     UPDATES.with_borrow(Option::is_some)
@@ -727,6 +731,7 @@ impl Drop for Restore {
 }
 #[derive(Default)]
 struct Screen {
+    scope: Option<crate::coderscope::terminal::Request>,
     exit_signal: Arc<AtomicUsize>,
     shell: Option<crate::control::Manual>,
     foreground: Option<manual::Job>,
@@ -836,12 +841,15 @@ impl Screen {
         // output locally so that it cannot mix with a running tool's stdout.
         let (tx, rx) = mpsc::channel();
         let prior = UPDATES.replace(Some(tx));
-        let result = summary.run(
-            &crate::auth::Store(source.home.clone()),
-            &source.route,
-            command,
-            args,
-        );
+        let store = crate::auth::Store(source.home.clone());
+        let result = if command == "/coderscope"
+            && matches!(args, "" | "live")
+            && let Some(request) = &self.scope
+        {
+            request.open(&store)
+        } else {
+            summary.run(&store, &source.route, command, args)
+        };
         UPDATES.replace(prior);
         for update in rx.try_iter() {
             if let Update::Output(text, dim) = update {
@@ -1068,6 +1076,7 @@ impl Screen {
                 self.edit = None;
             }
             Update::Status(s) => self.status = s,
+            Update::Scope(request) => self.scope = request,
             Update::Picker(entries) => {
                 self.session_picker = entries;
                 self.refresh_sessions();

@@ -226,3 +226,43 @@ pub(crate) fn toolbar(ui: &Ui, id: Id, bounds: Rect, zoom: f32, expanded: bool) 
         })
         .inner
 }
+
+// One Activity pane is visible at a time. The target is resolved on click,
+// not cached from a prior frame when a different visit may have been active.
+pub(crate) fn jump(ui: &Ui, area: Rect) -> bool {
+    let size = vec2(156., 32.);
+    let rect = Rect::from_min_size(area.right_top() + vec2(-size.x - 12., 12.), size);
+    if !area.contains_rect(rect) {
+        return false;
+    }
+    egui::Area::new(Id::unique("scope-jump"))
+        .order(Order::Foreground)
+        .fixed_pos(rect.min)
+        .default_size(size)
+        .movable(false)
+        .fade_in(false)
+        .show(ui.ctx(), |ui| {
+            let label = "Go to active node";
+            let r = ui
+                .interact(rect, Id::unique("scope-jump-button"), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            let palette = Palette::of(ui);
+            surface(
+                ui.painter(),
+                palette,
+                rect,
+                r.hovered(),
+                r.is_pointer_button_down_on(),
+            );
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                label,
+                FontId::proportional(14.),
+                palette.accent,
+            );
+            r.clicked()
+        })
+        .inner
+}

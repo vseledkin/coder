@@ -2,7 +2,10 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod link;
 use anyhow::{Result, ensure};
+pub(crate) use link::Request;
+use link::{Link, Relay};
 use scope_window::{
     dispatch::{Phase, Visit},
     packet::Packet,
@@ -10,7 +13,7 @@ use scope_window::{
 };
 use sigil_runtime::text::{self, VisitPhase};
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     io::{self, Write},
     os::unix::{
         fs::MetadataExt,
@@ -18,12 +21,13 @@ use std::{
     },
     path::Path,
     process::Child,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
 /// Owned by one interactive control, never copied to other sessions or workers.
 pub(crate) struct Tap {
-    stream: RefCell<Option<UnixStream>>,
+    link: Arc<Link>,
     high: Cell<u64>,
     start: Instant,
     // This binding stays in Coder; no private identifier enters the socket.
@@ -32,22 +36,10 @@ pub(crate) struct Tap {
     bash_launch: bool,
 }
 
-fn publish(stream: &mut Option<UnixStream>, message: Packet) {
-    let Some(writer) = stream else { return };
-    let Some(record) = message.encode() else {
-        *stream = None;
-        return;
-    };
-    // No retry, buffering, flushing, or waiting. A truncated record invalidates
-    // the suffix; EOF without End is a visible interruption in Scope.
-    if writer.write(&record).ok() != Some(record.len()) {
-        *stream = None;
-    }
-}
-
 impl Drop for Tap {
     fn drop(&mut self) {
-        publish(self.stream.get_mut(), Packet::End);
+        self.link.send(Packet::End);
+        self.link.close();
     }
 }
 
@@ -69,24 +61,21 @@ impl Tap {
         terminal_bound: bool,
         grant: text::ToolGrant,
     ) -> bool {
-        if self.stream.borrow().is_none() {
+        if self.link.closed() {
             return false;
         }
         if self.session != session
             || !grant_matches(self.bash_launch, terminal_bound, grant)
             || !no_hooks(store)
         {
-            self.stream.borrow_mut().take();
+            self.link.close();
             return false;
         }
         true
     }
 
     pub(crate) fn totals(&self, meter: &crate::usage::Meter) {
-        publish(
-            &mut self.stream.borrow_mut(),
-            Packet::Totals(meter.scope_totals()),
-        );
+        self.link.send(Packet::Totals(meter.scope_totals()));
     }
 
     pub(crate) fn observe<'a>(
@@ -107,7 +96,6 @@ impl Tap {
             .collect();
         sites.sort_unstable();
         let base = self.high.get();
-        let mut stream = self.stream.borrow_mut();
         text::execute_observed(
             program,
             "Coder",
@@ -115,15 +103,15 @@ impl Tap {
             turns,
             host,
             &mut |agent, name, id, frame, phase| {
-                if stream.is_none() {
+                if self.link.closed() {
                     return;
                 }
                 let Some(site) = sites.iter().position(|&(_, a, n)| a == agent && n == name) else {
-                    *stream = None;
+                    self.link.close();
                     return;
                 };
                 let Some(id) = base.checked_add(id as u64) else {
-                    *stream = None;
+                    self.link.close();
                     return;
                 };
                 let frame = if frame == 0 {
@@ -131,7 +119,7 @@ impl Tap {
                 } else if let Some(frame) = base.checked_add(frame as u64) {
                     frame
                 } else {
-                    *stream = None;
+                    self.link.close();
                     return;
                 };
                 let phase = match phase {
@@ -142,30 +130,27 @@ impl Tap {
                     VisitPhase::Returned => Phase::Returned,
                     VisitPhase::Failed => Phase::Failed,
                 };
-                publish(
-                    &mut stream,
-                    Packet::Visit(
-                        Visit {
-                            site: site as u32 + 1,
-                            id,
-                            frame,
-                            phase,
-                        },
-                        u64::try_from(self.start.elapsed().as_micros()).unwrap_or(u64::MAX),
-                    ),
-                );
+                self.link.send(Packet::Visit(
+                    Visit {
+                        site: site as u32 + 1,
+                        id,
+                        frame,
+                        phase,
+                    },
+                    u64::try_from(self.start.elapsed().as_micros()).unwrap_or(u64::MAX),
+                ));
             },
         )
     }
 }
 
-// Only during explicit, idle startup. Use a short, private temporary directory
+// Only on an explicit request or recovery of an authorized link. Use a short, private temporary directory
 // outside the workspace. Never use TMPDIR, CODER_HOME or a caller-supplied path.
 fn pair_child(
     workspace: &Path,
     alias: u64,
     launch: impl FnOnce(&Path) -> io::Result<Child>,
-) -> Result<UnixStream> {
+) -> Result<Relay> {
     let tmp = Path::new("/tmp").canonicalize()?;
     let meta = tmp.symlink_metadata()?;
     ensure!(
@@ -210,24 +195,29 @@ fn pair_child(
     if result.is_err() {
         let _ = child.kill();
     }
+    let (tx, exited) = mpsc::channel();
     std::thread::Builder::new()
         .name("scope-live-reaper".into())
         .spawn(move || {
             let _ = child.wait();
+            let _ = tx.send(());
         })?;
-    result
+    let socket = result?;
+    socket.set_nonblocking(false)?;
+    socket.set_write_timeout(Some(Duration::from_secs(2)))?;
+    Ok(Relay { socket, exited })
 }
 
 fn no_hooks(store: &crate::auth::Store) -> bool {
     crate::config::settings(store).is_ok_and(|settings| settings["hooks"].is_null())
 }
 
-pub(crate) fn attach(
+pub(crate) fn prepare(
     cli: &crate::Cli,
     control: &mut crate::control::Control,
     s: &crate::session::Session,
     store: &crate::auth::Store,
-) -> Result<()> {
+) -> Result<Request> {
     let program = control.session_program.as_ref();
     let bound = program.is_some_and(|p| p.terminal_bound());
     let reviewed = program.is_some_and(|p| bound || !p.workspace_enabled())
@@ -255,33 +245,25 @@ pub(crate) fn attach(
         ),
         "Use a local --session-program chat or --terminal-program agent without hooks or --scope off"
     );
-    let (exe, home) = super::executable()?;
-    let mut random = [0; 8];
-    getrandom::fill(&mut random).map_err(|_| anyhow::anyhow!("Cannot allocate live alias"))?;
-    let alias = u64::from_be_bytes(random).max(1);
-    let socket = pair_child(&s.record.cwd, alias, |path| {
-        super::viewer(&exe, &home, None)
-            .env("CODER_HOME", std::path::absolute(&store.0)?)
-            .arg("--terminal-view")
-            .arg(path)
-            .spawn()
-    })
-    .map_err(|_| anyhow::anyhow!("Could not pair the Scope relay"))?;
-    control.scope = Some(Tap {
-        stream: RefCell::new(Some(socket)),
-        high: Cell::new(0),
-        start: Instant::now(),
-        session: s.record.id.clone(),
-        bash_launch: cli.allow_bash,
-    });
-    if bound {
-        ui_println!("Bash runs as you without a sandbox. Use only trusted workspaces with Scope.");
+    if control
+        .scope
+        .as_ref()
+        .is_none_or(|tap| tap.link.closed() || tap.session != s.record.id)
+    {
+        control.scope = Some(Tap {
+            link: Arc::default(),
+            high: Cell::new(0),
+            start: Instant::now(),
+            session: s.record.id.clone(),
+            bash_launch: cli.allow_bash,
+        });
     }
-    ui_println!(
-        "Live Scope relay attached · Live {:08x} · read-only",
-        alias as u32
-    );
-    Ok(())
+    Ok(control
+        .scope
+        .as_ref()
+        .expect("prepared tap")
+        .link
+        .request(&s.record.cwd, bound))
 }
 
 #[cfg(test)]

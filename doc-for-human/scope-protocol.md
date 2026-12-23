@@ -35,7 +35,15 @@ paths, credentials, raw usage documents or task outputs appear in the feed.
    sends `scope-terminal/2:` and the pinned 64-character revision, echoes a
    fresh 32-byte challenge and closes its write half. The connected socket
    is the grant. Coder sends a random nonzero u64 alias and only fixed records.
-   A short or failed nonblocking write ends observation, not execution.
+   The dispatch thread uses a bounded nonblocking queue (512 records).
+   Before opt-in the terminal keeps only the currently open structural stack;
+   a late attachment numbers those visits and subsequent entries from one.
+   Overflow stops observation, not execution. A separate forwarder retains
+   up to 2,048 structural records in memory for automatic relay recovery.
+   After a relay exit or write failure, recheck the installed executable,
+   pair a fresh child, and replay the same alias from a whole-root boundary.
+   The replacement receives the omitted visit count, not a session ID, and
+   never launches a window.
 3. The relay uses the same installed executable as the desktop. It requests
    Sessions once and then reconnects only to an open viewer. The home lock
    remains a focus signal and exclusive listener lease, never a grant. The
@@ -50,7 +58,11 @@ paths, credentials, raw usage documents or task outputs appear in the feed.
    waits for `ready`, then pushes the retained suffix and subsequent records.
    There are no viewer commands. A relay retains 2,048 records in memory,
    evicting whole root groups, never starting replay inside a child. IDs
-   do not restart on reconnect. The CLI never waits for a desktop reader.
+   do not restart on reconnect. The desktop validates the whole replay and
+   skips overlapping dispatch records (two per omitted visit). A missing
+   range breaks graph continuity. Reconnect rebinds the leased listener;
+   it cannot send input to the relay or terminal. The execution thread
+   never waits for a desktop reader.
 5. All records are 64 bytes, unused bytes zero. Visit tags 1/2/3 mean
    running/returned/failed, followed by big-endian site u32, ID u64, caller
    u64 and elapsed microseconds u64. Aliases use approved source order. IDs

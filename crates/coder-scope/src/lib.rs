@@ -199,12 +199,12 @@ impl Scope {
                     );
                 }
                 let mut locate = None;
-                if let Some(v) = feed.visits.values().next_back() {
+                if let Some(v) = feed.active().or_else(|| feed.visits.values().next_back()) {
                     let (phase, color) = diagram::live_style(palette, v.phase);
                     let name = feed.name(v.site);
                     if ui
                         .button(RichText::new(format!("#{} {name} · {phase}", v.id)).color(color))
-                        .on_hover_text("Locate latest visit in both graphs")
+                        .on_hover_text("Locate current or latest visit in both graphs")
                         .clicked()
                     {
                         locate = Some(name.to_owned());
@@ -240,7 +240,9 @@ impl Scope {
             }
             ui.label(
                 RichText::new(if let Some(feed) = &self.feed {
-                    if feed.disconnected {
+                    if feed.reconnecting() {
+                        "Reconnecting…"
+                    } else if feed.disconnected {
                         "DISCONNECTED"
                     } else if feed.paused {
                         "PAUSED VIEW"
@@ -366,10 +368,16 @@ impl Scope {
     }
     fn draw_program(&mut self, ui: &mut Ui) {
         let graph = &self.defs.graphs[&self.agent];
-        if let Some((index, open)) =
-            self.left
-                .draw(ui, graph, self.replay.as_ref(), self.cursor, &self.selected)
-        {
+        if let Some((index, open)) = self.left.draw(
+            ui,
+            graph,
+            self.replay.as_ref(),
+            self.cursor,
+            &self.selected,
+            self.feed
+                .as_ref()
+                .and_then(|feed| feed.active().map(|v| feed.name(v.site))),
+        ) {
             let n = &graph.sites[index];
             self.selected = n.name.clone();
             self.visit = None;
@@ -405,7 +413,7 @@ impl Scope {
         let palette = Palette::of(ui);
         ui.horizontal_wrapped(|ui| {
             ui.heading("Activity");
-            if self.replay.is_some() || self.feed.is_some() {
+            if self.replay.is_some() {
                 ui.checkbox(&mut self.right.follow, "Follow");
             }
             if let Some(r) = &self.replay {
@@ -510,7 +518,6 @@ impl Scope {
                             .clicked()
                     {
                         self.right.focus = diagram::layout(feed).get(&visit.id).copied();
-                        self.right.follow = false;
                     }
                 }
             }
@@ -590,7 +597,6 @@ impl Desktop {
             .map(|feed| {
                 let mut scope = Scope::new(Example::Coder);
                 scope.feed = Some(feed);
-                scope.right.follow = true;
                 scope
             })
             .collect();
@@ -626,12 +632,19 @@ impl Desktop {
         let Some(slot) = self.slot(incoming.alias) else {
             return;
         };
+        if let Some(feed) = self.runs.get_mut(slot).and_then(|run| run.feed.as_mut())
+            && feed.alias == Some(incoming.alias)
+            && feed.disconnected
+        {
+            // Resume in place without changing the current tab or either camera.
+            let _ = incoming.resume(feed);
+            return;
+        }
         let Some(feed) = incoming.start() else {
             return;
         };
         let mut run = Scope::new(Example::Coder);
         run.feed = Some(feed);
-        run.right.follow = true;
         if slot == self.runs.len() {
             self.runs.push(run)
         } else {
@@ -660,6 +673,31 @@ impl Desktop {
         if self.browser.as_mut().is_some_and(|b| b.poll(ui)) {
             scope.left.pane.close();
             scope.right.close();
+        }
+        if let Some(feed) = &mut scope.feed
+            && feed.disconnected
+            && feed.alias.is_some()
+            && let Some(browser) = &mut self.browser
+        {
+            egui::Panel::top("scope-recovery").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(feed.label());
+                    if feed.reconnecting() {
+                        ui.spinner();
+                        ui.label("Reconnecting…");
+                    } else {
+                        ui.label("Connection interrupted");
+                        if ui
+                            .button("Reconnect")
+                            .on_hover_text("Reopen the local listener for this terminal's relay")
+                            .clicked()
+                        {
+                            browser.reconnect();
+                            feed.retry_since = Some(std::time::Instant::now());
+                        }
+                    }
+                });
+            });
         }
         if scope.left.pane.expanded() || scope.right.expanded() {
             scope.advance(ui.input(|i| (i.stable_dt * 1000.).round() as u64));

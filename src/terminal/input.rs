@@ -68,10 +68,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
         "model, credentials, context and cost of this session",
     ),
     ("sessions", "list conversations"),
-    (
-        "coderscope",
-        "open Sessions, or add live to watch a Sigil terminal",
-    ),
+    ("coderscope", "watch this Sigil chat live or open Sessions"),
     ("rewind", "return to an earlier message"),
     ("quit", "leave (Ctrl-D also works)"),
     ("git", "inspect status or diff"),

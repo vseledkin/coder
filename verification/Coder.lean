@@ -4,6 +4,7 @@ import Coder.ScopeProducer
 import Coder.ScopeDispatch
 import Coder.ScopeCatalog
 import Coder.ScopeNavigation
+import Coder.ScopeActivity
 import Coder.ScopeAttach
 import Coder.ScopeTelemetry
 import Coder.ScopeHub

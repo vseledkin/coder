@@ -327,6 +327,7 @@ pub fn run(
             bash::resolve(store, &session, &driver.cli, launch)?
         };
         driver.control.scope = None;
+        crate::terminal::scope(None);
         session.set_bash(enabled)?;
         driver.control.allow_bash = enabled;
         driver.hints = Default::default();
@@ -362,12 +363,13 @@ pub fn run(
         }
         if launch
             && driver.cli.scope == Some(crate::coderscope::Mode::On)
-            && let Err(error) = crate::coderscope::terminal::attach(
+            && let Err(error) = crate::coderscope::terminal::prepare(
                 &driver.cli,
                 &mut driver.control,
                 &session,
                 store,
             )
+            .and_then(|request| request.open(store))
         {
             ui_eprintln!("Live Scope unavailable: {error}");
         }
@@ -633,6 +635,17 @@ impl Console<'_> {
             } else {
                 1000
             });
+        if self.control.interactive
+            && self.cli.session_program.is_some()
+            && crate::terminal::enabled()
+        {
+            // A weak, chat-local handle lets the screen opt in during an HTTP
+            // wait. Preparing it does not open a viewer or transmit anything.
+            crate::terminal::scope(
+                crate::coderscope::terminal::prepare(&self.cli, &mut self.control, s, self.store)
+                    .ok(),
+            );
+        }
         let result = crate::program::run_turn(
             self.store,
             &self.settings,
@@ -756,8 +769,15 @@ impl Console<'_> {
             }
             s.refresh_profile(self.store, route)?;
         }
-        if cmd == "/coderscope" && args == "live" {
-            crate::coderscope::terminal::attach(&self.cli, &mut self.control, s, self.store)?;
+        if cmd == "/coderscope"
+            && (args == "live"
+                || args.is_empty()
+                    && self.cli.session_program.is_some()
+                    && self.cli.scope != Some(crate::coderscope::Mode::Off)
+                    && crate::terminal::enabled())
+        {
+            crate::coderscope::terminal::prepare(&self.cli, &mut self.control, s, self.store)?
+                .open(self.store)?;
             return Ok(false);
         }
         if live_command(cmd) && (cmd != "/help" || crate::terminal::enabled()) {

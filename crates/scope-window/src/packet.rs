@@ -6,6 +6,7 @@
 // Rust guideline compliant 2026-08-12
 
 use crate::dispatch::{Message, Phase, Validator, Visit};
+use std::io;
 
 // Tags 0 through 3 belong to dispatch. Totals use five presence bits in
 // payload order, followed by the plan flag. All words are big-endian.
@@ -180,6 +181,57 @@ impl Stream {
             }
         }
         true
+    }
+}
+
+// Drop only complete roots; a retained child never loses its caller.
+const LIMIT: usize = 2048;
+
+/// A bounded replay window of validated packets, starting at an idle boundary.
+#[derive(Debug, Default)]
+pub struct History {
+    base: u64,
+    records: std::collections::VecDeque<Packet>,
+}
+impl History {
+    /// Start after an authenticated, omitted prefix.
+    #[must_use]
+    pub fn after(base: u64) -> Self {
+        Self {
+            base,
+            records: Default::default(),
+        }
+    }
+
+    /// Last visit ID omitted from this replay.
+    #[must_use]
+    pub fn base(&self) -> u64 {
+        self.base
+    }
+
+    /// Iterate over retained records in wire order.
+    pub fn records(&self) -> impl ExactSizeIterator<Item = Packet> + '_ {
+        self.records.iter().copied()
+    }
+
+    /// Add one ordered, validated packet, evicting whole root groups.
+    ///
+    /// # Errors
+    /// Returns invalid data if an open group exceeds the bounded window.
+    pub fn push(&mut self, packet: Packet) -> io::Result<()> {
+        self.records.push_back(packet);
+        while self.records.len() > LIMIT {
+            // A group starts at idle. Trim through its root return, remembering
+            // every allocated ID (including nested calls) for the next reader.
+            loop {
+                match self.records.pop_front().ok_or(io::ErrorKind::InvalidData)? {
+                    Packet::Visit(v, _) if v.phase == Phase::Running => self.base = v.id,
+                    Packet::Visit(v, _) if v.frame != 0 => (),
+                    _ => break,
+                }
+            }
+        }
+        Ok(())
     }
 }
 

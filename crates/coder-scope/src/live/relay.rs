@@ -5,12 +5,10 @@
 
 use super::REVIEWED;
 use scope_window::{
-    dispatch::Phase,
     hub::Address,
-    packet::{Packet, Stream},
+    packet::{History, Packet, Stream},
 };
 use std::{
-    collections::VecDeque,
     io::{self, Read, Write},
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
@@ -20,53 +18,29 @@ use std::{
     time::{Duration, Instant},
 };
 
-// Drop only complete roots; a retained child never loses its caller.
-const LIMIT: usize = 2048;
 const RETRY: Duration = Duration::from_millis(350);
 
-#[derive(Default)]
-struct History {
-    base: u64,
-    records: VecDeque<Packet>,
-}
-impl History {
-    fn push(&mut self, packet: Packet) -> io::Result<()> {
-        self.records.push_back(packet);
-        while self.records.len() > LIMIT {
-            // A group starts at idle. Trim through its root return, remembering
-            // every allocated ID (including nested calls) for the next reader.
-            loop {
-                match self.records.pop_front().ok_or(io::ErrorKind::InvalidData)? {
-                    Packet::Visit(v, _) if v.phase == Phase::Running => self.base = v.id,
-                    Packet::Visit(v, _) if v.frame != 0 => (),
-                    _ => break,
-                }
-            }
-        }
-        Ok(())
+fn replay(history: &History, address: &Address, alias: u64) -> io::Result<UnixStream> {
+    let mut socket = address.send_to(REVIEWED, alias, history.base())?;
+    for packet in history.records() {
+        send(&mut socket, packet)?;
     }
-    fn replay(&self, address: &Address, alias: u64) -> io::Result<UnixStream> {
-        let mut socket = address.send_to(REVIEWED, alias, self.base)?;
-        for &packet in &self.records {
-            send(&mut socket, packet)?;
-        }
-        socket.set_read_timeout(Some(Duration::from_millis(1)))?;
-        Ok(socket)
-    }
+    socket.set_read_timeout(Some(Duration::from_millis(1)))?;
+    Ok(socket)
 }
 
 fn send(socket: &mut UnixStream, packet: Packet) -> io::Result<()> {
     socket.write_all(&packet.encode().ok_or(io::ErrorKind::InvalidData)?)
 }
 
-fn pump(rx: mpsc::Receiver<Packet>, address: Address, alias: u64) -> io::Result<()> {
-    let mut history = History::default();
+fn pump(rx: mpsc::Receiver<Packet>, address: Address, alias: u64, base: u64) -> io::Result<()> {
+    let mut history = History::after(base);
     let mut output = None;
     let start = Instant::now();
     let mut retry = start;
     loop {
         if output.is_none() && Instant::now() >= retry {
-            output = history.replay(&address, alias).ok();
+            output = replay(&history, &address, alias).ok();
             retry = Instant::now() + RETRY;
         }
         match rx.recv_timeout(RETRY) {
@@ -82,7 +56,7 @@ fn pump(rx: mpsc::Receiver<Packet>, address: Address, alias: u64) -> io::Result<
                     // A short chat may finish before the first window binds.
                     while output.is_none() && start.elapsed() < Duration::from_secs(4) {
                         thread::sleep(RETRY);
-                        output = history.replay(&address, alias).ok();
+                        output = replay(&history, &address, alias).ok();
                     }
                     return Ok(());
                 }
@@ -108,10 +82,22 @@ fn pump(rx: mpsc::Receiver<Packet>, address: Address, alias: u64) -> io::Result<
 /// # Errors
 /// Returns pairing, home validation, stream or startup failures.
 pub fn run(path: &Path) -> io::Result<()> {
+    run_from(path, None)
+}
+
+/// Restore a paired relay without launching or focusing a desktop.
+///
+/// # Errors
+/// Rejects invalid pairing, home, and transport state.
+pub fn restore(path: &Path, base: u64) -> io::Result<()> {
+    run_from(path, Some(base))
+}
+
+fn run_from(path: &Path, resume: Option<u64>) -> io::Result<()> {
     let home = PathBuf::from(std::env::var_os("CODER_HOME").ok_or(io::ErrorKind::NotFound)?);
     let address = Address::new(&home)?;
     let mut stream = scope_window::pair::connect(path, REVIEWED)?;
-    if !scope_window::focus(&home)? {
+    if resume.is_none() && !scope_window::focus(&home)? {
         let mut window = Command::new(std::env::current_exe()?)
             .arg("--sessions")
             .spawn()?;
@@ -127,11 +113,12 @@ pub fn run(path: &Path) -> io::Result<()> {
     if alias == 0 {
         return Err(io::ErrorKind::InvalidData.into());
     }
+    let base = resume.unwrap_or_default();
     let (tx, rx) = mpsc::sync_channel(512);
     thread::Builder::new()
         .name("terminal-observations".into())
         .spawn(move || {
-            let mut validator = Stream::default();
+            let mut validator = Stream::after(base);
             let mut bytes = [0; 64];
             while stream.read_exact(&mut bytes).is_ok() {
                 let Some(packet) = Packet::decode(bytes).filter(|p| validator.accept(*p)) else {
@@ -142,13 +129,13 @@ pub fn run(path: &Path) -> io::Result<()> {
                 }
             }
         })?;
-    pump(rx, address, alias)
+    pump(rx, address, alias, base)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scope_window::dispatch::Visit;
+    use scope_window::dispatch::{Phase, Visit};
     #[test]
     fn a_replay_discards_whole_nested_groups_and_preserves_absolute_ids() {
         let mut history = History::default();
@@ -171,12 +158,12 @@ mod tests {
                 );
                 assert!(validator.accept(packet));
                 history.push(packet).unwrap();
-                assert!(history.records.len() <= LIMIT);
+                assert!(history.records().len() <= 2048);
             }
         }
-        assert_eq!(history.base, 3072);
-        let mut replay = Stream::after(history.base);
-        assert!(history.records.iter().all(|&packet| replay.accept(packet)));
+        assert_eq!(history.base(), 3072);
+        let mut replay = Stream::after(history.base());
+        assert!(history.records().all(|packet| replay.accept(packet)));
         assert!(replay.accept(Packet::End));
     }
 }

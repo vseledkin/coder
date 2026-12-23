@@ -32,10 +32,12 @@ in memory only.
 ## Open Sessions
 
 Run `coder coderscope` from a shell, or type `/coderscope` inside Coder.
-Both request **Sessions** in the same window for your `CODER_HOME` (default
-`~/.coder`). This works while an answer is streaming. It is a local command,
-not a prompt. If you already have `make scope` open on that home, Coder
-can reuse it without a separate installation.
+Both request the same window for your `CODER_HOME` (default `~/.coder`).
+In an eligible Sigil terminal, **`/coderscope` also starts live observation**,
+even during an answer. It is a local command, not a prompt. The shell
+subcommand and ordinary native chats open **Sessions** only. An already open
+`make scope` window can serve the browser without a separate installation;
+live attachment requires a matching trusted installation.
 
 To make the viewer available when closed, install it separately from a trusted
 checkout with `make install-scope`. Use a Coder CLI built from this revision.
@@ -102,8 +104,10 @@ observation. The grant and the feed do not transfer to another chat.
 This uses your normal Responses connection. **Sending a prompt can incur
 provider charges.** To test without a provider, use `make scope-live` instead.
 No observer starts by default. With either profile you can also type
-`/coderscope live` while idle to watch subsequent turns. `--scope off` disables
-live attachment for that invocation. Plain `/coderscope` still opens Sessions.
+`/coderscope` to observe the current chat. During a turn, the graph starts
+with the currently open visits; it does not reconstruct earlier activity.
+Repeat the same command to reopen the viewer without restarting the feed.
+`--scope off` disables live attachment for that invocation.
 
 ![Two local test terminals in one native Scope window, with dispatch times and session usage](../benchmarks/figures/scope-terminal.png)
 
@@ -114,7 +118,7 @@ live attachment for that invocation. Plain `/coderscope` still opens Sessions.
    the same executable. Start a second terminal with the command above using
    the same Coder home. Each chat prints a random **Live** label, not its
    saved session ID. Use that label in **Sessions → Terminal sessions**.
-2. Click either row to switch. Each has its own cameras, selection, Follow
+2. Click either row to switch. Each has its own cameras, selection
    and **Pause view**. The other chat keeps running. **Offline examples**
    returns to the bundled graphs. Up to 16 feeds can be displayed; at
    capacity a new feed can replace a closed one, not an active one.
@@ -123,12 +127,23 @@ live attachment for that invocation. Plain `/coderscope` still opens Sessions.
    reconnect automatically with their labels and up to 2,048 buffered
    packets. The desktop displays the latest 256 visits and flags incomplete
    history. This is in-memory only; a fresh desktop resets camera positions.
-4. Switching to a different chat with `/new` or `/resume` ends the binding.
-   `/coderscope live` starts a **new** observation for subsequent turns,
-   not a replay of a saved session. Use it to recover from a lost relay.
+4. If a connection breaks while Scope is open, **Reconnecting…** appears.
+   The relay retries automatically. If the relay itself exits, the terminal
+   pairs a replacement in the background. After four seconds **Reconnect**
+   lets you reopen the local listener without restarting Coder or the window.
+   A matching feed resumes in place, preserving selection, pan and zoom.
+   A missing range beyond the replay window is marked **History incomplete**.
+5. Switching to a different chat with `/new` or `/resume` ends the binding.
+   **Reconnect** cannot revive a closed chat, override permissions or recover
+   events that were never recorded.
 
 ### Read a live graph
 
+- Activity is one continuous graph across prompts. Live updates do not move
+  your camera. A spinner marks the current visit and the matching visible
+  definition. If the visit is outside Activity, click **Go to active node**
+  to center it without changing zoom. This also works in expanded mode.
+  No spinner is shown while paused, interrupted, or between turns.
 - `Running` at `Coder.ask` means the send has not returned. It does not
   reveal provider-internal status. Click the latest visit to locate it in
   both panes. `Returned` is not verification. `FEED CLOSED` is an explicit
@@ -161,8 +176,8 @@ Each pane has a floating control bar at the lower right. From left to right:
 Drag or scroll to pan. Pinch to zoom about the pointer. In a focused pane,
 use `+`, `=` or `-` to zoom, arrows to pan by 64 points, and `0` to reset
 both position and zoom. **Home** in a split pane frames the whole
-graph. **Stack panes** arranges them vertically. **Follow** tracks the latest
-visible start; manual navigation suspends it.
+graph. **Stack panes** arranges them vertically. Only the synthetic timeline
+has a **Follow** switch. Live navigation never pauses incoming updates.
 
 Expansion uses the D3 Premise convention: anchor at the upper left and scale
 to fill the window without stretching. Pan to see the rest. Click **Close**
@@ -194,7 +209,7 @@ standalone viewer. No discovery or external observation endpoint is opened.
 2. Watch `Coder.auto` (#7) call `CompactContext.measure` (#8) on a separate
    branch marked **call**. The next step in the caller is `Coder.recheck`
    (#9), so the control arrow starts at #7, not #8. Each turn repeats the
-   probe. **Follow** tracks new activity. **Home** frames the retained graph.
+   probe. **Home** frames the retained graph.
    Click a card to locate its definition, a numbered chip below the panes to
    find an earlier visit, or the latest status in the toolbar to focus both.
 3. Run 1 returns an answer on send two (38 visits, 76 notifications). Run 2

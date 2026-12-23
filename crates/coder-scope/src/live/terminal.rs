@@ -12,7 +12,11 @@ use scope_window::{
 use std::{
     io::{self, Read},
     path::Path,
-    sync::mpsc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
 };
 
@@ -23,28 +27,73 @@ pub(crate) struct Incoming {
 }
 impl Incoming {
     pub(crate) fn start(self) -> Option<Feed> {
-        let (recorder, mut feed) = channel(self.alias, 1024)?;
-        let tx = recorder.tx?;
+        let (_, mut feed) = channel(self.alias, 1024)?;
+        feed.alias = Some(self.alias);
+        self.resume(&mut feed)?;
+        Some(feed)
+    }
+
+    pub(crate) fn resume(self, feed: &mut Feed) -> Option<()> {
+        // Each omitted root group is balanced, including every nested child:
+        // exactly two dispatch records per allocated ID. Totals do not count.
+        let offset = self.base.checked_mul(2)?;
+        let through = feed.offset.checked_add(feed.source.through())?;
+        let skip = through.saturating_sub(offset);
+        let (tx, rx) = mpsc::sync_channel(super::QUEUE + 1);
         thread::Builder::new()
             .name("terminal-feed".into())
-            .spawn(move || receive(self.stream, tx, self.base))
+            .spawn(move || receive(self.stream, tx, self.base, skip))
             .ok()?;
-        feed.alias = Some(self.alias);
-        feed.incomplete = self.base != 0;
-        Some(feed)
+        if offset > through {
+            // The relay evicted the missing range. Never join edges over it.
+            let (_, mut fresh) = channel(self.alias, 1024)?;
+            fresh.alias = Some(self.alias);
+            fresh.incomplete = true;
+            fresh.paused = feed.paused;
+            fresh.offset = offset;
+            *feed = fresh;
+        }
+        feed.rx = rx;
+        feed.ended = false;
+        feed.disconnected = false;
+        feed.retry_since = None;
+        Some(())
     }
 }
 
-pub(crate) fn listen(home: &Path, lease: &Lease) -> io::Result<mpsc::Receiver<Incoming>> {
+pub(crate) struct Inbox {
+    pub(crate) rx: mpsc::Receiver<Incoming>,
+    stop: Arc<AtomicBool>,
+}
+impl Drop for Inbox {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn listen(home: &Path, lease: &Lease) -> io::Result<Inbox> {
     let address = Address::new(home)?;
     let listener = address.listen(lease)?;
+    listener.set_nonblocking(true)?;
     let (tx, rx) = mpsc::sync_channel(8);
+    let inbox = Inbox {
+        rx,
+        stop: Arc::default(),
+    };
+    let stop = Arc::clone(&inbox.stop);
     // This listener lives only in the standalone viewer, for its one lease.
     thread::Builder::new()
         .name("scope-hub".into())
         .spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { break };
+            while !stop.load(Ordering::Relaxed) {
+                let mut stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        thread::sleep(std::time::Duration::from_millis(80));
+                        continue;
+                    }
+                    Err(_) => break,
+                };
                 if let Ok((alias, base)) = address.admit(&mut stream, REVIEWED)
                     && matches!(
                         tx.try_send(Incoming {
@@ -59,16 +108,26 @@ pub(crate) fn listen(home: &Path, lease: &Lease) -> io::Result<mpsc::Receiver<In
                 }
             }
         })?;
-    Ok(rx)
+    Ok(inbox)
 }
 
-fn receive(mut stream: impl Read, tx: SyncSender<Update>, base: u64) {
+fn receive(mut stream: impl Read, tx: SyncSender<Update>, base: u64, mut skip: u64) {
     let mut validator = Stream::after(base);
     let mut bytes = [0; 64];
     while stream.read_exact(&mut bytes).is_ok() {
         let Some(packet) = Packet::decode(bytes).filter(|m| validator.accept(*m)) else {
             return;
         };
+        // Validate the entire replay, including the overlap, but never apply
+        // an old snapshot or count the same iteration twice.
+        if skip > 0 {
+            match packet {
+                Packet::Visit(..) => skip -= 1,
+                Packet::Totals(_) => (),
+                Packet::End => return,
+            }
+            continue;
+        }
         let update = match packet {
             Packet::End => {
                 let _ = tx.send(Update::End);
@@ -129,7 +188,12 @@ mod tests {
         }
         for suffix in [vec![], vec![0; 63], vec![4; 64], vec![0; 64]] {
             let (r, mut feed) = channel(1, 32).unwrap();
-            receive(bytes.as_slice().chain(suffix.as_slice()), r.tx.unwrap(), 0);
+            receive(
+                bytes.as_slice().chain(suffix.as_slice()),
+                r.tx.unwrap(),
+                0,
+                0,
+            );
             feed.poll();
             assert_eq!(feed.incoming(2), Some(Link::Call(1)));
             assert_eq!(feed.incoming(3), Some(Link::Control(1)));
@@ -174,7 +238,7 @@ fn pause_commits_totals_and_iteration_timing_with_their_events() {
         Packet::End,
     ];
     let bytes = trace.map(|p| p.encode().unwrap()).concat();
-    receive(bytes.as_slice(), r.tx.unwrap(), 0);
+    receive(bytes.as_slice(), r.tx.unwrap(), 0, 0);
     feed.poll();
     assert_eq!(
         (feed.iterations, feed.duration(1), feed.totals),
@@ -190,4 +254,98 @@ fn pause_commits_totals_and_iteration_timing_with_their_events() {
         feed.summary()
             .contains("0 cache read · ? written · $0.125000 at API prices")
     );
+}
+
+#[test]
+fn reconnect_skips_replayed_visits_without_resetting_the_desktop() {
+    use scope_window::dispatch::Visit;
+    use std::{
+        io::Write,
+        os::unix::net::UnixStream,
+        time::{Duration, Instant},
+    };
+    let mut desktop = crate::Desktop::new(vec![]);
+    let attach = |desktop: &mut crate::Desktop, base| {
+        let (stream, writer) = UnixStream::pair().unwrap();
+        desktop.connect(Incoming {
+            stream,
+            alias: 13,
+            base,
+        });
+        writer
+    };
+    let packet = |site, id, phase, time| {
+        Packet::Visit(
+            Visit {
+                site,
+                id,
+                frame: 0,
+                phase,
+            },
+            time,
+        )
+        .encode()
+        .unwrap()
+    };
+    let start = packet(3, 1, Phase::Running, 10);
+    let first = [
+        start,
+        packet(3, 1, Phase::Returned, 20),
+        packet(1, 2, Phase::Running, 30),
+    ]
+    .concat();
+    let mut rows = vec![];
+    let mut observe = |desktop: &mut crate::Desktop, cursor, lost| {
+        let limit = Instant::now() + Duration::from_secs(3);
+        let feed = desktop.runs[1].feed.as_mut().unwrap();
+        loop {
+            feed.poll();
+            if feed.cursor() == cursor && feed.disconnected == lost {
+                break;
+            }
+            assert!(Instant::now() < limit, "missing update");
+            thread::sleep(Duration::from_millis(2));
+        }
+        rows.push([
+            feed.cursor(),
+            feed.iterations,
+            feed.active().map_or(0, |v| v.id),
+            u64::from(feed.reconnecting()),
+            u64::from(feed.incomplete),
+        ]);
+    };
+    let mut writer = attach(&mut desktop, 0);
+    writer.write_all(&first).unwrap();
+    observe(&mut desktop, 3, false);
+    desktop.runs[1].selected = "Coder.edit".into();
+    desktop.current = 0;
+    drop(writer);
+    observe(&mut desktop, 3, true);
+    let mut writer = attach(&mut desktop, 0);
+    writer.write_all(&first).unwrap();
+    writer
+        .write_all(&packet(1, 2, Phase::Returned, 40))
+        .unwrap();
+    writer.write_all(&packet(3, 3, Phase::Running, 50)).unwrap();
+    observe(&mut desktop, 5, false);
+    assert_eq!(desktop.runs[1].feed.as_ref().unwrap().duration(2), Some(10));
+    assert_eq!(desktop.runs[1].selected, "Coder.edit");
+    assert_eq!(desktop.current, 0);
+    drop(writer);
+    observe(&mut desktop, 5, true);
+    let mut writer = attach(&mut desktop, 1);
+    writer.write_all(&first[128..]).unwrap();
+    writer
+        .write_all(&packet(1, 2, Phase::Returned, 40))
+        .unwrap();
+    writer.write_all(&packet(3, 3, Phase::Running, 50)).unwrap();
+    writer
+        .write_all(&packet(3, 3, Phase::Returned, 60))
+        .unwrap();
+    observe(&mut desktop, 6, false);
+    assert_eq!(desktop.runs.len(), 2);
+    if let Some(dir) = std::env::var_os("SCOPE_TEST_RECEIPTS") {
+        let file = std::fs::File::create_new(Path::new(&dir).join("scopeResume.json")).unwrap();
+        serde_json::to_writer(file, &rows).unwrap();
+    }
 }

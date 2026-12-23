@@ -116,7 +116,7 @@ cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
 echo scopeNavigation >> "$dir/observations"
 cp "$dir/viewer/scopeAttach.json" "$dir/scopeAttach.json"
 echo scopeAttach >> "$dir/observations"
-for check in scopeTelemetry scopeHub scopeAppearance scopeSelection; do
+for check in scopeTelemetry scopeHub scopeAppearance scopeSelection scopeResume scopeActivity; do
     cp "$dir/viewer/$check.json" "$dir/$check.json"
     echo "$check" >> "$dir/observations"
 done
@@ -488,6 +488,11 @@ reject_changed_observation scopeAttach "authorizing a foreign PID" 's/0,191,0/0,
 reject_changed_observation scopeAttach "accepting a wrong challenge" 's/0,127,0/0,127,1/'
 reject_changed_observation scopeAttach "closing a caller before its child" 's/1,3,0/1,3,1/'
 reject_changed_observation scopeAttach "reopening a closed stream" 's/1,15,0/1,15,1/'
+reject_changed_observation scopeActivity "moving on a new request" 's/0,33,1,0,70/0,33,0,1,70/'
+reject_changed_observation scopeActivity "changing expanded zoom on jump" 's/1,33,0,1,70/1,33,0,1,100/'
+reject_changed_observation scopeResume "counting a replayed iteration twice" 's/5,2,3,0,0/5,3,3,0,0/'
+reject_changed_observation scopeResume "showing a stale spinner on disconnect" 's/3,1,0,1,0/3,1,2,1,0/'
+reject_changed_observation scopeLate "losing the active parent on late attachment" 's/33,2,1,1/33,2,0,1/'
 reject_changed_observation scopeNavigation "using the wrong zoom step" 's/115,230,120,60/125,250,120,60/'
 reject_changed_observation scopeNavigation "changing magnification on recenter" 's/115,230,0,0/100,200,0,0/'
 reject_changed_observation scopeNavigation "resetting position with zoom" 's/100,200,103,51/100,200,0,0/'

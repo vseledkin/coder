@@ -171,6 +171,20 @@ impl Canvas {
             self.paint.galley(rect.min, galley, color);
         }
     }
+    // Keep the indicator legible at overview zoom without covering the title.
+    fn spinner(&self, ui: &Ui, pos: Pos2) -> bool {
+        let area = self.response.rect.intersect(ui.clip_rect());
+        let card = Rect::from_center_size(self.at(pos), vec2(220., 70.) * self.zoom);
+        if !area.intersects(card) || area.width().min(area.height()) < 22. {
+            return false;
+        }
+        let center = area.shrink(11.).clamp(card.right_top());
+        self.paint.circle_filled(center, 10., self.palette.raised);
+        egui::Spinner::new()
+            .color(self.palette.warning)
+            .paint_at(ui, Rect::from_center_size(center, vec2(18., 18.)));
+        true
+    }
     fn card(&self, pos: Pos2, title: &str, detail: &str, color: Color32, selected: bool) -> bool {
         let rect = Rect::from_center_size(self.at(pos), vec2(220., 70.) * self.zoom);
         if !self.response.rect.intersects(rect) {
@@ -260,6 +274,7 @@ impl DefinitionPane {
         replay: Option<&Replay>,
         cursor: u64,
         selected: &str,
+        active: Option<&str>,
     ) -> Option<(usize, bool)> {
         let shown = |i: usize| !self.fold || !graph.sites[i].exit;
         let bounds = Rect::from_points(
@@ -359,7 +374,11 @@ impl DefinitionPane {
             } else {
                 c.palette.muted
             };
-            if c.card(n.pos, &title, &detail, color, n.name == selected) {
+            let clicked = c.card(n.pos, &title, &detail, color, n.name == selected);
+            if active == Some(n.name.as_str()) {
+                c.spinner(ui, n.pos);
+            }
+            if clicked {
                 return Some((i, c.response.double_clicked()));
             }
         }
@@ -544,29 +563,23 @@ pub(crate) fn live(
         return None;
     }
     let coords = layout(feed);
-    let last = coords.values().next_back().copied()?;
     let bottom = coords.values().map(|p| p.y).fold(0., f32::max);
     let bounds = Rect::from_min_max(Pos2::ZERO, pos2(STEP * 2., bottom)).expand2(vec2(148., 62.));
-    // Follow a readable neighborhood rather than shrinking the graph on every
-    // arrival. Home and manual navigation still use the full retained extent.
-    let view = ui.available_size();
-    let width_scale = ((view.x - 20.) / bounds.width()).clamp(0.60, 1.);
-    if !pane.framed && pane.follow {
-        pane.camera.zoom = width_scale;
+    // Frame the first rows once. New visits change navigable bounds only,
+    // never the camera, even when expanded or starting another prompt.
+    if !pane.framed {
+        let view = ui.available_size();
+        let zoom = ((view.x - 20.) / bounds.width()).clamp(0.1, 1.);
+        pane.camera.zoom = zoom;
+        pane.camera
+            .center(pos2(STEP, (view.y * 0.5 / zoom - 72.).max(0.)));
         pane.camera.remember();
         pane.framed = true;
     }
-    let half = ((view.y - 30.).max(0.) * 0.5 / pane.camera.zoom - 72.).max(0.);
-    let track = pos2(STEP, (bottom - half).max(half));
-    let c = pane.canvas(
-        ui,
-        bounds,
-        Some(if pane.camera.zoom * bounds.width() > view.x + 4. {
-            last
-        } else {
-            track
-        }),
-    );
+    if let Some(p) = pane.focus.take() {
+        pane.camera.center(p);
+    }
+    let c = pane.canvas(ui, bounds, None);
     for visit in feed.visits.values() {
         let Some(edge) = feed.incoming(visit.id) else {
             continue;
@@ -637,6 +650,13 @@ pub(crate) fn live(
             return Some(name.to_owned());
         }
     }
+    if let Some(active) = feed.active() {
+        let pos = coords[&active.id];
+        if !c.spinner(ui, pos) && crate::hud::jump(ui, c.response.rect) {
+            pane.full.as_mut().unwrap_or(&mut pane.camera).center(pos);
+            ui.ctx().request_repaint();
+        }
+    }
     None
 }
 
@@ -644,6 +664,104 @@ pub(crate) fn live(
 mod tests {
     use super::*;
 
+    #[test]
+    fn live_navigation_only_moves_on_explicit_jump() {
+        use coder_observe::stream::State;
+        use egui::{Event, Id, Modifiers, PointerButton};
+        let mut rows = vec![];
+        for expanded in [false, true] {
+            let ctx = egui::Context::default();
+            let (mut writer, mut feed) = crate::live::channel(17, 512).unwrap();
+            let mut pane = Pane::default();
+            if expanded {
+                pane.full = Some(Camera::default());
+            }
+            let view = Rect::from_min_size(Pos2::ZERO, vec2(800., 500.));
+            let paint = |events, pane: &mut Pane, feed: &crate::live::Feed| {
+                ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        screen_rect: Some(view),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        live(ui, pane, feed, "");
+                    },
+                )
+                .drop_without_applying_deltas();
+            };
+            let jump = Id::unique("scope-jump-button");
+            writer.record("Coder", "open", 1, State::Running);
+            feed.poll();
+            paint(vec![], &mut pane, &feed);
+            let camera = pane.full.as_mut().unwrap_or(&mut pane.camera);
+            camera.zoom_at(view, view.center(), 0.7);
+            camera.center(pos2(100., 20.));
+            let sample = |pane: &Pane| {
+                let c = pane.full.as_ref().unwrap_or(&pane.camera);
+                (c.unproject(view, view.center()), c.zoom, c.ratio())
+            };
+            paint(vec![], &mut pane, &feed);
+            let initial = sample(&pane);
+            assert!(ctx.read_response(jump).is_none());
+            writer.record("Coder", "open", 1, State::Returned);
+            for i in 2..=32 {
+                writer.record("Coder", "turn", i, State::Running);
+                writer.record("Coder", "turn", i, State::Returned);
+            }
+            writer.record("Coder", "open", 33, State::Running);
+            feed.poll();
+            let target = layout(&feed)[&33];
+            for _ in 0..3 {
+                paint(vec![], &mut pane, &feed);
+            }
+            assert_eq!(sample(&pane), initial);
+            let mut observe = |pane: &Pane, feed: &crate::live::Feed| {
+                let (center, zoom, ratio) = sample(pane);
+                assert_eq!(zoom, initial.1);
+                rows.push([
+                    u64::from(expanded),
+                    feed.active().map_or(0, |v| v.id),
+                    u64::from(ctx.read_response(jump).is_some()),
+                    u64::from(center == target),
+                    (ratio * 100.).round() as u64,
+                ]);
+            };
+            observe(&pane, &feed);
+            let pos = ctx.read_response(jump).unwrap().rect.center();
+            for pressed in [true, false] {
+                paint(
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                    &mut pane,
+                    &feed,
+                );
+            }
+            for _ in 0..2 {
+                paint(vec![], &mut pane, &feed);
+            }
+            assert_eq!(sample(&pane).0, target);
+            assert!(ctx.read_response(jump).is_none());
+            observe(&pane, &feed);
+            writer.record("Coder", "open", 33, State::Returned);
+            feed.poll();
+            paint(vec![], &mut pane, &feed);
+            observe(&pane, &feed);
+        }
+        if let Some(dir) = std::env::var_os("SCOPE_TEST_RECEIPTS") {
+            let file =
+                std::fs::File::create_new(std::path::Path::new(&dir).join("scopeActivity.json"))
+                    .unwrap();
+            serde_json::to_writer(file, &rows).unwrap();
+        }
+    }
     #[test]
     fn visible_cards_do_not_overlap_and_parent_edges_point_forward() {
         for r in [

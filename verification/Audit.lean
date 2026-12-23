@@ -304,6 +304,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``ScopeAttach.running_iff, ``ScopeAttach.terminal_iff, ``ScopeAttach.StackOK.weaken,
   ``ScopeAttach.StackOK.pop, ``ScopeAttach.StackOK.depth, ``ScopeAttach.preserves,
   ``ScopeAttach.stream_invariant,
+  ``ScopeActivity.manual, ``ScopeActivity.scale, ``ScopeActivity.replay_once,
+  ``ScopeActivity.duplicate, ``ScopeActivity.nested,
   ``ScopeNavigation.limits, ``ScopeNavigation.position_only, ``ScopeNavigation.reset,
   ``ScopeCatalog.singleton, ``ScopeCatalog.readTarget_iff, ``ScopeCatalog.inspect_iff,
   ``ScopeCatalog.on_demand, ``ScopeCatalog.privacy, ``ScopeCatalog.provenance,

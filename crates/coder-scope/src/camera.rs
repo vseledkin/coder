@@ -80,6 +80,12 @@ impl Camera {
         if !usable(rect) || !usable(bounds) {
             return;
         }
+        // Growing activity must not refit the expanded camera on every visit.
+        if self.cover.is_some_and(|(prior, b)| {
+            prior == rect && b.min == bounds.min && b.width() == bounds.width()
+        }) {
+            return;
+        }
         let pan = self.cover.map_or(egui::Vec2::ZERO, |(prior, b)| {
             self.project(prior, b.min) - prior.min
         });

@@ -167,3 +167,100 @@ fn appearance_switch_controls_both_styles_and_survives_restart() {
     }
     receipt("scopeAppearance.json", &rows);
 }
+
+#[test]
+fn reconnect_button_rebinds_a_lost_listener_and_keeps_the_graph() {
+    use coder_observe::stream::State;
+    use scope_window::{
+        dispatch::{Phase, Visit},
+        hub::Address,
+        packet::Packet,
+    };
+    use std::{io::Write, time::Instant};
+    let tmp = tempfile::tempdir().unwrap();
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let mut desktop = Desktop::new(vec![]);
+    let browser = Browser::at(tmp.path().into(), false).unwrap().unwrap();
+    assert!(browser.inbox.is_none());
+    desktop.browser = Some(browser);
+    let (mut writer, mut feed) = live::channel(21, 1024).unwrap();
+    feed.alias = Some(21);
+    writer.record("Coder", "open", 1, State::Running);
+    drop(writer);
+    feed.poll();
+    assert!(feed.reconnecting());
+    feed.retry_since = Some(Instant::now() - Duration::from_secs(5));
+    let mut scope = Scope::new(Example::Coder);
+    scope.feed = Some(feed);
+    desktop.runs.push(scope);
+    desktop.current = 1;
+    let ctx = Context::default();
+    for _ in 0..3 {
+        paint(&ctx, &mut desktop, vec![], None);
+    }
+    // Hit the rendered label, not a hard-coded desktop coordinate.
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| desktop.draw(ui));
+    output.textures_delta.clear();
+    let pos = output
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Reconnect" => {
+                Some(t.pos + t.galley.size() * 0.5)
+            }
+            _ => None,
+        })
+        .expect("repair button");
+    for pressed in [true, false] {
+        paint(
+            &ctx,
+            &mut desktop,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            None,
+        );
+    }
+    assert!(desktop.browser.as_ref().unwrap().inbox.is_some());
+    assert!(desktop.runs[1].feed.as_ref().unwrap().reconnecting());
+    let mut stream = Address::new(tmp.path())
+        .unwrap()
+        .send_to(&desktop.runs[1].defs.revision, 21, 0)
+        .unwrap();
+    for (phase, time) in [(Phase::Running, 2), (Phase::Returned, 9)] {
+        stream
+            .write_all(
+                &Packet::Visit(
+                    Visit {
+                        site: 1,
+                        id: 1,
+                        frame: 0,
+                        phase,
+                    },
+                    time,
+                )
+                .encode()
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let limit = Instant::now() + Duration::from_secs(3);
+    loop {
+        paint(&ctx, &mut desktop, vec![], None);
+        let feed = desktop.runs[1].feed.as_ref().unwrap();
+        if feed.cursor() == 2 {
+            assert!(!feed.disconnected && !feed.reconnecting());
+            assert_eq!(feed.visits.len(), 1);
+            assert_eq!(feed.visits[&1].phase, State::Returned);
+            break;
+        }
+        assert!(Instant::now() < limit, "missing resumed feed");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

@@ -532,7 +532,7 @@ These are not additional Full benchmark cases.
   discovery or installation lookup in this fixture, endpoint or export. A same-user worker
   cannot be assumed isolated. 09.3 and the IPC part of 09.4 stay open.
 - [x] **09.4b** [Dedicated terminal push channel](scope-protocol.md#terminal-push-channel).
-  Explicit `--scope on` or idle `/coderscope live` for a reviewed tool-free chat.
+  Explicit `--scope on` or `/coderscope` for a reviewed tool-free chat.
   Check both peers and close the rendezvous before dispatch. Native macOS
   smoke test with a disposable installation prefix and localhost provider;
   the window showed event 25 pending and 40 returned, then feed closure.
@@ -555,8 +555,12 @@ These are not additional Full benchmark cases.
   was replaced by the connected activity graph in 09.5b.
 - [x] **09.5b** [Native graph walkthrough and capture](coder-scope.md#watch-the-interpreter).
   Draw the actual same-frame route and composite calls, preserve earlier
-  visits under pan/zoom, follow new activity, and locate the latest dispatch
+  visits under pan/zoom, mark new activity, and locate the latest dispatch
   in both panes. Tested on macOS with the bundled synchronous hosts, not IPC.
+- [x] **09.5d** Observe with `/coderscope` before or during a turn. Keep the
+  live cameras stationary, mark the current dispatch, and offer a manual
+  jump. Recover relay failures in place with a bounded replay and a local
+  listener repair button. [Evidence](../verification/README.md#scope-desktop-controls).
 - [x] **09.6a** [Synthetic pressure and CPU tessellation](../benchmarks/sigil/README.md#scope-pressure).
   Not a native frame, resident memory, worker or IPC performance certification.
 - [x] **09.7a** [Watch the reviewed graph](coder-scope.md#watch-the-interpreter).

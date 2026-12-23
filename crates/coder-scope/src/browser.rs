@@ -18,7 +18,7 @@ use std::{
 
 type Scan = io::Result<Vec<Entry>>;
 pub(crate) struct Browser {
-    inbox: Option<Receiver<crate::live::Incoming>>,
+    inbox: Option<crate::live::Inbox>,
     home: PathBuf,
     lease: Lease,
     visible: bool,
@@ -77,9 +77,22 @@ impl Browser {
         &self.home
     }
     pub(crate) fn incoming(&mut self) -> Option<crate::live::Incoming> {
-        self.inbox.as_ref()?.try_recv().ok()
+        match self.inbox.as_ref()?.rx.try_recv() {
+            Ok(incoming) => Some(incoming),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                self.reconnect();
+                None
+            }
+        }
+    }
+    // Rebind only the leased listener. Established feeds have their own
+    // sockets and continue uninterrupted. No command is sent to an agent.
+    pub(crate) fn reconnect(&mut self) {
+        self.inbox = crate::live::listen(&self.home, &self.lease).ok();
     }
     pub(crate) fn reveal(&mut self) {
+        self.saved = None;
         self.visible = true;
     }
     fn refresh(&mut self) {
@@ -198,6 +211,9 @@ impl Browser {
                     .show(ui, |ui| {
                         if self.inbox.is_none() {
                             ui.weak("Live connections unavailable");
+                            if ui.button("Reconnect").clicked() {
+                                self.reconnect();
+                            }
                         }
                         if runs.len() > 1 {
                             ui.strong("Terminal sessions");

@@ -4,9 +4,9 @@
 
 mod relay;
 mod terminal;
-pub use relay::run as relay;
+pub use relay::{restore, run as relay};
 use scope_window::packet::Totals;
-pub(crate) use terminal::{Incoming, listen};
+pub(crate) use terminal::{Inbox, Incoming, listen};
 
 use coder_observe::{
     producer::Producer,
@@ -155,6 +155,9 @@ pub struct Feed {
     staged_time: BTreeMap<u64, u64>,
     timing: BTreeMap<u64, (u64, Option<u64>)>,
 
+    // Absolute dispatch offset of the first packet in this retained stream.
+    offset: u64,
+    pub(crate) retry_since: Option<std::time::Instant>,
     pub(crate) disconnected: bool,
     pub(crate) paused: bool,
     pub(crate) ended: bool,
@@ -233,6 +236,8 @@ pub fn channel(run: u64, retention: usize) -> Option<(Recorder, Feed)> {
             staged_time: BTreeMap::new(),
             timing: BTreeMap::new(),
 
+            offset: 0,
+            retry_since: None,
             disconnected: false,
             paused: false,
             ended: false,
@@ -246,19 +251,31 @@ impl Feed {
     pub(crate) fn label(&self) -> String {
         format!("Live {:08x}", self.alias.unwrap_or_default() as u32)
     }
+    // The nested child is current until it exits, then its caller is current
+    // again. A retained running entry is not proof of liveness after EOF.
+    pub(crate) fn active(&self) -> Option<&Active> {
+        if self.paused || self.ended || self.disconnected {
+            return None;
+        }
+        self.visits
+            .values()
+            .rev()
+            .find(|v| v.phase == State::Running)
+    }
+    pub(crate) fn reconnecting(&self) -> bool {
+        // Give the relay several automatic retries before offering manual repair.
+        self.retry_since.is_some_and(|t| t.elapsed().as_secs() < 4)
+    }
     pub(crate) fn status(&self) -> &'static str {
-        if self.disconnected {
+        if self.reconnecting() {
+            "Reconnecting…"
+        } else if self.disconnected {
             "Disconnected"
         } else if self.ended {
             "Closed"
         } else if self.paused {
             "Paused view"
-        } else if self
-            .visits
-            .values()
-            .next_back()
-            .is_some_and(|v| v.phase == State::Running)
-        {
+        } else if self.active().is_some() {
             "Running"
         } else if self
             .visits
@@ -342,7 +359,11 @@ impl Feed {
                     _ => {
                         self.ended = true;
                         self.disconnected = true;
-                        self.incomplete = true;
+                        if self.alias.is_some() {
+                            self.retry_since = Some(std::time::Instant::now());
+                        } else {
+                            self.incomplete = true;
+                        }
                         break;
                     }
                 }
@@ -364,6 +385,7 @@ impl Feed {
             self.pending_totals = None;
         }
         if self.ended
+            && !self.disconnected
             && self.cursor() == self.source.through()
             && self.reader.view().is_some_and(|v| !v.active.is_empty())
         {
