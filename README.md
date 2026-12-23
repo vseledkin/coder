@@ -173,6 +173,7 @@ to work, but the others remain untested against live services. See
 | Open or refresh the [Sessions sidebar](doc-for-human/coder-scope.md#open-sessions) in Coder Scope | `coder coderscope` or `/coderscope` in chat |
 | Explore [Coder Scope](doc-for-human/coder-scope.md) on a desktop from source, offline | `make scope` |
 | Watch a [tool-free Sigil terminal](doc-for-human/coder-scope.md#watch-a-terminal-chat) in an installed viewer | `coder --session-program benchmarks/sigil/coder.sgl --scope on` |
+| Watch a [Sigil terminal agent](doc-for-human/coder-scope.md#watch-a-terminal-chat) with unsandboxed Bash | `coder --terminal-program benchmarks/sigil/coder.sgl --allow-bash --scope on` |
 | Watch two [live Sigil fixtures](doc-for-human/coder-scope.md#watch-the-interpreter) with scripted hosts | `make scope-live` |
 | Try the [reviewed Sigil Full controller](doc-for-human/sigil.md#persistent-sessions) without tools | `coder --session-program benchmarks/sigil/coder.sgl` |
 | Run a [trusted task directory](doc-for-human/task-directories.md#select-the-reviewed-sigil-controller) with Sigil, without model tools | `coder run-session /path/to/task --program benchmarks/sigil/coder.sgl` |

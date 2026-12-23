@@ -47,10 +47,10 @@ pub fn eligible(
     requested: bool,
     reviewed_chat: bool,
     local_tty: bool,
-    tool_free: bool,
+    grant_valid: bool,
     hooks_absent: bool,
 ) -> bool {
-    requested && reviewed_chat && local_tty && tool_free && hooks_absent
+    requested && reviewed_chat && local_tty && grant_valid && hooks_absent
 }
 
 fn matches_peer(uid: u32, pid: i32, expected: u32) -> bool {

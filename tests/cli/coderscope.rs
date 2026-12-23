@@ -63,7 +63,13 @@ fn live_opt_in_refuses_unsafe_terminals_before_launch() {
         }
         fs::write(home.join("config.json"), config.to_string()).unwrap();
         let mut command = if context == "bash" {
-            f.cmd(&["--terminal-program", GRAPH, "--allow-bash"])
+            f.cmd(&[
+                "--terminal-program",
+                GRAPH,
+                "--allow-bash",
+                "--scope",
+                "off",
+            ])
         } else {
             f.cmd(&[
                 "--session-program",
@@ -85,7 +91,7 @@ fn live_opt_in_refuses_unsafe_terminals_before_launch() {
         if matches!(context, "off" | "bash") {
             terminal.send("/coderscope live\r");
         }
-        terminal.wait("Use a local tool-free");
+        terminal.wait("Use a local --session-program");
         assert!(!terminal.finish().contains("Live Scope relay attached"));
         assert!(!window.requested());
         assert!(f.server.try_recv().unwrap().is_none());

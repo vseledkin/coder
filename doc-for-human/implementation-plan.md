@@ -510,7 +510,7 @@ These are not additional Full benchmark cases.
 - [ ] **09.6** Benchmark absent, attached, stalled and disconnected viewers. Sweep 1/2/8/64 simulated workers, 100/1,000/10,000 sites and up to one million visits. Report CPU, memory, frame time and event-to-paint p50/p95/p99. Test 60 Hz navigation and p95 below 250 ms on a named reference system as targets, not established results.
 - [ ] **09.7 · Review C3** Attach two independent sessions, reopen Scope, recover after an event gap and compare normalized agent traces with Scope off. Reject any leaked field, mixed revision or changed effect.
 
-**09.3–7 partial evidence — shared tool-free attachment, no general discovery:**
+**09.3–7 partial evidence — shared terminal attachment, no general discovery:**
 
 - [x] **09.3a** [Explicit desktop activation and saved session list](coder-scope.md#open-sessions).
   `coder coderscope` and `/coderscope` focus the existing window for the
@@ -542,6 +542,10 @@ These are not additional Full benchmark cases.
   sends, returned one, selected the other, restarted Scope mid-request,
   recovered both aliases and finished both chats. [Model and tests](../verification/README.md#scope-terminal-attachment).
   This does not establish worker isolation or live-provider performance.
+- [x] **09.4d** [Observe the explicitly authorized terminal agent](coder-scope.md#watch-a-terminal-chat).
+  Both startup and idle attachment followed a localhost Bash tool request and
+  `/tools` off/on in the initial chat. The original launch and turn grants
+  must agree. Bash remains unsandboxed; worker isolation is still open.
 - [x] **09.5a** Incremental in-process cards, independent tabs and cameras,
   display-only pause, explicit losses and resnapshot. The initial page view
   was replaced by the connected activity graph in 09.5b.

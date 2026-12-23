@@ -130,6 +130,7 @@ fn run(mode: &str) -> (Vec<Value>, Value) {
             high: Cell::new(0),
             start: Instant::now(),
             session: session.record.id.clone(),
+            bash_launch: false,
         });
     }
     let viewer = home.clone();
@@ -243,6 +244,7 @@ fn stalled_or_foreign_observers_lose_the_stream() {
             high: Cell::new(0),
             start: Instant::now(),
             session: "a".into(),
+            bash_launch: false,
         };
         let store = Store(home.path().to_owned());
         store
@@ -258,6 +260,7 @@ fn stalled_or_foreign_observers_lose_the_stream() {
         assert!(!tap.permits(
             if change == "session" { "b" } else { "a" },
             &store,
+            false,
             if change == "tool" {
                 text::ToolGrant::Workspace
             } else {
@@ -266,4 +269,63 @@ fn stalled_or_foreign_observers_lose_the_stream() {
         ));
         assert_eq!(reader.read(&mut [0]).unwrap(), 0);
     }
+}
+
+#[test]
+fn observed_grants() {
+    use text::ToolGrant::{Denied, Fixture, Workspace};
+    const GRAPH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl");
+    let args = ["coder", "--terminal-program", GRAPH, "--scope", "on"];
+    assert!(Cli::try_parse_from(args).is_err());
+    let cli = Cli::try_parse_from(args.into_iter().chain(["--allow-bash"])).unwrap();
+    assert!(
+        cli.allow_bash
+            && cli.terminal_program.is_some()
+            && cli.scope == Some(super::super::Mode::On)
+    );
+    assert!(
+        Cli::try_parse_from([
+            "coder",
+            "--session-program",
+            GRAPH,
+            "--allow-bash",
+            "--scope",
+            "on"
+        ])
+        .is_err()
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store(dir.path().to_owned());
+    let make_tap = |bash_launch| {
+        let (sender, reader) = UnixStream::pair().unwrap();
+        (
+            Tap {
+                stream: RefCell::new(Some(sender)),
+                high: Cell::new(0),
+                start: Instant::now(),
+                session: "initial".into(),
+                bash_launch,
+            },
+            reader,
+        )
+    };
+    let mut rows = Vec::new();
+    for launched in [false, true] {
+        for bound in [false, true] {
+            for (i, grant) in [Denied, Fixture, Workspace].into_iter().enumerate() {
+                let (tap, _reader) = make_tap(launched);
+                let allowed = tap.permits("initial", &store, bound, grant);
+                rows.push([launched as usize, bound as usize, i, allowed as usize]);
+            }
+        }
+    }
+    assert_eq!(rows.iter().filter(|row| row[3] == 1).count(), 3);
+    let (tap, mut reader) = make_tap(true);
+    for grant in [Workspace, Denied, Workspace] {
+        assert!(tap.permits("initial", &store, true, grant));
+    }
+    assert!(!tap.permits("replacement", &store, true, Workspace));
+    assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+    assert!(!tap.permits("initial", &store, true, Workspace));
+    crate::receipts::observe("scopeGrant.json", &rows);
 }

@@ -13,7 +13,8 @@ profile cannot enable Bash from the menu.
 
 Use `/coderscope` to open or refresh the [Sessions sidebar](coder-scope.md#open-sessions)
 in the optional desktop viewer. This does not start a model turn or attach
-a live execution observer. In a local tool-free `--session-program` chat,
+a live execution observer. In a local `--session-program` chat or the initial
+`--terminal-program ... --allow-bash` chat,
 use [`/coderscope live`](coder-scope.md#watch-a-terminal-chat) while idle to
 watch subsequent turns in the shared read-only window. Use the Live label
 to switch chats. `/coderscope` reopens the viewer without restarting a feed.

@@ -297,6 +297,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``ScopeTelemetry.enter_iff, ``ScopeTelemetry.exit_iff, ``ScopeTelemetry.totals_iff, ``ScopeTelemetry.end_iff,
   ``ScopeTelemetry.rejected, ``ScopeTelemetry.after_end, ``ScopeTelemetry.preserves,
   ``ScopeTelemetry.stream_invariant, ``ScopeTelemetry.monotone, ``ScopeTelemetry.trace_checked,
+  ``ScopeAttach.workspace_iff, ``ScopeAttach.fixture_never, ``ScopeAttach.toggle_preserves,
   ``ScopeAttach.admit_iff, ``ScopeAttach.rejected, ``ScopeAttach.after_end, ``ScopeAttach.end_iff,
   ``ScopeAttach.running_iff, ``ScopeAttach.terminal_iff, ``ScopeAttach.StackOK.weaken,
   ``ScopeAttach.StackOK.pop, ``ScopeAttach.StackOK.depth, ``ScopeAttach.preserves,

@@ -3,22 +3,40 @@ v1 reader protocol. Peer and challenge checks are inputs, not claims about
 transport authentication. Only the producer supplies stream events. -/
 namespace Coder.ScopeAttach
 
+-- This profile filters already validated grants. Only the original bound
+-- terminal may observe a workspace grant. Denied also covers /tools off.
+inductive Grant where
+  | denied | fixture | workspace
+  deriving DecidableEq
+
+def allows (launched bound : Bool) (grant : Grant) : Bool :=
+  launched == bound && (grant == .denied || (bound && grant == .workspace))
+
+theorem workspace_iff (launch bound : Bool) :
+    allows launch bound .workspace = true ↔ launch = true ∧ bound = true := by
+  cases launch <;> cases bound <;> decide
+
+theorem fixture_never (launch bound : Bool) : allows launch bound .fixture = false := by
+  cases launch <;> cases bound <;> decide
+
+theorem toggle_preserves : allows true true .denied = allows true true .workspace := by decide
+
 structure Guard where
   requested : Bool
   reviewedChat : Bool
   tty : Bool
-  toolFree : Bool
+  grantValid : Bool
   hooksAbsent : Bool
   peerUidOk : Bool
   peerPidOk : Bool
   challengeOk : Bool
 
 def admit (g : Guard) : Bool :=
-  g.requested && g.reviewedChat && g.tty && g.toolFree && g.hooksAbsent &&
+  g.requested && g.reviewedChat && g.tty && g.grantValid && g.hooksAbsent &&
   g.peerUidOk && g.peerPidOk && g.challengeOk
 
 theorem admit_iff (g : Guard) : admit g = true ↔
-    g.requested = true ∧ g.reviewedChat = true ∧ g.tty = true ∧ g.toolFree = true ∧
+    g.requested = true ∧ g.reviewedChat = true ∧ g.tty = true ∧ g.grantValid = true ∧
     g.hooksAbsent = true ∧ g.peerUidOk = true ∧ g.peerPidOk = true ∧ g.challengeOk = true := by
   simp [admit, and_assoc]
 
@@ -157,3 +175,9 @@ end Coder.ScopeAttach
 def Coder.scopeAttach : List (List Nat) :=
   [0,255,254,253,251,247,239,223,191,127].map ScopeAttach.guardRow ++
   ScopeAttach.streamRows {} 1 ScopeAttach.events
+
+
+def Coder.scopeGrant : List (List Nat) :=
+  [false,true].flatMap fun launch => [false,true].flatMap fun bound =>
+    ([ScopeAttach.Grant.denied, .fixture, .workspace].zipIdx.map fun (grant, i) =>
+      [launch.toNat, bound.toNat, i, (ScopeAttach.allows launch bound grant).toNat])

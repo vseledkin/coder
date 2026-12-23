@@ -14,7 +14,7 @@ definitions, synthetic replays and a read-only list of local sessions. A separat
 pair of reviewed graph runs with scripted hosts. Full Coding equivalence,
 executable Teams and general session discovery remain design targets. A
 [shared viewer](coder-scope.md#watch-a-terminal-chat) can switch among
-explicitly selected tool-free Sigil terminals and reconnect after restart.
+explicitly selected Sigil chats and terminal agents and reconnect after restart.
 
 **One program, many tasks.** The program defines roles, decisions, allowed
 routes, retries and success conditions. A task supplies data. A deployment
@@ -467,7 +467,7 @@ lossy and is never an execution log or source of authority.
 **Available today:** [open Sessions with `coder coderscope` or `/coderscope`](coder-scope.md#open-sessions), or [run `make scope`](coder-scope.md) for the native offline
 viewer. [Run `make scope-live`](coder-scope.md#watch-the-interpreter) to
 watch actual interpreter visits in a local fixture, not a provider session.
-For a real tool-free terminal use [the opt-in shared viewer](coder-scope.md#watch-a-terminal-chat).
+For a real Sigil terminal use [the opt-in shared viewer](coder-scope.md#watch-a-terminal-chat).
 The rest of this section describes the design target, not a claim that all
 features are implemented. The mockup is not a screenshot.
 

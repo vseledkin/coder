@@ -55,7 +55,7 @@ browsing still works. The separate live fixture does not join this browser.
 
 ## Watch a terminal chat
 
-For a local, full-screen **tool-free** Sigil chat, use a matching CLI and
+For a local, full-screen Sigil chat, use a matching CLI and
 installed viewer from a trusted checkout. Installation is optional for Coder,
 but required for this mode even if the standalone browser is open.
 
@@ -65,9 +65,23 @@ make install-scope
 ./target/mbx/dev/debug/coder --session-program benchmarks/sigil/coder.sgl --scope on
 ```
 
+For **Bash** use the terminal agent instead of `--session-program`:
+
+```sh
+./target/mbx/dev/debug/coder --terminal-program benchmarks/sigil/coder.sgl --allow-bash --scope on
+```
+
+**Bash is not sandboxed.** Commands run with your account's permissions,
+including access to your files and other same-account processes. Use only a
+trusted workspace and trusted inputs. Scope cannot approve commands or
+isolate the shell. It shows `Coder.tools` and timings, not commands or output.
+`/tools` can turn Bash off and back on in the original chat without stopping
+observation. The grant and the feed do not transfer to another chat.
+`--session-program` remains tool-free.
+
 This uses your normal Responses connection. **Sending a prompt can incur
 provider charges.** To test without a provider, use `make scope-live` instead.
-No observer starts by default. With `--session-program` you can also type
+No observer starts by default. With either profile you can also type
 `/coderscope live` while idle to watch subsequent turns. `--scope off` disables
 live attachment for that invocation. Plain `/coderscope` still opens Sessions.
 
@@ -109,7 +123,7 @@ live attachment for that invocation. Plain `/coderscope` still opens Sessions.
   usage may lack write evidence. A plan equivalent is labeled **at API
   prices**. Cost is never inferred from elapsed time or token count in Scope.
 
-This mode excludes Bash-capable chats, ACP, print tasks, manual `/compact`,
+This mode excludes ACP, print tasks, manual `/compact`,
 lifecycle hooks and remote terminals. No tools or approval controls are
 available through Scope. See the [pairing boundary](scope-protocol.md#terminal-push-channel).
 

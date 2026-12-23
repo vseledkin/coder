@@ -70,7 +70,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("sessions", "list conversations"),
     (
         "coderscope",
-        "open Sessions, or add live to watch a tool-free Sigil chat",
+        "open Sessions, or add live to watch a Sigil terminal",
     ),
     ("rewind", "return to an earlier message"),
     ("quit", "leave (Ctrl-D also works)"),

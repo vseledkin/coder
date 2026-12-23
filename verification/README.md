@@ -1959,6 +1959,13 @@ PID, challenge, nesting and finality decisions. The model assumes credential
 and challenge evidence; it does not prove OS security, byte decoding or
 finite counter limits. Additional Rust tests cover malformed bytes and overflow.
 
+`scopeGrant` compares the twelve combinations of the Bash launch flag,
+current terminal binding and already-validated grant through `Tap::permits`.
+Only the initial bound terminal can observe workspace dispatch. Toggling
+Bash off retains that observation, whereas a changed session ends it. Four
+mutations challenge grant transfer, missing consent and toggling. This does
+not prove isolation: commands run as the user without a sandbox.
+
 [ScopeTelemetry](Coder/ScopeTelemetry.lean) independently checks event depth,
 monotonic timestamps and calls, idle-only totals and cache evidence validity.
 The Rust codec and validator supply 21 decisions, including measured zero,

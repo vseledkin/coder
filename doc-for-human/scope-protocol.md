@@ -12,17 +12,22 @@ to send for arbitrary programs.
 
 ## Terminal push channel
 
-**Implemented separately from v1.** [Tool-free terminals](coder-scope.md#watch-a-terminal-chat)
+**Implemented separately from v1.** [Reviewed Sigil terminals](coder-scope.md#watch-a-terminal-chat)
 use `scope-terminal/2` to a dedicated headless relay, followed by
 `scope-hub/2` to the shared desktop. This replaces the first single-window
 terminal push format; incompatible versions fail closed. Neither is an
 extension of the proposed pull protocol. No session ID, titles, prompts,
 paths, credentials, raw usage documents or task outputs appear in the feed.
 
-1. Require explicit opt-in, a reviewed full-screen tool-free chat, no
-   configured hooks, no CI or known SSH indicators. Recheck the chat binding,
-   tool grant and hook configuration before observing a turn. Never bind a
-   Bash-capable profile, even when its current grant is temporarily off.
+1. Require explicit opt-in, a reviewed full-screen chat, no configured
+   hooks, no CI or known SSH indicators. A tool-free launch accepts only
+   a denied grant. `--terminal-program ... --allow-bash` can also observe
+   a workspace grant, only while bound to the original terminal. Recheck
+   session identity, grant and hooks before observing each turn. `/tools`
+   can attenuate the grant without changing the launch binding. Scope
+   does not grant shell access. **Bash runs unsandboxed as the desktop
+   user**; same-account tools must be trusted. Do not rely on the channel
+   as a security boundary against a command running with your permissions.
 2. Coder binds a one-shot Unix stream under a private directory in the
    root-owned sticky system `/tmp`, outside the workspace. A public path in
    argv is **not** a capability. Remove it on first accept. Verify effective

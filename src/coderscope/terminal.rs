@@ -28,6 +28,8 @@ pub(crate) struct Tap {
     start: Instant,
     // This binding stays in Coder; no private identifier enters the socket.
     session: String,
+    // Pin the original launch mode, not the mutable /tools switch.
+    bash_launch: bool,
 }
 
 fn publish(stream: &mut Option<UnixStream>, message: Packet) {
@@ -49,17 +51,31 @@ impl Drop for Tap {
     }
 }
 
+// Observation can follow a grant that check_session already validated. It
+// cannot supply a grant or transfer one to a new chat, task or editor.
+fn grant_matches(bash_launch: bool, terminal_bound: bool, grant: text::ToolGrant) -> bool {
+    use text::ToolGrant::{Denied, Workspace};
+    matches!(
+        (bash_launch, terminal_bound, grant),
+        (false, false, Denied) | (true, true, Denied | Workspace)
+    )
+}
+
 impl Tap {
     pub(crate) fn permits(
         &self,
         session: &str,
         store: &crate::auth::Store,
+        terminal_bound: bool,
         grant: text::ToolGrant,
     ) -> bool {
         if self.stream.borrow().is_none() {
             return false;
         }
-        if self.session != session || grant != text::ToolGrant::Denied || !no_hooks(store) {
+        if self.session != session
+            || !grant_matches(self.bash_launch, terminal_bound, grant)
+            || !no_hooks(store)
+        {
             self.stream.borrow_mut().take();
             return false;
         }
@@ -212,14 +228,13 @@ pub(crate) fn attach(
     s: &crate::session::Session,
     store: &crate::auth::Store,
 ) -> Result<()> {
-    let reviewed = control
-        .session_program
-        .as_ref()
-        .is_some_and(|p| !p.workspace_enabled())
+    let program = control.session_program.as_ref();
+    let bound = program.is_some_and(|p| p.terminal_bound());
+    let reviewed = program.is_some_and(|p| bound || !p.workspace_enabled())
         && cli
             .session_program
             .as_ref()
-            .is_some_and(|p| !p.workspace_enabled())
+            .is_some_and(|p| p.workspace_enabled() == cli.allow_bash)
         && control.acp.is_none()
         && control.task.is_none();
     let local = crate::terminal::enabled()
@@ -227,16 +242,18 @@ pub(crate) fn attach(
         && ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "CI"]
             .iter()
             .all(|key| std::env::var_os(key).is_none());
-    let tool_free = !cli.allow_bash && !control.allow_bash && !s.record.agent;
+    let grant_valid = reviewed
+        && crate::program::check_session(control, &s.record.route, s)
+            .is_ok_and(|grant| grant_matches(cli.allow_bash, bound, grant));
     ensure!(
         pair::eligible(
             cli.scope != Some(super::Mode::Off),
             reviewed,
             local,
-            tool_free,
+            grant_valid,
             no_hooks(store)
         ),
-        "Use a local tool-free --session-program terminal without hooks or --scope off"
+        "Use a local --session-program chat or --terminal-program agent without hooks or --scope off"
     );
     let (exe, home) = super::executable()?;
     let mut random = [0; 8];
@@ -255,7 +272,11 @@ pub(crate) fn attach(
         high: Cell::new(0),
         start: Instant::now(),
         session: s.record.id.clone(),
+        bash_launch: cli.allow_bash,
     });
+    if bound {
+        ui_println!("Bash runs as you without a sandbox. Use only trusted workspaces with Scope.");
+    }
     ui_println!(
         "Live Scope relay attached · Live {:08x} · read-only",
         alias as u32
