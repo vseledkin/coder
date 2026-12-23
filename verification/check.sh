@@ -491,6 +491,7 @@ reject_changed_observation scopeAttach "reopening a closed stream" 's/1,15,0/1,1
 reject_changed_observation scopeNavigation "using the wrong zoom step" 's/115,230,120,60/125,250,120,60/'
 reject_changed_observation scopeNavigation "changing magnification on recenter" 's/115,230,0,0/100,200,0,0/'
 reject_changed_observation scopeNavigation "resetting position with zoom" 's/100,200,103,51/100,200,0,0/'
+reject_changed_observation scopeNavigation "restoring the old 60 percent zoom floor" 's/\[10,20,0,0\]/[60,120,0,0]/'
 reject_changed_observation scopeNavigation "exceeding the zoom ceiling" 's/1000,2000,0,0/1100,2200,0,0/'
 reject_changed_observation scopeCatalog "opening twice on held window lease" 's/2,2/2,1/'
 reject_changed_observation scopeCatalog "accepting a redirected window lease" 's/3,0/3,1/'

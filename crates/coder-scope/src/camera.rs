@@ -5,7 +5,7 @@
 use eframe::egui;
 
 // Magnification relative to the starting fit, as in D3 Premise.
-const MIN_ZOOM: f32 = 0.6;
+const MIN_ZOOM: f32 = 0.1;
 const MAX_ZOOM: f32 = 10.0;
 // Leave a small border on both axes for strokes and selection outlines.
 const FIT_FILL: f32 = 0.9;
@@ -260,7 +260,7 @@ fn movement(ui: &egui::Ui, id: egui::Id) -> (egui::Vec2, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Camera, MAX_ZOOM, MIN_ZOOM, egui};
+    use super::{Camera, MAX_ZOOM, egui};
     use egui::{Event, Pos2, Rect, pos2, vec2};
 
     fn close(a: Pos2, b: Pos2) {
@@ -294,7 +294,7 @@ mod tests {
         let mut camera = Camera::default();
         camera.center(pos2(110.0, -80.0));
         let anchor = camera.unproject(pane, pointer);
-        for (factor, expected) in [(1.5, 1.5), (100.0, MAX_ZOOM), (0.00001, MIN_ZOOM)] {
+        for (factor, expected) in [(1.5, 1.5), (100.0, MAX_ZOOM), (0.00001, 0.1)] {
             camera.zoom_at(pane, pointer, factor);
             assert_eq!(camera.zoom, expected);
             close(camera.project(pane, anchor), pointer);

@@ -153,7 +153,7 @@ Each pane has a floating control bar at the lower right. From left to right:
 
 | Control | Action |
 |---|---|
-| Minus / plus | Zoom out or in by a factor of 1.15, between 60% and 1000% of the starting scale. |
+| Minus / plus | Zoom out or in by a factor of 1.15, between 10% and 1000% of the starting scale. |
 | Percentage | Restore 100% around the center of the view without recentering. |
 | Target | Restore the starting position without changing magnification. |
 | Corners / close | Expand the pane in this window or return to the split view. |

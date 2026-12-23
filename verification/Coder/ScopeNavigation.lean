@@ -8,9 +8,9 @@ structure View where
   x : Int := 0
   y : Int := 0
 
-def clamp (scale : Nat) := min 100000 (max 6000 scale)
+def clamp (scale : Nat) := min 100000 (max 1000 scale)
 
-theorem limits (n : Nat) : 6000 ≤ clamp n ∧ clamp n ≤ 100000 := by
+theorem limits (n : Nat) : 1000 ≤ clamp n ∧ clamp n ≤ 100000 := by
   unfold clamp
   omega
 

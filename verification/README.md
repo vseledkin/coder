@@ -2014,6 +2014,6 @@ position-only reset and combined reset. `scopeNavigation` compares eight
 camera states: HUD percent, actual scale times 100, and signed horizontal and
 vertical offsets rounded to points (zigzag encoded to keep the receipt
 unsigned). Tests drive a separate egui click sequence through expand, zoom,
-`0` and Escape. Mutations change the zoom step, reset semantics and ceiling.
+`0` and Escape. Mutations change the zoom step, reset semantics, 10% floor and 1000% ceiling.
 The model covers these discrete observations, not all floating-point inputs,
 native window focus or pixel-perfect rendering.
