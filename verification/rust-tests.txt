@@ -607,3 +607,4 @@ core sigil_spending::blocked_followup_returns_to_composer sigilDeferred
 core sigil_history::repair_across_restart sigilHistory
 core sigil_provider::responses sigilProvider
 core agent::tool_cut::interrupted_tool sigilToolCut
+core sigil_manual::explicit_retry sigilManualSession

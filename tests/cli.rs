@@ -60,6 +60,8 @@ mod setup;
 mod sigil;
 #[path = "cli/sigil_history.rs"]
 mod sigil_history;
+#[path = "cli/sigil_manual.rs"]
+mod sigil_manual;
 #[path = "cli/sigil_provider.rs"]
 mod sigil_provider;
 #[path = "cli/sigil_spending.rs"]

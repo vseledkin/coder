@@ -1598,3 +1598,23 @@ and recovery events. The interrupted exchange has one original posting; the
 follow-up has its own. This is not proof of arbitrary shell idempotence or
 power-loss durability. The test neither grants real session tools nor claims
 that an interrupted external effect can always be diagnosed after the fact.
+
+### Manual compaction of an open Sigil session
+
+[ManualSession](Coder/Sigil/ManualSession.lean) applies the shared spending
+rule and the caller-only manual retry rule to a lost automatic submission.
+The [plain console test](../tests/cli/sigil_manual.rs) uses three fresh
+processes per path: `/compact` on empty input and a first exchange, another
+prompt with an ambiguous automatic summary, then `/compact` with or without
+a spending limit. An admitted replacement must be smaller; the model assumes
+successful validation and writes, which the test observes through the archive
+and transcript. A spending denial leaves both untouched. The original
+unresolved billing identity survives in both cases.
+
+`sigilManualSession` counts manual graph entries, unchanged outcomes,
+physical summary requests, total postings (including one uncertain posting),
+archives, compaction failures and user prompts. Native and graph requests,
+normalized events and saved data must agree before checking the graph rows.
+The historical D15 cases remain separate: they test the marked fixture,
+not this ordinary session binding. The comparison uses a synthetic local
+provider, not a real account or tariff.

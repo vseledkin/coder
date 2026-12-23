@@ -1,6 +1,7 @@
 //! Run graph-selected Coder turns on a fixture or an open Responses session.
 //!
-//! Only isolated fixtures can open tasks, compact manually, or use fixture tools.
+//! Only isolated fixtures can open tasks or use fixture tools. Manual summary
+//! authority comes from a distinct caller binding, never a model response.
 //! The adapter retains opaque messages and usage until the graph settles them.
 
 // Rust guideline compliant 2026-08-12
@@ -130,6 +131,7 @@ enum Binding<'a> {
     },
     Owned(Box<Session>),
     Borrowed(&'a mut Session),
+    Manual(&'a mut Session),
 }
 
 impl Binding<'_> {
@@ -137,7 +139,7 @@ impl Binding<'_> {
         match self {
             Self::Fixture { .. } => None,
             Self::Owned(s) => Some(s),
-            Self::Borrowed(s) => Some(s),
+            Self::Borrowed(s) | Self::Manual(s) => Some(s),
         }
     }
 }
@@ -211,6 +213,12 @@ impl<'a> Local<'a> {
     fn open(&mut self, prompt: &str, manual: bool) -> Result<()> {
         ensure!(self.phase == Phase::Unopened, "Invalid task binding");
         let (path, settings) = match &mut self.binding {
+            Binding::Manual(_) if manual && prompt.is_empty() && self.tools.is_empty() => {
+                // /compact already prepared the transcript and configured transport.
+                self.batch = crate::compaction::graph::Batch::manual();
+                self.phase = Phase::Compacting;
+                return Ok(());
+            }
             Binding::Borrowed(s) => {
                 // The caller already started control and submitted the prompt.
                 ensure!(
@@ -327,7 +335,7 @@ impl<'a> Local<'a> {
             self.open("", true)?;
             return Ok(Observation::Ready);
         }
-        let native = matches!(self.binding, Binding::Borrowed(_));
+        let native = matches!(self.binding, Binding::Borrowed(_) | Binding::Manual(_));
         let s = self.binding.session().context("Session not open")?;
         let route = self.http.route;
         let policy = self.control.context_policy;
@@ -783,6 +791,59 @@ impl Adapter for Local<'_> {
     }
 }
 
+/// Run only the summary child for an explicit terminal command.
+pub(crate) fn compact_session(
+    program: &Program,
+    http: Transport<'_>,
+    session: &mut Session,
+    control: &Control,
+) -> Result<bool> {
+    let route = http.route;
+    let mut local = Local::new(
+        Binding::Manual(session),
+        &Value::Null,
+        control,
+        http,
+        vec![],
+    );
+    let report = text::compact(program, &mut local);
+    if local.phase == Phase::Compacting {
+        crate::terminal::compacting(false);
+    }
+    let s = local.binding.session().context("Session not open")?;
+    local.batch.close(s, route)?;
+    let status = ManualStatus::resolve(report.succeeded() && local.fault.is_none(), local.phase);
+    s.log(json!({"type":"sigil_graph","entry":"CompactContext", "revision":crate::program::FULL_REVISION,
+        "exit":report.exit(), "status":status}))?;
+    if let Some(error) = local.fault {
+        return Err(error);
+    }
+    ensure!(
+        status != ManualStatus::Error,
+        "Manual compaction graph failed: {}",
+        report.exit()
+    );
+    Ok(status == ManualStatus::Compacted)
+}
+
+#[derive(PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ManualStatus {
+    Compacted,
+    Unchanged,
+    Error,
+}
+
+impl ManualStatus {
+    fn resolve(succeeded: bool, phase: Phase) -> Self {
+        match phase {
+            Phase::Replaced if succeeded => Self::Compacted,
+            Phase::Measured if succeeded => Self::Unchanged,
+            _ => Self::Error,
+        }
+    }
+}
+
 /// Run the validated Coder graph on a caller's tool-free Responses session.
 ///
 /// The caller begins control, submits the prompt, and records the final status.
@@ -960,16 +1021,9 @@ pub(crate) fn run(
         local.fault = Some(error);
     }
     if manual {
-        let ok = report.succeeded()
-            && local.fault.is_none()
-            && matches!(local.phase, Phase::Measured | Phase::Replaced);
-        let status = if !ok {
-            "error"
-        } else if local.phase == Phase::Replaced {
-            "compacted"
-        } else {
-            "unchanged"
-        };
+        let status =
+            ManualStatus::resolve(report.succeeded() && local.fault.is_none(), local.phase);
+        let ok = status != ManualStatus::Error;
         let output =
             json!({"type":"result","status":status,"usage":session.meter.meta(),"graph":report});
         ui_println!("{output}");

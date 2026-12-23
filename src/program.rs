@@ -21,6 +21,17 @@ pub(crate) const FULL_REVISION: &str =
 #[derive(Clone)]
 pub(crate) struct SessionProgram(std::sync::Arc<sigil_lang::Program>);
 
+impl SessionProgram {
+    pub(crate) fn compact(
+        &self,
+        http: crate::transport::Transport<'_>,
+        session: &mut crate::session::Session,
+        control: &crate::control::Control,
+    ) -> Result<bool> {
+        crate::agent::loopback::compact_session(&self.0, http, session, control)
+    }
+}
+
 pub(super) fn session_file() -> impl clap::builder::TypedValueParser<Value = SessionProgram> {
     use clap::builder::{PathBufValueParser, TypedValueParser};
     use sha2::{Digest, Sha256};

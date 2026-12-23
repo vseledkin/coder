@@ -64,6 +64,9 @@ an empty string. This graph has no model or shell capability.
   receives no second copy of the prompt. The binding borrows the session
   for one invocation, including continuation settlement; the host retains
   its lease, cancellation flag, presentation and publication responsibilities.
+  A separate manual binding accepts only the local `/compact` entry, not
+  `OpenSession`. The console supplies the prepared session to `CompactContext`
+  without appending a user item or authorizing a main model turn.
 - **Teams:** [Brief](../benchmarks/sigil/brief.sgl) adds structured groups and
   joins. Its syntax is reserved here so the design can be reviewed together.
   A Core-only implementation reports `UnsupportedFeature`, not serial emulation.

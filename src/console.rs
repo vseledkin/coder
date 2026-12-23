@@ -888,18 +888,23 @@ impl Console<'_> {
             }
             "/context" => ui_println!("{}", s.dir.0.join("transcript.json").display()),
             "/compact" => {
+                crate::program::check_session(&self.control, route, s)?;
                 self.control.begin();
                 s.prepare(route)?;
                 let mut http =
                     transport::Transport::new(self.store, route, self.oauth, Some(&self.control))?;
                 http.configure_session(s)?;
-                let tools = if s.record.agent {
-                    vec![crate::shell::spec()]
+                let changed = if let Some(program) = &self.control.session_program {
+                    program.compact(http, s, &self.control)?
                 } else {
-                    vec![]
+                    let tools = if s.record.agent {
+                        vec![crate::shell::spec()]
+                    } else {
+                        vec![]
+                    };
+                    crate::compaction::compact(&mut http, s, &self.control, &tools, Some("manual"))?
                 };
-                if !crate::compaction::compact(&mut http, s, &self.control, &tools, Some("manual"))?
-                {
+                if !changed {
                     ui_println!("No older messages outside the recent context budget.");
                 }
             }

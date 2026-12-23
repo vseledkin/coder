@@ -274,6 +274,7 @@ native session, not its control loop. These tests are not historical cases.
 | [Progress reminders](../benchmarks/sigil/README.md#progress-reminders) | Tool-enabled Full only, including visibility, disabled, reasoning resend and cap | Four comparisons against all native controls. Time and queued resets checked separately with a controlled clock. |
 | Full, marked, rolling, hybrid, selective | Three-process history projection; hybrid fit and one-shot recall | Current native policy settings only |
 | Core, cache-first, economic, adaptive | Short resume; both pinned rejection paths for the three checkpoint policies | Current native policy settings only |
+| [Console `/compact`](../tests/cli/sigil_manual.rs) | Caller-only `CompactContext` on the open session, no tools or main request | Current Full: empty history, manual retry and admission denial |
 | Print, interactive terminal, ACP | Explicit reviewed session graph, tool-free Full Responses | Current native only, local synthetic servers |
 | `run-session`, maintenance, preview | No graph replacement; native paths remain available independently | Not an interpreter fallback |
 | Live providers, real credentials, general shell, hooks, full command inventory | Not verified by the local host tests | Separate authorization for live trials |

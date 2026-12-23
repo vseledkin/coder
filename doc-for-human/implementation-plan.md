@@ -249,6 +249,10 @@ program and frozen historical control are unchanged.
 - [x] **07.28 · P-T** Exercise additional launch, result and journal interruptions using fixed fixtures before considering real tool authority. Keep unconfirmed effects distinct from unlaunched calls.
 - [ ] **07.29 · P-H** Revisit tool and editor capabilities, prompt steering with progress reminders and manual compaction. Do not infer authority from a loaded graph, old session flags or the ACP test harness.
 
+- [x] **07.29.1 · Manual command** Bind `/compact` to `CompactContext` in a reviewed graph chat. [Compare](../tests/cli/sigil_manual.rs) empty history, explicit retry after ambiguous summary failure and admission denial. The initial test found zero manual graph events instead of two. The new binding logs the child outcome without a user submission or extra main inference.
+- [ ] **07.29.2 · Joint queue and reminders** Compare queued delivery and reminder reset with ordered fixed tool calls. Keep fixture authority separate from real workspace permission.
+- [ ] **07.29.3 · Host authority** Review shell and editor effect boundaries, denial paths and pending recovery before expanding available grants. No default migration or implicit tool authority.
+
 **07.26 evidence:** [Twelve print schedules and a queued PTY follow-up](../tests/cli/sigil_spending.rs)
 compare native Full with the reviewed session controller. A two-cent cap
 blocks another request after a two- or three-cent provider quote. A one-cent
@@ -289,6 +293,14 @@ results, 11 reference results and the minimal TLS rerun. Both benchmarks
 and `make check` passed with 30 source files, 194 behavior comparisons and
 262 rejected mutations. The new tests compare current controllers and do
 not change the historical denominator or add production fault switches.
+
+**07.29.1 verification:** [Manual session admission and replay](../verification/README.md#manual-compaction-of-an-open-sigil-session)
+matched native Full on both capped and uncapped histories. Lean audited
+772 declarations, checked 598 root Rust results, 11 reference results and
+the minimal TLS rerun, and compared 30 source files and 195 behaviors.
+All 265 mutations were rejected. The historical and general benchmarks,
+formatting, Clippy and `make check` passed. This is local plain-console
+evidence; it does not authorize editor commands or general shell access.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

@@ -84,7 +84,12 @@ terminal shell grant is not inherited or revoked by graph selection alone;
 an explicit `--no-bash` still revokes it. The host still owns its ordinary
 settings, user commands, lifecycle and hooks. The journal's `sigil_graph`
 event records the controller revision and graph exit, not the answer or
-billing information. Read `result` for the actual host status, e.g. an
+billing information. A local `/compact` command runs only the reviewed
+`CompactContext` child. Its separate journal entry has `entry: CompactContext`
+and `status` of `unchanged`, `compacted` or `error`. It does not submit a
+chat prompt. An explicit retry can make another paid request; it does not
+cancel uncertainty about an earlier summary or override spending controls.
+For ordinary chat turns read `result` for the actual host status, e.g. an
 interruption. See [verified cases and remaining gaps](sigil-parity.md#host-acceptance-gaps).
 
 ### First move: express today's Coder

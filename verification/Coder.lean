@@ -39,6 +39,7 @@ import Coder.Sigil.Session
 import Coder.Sigil.Spending
 import Coder.Sigil.Hosts
 import Coder.Sigil.Manual
+import Coder.Sigil.ManualSession
 import Coder.Sigil.Checkpoint
 import Coder.Selection
 import Coder.Trust

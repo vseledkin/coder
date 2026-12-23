@@ -254,6 +254,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``SigilPersistence.replacement_cut, ``SigilPersistence.recover_once, ``SigilPersistence.resume_preserves,
   ``SigilPersistence.successful_resumes,
   ``SigilSession.grant_isolation, ``SigilSession.restricted, ``SigilSession.no_fallback, ``SigilSession.denied, ``SigilSession.print_agrees,
+  ``SigilManualSession.no_work, ``SigilManualSession.admission, ``SigilManualSession.capped,
+  ``SigilManualSession.no_extra_prompt,
   ``SigilProvider.retry_bounds, ``SigilProvider.wait_limit, ``SigilProvider.advised_exhaustion,
   ``SigilProvider.unadvised_stops, ``SigilProvider.throttle_budget, ``SigilProvider.permanent,
   ``SigilProvider.denied_retry, ``SigilProvider.native_agreement, ``SigilProvider.settlement_counts,
