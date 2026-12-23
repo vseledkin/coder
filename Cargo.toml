@@ -6,6 +6,9 @@ description = "A terminal coding agent for macOS and Linux, ported from Microsof
 license = "MIT"
 repository = "https://github.com/vseledkin/coder"
 
+[workspace]
+members = [".", "voice"]
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

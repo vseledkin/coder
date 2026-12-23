@@ -100,6 +100,11 @@ Lean prediction with an observed run through the relevant product interface.
 - [ ] **CODER-019** — Validate Harbor on additional task images. Record the
   image, execution user, task result, stop reason and usage. The seven
   existing scenarios establish behavior in the tested environments only.
+- [ ] **CODER-023** — Voice input release. Ship `coder-voice` in release
+  archives and the Homebrew formula with its license notices, build it in
+  CI, confirm the macOS microphone entitlement on a signed build, publish
+  the `models-v1` model asset and measure q5_0 latency and accuracy on
+  macOS and CPU-only Linux. See [voice.md](../voice.md#not-done-yet).
 
 ## Long-term proof objective
 

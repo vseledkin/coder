@@ -14,6 +14,7 @@ Press `?` on an empty draft for the built-in key map. Use `/help` for commands. 
 | Inspect or change a run | `/model NAME`, `/effort high`, `/status`, `/usage`, `/context`, `/compact` |
 | Find tools and instructions | `/skills`, `/mcp [SERVER]`, `/init`, `/review` |
 | Inspect files and Git | `/git`, `/git diff --staged`, `/worktree`, `/diff`, `/diff PATH`, `/diff all`, `/undo` |
+| Dictate with the local Whisper model | `/voice`, `/voice off` ([guide](voice.md)) |
 | Configure the screen | `/theme auto`, `/theme light`, `/theme dark`, `/thinking titles`, `/thinking full`, `/thinking off`, `/mouse off`, `/vim on` |
 | Copy a reply or select a code block | `/copy`, `/copy 2`, `/copy code`, `/copy code 2` |
 

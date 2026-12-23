@@ -1,0 +1,121 @@
+//! Download a model file with resume, progress events and checksum check.
+
+use crate::protocol::Event;
+use anyhow::{Context, Result, bail};
+use sha1::{Digest, Sha1};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::Path;
+
+/// Try each URL in turn until one delivers a file with the expected SHA-1.
+/// The file is written to `dest.part`, resumed with an HTTP range request
+/// when a partial file exists, and renamed only after the checksum matches.
+pub fn fetch(urls: &[String], dest: &Path, sha1: &str, emit: &dyn Fn(Event)) -> Result<()> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("Could not create {}", parent.display()))?;
+    }
+    let part = dest.with_extension("bin.part");
+    let mut errors = vec![];
+    for url in urls {
+        match fetch_one(url, &part, emit) {
+            Ok(()) => {
+                let got = digest(&part)?;
+                if got.eq_ignore_ascii_case(sha1) {
+                    fs::rename(&part, dest).with_context(|| {
+                        format!("Could not move the model to {}", dest.display())
+                    })?;
+                    return Ok(());
+                }
+                // A corrupt or different file must not be resumed from.
+                let _ = fs::remove_file(&part);
+                errors.push(format!("{url}: checksum {got} does not match {sha1}"));
+            }
+            Err(error) => errors.push(format!("{url}: {error:#}")),
+        }
+    }
+    bail!("Could not download the model. {}", errors.join("; "))
+}
+
+fn fetch_one(url: &str, part: &Path, emit: &dyn Fn(Event)) -> Result<()> {
+    let have = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    let client = reqwest::blocking::Client::builder()
+        .timeout(None)
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .user_agent("coder-voice")
+        .build()?;
+    let mut request = client.get(url);
+    if have > 0 {
+        request = request.header(reqwest::header::RANGE, format!("bytes={have}-"));
+    }
+    let mut response = request.send().context("request failed")?;
+    let status = response.status();
+    let resumed = status == reqwest::StatusCode::PARTIAL_CONTENT;
+    if !status.is_success() {
+        bail!("HTTP {status}");
+    }
+    let mut done = if resumed { have } else { 0 };
+    let total = response.content_length().map_or(0, |n| n + done);
+    let mut file = if resumed {
+        OpenOptions::new().append(true).open(part)?
+    } else {
+        File::create(part)?
+    };
+    let mut buffer = vec![0; 1 << 16];
+    let mut reported = 0u64;
+    loop {
+        let n = response.read(&mut buffer).context("download interrupted")?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buffer[..n])?;
+        done += n as u64;
+        if done - reported >= 4 << 20 || done == total {
+            reported = done;
+            emit(Event::Progress { done, total });
+        }
+    }
+    file.sync_all()?;
+    if total > 0 && done != total {
+        bail!("download ended at {done} of {total} bytes");
+    }
+    Ok(())
+}
+
+/// Hex SHA-1 of a file.
+pub fn digest(path: &Path) -> Result<String> {
+    let mut file =
+        File::open(path).with_context(|| format!("Could not read {}", path.display()))?;
+    let mut hasher = Sha1::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashes_files() {
+        let dir = std::env::temp_dir().join(format!("coder-voice-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("abc.txt");
+        fs::write(&path, b"abc").expect("write");
+        assert_eq!(
+            digest(&path).expect("digest"),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+}

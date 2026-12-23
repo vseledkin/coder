@@ -2,6 +2,15 @@
 
 ## 0.1.2 (unreleased)
 
+### Dictate with your voice
+
+- `/voice` turns on local dictation with Whisper large-v3-turbo. Press Space
+  twice to talk and twice again to send; Esc cancels. Text appears in the
+  draft as you speak and a level meter follows the microphone. After asking
+  first, Coder downloads the 574 MB model once. Recognition runs in the new
+  `coder-voice` helper, which is not yet part of release archives. See
+  [Voice input](doc-for-human/voice.md).
+
 ### Read earlier messages while Coder works
 
 - Scroll up with the mouse wheel or Page Up. The first visible line stays in

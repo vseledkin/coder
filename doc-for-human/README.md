@@ -14,6 +14,7 @@
 | --- | --- |
 | Edit a draft, copy code or find a command | [Keyboard shortcuts and slash commands](shortcuts.md) |
 | Drop a screenshot or paste a long message | [Images and pastes](images.md) |
+| Dictate a message with your voice | [Voice input](voice.md) |
 | Continue, branch, rewind or export a chat | [Sessions](sessions.md) |
 | Inspect a request or edit the model's history | [Transcripts and session files](transcripts.md) |
 | Review changes, undo edits or isolate work on a branch | [Git and worktrees](git.md) |
