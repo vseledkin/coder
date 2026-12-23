@@ -56,3 +56,50 @@ def Coder.scopeAppearance : List (List Nat) :=
 
 def Coder.scopeSelection : List (List Nat) :=
   ScopeWorkspace.selections.zipIdx.map fun (view, i) => [i + 1, view.graph, view.detail.getD 0]
+
+namespace Coder.ScopeWorkspace
+
+-- The selected surface owns the status. The link can be down while a
+-- terminal has a paused display, or hidden while saved details are open.
+inductive Link where
+  | offline | connected | running | paused | recovering | lost | closed
+
+structure Footer where
+  sessions : Bool := true
+  saved : Bool := false
+  link : Link := .offline
+
+def toggle (v : Footer) := {v with sessions := !v.sessions}
+
+def report (v : Footer) : Nat × Bool :=
+  if v.saved then (6,false) else
+  match v.link with
+  | .offline => (0,false)
+  | .connected => (1,false)
+  | .running => (2,false)
+  | .paused => (3,false)
+  | .recovering => (4,false)
+  | .lost => (5,true)
+  | .closed => (7,false)
+
+theorem toggle_preserves (v : Footer) : report (toggle v) = report v := rfl
+
+theorem saved_offline (v : Footer) : report { v with saved := true } = (6,false) := rfl
+
+theorem repair_iff (v : Footer) : (report v).2 = true ↔ v.saved = false ∧ v.link = .lost := by
+  cases v with
+  | mk _ saved link => cases saved <;> cases link <;> simp [report]
+
+def footerRows : List Footer :=
+  let initial : Footer := {}
+  let reopened := toggle (toggle initial)
+  let lost := {reopened with link := Link.lost}
+  [initial, toggle initial, {reopened with link := .connected}, {reopened with link := .running},
+   {reopened with link := .paused}, {reopened with link := .recovering}, lost,
+   {lost with saved := true}, {reopened with link := .closed}]
+
+end Coder.ScopeWorkspace
+
+open Coder.ScopeWorkspace in
+def Coder.scopeFooter : List (List Nat) := footerRows.map fun v =>
+  [v.sessions.toNat, (report v).1, (report v).2.toNat]

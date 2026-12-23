@@ -50,7 +50,8 @@ These checks are not code signing or isolation from other software you run.
 
 ![Resizable Sessions sidebar alongside Program and Activity, with synthetic session metadata](../benchmarks/figures/scope-sessions.png)
 
-- Click **Sessions** or press **Cmd+B** on macOS / **Ctrl+B** on Linux to
+- Click the panel icon beside **Sessions** in the lower-left footer or press
+  **Cmd+B** on macOS / **Ctrl+B** on Linux to
   collapse or reopen it. Drag the three-dot splitter to change its width.
   The panel starts at 280 points and remembers its width within the window.
 - **Refresh** rescans the latest 100 local sessions. Filter by ID or choose
@@ -127,7 +128,8 @@ Repeat the same command to reopen the viewer without restarting the feed.
    reconnect automatically with their labels and up to 2,048 buffered
    packets. The desktop displays the latest 256 visits and flags incomplete
    history. This is in-memory only; a fresh desktop resets camera positions.
-4. If a connection breaks while Scope is open, **Reconnecting…** appears.
+4. If a connection breaks while Scope is open, **Reconnecting…** appears
+   in the lower-right footer.
    The relay retries automatically. If the relay itself exits, the terminal
    pairs a replacement in the background. After four seconds **Reconnect**
    lets you reopen the local listener without restarting Coder or the window.
@@ -139,6 +141,12 @@ Repeat the same command to reopen the viewer without restarting the feed.
 
 ### Read a live graph
 
+The footer spans the window, including in expanded mode. Its left side shows
+Sessions and the selected terminal label. The right side distinguishes
+**Connected**, **Connected · Running** and **Connected · Paused view** from
+a lost or closed feed. Saved details show **Offline**, not the connection
+behind them. Opening Sessions from an expanded graph restores the split view.
+
 - Activity is one continuous graph across prompts. Live updates do not move
   your camera. A spinner marks the current visit and the matching visible
   definition. If the visit is outside Activity, click **Go to active node**
@@ -146,8 +154,8 @@ Repeat the same command to reopen the viewer without restarting the feed.
   No spinner is shown while paused, interrupted, or between turns.
 - `Running` at `Coder.ask` means the send has not returned. It does not
   reveal provider-internal status. Click the latest visit to locate it in
-  both panes. `Returned` is not verification. `FEED CLOSED` is an explicit
-  end of observation, not task success. `DISCONNECTED` leaves last-known
+  both panes. `Returned` is not verification. **Feed closed** is an explicit
+  end of observation, not task success. **Disconnected** leaves last-known
   cards visible; they may no longer be current.
 - Times are elapsed dispatch durations on the terminal's monotonic clock.
   Composite time includes children. Iterations count observed entries into

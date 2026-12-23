@@ -7,6 +7,7 @@ mod camera;
 mod catalog;
 mod definition;
 mod diagram;
+mod footer;
 mod hud;
 pub mod live;
 #[cfg(test)]
@@ -163,8 +164,6 @@ impl Scope {
         let palette = Palette::of(ui);
         ui.add_space(7.);
         ui.horizontal_wrapped(|ui| {
-            ui.heading(RichText::new("Coder Scope").color(palette.accent));
-            ui.separator();
             if let Some(feed) = &mut self.feed {
                 ui.label(if feed.alias.is_some() {
                     "coder.sgl  /  TERMINAL"
@@ -238,31 +237,6 @@ impl Scope {
                 self.left.pane.reset();
                 self.right.reset();
             }
-            ui.label(
-                RichText::new(if let Some(feed) = &self.feed {
-                    if feed.reconnecting() {
-                        "Reconnecting…"
-                    } else if feed.disconnected {
-                        "DISCONNECTED"
-                    } else if feed.paused {
-                        "PAUSED VIEW"
-                    } else if feed.pending() {
-                        if feed.alias.is_some() {
-                            "CONNECTED"
-                        } else {
-                            "LIVE FIXTURE"
-                        }
-                    } else {
-                        "FEED CLOSED"
-                    }
-                } else if self.replay.is_some() {
-                    "SYNTHETIC  /  OFFLINE"
-                } else {
-                    "CHECKED  /  DEFINITION ONLY"
-                })
-                .color(palette.relation)
-                .monospace(),
-            );
         });
         if let Some(r) = &self.replay {
             let end = r.duration();
@@ -674,30 +648,27 @@ impl Desktop {
             scope.left.pane.close();
             scope.right.close();
         }
-        if let Some(feed) = &mut scope.feed
-            && feed.disconnected
-            && feed.alias.is_some()
-            && let Some(browser) = &mut self.browser
-        {
-            egui::Panel::top("scope-recovery").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(feed.label());
-                    if feed.reconnecting() {
-                        ui.spinner();
-                        ui.label("Reconnecting…");
-                    } else {
-                        ui.label("Connection interrupted");
-                        if ui
-                            .button("Reconnect")
-                            .on_hover_text("Reopen the local listener for this terminal's relay")
-                            .clicked()
-                        {
-                            browser.reconnect();
-                            feed.retry_since = Some(std::time::Instant::now());
-                        }
-                    }
-                });
-            });
+        let expanded = scope.left.pane.expanded() || scope.right.expanded();
+        let sidebar = self.browser.as_ref().map(|b| b.visible() && !expanded);
+        let saved = self
+            .browser
+            .as_ref()
+            .is_some_and(browser::Browser::inspecting);
+        let actions = footer::draw(ui, scope, sidebar, saved);
+        if let Some(browser) = &mut self.browser {
+            if actions.toggle {
+                scope.left.pane.close();
+                scope.right.close();
+                browser.toggle(expanded || !browser.visible());
+                ui.ctx().request_repaint();
+            }
+            if actions.reconnect
+                && let Some(feed) = &mut scope.feed
+            {
+                browser.reconnect();
+                feed.retry_since = Some(std::time::Instant::now());
+                ui.ctx().request_repaint();
+            }
         }
         if scope.left.pane.expanded() || scope.right.expanded() {
             scope.advance(ui.input(|i| (i.stable_dt * 1000.).round() as u64));
@@ -715,26 +686,31 @@ impl Desktop {
             }
             return;
         }
-        if let Some(browser) = &mut self.browser {
-            browser.draw(ui, &self.runs, &mut self.current);
-            if browser.details(ui) {
-                return;
-            }
-        }
-        if self.browser.is_none() {
-            egui::Panel::top("runs").show(ui, |ui| {
+        egui::Panel::top("workspace")
+            .frame(
+                egui::Frame::NONE
+                    .fill(Palette::of(ui).surface)
+                    .inner_margin(egui::Margin::symmetric(8, 4)),
+            )
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if self.runs.len() > 1 {
+                    ui.heading(RichText::new("Coder Scope").color(Palette::of(ui).accent));
+                    if self.browser.is_none() && self.runs.len() > 1 {
                         for i in 0..self.runs.len() {
                             ui.selectable_value(&mut self.current, i, format!("Run {}", i + 1));
                         }
                         ui.weak("Independent feeds   ·   Return is not verification");
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        theme::switch(ui, None)
+                        theme::switch(ui, self.browser.as_ref().map(browser::Browser::home))
                     });
                 });
             });
+        if let Some(browser) = &mut self.browser {
+            browser.draw(ui, &self.runs, &mut self.current);
+            if browser.details(ui) {
+                return;
+            }
         }
         ui.push_id(self.current, |ui| self.runs[self.current].show(ui));
     }

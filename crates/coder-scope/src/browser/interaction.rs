@@ -3,7 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 use super::*;
-use crate::{Desktop, Example, Scope, live};
+use crate::{Desktop, Example, Scope, live, theme};
 use egui::{Context, Event, Id, Theme, ThemePreference as Choice};
 use std::{fs::File, os::unix::fs::PermissionsExt, path::Path};
 
@@ -263,4 +263,127 @@ fn reconnect_button_rebinds_a_lost_listener_and_keeps_the_graph() {
         assert!(Instant::now() < limit, "missing resumed feed");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn footer_controls_the_sidebar_and_reports_only_the_visible_feed() {
+    use coder_observe::stream::State;
+    use std::time::Instant;
+    let tmp = tempfile::tempdir().unwrap();
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let mut desktop = Desktop::new(vec![]);
+    desktop.browser = Browser::at(tmp.path().into(), true).unwrap();
+    let ctx = Context::default();
+    theme::install(&ctx, None);
+    let toggle = Id::unique("scope-sessions-toggle");
+    let mut rows = vec![];
+    let mut observe = |desktop: &mut Desktop| {
+        // Inspect the actual painted labels, not the status helper's inputs.
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(880., 540.),
+            )),
+            ..Default::default()
+        };
+        ctx.run_ui(input.clone(), |ui| desktop.draw(ui))
+            .drop_without_applying_deltas();
+        let mut output = ctx.run_ui(input, |ui| desktop.draw(ui));
+        output.textures_delta.clear();
+        let rect = ctx.read_response(toggle).unwrap().rect;
+        assert!(
+            rect.left() < 10. && rect.top() >= 508. && rect.bottom() <= 540.,
+            "{rect:?}"
+        );
+        assert!(
+            (rect.width() - 25.5).abs() <= 0.5 && (rect.height() - 25.5).abs() <= 0.5,
+            "{rect:?}"
+        );
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.pos.y >= 508. => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect();
+        let states = [
+            "Synthetic replay · Offline",
+            "Connected",
+            "Connected · Running",
+            "Connected · Paused view",
+            "Reconnecting…",
+            "Disconnected",
+            "Saved session · Offline",
+            "Feed closed",
+        ];
+        let found: Vec<_> = states
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| labels.contains(s))
+            .collect();
+        assert_eq!(found.len(), 1, "{labels:?}");
+        rows.push([
+            usize::from(desktop.browser.as_ref().unwrap().visible()),
+            found[0].0,
+            usize::from(labels.contains(&"Reconnect")),
+        ]);
+    };
+    for _ in 0..2 {
+        paint(&ctx, &mut desktop, vec![], None);
+    }
+    observe(&mut desktop);
+    // The click helper uses the larger desktop, so settle its geometry first.
+    for _ in 0..2 {
+        paint(&ctx, &mut desktop, vec![], None);
+    }
+    click(&ctx, &mut desktop, toggle);
+    assert!(!desktop.browser.as_ref().unwrap().visible());
+    observe(&mut desktop);
+    paint(
+        &ctx,
+        &mut desktop,
+        vec![Event::Key {
+            key: egui::Key::B,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }],
+        None,
+    );
+    assert!(desktop.browser.as_ref().unwrap().visible());
+    let (mut writer, mut feed) = live::channel(42, 128).unwrap();
+    feed.alias = Some(42);
+    let mut scope = Scope::new(Example::Coder);
+    scope.feed = Some(feed);
+    desktop.runs.push(scope);
+    desktop.current = 1;
+    observe(&mut desktop);
+    writer.record("Coder", "ask", 1, State::Running);
+    observe(&mut desktop);
+    desktop.runs[1].feed.as_mut().unwrap().paused = true;
+    observe(&mut desktop);
+    drop(writer);
+    observe(&mut desktop);
+    desktop.runs[1].feed.as_mut().unwrap().retry_since =
+        Some(Instant::now() - Duration::from_secs(6));
+    observe(&mut desktop);
+    let browser = desktop.browser.as_mut().unwrap();
+    browser.pending = None;
+    browser.saved = Some("20261220-131028-000001".into());
+    browser.entries.push(Entry {
+        id: browser.saved.clone().unwrap(),
+        updated: 0,
+        interactive: true,
+        agent: false,
+    });
+    observe(&mut desktop);
+    desktop.browser.as_mut().unwrap().saved = None;
+    let (writer, mut feed) = live::channel(43, 128).unwrap();
+    feed.alias = Some(43);
+    writer.finish();
+    desktop.runs[1].feed = Some(feed);
+    observe(&mut desktop);
+    receipt("scopeFooter.json", &rows);
 }

@@ -4,7 +4,7 @@
 
 use crate::{
     catalog::{self, Entry},
-    theme::{self, Palette},
+    theme::Palette,
 };
 use eframe::egui::{self, Ui, ViewportCommand};
 use scope_window::Lease;
@@ -146,48 +146,24 @@ impl Browser {
         requested
     }
 
+    pub(crate) fn visible(&self) -> bool {
+        self.visible
+    }
+    pub(crate) fn inspecting(&self) -> bool {
+        self.saved.is_some()
+    }
+    pub(crate) fn toggle(&mut self, open: bool) {
+        self.visible = open;
+        if open {
+            if self.inbox.is_none() {
+                self.reconnect();
+            }
+            self.refresh();
+        }
+    }
     pub(crate) fn draw(&mut self, ui: &mut Ui, runs: &[crate::Scope], current: &mut usize) {
         let palette = Palette::of(ui);
         use egui::{Frame, Id, Margin, Panel, Rect, Stroke, vec2};
-        let shortcut = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::B));
-        let mut toggle = false;
-        Panel::top("workspace")
-            .frame(
-                Frame::NONE
-                    .fill(palette.surface)
-                    .inner_margin(Margin::symmetric(8, 4)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let button = ui
-                        .selectable_label(self.visible, "Sessions")
-                        .on_hover_text("Toggle Sessions (Cmd/Ctrl+B)");
-                    toggle = button.clicked();
-                    ui.separator();
-                    ui.weak("Local only  /  Read-only");
-                    if self.saved.is_some() {
-                        ui.separator();
-                        ui.label("Saved session");
-                    } else if let Some(feed) = &runs[*current].feed {
-                        ui.separator();
-                        ui.monospace(feed.label());
-                        ui.label(feed.status());
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        theme::switch(ui, Some(&self.home))
-                    });
-                });
-            });
-        if shortcut || toggle {
-            self.visible = !self.visible;
-            if self.visible {
-                if self.inbox.is_none() {
-                    self.inbox = crate::live::listen(&self.home, &self.lease).ok();
-                }
-                self.refresh();
-            }
-            ui.ctx().request_repaint();
-        }
         if !self.visible {
             return;
         }
@@ -221,6 +197,7 @@ impl Browser {
                                 .id_salt("live")
                                 .max_height(ui.available_height() * 0.42)
                                 .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 0.;
                                     for (index, scope) in runs.iter().enumerate().rev() {
                                         let label = scope.feed.as_ref().map_or_else(
                                             || "Offline examples".into(),
@@ -306,6 +283,7 @@ impl Browser {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
                 let mut count = 0;
                 for e in &self.entries {
                     if (self.terminal_only && !e.interactive) || !e.id.contains(&filter) {
@@ -431,28 +409,23 @@ fn row(
 ) -> egui::Response {
     use egui::{Align2, FontId, Sense, Stroke, StrokeKind, vec2};
     let palette = Palette::of(ui);
-    let height = if meta.is_some() { 68. } else { 34. };
+    let height = if meta.is_some() { 62. } else { 30. };
     let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
     let response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, title));
     if ui.is_rect_visible(rect) {
-        let active = response.hovered() || response.has_focus();
-        let bg = if selected {
-            palette.selected
-        } else if active {
-            palette.soft
-        } else {
-            palette.raised
-        };
-        let border = if selected || response.has_focus() {
-            palette.accent
-        } else if active {
-            palette.rim
-        } else {
-            palette.line
-        };
         let p = ui.painter_at(rect);
-        p.rect(rect, 8, bg, Stroke::new(1., border), StrokeKind::Inside);
+        if selected || response.hovered() {
+            p.rect_filled(rect, 4, palette.soft);
+        }
+        if response.has_focus() {
+            p.rect_stroke(
+                rect.shrink(1.),
+                4,
+                Stroke::new(0.5, palette.accent),
+                StrokeKind::Inside,
+            );
+        }
         let font = if meta.is_some() {
             FontId::monospace(12.)
         } else {

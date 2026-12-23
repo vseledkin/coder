@@ -2004,7 +2004,11 @@ prove OS liveness, pixel placement or recovery beyond the retention bound.
 
 [ScopeWorkspace](Coder/ScopeWorkspace.lean) models appearance resolution
 and session selection independently of rendering. [Headless clicks](../crates/coder-scope/src/browser/interaction.rs)
-exercise the actual desktop widgets. `scopeAppearance` records nine triples:
+exercise the actual desktop widgets. `scopeFooter` checks nine rendered
+states at minimum window size: sidebar visibility after click and shortcut,
+connection label, and availability of Reconnect. The proofs separate panel
+visibility from connectivity and prohibit live status over saved metadata.
+`scopeAppearance` records nine triples:
 preference (1 light, 2 dark, 3 system), OS tone (0 unknown, 1 light, 2 dark),
 and observed panel tone. `scopeSelection` records step, graph slot (0 offline)
 and saved ID suffix (0 no detail) across row clicks, reordering and removal.
