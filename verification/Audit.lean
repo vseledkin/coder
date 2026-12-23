@@ -253,6 +253,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``SigilPersistence.recover_clean, ``SigilPersistence.recover_idempotent, ``SigilPersistence.billing_cuts,
   ``SigilPersistence.replacement_cut, ``SigilPersistence.recover_once, ``SigilPersistence.resume_preserves,
   ``SigilPersistence.successful_resumes,
+  ``SigilLease.busy_unchanged, ``SigilLease.contenders_unchanged,
+  ``SigilLease.settle_once, ``SigilLease.resume_no_replay,
   ``SigilOverhead.visit_accounting, ``SigilOverhead.native_agreement,
   ``SigilOverhead.exhausted_not_request, ``SigilOverhead.bounded_scripts,
   ``SigilProgress.queued_reset, ``SigilProgress.resend, ``SigilProgress.outer_counts,

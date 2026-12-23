@@ -81,6 +81,26 @@ Full and Sigil, without assuming historical Git objects in CI.
 | Three blanks on the exact limit | 3 | EmptyReply | 3 |
 | Two blanks, cutoff, two blanks, answer | 6 | success | 6 |
 
+### Task ownership and resume
+
+[The lease probe](lease.rs) holds the first HTTP request of the direct-answer
+case. A second CLI tries the same task and prompt before the server responds.
+Historical master, native default, explicit Full and graph loopback must all
+report a busy task and exit 2 within five seconds. The contender has no
+usage and no graph result. Compare task paths and file contents before and
+after contention, and check the server for extra requests. Let the owner
+complete, then run the normal follow-up in a fresh process. Its input must
+contain the first user message, one answer and the follow-up. Compare the
+original cache identity and cumulative accounting as in the uncontended case.
+The timed CLI samples do **not** launch contenders.
+
+This is a check within the existing direct-answer scenario, not an extra
+success in the parity count. It does not detect a transient write undone
+before the snapshot, or test hostile filesystems. The loopback task is not
+an editor session. With `--program`, the driver separately checks rejection
+of `acp`, `run-session`, `--plain`, `--resume` and `--continue` in empty
+homes. None may create files or dispatch native Full behind the caller's back.
+
 ### Measuring overhead
 
 ```sh

@@ -208,6 +208,22 @@ Lean audited 724 declarations, checked 30 source files and 182 behavior
 comparisons, and rejected 223 mutations. All three benchmark targets and
 `make check` passed.
 
+#### 07.25 host acceptance — [remaining gaps](sigil-parity.md#host-acceptance-gaps)
+
+- [x] **07.25.1 · Task ownership** [Hold the first HTTP request](../benchmarks/sigil/README.md#task-ownership-and-resume), reject a second process with exit 2, and compare task contents and resume after release. Check explicit rejection of unsupported host combinations. No additional Full case counted.
+- [ ] **07.25.2 · Publication** Demonstrate a process-level interruption between the saved answer and publication. Check the next request and receipt identity. A blocked `log/result.md` is not this fault in interactive mode.
+- [ ] **07.25.3 · Terminal** Compare PTY interruption, pending queue, saved status, session identity and resume against native Full. An unsupported launch is not a match.
+- [ ] **07.25.4 · ACP** Compare two simultaneous sessions on editor pipes. Cancel one, finish the other, reload and export the interrupted one once. Compare ordered updates, stop reasons and receipt ownership.
+- [ ] **07.25.5 · Acceptance review** Reconcile P-A, P-B, P-T and P-H gaps. Keep live-provider trials behind a separate authorization decision.
+
+**07.25.1 verification:** The lease probe reproduced a generic exit 1 before
+the fix. All four paths now report busy, with no additional request or
+observed file change. The owner settles once and the next request contains
+three items. Both benchmark gates and `make check` passed. Lean audited 728
+declarations and checked 30 source files and 183 behavior comparisons, with
+227 mutations rejected. The inventory included 585 root Rust results, 11
+reference results and the minimal TLS rerun.
+
 ## 08. Build Coder Scope as a separate native app — U1
 
 - [ ] **08.1** Create `crates/coder-observe` for the versioned observation schema and `crates/coder-scope` for egui and eframe. Keep GUI dependencies out of the default CLI build. Use synthetic replay first.

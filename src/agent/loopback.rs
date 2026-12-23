@@ -748,6 +748,17 @@ pub(crate) fn run(
     let pending = local.usage.is_some();
     local.account_pending()?;
     let Some(session) = local.session.as_mut() else {
+        // Match run-session's busy exit. The contender owns no session and
+        // must not write a task diagnostic or publish a graph result.
+        if let Some(error) = &local.fault
+            && matches!(
+                error.downcast_ref::<fs::TryLockError>(),
+                Some(fs::TryLockError::WouldBlock)
+            )
+        {
+            crate::report_startup_error(true, error);
+            return Ok(ExitCode::from(2));
+        }
         bail!("Loopback entry rejected before session startup");
     };
     if let Err(error) = local.batch.close(session, &route) {

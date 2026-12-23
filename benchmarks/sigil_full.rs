@@ -12,6 +12,8 @@ mod billing;
 mod checkpoint;
 #[path = "sigil/compact.rs"]
 mod compact;
+#[path = "sigil/lease.rs"]
+mod lease;
 #[path = "sigil/manual.rs"]
 mod manual;
 #[path = "sigil/overhead.rs"]
@@ -79,6 +81,8 @@ struct Args {
     /// Write deterministic workload evidence, excluding all noisy clocks.
     #[arg(long)]
     overhead_observations: Option<PathBuf>,
+    #[arg(long)]
+    lease_observations: Option<PathBuf>,
     /// After agreement, collect paired CLI and in-process scripted samples.
     #[arg(long)]
     overhead_report: Option<PathBuf>,
@@ -88,6 +92,7 @@ struct Args {
 
 #[derive(PartialEq)]
 struct Observation {
+    contention: Option<[u64; 4]>,
     requests: Vec<Value>,
     usage: Value,
     transcript: Value,
@@ -149,6 +154,35 @@ fn child(bin: &Path, root: &Path) -> Command {
 // Invalid launch combinations must fail before touching the task or server.
 fn boundaries(bin: &Path, program: &Path) -> Result<()> {
     let root = tempfile::tempdir()?;
+    // Native-only surfaces must reject an explicit program before dispatch.
+    // Empty stdin and an isolated home prevent accidental editor interaction.
+    for flags in [
+        &["acp"][..],
+        &["run-session", "task"],
+        &["--plain"],
+        &["--resume", "missing"],
+        &["--continue"],
+    ] {
+        let output = child(bin, root.path())
+            .arg("--program")
+            .arg(program)
+            .args(["--entry", "Coder"])
+            .args(flags)
+            .stderr(Stdio::piped())
+            .output()?;
+        let (exit, reason) = if flags[0].starts_with("--") {
+            (2, "cannot be used with")
+        } else {
+            (1, "Use --program separately from subcommands")
+        };
+        ensure!(
+            output.status.code() == Some(exit)
+                && output.stdout.is_empty()
+                && String::from_utf8_lossy(&output.stderr).contains(reason)
+                && fs::read_dir(root.path())?.next().is_none(),
+            "unsupported host path did not reject --program: {flags:?}"
+        );
+    }
     let task = root.path().join("ordinary");
     fs::create_dir(&task)?;
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
@@ -392,6 +426,7 @@ fn submit(
         .map(sampling::Sample::start)
         .transpose()?;
     let mut process = cmd.spawn()?;
+    let mut contention = None;
     let mut requests = vec![];
 
     let start = Instant::now();
@@ -431,6 +466,14 @@ fn submit(
             );
             if key.is_some() {
                 body["prompt_cache_key"] = json!("SESSION");
+            }
+            if sample.is_none()
+                && !resumed
+                && requests.is_empty()
+                && script["turn_limit"] == 1
+                && script["replies"][0] == "answer"
+            {
+                contention = Some(lease::contend(&mut cmd, &task, server)?);
             }
             let reply = if resumed {
                 response(&json!("followup"))?
@@ -591,6 +634,7 @@ fn submit(
     }
     let transcript = serde_json::from_slice(&fs::read(task.join("transcript.json"))?)?;
     Ok(Observation {
+        contention,
         requests,
         status,
         usage,
@@ -746,6 +790,7 @@ fn main() -> Result<()> {
     let mut observed = vec![];
     let mut resumed = None;
     let mut references = Vec::new();
+    let mut leases = Vec::new();
     for (index, script) in scripts.iter().enumerate() {
         let candidate =
             graph(&bin, &program, script).with_context(|| format!("graph case {index}"))?;
@@ -772,6 +817,9 @@ fn main() -> Result<()> {
         full.compare(&live)
             .with_context(|| format!("Full vs loopback case {index}"))?;
         observed.push(live.row()?);
+        if live.resumed.is_some() {
+            leases.push(lease::row(&live)?);
+        }
         if let Some(next) = live.resumed {
             resumed = Some(next.row()?);
         }
@@ -780,6 +828,10 @@ fn main() -> Result<()> {
         full.resumed = None;
         references.push(full);
         rows.push(row);
+    }
+    ensure!(leases.len() == 1, "missing task lease evidence");
+    if let Some(file) = args.lease_observations {
+        fs::write(file, serde_json::to_vec(&leases)?)?;
     }
     observed.push(resumed.context("missing resumed result")?);
     for failure in ["refusal", "invalid", "tool", "interrupted"] {

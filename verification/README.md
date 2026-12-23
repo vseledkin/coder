@@ -1460,3 +1460,15 @@ progress polls and summary submissions for the six `SigilFull.scenarios`.
 The latter three counts distinguish skipped child work, another request on
 exhaustion and a fabricated summary. The [measurement report](../benchmarks/sigil/README.md#measuring-overhead)
 is empirical; conformance checks the work performed, not a performance bound.
+
+
+### Sigil lease contention
+
+[Lease](Coder/Sigil/Lease.lean) uses `Startup.openTask` and one pending owner.
+Any number of busy contenders leave the abstract state unchanged. With
+successful writes and direct answers, release and resume add exactly the two
+owner exchanges and two postings. `sigilLease` is the [held-request observation](../benchmarks/sigil/README.md#task-ownership-and-resume):
+contender exit, busy diagnostic, file change flag, extra request flag, owner
+calls, cumulative calls after resume and resumed wire input length. Mutations
+exercise a generic error, disk change, surplus send and missing prior answer.
+The Rust comparison observes one contender; it is not a proof about OS locks.

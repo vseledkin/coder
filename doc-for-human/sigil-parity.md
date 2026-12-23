@@ -223,6 +223,30 @@ restrictions. Never attribute speculative savings to the baseline.
 | H05 | [Transport](../src/transport.rs) and [decoders](../src/agent.rs) | Responses, Chat, Anthropic and Copilot request shapes, routing, auth refresh, stream assembly, choice selection, interrupted writes, retries/backoff, websocket fallback, stop reasons and native tool pairs. |
 | H06 | [Session lifecycle](../src/session.rs) | Result journaling, hooks and adaptive task close on every surface. Preserve `stopped_max_turns`, `stopped_max_cost`, `stopped_usage_limit`, `stopped_refusal`, `context_full`, `interrupted` and `error`. Do not reduce them to one `failed`. |
 
+### Host acceptance gaps
+
+[Task lease contention](../benchmarks/sigil/README.md#task-ownership-and-resume)
+compares H02 on disposable tasks. It does not exercise editor ownership.
+Rejecting unsupported paths prevents a silent fallback but does not close H01
+or H03. Keep these controls distinct:
+
+| Gate | Observed now | Still required |
+| --- | --- | --- |
+| P-A | Explicit task contention, queue restoration, reminders and controlled deadline resets | Joint queue delivery and reminder scheduling, interactive startup and spending controls |
+| P-B | Loopback rejection, repair and interrupted receipt recovery | Provider-specific errors, refresh and retry limits, edited history across hosts |
+| P-T | Fixed tools, cancellation, interrupted ordered prefixes, blocked checkpoint | Remaining launch/result/journal cuts; real workspace and editor authority |
+| P-H | Task owner and resume, explicit unsupported-path denials | Terminal and ACP lifecycle, cancellation isolation, reload and result publication |
+
+For terminal acceptance start from [interruption and resume](../tests/cli/terminal_product.rs).
+For ACP use the [real editor pipes](../tests/cli/acp.rs): hold two sessions,
+cancel one, complete the other, then reload and export the interrupted one
+exactly once. Compare task IDs by bijection and ordered update and stop
+reasons; never grant the graph the test harness's shell or authentication.
+For pre-publication interruption, `Session::result` skips `log/result.md`
+when `interactive` is true. Blocking that file does **not** inject a fault
+in the message-driven task or graph. Require evidence after `finish_turn`
+and before the result event, followed by the next physical request.
+
 ### Executable support matrix
 
 | Surface or policy | Sigil coverage | Independent native comparison |
