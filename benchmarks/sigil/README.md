@@ -81,6 +81,73 @@ Full and Sigil, without assuming historical Git objects in CI.
 | Three blanks on the exact limit | 3 | EmptyReply | 3 |
 | Two blanks, cutoff, two blanks, answer | 6 | success | 6 |
 
+### Measuring overhead
+
+```sh
+MISE_AUTO_INSTALL=0 MISE_EXEC_AUTO_INSTALL=0 CARGO_NET_OFFLINE=true \
+  mise exec -- make benchmark-sigil-overhead PROGRAM=benchmarks/sigil/coder.sgl
+```
+
+This writes a unique JSON file under `CARGO_TARGET_DIR` and prints the path
+on success. The example also accepts `--overhead-report FILE`. Do not use an
+old file after a failed run. It runs the **current** offline comparisons first;
+use `benchmark-sigil-full` separately for the historical control. No live
+provider, real user files, developer credentials or arbitrary tools are needed.
+
+1. [Scripted](overhead.rs): in a fresh process with no server threads, warm
+   up once and collect seven batches. Each batch loads the same in-memory
+   source 100 times and separately executes the **preloaded** program 600
+   times (100 cycles of the six scripts above). Each phase sums windows of
+   up to 16 cycles. CPU is user plus system microseconds, elapsed time is
+   monotonic nanoseconds. Divide batch totals by `loads_per_batch` or
+   `executions_per_batch` before comparing. The load timer covers parsing and
+   validation, not reading the file. Execution includes visit capture, not
+   script decoding, input preparation or JSON output. Compare every program
+   and result byte-for-byte to the warmup outside the timer. `self_peak_rss_bytes`
+   is the entire helper process high-water mark, including the benchmark and
+   retained batches, **not** incremental graph heap or bytes per execution.
+2. [Loopback](sampling.rs): run six fresh pairs per script. Alternate which
+   path runs first. Use the same debug binary for explicit native Full and
+   graph loopback. Compare every timed run to the earlier native observation,
+   including the wire request sequence, transcript and usage. Measure wall
+   time from immediately before spawn through exit, waiting directly after
+   the last expected response. Measure child CPU by differencing cumulative
+   usage for reaped children. Exclude harness setup, post-exit checking and
+   resume. `fixture_service_ns` covers reading and validating the requests
+   and returning scripted responses; it is part of wall time, **not**
+   provider latency. The whole-process difference includes different startup,
+   persistence and serialization paths; do not call it interpreter-only cost.
+3. [Conformance](../../verification/Coder/Sigil/Overhead.lean): compare
+   deterministic status, calls, visits, progress polls and summary sends only.
+   Neither clocks nor memory readings are acceptance thresholds.
+
+#### Local reference measurement
+
+macOS arm64, Rust 1.100.1, development profile, graph SHA-256
+`784672e17ee79902d5e4301810698b7fdc01a54714b2275c6db0aa1f7ef11e2c`.
+Median of seven batch means: **946.33 µs elapsed / 945.57 µs CPU per load**,
+**96.37 µs elapsed / 96.31 µs CPU per execution**. The six scripts average
+three requests per execution. Helper peak RSS: 8,798,208 bytes.
+
+All values below are milliseconds. Columns give medians across six pairs per
+script. Deltas are the median of graph minus Full **within each pair**, not the
+difference between the two column medians. The last column shows fixture
+service time, native then graph. This small sample is not a speedup claim.
+
+| Script | Full wall | Graph wall | Δ wall | Δ CPU | Fixture |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Answer | 61.77 | 64.77 | +1.82 | +1.47 | 0.10 / 0.10 |
+| Three blanks, surplus answer | 103.94 | 107.65 | +3.14 | +1.57 | 0.27 / 0.27 |
+| Two blanks, answer | 108.32 | 109.66 | +0.07 | +0.26 | 0.27 / 0.28 |
+| Turn limit | 83.78 | 82.75 | −1.18 | +0.96 | 0.18 / 0.18 |
+| Three blanks at the limit | 104.70 | 107.86 | +3.78 | +1.95 | 0.27 / 0.27 |
+| Cutoff then answer | 182.57 | 184.39 | +2.77 | +3.81 | 0.72 / 0.76 |
+
+Each synthetic receipt has 40 input tokens including eight measured reads,
+no reported writes and two output tokens. Successful scripts take 1, 3 and 6
+calls, respectively. Prices are unknown (`cost_known:false`, `cost_usd:null`),
+not a zero tariff. These results do not estimate real provider spend.
+
 ### Loopback text host
 
 Use the benchmark above to start disposable fake servers automatically. For a

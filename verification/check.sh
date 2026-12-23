@@ -114,8 +114,8 @@ echo paretoFront >> "$dir/observations"
 echo workPlanner >> "$dir/observations"
 lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/cases.json
 (cd .. && "$mbx_cargo" run --quiet --locked --example sigil_replay -- "$CARGO_TARGET_DIR/debug/coder" "$dir/sigilGraph.json" "$dir/sigilFrames.json") > "$dir/sigilReplay.json"
-(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json" --recovery-observations "$dir/sigilRecovery.json" --tool-observations "$dir/sigilTools.json" --repair-observations "$dir/sigilRepair.json" --projection-observations "$dir/sigilProjection.json" --steering-observations "$dir/sigilSteered.json" --manual-observations "$dir/sigilManual.json" --checkpoint-observations "$dir/sigilCheckpoint.json" --queue-observations "$dir/sigilQueue.json" --disconnect-observations "$dir/sigilDisconnect.json" --storage-observations "$dir/sigilStorage.json" --billing-observations "$dir/sigilBilling.json" --replacement-observations "$dir/sigilReplacement.json" --progress-observations "$dir/sigilProgress.json") > "$dir/sigilFull.json"
-printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection sigilSteered sigilManual sigilCheckpoint sigilQueue sigilDisconnect sigilStorage sigilBilling sigilReplacement sigilProgress >> "$dir/observations"
+(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json" --recovery-observations "$dir/sigilRecovery.json" --tool-observations "$dir/sigilTools.json" --repair-observations "$dir/sigilRepair.json" --projection-observations "$dir/sigilProjection.json" --steering-observations "$dir/sigilSteered.json" --manual-observations "$dir/sigilManual.json" --checkpoint-observations "$dir/sigilCheckpoint.json" --queue-observations "$dir/sigilQueue.json" --disconnect-observations "$dir/sigilDisconnect.json" --storage-observations "$dir/sigilStorage.json" --billing-observations "$dir/sigilBilling.json" --replacement-observations "$dir/sigilReplacement.json" --progress-observations "$dir/sigilProgress.json" --overhead-observations "$dir/sigilOverhead.json") > "$dir/sigilFull.json"
+printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection sigilSteered sigilManual sigilCheckpoint sigilQueue sigilDisconnect sigilStorage sigilBilling sigilReplacement sigilProgress sigilOverhead >> "$dir/observations"
 (cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
 echo buildReuse >> "$dir/observations"
 (cd .. && "$mbx_cargo" run --quiet --locked --example trajectory -- tasks validate) > "$dir/task-registry.json"
@@ -479,8 +479,12 @@ reject_changed_observation sigilBilling "posting the recovered outbox twice" 's/
 reject_changed_observation sigilBilling "resending a summary after a journal interruption" 's/1,1,1,2,2,1,0,0,0,1,1/2,1,1,2,2,1,0,0,0,1,1/'
 reject_changed_observation sigilReplacement "archiving the same replacement twice" 's/1,3,1,3,3,1,0,1,1,1/1,3,1,3,3,2,0,1,1,1/'
 reject_changed_observation sigilReplacement "retaining a stale checkpoint on first reopen" 's/1,2,1,2,2,1,0,1,1,1/1,2,1,2,2,1,1,1,1,1/'
-reject_changed_observation sigilClock "polling before 60 seconds of silence" 's/0,1,0,2,0,1/0,1,2,0,0,1/'
-reject_changed_observation sigilClock "retaining the prior reminder budget across queued delivery" 's/0,1,0,2,0,1/0,1,0,2,0,3/'
+reject_changed_observation sigilOverhead "skipping the nested measure visit" 's/0,1,20,1,0/0,1,19,1,0/'
+reject_changed_observation sigilOverhead "counting exhaustion as a new request" 's/2,2,36,2,0/2,3,36,3,0/'
+reject_changed_observation sigilOverhead "submitting a summary during a below-threshold probe" 's/0,6,106,6,0/0,6,106,6,1/'
+reject_changed_observation sigilClock "polling before 60 seconds of silence" 's/0,1,0,2,0,0,1/0,1,2,0,0,0,1/'
+reject_changed_observation sigilClock "retaining the prior reminder budget across queued delivery" 's/0,1,0,2,0,0,1/0,1,0,2,0,0,3/'
+reject_changed_observation sigilClock "reusing the old deadline after queued delivery" 's/0,1,0,2,0,0,1/0,1,0,2,0,1,0/'
 reject_changed_observation sigilProgress "omitting a reminder after a visible update and five silent tools" 's/12,12,12,11,2/12,12,12,11,1/'
 reject_changed_observation sigilProgress "emitting a disabled reminder" 's/6,6,6,5,0/6,6,6,5,1/'
 reject_changed_observation sigilProgress "polling again on a reasoning resend" 's/6,7,6,5,1/7,7,6,5,1/'

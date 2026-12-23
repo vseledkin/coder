@@ -227,7 +227,7 @@ restrictions. Never attribute speculative savings to the baseline.
 
 | Surface or policy | Sigil coverage | Independent native comparison |
 | --- | --- | --- |
-| Offline scripted `Coder` | Full text scripts; no actual grants | Six case projections |
+| Offline scripted `Coder` | Full text scripts; no actual grants | Six case projections and [offline CPU, memory and elapsed measurements](../benchmarks/sigil/README.md#measuring-overhead) |
 | Loopback Responses, Full | Marked task directory, fresh-process resume, text, repair, compaction, fixed tools, cancellation | Historical master, native default and explicit Full, 51 HTTP cases including a failed tool checkpoint and four [usage checkpoints](../benchmarks/sigil/README.md#usage-checkpoints) |
 | [Caller fixtures](../benchmarks/sigil/README.md#trusted-caller-fixtures) | Fixed local WebSocket notes and explicit `CompactContext` entry | Seven steering (including mixed acknowledgements and streaming HTTP fallback) and two manual cases vs plain native controls including historical master |
 | [Archive-write failure](../benchmarks/sigil/README.md#archive-write-failure) | Real obstruction before replacement; automatic and overflow-forced | Both match current Full. Master matches automatic; forced effects agree but master masks the storage error as `context_full` (exit 0). |

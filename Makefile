@@ -1,6 +1,6 @@
 .PHONY: help build install licenses dist login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
 .PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
-.PHONY: benchmark benchmark-sigil-full lean-verify-model lean-verify-implementation-conform-to-model
+.PHONY: benchmark benchmark-sigil-full benchmark-sigil-overhead lean-verify-model lean-verify-implementation-conform-to-model
 
 .PHONY: mbx-doctor mbx-stats mbx-benchmark
 
@@ -8,7 +8,7 @@
 # Do not export the adapter as CARGO: MBX needs to resolve the actual toolchain.
 MBX_CARGO := ./scripts/mbx-cargo
 CODER = $(MBX_CARGO) run --quiet --locked --
-DEV_GOALS = build test benchmark benchmark-sigil-full check mbx-benchmark parity parity-neovim parity-neovim-coder \
+DEV_GOALS = build test benchmark benchmark-sigil-full benchmark-sigil-overhead check mbx-benchmark parity parity-neovim parity-neovim-coder \
 	parity-copilot parity-runtime parity-terminal parity-cli parity-acp parity-harbor \
 	test-harbor-adapter prove-harbor-native prove-harbor login status models logout trust \
 	untrust sessions stats skills mcp login-openai logout-openai hello run run-openai \
@@ -58,6 +58,7 @@ help:
 		'  make dist           Build the native release archive with notices' \
 		'  make test           Run the default test suite' \
 		'  make benchmark-sigil-full  Compare PROGRAM against pinned master and current Full offline' \
+		'  make benchmark-sigil-overhead  Measure matched Full and scripted graph work offline' \
 		'  make benchmark      Run offline Rust context benchmarks and check the repair grader' \
 		'  make mbx-doctor     Check local Rust build acceleration' \
 		'  make mbx-stats      Inspect the shared local compiler cache' \
@@ -129,10 +130,15 @@ test:
 
 # Keep historical replay opt-in: shallow clones need not contain the old commit.
 PROGRAM ?= benchmarks/sigil/coder.sgl
-benchmark-sigil-full: export SIGIL_PROGRAM := $(value PROGRAM)
+benchmark-sigil-full benchmark-sigil-overhead: export SIGIL_PROGRAM := $(value PROGRAM)
 benchmark-sigil-full: build
 	@set -eu; master=$$(sh benchmarks/sigil/build-master.sh); \
 	$(MBX_CARGO) run --quiet --locked --example sigil_full -- --coder "$$CARGO_TARGET_DIR/debug/coder" --master "$$master" --program "$$SIGIL_PROGRAM"
+
+benchmark-sigil-overhead: build
+	@set -eu; report=$$(mktemp "$$CARGO_TARGET_DIR/sigil-overhead.XXXXXXXX"); \
+	$(MBX_CARGO) run --quiet --locked --example sigil_full -- --coder "$$CARGO_TARGET_DIR/debug/coder" --program "$$SIGIL_PROGRAM" --overhead-report "$$report"; \
+	printf 'Full overhead report: %s\n' "$$report"
 
 benchmark:
 	$(MBX_CARGO) build --quiet --locked --bin coder

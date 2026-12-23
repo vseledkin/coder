@@ -1442,7 +1442,21 @@ compares four [CLI scenarios](../benchmarks/sigil/README.md#progress-reminders).
 Each row starts with progress visits, physical requests, usage events, completed
 tools and reminder count, then contains cumulative notes in each request and
 individual reminder numbers in journal order. `sigilClock` separately checks
-the host helper at controlled instants: `0,1,0,2,0,1`. Zero means no note.
+the host helper at controlled instants: `0,1,0,2,0,0,1`. Zero means no note.
+After delivery at 122 and a silent response at 123, the old deadline at 180
+must not trigger a reminder. The new deadline at 182 does.
 Mutations test premature emission, lost resets, missing or disabled notes,
 resend polling and an extra turn past the cap. No live-provider timing or
 joint steering-and-shell session is inferred from these separate tests.
+
+
+### Sigil measurement workload
+
+[Overhead](Coder/Sigil/Overhead.lean) counts an initial open, 17 visits per
+consumed text reply (including the nested measurement), one tail per cutoff,
+two finalization visits for an answer and an extra BeginTurn for exhaustion.
+`sigilOverhead` compares independently executed status, calls, visit count,
+progress polls and summary submissions for the six `SigilFull.scenarios`.
+The latter three counts distinguish skipped child work, another request on
+exhaustion and a fabricated summary. The [measurement report](../benchmarks/sigil/README.md#measuring-overhead)
+is empirical; conformance checks the work performed, not a performance bound.

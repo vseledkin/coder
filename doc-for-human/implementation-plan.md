@@ -157,7 +157,7 @@ new agent strategies. The smaller `Retry` graph cannot stand in for this gate.
 - [x] **07.21 · Archive failure** [Block an archive write](../benchmarks/sigil/README.md#archive-write-failure) after a summary receipt. Compare automatic and forced recovery, original messages, durable accounting and failure status. Do not infer atomicity after later writes.
 - [x] **07.22 · Persistence** Exercise the [bounded fault matrix](#0722-fault-matrix--bounded-evidence) for transcript, metadata, checkpoint and journal failures. Compare accepted history and unresolved billing by ID. Process-level publication remains in 07.25.
 - [x] **07.23 · Progress** Compare [four reminder schedules](../benchmarks/sigil/README.md#progress-reminders) and the queued-reset helper under controlled time. The CLI does not combine steering and tool grants.
-- [ ] **07.24 · Measurement** Report interpreter overhead separately from provider and process time after matching behavior. Keep native Full independently callable.
+- [x] **07.24 · Measurement** [Measure the six matched text scripts](../benchmarks/sigil/README.md#measuring-overhead) separately from the paired CLI comparison. No live timing or optimization claim.
 - [ ] **07.25 · Host acceptance** Compare terminal and ACP session ownership, cancellation and resume. Require a separate authorization decision before live-provider trials; report remaining P-A, P-B, P-T and P-H gaps.
 
 **07.16–07.21 verification:** [61 Full comparisons](sigil-parity.md#executable-support-matrix)
@@ -199,6 +199,14 @@ matches against historical master and the same two storage-status exceptions.
 Lean audited 720 declarations and checked 30 source files and 181 behavior
 comparisons, with 219 mutations rejected. Both benchmarks and `make check`
 passed, including 585 root Rust results and the interpreter regressions.
+
+**07.24 verification:** Seven scripted batches and 36 alternating CLI pairs
+in the development profile. [Measurements and limitations](../benchmarks/sigil/README.md#measuring-overhead)
+include CPU, wall time, peak helper RSS and fixture service time. The
+controlled clock now distinguishes the old deadline from the reset deadline.
+Lean audited 724 declarations, checked 30 source files and 182 behavior
+comparisons, and rejected 223 mutations. All three benchmark targets and
+`make check` passed.
 
 ## 08. Build Coder Scope as a separate native app — U1
 

@@ -14,10 +14,14 @@ mod checkpoint;
 mod compact;
 #[path = "sigil/manual.rs"]
 mod manual;
+#[path = "sigil/overhead.rs"]
+mod overhead;
 #[path = "sigil/progress.rs"]
 mod progress;
 #[path = "sigil/projection.rs"]
 mod projection;
+#[path = "sigil/sampling.rs"]
+mod sampling;
 #[path = "sigil/steering.rs"]
 mod steering;
 #[path = "sigil/tools.rs"]
@@ -72,6 +76,14 @@ struct Args {
     replacement_observations: Option<PathBuf>,
     #[arg(long)]
     progress_observations: Option<PathBuf>,
+    /// Write deterministic workload evidence, excluding all noisy clocks.
+    #[arg(long)]
+    overhead_observations: Option<PathBuf>,
+    /// After agreement, collect paired CLI and in-process scripted samples.
+    #[arg(long)]
+    overhead_report: Option<PathBuf>,
+    #[arg(long, hide = true)]
+    scripted_batch: Option<usize>,
 }
 
 #[derive(PartialEq)]
@@ -284,6 +296,15 @@ enum Mode<'a> {
 }
 
 fn exercise(bin: &Path, mode: Mode<'_>, script: &Value) -> Result<Observation> {
+    exercise_with(bin, mode, script, None)
+}
+
+fn exercise_with(
+    bin: &Path,
+    mode: Mode<'_>,
+    script: &Value,
+    sample: Option<&mut sampling::Sample>,
+) -> Result<Observation> {
     let tmp = tempfile::tempdir()?;
     let task = tmp.path().join("task");
 
@@ -295,10 +316,14 @@ fn exercise(bin: &Path, mode: Mode<'_>, script: &Value) -> Result<Observation> {
         fs::write(task.join("config.json"), serde_json::to_vec(&cfg)?)?;
     }
     // Resume the direct-answer case in a new CLI process for every path.
+    let timed = sample.is_some();
     let mut key = None;
-    let mut result = submit(bin, mode, tmp.path(), &server, script, false, &mut key)?;
+    let mut result = submit(bin, mode, tmp.path(), &server, script, &mut key, sample)?;
+    if timed {
+        return Ok(result);
+    }
     if script["turn_limit"] == 1 && script["replies"][0] == "answer" {
-        let next = submit(bin, mode, tmp.path(), &server, script, true, &mut key)?;
+        let next = submit(bin, mode, tmp.path(), &server, script, &mut key, None)?;
         let history = next.requests[0]["input"]
             .as_array()
             .context("missing resumed input")?;
@@ -321,9 +346,10 @@ fn submit(
     root: &Path,
     server: &Server,
     script: &Value,
-    resumed: bool,
     cache_key: &mut Option<Option<Value>>,
+    mut sample: Option<&mut sampling::Sample>,
 ) -> Result<Observation> {
+    let resumed = cache_key.is_some();
     let task = root.join("task");
     let mut cmd = child(bin, root);
     let message = if resumed { "follow-up" } else { "test" };
@@ -360,7 +386,12 @@ fn submit(
         ]);
     }
     let log = root.join("events");
-    let mut process = cmd.stdout(fs::File::create(&log)?).spawn()?;
+    cmd.stdout(fs::File::create(&log)?);
+    let timer = sample
+        .as_deref_mut()
+        .map(sampling::Sample::start)
+        .transpose()?;
+    let mut process = cmd.spawn()?;
     let mut requests = vec![];
 
     let start = Instant::now();
@@ -376,6 +407,7 @@ fn submit(
             let Some(mut req) = server.recv_timeout(Duration::from_millis(10))? else {
                 continue;
             };
+            let received = Instant::now();
             ensure!(req.url() == "/responses", "unexpected endpoint");
             ensure!(
                 !req.headers().iter().any(|h| h.field.equiv("Authorization")),
@@ -412,6 +444,16 @@ fn submit(
                         .map_err(|_| anyhow::anyhow!("invalid fixture header"))?,
                 ),
             )?;
+            if let Some(sample) = sample.as_deref_mut() {
+                sample.service += received.elapsed();
+                if requests.len() == sample.expected {
+                    use wait_timeout::ChildExt;
+                    let remaining = Duration::from_secs(20).saturating_sub(start.elapsed());
+                    break process
+                        .wait_timeout(remaining)?
+                        .context("timed CLI did not exit");
+                }
+            }
         }
     })();
     if capture.is_err() {
@@ -419,6 +461,9 @@ fn submit(
         let _ = process.wait();
     }
     let code = capture?;
+    if let (Some(sample), Some(timer)) = (sample, timer) {
+        sample.finish(timer)?;
+    }
     let events = fs::read_to_string(log)?;
     let result: Value = serde_json::from_str(events.lines().last().context("missing result")?)?;
     ensure!(result["type"] == "result", "missing terminal event");
@@ -617,7 +662,7 @@ fn main() -> Result<()> {
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
     eprintln!("Candidate SHA-256: {digest}");
-    boundaries(&bin, &program)?;
+
     let master = args.master.map(fs::canonicalize).transpose()?;
     ensure!(
         master.as_ref() != Some(&bin),
@@ -634,6 +679,21 @@ fn main() -> Result<()> {
             .cloned(),
     );
     ensure!(scenarios.len() == 6, "incomplete comparison inventory");
+    let scripts = scenarios
+        .iter()
+        .map(|case| {
+            json!({"profile":"full", "grants":["model"], "activation_limit":256,
+               "turn_limit":case["turn_limit"], "replies":case["replies"]})
+        })
+        .collect::<Vec<_>>();
+    if let Some(n) = args.scripted_batch {
+        println!(
+            "{}",
+            overhead::measure(std::str::from_utf8(&bytes)?, &scripts, n)?
+        );
+        return Ok(());
+    }
+    boundaries(&bin, &program)?;
     let reminders = progress::compare(&bin, &program, master.as_deref())?;
     if let Some(path) = args.progress_observations {
         fs::write(path, serde_json::to_vec(&reminders)?)?;
@@ -685,15 +745,15 @@ fn main() -> Result<()> {
     let mut rows = vec![];
     let mut observed = vec![];
     let mut resumed = None;
-    for (index, case) in scenarios.iter().enumerate() {
-        let script = json!({"profile":"full","grants":["model"],"activation_limit":256,"turn_limit":case["turn_limit"],"replies":case["replies"]});
+    let mut references = Vec::new();
+    for (index, script) in scripts.iter().enumerate() {
         let candidate =
-            graph(&bin, &program, &script).with_context(|| format!("graph case {index}"))?;
-        let default = exercise(&bin, Mode::Default, &script)?;
-        let full = exercise(&bin, Mode::Full, &script)?;
+            graph(&bin, &program, script).with_context(|| format!("graph case {index}"))?;
+        let default = exercise(&bin, Mode::Default, script)?;
+        let mut full = exercise(&bin, Mode::Full, script)?;
         default.compare(&full).context("default vs explicit Full")?;
         if let Some(master) = &master {
-            exercise(master, Mode::Default, &script)?
+            exercise(master, Mode::Default, script)?
                 .compare(&full)
                 .context("frozen master vs explicit Full")?;
         }
@@ -707,7 +767,7 @@ fn main() -> Result<()> {
             row[..2] == candidate[..2],
             "graph disagrees with Full on case {index}"
         );
-        let live = exercise(&bin, Mode::Graph(&program), &script)
+        let live = exercise(&bin, Mode::Graph(&program), script)
             .with_context(|| format!("loopback case {index}"))?;
         full.compare(&live)
             .with_context(|| format!("Full vs loopback case {index}"))?;
@@ -716,6 +776,9 @@ fn main() -> Result<()> {
             resumed = Some(next.row()?);
         }
         row.extend(candidate);
+        // The timed comparison covers a fresh task, not a second resume process.
+        full.resumed = None;
+        references.push(full);
         rows.push(row);
     }
     observed.push(resumed.context("missing resumed result")?);
@@ -760,6 +823,22 @@ fn main() -> Result<()> {
             "not requested"
         }
     );
+    if args.overhead_report.is_some() || args.overhead_observations.is_some() {
+        let report = sampling::report(
+            &bin,
+            &program,
+            &scripts,
+            &references,
+            &digest,
+            args.overhead_report.is_some(),
+        )?;
+        if let Some(path) = args.overhead_observations {
+            fs::write(path, serde_json::to_vec(&report["scripted"]["rows"])?)?;
+        }
+        if let Some(path) = args.overhead_report {
+            fs::write(path, serde_json::to_vec_pretty(&report)?)?;
+        }
+    }
     println!("{}", serde_json::to_string(&rows)?);
     Ok(())
 }

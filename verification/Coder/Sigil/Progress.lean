@@ -18,9 +18,10 @@ def clock : List Nat :=
   let (b, second) := poll (observe a 60 false) 60
   let (c, third) := poll (observe b 61 false) 119
   let (d, fourth) := poll c 120
-  let (e, fifth) := poll (queued (observe d 121 false) 122 true) 182
-  let (_, sixth) := poll (observe e 182 false) 182
-  [first, second, third, fourth, fifth, sixth]
+  let (e, fifth) := poll (queued (observe d 121 false) 122 true) 122
+  let (f, sixth) := poll (observe e 123 false) 180
+  let (_, seventh) := poll f 182
+  [first, second, third, fourth, fifth, sixth, seventh]
 
 structure Trace where
   reminder : State := fresh 0

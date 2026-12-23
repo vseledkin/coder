@@ -873,9 +873,11 @@ fn progress_clock() {
     poll(&mut progress, 120);
     progress.observe(false, at(121));
     progress.queued(at(122));
+    poll(&mut progress, 122);
+    progress.observe(false, at(123));
+    // The pre-delivery interval expired at 180; the new interval has not.
+    poll(&mut progress, 180);
     poll(&mut progress, 182);
-    progress.observe(false, at(182));
-    poll(&mut progress, 182);
-    assert_eq!(row, [0, 1, 0, 2, 0, 1]);
+    assert_eq!(row, [0, 1, 0, 2, 0, 0, 1]);
     crate::receipts::observe("sigilClock.json", &[row]);
 }

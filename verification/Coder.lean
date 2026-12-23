@@ -29,6 +29,7 @@ import Coder.Sigil.Storage
 import Coder.Sigil.Intent
 import Coder.Sigil.Persistence
 import Coder.Sigil.Progress
+import Coder.Sigil.Overhead
 import Coder.Sigil.Manual
 import Coder.Sigil.Checkpoint
 import Coder.Selection
