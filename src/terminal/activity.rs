@@ -114,6 +114,10 @@ impl Screen {
         if self.dialog.is_some() || self.models.waiting.is_some() {
             return false;
         }
+        if self.voice.animating() {
+            // The recording meter and spinners move about 12 times a second.
+            return now.duration_since(drawn) >= Duration::from_millis(80);
+        }
         if self.edit.is_some() {
             return self.edit_bar(drawn, width) != self.edit_bar(now, width);
         }

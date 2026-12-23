@@ -15,3 +15,7 @@ tests/.DS_Store
 *.keychain-db
 
 __pycache__/
+
+# Voice models are downloaded at run time, never committed.
+ggml-*.bin
+*.bin.part

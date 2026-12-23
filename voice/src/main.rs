@@ -1,0 +1,413 @@
+//! `coder-voice`: the local speech-to-text helper behind Coder's `/voice`.
+//!
+//! Coder starts it as a child process so that audio libraries, ggml and the
+//! model's memory stay out of the main binary and a crash in the native
+//! code cannot end the session. See `doc-for-agent/voice.md`.
+//!
+//! ```text
+//! coder-voice serve --model PATH [--language ru] [options]   JSON lines on stdin/stdout
+//! coder-voice transcribe --model PATH [--language ru] FILE.wav
+//! coder-voice download --dest PATH --sha1 HEX URL...
+//! ```
+
+mod audio;
+mod dictation;
+mod download;
+mod engine;
+mod protocol;
+mod text;
+
+use anyhow::{Context, Result, bail};
+use dictation::{Dictation, Engine, FRAME, Settings};
+use protocol::{Command, Event, Reason};
+use std::io::{BufRead, Write};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Parsed command line options shared by the subcommands.
+#[derive(Default)]
+struct Options {
+    model: Option<String>,
+    language: Option<String>,
+    threads: usize,
+    cpu: bool,
+    input_wav: Option<String>,
+    dest: Option<String>,
+    sha1: Option<String>,
+    free: Vec<String>,
+    settings: Settings,
+}
+
+fn parse(args: &[String]) -> Result<Options> {
+    let mut o = Options {
+        threads: std::thread::available_parallelism().map_or(4, |n| n.get().min(8)),
+        ..Options::default()
+    };
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let mut value = || {
+            it.next()
+                .cloned()
+                .with_context(|| format!("{arg} needs a value"))
+        };
+        let ms = |v: String| -> Result<u64> {
+            v.parse()
+                .with_context(|| format!("{arg} takes milliseconds"))
+        };
+        match arg.as_str() {
+            "--model" => o.model = Some(value()?),
+            "--language" => {
+                let v = value()?;
+                o.language = (v != "auto").then_some(v);
+            }
+            "--threads" => o.threads = value()?.parse().context("--threads takes a number")?,
+            "--cpu" => o.cpu = true,
+            "--input-wav" => o.input_wav = Some(value()?),
+            "--dest" => o.dest = Some(value()?),
+            "--sha1" => o.sha1 = Some(value()?),
+            "--partial-ms" => o.settings.partial_every_ms = ms(value()?)?,
+            "--pause-ms" => o.settings.pause_ms = ms(value()?)?,
+            "--silence-stop-ms" => o.settings.silence_stop_ms = ms(value()?)?,
+            "--no-speech-ms" => o.settings.no_speech_stop_ms = ms(value()?)?,
+            "--max-ms" => o.settings.max_ms = ms(value()?)?,
+            "--stop-word" => o.settings.stop_words.push(value()?),
+            flag if flag.starts_with("--") => bail!("Unknown option {flag}"),
+            _ => o.free.push(arg.clone()),
+        }
+    }
+    Ok(o)
+}
+
+/// Serialized writer for protocol events.
+#[derive(Clone)]
+struct Out(Arc<Mutex<std::io::Stdout>>);
+
+impl Out {
+    fn new() -> Self {
+        Self(Arc::new(Mutex::new(std::io::stdout())))
+    }
+
+    fn emit(&self, event: &Event) {
+        if let Ok(line) = serde_json::to_string(event) {
+            let mut out = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Coder going away ends the helper through stdin, not here.
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        }
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("serve") => parse(&args[1..]).and_then(serve),
+        Some("transcribe") => parse(&args[1..]).and_then(transcribe),
+        Some("download") => parse(&args[1..]).and_then(download),
+        Some("--version") => {
+            println!("coder-voice {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        _ => {
+            eprintln!(
+                "Usage: coder-voice serve|transcribe|download ... (see doc-for-agent/voice.md)"
+            );
+            return std::process::ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("coder-voice: {error:#}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn load(o: &Options) -> Result<engine::Whisper> {
+    let model = o.model.as_deref().context("--model is required")?;
+    engine::Whisper::load(model, o.language.clone(), o.threads, !o.cpu)
+}
+
+fn transcribe(o: Options) -> Result<()> {
+    let path = o.free.first().context("Give a WAV file to transcribe")?;
+    let mut whisper = load(&o)?;
+    let wav = audio::read_wav(path)?;
+    let pcm = audio::Converter::default().convert(&wav);
+    let started = std::time::Instant::now();
+    let text = whisper.transcribe(&pcm, "", false)?;
+    eprintln!(
+        "coder-voice: {:.1} s of audio in {:.2} s",
+        pcm.len() as f64 / dictation::RATE as f64,
+        started.elapsed().as_secs_f64()
+    );
+    println!("{}", text::clean(&text));
+    Ok(())
+}
+
+fn download(o: Options) -> Result<()> {
+    let dest = o.dest.as_deref().context("--dest is required")?;
+    let sha1 = o.sha1.as_deref().context("--sha1 is required")?;
+    if o.free.is_empty() {
+        bail!("Give at least one URL");
+    }
+    let out = Out::new();
+    let dest = std::path::Path::new(dest);
+    match download::fetch(&o.free, dest, sha1, &|e| out.emit(&e)) {
+        Ok(()) => {
+            out.emit(&Event::Downloaded {
+                path: dest.display().to_string(),
+            });
+            Ok(())
+        }
+        Err(error) => {
+            out.emit(&Event::Error {
+                message: format!("{error:#}"),
+                fatal: true,
+            });
+            Err(error)
+        }
+    }
+}
+
+/// Messages for the ingest thread, in capture order.
+enum Ingest {
+    Audio(audio::Chunk),
+    Start(String),
+    Stop,
+    Cancel,
+}
+
+/// Messages for the dictation thread, in capture order.
+enum Work {
+    Frame(Vec<f32>, bool),
+    Start(String),
+    Stop,
+    Cancel,
+}
+
+/// Messages for the main thread.
+enum Control {
+    Command(Command),
+    /// The dictation ended by itself (stop word, silence, limit).
+    Finished,
+    /// stdin closed: Coder exited.
+    Closed,
+}
+
+fn serve(o: Options) -> Result<()> {
+    let out = Out::new();
+    let mut whisper = match load(&o) {
+        Ok(w) => w,
+        Err(error) => {
+            out.emit(&Event::Error {
+                message: format!("{error:#}"),
+                fatal: true,
+            });
+            return Err(error);
+        }
+    };
+    let (control_tx, control) = mpsc::channel::<Control>();
+    let (ingest_tx, ingest_rx) = mpsc::channel::<Ingest>();
+    let (work_tx, work_rx) = mpsc::channel::<Work>();
+    let (audio_tx, audio_rx) = mpsc::channel::<audio::Chunk>();
+
+    // Forward raw audio into the ordered ingest stream.
+    let forward = ingest_tx.clone();
+    std::thread::Builder::new()
+        .name("audio-forward".into())
+        .spawn(move || {
+            for chunk in audio_rx {
+                if forward.send(Ingest::Audio(chunk)).is_err() {
+                    return;
+                }
+            }
+        })?;
+    // Convert, measure and detect voice in real time, so the level meter
+    // keeps moving while the recognizer is busy.
+    let levels = out.clone();
+    std::thread::Builder::new()
+        .name("ingest".into())
+        .spawn(move || ingest(ingest_rx, work_tx, levels))?;
+    // Recognize on its own thread.
+    let events = out.clone();
+    let finished = control_tx.clone();
+    let settings = o.settings.clone();
+    std::thread::Builder::new()
+        .name("dictation".into())
+        .spawn(move || work(work_rx, &mut whisper, settings, events, finished))?;
+    // Read commands.
+    let commands = control_tx;
+    std::thread::Builder::new()
+        .name("stdin".into())
+        .spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                let Ok(line) = line else { break };
+                if line.trim().is_empty() {
+                    continue;
+                }
+                match serde_json::from_str::<Command>(&line) {
+                    Ok(c) => {
+                        if commands.send(Control::Command(c)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(e) => eprintln!("coder-voice: ignored command {line:?}: {e}"),
+                }
+            }
+            let _ = commands.send(Control::Closed);
+        })?;
+
+    out.emit(&Event::Ready {
+        model: o.model.clone().unwrap_or_default(),
+    });
+    let mut input: Option<audio::Input> = None;
+    for message in control {
+        match message {
+            Control::Command(Command::Start { prompt }) => {
+                drop(input.take());
+                let opened = match &o.input_wav {
+                    Some(path) => audio::file(path, audio_tx.clone()),
+                    None => audio::microphone(audio_tx.clone()),
+                };
+                match opened {
+                    Ok(i) => {
+                        input = Some(i);
+                        let _ = ingest_tx.send(Ingest::Start(prompt));
+                        out.emit(&Event::Recording);
+                    }
+                    Err(error) => out.emit(&Event::Error {
+                        message: format!("{error:#}"),
+                        fatal: false,
+                    }),
+                }
+            }
+            Control::Command(Command::Stop) => {
+                // Close the device first: every captured chunk is then
+                // already queued ahead of the stop.
+                drop(input.take());
+                let _ = ingest_tx.send(Ingest::Stop);
+            }
+            Control::Command(Command::Cancel) => {
+                drop(input.take());
+                let _ = ingest_tx.send(Ingest::Cancel);
+            }
+            Control::Finished => drop(input.take()),
+            Control::Command(Command::Quit) | Control::Closed => break,
+        }
+    }
+    Ok(())
+}
+
+fn ingest(rx: Receiver<Ingest>, tx: Sender<Work>, out: Out) {
+    let mut converter = audio::Converter::default();
+    let mut detector = earshot::Detector::default();
+    let mut pending: Vec<f32> = Vec::with_capacity(FRAME * 4);
+    let (mut level_sum, mut level_frames, mut level_voice) = (0f32, 0usize, false);
+    let mut active = false;
+    for message in rx {
+        let sent = match message {
+            Ingest::Audio(chunk) => {
+                if !active {
+                    continue;
+                }
+                pending.extend(converter.convert(&chunk));
+                let mut ok = true;
+                while pending.len() >= FRAME {
+                    let frame: Vec<f32> = pending.drain(..FRAME).collect();
+                    let voice = detector.predict(&frame[..]).is_voice();
+                    level_sum += frame.iter().map(|s| s * s).sum::<f32>() / FRAME as f32;
+                    level_frames += 1;
+                    level_voice |= voice;
+                    // Three frames are 48 ms: about 20 meter updates a second.
+                    if level_frames == 3 {
+                        out.emit(&Event::Level {
+                            rms: (level_sum / 3.).sqrt(),
+                            voice: level_voice,
+                        });
+                        (level_sum, level_frames, level_voice) = (0., 0, false);
+                    }
+                    ok &= tx.send(Work::Frame(frame, voice)).is_ok();
+                }
+                ok
+            }
+            Ingest::Start(prompt) => {
+                active = true;
+                converter = audio::Converter::default();
+                detector.reset();
+                pending.clear();
+                tx.send(Work::Start(prompt)).is_ok()
+            }
+            Ingest::Stop => {
+                active = false;
+                tx.send(Work::Stop).is_ok()
+            }
+            Ingest::Cancel => {
+                active = false;
+                tx.send(Work::Cancel).is_ok()
+            }
+        };
+        if !sent {
+            return;
+        }
+    }
+}
+
+fn work(
+    rx: Receiver<Work>,
+    engine: &mut dyn Engine,
+    settings: Settings,
+    out: Out,
+    control: Sender<Control>,
+) {
+    let mut current: Option<Dictation> = None;
+    loop {
+        let mut next = match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(m) => Some(m),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        // Drain everything already queued before deciding on a partial, so a
+        // slow recognizer never falls further behind the microphone.
+        while let Some(message) = next.take() {
+            match message {
+                Work::Start(prompt) => current = Some(Dictation::new(settings.clone(), prompt)),
+                Work::Frame(frame, voice) => {
+                    if let Some(d) = &mut current {
+                        d.push(&frame, voice);
+                    }
+                }
+                Work::Stop => {
+                    if let Some(mut d) = current.take()
+                        && !d.finished()
+                    {
+                        out.emit(&d.finish(engine, Reason::Stop));
+                    }
+                }
+                Work::Cancel => {
+                    current = None;
+                    out.emit(&Event::Cancelled);
+                }
+            }
+            next = rx.try_recv().ok();
+            if matches!(next, Some(Work::Frame(..))) {
+                continue;
+            }
+            if let Some(d) = &mut current {
+                for event in d.step(engine, next.is_none()) {
+                    let last = matches!(event, Event::Final { .. });
+                    out.emit(&event);
+                    if last {
+                        let _ = control.send(Control::Finished);
+                    }
+                }
+                if d.finished() {
+                    current = None;
+                }
+            }
+        }
+    }
+}

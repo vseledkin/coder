@@ -85,6 +85,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("tools", "enable or disable Bash for this chat"),
     ("mcp", "your MCP servers and their tools"),
     ("skills", "the skills a new session here is told about"),
+    (
+        "voice",
+        "dictate with local Whisper: double Space to talk, double Space to send (/voice off)",
+    ),
     ("theme", "dark or light colours, or auto (the terminal's)"),
     ("vim", "vim keys in the input, or back to the usual ones"),
     (
@@ -201,7 +205,9 @@ impl Screen {
         }
         if !literal && crate::console::is_command(&self.input) {
             let cmd = self.input.split_whitespace().next().unwrap_or_default();
-            if crate::console::live_command(cmd) || matches!(cmd, "/copy" | "/quit" | "/exit") {
+            if crate::console::live_command(cmd)
+                || matches!(cmd, "/copy" | "/quit" | "/exit" | "/voice")
+            {
                 return Ok(None);
             }
             if reserved(&cmd[1..]) {
@@ -234,6 +240,10 @@ impl Screen {
 
     fn local(&mut self, text: &str) -> bool {
         let (cmd, arg) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+        if cmd == "/voice" {
+            self.voice_command(arg.trim());
+            return true;
+        }
         if self.busy.is_some() && crate::console::live_command(cmd) {
             self.run_live(cmd, arg.trim());
             return true;
@@ -454,6 +464,7 @@ impl Screen {
             let options: &[&str] = match command {
                 "/theme" => &["auto", "light", "dark"],
                 "/thinking" => &["titles", "full", "off"],
+                "/voice" => &["on", "off"],
                 "/login" | "/logout" => {
                     let services = crate::config::SERVICES
                         .as_object()

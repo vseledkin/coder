@@ -931,6 +931,10 @@ impl Console<'_> {
                 _ => bail!("Use /git status, /git diff or /git diff --staged"),
             },
             "/worktree" => git::worktree(self.store, git::Worktree::List)?,
+            // The full-screen composer handles /voice itself.
+            "/voice" => {
+                bail!("Voice input needs the full-screen terminal. Run coder without --plain.")
+            }
             "/undo" => rewind::undo(s, args)?,
             _ => {
                 if let Some(task) =

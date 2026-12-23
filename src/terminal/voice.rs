@@ -1,0 +1,1059 @@
+//! Voice dictation in the full-screen composer (`/voice`).
+//!
+//! Recognition runs in the separate `coder-voice` helper (Whisper through
+//! whisper-rs), which this module starts as a child process and talks to
+//! with JSON lines. See `doc-for-agent/voice.md` for the protocol and
+//! `doc-for-human/voice.md` for the user guide.
+//!
+//! In voice mode, a double tap of Space starts a recording and the next
+//! double tap stops it and sends the text. The first space of a double tap
+//! is typed as usual and removed when the second arrives in time, so single
+//! spaces keep working while you type.
+
+use super::Screen;
+use crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
+use ratatui::{style::Color, text::Line};
+
+type Row = Line<'static>;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// The default model: Whisper large-v3-turbo quantized to q5_0.
+pub(crate) const MODEL_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
+/// SHA-1 published by whisper.cpp in `models/README.md` for that file.
+pub(crate) const MODEL_SHA1: &str = "e050f7970618a659205450ad97eb95a18d69c9ee";
+/// Download size shown before asking for consent.
+pub(crate) const MODEL_SIZE: &str = "574 MB";
+/// Download sources, tried in order. The first is a release asset of the
+/// Coder repository with a version-independent tag; the second is the
+/// upstream model repository on Hugging Face.
+pub(crate) const MODEL_URLS: &[&str] = &[
+    "https://github.com/vseledkin/coder/releases/download/models-v1/ggml-large-v3-turbo-q5_0.bin",
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+];
+const LEVELS: usize = 24;
+/// Clock for the spinner and the recording dot.
+static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+
+/// User settings from the `voice` object in `config.json`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Settings {
+    pub enabled: bool,
+    /// ISO language code, or `auto`.
+    pub language: String,
+    /// Send the message when dictation ends. Off inserts the text only.
+    pub submit: bool,
+    /// `double-space` (default) or `ctrl+space`.
+    pub trigger: String,
+    /// Longest gap between the two taps of a double tap.
+    pub double_tap_ms: u64,
+    pub stop_words: Vec<String>,
+    /// End the dictation after this much silence. Zero disables it.
+    pub silence_stop_ms: u64,
+    pub partial_ms: u64,
+    pub pause_ms: u64,
+    pub model_path: Option<PathBuf>,
+    pub model_urls: Vec<String>,
+    pub helper: Option<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            language: "auto".into(),
+            submit: true,
+            trigger: "double-space".into(),
+            double_tap_ms: 300,
+            stop_words: vec!["готово".into(), "отправь".into(), "send it".into()],
+            silence_stop_ms: 0,
+            partial_ms: 2_000,
+            pause_ms: 700,
+            model_path: None,
+            model_urls: MODEL_URLS.iter().map(|s| (*s).to_owned()).collect(),
+            helper: None,
+        }
+    }
+}
+
+impl Settings {
+    /// Read settings, keeping defaults for absent or invalid fields.
+    pub(crate) fn from_config(config: &Value) -> Self {
+        let v = &config["voice"];
+        let d = Self::default();
+        let ms = |key: &str, default: u64| v[key].as_u64().unwrap_or(default);
+        let strings = |key: &str| {
+            v[key].as_array().map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+        };
+        Self {
+            enabled: v["enabled"].as_bool().unwrap_or(d.enabled),
+            language: v["language"].as_str().unwrap_or(&d.language).to_owned(),
+            submit: v["submit"].as_bool().unwrap_or(d.submit),
+            trigger: match v["trigger"].as_str() {
+                Some(t @ ("double-space" | "ctrl+space")) => t.to_owned(),
+                _ => d.trigger,
+            },
+            double_tap_ms: ms("double_tap_ms", d.double_tap_ms).clamp(100, 1_000),
+            stop_words: strings("stop_words").unwrap_or(d.stop_words),
+            silence_stop_ms: ms("silence_stop_ms", d.silence_stop_ms),
+            partial_ms: ms("partial_ms", d.partial_ms),
+            pause_ms: ms("pause_ms", d.pause_ms).max(200),
+            model_path: v["model_path"].as_str().map(PathBuf::from),
+            model_urls: strings("model_url")
+                .or_else(|| v["model_url"].as_str().map(|s| vec![s.to_owned()]))
+                .unwrap_or(d.model_urls),
+            helper: v["helper"].as_str().map(PathBuf::from),
+        }
+    }
+
+    /// Where the model lives: the configured path or `CODER_HOME/models`.
+    pub(crate) fn model(&self, home: &Path) -> PathBuf {
+        self.model_path
+            .clone()
+            .unwrap_or_else(|| home.join("models").join(MODEL_FILE))
+    }
+}
+
+/// An event from the helper. Mirrors `voice/src/protocol.rs`.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum Event {
+    Ready {},
+    Recording,
+    Level {
+        rms: f32,
+        voice: bool,
+    },
+    Partial {
+        text: String,
+        stable: usize,
+    },
+    Final {
+        text: String,
+        reason: String,
+    },
+    Cancelled,
+    Progress {
+        done: u64,
+        total: u64,
+    },
+    Downloaded {},
+    Error {
+        message: String,
+        fatal: bool,
+    },
+    /// Not sent by the helper: its stdout closed.
+    #[serde(skip)]
+    Exited,
+}
+
+/// A running helper process.
+struct Helper {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    events: mpsc::Receiver<Event>,
+}
+
+impl Helper {
+    fn spawn(program: &Path, args: &[String]) -> std::io::Result<Self> {
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            // whisper.cpp logs to stderr. It must not reach the screen, but
+            // CODER_VOICE_LOG can keep it for diagnosis.
+            .stderr(
+                std::env::var_os("CODER_VOICE_LOG")
+                    .and_then(|path| {
+                        std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(path)
+                            .ok()
+                    })
+                    .map_or_else(Stdio::null, Stdio::from),
+            )
+            .spawn()?;
+        let stdout = child.stdout.take().expect("piped stdout");
+        let (tx, events) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("voice-events".into())
+            .spawn(move || {
+                for line in BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break };
+                    if let Ok(event) = serde_json::from_str::<Event>(&line)
+                        && tx.send(event).is_err()
+                    {
+                        return;
+                    }
+                }
+                let _ = tx.send(Event::Exited);
+            })?;
+        Ok(Self {
+            stdin: child.stdin.take(),
+            child,
+            events,
+        })
+    }
+
+    fn send(&mut self, command: &Value) {
+        if let Some(stdin) = &mut self.stdin
+            && writeln!(stdin, "{command}")
+                .and_then(|()| stdin.flush())
+                .is_err()
+        {
+            self.stdin = None;
+        }
+    }
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        // Closing stdin ends `serve`. A download is stopped outright.
+        self.stdin = None;
+        if self.child.try_wait().ok().flatten().is_none() {
+            std::thread::sleep(Duration::from_millis(20));
+            if self.child.try_wait().ok().flatten().is_none() {
+                let _ = self.child.kill();
+            }
+        }
+        let _ = self.child.wait();
+    }
+}
+
+/// Where voice mode stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Phase {
+    #[default]
+    Off,
+    /// Waiting for a yes or no to download the model.
+    Consent,
+    Downloading,
+    Loading,
+    Ready,
+    Recording,
+    /// Stopped; waiting for the final text.
+    Finishing,
+}
+
+/// Voice mode state owned by the screen.
+#[derive(Default)]
+pub(crate) struct Voice {
+    pub phase: Phase,
+    pub settings: Settings,
+    helper: Option<Helper>,
+    /// Recent input levels, newest last, from 0 to 1.
+    pub levels: VecDeque<f32>,
+    pub speaking: bool,
+    /// Provisional dictation text and the length of its committed prefix.
+    pub partial: String,
+    pub stable: usize,
+    pub progress: (u64, u64),
+    pub started: Option<Instant>,
+    /// Time and cursor position after the first space of a double tap.
+    tap: Option<(Instant, usize)>,
+    home: Option<PathBuf>,
+}
+
+impl Voice {
+    /// Whether the screen should keep redrawing for the meter or spinner.
+    pub(crate) fn animating(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Recording | Phase::Finishing | Phase::Loading | Phase::Downloading
+        )
+    }
+
+    pub(crate) fn active(&self) -> bool {
+        self.phase != Phase::Off
+    }
+
+    fn reset_recording(&mut self) {
+        self.partial.clear();
+        self.stable = 0;
+        self.levels.clear();
+        self.speaking = false;
+        self.started = None;
+        self.tap = None;
+    }
+}
+
+/// Map an RMS level to 0..1 on a decibel scale from -60 dB to -10 dB.
+pub(crate) fn loudness(rms: f32) -> f32 {
+    let db = 20. * rms.max(1e-6).log10();
+    ((db + 60.) / 50.).clamp(0., 1.)
+}
+
+/// A bar for a 0..1 level.
+pub(crate) fn bar(level: f32) -> char {
+    const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    BARS[((level * 7.).round() as usize).min(7)]
+}
+
+/// Find the helper binary: the setting, `CODER_VOICE_HELPER`, next to the
+/// running `coder`, or on `PATH`.
+fn helper_path(settings: &Settings) -> PathBuf {
+    if let Some(path) = &settings.helper {
+        return path.clone();
+    }
+    if let Some(path) = std::env::var_os("CODER_VOICE_HELPER") {
+        return path.into();
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sibling = dir.join("coder-voice");
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
+    PathBuf::from("coder-voice")
+}
+
+impl Screen {
+    fn voice_home(&self) -> Option<PathBuf> {
+        self.status.source.as_ref().map(|s| s.home.clone())
+    }
+
+    fn voice_config(&self) -> Value {
+        self.voice_home()
+            .and_then(|home| crate::config::settings(&crate::auth::Store(home)).ok())
+            .unwrap_or_else(|| json!({}))
+    }
+
+    /// Persist `voice.enabled` so voice mode survives a restart.
+    fn save_voice_enabled(&mut self, enabled: bool) {
+        let Some(home) = self.voice_home() else {
+            return;
+        };
+        let store = crate::auth::Store(home);
+        let result = (|| -> anyhow::Result<()> {
+            let _guard = store.lock("config.lock")?;
+            let mut settings = crate::config::settings(&store)?;
+            if !settings["voice"].is_object() {
+                settings["voice"] = json!({});
+            }
+            settings["voice"]["enabled"] = json!(enabled);
+            store.write("config.json", &serde_json::to_vec_pretty(&settings)?)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.notice(format!("Could not save the voice setting, {error:#}"), true);
+        }
+    }
+
+    /// Handle `/voice [on|off]`.
+    pub(super) fn voice_command(&mut self, arg: &str) {
+        let turn_on = match arg {
+            "" => !self.voice.active(),
+            "on" => true,
+            "off" => false,
+            _ => {
+                self.notice("Use /voice, /voice on or /voice off".into(), true);
+                return;
+            }
+        };
+        if turn_on {
+            self.voice_on(true);
+        } else {
+            self.voice_off();
+            self.save_voice_enabled(false);
+            self.notice("voice · off".into(), true);
+        }
+    }
+
+    /// Turn voice mode on at startup when the setting says so, without
+    /// asking to download anything.
+    pub(super) fn voice_restore(&mut self) {
+        if self.voice.phase != Phase::Off || self.voice.home.is_some() {
+            return;
+        }
+        let Some(home) = self.voice_home() else {
+            return;
+        };
+        self.voice.home = Some(home);
+        if Settings::from_config(&self.voice_config()).enabled {
+            self.voice_on(false);
+        }
+    }
+
+    fn voice_on(&mut self, ask: bool) {
+        let Some(home) = self.voice_home() else {
+            self.notice("Voice input starts once the session is ready".into(), true);
+            return;
+        };
+        self.voice.home = Some(home.clone());
+        self.voice.settings = Settings::from_config(&self.voice_config());
+        let model = self.voice.settings.model(&home);
+        if model.is_file() {
+            self.voice_load(&model);
+            self.save_voice_enabled(true);
+        } else if ask {
+            self.voice.phase = Phase::Consent;
+            self.notice(
+                format!(
+                    "Voice input runs Whisper large-v3-turbo (q5_0) on this computer. \
+                     It needs a one-time download of {MODEL_SIZE} to {}. \
+                     Audio never leaves your machine.",
+                    model.display()
+                ),
+                true,
+            );
+        } else {
+            self.notice(
+                "Voice mode is on in settings but the model is missing · /voice to download it"
+                    .into(),
+                true,
+            );
+        }
+    }
+
+    fn voice_off(&mut self) {
+        self.voice.helper = None;
+        self.voice.phase = Phase::Off;
+        self.voice.reset_recording();
+    }
+
+    fn voice_load(&mut self, model: &Path) {
+        let s = &self.voice.settings;
+        let mut args = vec![
+            "serve".into(),
+            "--model".into(),
+            model.display().to_string(),
+            "--language".into(),
+            s.language.clone(),
+            "--partial-ms".into(),
+            s.partial_ms.to_string(),
+            "--pause-ms".into(),
+            s.pause_ms.to_string(),
+            "--silence-stop-ms".into(),
+            s.silence_stop_ms.to_string(),
+        ];
+        for word in &s.stop_words {
+            args.extend(["--stop-word".into(), word.clone()]);
+        }
+        if let Some(wav) = std::env::var_os("CODER_VOICE_INPUT_WAV") {
+            // Tests and machines without a microphone play a file instead.
+            args.extend(["--input-wav".into(), wav.to_string_lossy().into_owned()]);
+        }
+        self.voice_spawn(&args, Phase::Loading);
+    }
+
+    fn voice_spawn(&mut self, args: &[String], phase: Phase) {
+        let program = helper_path(&self.voice.settings);
+        match Helper::spawn(&program, args) {
+            Ok(helper) => {
+                self.voice.helper = Some(helper);
+                self.voice.phase = phase;
+            }
+            Err(error) => {
+                self.voice_off();
+                self.notice(
+                    format!(
+                        "Could not start {} ({error}). Install coder-voice next to coder \
+                         or set voice.helper in config.json",
+                        program.display()
+                    ),
+                    true,
+                );
+            }
+        }
+    }
+
+    fn voice_download(&mut self) {
+        let Some(home) = self.voice.home.clone() else {
+            return;
+        };
+        let model = self.voice.settings.model(&home);
+        let mut args = vec![
+            "download".into(),
+            "--dest".into(),
+            model.display().to_string(),
+            "--sha1".into(),
+            MODEL_SHA1.into(),
+        ];
+        args.extend(self.voice.settings.model_urls.iter().cloned());
+        self.voice.progress = (0, 0);
+        self.voice_spawn(&args, Phase::Downloading);
+    }
+
+    fn voice_send(&mut self, command: Value) {
+        if let Some(helper) = &mut self.voice.helper {
+            helper.send(&command);
+        }
+    }
+
+    fn voice_prompt(&self) -> String {
+        // Folder names bias spelling towards the project's own words.
+        let folder = self.status.cwd.rsplit('/').next().unwrap_or_default();
+        format!("{folder}. Rust, cargo, git, coder.")
+    }
+
+    fn voice_start(&mut self) {
+        self.voice.reset_recording();
+        self.voice.phase = Phase::Recording;
+        self.voice.started = Some(Instant::now());
+        let prompt = self.voice_prompt();
+        self.voice_send(json!({"type": "start", "prompt": prompt}));
+    }
+
+    fn voice_stop(&mut self) {
+        self.voice.phase = Phase::Finishing;
+        self.voice.tap = None;
+        self.voice_send(json!({"type": "stop"}));
+    }
+
+    fn voice_cancel(&mut self) {
+        self.voice_send(json!({"type": "cancel"}));
+        self.voice.reset_recording();
+        self.voice.phase = Phase::Ready;
+        self.flash = Some((Instant::now(), "  Dictation cancelled".into()));
+    }
+
+    /// Apply helper events. Returns whether anything visible changed.
+    pub(super) fn poll_voice(
+        &mut self,
+        tx: &mpsc::Sender<super::Input>,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> bool {
+        let Some(helper) = &self.voice.helper else {
+            return false;
+        };
+        let events: Vec<Event> = helper.events.try_iter().collect();
+        let changed = !events.is_empty();
+        for event in events {
+            self.voice_event(event, tx, cancel);
+        }
+        changed
+    }
+
+    fn voice_event(
+        &mut self,
+        event: Event,
+        tx: &mpsc::Sender<super::Input>,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) {
+        match event {
+            Event::Ready {} => {
+                self.voice.phase = Phase::Ready;
+                let key = if self.voice.settings.trigger == "ctrl+space" {
+                    "Ctrl+Space"
+                } else {
+                    "double Space"
+                };
+                self.notice(
+                    format!("voice · on · {key} to talk, {key} again to send"),
+                    true,
+                );
+            }
+            Event::Recording => {}
+            Event::Level { rms, voice } => {
+                if self.voice.phase == Phase::Recording {
+                    if self.voice.levels.len() == LEVELS {
+                        self.voice.levels.pop_front();
+                    }
+                    self.voice.levels.push_back(loudness(rms));
+                    self.voice.speaking = voice;
+                }
+            }
+            Event::Partial { text, stable } => {
+                if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
+                    self.voice.stable = stable.min(text.len());
+                    self.voice.partial = super::clean(&text);
+                }
+            }
+            // A final that crosses a cancel belongs to a dictation that is
+            // already closed; the draft must not change.
+            Event::Final { text, reason }
+                if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) =>
+            {
+                self.voice_final(&text, &reason, tx, cancel);
+            }
+            Event::Final { .. } => {}
+            Event::Cancelled => {}
+            Event::Progress { done, total } => self.voice.progress = (done, total),
+            Event::Downloaded {} => {
+                self.voice.helper = None;
+                if let Some(home) = self.voice.home.clone() {
+                    let model = self.voice.settings.model(&home);
+                    self.voice_load(&model);
+                    self.save_voice_enabled(true);
+                }
+            }
+            Event::Error { message, fatal } => {
+                if fatal {
+                    self.voice_off();
+                }
+                self.notice(format!("voice · {}", super::clean(&message)), true);
+                if self.voice.phase == Phase::Recording && message.contains("microphone") {
+                    self.voice.reset_recording();
+                    self.voice.phase = Phase::Ready;
+                }
+            }
+            Event::Exited => {
+                if self.voice.phase != Phase::Off {
+                    let was = self.voice.phase;
+                    self.voice_off();
+                    if was != Phase::Downloading {
+                        self.notice(
+                            "voice · the speech helper stopped · /voice to restart".into(),
+                            true,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn voice_final(
+        &mut self,
+        text: &str,
+        reason: &str,
+        tx: &mpsc::Sender<super::Input>,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) {
+        let text = super::clean(text).trim().to_owned();
+        self.voice.reset_recording();
+        if self.voice.phase != Phase::Off {
+            self.voice.phase = Phase::Ready;
+        }
+        if text.is_empty() {
+            let note = if reason == "no_speech" {
+                "  Dictation stopped · no speech heard"
+            } else {
+                "  No speech recognized"
+            };
+            self.flash = Some((Instant::now(), note.into()));
+            return;
+        }
+        if self.input[..self.cursor]
+            .chars()
+            .next_back()
+            .is_some_and(|c| !c.is_whitespace())
+        {
+            self.insert(" ");
+        }
+        self.insert(&text);
+        if self.voice.settings.submit {
+            self.menu_closed = true;
+            self.key(KeyEvent::new(K::Enter, M::NONE), tx, cancel);
+        }
+    }
+
+    /// Give voice mode the first look at a key. Returns `Some(keep_running)`
+    /// when voice mode consumed the key.
+    pub(super) fn voice_key(
+        &mut self,
+        k: KeyEvent,
+        tx: &mpsc::Sender<super::Input>,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Option<bool> {
+        let ctrl = k.modifiers.contains(M::CONTROL);
+        let plain_space = k.code == K::Char(' ') && !k.modifiers.intersects(M::CONTROL | M::ALT);
+        let ctrl_space = k.code == K::Null || (ctrl && k.code == K::Char(' '));
+        let double_tap = Duration::from_millis(self.voice.settings.double_tap_ms);
+        let by_ctrl = self.voice.settings.trigger == "ctrl+space";
+        match self.voice.phase {
+            Phase::Off => None,
+            Phase::Consent => {
+                match k.code {
+                    K::Char('y' | 'Y') | K::Enter => self.voice_download(),
+                    K::Char('n' | 'N') | K::Esc => {
+                        self.voice.phase = Phase::Off;
+                        self.notice("voice · not downloaded · voice mode stays off".into(), true);
+                    }
+                    _ => {}
+                }
+                Some(true)
+            }
+            Phase::Downloading | Phase::Loading => {
+                if k.code == K::Esc && self.voice.phase == Phase::Downloading {
+                    self.voice_off();
+                    self.notice("voice · download stopped · /voice resumes it".into(), true);
+                    return Some(true);
+                }
+                None
+            }
+            Phase::Recording | Phase::Finishing => {
+                if k.code == K::Esc || (ctrl && k.code == K::Char('c')) {
+                    self.voice_cancel();
+                } else if self.voice.phase == Phase::Recording {
+                    if k.code == K::Enter || (by_ctrl && ctrl_space) {
+                        self.voice_stop();
+                    } else if plain_space && !by_ctrl {
+                        let now = Instant::now();
+                        if self
+                            .voice
+                            .tap
+                            .is_some_and(|(at, _)| now.duration_since(at) <= double_tap)
+                        {
+                            self.voice_stop();
+                        } else {
+                            self.voice.tap = Some((now, 0));
+                        }
+                    }
+                }
+                // Other keys wait: the draft is not edited while dictating.
+                Some(true)
+            }
+            Phase::Ready => {
+                if self.prompt().is_some() || self.foreground.is_some() {
+                    return None;
+                }
+                if by_ctrl {
+                    if ctrl_space {
+                        self.voice_start();
+                        return Some(true);
+                    }
+                    return None;
+                }
+                if !plain_space || self.normal {
+                    self.voice.tap = None;
+                    return None;
+                }
+                let now = Instant::now();
+                if let Some((at, after)) = self.voice.tap.take()
+                    && now.duration_since(at) <= double_tap
+                    && after == self.cursor
+                    && self.input[..self.cursor].ends_with(' ')
+                {
+                    // Take back the first space of the double tap.
+                    self.replace_text(self.cursor - 1..self.cursor, "");
+                    self.cursor -= 1;
+                    self.voice_start();
+                    let _ = (tx, cancel);
+                    return Some(true);
+                }
+                self.voice.tap = Some((now, self.cursor + 1));
+                None
+            }
+        }
+    }
+
+    /// The footer while voice mode has something to say, or `None` to show
+    /// the usual footer.
+    pub(super) fn voice_footer(&self, w: usize, now: Instant) -> Option<Row> {
+        use ratatui::style::Stylize;
+        let p = self.theme;
+        let key = if self.voice.settings.trigger == "ctrl+space" {
+            "ctrl+space"
+        } else {
+            "double space"
+        };
+        let ms = now.saturating_duration_since(*EPOCH).as_millis();
+        let spinner = || {
+            const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+            FRAMES[(ms / 80 % 10) as usize]
+        };
+        let fit = |s: &str| super::theme::fit(s, w);
+        match self.voice.phase {
+            Phase::Off | Phase::Ready => None,
+            Phase::Consent => Some(
+                Row::from(fit(&format!(
+                    "  Download the {MODEL_SIZE} speech model now? y/enter yes · n/esc no"
+                )))
+                .fg(p.accent)
+                .bold(),
+            ),
+            Phase::Downloading => {
+                let (done, total) = self.voice.progress;
+                let mb = |n: u64| n / 1_000_000;
+                let text = if total > 0 {
+                    let share = done as f64 / total as f64;
+                    let cells = 20;
+                    let full = (share * cells as f64).round() as usize;
+                    format!(
+                        "  {} downloading speech model {}{} {} of {} MB · esc stops",
+                        spinner(),
+                        "█".repeat(full),
+                        "░".repeat(cells - full.min(cells)),
+                        mb(done),
+                        mb(total)
+                    )
+                } else {
+                    format!(
+                        "  {} connecting to download the speech model · esc stops",
+                        spinner()
+                    )
+                };
+                Some(Row::from(fit(&text)).fg(p.accent))
+            }
+            Phase::Loading => Some(
+                Row::from(fit(&format!("  {} loading the speech model…", spinner()))).fg(p.dim),
+            ),
+            Phase::Finishing => Some(
+                Row::from(fit(&format!("  {} transcribing…  esc cancels", spinner()))).fg(p.accent),
+            ),
+            Phase::Recording => {
+                let elapsed = self.voice.started.map_or(0, |t| t.elapsed().as_secs());
+                // A dot that breathes while you speak and blinks slowly
+                // otherwise.
+                let pulse = (ms / if self.voice.speaking { 250 } else { 600 }).is_multiple_of(2);
+                let mut row = Row::from("  ");
+                row.push_span(if pulse { "●" } else { "○" }.fg(p.err).bold());
+                row.push_span(" REC ".fg(p.err).bold());
+                let padding = LEVELS.saturating_sub(self.voice.levels.len());
+                row.push_span(" ".repeat(padding));
+                for &level in &self.voice.levels {
+                    row.push_span(bar(level).to_string().fg(meter_color(p, level)));
+                }
+                let tail = format!(
+                    " {}:{:02} · {key} sends · esc cancels",
+                    elapsed / 60,
+                    elapsed % 60
+                );
+                let room = w.saturating_sub(row.width());
+                row.push_span(super::theme::fit(&tail, room).fg(p.dim));
+                Some(row)
+            }
+        }
+    }
+
+    /// Hint for the usual footer while voice mode is ready.
+    pub(super) fn voice_hint(&self) -> Option<&'static str> {
+        (self.voice.phase == Phase::Ready).then(|| {
+            if self.voice.settings.trigger == "ctrl+space" {
+                "voice · ctrl+space to talk"
+            } else {
+                "voice · double space to talk"
+            }
+        })
+    }
+}
+
+fn meter_color(p: super::Theme, level: f32) -> Color {
+    if level > 0.85 {
+        p.warning
+    } else {
+        super::theme::blend(p.dim, p.accent, f64::from(level) * 1.4)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::terminal::Screen;
+    use std::sync::atomic::AtomicBool;
+
+    const FAKE: &str = r#"while read -r line; do case "$line" in
+        *start*) echo '{"type":"recording"}'; echo '{"type":"level","rms":0.05,"voice":true}';
+                 echo '{"type":"partial","text":"привет мир","stable":0}';;
+        *stop*) echo '{"type":"final","text":"привет мир","reason":"stop"}';;
+        *cancel*) echo '{"type":"cancelled"}';;
+        esac; done"#;
+
+    fn ready_screen() -> Screen {
+        let mut s = Screen::default();
+        s.voice.phase = Phase::Ready;
+        s.voice.helper =
+            Some(Helper::spawn(Path::new("sh"), &["-c".into(), FAKE.into()]).expect("sh runs"));
+        s
+    }
+
+    /// Route a key the way the event loop does: voice mode first.
+    fn key(s: &mut Screen, code: K, tx: &mpsc::Sender<crate::terminal::Input>) {
+        let cancel = AtomicBool::new(false);
+        let k = KeyEvent::new(code, M::NONE);
+        if s.voice_key(k, tx, &cancel).is_none() {
+            assert!(s.key(k, tx, &cancel));
+        }
+    }
+
+    fn wait_for(
+        s: &mut Screen,
+        tx: &mpsc::Sender<crate::terminal::Input>,
+        done: impl Fn(&Screen) -> bool,
+    ) {
+        let cancel = AtomicBool::new(false);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done(s) {
+            assert!(Instant::now() < deadline, "helper did not answer");
+            s.poll_voice(tx, &cancel);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn double_space_records_and_second_double_space_sends() {
+        let mut s = ready_screen();
+        let (tx, rx) = mpsc::channel();
+        for c in "fix".chars() {
+            key(&mut s, K::Char(c), &tx);
+        }
+        key(&mut s, K::Char(' '), &tx);
+        assert_eq!(s.input, "fix ", "a single space types as usual");
+        key(&mut s, K::Char(' '), &tx);
+        assert_eq!(s.voice.phase, Phase::Recording);
+        assert_eq!(
+            s.input, "fix",
+            "the first space of the double tap is taken back"
+        );
+        wait_for(&mut s, &tx, |s| !s.voice.partial.is_empty());
+        assert_eq!(s.voice.levels.len(), 1);
+        // Keys other than the trigger do not edit the draft while recording.
+        key(&mut s, K::Char('x'), &tx);
+        assert_eq!(s.input, "fix");
+        key(&mut s, K::Char(' '), &tx);
+        key(&mut s, K::Char(' '), &tx);
+        assert_eq!(s.voice.phase, Phase::Finishing);
+        wait_for(&mut s, &tx, |s| s.voice.phase == Phase::Ready);
+        let sent = rx.try_recv().expect("the dictation is sent");
+        assert_eq!(sent.text, "fix привет мир");
+        assert!(s.input.is_empty());
+    }
+
+    #[test]
+    fn slow_spaces_type_normally() {
+        let mut s = ready_screen();
+        let (tx, _rx) = mpsc::channel();
+        key(&mut s, K::Char('a'), &tx);
+        key(&mut s, K::Char(' '), &tx);
+        std::thread::sleep(Duration::from_millis(350));
+        key(&mut s, K::Char(' '), &tx);
+        assert_eq!(s.input, "a  ");
+        assert_eq!(s.voice.phase, Phase::Ready);
+        // A space typed after moving the cursor does not pair with an
+        // earlier one either.
+        key(&mut s, K::Left, &tx);
+        key(&mut s, K::Char(' '), &tx);
+        assert_eq!(s.voice.phase, Phase::Ready);
+    }
+
+    #[test]
+    fn escape_cancels_and_keeps_the_draft() {
+        let mut s = ready_screen();
+        let (tx, rx) = mpsc::channel();
+        key(&mut s, K::Char('q'), &tx);
+        key(&mut s, K::Char(' '), &tx);
+        key(&mut s, K::Char(' '), &tx);
+        wait_for(&mut s, &tx, |s| !s.voice.partial.is_empty());
+        key(&mut s, K::Esc, &tx);
+        assert_eq!(s.voice.phase, Phase::Ready);
+        assert_eq!(s.input, "q");
+        assert!(s.voice.partial.is_empty());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn insert_only_mode_keeps_text_in_the_draft() {
+        let mut s = ready_screen();
+        s.voice.settings.submit = false;
+        let (tx, rx) = mpsc::channel();
+        key(&mut s, K::Char(' '), &tx);
+        key(&mut s, K::Char(' '), &tx);
+        key(&mut s, K::Enter, &tx);
+        wait_for(&mut s, &tx, |s| s.voice.phase == Phase::Ready);
+        assert_eq!(s.input, "привет мир");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn recording_footer_shows_meter_and_partial_text() {
+        let mut s = ready_screen();
+        let (tx, _rx) = mpsc::channel();
+        key(&mut s, K::Char(' '), &tx);
+        key(&mut s, K::Char(' '), &tx);
+        wait_for(&mut s, &tx, |s| !s.voice.partial.is_empty());
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 12))
+            .expect("test terminal");
+        terminal
+            .draw(|f| s.render(f, Instant::now()))
+            .expect("draws");
+        let screen: Vec<String> = terminal
+            .backend()
+            .buffer()
+            .content
+            .chunks(80)
+            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
+            .collect();
+        assert!(
+            screen.iter().any(|r| r.contains("› привет мир")),
+            "{screen:#?}"
+        );
+        assert!(
+            screen
+                .iter()
+                .any(|r| r.contains("REC") && r.contains("esc cancels"))
+        );
+    }
+
+    #[test]
+    fn final_after_cancel_is_ignored() {
+        let mut s = ready_screen();
+        let (tx, rx) = mpsc::channel();
+        key(&mut s, K::Char('q'), &tx);
+        let cancel = AtomicBool::new(false);
+        s.voice_event(
+            Event::Final {
+                text: "late".into(),
+                reason: "stop".into(),
+            },
+            &tx,
+            &cancel,
+        );
+        assert_eq!(s.input, "q");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn settings_defaults_and_overrides() {
+        let d = Settings::from_config(&json!({}));
+        assert_eq!(d, Settings::default());
+        let s = Settings::from_config(&json!({"voice": {
+            "enabled": true, "submit": false, "trigger": "ctrl+space",
+            "double_tap_ms": 5, "stop_words": ["over"], "model_url": "https://example.test/m.bin",
+            "language": "ru"
+        }}));
+        assert!(s.enabled && !s.submit);
+        assert_eq!(s.trigger, "ctrl+space");
+        assert_eq!(s.double_tap_ms, 100, "clamped to a usable window");
+        assert_eq!(s.stop_words, ["over"]);
+        assert_eq!(s.model_urls, ["https://example.test/m.bin"]);
+        assert_eq!(s.language, "ru");
+        let bad = Settings::from_config(&json!({"voice": {"trigger": "cmd+cmd"}}));
+        assert_eq!(bad.trigger, "double-space");
+    }
+
+    #[test]
+    fn model_path_defaults_to_coder_home() {
+        let s = Settings::default();
+        assert_eq!(
+            s.model(Path::new("/h")),
+            Path::new("/h/models/ggml-large-v3-turbo-q5_0.bin")
+        );
+    }
+
+    #[test]
+    fn levels_map_to_bars() {
+        assert_eq!(bar(loudness(0.)), '▁');
+        assert_eq!(bar(loudness(1.)), '█');
+        assert!(loudness(0.01) > loudness(0.001));
+    }
+
+    #[test]
+    fn helper_events_parse() {
+        let e: Event = serde_json::from_str(r#"{"type":"ready","model":"x"}"#).expect("ready");
+        assert_eq!(e, Event::Ready {});
+        let e: Event =
+            serde_json::from_str(r#"{"type":"final","text":"hi","reason":"stop"}"#).expect("final");
+        assert_eq!(
+            e,
+            Event::Final {
+                text: "hi".into(),
+                reason: "stop".into()
+            }
+        );
+    }
+}

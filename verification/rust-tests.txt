@@ -578,3 +578,13 @@ core compaction::unresolved_summary_stops_automatic_replay_across_overflow_and_r
 core compaction::summary_admission_preserves_usage_and_blocks_ambiguous_retries summaryAdmission
 core stats_parity::recovered_receipts_keep_original_day_and_count_once_across_forks forkBilling
 core session::billing::pending_recovery_replays_only_unfinished_work pendingBilling
+core terminal::voice::tests::double_space_records_and_second_double_space_sends
+core terminal::voice::tests::escape_cancels_and_keeps_the_draft
+core terminal::voice::tests::final_after_cancel_is_ignored
+core terminal::voice::tests::helper_events_parse
+core terminal::voice::tests::insert_only_mode_keeps_text_in_the_draft
+core terminal::voice::tests::levels_map_to_bars
+core terminal::voice::tests::model_path_defaults_to_coder_home
+core terminal::voice::tests::recording_footer_shows_meter_and_partial_text
+core terminal::voice::tests::settings_defaults_and_overrides
+core terminal::voice::tests::slow_spaces_type_normally
