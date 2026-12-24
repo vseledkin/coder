@@ -44,7 +44,7 @@ def history (v : View) : List Action → List View
   | a :: rest => step v a :: history (step v a) rest
 
 def selections := history ⟨0, none⟩ [.select 1, .inspect 1, .inspect 2, .select 2,
-  .inspect 1, .refresh [2,1], .refresh [], .select 0]
+  .inspect 1, .refresh [2,1], .refresh [], .select 1]
 
 end Coder.ScopeWorkspace
 
@@ -62,19 +62,19 @@ namespace Coder.ScopeWorkspace
 -- The selected surface owns the status. The link can be down while a
 -- terminal has a paused display, or hidden while saved details are open.
 inductive Link where
-  | offline | connected | running | paused | recovering | lost | closed
+  | unattached | connected | running | paused | recovering | lost | closed
 
 structure Footer where
   sessions : Bool := true
   saved : Bool := false
-  link : Link := .offline
+  link : Link := .unattached
 
 def toggle (v : Footer) := {v with sessions := !v.sessions}
 
 def report (v : Footer) : Nat × Bool :=
   if v.saved then (6,false) else
   match v.link with
-  | .offline => (0,false)
+  | .unattached => (0,false)
   | .connected => (1,false)
   | .running => (2,false)
   | .paused => (3,false)
@@ -135,3 +135,34 @@ def Coder.scopeLayout : List (List Nat) :=
   [initial, stacked, dark, split, light, choose light none].map fun v =>
     let mode := match v.theme with | some .light => 1 | some .dark => 2 | none => 3
     [mode, v.stacked.toNat, v.themeFocus.toNat]
+
+namespace Coder.ScopeWorkspace
+
+inductive Surface where
+  | empty | saved | terminal | demo
+  deriving DecidableEq
+
+-- Saved details hide but do not replace connected terminals. Only the
+-- separate developer window can select a bundled example.
+def sessions (terminals : Nat) (saved : Bool) : Surface :=
+  if saved then .saved else if terminals = 0 then .empty else .terminal
+
+theorem no_demo (n : Nat) (saved : Bool) : sessions n saved ≠ .demo := by
+  cases saved <;> cases n <;> simp [sessions]
+
+theorem graph_iff (n : Nat) (saved : Bool) :
+    sessions n saved = .terminal ↔ 0 < n ∧ saved = false := by
+  cases saved <;> cases n <;> simp [sessions]
+
+def sessionRow (n : Nat) (saved : Bool) : List Nat :=
+  let view := sessions n saved
+  let surface := match view with
+    | .empty => 0 | .saved => 1 | .terminal => 2 | .demo => 3
+  [surface, n, (decide (view = .demo)).toNat]
+
+end Coder.ScopeWorkspace
+
+open Coder.ScopeWorkspace in
+def Coder.scopeSessions : List (List Nat) :=
+  [sessionRow 0 false, sessionRow 0 true, sessionRow 1 false,
+   sessionRow 1 true, sessionRow 1 false]

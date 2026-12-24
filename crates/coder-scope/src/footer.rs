@@ -89,10 +89,13 @@ fn privacy(ui: &mut Ui, color: Color32) {
 
 // Connection and graph state are different: an idle or paused terminal is
 // still connected, while inspecting saved metadata never implies a feed.
-fn status(scope: &Scope, saved: bool, p: Palette) -> (&'static str, Color32) {
+fn status(scope: Option<&Scope>, saved: bool, p: Palette) -> (&'static str, Color32) {
     if saved {
         return ("Saved session · Offline", p.muted);
     }
+    let Some(scope) = scope else {
+        return ("Not connected", p.muted);
+    };
     let Some(feed) = &scope.feed else {
         return (
             if scope.replay.is_some() {
@@ -133,8 +136,16 @@ pub(super) struct Actions {
     pub reconnect: bool,
 }
 
-pub(super) fn draw(ui: &mut Ui, scope: &Scope, sidebar: Option<bool>, saved: bool) -> Actions {
+pub(super) fn draw(
+    ui: &mut Ui,
+    scope: Option<&Scope>,
+    sidebar: Option<bool>,
+    saved: bool,
+) -> Actions {
     let mut actions = Actions::default();
+    let terminal = scope
+        .and_then(|s| s.feed.as_ref())
+        .filter(|f| f.alias.is_some() && !saved);
     let p = Palette::of(ui);
     egui::Panel::bottom("scope-footer")
         .exact_size(HEIGHT)
@@ -153,10 +164,7 @@ pub(super) fn draw(ui: &mut Ui, scope: &Scope, sidebar: Option<bool>, saved: boo
                     ui.painter().rect_filled(line, 0, p.line);
                     ui.add_space(6.);
                     ui.label(egui::RichText::new("Sessions").size(10.).color(p.ink));
-                    if !saved
-                        && let Some(feed) = &scope.feed
-                        && feed.alias.is_some()
-                    {
+                    if let Some(feed) = terminal {
                         ui.add_space(6.);
                         ui.label(egui::RichText::new(feed.label()).size(10.).color(p.muted));
                     }
@@ -167,7 +175,6 @@ pub(super) fn draw(ui: &mut Ui, scope: &Scope, sidebar: Option<bool>, saved: boo
                     privacy(ui, p.faint);
                     ui.add_space(6.);
                     let (label, color) = status(scope, saved, p);
-                    let terminal = scope.feed.as_ref().filter(|f| f.alias.is_some() && !saved);
                     if sidebar.is_some()
                         && terminal.is_some_and(|f| f.disconnected && !f.reconnecting())
                     {

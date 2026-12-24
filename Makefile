@@ -168,7 +168,7 @@ scope-live:
 	$(MBX_CARGO) run --locked -p coder-scope --example scope_live
 
 scope:
-	$(MBX_CARGO) run --locked -p coder-scope
+	$(MBX_CARGO) run --locked -p coder-scope --example scope_examples
 
 check:
 	$(MBX_CARGO) fmt --all --check

@@ -88,9 +88,9 @@ fn saved_rows_switch_details_and_live_rows_restore_graphs() {
             .unwrap()
             .selected()
             .map_or(0, |entry| entry.id[16..].parse().unwrap());
-        rows.push([rows.len() + 1, desktop.current, saved]);
+        rows.push([rows.len() + 1, desktop.current + 1, saved]);
     };
-    let terminal = |index: usize| Id::unique(("scope-terminal", index));
+    let terminal = |index: usize| Id::unique(("scope-terminal", index - 1));
     let saved = |index: usize| Id::unique(("scope-saved", format!("20261220-131028-{index:06}")));
     for id in [terminal(1), saved(1), saved(2), terminal(2), saved(1)] {
         assert!(ctx.read_response(id).unwrap().rect.width() > 225.);
@@ -105,7 +105,7 @@ fn saved_rows_switch_details_and_live_rows_restore_graphs() {
     send.send(Ok(vec![])).unwrap();
     paint(&ctx, &mut desktop, vec![], None);
     observe(&desktop);
-    click(&ctx, &mut desktop, terminal(0));
+    click(&ctx, &mut desktop, terminal(1));
     observe(&desktop);
     assert_eq!(
         rows,
@@ -117,7 +117,7 @@ fn saved_rows_switch_details_and_live_rows_restore_graphs() {
             [5, 2, 1],
             [6, 2, 1],
             [7, 2, 0],
-            [8, 0, 0]
+            [8, 1, 0]
         ]
     );
     receipt("scopeSelection.json", &rows);
@@ -193,7 +193,6 @@ fn reconnect_button_rebinds_a_lost_listener_and_keeps_the_graph() {
     let mut scope = Scope::new(Example::Coder);
     scope.feed = Some(feed);
     desktop.runs.push(scope);
-    desktop.current = 1;
     let ctx = Context::default();
     for _ in 0..3 {
         paint(&ctx, &mut desktop, vec![], None);
@@ -228,10 +227,10 @@ fn reconnect_button_rebinds_a_lost_listener_and_keeps_the_graph() {
         );
     }
     assert!(desktop.browser.as_ref().unwrap().inbox.is_some());
-    assert!(desktop.runs[1].feed.as_ref().unwrap().reconnecting());
+    assert!(desktop.runs[0].feed.as_ref().unwrap().reconnecting());
     let mut stream = Address::new(tmp.path())
         .unwrap()
-        .send_to(&desktop.runs[1].defs.revision, 21, 0)
+        .send_to(&desktop.runs[0].defs.revision, 21, 0)
         .unwrap();
     for (phase, time) in [(Phase::Running, 2), (Phase::Returned, 9)] {
         stream
@@ -253,7 +252,7 @@ fn reconnect_button_rebinds_a_lost_listener_and_keeps_the_graph() {
     let limit = Instant::now() + Duration::from_secs(3);
     loop {
         paint(&ctx, &mut desktop, vec![], None);
-        let feed = desktop.runs[1].feed.as_ref().unwrap();
+        let feed = desktop.runs[0].feed.as_ref().unwrap();
         if feed.cursor() == 2 {
             assert!(!feed.disconnected && !feed.reconnecting());
             assert_eq!(feed.visits.len(), 1);
@@ -308,7 +307,7 @@ fn footer_controls_the_sidebar_and_reports_only_the_visible_feed() {
             })
             .collect();
         let states = [
-            "Synthetic replay · Offline",
+            "Not connected",
             "Connected",
             "Connected · Running",
             "Connected · Paused view",
@@ -358,15 +357,14 @@ fn footer_controls_the_sidebar_and_reports_only_the_visible_feed() {
     let mut scope = Scope::new(Example::Coder);
     scope.feed = Some(feed);
     desktop.runs.push(scope);
-    desktop.current = 1;
     observe(&mut desktop);
     writer.record("Coder", "ask", 1, State::Running);
     observe(&mut desktop);
-    desktop.runs[1].feed.as_mut().unwrap().paused = true;
+    desktop.runs[0].feed.as_mut().unwrap().paused = true;
     observe(&mut desktop);
     drop(writer);
     observe(&mut desktop);
-    desktop.runs[1].feed.as_mut().unwrap().retry_since =
+    desktop.runs[0].feed.as_mut().unwrap().retry_since =
         Some(Instant::now() - Duration::from_secs(6));
     observe(&mut desktop);
     let browser = desktop.browser.as_mut().unwrap();
@@ -383,7 +381,7 @@ fn footer_controls_the_sidebar_and_reports_only_the_visible_feed() {
     let (writer, mut feed) = live::channel(43, 128).unwrap();
     feed.alias = Some(43);
     writer.finish();
-    desktop.runs[1].feed = Some(feed);
+    desktop.runs[0].feed = Some(feed);
     observe(&mut desktop);
     receipt("scopeFooter.json", &rows);
 }
@@ -392,7 +390,7 @@ fn footer_controls_the_sidebar_and_reports_only_the_visible_feed() {
 fn layout_button_switches_the_visible_panes_independently_of_theme() {
     let ctx = Context::default();
     theme::install(&ctx, None);
-    let mut desktop = Desktop::new(vec![]);
+    let mut desktop = Desktop::examples();
     for _ in 0..2 {
         paint(&ctx, &mut desktop, vec![], None);
     }
@@ -450,4 +448,98 @@ fn layout_button_switches_the_visible_panes_independently_of_theme() {
         None,
     );
     assert_eq!(ctx.options(|o| o.theme_preference), Choice::Light);
+}
+
+#[test]
+fn sessions_only_show_graphs_from_terminals() {
+    use scope_window::hub::Address;
+    use std::time::Instant;
+    let tmp = tempfile::tempdir().unwrap();
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let mut desktop = Desktop::new(vec![]);
+    let mut browser = Browser::at(tmp.path().into(), true).unwrap().unwrap();
+    let id = "20261220-131028-000001";
+    browser.pending = None;
+    browser.entries.push(Entry {
+        id: id.into(),
+        updated: 0,
+        interactive: true,
+        agent: false,
+    });
+    desktop.browser = Some(browser);
+    let ctx = Context::default();
+    theme::install(&ctx, None);
+    let mut rows = vec![];
+    let mut observe = |desktop: &mut Desktop| {
+        paint(&ctx, desktop, vec![], None);
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280., 800.),
+                )),
+                ..Default::default()
+            },
+            |ui| desktop.draw(ui),
+        );
+        output.textures_delta.clear();
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect();
+        let surfaces = ["No live session", "Saved session", "coder.sgl  /  TERMINAL"];
+        let shown: Vec<_> = surfaces
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| labels.contains(label))
+            .collect();
+        assert_eq!(shown.len(), 1, "{labels:?}");
+        assert_eq!(labels.contains(&"Program"), shown[0].0 == 2);
+        assert_eq!(labels.contains(&"Activity"), shown[0].0 == 2);
+        assert_eq!(
+            labels.contains(&"Back to sessions"),
+            shown[0].0 == 1 && desktop.runs.is_empty()
+        );
+        let terminals = (0..16_usize)
+            .filter(|&i| {
+                ctx.read_response(Id::unique(("scope-terminal", i)))
+                    .is_some()
+            })
+            .count();
+        let demo = labels.iter().any(|label| {
+            label.contains("Brief /")
+                || label.contains("Synthetic replay")
+                || *label == "Offline examples"
+        });
+        rows.push([shown[0].0, terminals, usize::from(demo)]);
+    };
+    observe(&mut desktop);
+    let saved = Id::unique(("scope-saved", id));
+    click(&ctx, &mut desktop, saved);
+    observe(&mut desktop);
+    let revision = Scope::new(Example::Coder).defs.revision;
+    let _connection = Address::new(tmp.path())
+        .unwrap()
+        .send_to(&revision, 81, 0)
+        .unwrap();
+    let limit = Instant::now() + Duration::from_secs(3);
+    while desktop.runs.is_empty() {
+        assert!(Instant::now() < limit, "missing terminal");
+        paint(&ctx, &mut desktop, vec![], None);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    observe(&mut desktop);
+    click(&ctx, &mut desktop, saved);
+    observe(&mut desktop);
+    click(&ctx, &mut desktop, Id::unique(("scope-terminal", 0_usize)));
+    observe(&mut desktop);
+    assert_eq!(
+        rows,
+        [[0, 0, 0], [1, 0, 0], [2, 1, 0], [1, 1, 0], [2, 1, 0]]
+    );
+    receipt("scopeSessions.json", &rows);
 }

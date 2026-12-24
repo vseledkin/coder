@@ -32,13 +32,13 @@ pub(crate) struct Browser {
 }
 
 impl Browser {
-    pub(crate) fn launch(show: bool) -> io::Result<Option<Self>> {
+    pub(crate) fn launch() -> io::Result<Option<Self>> {
         let home = env::var_os("CODER_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| env::home_dir().map(|h| h.join(".coder")))
             .ok_or(io::ErrorKind::NotFound)?;
-        Self::at(home, show)
+        Self::at(home, true)
     }
 
     fn at(home: PathBuf, show: bool) -> io::Result<Option<Self>> {
@@ -191,7 +191,7 @@ impl Browser {
                                 self.reconnect();
                             }
                         }
-                        if runs.len() > 1 {
+                        if !runs.is_empty() {
                             ui.strong("Terminal sessions");
                             egui::ScrollArea::vertical()
                                 .id_salt("live")
@@ -199,10 +199,11 @@ impl Browser {
                                 .show(ui, |ui| {
                                     ui.spacing_mut().item_spacing.y = 0.;
                                     for (index, scope) in runs.iter().enumerate().rev() {
-                                        let label = scope.feed.as_ref().map_or_else(
-                                            || "Offline examples".into(),
-                                            |f| format!("{}  ·  {}", f.label(), f.status()),
-                                        );
+                                        let Some(feed) = scope.feed.as_ref() else {
+                                            continue;
+                                        };
+                                        let label =
+                                            format!("{}  ·  {}", feed.label(), feed.status());
                                         let selected = self.saved.is_none() && *current == index;
                                         if row(
                                             ui,
@@ -316,7 +317,7 @@ impl Browser {
 
     // A catalog ID is not a live alias. Never infer a feed from timestamps
     // or show the previous graph under another session's name.
-    pub(crate) fn details(&mut self, ui: &mut Ui) -> bool {
+    pub(crate) fn details(&mut self, ui: &mut Ui, has_graph: bool) -> bool {
         let Some(entry) = self.selected() else {
             return false;
         };
@@ -328,7 +329,13 @@ impl Browser {
                 .id_salt("saved-details")
                 .show(ui, |ui| {
                     ui.set_max_width(ui.available_width().min(580.));
-                    back |= ui.button("Back to graph").clicked();
+                    back |= ui
+                        .button(if has_graph {
+                            "Back to graph"
+                        } else {
+                            "Back to sessions"
+                        })
+                        .clicked();
                     ui.add_space(14.);
                     ui.heading("Saved session");
                     ui.add_space(8.);
@@ -348,6 +355,9 @@ impl Browser {
         });
         if back {
             self.saved = None;
+            if !has_graph {
+                self.visible = true;
+            }
             ui.ctx().request_repaint();
         }
         true

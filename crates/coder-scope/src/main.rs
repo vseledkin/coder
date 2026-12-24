@@ -4,9 +4,9 @@
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let sessions = match args.next() {
-        None => false,
-        Some(arg) if arg == "--sessions" && args.next().is_none() => true,
+    match args.next() {
+        None => (),
+        Some(arg) if arg == "--sessions" && args.next().is_none() => (),
         Some(arg) if arg == "--terminal-resume" => {
             let path = args.next().ok_or("Missing terminal endpoint")?;
             let base = args
@@ -29,5 +29,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => return Err("Usage: coder-scope [--sessions]".into()),
     };
-    coder_scope::standalone(sessions)
+    coder_scope::standalone()
 }

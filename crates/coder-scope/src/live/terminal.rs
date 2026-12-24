@@ -264,7 +264,9 @@ fn reconnect_skips_replayed_visits_without_resetting_the_desktop() {
         os::unix::net::UnixStream,
         time::{Duration, Instant},
     };
-    let mut desktop = crate::Desktop::new(vec![]);
+    let (_other_writer, mut other) = channel(12, 1024).unwrap();
+    other.alias = Some(12);
+    let mut desktop = crate::Desktop::new(vec![other]);
     let attach = |desktop: &mut crate::Desktop, base| {
         let (stream, writer) = UnixStream::pair().unwrap();
         desktop.connect(Incoming {

@@ -561,7 +561,7 @@ struct Desktop {
 
 impl Desktop {
     fn new(feeds: Vec<live::Feed>) -> Self {
-        let mut runs: Vec<_> = feeds
+        let runs = feeds
             .into_iter()
             .map(|feed| {
                 let mut scope = Scope::new(Example::Coder);
@@ -569,17 +569,18 @@ impl Desktop {
                 scope
             })
             .collect();
-        if runs.is_empty() {
-            runs.push(Scope::new(Example::Pass));
-        }
         Self {
             runs,
             current: 0,
             browser: None,
         }
     }
-    // Index zero belongs to the offline examples. Never displace a live
-    // observer to admit another connection, even if its alias matches.
+    fn examples() -> Self {
+        let mut desktop = Self::new(Vec::new());
+        desktop.runs.push(Scope::new(Example::Pass));
+        desktop
+    }
+    // Never displace a live observer, even if its alias matches.
     fn slot(&self, alias: u64) -> Option<usize> {
         if let Some((index, feed)) = self
             .runs
@@ -590,7 +591,7 @@ impl Desktop {
         {
             return feed.disconnected.then_some(index);
         }
-        if self.runs.len() <= 16 {
+        if self.runs.len() < 16 {
             return Some(self.runs.len());
         }
         self.runs
@@ -638,34 +639,42 @@ impl Desktop {
                 }
             }
         }
-        let scope = &mut self.runs[self.current];
-        if self.browser.as_mut().is_some_and(|b| b.poll(ui)) {
+        let mut scope = self.runs.get_mut(self.current);
+        if self.browser.as_mut().is_some_and(|b| b.poll(ui))
+            && let Some(scope) = scope.as_deref_mut()
+        {
             scope.left.pane.close();
             scope.right.close();
         }
-        let expanded = scope.left.pane.expanded() || scope.right.expanded();
+        let expanded = scope
+            .as_deref()
+            .is_some_and(|s| s.left.pane.expanded() || s.right.expanded());
         let sidebar = self.browser.as_ref().map(|b| b.visible() && !expanded);
         let saved = self
             .browser
             .as_ref()
             .is_some_and(browser::Browser::inspecting);
-        let actions = footer::draw(ui, scope, sidebar, saved);
+        let actions = footer::draw(ui, scope.as_deref(), sidebar, saved);
         if let Some(browser) = &mut self.browser {
             if actions.toggle {
-                scope.left.pane.close();
-                scope.right.close();
+                if let Some(scope) = scope.as_deref_mut() {
+                    scope.left.pane.close();
+                    scope.right.close();
+                }
                 browser.toggle(expanded || !browser.visible());
                 ui.ctx().request_repaint();
             }
             if actions.reconnect
-                && let Some(feed) = &mut scope.feed
+                && let Some(feed) = scope.as_deref_mut().and_then(|s| s.feed.as_mut())
             {
                 browser.reconnect();
                 feed.retry_since = Some(std::time::Instant::now());
                 ui.ctx().request_repaint();
             }
         }
-        if scope.left.pane.expanded() || scope.right.expanded() {
+        if let Some(scope) = scope
+            && (scope.left.pane.expanded() || scope.right.expanded())
+        {
             scope.advance(ui.input(|i| (i.stable_dt * 1000.).round() as u64));
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
@@ -698,8 +707,10 @@ impl Desktop {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         theme::switch(ui, self.browser.as_ref().map(browser::Browser::home));
-                        let scope = &mut self.runs[self.current];
-                        if !saved && theme::pane_layout(ui, scope.stacked) {
+                        if !saved
+                            && let Some(scope) = self.runs.get_mut(self.current)
+                            && theme::pane_layout(ui, scope.stacked)
+                        {
                             scope.stacked = !scope.stacked;
                             scope.left.pane.reset();
                             scope.right.reset();
@@ -710,11 +721,22 @@ impl Desktop {
             });
         if let Some(browser) = &mut self.browser {
             browser.draw(ui, &self.runs, &mut self.current);
-            if browser.details(ui) {
+            if browser.details(ui, !self.runs.is_empty()) {
                 return;
             }
         }
-        ui.push_id(self.current, |ui| self.runs[self.current].show(ui));
+        if let Some(scope) = self.runs.get_mut(self.current) {
+            ui.push_id(self.current, |ui| scope.show(ui));
+        } else {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space((ui.available_height() * 0.42).max(0.));
+                    ui.heading("No live session");
+                    ui.label("Type /coderscope in a local Sigil chat to watch it here.");
+                    ui.weak("Select a saved session in the sidebar to view its details.");
+                });
+            });
+        }
     }
 }
 
@@ -729,21 +751,23 @@ impl eframe::App for Desktop {
 /// # Errors
 /// Returns native window and graphics initialization errors from eframe.
 pub fn run(feeds: Vec<live::Feed>) -> eframe::Result {
-    window(Desktop::new(feeds))
+    window(if feeds.is_empty() {
+        Desktop::examples()
+    } else {
+        Desktop::new(feeds)
+    })
 }
 
 /// Launch a desktop browser, or ask the existing window to show Sessions.
 ///
 /// # Errors
 /// Returns private directory, window lease or graphics initialization failures.
-pub fn standalone(sessions: bool) -> Result<(), Box<dyn std::error::Error>> {
+pub fn standalone() -> Result<(), Box<dyn std::error::Error>> {
+    let Some(browser) = browser::Browser::launch()? else {
+        return Ok(());
+    };
     let mut desktop = Desktop::new(Vec::new());
-    match browser::Browser::launch(sessions) {
-        Ok(None) => return Ok(()),
-        Ok(browser) => desktop.browser = browser,
-        Err(e) if sessions => return Err(e.into()),
-        Err(_) => {} // Offline browsing needs neither a home nor saved sessions.
-    }
+    desktop.browser = Some(browser);
     window(desktop)?;
     Ok(())
 }
@@ -930,20 +954,21 @@ fn live_slots_reserve_active_sessions_and_reconnect_by_alias() {
     observed.push(desktop.slot(11));
     observed.push(desktop.slot(12));
     add(&mut desktop, 12);
-    desktop.runs[1].feed.as_mut().unwrap().disconnected = true;
+    desktop.runs[0].feed.as_mut().unwrap().disconnected = true;
     observed.push(desktop.slot(11));
-    desktop.runs[1].feed.as_mut().unwrap().disconnected = false;
+    desktop.runs[0].feed.as_mut().unwrap().disconnected = false;
     for id in 13..=26 {
         add(&mut desktop, id);
     }
     observed.push(desktop.slot(27));
-    desktop.runs[5].feed.as_mut().unwrap().ended = true;
+    desktop.runs[4].feed.as_mut().unwrap().ended = true;
     observed.push(desktop.slot(27));
     observed.push(desktop.slot(12));
     let rows: Vec<_> = observed
         .into_iter()
         .enumerate()
-        .map(|(i, s)| [i + 1, s.unwrap_or_default()])
+        // Model slots are one-based; zero means admission was refused.
+        .map(|(i, s)| [i + 1, s.map_or(0, |index| index + 1)])
         .collect();
     assert_eq!(rows[5], [6, 5]);
     if let Some(dir) = std::env::var_os("SCOPE_TEST_RECEIPTS") {

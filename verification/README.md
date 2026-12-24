@@ -2004,7 +2004,11 @@ prove OS liveness, pixel placement or recovery beyond the retention bound.
 
 [ScopeWorkspace](Coder/ScopeWorkspace.lean) models appearance resolution
 and session selection independently of rendering. [Headless clicks](../crates/coder-scope/src/browser/interaction.rs)
-exercise the actual desktop widgets. `scopeFooter` checks nine rendered
+exercise the actual desktop widgets. `scopeSessions` checks the visible surface
+(empty, saved or terminal), number of terminal rows and absence of demo labels
+before and after an authenticated local feed connects. Mutations add an
+unrequested replay, insert a row and lose the terminal during inspection.
+`scopeFooter` checks nine rendered
 states at minimum window size: sidebar visibility after click and shortcut,
 connection label, and availability of Reconnect. The proofs separate panel
 visibility from connectivity and prohibit live status over saved metadata.
@@ -2012,7 +2016,7 @@ visibility from connectivity and prohibit live status over saved metadata.
 focus across layout and theme clicks. An arrow-key test checks that intentional
 keyboard navigation still works. `scopeAppearance` records nine triples:
 preference (1 light, 2 dark, 3 system), OS tone (0 unknown, 1 light, 2 dark),
-and observed panel tone. `scopeSelection` records step, graph slot (0 offline)
+and observed panel tone. `scopeSelection` records step, one-based terminal slot
 and saved ID suffix (0 no detail) across row clicks, reordering and removal.
 Five mutations challenge explicit and automatic appearance, saved ID changes,
 return to a live graph and stale details. These checks do not establish

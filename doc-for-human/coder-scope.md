@@ -2,14 +2,17 @@
 
 [All guides](README.md) · [Sigil design](sigil.md#4-coder-scope-two-linked-infinite-canvases) · [Verification](../verification/README.md#scope-replay)
 
-From a source checkout on a desktop with a graphics display, run:
+Open **Sessions** with `coder coderscope` or type `/coderscope` in a chat.
+[Watch a terminal chat](#watch-a-terminal-chat) to see real execution.
+
+For **developer examples only**, run from a source checkout:
 
 ```sh
 make scope
 ```
 
-This builds and launches **`coder-scope`**, a separate Rust application using
-native eframe/egui and OpenGL. It does not run Coder or execute a graph. The
+This builds and launches a separate `scope_examples` window using native
+eframe/egui and OpenGL. It does not run Coder or execute a graph. The
 examples are compiled in. No provider, login, session files, authorization,
 socket, browser or Lean installation is needed at runtime. Cargo may need to
 fetch build dependencies. `make build` still builds only the CLI.
@@ -28,7 +31,7 @@ The file contains only the appearance code, not your session selection or
 any Coder configuration. Offline fixtures without a browser keep the change
 in memory only.
 
-![Light mode with synthetic sessions and two graph panes](../benchmarks/figures/scope-light.png)
+![Light mode before a terminal connects, with sample saved metadata](../benchmarks/figures/scope-light.png)
 
 ## Open Sessions
 
@@ -36,20 +39,22 @@ Run `coder coderscope` from a shell, or type `/coderscope` inside Coder.
 Both request the same window for your `CODER_HOME` (default `~/.coder`).
 In an eligible Sigil terminal, **`/coderscope` also starts live observation**,
 even during an answer. It is a local command, not a prompt. The shell
-subcommand and ordinary native chats open **Sessions** only. An already open
-`make scope` window can serve the browser without a separate installation;
-live attachment requires a matching trusted installation.
+subcommand and ordinary native chats open **Sessions** only. Until a terminal
+connects, the viewer shows **No live session** and the footer reads **Not
+connected**. You can still browse saved sessions. The first terminal opens
+its graph automatically. The `make scope` examples window is independent:
+it never reads saved sessions or accepts live feeds.
 
 To make the viewer available when closed, install it separately from a trusted
 checkout with `make install-scope`. Use a Coder CLI built from this revision.
-The standalone entry point is `coder-scope --sessions`. Installation is never
-automatic. Coder looks for `coder-scope` or `coderscope` in the account's
+Both `coder-scope` and `coder-scope --sessions` open Sessions. Installation
+is never automatic. Coder looks for `coder-scope` or `coderscope` in the account's
 `.cargo/bin` and `.local/bin`, then `/opt/homebrew/bin`, `/usr/local/bin`
 and `/usr/bin`. It checks owner, permissions and resolved paths, not `PATH`
 or project configuration. It rejects group- or world-writable installations.
 These checks are not code signing or isolation from other software you run.
 
-![Resizable Sessions sidebar alongside Program and Activity, with synthetic session metadata](../benchmarks/figures/scope-sessions.png)
+![Sessions before a terminal connects, with sample saved metadata](../benchmarks/figures/scope-sessions.png)
 
 - Click the panel icon beside **Sessions** in the lower-left footer or press
   **Cmd+B** on macOS / **Ctrl+B** on Linux to
@@ -63,7 +68,8 @@ These checks are not code signing or isolation from other software you run.
 - Click anywhere on a **Saved sessions** row for its ID, update time and
   saved interactive/agent flags. Use **Copy ID** or **Copy command** to
   resume it yourself in a terminal. Scope doesn't run the command. Click
-  **Back to graph**, press Escape or select a live row to leave the detail view.
+  **Back to sessions** (or **Back to graph** if a feed exists), press Escape
+  or select a live row to leave the detail view.
   A saved ID alone cannot identify a live feed or reconstruct its history.
 
 ![Saved-session details with an example resume command](../benchmarks/figures/scope-saved.png)
@@ -121,8 +127,8 @@ Repeat the same command to reopen the viewer without restarting the feed.
    the same Coder home. Each chat prints a random **Live** label, not its
    saved session ID. Use that label in **Sessions → Terminal sessions**.
 2. Click either row to switch. Each has its own cameras, selection
-   and **Pause view**. The other chat keeps running. **Offline examples**
-   returns to the bundled graphs. Up to 16 feeds can be displayed; at
+   and **Pause view**. The other chat keeps running.
+   Up to 16 feeds can be displayed; at
    capacity a new feed can replace a closed one, not an active one.
 3. Close Scope while Coder continues. Run `coder coderscope` or type
    `/coderscope` in a terminal to reopen it. Relays for still-open chats
@@ -252,7 +258,7 @@ and [measurement limits](../benchmarks/sigil/README.md#scope-pressure).
 
 ## Explore a definition
 
-Choose **coder.sgl**. Program shows the [reviewed graph](../benchmarks/sigil/coder.sgl)
+In `make scope`, choose **coder.sgl**. Program shows the [reviewed graph](../benchmarks/sigil/coder.sgl)
 from the same validated `sigil_lang::Program` as `coder program graph`. The
 Activity area explicitly says there is no replay. It shows the selected
 site's operation, source line and links to neighbors, not execution results.
@@ -266,7 +272,7 @@ a half-open guard range and its `otherwise` alternative.
 
 ## Replay the Brief illustration
 
-**Brief is synthetic.** The viewer illustrates the successful control path
+**Brief is synthetic.** In `make scope`, the viewer illustrates the successful control path
 of [brief.sgl](../benchmarks/sigil/brief.sgl) and its analyst template.
 Teams schemas are not executable in Sigil 0; the actual checker returns
 `SG302`. These visits are neither a real session nor evidence of parallel
