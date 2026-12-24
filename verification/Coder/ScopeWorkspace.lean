@@ -103,3 +103,35 @@ end Coder.ScopeWorkspace
 open Coder.ScopeWorkspace in
 def Coder.scopeFooter : List (List Nat) := footerRows.map fun v =>
   [v.sessions.toNat, (report v).1, (report v).2.toNat]
+
+namespace Coder.ScopeWorkspace
+
+-- Pointer activation is distinct from deliberate keyboard navigation.
+structure Toolbar where
+  theme : Option Tone := none
+  stacked : Bool := false
+  themeFocus : Bool := false
+
+def layout (v : Toolbar) := {v with stacked := !v.stacked}
+def choose (v : Toolbar) (mode : Option Tone) :=
+  {v with theme := mode, themeFocus := false}
+
+theorem layout_roundtrip (v : Toolbar) : layout (layout v) = v := by
+  simp [layout]
+
+theorem choose_independent (v : Toolbar) (mode : Option Tone) :
+    (choose v mode).stacked = v.stacked ∧ (choose v mode).themeFocus = false ∧
+    choose (layout v) mode = layout (choose v mode) := ⟨rfl, rfl, rfl⟩
+
+end Coder.ScopeWorkspace
+
+open Coder.ScopeWorkspace in
+def Coder.scopeLayout : List (List Nat) :=
+  let initial : Toolbar := {}
+  let stacked := layout initial
+  let dark := choose stacked (some .dark)
+  let split := layout dark
+  let light := choose split (some .light)
+  [initial, stacked, dark, split, light, choose light none].map fun v =>
+    let mode := match v.theme with | some .light => 1 | some .dark => 2 | none => 3
+    [mode, v.stacked.toNat, v.themeFocus.toNat]

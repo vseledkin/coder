@@ -2008,7 +2008,9 @@ exercise the actual desktop widgets. `scopeFooter` checks nine rendered
 states at minimum window size: sidebar visibility after click and shortcut,
 connection label, and availability of Reconnect. The proofs separate panel
 visibility from connectivity and prohibit live status over saved metadata.
-`scopeAppearance` records nine triples:
+`scopeLayout` compares the selected theme, rendered pane arrangement and theme
+focus across layout and theme clicks. An arrow-key test checks that intentional
+keyboard navigation still works. `scopeAppearance` records nine triples:
 preference (1 light, 2 dark, 3 system), OS tone (0 unknown, 1 light, 2 dark),
 and observed panel tone. `scopeSelection` records step, graph slot (0 offline)
 and saved ID suffix (0 no detail) across row clicks, reordering and removal.

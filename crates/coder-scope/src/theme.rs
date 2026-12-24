@@ -210,6 +210,62 @@ fn icon(p: &egui::Painter, c: egui::Pos2, mode: Choice, color: Color) {
     }
 }
 
+// A pointer click should not capture arrow keys or leave a focus ring.
+// Keep Tab navigation and surface feedback for keyboard users.
+fn toolbar_button(ui: &Ui, id: egui::Id, rect: egui::Rect, tip: &str) -> egui::Response {
+    let response = ui
+        .interact(rect, id, egui::Sense::click())
+        .on_hover_text(tip);
+    if response.clicked_by(egui::PointerButton::Primary) {
+        response.surrender_focus();
+    }
+    crate::hud::surface(
+        ui.painter(),
+        Palette::of(ui),
+        rect,
+        response.hovered() || response.has_focus(),
+        response.is_pointer_button_down_on(),
+    );
+    response
+}
+
+/// Show the current arrangement; the tooltip describes the opposite layout.
+pub(crate) fn pane_layout(ui: &mut Ui, stacked: bool) -> bool {
+    let palette = Palette::of(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(32., 30.), egui::Sense::hover());
+    let tip = if stacked {
+        "Show panes side by side"
+    } else {
+        "Stack panes vertically"
+    };
+    let response = toolbar_button(ui, egui::Id::unique("scope-pane-layout"), rect, tip);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, stacked, "Stack panes")
+    });
+    let stroke = Stroke::new(
+        1.5,
+        if stacked {
+            palette.accent
+        } else {
+            palette.muted
+        },
+    );
+    let (offset, size) = if stacked {
+        (vec2(0., 4.5), vec2(17., 6.))
+    } else {
+        (vec2(5., 0.), vec2(7., 15.))
+    };
+    for center in [rect.center() - offset, rect.center() + offset] {
+        ui.painter().rect_stroke(
+            egui::Rect::from_center_size(center, size),
+            1.5,
+            stroke,
+            egui::StrokeKind::Middle,
+        );
+    }
+    response.clicked()
+}
+
 pub(crate) fn switch(ui: &mut Ui, home: Option<&Path>) {
     let palette = Palette::of(ui);
     let current = ui.ctx().options(|o| o.theme_preference);
@@ -221,9 +277,7 @@ pub(crate) fn switch(ui: &mut Ui, home: Option<&Path>) {
         let area =
             egui::Rect::from_min_size(rect.min + vec2(3. + i as f32 * 35., 3.), vec2(32., 30.));
         let id = group.with(i);
-        let response = ui
-            .interact(area, id, egui::Sense::click())
-            .on_hover_text(format!("{label} theme"));
+        let response = toolbar_button(ui, id, area, &format!("{label} theme"));
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::RadioButton, true, current == mode, label)
         });
@@ -254,21 +308,6 @@ pub(crate) fn switch(ui: &mut Ui, home: Option<&Path>) {
                     ui.memory_mut(|m| m.request_focus(group.with(next)));
                 }
             }
-        }
-        crate::hud::surface(
-            ui.painter(),
-            palette,
-            area,
-            response.hovered(),
-            response.is_pointer_button_down_on(),
-        );
-        if response.has_focus() || mode == current {
-            ui.painter().rect_stroke(
-                area,
-                6,
-                Stroke::new(if response.has_focus() { 2. } else { 1. }, palette.accent),
-                egui::StrokeKind::Inside,
-            );
         }
         icon(
             ui.painter(),

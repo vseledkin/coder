@@ -17,7 +17,8 @@ fetch build dependencies. `make build` still builds only the CLI.
 ## Appearance
 
 At the top right choose **Light** (sun), **Dark** (moon), or **System**
-(monitor). Focus a segment and use the arrow keys to move between choices.
+(monitor). The active icon is accented without an outline. Use Tab to reach
+the switch and the arrow keys to move between choices.
 System follows the desktop and falls back to dark when the OS gives no
 preference. Both graph canvases, the expanded view, the session list and
 floating controls use the same appearance.
@@ -184,7 +185,9 @@ Each pane has a floating control bar at the lower right. From left to right:
 Drag or scroll to pan. Pinch to zoom about the pointer. In a focused pane,
 use `+`, `=` or `-` to zoom, arrows to pan by 64 points, and `0` to reset
 both position and zoom. **Home** in a split pane frames the whole
-graph. **Stack panes** arranges them vertically. Only the synthetic timeline
+graph. The **pane layout** button just left of the theme switch shows the
+current arrangement. Click it to toggle between side-by-side and stacked
+panes for the selected session. Only the synthetic timeline
 has a **Follow** switch. Live navigation never pauses incoming updates.
 
 Expansion uses the D3 Premise convention: anchor at the upper left and scale

@@ -387,3 +387,67 @@ fn footer_controls_the_sidebar_and_reports_only_the_visible_feed() {
     observe(&mut desktop);
     receipt("scopeFooter.json", &rows);
 }
+
+#[test]
+fn layout_button_switches_the_visible_panes_independently_of_theme() {
+    let ctx = Context::default();
+    theme::install(&ctx, None);
+    let mut desktop = Desktop::new(vec![]);
+    for _ in 0..2 {
+        paint(&ctx, &mut desktop, vec![], None);
+    }
+    let layout = Id::unique("scope-pane-layout");
+    let theme_id = |i: usize| Id::unique("scope-appearance").with(i);
+    let button = ctx.read_response(layout).unwrap().rect;
+    let light = ctx.read_response(theme_id(0)).unwrap().rect;
+    assert!((0.0..=16.).contains(&(light.left() - button.right())));
+    assert!((light.center().y - button.center().y).abs() < 1.);
+    let mut rows = vec![];
+    for action in [
+        None,
+        Some(layout),
+        Some(theme_id(1)),
+        Some(layout),
+        Some(theme_id(0)),
+        Some(theme_id(2)),
+    ] {
+        if let Some(id) = action {
+            click(&ctx, &mut desktop, id);
+        }
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| desktop.draw(ui));
+        out.textures_delta.clear();
+        let position = |label: &str| {
+            out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos),
+                _ => None,
+            })
+        };
+        assert!(position("Stack panes").is_none());
+        let delta = position("Activity").unwrap() - position("Program").unwrap();
+        assert!(delta.x.max(delta.y) > 100.);
+        let stacked = delta.y > delta.x;
+        assert_eq!(stacked, desktop.runs[0].stacked);
+        let mode = match ctx.options(|o| o.theme_preference) {
+            Choice::Light => 1,
+            Choice::Dark => 2,
+            Choice::System => 3,
+        };
+        let focused = ctx.memory(|m| (0..3).any(|i| m.has_focus(theme_id(i))));
+        rows.push([mode, usize::from(stacked), usize::from(focused)]);
+    }
+    receipt("scopeLayout.json", &rows);
+    ctx.memory_mut(|m| m.request_focus(theme_id(2)));
+    paint(
+        &ctx,
+        &mut desktop,
+        vec![Event::Key {
+            key: egui::Key::ArrowRight,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        None,
+    );
+    assert_eq!(ctx.options(|o| o.theme_preference), Choice::Light);
+}

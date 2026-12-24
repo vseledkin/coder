@@ -232,11 +232,6 @@ impl Scope {
                     }
                 }
             }
-            ui.separator();
-            if ui.checkbox(&mut self.stacked, "Stack panes").changed() {
-                self.left.pane.reset();
-                self.right.reset();
-            }
         });
         if let Some(r) = &self.replay {
             let end = r.duration();
@@ -702,7 +697,14 @@ impl Desktop {
                         ui.weak("Independent feeds   ·   Return is not verification");
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        theme::switch(ui, self.browser.as_ref().map(browser::Browser::home))
+                        theme::switch(ui, self.browser.as_ref().map(browser::Browser::home));
+                        let scope = &mut self.runs[self.current];
+                        if !saved && theme::pane_layout(ui, scope.stacked) {
+                            scope.stacked = !scope.stacked;
+                            scope.left.pane.reset();
+                            scope.right.reset();
+                            ui.ctx().request_repaint();
+                        }
                     });
                 });
             });
