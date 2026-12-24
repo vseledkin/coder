@@ -292,6 +292,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``ScopeProducer.history_lost_iff, ``ScopeProducer.gap_iff, ``ScopeProducer.read_contiguous,
   ``ScopeProducer.batch_bounds, ``ScopeProducer.snapshot_read, ``ScopeProducer.fanout_independent,
   ``ScopeProducer.noninterference,
+  ``ScopeInspector.latest, ``ScopeInspector.independent, ``ScopeInspector.boundary, ``ScopeInspector.distinct,
   ``ScopeWorkspace.no_demo, ``ScopeWorkspace.graph_iff,
   ``ScopeWorkspace.layout_roundtrip, ``ScopeWorkspace.choose_independent,
   ``ScopeWorkspace.toggle_preserves, ``ScopeWorkspace.saved_offline, ``ScopeWorkspace.repair_iff,

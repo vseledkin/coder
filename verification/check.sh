@@ -116,7 +116,7 @@ cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
 echo scopeNavigation >> "$dir/observations"
 cp "$dir/viewer/scopeAttach.json" "$dir/scopeAttach.json"
 echo scopeAttach >> "$dir/observations"
-for check in scopeTelemetry scopeHub scopeAppearance scopeSessions scopeSelection scopeLayout scopeFooter scopeResume scopeActivity; do
+for check in scopeTelemetry scopeHub scopeAppearance scopeInspector scopeSessions scopeSelection scopeLayout scopeFooter scopeResume scopeActivity; do
     cp "$dir/viewer/$check.json" "$dir/$check.json"
     echo "$check" >> "$dir/observations"
 done
@@ -479,6 +479,9 @@ reject_changed_observation scopeLayout "failing to restore side-by-side panes" '
 reject_changed_observation scopeFooter "keeping the sidebar open on footer click" 's/\[0,0,0\]/[1,0,0]/'
 reject_changed_observation scopeFooter "showing a live connection over saved metadata" 's/\[1,6,0\]/[1,1,0]/'
 reject_changed_observation scopeFooter "losing the footer reconnect action" 's/\[1,5,1\]/[1,5,0]/'
+reject_changed_observation scopeInspector "using context from the previous attempt" 's/\[7,5,8,9\]/[7,1,8,9]/'
+reject_changed_observation scopeInspector "attaching a retry consumer to the first attempt" 's/\[3,1,4\]/[3,1,4,8]/'
+reject_changed_observation scopeInspector "showing another node source line" 's/\[0,22\]/[0,23]/'
 reject_changed_observation scopeSessions "displaying a replay before attachment" 's/\[0,0,0\]/[0,0,1]/'
 reject_changed_observation scopeSessions "inserting an example among terminal rows" 's/\[2,1,0\]/[2,2,0]/'
 reject_changed_observation scopeSessions "losing the live row while browsing details" 's/\[1,1,0\]/[1,0,0]/'

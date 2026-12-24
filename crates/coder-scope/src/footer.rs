@@ -32,17 +32,35 @@ fn surface(ui: &Ui, p: Palette) {
         .hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1., p.line));
 }
 
-fn toggle(ui: &mut Ui, p: Palette, open: bool) -> bool {
+fn toggle(ui: &mut Ui, p: Palette, open: bool, right: bool) -> bool {
     let (_, rect) = ui.allocate_space(vec2(BUTTON, BUTTON));
-    let label = if open {
-        "Close Sessions"
+    let (id, label) = if right {
+        (
+            "scope-inspector-toggle",
+            if open {
+                "Close Inspector"
+            } else {
+                "Open Inspector"
+            },
+        )
     } else {
-        "Open Sessions"
+        (
+            "scope-sessions-toggle",
+            if open {
+                "Close Sessions"
+            } else {
+                "Open Sessions"
+            },
+        )
     };
     let response = ui
-        .interact(rect, Id::unique("scope-sessions-toggle"), Sense::click())
+        .interact(rect, Id::unique(id), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(format!("{label} (Cmd/Ctrl+B)"));
+        .on_hover_text(if right {
+            label.to_owned()
+        } else {
+            format!("{label} (Cmd/Ctrl+B)")
+        });
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, label));
     let paint = ui.painter();
     hud::surface(
@@ -55,12 +73,17 @@ fn toggle(ui: &mut Ui, p: Palette, open: bool) -> bool {
     if response.has_focus() {
         paint.rect_stroke(rect, 6, Stroke::new(1., p.accent), egui::StrokeKind::Inside);
     }
-    // Panel-left icon: 18 units inside a 24-unit view box at 15 points.
+    // Panel icon: 18 units inside a 24-unit view box at 15 points.
     let scale = 15. / 24.;
     let icon = Rect::from_center_size(rect.center(), vec2(18., 18.) * scale);
     let stroke = Stroke::new(1.25, if open { p.accent } else { p.muted });
     paint.rect_stroke(icon, 1.25, stroke, egui::StrokeKind::Inside);
-    paint.vline(icon.left() + 6. * scale, icon.y_range(), stroke);
+    let x = if right {
+        icon.right() - 6. * scale
+    } else {
+        icon.left() + 6. * scale
+    };
+    paint.vline(x, icon.y_range(), stroke);
     response.clicked()
 }
 
@@ -133,6 +156,7 @@ fn status(scope: Option<&Scope>, saved: bool, p: Palette) -> (&'static str, Colo
 #[derive(Default)]
 pub(super) struct Actions {
     pub toggle: bool,
+    pub inspect: bool,
     pub reconnect: bool,
 }
 
@@ -141,6 +165,7 @@ pub(super) fn draw(
     scope: Option<&Scope>,
     sidebar: Option<bool>,
     saved: bool,
+    inspector: bool,
 ) -> Actions {
     let mut actions = Actions::default();
     let terminal = scope
@@ -157,7 +182,7 @@ pub(super) fn draw(
                 ui.spacing_mut().item_spacing.x = 0.;
                 ui.add_space(8.);
                 if let Some(open) = sidebar {
-                    actions.toggle = toggle(ui, p, open)
+                    actions.toggle = toggle(ui, p, open, false)
                         || ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::B));
                     ui.add_space(6.);
                     let (line, _) = ui.allocate_exact_size(vec2(1., 16.), Sense::hover());
@@ -172,6 +197,10 @@ pub(super) fn draw(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.;
                     ui.add_space(8.);
+                    if scope.is_some() && !saved {
+                        actions.inspect = toggle(ui, p, inspector, true);
+                        ui.separator();
+                    }
                     privacy(ui, p.faint);
                     ui.add_space(6.);
                     let (label, color) = status(scope, saved, p);

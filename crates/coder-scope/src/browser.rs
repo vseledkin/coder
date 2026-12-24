@@ -163,7 +163,7 @@ impl Browser {
     }
     pub(crate) fn draw(&mut self, ui: &mut Ui, runs: &[crate::Scope], current: &mut usize) {
         let palette = Palette::of(ui);
-        use egui::{Frame, Id, Margin, Panel, Rect, Stroke, vec2};
+        use egui::{Frame, Id, Margin, Panel, Rect, vec2};
         if !self.visible {
             return;
         }
@@ -224,30 +224,7 @@ impl Browser {
                         self.list(ui);
                     });
                 let sash = Rect::from_min_size(rect.right_top(), vec2(4., rect.height() + 1.));
-                let painter = ui
-                    .ctx()
-                    .layer_painter(egui::LayerId::new(egui::Order::Foreground, id.with("sash")));
-                if ui.ctx().is_being_dragged(id.with("__resize"))
-                    || ui.input(|i| {
-                        i.pointer
-                            .hover_pos()
-                            .is_some_and(|p| sash.expand2(vec2(2., 0.)).contains(p))
-                    })
-                {
-                    painter.rect_filled(sash, 0, palette.accent);
-                } else {
-                    let ink = palette.ink;
-                    for x in [sash.left() + 0.5, sash.right() - 0.5] {
-                        painter.vline(x, sash.y_range(), Stroke::new(1., ink.gamma_multiply(0.08)));
-                    }
-                    for y in [-5., 0., 5.] {
-                        painter.circle_filled(
-                            sash.center() + vec2(0., y),
-                            1.,
-                            ink.gamma_multiply(0.35),
-                        );
-                    }
-                }
+                splitter(ui, id, sash, palette);
             });
     }
 
@@ -553,3 +530,27 @@ mod tests {
 
 #[cfg(test)]
 mod interaction;
+
+pub(super) fn splitter(ui: &Ui, id: egui::Id, sash: egui::Rect, palette: Palette) {
+    use egui::{Stroke, vec2};
+    let painter = ui
+        .ctx()
+        .layer_painter(egui::LayerId::new(egui::Order::Foreground, id.with("sash")));
+    if ui.ctx().is_being_dragged(id.with("__resize"))
+        || ui.input(|i| {
+            i.pointer
+                .hover_pos()
+                .is_some_and(|p| sash.expand2(vec2(2., 0.)).contains(p))
+        })
+    {
+        painter.rect_filled(sash, 0, palette.accent);
+    } else {
+        let ink = palette.ink;
+        for x in [sash.left() + 0.5, sash.right() - 0.5] {
+            painter.vline(x, sash.y_range(), Stroke::new(1., ink.gamma_multiply(0.08)));
+        }
+        for y in [-5., 0., 5.] {
+            painter.circle_filled(sash.center() + vec2(0., y), 1., ink.gamma_multiply(0.35));
+        }
+    }
+}

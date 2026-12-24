@@ -8,6 +8,14 @@ use sigil_lang::{Expr, Guard, Program, Target};
 use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Debug)]
+pub(crate) struct Binding {
+    pub input: String,
+    pub ty: String,
+    pub source: String,
+    pub port: String,
+}
+
+#[derive(Debug)]
 pub(crate) struct Site {
     pub name: String,
     pub kind: String,
@@ -15,6 +23,8 @@ pub(crate) struct Site {
     pub child: Option<String>,
     pub line: Option<usize>,
     pub exit: bool,
+    pub inputs: Vec<Binding>,
+    pub routes: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -54,6 +64,8 @@ impl Graph {
             child,
             line,
             exit,
+            inputs: Vec::new(),
+            routes: Vec::new(),
         });
         index
     }
@@ -122,10 +134,21 @@ impl Definitions {
                     Some(node.span.line),
                     false,
                 );
+                for (input, expr) in &node.bindings {
+                    if let Expr::Port(port) = expr {
+                        graph.sites[index].inputs.push(Binding {
+                            input: input.clone(),
+                            ty: types[name.as_str()][input].clone(),
+                            source: port.site.clone(),
+                            port: port.name.clone(),
+                        });
+                    }
+                }
                 ids.insert(name, index);
             }
             for edge in &def.edges {
                 let from = ids[&edge.source.site];
+                graph.sites[from].routes.push(edge.span.line);
                 let to = match &edge.target {
                     Target::Site(name) => ids[name],
                     Target::Fail(reason) => graph.push(

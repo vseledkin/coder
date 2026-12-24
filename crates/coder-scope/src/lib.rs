@@ -9,6 +9,7 @@ mod definition;
 mod diagram;
 mod footer;
 mod hud;
+mod inspector;
 pub mod live;
 #[cfg(test)]
 mod pressure;
@@ -16,7 +17,7 @@ mod theme;
 
 use coder_observe::{Phase, Replay};
 use definition::Definitions;
-use diagram::{DefinitionPane, Pane, number, style};
+use diagram::{DefinitionPane, Pane, style};
 use eframe::egui::{self, RichText, Ui, vec2};
 use std::time::Duration;
 use theme::Palette;
@@ -54,7 +55,7 @@ struct Scope {
     cursor: u64,
     playing: bool,
     selected: String,
-    visit: Option<u32>,
+    visit: Option<u64>,
     query: String,
     left: DefinitionPane,
     right: Pane,
@@ -134,7 +135,7 @@ impl Scope {
         }
         self.agent = agent.into();
         self.selected = v.site.clone();
-        self.visit = Some(id);
+        self.visit = Some(u64::from(id));
         self.left.pane.focus = Some(site.pos);
     }
     fn advance(&mut self, ms: u64) {
@@ -206,15 +207,16 @@ impl Scope {
                         .on_hover_text("Locate current or latest visit in both graphs")
                         .clicked()
                     {
-                        locate = Some(name.to_owned());
+                        locate = Some((name.to_owned(), v.id));
                         self.right.focus = diagram::layout(feed).get(&v.id).copied();
                     }
                 }
                 if feed.incomplete {
                     ui.colored_label(palette.danger, "History incomplete");
                 }
-                if let Some(name) = locate {
-                    self.locate(name);
+                if let Some((name, id)) = locate {
+                    self.locate(name, id);
+                    ui.ctx().request_repaint();
                 }
             } else {
                 for ex in [
@@ -347,6 +349,7 @@ impl Scope {
                 .as_ref()
                 .and_then(|feed| feed.active().map(|v| feed.name(v.site))),
         ) {
+            ui.ctx().request_repaint();
             let n = &graph.sites[index];
             self.selected = n.name.clone();
             self.visit = None;
@@ -365,7 +368,7 @@ impl Scope {
         self.visit = None;
         self.left.pane.reset();
     }
-    fn locate(&mut self, name: String) {
+    fn locate(&mut self, name: String, id: u64) {
         if let Some((agent, _)) = name.split_once('.')
             && let Some(site) = self
                 .defs
@@ -376,6 +379,7 @@ impl Scope {
             self.agent = agent.to_owned();
             self.left.pane.focus = Some(site.pos);
             self.selected = name;
+            self.visit = Some(id);
         }
     }
     fn activity(&mut self, ui: &mut Ui) {
@@ -413,14 +417,22 @@ impl Scope {
     }
     fn draw_activity(&mut self, ui: &mut Ui) {
         if let Some(feed) = &mut self.feed {
-            if let Some(name) = diagram::live(ui, &mut self.right, feed, &self.selected) {
-                self.locate(name);
+            if let Some(id) = diagram::live(ui, &mut self.right, feed, &self.selected, self.visit) {
+                let name = feed.name(feed.visits[&id].site).to_owned();
+                self.locate(name, id);
+                ui.ctx().request_repaint();
             }
         } else if let Some(replay) = &self.replay {
-            if let Some(id) =
-                diagram::activity(ui, &mut self.right, replay, self.cursor, &self.selected)
-            {
+            if let Some(id) = diagram::activity(
+                ui,
+                &mut self.right,
+                replay,
+                self.cursor,
+                &self.selected,
+                self.visit,
+            ) {
                 self.select_visit(id);
+                ui.ctx().request_repaint();
             }
         } else {
             ui.add_space(16.);
@@ -473,65 +485,9 @@ impl Scope {
             }
         }
     }
-    fn details(&mut self, ui: &mut Ui) {
-        let palette = Palette::of(ui);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(&self.selected).strong().color(palette.accent));
-            ui.monospace(format!("rev {}", &self.defs.revision[..12]))
-                .on_hover_text(&self.defs.revision);
-            if let Some(feed) = &mut self.feed {
-                for visit in feed.visits.values() {
-                    if feed.name(visit.site) == self.selected
-                        && ui
-                            .small_button(format!("#{} · {:?}", visit.id, visit.phase))
-                            .clicked()
-                    {
-                        self.right.focus = diagram::layout(feed).get(&visit.id).copied();
-                    }
-                }
-            }
-            if let Some(r) = &self.replay {
-                for v in r.visible(self.cursor).filter(|v| v.site == self.selected) {
-                    if ui
-                        .selectable_label(
-                            self.visit == Some(v.id),
-                            format!("#{} · lane {}", v.id, v.lane),
-                        )
-                        .clicked()
-                    {
-                        self.visit = Some(v.id);
-                    }
-                }
-                if let Some(v) = r.visible(self.cursor).find(|v| Some(v.id) == self.visit) {
-                    let (name, color) = style(palette, v.at(self.cursor));
-                    ui.colored_label(color, name);
-                    if let Some(id) = v.retry_of {
-                        ui.label(format!("Retry of #{id}"));
-                    }
-                    ui.label(format!(
-                        "Parents {:?} · {} ms",
-                        v.parents,
-                        self.cursor.min(v.end) - v.start
-                    ));
-                    if self.cursor >= v.end {
-                        ui.label(format!(
-                            "In {} · cached {} · out {} · cost {}",
-                            number(v.input),
-                            number(v.cached),
-                            number(v.output),
-                            v.cost_nano
-                                .map_or_else(|| "unknown".into(), |n| format!("{n} nUSD"))
-                        ));
-                    }
-                }
-            }
-        });
-        ui.weak("Drag or scroll to pan  ·  Pinch or +/- to zoom  ·  0 resets  ·  Esc exits expanded view  ·  Double-click a composite to open");
-    }
     fn show(&mut self, ui: &mut Ui) {
         self.advance(ui.input(|i| (i.stable_dt * 1000.).round() as u64));
         egui::Panel::top("toolbar").show(ui, |ui| self.header(ui));
-        egui::Panel::bottom("details").show(ui, |ui| self.details(ui));
         let panel = if self.stacked {
             egui::Panel::top("program_top").default_size(ui.available_height() * 0.49)
         } else {
@@ -557,6 +513,7 @@ struct Desktop {
     browser: Option<browser::Browser>,
     runs: Vec<Scope>,
     current: usize,
+    inspector: bool,
 }
 
 impl Desktop {
@@ -572,6 +529,7 @@ impl Desktop {
         Self {
             runs,
             current: 0,
+            inspector: true,
             browser: None,
         }
     }
@@ -654,7 +612,11 @@ impl Desktop {
             .browser
             .as_ref()
             .is_some_and(browser::Browser::inspecting);
-        let actions = footer::draw(ui, scope.as_deref(), sidebar, saved);
+        let actions = footer::draw(ui, scope.as_deref(), sidebar, saved, self.inspector);
+        if actions.inspect {
+            self.inspector = !self.inspector;
+            ui.ctx().request_repaint();
+        }
         if let Some(browser) = &mut self.browser {
             if actions.toggle {
                 if let Some(scope) = scope.as_deref_mut() {
@@ -675,6 +637,9 @@ impl Desktop {
         if let Some(scope) = scope
             && (scope.left.pane.expanded() || scope.right.expanded())
         {
+            if self.inspector {
+                inspector::draw(ui, scope, self.current);
+            }
             scope.advance(ui.input(|i| (i.stable_dt * 1000.).round() as u64));
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
@@ -726,6 +691,9 @@ impl Desktop {
             }
         }
         if let Some(scope) = self.runs.get_mut(self.current) {
+            if self.inspector {
+                inspector::draw(ui, scope, self.current);
+            }
             ui.push_id(self.current, |ui| scope.show(ui));
         } else {
             egui::CentralPanel::default().show(ui, |ui| {

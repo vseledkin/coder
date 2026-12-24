@@ -409,6 +409,7 @@ pub(crate) fn activity(
     r: &Replay,
     cursor: u64,
     selected: &str,
+    visit: Option<u64>,
 ) -> Option<u32> {
     let coords = positions(r);
     let latest = r.visible(cursor).last().map(|v| coords[&v.id]);
@@ -470,7 +471,13 @@ pub(crate) fn activity(
             v.id,
             v.site.strip_prefix("Brief.").unwrap_or(&v.site)
         );
-        if c.card(p, &title, &detail, color, selected == v.site) {
+        if c.card(
+            p,
+            &title,
+            &detail,
+            color,
+            visit.map_or(selected == v.site, |id| id == u64::from(v.id)),
+        ) {
             return Some(v.id);
         }
         if c.zoom > 0.45
@@ -550,7 +557,8 @@ pub(crate) fn live(
     pane: &mut Pane,
     feed: &crate::live::Feed,
     selected: &str,
-) -> Option<String> {
+    visit: Option<u64>,
+) -> Option<u64> {
     use crate::live::Link;
     if feed.visits.is_empty() {
         ui.weak(if feed.ended && !feed.incomplete {
@@ -577,7 +585,7 @@ pub(crate) fn live(
         pane.framed = true;
     }
     if let Some(p) = pane.focus.take() {
-        pane.camera.center(p);
+        pane.full.as_mut().unwrap_or(&mut pane.camera).center(p);
     }
     let c = pane.canvas(ui, bounds, None);
     for visit in feed.visits.values() {
@@ -645,9 +653,9 @@ pub(crate) fn live(
                 },
             ),
             color,
-            name == selected,
+            visit.map_or(name == selected, |id| id == v.id),
         ) {
-            return Some(name.to_owned());
+            return Some(v.id);
         }
     }
     if let Some(active) = feed.active() {
@@ -685,7 +693,7 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        live(ui, pane, feed, "");
+                        live(ui, pane, feed, "", None);
                     },
                 )
                 .drop_without_applying_deltas();

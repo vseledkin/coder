@@ -177,6 +177,39 @@ This mode excludes ACP, print tasks, manual `/compact`,
 lifecycle hooks and remote terminals. No tools or approval controls are
 available through Scope. See the [pairing boundary](scope-protocol.md#terminal-push-channel).
 
+## Inspect a node or execution
+
+The **Inspector** is the resizable panel on the right. Drag its three-dot
+splitter or use the panel icon at the far right of the footer to hide and
+reopen it. It works in split, stacked and expanded views. Each session keeps
+its selection while other sessions run.
+
+**Program → source.** Click a node to read the Sigil declaration, file and
+line, outgoing routes and typed input bindings. Select text or use **Copy
+code** to take the declaration into an editor. Scope never modifies or
+restarts the running program. Selecting an exit shows the edge that defines
+it. **Retained visits** links to individual executions of the selected site.
+
+![Inspector showing the declaration and routes for Coder.ask](../benchmarks/figures/scope-inspector-source.png)
+
+**Activity → artifacts.** Click a visit to see its exact number, phase and
+recorded duration when available. **Input artifacts** identifies the typed
+ports and their producers. **Observed uses** identifies later visits that
+consumed those outputs. Click a numbered link to follow the flow or **Show
+Sigil source** to return to the definition. For example, in the fixture
+below, send #13 used the context from #11. Its attempt was read by #14
+and #15, not by the consumers of the later send #31.
+
+![Inspector for visit 13 with its context producer and attempt consumers](../benchmarks/figures/scope-inspector-artifacts.png)
+
+Scope derives these references from the checked bindings and retained
+control and call links. It never guesses across missing history or treats a
+return as proof of a particular outcome. A missing consumer means none was
+observed, not that there was no output. The terminal sends no prompt, reply,
+command, tool output or raw artifact contents. Session costs are not assigned
+to individual visits. The synthetic replay has its own parent, retry and
+usage evidence, visible only as the replay reaches it.
+
 ## Navigate the graphs
 
 Each pane has a floating control bar at the lower right. From left to right:
@@ -227,8 +260,8 @@ standalone viewer. No discovery or external observation endpoint is opened.
    branch marked **call**. The next step in the caller is `Coder.recheck`
    (#9), so the control arrow starts at #7, not #8. Each turn repeats the
    probe. **Home** frames the retained graph.
-   Click a card to locate its definition, a numbered chip below the panes to
-   find an earlier visit, or the latest status in the toolbar to focus both.
+   Click a card to locate its definition, a numbered **Retained visits** link
+   to find an earlier visit, or the latest status in the toolbar to focus both.
 3. Run 1 returns an answer on send two (38 visits, 76 notifications). Run 2
    fails at the second `Coder.ask` (31 visits, 62 notifications). **Feed
    closed** means only that observation stopped. Cost, reads, writes and token
@@ -282,7 +315,7 @@ agent execution. The revision identifies the fixture bytes, not an approval.
    inspect a time. The coordinator and both analysts use distinct lanes.
    Each column represents a start group, not a fixed number of milliseconds.
 2. At **400 ms** click **Spawn Analyst**. Both visits light up. Click a
-   visit to find its definition. Use the numbered chips below the panes to
+   visit to find its definition. Use the **Replay visits** links in the Inspector to
    compare the two instances, elapsed time, predecessors and reported usage.
    Hover over the abbreviated revision for the full SHA-256.
 3. At **1,300 ms** visit 3 has returned; visit 2 is still running. At

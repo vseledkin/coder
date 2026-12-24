@@ -2002,6 +2002,16 @@ socket, and completes a retained visit without duplication.
 These checks assume authentication and a retained ordered suffix. They do not
 prove OS liveness, pixel placement or recovery beyond the retention bound.
 
+[ScopeInspector](Coder/ScopeInspector.lean) models visit provenance by forward
+replacement of frame-local handles. The viewer instead walks retained causal
+links. `scopeInspector` clicks two `Coder.ask` cards separated by reasoning
+repair and reads the context producer and attempt consumers from rendered
+text. Clicking the definition must show the corresponding source line.
+Mutations swap a producer, add a consumer to the wrong attempt and shift the
+line. Separate tests check pause, eviction, calls, missing links and the
+bundled declarations. This does not attest to private artifact values or to
+execution outside the observed trace.
+
 [ScopeWorkspace](Coder/ScopeWorkspace.lean) models appearance resolution
 and session selection independently of rendering. [Headless clicks](../crates/coder-scope/src/browser/interaction.rs)
 exercise the actual desktop widgets. `scopeSessions` checks the visible surface
