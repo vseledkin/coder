@@ -20,6 +20,7 @@ mod engine;
 mod isolation;
 mod protocol;
 mod spacing;
+mod submit;
 mod text;
 
 use anyhow::{Context, Result, bail};

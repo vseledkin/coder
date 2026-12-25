@@ -666,6 +666,8 @@ core terminal::voice::tests::settings_defaults_and_overrides
 core terminal::voice::tests::setup_clicks_follow_the_visible_buttons_after_resize
 core terminal::voice::tests::setup_displays_measured_download_progress voiceProgress
 core terminal::voice::tests::slow_spaces_type_normally
+core terminal::voice::tests::spoken_submit_respects_live_edits_and_cancel
+core terminal::voice::tests::spoken_submit_sends_only_the_prefix_once voiceSubmit
 core terminal::voice::tests::voice_cursor_blinks_without_editing_the_draft voiceCursor
 core terminal::voice::tests::voice_cursor_wraps_as_one_unit_and_restores_editing
 core terminal::voice::tests::voice_off_stays_local_even_with_a_stray_space voiceOff

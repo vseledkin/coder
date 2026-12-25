@@ -145,6 +145,39 @@ theorem half_second_blink (ms : Nat) :
   simp [cursorFrame]
   split <;> split <;> omega
 
+/-- Work on whole recognized words, not substrings or the typed draft. The
+    tokenizer supplies their original spelling without command punctuation. -/
+def command (words : List String) : Bool :=
+  (words.take 3).map (fun w => w.toList.map Char.toLower) == List.replicate 3 ['g', 'o']
+
+/-- `none` leaves dictation open. `some []` stops without sending. -/
+def cut : List String → Option (List String)
+  | [] => none
+  | w :: ws => if command (w :: ws) then some [] else (cut ws).map (w :: ·)
+
+/-- The first occurrence wins, regardless of later words or further commands. -/
+theorem first_command (before after : List String)
+    (first : ∀ i < before.length, command ((before ++ ["go", "go", "go"]).drop i) = false) :
+    cut ((before ++ ["go", "go", "go"]) ++ after) = some before := by
+  induction before with
+  | nil => rfl
+  | cons w ws ih =>
+    have miss := first 0 (by simp)
+    rw [List.drop_zero] at miss
+    have bound : 3 ≤ (w :: ws ++ ["go", "go", "go"]).length := by simp
+    have skip : command ((w :: ws ++ ["go", "go", "go"]) ++ after) = false := by
+      unfold command
+      rw [List.take_append_of_le_length bound]
+      exact miss
+    have rest := ih fun i h => first (i+1) (by simpa using h)
+    simp only [List.cons_append] at skip ⊢
+    rw [cut, skip, rest]
+    rfl
+
+theorem incomplete_not_command :
+    cut ["go"] = none ∧ cut ["go", "go"] = none ∧ cut ["cargo", "go", "go"] = none ∧
+    cut ["go", "go", "going"] = none ∧ cut ["Go", "GO", "go"] = some [] := by decide
+
 structure State where
   phase : Phase := .ready
   draft : List Char := []
@@ -161,6 +194,8 @@ inductive Event
   | escape
   /-- The helper's final text for the open dictation. -/
   | final (text : List Char)
+  /-- The speech prefix before a recognized submit command. -/
+  | spoken (text : List Char)
 
 /-- A second tap pairs with the first only where the first left the cursor. -/
 def paired (s : State) (t : Nat) : Bool :=
@@ -175,9 +210,9 @@ def join (draft text : List Char) : List Char :=
   | some c => if c == ' ' then draft ++ text else draft ++ ' ' :: text
   | none => text
 
-def finish (s : State) (text : List Char) : State :=
+def finish (s : State) (text : List Char) (explicitSend := false) : State :=
   if text = [] then {s with phase := .ready, tap := none}
-  else if s.submit then
+  else if explicitSend || s.submit then
     {s with phase := .ready, tap := none, draft := [], sent := s.sent ++ [join s.draft text]}
   else {s with phase := .ready, tap := none, draft := join s.draft text}
 
@@ -200,6 +235,26 @@ def step (s : State) : Event → State
     match s.phase with
     | .ready => s
     | _ => finish s text
+  | .spoken text =>
+    match s.phase with
+    | .ready => s
+    | _ => finish s text true
+
+/-- A spoken submit bypasses insert-only mode once, never persistently. -/
+theorem spoken_sends_once (s : State) (text : List Char) (active : s.phase ≠ .ready)
+    (nonempty : text ≠ []) :
+    let next := step s (.spoken text)
+    next.sent = s.sent ++ [join s.draft text] ∧ next.draft = [] ∧ next.submit = s.submit ∧
+      next.phase = .ready ∧ step next (.spoken text) = next := by
+  cases hp : s.phase <;> simp_all [step, finish]
+
+theorem empty_spoken_keeps_draft (s : State) :
+    (step s (.spoken [])).sent = s.sent ∧ (step s (.spoken [])).draft = s.draft := by
+  cases hp : s.phase <;> simp [step, finish, hp]
+
+theorem cancel_blocks_spoken (s : State) (text : List Char) :
+    step (step s .escape) (.spoken text) = step s .escape := by
+  cases hp : s.phase <;> simp [step, hp]
 
 theorem single_space_types (s : State) (t : Nat) (h : s.phase = .ready) (idle : s.tap = none) :
     (step s (.space t)).draft = s.draft ++ [' '] ∧ (step s (.space t)).phase = .ready := by
@@ -338,3 +393,22 @@ def Coder.voiceCursor : List (List Nat) :=
   [0, 499, 500, 999, 1000].map (frame .recording true false) ++
   [frame .ready false false 0, frame .finishing false false 0, frame .finishing true false 0,
    frame .finishing true false 500, frame .ready false false 0]
+
+/-- Independent tokenization of the replay cases: single spaces, punctuation
+    on command words, and literal spelling on retained words. The Rust scanner
+    handles Unicode segmentation; the proof above begins at word boundaries. -/
+def Coder.voiceSubmit : List (List Nat) :=
+  [("Fix GO, go! Go. ignore go go go", "", Voice.Phase.recording, false),
+   ("Проверь код. Go go GO!", "note", .finishing, true),
+   ("go go go ignore", "private", .recording, true),
+   ("Keep Go go go", "", .ready, true),
+   ("go go", "", .recording, false),
+   ("cargo go go", "", .recording, false),
+   ("test go go going", "go go go", .recording, false)].flatMap fun (speech, draft, phase, submit) =>
+    let raw := speech.toList.splitOnP Char.isWhitespace
+    let words := raw.map fun w => String.ofList (w.filter (fun c => ![',', '!', '.'].contains c))
+    let kept := Voice.cut words
+    let text := List.intercalate [' '] (raw.take (kept.getD words).length)
+    let event := if kept.isSome then Voice.Event.spoken text else .final text
+    let s := Voice.step (Voice.step {phase, submit, draft := draft.toList} event) event
+    [kept.isSome.toNat, s.sent.length] :: [text, s.draft, s.sent.flatten].map (·.map Char.toNat)

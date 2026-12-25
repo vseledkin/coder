@@ -1,4 +1,4 @@
-//! Clean non-speech markers, join phrases, and match opt-in spoken commands.
+//! Clean non-speech markers, join phrases, and match optional stop words.
 
 // Rust guideline compliant 2026-08-12
 
@@ -14,6 +14,15 @@ fn normalize(word: &str) -> String {
 
 /// Remove bracketed non-speech markers and collapse whitespace.
 pub fn clean(raw: &str) -> String {
+    clean_phrase(raw, false)
+}
+
+/// Keep repeated command words for live detection, not file transcription.
+pub fn dictation(raw: &str) -> String {
+    clean_phrase(raw, true)
+}
+
+fn clean_phrase(raw: &str, live: bool) -> String {
     let mut kept = String::with_capacity(raw.len());
     let mut depth = 0usize;
     let mut star = false;
@@ -27,7 +36,7 @@ pub fn clean(raw: &str) -> String {
         }
     }
     let text = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = without_filler_loop(&text);
+    let text = without_filler_loop(&text, live);
     if text.chars().any(char::is_alphanumeric) {
         text.to_owned()
     } else {
@@ -38,7 +47,7 @@ pub fn clean(raw: &str) -> String {
 /// Remove a punctuated loop of five or more identical short words at the
 /// end, optionally followed by a single closing word. Do not blacklist
 /// real phrases or strip bare repeated identifiers or numbers.
-fn without_filler_loop(text: &str) -> &str {
+fn without_filler_loop(text: &str, live: bool) -> &str {
     let words: Vec<_> = text.unicode_word_indices().collect();
     for skip in [0, 1] {
         if words.len() < 5 + skip {
@@ -50,6 +59,9 @@ fn without_filler_loop(text: &str) -> &str {
             continue;
         }
         let repeated = normalize(last);
+        if live && repeated == "go" {
+            continue;
+        }
         let mut count = 1;
         for &(offset, word) in tail[..tail.len() - 1].iter().rev() {
             if text[offset + word.len()..start].trim().is_empty() || normalize(word) != repeated {
@@ -90,16 +102,10 @@ pub fn strip_stop_word(text: &str, stop_words: &[String]) -> Option<String> {
             .all(|((_, got), want)| normalize(got) == *want);
         if matches {
             let cut = tail[0].0;
-            let kept =
-                text[..cut].trim_end_matches(|c: char| c.is_whitespace() || is_soft_punctuation(c));
-            return Some(kept.to_owned());
+            return Some(crate::submit::before_command(&text[..cut]).to_owned());
         }
     }
     None
-}
-
-fn is_soft_punctuation(c: char) -> bool {
-    matches!(c, ',' | ';' | ':' | '-' | '—' | '–' | '…')
 }
 
 #[cfg(test)]

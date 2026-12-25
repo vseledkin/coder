@@ -16,6 +16,9 @@ mod live;
 mod setup;
 #[path = "../../voice/src/spacing.rs"]
 mod spacing;
+#[cfg(test)]
+#[path = "../../voice/src/submit.rs"]
+mod submit;
 
 pub(super) use live::Speech;
 
@@ -761,7 +764,9 @@ impl Screen {
             self.voice.phase = Phase::Ready;
         }
         if text.is_empty() {
-            let note = if reason == "no_speech" {
+            let note = if reason == "submit" {
+                "  Nothing dictated before Go go go · not sent"
+            } else if reason == "no_speech" {
                 "  Dictation stopped · no speech heard"
             } else {
                 "  No speech recognized"
@@ -769,7 +774,7 @@ impl Screen {
             self.flash = Some((Instant::now(), note.into()));
             return;
         }
-        if self.voice.settings.submit && !self.input.trim().is_empty() {
+        if (reason == "submit" || self.voice.settings.submit) && !self.input.trim().is_empty() {
             self.menu_closed = true;
             self.key(KeyEvent::new(K::Enter, M::NONE), tx, cancel);
         }
@@ -1453,6 +1458,84 @@ cat >/dev/null
         wait_for(&mut s, &tx, |s| s.voice.phase == Phase::Ready);
         let sent = rx.try_recv().expect("the dictation is sent");
         assert_eq!(sent.text, "fix привет мирx");
+        assert!(s.input.is_empty());
+    }
+
+    #[test]
+    fn spoken_submit_sends_only_the_prefix_once() {
+        use super::submit::{Decision, scan};
+
+        let mut rows = Vec::new();
+        for (spoken, draft, phase, submit) in [
+            (
+                "Fix GO, go! Go. ignore go go go",
+                "",
+                Phase::Recording,
+                false,
+            ),
+            ("Проверь код. Go go GO!", "note", Phase::Finishing, true),
+            ("go go go ignore", "private", Phase::Recording, true),
+            ("Keep Go go go", "", Phase::Ready, true),
+            ("go go", "", Phase::Recording, false),
+            ("cargo go go", "", Phase::Recording, false),
+            ("test go go going", "go go go", Phase::Recording, false),
+        ] {
+            let mut s = Screen::default();
+            s.set_input(draft.into());
+            s.voice.phase = phase;
+            s.voice.settings.submit = submit;
+            let (tx, rx) = mpsc::channel();
+            let cancel = AtomicBool::new(false);
+            // Use the helper's actual scanner. Ordinary Stop restores an incomplete command.
+            let (text, reason) = match scan(spoken) {
+                Decision::Send(prefix) => (prefix, "submit"),
+                Decision::Preview(_) => (spoken, "stop"),
+            };
+            for _ in 0..2 {
+                s.voice_event(
+                    Event::Final {
+                        text: text.into(),
+                        reason: reason.into(),
+                    },
+                    &tx,
+                    &cancel,
+                );
+            }
+            let sent: Vec<_> = rx.try_iter().map(|m| m.text).collect();
+            rows.push(vec![u32::from(reason == "submit"), sent.len() as u32]);
+            for value in [text, &s.input, &sent.concat()] {
+                rows.push(value.chars().map(u32::from).collect());
+            }
+            assert_eq!(s.voice.phase, Phase::Ready);
+            assert_eq!(s.voice.settings.submit, submit);
+        }
+        assert_eq!(rows[0], [1, 1]);
+        assert_eq!(rows[3], "Fix".chars().map(u32::from).collect::<Vec<_>>());
+        crate::receipts::observe("voiceSubmit.json", &rows);
+    }
+
+    #[test]
+    fn spoken_submit_respects_live_edits_and_cancel() {
+        let mut s = Screen::default();
+        s.voice.settings.submit = false;
+        let (tx, rx) = mpsc::channel();
+        let cancel = AtomicBool::new(false);
+        let command = || {
+            serde_json::from_str(r#"{"type":"final","text":"fix parser","reason":"submit"}"#)
+                .unwrap()
+        };
+        s.voice_start();
+        s.voice_revision("fix parser", 0);
+        key(&mut s, K::Home, &tx);
+        key(&mut s, K::Delete, &tx);
+        key(&mut s, K::Char('F'), &tx);
+        s.voice_event(command(), &tx, &cancel);
+        assert_eq!(rx.try_recv().unwrap().text, "Fix parser");
+        s.voice_start();
+        s.voice_revision("fix parser", 0);
+        key(&mut s, K::Esc, &tx);
+        s.voice_event(command(), &tx, &cancel);
+        assert!(rx.try_recv().is_err());
         assert!(s.input.is_empty());
     }
 

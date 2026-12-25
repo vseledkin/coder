@@ -32,6 +32,8 @@ pub enum Command {
 pub enum Reason {
     /// Coder sent `stop` (the dictation key was released or pressed again).
     Stop,
+    /// The built-in “Go go go” command explicitly requested submission.
+    Submit,
     /// The speaker said one of the configured stop words.
     StopWord,
     /// The speaker was silent for the configured silence timeout.
@@ -105,5 +107,9 @@ mod tests {
         })
         .expect("serializes");
         assert_eq!(line, r#"{"type":"final","text":"hi","reason":"stop_word"}"#);
+        assert_eq!(
+            serde_json::to_string(&Reason::Submit).unwrap(),
+            r#""submit""#
+        );
     }
 }

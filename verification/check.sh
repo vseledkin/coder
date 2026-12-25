@@ -449,6 +449,8 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation voiceSubmit "sending speech beyond Go go go" 's/70,105,120\],\[\],\[70,105,120\]/70,105,120],[],[70,105,120,32,105,103,110,111,114,101]/'
+reject_changed_observation voiceSubmit "submitting the same dictation twice" 's/1,1\],\[70,105,120/1,2],[70,105,120/'
 reject_changed_observation scopeReplay "losing one concurrent analyst" 's/400,3,2,0/400,2,1,0/'
 reject_changed_observation scopeReplay "finishing analysts in submission order" 's/2100,3,2,32/2100,3,2,23/'
 reject_changed_observation scopeReplay "joining by finish order" 's/2500,4,2,32,23/2500,4,2,32,32/'

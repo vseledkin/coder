@@ -8,14 +8,18 @@
 //!   `partial_every_ms`, and the result is shown as provisional text.
 //! * When the speaker pauses for `pause_ms`, the phrase is decoded one last
 //!   time and its text is committed. Later partials never change it.
-//! * The dictation ends when Coder sends `stop`, when the committed text ends
+//! * “Go go go” in any decode submits only the speech before it.
+//! * Otherwise dictation ends when Coder sends `stop`, when the committed text ends
 //!   with a stop word, after `silence_stop_ms` of silence following speech,
 //!   after `no_speech_stop_ms` without any speech, or at `max_ms`.
 //!
 //! Time is counted in samples, so the logic is deterministic and testable
 //! with a fake engine and a scripted voice activity sequence.
 
+// Rust guideline compliant 2026-08-12
+
 use crate::protocol::{Event, Reason};
+use crate::submit::{self, Decision};
 use crate::text;
 
 /// Whisper's sample rate.
@@ -180,13 +184,17 @@ impl Dictation {
             self.last_partial = len;
             match engine.transcribe(&self.audio[self.phrase_start..len], &self.prompt, true) {
                 Ok(raw) => {
-                    let text = text::join(&self.committed, &text::clean(&raw));
-                    if text != self.shown {
-                        self.shown.clone_from(&text);
-                        events.push(Event::Partial {
-                            stable: self.committed.len(),
-                            text,
-                        });
+                    let text = text::join(&self.committed, &text::dictation(&raw));
+                    match submit::scan(&text) {
+                        Decision::Send(prefix) => events.push(self.submit(prefix)),
+                        Decision::Preview(visible) if visible != self.shown => {
+                            self.shown = visible.to_owned();
+                            events.push(Event::Partial {
+                                stable: self.committed.len().min(visible.len()),
+                                text: self.shown.clone(),
+                            });
+                        }
+                        Decision::Preview(_) => {}
                     }
                 }
                 Err(error) => events.push(Event::Error {
@@ -220,8 +228,15 @@ impl Dictation {
         }
     }
 
-    /// Decode and commit the open phrase. Returns a final event when the
-    /// phrase ends with a stop word.
+    fn submit(&mut self, prefix: &str) -> Event {
+        self.finished = true;
+        Event::Final {
+            text: prefix.to_owned(),
+            reason: Reason::Submit,
+        }
+    }
+
+    /// Commit the open phrase, checking the submit command before optional stop words.
     fn commit(&mut self, engine: &mut dyn Engine, events: &mut Vec<Event>) -> Option<Event> {
         let pad = samples(200);
         let end = (self.voice_end + pad).min(self.audio.len());
@@ -234,7 +249,7 @@ impl Dictation {
             return None;
         }
         let phrase = match engine.transcribe(&self.audio[start..end], &self.prompt, false) {
-            Ok(raw) => text::clean(&raw),
+            Ok(raw) => text::dictation(&raw),
             Err(error) => {
                 events.push(Event::Error {
                     message: format!("{error:#}"),
@@ -243,7 +258,12 @@ impl Dictation {
                 return None;
             }
         };
-        self.committed = text::join(&self.committed, &phrase);
+        let joined = text::join(&self.committed, &phrase);
+        let visible = match submit::scan(&joined) {
+            Decision::Send(prefix) => return Some(self.submit(prefix)),
+            Decision::Preview(prefix) => prefix.len(),
+        };
+        self.committed = joined;
         if let Some(kept) = text::strip_stop_word(&self.committed, &self.settings.stop_words) {
             self.committed = kept;
             self.finished = true;
@@ -254,10 +274,10 @@ impl Dictation {
         }
         // Always report a commit, even with unchanged text: the stable
         // prefix grew, and Coder shows committed text differently.
-        self.shown.clone_from(&self.committed);
+        self.shown = self.committed[..visible].to_owned();
         events.push(Event::Partial {
-            text: self.committed.clone(),
-            stable: self.committed.len(),
+            text: self.shown.clone(),
+            stable: visible,
         });
         None
     }
@@ -367,6 +387,106 @@ mod tests {
             assert_eq!(e.prompts, [prompt; 4]);
             assert!(matches!(done, Event::Final {text, ..} if text == "Проверь ввод"));
         }
+    }
+
+    #[test]
+    fn command_ends_the_first_matching_partial_without_waiting_for_silence() {
+        let mut e = fake(&["Проверь код. Go, GO! go! ignore this go go go"]);
+        let mut d = Dictation::new(settings(), String::new());
+        let mut events = vec![];
+        feed(&mut d, &mut e, 1, 1200, &mut events);
+        assert!(d.finished());
+        feed(&mut d, &mut e, 1, 1200, &mut events);
+        assert_eq!(e.calls, 1);
+        assert_eq!(
+            events,
+            [Event::Final {
+                text: "Проверь код.".into(),
+                reason: Reason::Submit,
+            }]
+        );
+    }
+
+    #[test]
+    fn command_spans_committed_phrases_without_leaking_into_the_editor() {
+        let mut e = fake(&["Fix it, Go.", "GO!", "go and ignore готово"]);
+        let mut d = Dictation::new(
+            Settings {
+                partial_every_ms: 0,
+                ..settings()
+            },
+            String::new(),
+        );
+        let mut events = vec![];
+        for id in 1..=3 {
+            feed(&mut d, &mut e, id, 400, &mut events);
+            feed(&mut d, &mut e, 0, 800, &mut events);
+        }
+        assert!(d.finished());
+        assert_eq!(
+            events,
+            [
+                Event::Partial {
+                    text: "Fix it".into(),
+                    stable: 6
+                },
+                Event::Partial {
+                    text: "Fix it".into(),
+                    stable: 6
+                },
+                Event::Final {
+                    text: "Fix it".into(),
+                    reason: Reason::Submit
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn stop_decodes_commands_but_keeps_incomplete_or_embedded_words() {
+        for (spoken, kept, reason) in [
+            ("go go go never send this", "", Reason::Submit),
+            ("“Go! GO! go!”", "", Reason::Submit),
+            ("Run it — Go, go, go, go, go!", "Run it", Reason::Submit),
+            ("Test Go.", "Test Go.", Reason::Stop),
+            ("go go", "go go", Reason::Stop),
+            ("cargo go go", "cargo go go", Reason::Stop),
+            ("go go going", "go go going", Reason::Stop),
+            ("go now go go", "go now go go", Reason::Stop),
+            ("go go go_test", "go go go_test", Reason::Stop),
+            ("go go gó", "go go gó", Reason::Stop),
+        ] {
+            let mut e = fake(&[spoken]);
+            let mut d = Dictation::new(settings(), String::new());
+            feed(&mut d, &mut e, 1, 400, &mut vec![]);
+            assert_eq!(
+                d.finish(&mut e, Reason::Stop),
+                Event::Final {
+                    text: kept.into(),
+                    reason
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn incomplete_command_is_restored_when_speech_continues() {
+        let mut e = fake(&["Use Go", "for this"]);
+        let mut d = Dictation::new(settings(), String::new());
+        let mut events = vec![];
+        feed(&mut d, &mut e, 1, 400, &mut events);
+        feed(&mut d, &mut e, 0, 800, &mut events);
+        feed(&mut d, &mut e, 2, 1200, &mut events);
+        assert!(
+            matches!(events.last(), Some(Event::Partial { text, .. }) if text == "Use Go for this")
+        );
+        assert_eq!(
+            d.finish(&mut e, Reason::Stop),
+            Event::Final {
+                text: "Use Go for this".into(),
+                reason: Reason::Stop
+            }
+        );
     }
 
     #[test]

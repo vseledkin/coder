@@ -37,9 +37,10 @@ sends or queues a message.
 
 ## Dictate
 
-| Keys | Action |
+| Keys or speech | Action |
 |---|---|
 | Space, Space (within 0.3 s) | Start recording. The first space is removed from the draft |
+| Say **Go go go** | Send the message up to the command, even in review mode |
 | Space, Space again | Stop and send the message |
 | Enter | Stop and send the message |
 | Shift+Enter or Ctrl+J | Insert a newline without stopping |
@@ -51,7 +52,8 @@ A single space still types a space. New recognition results update the
 unmodified part of the transcript without replacing your corrections.
 Opening search, history, or the external editor ends dictation and keeps
 what is visible, without sending it. To review after stopping, set
-`"submit": false` and press Enter when you're ready to send.
+`"submit": false` and press Enter when you’re ready to send. The spoken
+**Go go go** command still sends immediately.
 
 While you dictate, a blinking 🎤 replaces the normal cursor. A spinner
 appears while Coder finishes transcribing. Typing, moving the cursor or
@@ -64,11 +66,26 @@ blinking ◉ instead.
 The `● REC` footer shows elapsed time and eight volume readings per second
 of audio. The current phrase is dimmed until a pause confirms it.
 
-Coder uses Whisper's automatic language detection for each phrase and
-transcribes without translating. No words send a message by default.
-To stop by voice, set `voice.stop_words` to phrases you choose, for
-example `["send it"]`. Say one at the end of a phrase and pause.
-Coder removes the command and follows your `submit` setting.
+### Send by voice
+
+Say **Go go go** while recording. For example, “Please review the parser.
+Go, go, go! Ignore this part” sends **Please review the parser.** Coder
+stops on the first recognized match, removes the command and all later
+speech, and submits the edited draft once. No extra key or pause is needed
+if a live recognition update catches the command.
+
+- Capitalization and punctuation between words don’t matter. The three
+  words can span pauses. “Cargo”, “going” and “go go” don’t trigger it.
+- A trailing “go” or “go go” may stay hidden until you say another word or
+  stop recording. If you only say the command, nothing is sent and your
+  typed draft stays in place.
+- Only recognized speech counts. Type or paste the phrase to include it
+  literally. File transcription does not execute the command.
+
+Whisper still detects the language for each phrase without translating.
+To add other stop phrases, set `voice.stop_words`, for example `["send it"]`.
+Unlike **Go go go**, these must come at the end of a phrase and follow
+`submit` rather than forcing a send.
 
 Whisper decodes whole windows rather than a live stream. Coder re-reads the
 phrase you are saying about every two seconds and fixes it when you pause,
@@ -115,10 +132,10 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 |---|---|
 | `language` | ISO code such as `ru` or `en`, or `auto` (default) to detect each phrase |
 | `emoji_cursor` | Use 🎤 instead of ◉. Defaults to `true` except when `TERM` is `linux` or `dumb` |
-| `submit` | `false` inserts the text into the draft for editing instead of sending it |
+| `submit` | `false` keeps ordinary stops in the editor. **Go go go** still sends |
 | `trigger` | `double-space` (default) or `ctrl+space`, which starts and stops with one press |
 | `double_tap_ms` | Longest gap between the two spaces, 100 to 1000 ms |
-| `stop_words` | Optional spoken commands that stop dictation. `[]` (default) disables them |
+| `stop_words` | Additional stop phrases. `[]` (default) leaves only **Go go go** |
 | `silence_stop_ms` | End the dictation after this much silence, in ms. `0` (default) waits for a key |
 | `partial_ms` | How often provisional text is refreshed. `0` shows text only after pauses |
 | `pause_ms` | Silence that closes a phrase |

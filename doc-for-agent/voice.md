@@ -75,7 +75,7 @@ go to stderr, which `coder` discards unless `CODER_VOICE_LOG` names a file.
 | `recording` | Input open |
 | `level {rms, voice}` | Eight per second of isolated audio, from the ingest thread, so the meter moves while Whisper is busy |
 | `partial {text, stable}` | Dictation so far; `text[..stable]` is committed and never changes |
-| `final {text, reason}` | `stop`, `stop_word`, `silence`, `no_speech` or `limit` |
+| `final {text, reason}` | `stop`, `submit`, `stop_word`, `silence`, `no_speech` or `limit` |
 | `error {message, fatal}` | `fatal` means the helper exits |
 | `progress {done, total}`, `downloaded` | From `coder-voice download` |
 
@@ -175,10 +175,20 @@ bracketed markers and long, punctuated short-word loops without a phrase blackli
 The composer does not inject folder names or coding vocabulary. Neither
 partials nor committed phrases feed back into decoding after a pause, to
 limit [repetition loops](https://github.com/openai/whisper/blob/main/whisper/transcribe.py).
-Whisper detects each phrase by default and never translates. Stop words
-are opt-in. Matching uses Unicode word boundaries, lowercase and NFC,
-without stripping accents. `voice/src/spacing.rs` applies the same Unicode
+Whisper detects each phrase by default and never translates. Additional
+`stop_words` are opt-in suffixes. They use Unicode word boundaries, lowercase
+and NFC without stripping accents. `voice/src/spacing.rs` applies the same Unicode
 line-break classes to both phrase joins and insertions into the draft.
+
+`voice/src/submit.rs` scans only the combined recognized text, including
+previously committed phrases. The first three consecutive ASCII-case-insensitive
+`go` words end a live or committed decode with `final {reason: "submit"}`.
+Keep the text before that run, trimming dangling separators as for stop words.
+This check precedes custom stop words. Hold back ambiguous trailing command
+words in previews so an edit cannot lock them into the draft. A normal stop
+restores incomplete commands. Live cleanup preserves repeated `go` words for
+this check; standalone `transcribe` retains its existing cleanup and never
+executes commands.
 
 Threads: stdin reader → main (owns the cpal stream) → ingest (convert, VAD,
 levels) → dictation (Whisper). Control messages travel through the ingest
@@ -216,8 +226,11 @@ Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
   rewrote it. Esc or Ctrl+C removes only speech-owned bytes. Switching drafts
   detaches without submitting the visible text or targeting a new prompt.
 - A `final` applies only to an open recording, after any pending `cancelled`
-  acknowledgments. With `submit`, the ordinary Enter path sends the edited
-  draft once. `voiceEdits` checks draft and submission text as code points.
+  acknowledgments. A nonempty `submit` final uses the ordinary Enter path
+  even if `voice.submit` is false, without changing the setting. Other finals
+  honor the setting. An empty spoken prefix never sends an existing draft.
+  `voiceSubmit` compares the scanner and terminal send buffer with Lean, including
+  duplicate and stale finals. `voiceEdits` checks live edits as code points.
 
 ## Model hosting and release
 
