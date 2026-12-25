@@ -107,6 +107,7 @@ import Coder.Manual
 import Coder.Draft
 import Coder.Switch
 import Coder.Preferences
+import Coder.SharedVoice
 import Coder.Voice
 import Coder.Login
 import Coder.Connection

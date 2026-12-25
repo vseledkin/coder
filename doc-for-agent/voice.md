@@ -19,6 +19,39 @@ mode ends, and a native crash cannot end the session. `coder` finds it via
 `voice.helper`, `CODER_VOICE_HELPER`, the directory of the running
 executable, then `PATH`.
 
+## Proposed shared helper (Lean only)
+
+[SharedVoice.lean](../verification/Coder/SharedVoice.lean) models a future
+supervisor. **Today each voice-enabled TUI still owns a `serve` child.**
+Three simultaneous release helpers on an M5 Pro using the same synthetic
+WAV and pinned weights each reported about 1,900 MiB RSS when ready, and
+about 1,920 MiB after stopping. Launch to `ready` took 5.7–5.9 s. Summed
+RSS can double-count shared pages; these are not measured savings.
+
+The proposed unit of sharing is one user, trusted Coder home, compatible
+protocol and model pair. Enabling voice alone does not load either model.
+
+- The first recording request reserves the worker while it loads. Only its
+  matching `ready` opens capture. Competing requests get `busy`, not a queue
+  that could activate the microphone after the user switched terminals.
+- Each recording has a new ticket bound to the authenticated connection.
+  Stop keeps the reservation through final decoding. A final releases the
+  worker only after per-recording state has been reset. Cancellation, `/voice
+  off` or a disconnect discards outstanding results and blocks reuse until
+  cleanup is acknowledged. Late messages cannot control another recording.
+- With no owner, models stay warm through 300,000 ms of idle time. The first
+  elapsed-time update beyond that exits the worker, even if TUIs are open.
+  The next recording request starts it again. Loading, recording, finishing
+  and cleanup are not idle. A failed worker must exit before a fresh launch.
+
+The singleton proof counts launch and exit effects over every finite event
+history. It assumes a serialized supervisor, not a race-free OS implementation.
+Rust still needs a private local endpoint, exclusive startup through shutdown,
+monotonic timeout delivery even without traffic, fresh tickets across restarts,
+and a way to detect disconnects and failed cleanup. Keep language and stop
+settings per recording, and route level events and transcripts only to the
+owner. The current Rust conformance gate does not test this future service.
+
 ## Helper protocol
 
 `coder-voice serve --model PATH [--sha1 HEX] [--language L] [--partial-ms N] [--pause-ms N]
