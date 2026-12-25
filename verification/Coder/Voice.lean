@@ -1,10 +1,10 @@
 /- Voice dictation in the composer (`/voice`, src/terminal/voice.rs).
    A double tap of Space starts a recording and the next double tap stops
    it. The first space of a pair is typed like any space and taken back when
-   the second one arrives within the window. While a dictation is open the
-   draft is never edited. The final text is appended to the draft and, with
-   `submit`, sent as one message. Esc cancels and keeps the draft. The model
-   keeps the cursor at the end of the draft; times are milliseconds. -/
+   the second one arrives within the window. Ordinary editing stays active
+   through the final decode. The trigger model places the cursor at the end
+   of a space-separated draft; Live models edits around a revisable span.
+   Times are milliseconds. -/
 namespace Coder.Voice
 
 /-- The checksum-pinned Whisper model has an exact size even before the
@@ -107,11 +107,6 @@ inductive Event
   /-- The helper's final text for the open dictation. -/
   | final (text : List Char)
 
-def within (s : State) (t : Nat) : Bool :=
-  match s.tap with
-  | some (first, _) => first ≤ t && t ≤ first + s.window
-  | none => false
-
 /-- A second tap pairs with the first only where the first left the cursor. -/
 def paired (s : State) (t : Nat) : Bool :=
   match s.tap with
@@ -138,13 +133,10 @@ def step (s : State) : Event → State
       if paired s t then {s with phase := .recording, draft := s.draft.dropLast, tap := none}
       else {s with draft := s.draft ++ [' '], tap := some (t, s.draft.length + 1)}
     | .recording =>
-      if within s t then {s with phase := .finishing, tap := none}
-      else {s with tap := some (t, 0)}
-    | .finishing => s
-  | .key c =>
-    match s.phase with
-    | .ready => {s with draft := s.draft ++ [c], tap := none}
-    | _ => s
+      if paired s t then {s with phase := .finishing, draft := s.draft.dropLast, tap := none}
+      else {s with draft := s.draft ++ [' '], tap := some (t, s.draft.length + 1)}
+    | .finishing => {s with draft := s.draft ++ [' '], tap := none}
+  | .key c => {s with draft := s.draft ++ [c], tap := none}
   | .escape =>
     match s.phase with
     | .ready => s
@@ -170,31 +162,33 @@ theorem slow_taps_type_two_spaces (d : List Char) (t₁ t₂ : Nat) (slow : t₁
   have : ¬ t₂ ≤ t₁ + 300 := Nat.not_le.mpr slow
   simp [step, paired, this]
 
-def quiet : Event → Bool
-  | .space _ | .key _ => true
-  | _ => false
+theorem editing_keeps_phase (s : State) (c : Char) :
+    (step s (.key c)).draft = s.draft ++ [c] ∧ (step s (.key c)).phase = s.phase ∧
+      (step s (.key c)).sent = s.sent ∧ (step s (.key c)).tap = none := by
+  simp [step]
 
-theorem open_dictation_freezes_draft (s : State) (es : List Event)
-    (h : s.phase ≠ .ready) (q : es.all quiet) :
-    (es.foldl step s).draft = s.draft ∧ (es.foldl step s).phase ≠ .ready := by
-  induction es generalizing s with
-  | nil => exact ⟨rfl, h⟩
-  | cons e rest ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at q
-    obtain ⟨qe, qr⟩ := q
-    have next : (step s e).draft = s.draft ∧ (step s e).phase ≠ .ready := by
-      cases e with
-      | space t =>
-        cases hp : s.phase with
-        | ready => exact absurd hp h
-        | recording => simp only [step, hp]; split <;> simp
-        | finishing => simp [step, hp]
-      | key c => cases hp : s.phase <;> simp_all [step]
-      | escape => simp [quiet] at qe
-      | final _ => simp [quiet] at qe
-    obtain ⟨d, p⟩ := next
-    have := ih (step s e) p qr
-    simpa [List.foldl_cons, d] using this
+theorem open_single_space_types (s : State) (t : Nat) (idle : s.tap = none) :
+    (step s (.space t)).draft = s.draft ++ [' '] ∧ (step s (.space t)).phase = s.phase := by
+  cases h : s.phase <;> simp [step, h, paired, idle]
+
+theorem double_tap_finishes_and_keeps_edits (d : List Char) (t₁ t₂ : Nat)
+    (h₁ : t₁ ≤ t₂) (h₂ : t₂ ≤ t₁ + 300) :
+    let s := step (step {draft := d, phase := .recording} (.space t₁)) (.space t₂)
+    s.phase = .finishing ∧ s.draft = d ∧ s.sent = [] := by
+  simp [step, paired, h₁, h₂]
+
+/-- Only the live span may change. Both sides belong to the editor. -/
+structure Live where
+  left : List Char
+  speech : List Char
+  right : List Char := []
+
+def Live.render (v : Live) := v.left ++ v.speech ++ v.right
+
+def Live.revise (v : Live) (speech : List Char) := {v with speech}
+
+theorem revision_preserves_edits (v : Live) (first last : List Char) :
+    ((v.revise first).revise last).render = v.left ++ last ++ v.right := rfl
 
 theorem cancel_keeps_draft (s : State) (h : s.phase ≠ .ready) :
     (step s .escape).draft = s.draft ∧ (step s .escape).phase = .ready ∧
@@ -234,7 +228,7 @@ def runs : List (String × List String) :=
   , typed [.space 0, .space 10, .final "привет мир".toList] {submit := false} ]
 
 example : runs =
-    [("", ["fix привет мир"]), ("a  ", []), ("q", []), ("привет мир", [])] := by
+    [("", ["fixx привет мир"]), ("a  ", []), ("q", []), ("привет мир", [])] := by
   native_decide
 
 end Coder.Voice
@@ -265,3 +259,16 @@ def Coder.voiceOff : List (List Nat) :=
 def Coder.voiceFrontend : List (List Nat) :=
   [false, true].flatMap fun installed =>
     [none, some false, some true].map (Voice.frontend installed)
+
+/-- Keystrokes before the first partial, correction of a word, editing either
+    side while decoding, and the draft and send buffers after the final. -/
+def Coder.voiceEdits : List (List Nat) :=
+  [false, true].flatMap fun submit =>
+    let started := ("fix".toList.map Voice.Event.key ++ [Voice.Event.space 0, Voice.Event.space 50, Voice.Event.key 'x']).foldl
+      Voice.step {}
+    let corrected := Voice.join started.draft.dropLast ("café".toList.dropLast ++ ['é'])
+    let v : Voice.Live := {left := corrected, speech := " test".toList}
+    let edited := {v with left := 'F' :: v.left.drop 1, right := " متن".toList}
+    let result := (edited.revise " tests".toList).render
+    let final := Voice.finish {phase := .finishing, submit := submit} result
+    [started.draft, v.render, final.draft, final.sent.flatten].map (·.map Char.toNat)

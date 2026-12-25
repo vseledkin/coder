@@ -2,7 +2,7 @@
 
 [All guides](README.md)
 
-Dictate a message instead of typing it. Coder recognizes speech on your
+Dictate and type in the same message. Coder recognizes speech on your
 own computer with OpenAI's Whisper large-v3-turbo model. Audio never leaves
 the machine and no account is needed.
 
@@ -42,17 +42,25 @@ sends or queues a message.
 | Space, Space (within 0.3 s) | Start recording. The first space is removed from the draft |
 | Space, Space again | Stop and send the message |
 | Enter | Stop and send the message |
-| Esc or Ctrl+C | Cancel. The draft stays as it was |
+| Shift+Enter or Ctrl+J | Insert a newline without stopping |
+| Esc or Ctrl+C | Cancel dictation and keep manual edits |
 
-A single space still types a space, so you can keep typing in voice mode.
-While you record, the footer shows a blinking `● REC`, a level meter that
-follows your microphone and the elapsed time. Recognized text appears in
-the draft as you speak: phrases already closed by a pause in the normal
-accent colour, the phrase still being recognized dimmed.
+The transcript is editable while you record and while the footer says
+`transcribing`. Move the cursor, correct words, paste, undo, or type normally.
+A single space still types a space. New recognition results update the
+unmodified part of the transcript without replacing your corrections.
+Opening search, history, or the external editor ends dictation and keeps
+what is visible, without sending it. To review after stopping, set
+`"submit": false` and press Enter when you're ready to send.
 
-You can also end a dictation by voice. Say **готово**, **отправь** or
-**send it** at the end of a phrase and pause; the word is removed and the
-message is sent.
+The `● REC` footer shows the input level and elapsed time. The current
+phrase is dimmed until a pause confirms it.
+
+Coder uses Whisper's automatic language detection for each phrase and
+transcribes without translating. No words send a message by default.
+To stop by voice, set `voice.stop_words` to phrases you choose, for
+example `["send it"]`. Say one at the end of a phrase and pause.
+Coder removes the command and follows your `submit` setting.
 
 Whisper decodes whole windows rather than a live stream. Coder re-reads the
 phrase you are saying about every two seconds and fixes it when you pause,
@@ -72,9 +80,8 @@ there is no bypass, including when you select a custom Whisper model.
 Coder, run `/voice`, and approve any missing weights. Both networks run
 locally after setup. Sending a message still sends its text to your provider.
 
-Noise suppression can remove quiet speech. For mostly Russian speech with
-English technical terms, try `"language": "ru"` rather than detecting the
-language after every pause. Set `"submit": false` to review before sending.
+Noise suppression can remove quiet speech. If Whisper frequently guesses
+the wrong language, set `language` to its ISO code instead of `auto`.
 
 ## Settings
 
@@ -83,11 +90,11 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 ```json
 {
   "voice": {
-    "language": "ru",
+    "language": "auto",
     "submit": true,
     "trigger": "double-space",
     "double_tap_ms": 300,
-    "stop_words": ["готово", "отправь", "send it"],
+    "stop_words": [],
     "silence_stop_ms": 0,
     "partial_ms": 2000,
     "pause_ms": 700
@@ -101,7 +108,7 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 | `submit` | `false` inserts the text into the draft for editing instead of sending it |
 | `trigger` | `double-space` (default) or `ctrl+space`, which starts and stops with one press |
 | `double_tap_ms` | Longest gap between the two spaces, 100 to 1000 ms |
-| `stop_words` | Words that end and send the dictation. `[]` turns them off |
+| `stop_words` | Optional spoken commands that stop dictation. `[]` (default) disables them |
 | `silence_stop_ms` | End the dictation after this much silence, in ms. `0` (default) waits for a key |
 | `partial_ms` | How often provisional text is refreshed. `0` shows text only after pauses |
 | `pause_ms` | Silence that closes a phrase |
@@ -126,5 +133,5 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 To check recognition without the terminal UI:
 
 ```sh
-coder-voice transcribe --model ~/.coder/models/ggml-large-v3-turbo-q5_0.bin --language ru note.wav
+coder-voice transcribe --model ~/.coder/models/ggml-large-v3-turbo-q5_0.bin --language auto note.wav
 ```

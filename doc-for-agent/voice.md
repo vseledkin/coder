@@ -1,6 +1,7 @@
 # Voice input internals
 
 User guide: [doc-for-human/voice.md](../doc-for-human/voice.md).
+See the [inference measurements and experiments](voice-performance.md).
 
 ## Layout
 
@@ -8,7 +9,7 @@ User guide: [doc-for-human/voice.md](../doc-for-human/voice.md).
 |---|---|---|
 | Composer integration | `src/terminal/voice.rs` | `/voice`, double-tap trigger, footer meter, provisional text, submit |
 | Setup dialog | `src/terminal/voice/setup.rs` | Consent, clickable buttons, download progress and cancellation |
-| Rendering hooks | `src/terminal/view.rs` (`composer`, `footer`), `src/terminal/activity.rs` | Splice the partial at the cursor; redraw every 80 ms while animating |
+| Rendering hooks | `src/terminal/view.rs` (`composer`, `footer`), `src/terminal/activity.rs` | Highlight the live editor span; redraw every 80 ms while animating |
 | Helper binary | `voice/` (workspace member `coder-voice`) | Microphone, resampling, VAD, Whisper, model download |
 | Model | `verification/Coder/Voice.lean` | Trigger and draft invariants, audited in `Audit.lean` |
 
@@ -52,7 +53,8 @@ consent, repair uses the ordinary verified download and replacement path.
 
 `coder-voice download --dest PATH --sha1 HEX URL...` tries each URL, resumes
 `PATH.bin.part` with a Range request and renames only after the SHA-1
-matches. `coder-voice transcribe --model PATH FILE.wav` decodes a file once.
+matches. `coder-voice transcribe --model PATH FILE.wav` checks the same minimum
+amount of detected speech before decoding a file once.
 
 ## Required local isolation
 
@@ -97,12 +99,15 @@ decoded once more with temperature fallback; its text is committed. While a
 phrase is open it is re-decoded every `partial_ms` without fallback, and
 only when no captured audio is waiting, so a slow CPU spends its time on
 committed phrases. Phrases with less than 160 ms of speech are never sent
-to Whisper, which hallucinates on silence; `text::clean` also drops known
-silence hallucinations, bracketed markers and long trailing filler loops.
+to Whisper, which hallucinates on silence; `text::clean` also drops
+bracketed markers and long, punctuated short-word loops without a phrase blacklist.
 The composer does not inject folder names or coding vocabulary. Neither
 partials nor committed phrases feed back into decoding after a pause, to
-limit [repetition loops](https://github.com/openai/whisper/blob/main/whisper/transcribe.py). Stop words are matched as
-whole trailing words after normalization (case, punctuation, ё→е).
+limit [repetition loops](https://github.com/openai/whisper/blob/main/whisper/transcribe.py).
+Whisper detects each phrase by default and never translates. Stop words
+are opt-in. Matching uses Unicode word boundaries, lowercase and NFC,
+without stripping accents. `voice/src/spacing.rs` applies the same Unicode
+line-break classes to both phrase joins and insertions into the draft.
 
 Threads: stdin reader → main (owns the cpal stream) → ingest (convert, VAD,
 levels) → dictation (Whisper). Control messages travel through the ingest
@@ -119,13 +124,17 @@ Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
 - In `Ready`, a space types normally and remembers `(time, cursor after it)`.
   A second space within `double_tap_ms` at that cursor removes the first
   and starts recording. Any other key clears the pending tap.
-- While `Recording` or `Finishing`, keys never edit the draft. A double
-  space or Enter stops; Esc or Ctrl+C cancels and restores phase `Ready`.
-- A `final` is applied only while a dictation is open, so a result that
-  crosses a cancel is dropped. Text is joined to the draft with one space;
-  with `submit` the composer's own Enter path sends it.
-- Voice keys are skipped in vi normal mode, in prompts (history, search)
-  and while a foreground shell runs.
+- During recording, the same double tap or plain Enter stops dictation.
+  Repeated Enter during final decoding cannot send early. The other editor
+  keys, modified Enter and paste take their usual paths in both phases.
+- `src/terminal/voice/live.rs` tracks speech-owned byte ranges in the draft
+  and undo snapshots. Edits through the live span lock the visible wording.
+  Revisions resume after that prefix or its Unicode word count if the decoder
+  rewrote it. Esc or Ctrl+C removes only speech-owned bytes. Switching drafts
+  detaches without submitting the visible text or targeting a new prompt.
+- A `final` applies only to an open recording, after any pending `cancelled`
+  acknowledgments. With `submit`, the ordinary Enter path sends the edited
+  draft once. `voiceEdits` checks draft and submission text as code points.
 
 ## Model hosting and release
 
@@ -148,5 +157,5 @@ be up to 2 GiB.
   which Coder does not request.
 - No pinned SHA-256: whisper.cpp publishes SHA-1 only. Record the SHA-256
   printed by the publish script when the release exists.
-- Recognition quality and latency of q5_0 on CPU-only Linux and on M-series
-  Macs are not measured.
+- Broad recognition quality and latency testing on CPU-only Linux and
+  across different Apple Silicon generations.

@@ -2,7 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{Screen, paste_labels::Mark};
+use super::{Screen, paste_labels::Mark, voice::Speech};
 use std::{collections::VecDeque, mem};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,16 +23,26 @@ pub(super) struct Saved {
     scroll_anchor: Option<super::view::ScrollAnchor>,
 }
 
-type Snapshot = (String, usize, Vec<Mark>);
+type Snapshot = (String, usize, Vec<Mark>, Option<Speech>);
 
 #[derive(Default)]
 pub(super) struct Edits {
+    pub(super) speech: Option<Speech>,
     undo: VecDeque<Snapshot>,
     redo: Vec<Snapshot>,
     pub(super) marks: Vec<Mark>,
     pub(super) last_cut: Option<crossterm::event::KeyCode>,
     pub(super) typing: bool,
     pub(super) drop_path: Option<super::input::DropPath>,
+}
+
+impl Edits {
+    pub(super) fn end_speech(&mut self, discard: bool) {
+        // Never resurrect canceled speech through Undo or Redo.
+        let finish = |snapshot: &mut Snapshot| snapshot.3.take().is_none() || !discard;
+        self.undo.retain_mut(finish);
+        self.redo.retain_mut(finish);
+    }
 }
 
 impl Screen {
@@ -51,6 +61,9 @@ impl Screen {
         self.checkpoint(false);
         let start = self.before(mid);
         let swapped = format!("{}{}", &self.input[mid..end], &self.input[start..mid]);
+        if let Some(speech) = &mut self.edits.speech {
+            speech.edit(start..end, swapped.len());
+        }
         self.input.replace_range(start..end, &swapped);
         let boundary = start + (end - mid);
         for mark in &mut self.edits.marks {
@@ -71,34 +84,39 @@ impl Screen {
             edits.redo.clear();
             // Retain one large draft, but avoid multiplying it on every edit.
             let mut bytes = self.input.len();
-            for (text, _, _) in &edits.undo {
+            for (text, ..) in &edits.undo {
                 bytes += text.len();
             }
             while edits.undo.len() >= 100 || bytes > 4 * 1024 * 1024 {
-                let Some((old, _, _)) = edits.undo.pop_front() else {
+                let Some((old, ..)) = edits.undo.pop_front() else {
                     break;
                 };
                 bytes -= old.len();
             }
-            edits
-                .undo
-                .push_back((self.input.clone(), self.cursor, edits.marks.clone()));
+            edits.undo.push_back((
+                self.input.clone(),
+                self.cursor,
+                edits.marks.clone(),
+                edits.speech.clone(),
+            ));
         }
     }
 
     pub(super) fn undo(&mut self, redo: bool) {
         let edits = &mut self.edits;
-        let Some((text, cursor, marks)) = (if redo {
+        let Some((text, cursor, marks, speech)) = (if redo {
             edits.redo.pop()
         } else {
             edits.undo.pop_back()
         }) else {
             return;
         };
+        let undo_preview = edits.speech.is_some() && speech.is_none();
         let prior = (
             mem::replace(&mut self.input, text),
             mem::replace(&mut self.cursor, cursor),
             mem::replace(&mut edits.marks, marks),
+            mem::replace(&mut edits.speech, speech),
         );
         if redo {
             edits.undo.push_back(prior);
@@ -106,6 +124,9 @@ impl Screen {
             edits.redo.push(prior);
         }
         edits.typing = false;
+        if undo_preview {
+            self.voice_detach();
+        }
         self.cursor = self.edge(self.cursor, true);
         self.selected = 0;
     }
@@ -115,6 +136,7 @@ impl Screen {
     }
 
     pub(super) fn open_prompt(&mut self, kind: Prompt) {
+        self.voice_detach();
         self.close_prompt();
         self.saved = Some(Saved {
             kind,

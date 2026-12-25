@@ -622,6 +622,7 @@ dependencies = [
  "glob",
  "google-cloud-auth",
  "icu_normalizer",
+ "icu_properties",
  "imagesize",
  "ipnet",
  "libtest-mimic",
@@ -696,12 +697,15 @@ dependencies = [
  "cpal",
  "earshot",
  "hound",
+ "icu_normalizer",
+ "icu_properties",
  "reqwest 0.12.28",
  "rustfft",
  "serde",
  "serde_json",
  "sha1 0.11.0",
  "sha2",
+ "unicode-segmentation",
  "whisper-rs",
 ]
 

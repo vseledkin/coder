@@ -8,6 +8,9 @@ repository = "https://github.com/vseledkin/coder"
 publish = false
 
 [dependencies]
+icu_properties.workspace = true
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+unicode-segmentation = "1"
 anyhow = "1"
 cpal = "0.18"
 earshot = "2"

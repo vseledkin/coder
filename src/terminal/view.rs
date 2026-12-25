@@ -266,32 +266,13 @@ impl Screen {
         let mut cursor = None;
         let mut text = String::new();
         let (shown, at) = self.display_draft();
-        // Show dictation in progress at the cursor: committed phrases in the
-        // text colour, the phrase still being recognized dimmed.
-        let (shown, at, voice) = if self.voice.partial.is_empty() {
-            (shown, at, None)
-        } else {
-            let lead = if shown[..at]
-                .chars()
-                .next_back()
-                .is_some_and(|c| !c.is_whitespace())
-            {
-                " "
-            } else {
-                ""
-            };
-            let partial = &self.voice.partial;
-            let mut spliced = shown.into_owned();
-            spliced.insert_str(at, &format!("{lead}{partial}"));
-            let start = at + lead.len();
-            let stable = start + self.voice.stable;
-            let end = start + partial.len();
-            (
-                std::borrow::Cow::Owned(spliced),
-                end,
-                Some((start, stable, end)),
-            )
-        };
+        // Folded paste labels have display offsets rather than draft offsets.
+        let voice = self
+            .edits
+            .speech
+            .as_ref()
+            .filter(|_| matches!(shown, std::borrow::Cow::Borrowed(_)))
+            .map(super::voice::Speech::highlight);
         let color = |i: usize| match voice {
             Some((start, stable, end)) if i >= start && i < end => {
                 if i < stable {

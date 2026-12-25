@@ -68,7 +68,7 @@ impl Default for Settings {
     }
 }
 
-fn samples(ms: u64) -> usize {
+pub(crate) fn samples(ms: u64) -> usize {
     usize::try_from(ms).unwrap_or(usize::MAX / RATE) * RATE / 1000
 }
 

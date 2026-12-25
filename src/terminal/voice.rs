@@ -12,7 +12,12 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod live;
 mod setup;
+#[path = "../../voice/src/spacing.rs"]
+mod spacing;
+
+pub(super) use live::Speech;
 
 use super::Screen;
 use crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
@@ -94,7 +99,7 @@ impl Default for Settings {
             submit: true,
             trigger: "double-space".into(),
             double_tap_ms: 300,
-            stop_words: vec!["готово".into(), "отправь".into(), "send it".into()],
+            stop_words: Vec::new(),
             silence_stop_ms: 0,
             partial_ms: 2_000,
             pause_ms: 700,
@@ -284,9 +289,9 @@ pub(crate) struct Voice {
     /// Recent input levels, newest last, from 0 to 1.
     pub levels: VecDeque<f32>,
     pub speaking: bool,
-    /// Provisional dictation text and the length of its committed prefix.
-    pub partial: String,
-    pub stable: usize,
+
+    /// A canceled recording can deliver late results before its acknowledgement.
+    cancelling: usize,
     pub progress: (u64, u64),
     /// Which managed model the setup dialog is displaying.
     setting_up_isolator: bool,
@@ -309,9 +314,11 @@ impl Voice {
         self.phase != Phase::Off
     }
 
+    pub(super) fn clear_tap(&mut self) {
+        self.tap = None;
+    }
+
     fn reset_recording(&mut self) {
-        self.partial.clear();
-        self.stable = 0;
         self.levels.clear();
         self.speaking = false;
         self.started = None;
@@ -449,6 +456,8 @@ impl Screen {
     }
 
     fn voice_off(&mut self) {
+        self.end_speech(true);
+        self.voice.cancelling = 0;
         self.voice.helper = None;
         self.voice.phase = Phase::Off;
         self.voice.reset_recording();
@@ -554,11 +563,24 @@ impl Screen {
         self.voice_send(json!({"type": "stop"}));
     }
 
-    fn voice_cancel(&mut self) {
+    /// Changing drafts must never apply a pending final to a different input.
+    pub(super) fn voice_detach(&mut self) {
+        if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
+            self.voice_close(false);
+        }
+    }
+
+    fn voice_close(&mut self, discard: bool) {
         self.voice_send(json!({"type": "cancel"}));
+        if self.voice.helper.is_some() {
+            self.voice.cancelling += 1;
+        }
+        self.end_speech(discard);
         self.voice.reset_recording();
         self.voice.phase = Phase::Ready;
-        self.flash = Some((Instant::now(), "  Dictation cancelled".into()));
+        if discard {
+            self.flash = Some((Instant::now(), "  Dictation cancelled".into()));
+        }
     }
 
     /// Apply helper events. Returns whether anything visible changed.
@@ -614,10 +636,10 @@ impl Screen {
                     self.voice.speaking = voice;
                 }
             }
+            Event::Partial { .. } | Event::Final { .. } if self.voice.cancelling > 0 => {}
             Event::Partial { text, stable } => {
                 if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
-                    self.voice.stable = stable.min(text.len());
-                    self.voice.partial = super::clean(&text);
+                    self.voice_revision(super::clean(&text).trim(), stable);
                 }
             }
             // A final that crosses a cancel belongs to a dictation that is
@@ -628,7 +650,7 @@ impl Screen {
                 self.voice_final(&text, &reason, tx, cancel);
             }
             Event::Final { .. } => {}
-            Event::Cancelled => {}
+            Event::Cancelled => self.voice.cancelling = self.voice.cancelling.saturating_sub(1),
             Event::Progress { done, total } => self.voice.progress = (done, total),
             Event::Downloaded {} => {
                 self.voice.helper = None;
@@ -655,6 +677,7 @@ impl Screen {
                 }
                 self.notice(format!("voice · {}", super::clean(&message)), true);
                 if self.voice.phase == Phase::Recording && message.contains("microphone") {
+                    self.end_speech(true);
                     self.voice.reset_recording();
                     self.voice.phase = Phase::Ready;
                 }
@@ -679,6 +702,10 @@ impl Screen {
         cancel: &std::sync::atomic::AtomicBool,
     ) {
         let text = super::clean(text).trim().to_owned();
+        if !text.is_empty() {
+            self.voice_revision(&text, text.len());
+        }
+        self.end_speech(text.is_empty());
         self.voice.reset_recording();
         if self.voice.phase != Phase::Off {
             self.voice.phase = Phase::Ready;
@@ -692,91 +719,68 @@ impl Screen {
             self.flash = Some((Instant::now(), note.into()));
             return;
         }
-        if self.input[..self.cursor]
-            .chars()
-            .next_back()
-            .is_some_and(|c| !c.is_whitespace())
-        {
-            self.insert(" ");
-        }
-        self.insert(&text);
-        if self.voice.settings.submit {
+        if self.voice.settings.submit && !self.input.trim().is_empty() {
             self.menu_closed = true;
             self.key(KeyEvent::new(K::Enter, M::NONE), tx, cancel);
         }
     }
 
-    /// Give voice mode the first look at a key. Returns `Some(keep_running)`
-    /// when voice mode consumed the key.
-    pub(super) fn voice_key(
-        &mut self,
-        k: KeyEvent,
-        tx: &mpsc::Sender<super::Input>,
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> Option<bool> {
+    /// Consume only recording controls; route editing to the ordinary composer.
+    pub(super) fn voice_key(&mut self, k: KeyEvent) -> bool {
         let ctrl = k.modifiers.contains(M::CONTROL);
         let plain_space = k.code == K::Char(' ') && !k.modifiers.intersects(M::CONTROL | M::ALT);
         let ctrl_space = k.code == K::Null || (ctrl && k.code == K::Char(' '));
-        let double_tap = Duration::from_millis(self.voice.settings.double_tap_ms);
+        let recording = self.voice.phase == Phase::Recording;
         let by_ctrl = self.voice.settings.trigger == "ctrl+space";
         match self.voice.phase {
-            Phase::Off | Phase::Loading => None,
-            // The setup dialog handles its own mouse and keyboard events.
-            Phase::Consent { .. } | Phase::Downloading => Some(true),
+            Phase::Off | Phase::Loading => return false,
+            Phase::Consent { .. } | Phase::Downloading => return true,
             Phase::Recording | Phase::Finishing => {
                 if k.code == K::Esc || (ctrl && k.code == K::Char('c')) {
-                    self.voice_cancel();
-                } else if self.voice.phase == Phase::Recording {
-                    if k.code == K::Enter || (by_ctrl && ctrl_space) {
-                        self.voice_stop();
-                    } else if plain_space && !by_ctrl {
-                        let now = Instant::now();
-                        if self
-                            .voice
-                            .tap
-                            .is_some_and(|(at, _)| now.duration_since(at) <= double_tap)
-                        {
-                            self.voice_stop();
-                        } else {
-                            self.voice.tap = Some((now, 0));
-                        }
-                    }
+                    self.voice_close(true);
+                    return true;
                 }
-                // Other keys wait: the draft is not edited while dictating.
-                Some(true)
+                if (k.code == K::Enter && k.modifiers.is_empty()) || (by_ctrl && ctrl_space) {
+                    if recording {
+                        self.voice_stop();
+                    }
+                    return true;
+                }
+                if !recording {
+                    return false;
+                }
             }
             Phase::Ready => {
                 if self.prompt().is_some() || self.foreground.is_some() {
-                    return None;
+                    return false;
                 }
-                if by_ctrl {
-                    if ctrl_space {
-                        self.voice_start();
-                        return Some(true);
-                    }
-                    return None;
-                }
-                if !plain_space || self.normal {
-                    self.voice.tap = None;
-                    return None;
-                }
-                let now = Instant::now();
-                if let Some((at, after)) = self.voice.tap.take()
-                    && now.duration_since(at) <= double_tap
-                    && after == self.cursor
-                    && self.input[..self.cursor].ends_with(' ')
-                {
-                    // Take back the first space of the double tap.
-                    self.replace_text(self.cursor - 1..self.cursor, "");
-                    self.cursor -= 1;
+                if by_ctrl && ctrl_space {
                     self.voice_start();
-                    let _ = (tx, cancel);
-                    return Some(true);
+                    return true;
                 }
-                self.voice.tap = Some((now, self.cursor + 1));
-                None
             }
         }
+        if by_ctrl || !plain_space || self.normal {
+            self.voice.tap = None;
+            return false;
+        }
+        let now = Instant::now();
+        if let Some((at, after)) = self.voice.tap.take()
+            && now.duration_since(at) <= Duration::from_millis(self.voice.settings.double_tap_ms)
+            && after == self.cursor
+            && self.input[..self.cursor].ends_with(' ')
+        {
+            self.replace_text(self.cursor - 1..self.cursor, "");
+            self.cursor -= 1;
+            if recording {
+                self.voice_stop();
+            } else {
+                self.voice_start();
+            }
+            return true;
+        }
+        self.voice.tap = Some((now, self.cursor + 1));
+        false
     }
 
     /// The footer while voice mode has something to say, or `None` to show
@@ -878,7 +882,7 @@ mod tests {
     fn key(s: &mut Screen, code: K, tx: &mpsc::Sender<crate::terminal::Input>) {
         let cancel = AtomicBool::new(false);
         let k = KeyEvent::new(code, M::NONE);
-        if s.voice_key(k, tx, &cancel).is_none() {
+        if !s.voice_key(k) {
             assert!(s.key(k, tx, &cancel));
         }
     }
@@ -1213,6 +1217,8 @@ cat >/dev/null
                 )
                 .unwrap();
                 assert_eq!(start, json!({"type":"start"}));
+                assert!(args.contains("--language\nauto\n"));
+                assert!(!args.contains("--stop-word"));
                 assert!(isolated, "legacy settings cannot bypass isolation");
                 assert!(
                     args.lines()
@@ -1239,18 +1245,141 @@ cat >/dev/null
             s.input, "fix",
             "the first space of the double tap is taken back"
         );
-        wait_for(&mut s, &tx, |s| !s.voice.partial.is_empty());
+        wait_for(&mut s, &tx, |s| s.edits.speech.is_some());
         assert_eq!(s.voice.levels.len(), 1);
-        // Keys other than the trigger do not edit the draft while recording.
+        // Ordinary keys edit the same text the user sees.
         key(&mut s, K::Char('x'), &tx);
-        assert_eq!(s.input, "fix");
+        assert_eq!(s.input, "fix привет мирx");
         key(&mut s, K::Char(' '), &tx);
         key(&mut s, K::Char(' '), &tx);
         assert_eq!(s.voice.phase, Phase::Finishing);
         wait_for(&mut s, &tx, |s| s.voice.phase == Phase::Ready);
         let sent = rx.try_recv().expect("the dictation is sent");
-        assert_eq!(sent.text, "fix привет мир");
+        assert_eq!(sent.text, "fix привет мирx");
         assert!(s.input.is_empty());
+    }
+
+    #[test]
+    fn live_edits_survive_revisions_and_finish() {
+        let mut rows = Vec::new();
+        for submit in [false, true] {
+            let mut s = Screen::default();
+            s.voice.settings.submit = submit;
+            s.voice.phase = Phase::Ready;
+            let (tx, rx) = mpsc::channel();
+            let cancel = AtomicBool::new(false);
+            for ch in "fix  x".chars() {
+                key(&mut s, K::Char(ch), &tx);
+            }
+            assert_eq!(s.voice.phase, Phase::Recording);
+            assert_eq!(s.input, "fixx");
+            rows.push(s.input.chars().map(u32::from).collect::<Vec<_>>());
+            key(&mut s, K::Backspace, &tx);
+            let partial = |text: &str| Event::Partial {
+                text: text.into(),
+                stable: 0,
+            };
+            s.voice_event(partial("café"), &tx, &cancel);
+            key(&mut s, K::Backspace, &tx);
+            key(&mut s, K::Char('é'), &tx);
+            s.voice_event(partial("cafe test"), &tx, &cancel);
+            assert_eq!(s.input, "fix café test");
+            rows.push(s.input.chars().map(u32::from).collect());
+            key(&mut s, K::Home, &tx);
+            key(&mut s, K::Delete, &tx);
+            key(&mut s, K::Char('F'), &tx);
+            key(&mut s, K::End, &tx);
+            key(&mut s, K::Enter, &tx);
+            assert_eq!(s.voice.phase, Phase::Finishing);
+            key(&mut s, K::Char(' '), &tx);
+            s.paste("متن");
+            key(&mut s, K::Enter, &tx);
+            assert!(rx.try_recv().is_err());
+            s.voice_event(
+                Event::Final {
+                    text: "cafe tests".into(),
+                    reason: "stop".into(),
+                },
+                &tx,
+                &cancel,
+            );
+            let sent = rx.try_iter().map(|m| m.text).collect::<Vec<_>>();
+            assert_eq!(sent.len(), usize::from(submit));
+            assert_eq!(sent.first().unwrap_or(&s.input), "Fix café tests متن");
+            rows.push(s.input.chars().map(u32::from).collect());
+            rows.push(sent.join("\n").chars().map(u32::from).collect());
+        }
+        crate::receipts::observe("voiceEdits.json", &rows);
+    }
+
+    #[test]
+    fn cancel_keeps_keyboard_and_paste_edits_only() {
+        let (tx, rx) = mpsc::channel();
+        let mut s = Screen::default();
+        s.set_input("base".into());
+        s.voice_start();
+        s.voice_revision("你好", 0);
+        assert_eq!(s.input, "base你好");
+        key(&mut s, K::Left, &tx);
+        s.paste("🦀");
+        key(&mut s, K::Home, &tx);
+        key(&mut s, K::Delete, &tx);
+        key(&mut s, K::Char('B'), &tx);
+        s.voice_revision("你好世界", 0);
+        assert_eq!(s.input, "Base你🦀好世界");
+        assert_eq!(s.cursor, 1);
+        key(&mut s, K::Esc, &tx);
+        assert_eq!(s.input, "Base🦀");
+        assert_eq!(s.cursor, 1);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn editing_shortcuts_and_prompt_do_not_send_live_text() {
+        let (tx, rx) = mpsc::channel();
+        let mut s = Screen::default();
+        s.voice.phase = Phase::Ready;
+        s.voice.settings.trigger = "ctrl+space".into();
+        let cancel = AtomicBool::new(false);
+        let modified = |s: &mut Screen, code, mods| {
+            let k = KeyEvent::new(code, mods);
+            if !s.voice_key(k) {
+                assert!(s.key(k, &tx, &cancel));
+            }
+        };
+        modified(&mut s, K::Char(' '), M::CONTROL);
+        s.voice_revision("one two", 0);
+        modified(&mut s, K::Char('w'), M::CONTROL);
+        assert_eq!(s.input, "one ");
+        modified(&mut s, K::Char('_'), M::CONTROL);
+        assert_eq!(s.input, "one two");
+        modified(&mut s, K::Enter, M::SHIFT);
+        key(&mut s, K::Char('a'), &tx);
+        s.voice_revision("one three", 0);
+        assert_eq!(s.input, "one three\na");
+        modified(&mut s, K::Char('f'), M::CONTROL);
+        key(&mut s, K::Char('z'), &tx);
+        s.voice_event(
+            Event::Final {
+                text: "late".into(),
+                reason: "stop".into(),
+            },
+            &tx,
+            &cancel,
+        );
+        assert_eq!(s.input, "z");
+        key(&mut s, K::Esc, &tx);
+        assert_eq!(s.input, "one three\na");
+        assert!(rx.try_recv().is_err());
+
+        s.voice.settings.trigger = "double-space".into();
+        s.voice_start();
+        key(&mut s, K::Char(' '), &tx);
+        s.voice_revision("開始", 0);
+        s.voice_revision("開始します", 0);
+        key(&mut s, K::Char(' '), &tx);
+        assert_eq!(s.voice.phase, Phase::Finishing);
+        assert_eq!(s.input, "one three\na開始します");
     }
 
     #[test]
@@ -1277,11 +1406,11 @@ cat >/dev/null
         key(&mut s, K::Char('q'), &tx);
         key(&mut s, K::Char(' '), &tx);
         key(&mut s, K::Char(' '), &tx);
-        wait_for(&mut s, &tx, |s| !s.voice.partial.is_empty());
+        wait_for(&mut s, &tx, |s| s.edits.speech.is_some());
         key(&mut s, K::Esc, &tx);
         assert_eq!(s.voice.phase, Phase::Ready);
         assert_eq!(s.input, "q");
-        assert!(s.voice.partial.is_empty());
+        assert!(s.edits.speech.is_none());
         assert!(rx.try_recv().is_err());
     }
 
@@ -1304,7 +1433,7 @@ cat >/dev/null
         let (tx, _rx) = mpsc::channel();
         key(&mut s, K::Char(' '), &tx);
         key(&mut s, K::Char(' '), &tx);
-        wait_for(&mut s, &tx, |s| !s.voice.partial.is_empty());
+        wait_for(&mut s, &tx, |s| s.edits.speech.is_some());
         let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 12))
             .expect("test terminal");
         terminal

@@ -264,6 +264,7 @@ impl Screen {
         true
     }
     pub(super) fn set_input(&mut self, s: String) {
+        self.voice_detach();
         self.edits = Default::default();
         self.vi.pending = Default::default();
         self.column = None;
@@ -289,7 +290,7 @@ impl Screen {
 
     // An edit can join the text on either side of it into a single glyph.
     // Keep the cursor after that glyph, even when it extends into the suffix.
-    fn align_cursor(&mut self) {
+    pub(super) fn align_cursor(&mut self) {
         if self.cursor == 0 || self.cursor == self.input.len() {
             return;
         }
@@ -356,6 +357,7 @@ impl Screen {
     }
 
     pub(super) fn paste(&mut self, text: &str) {
+        self.voice.clear_tap();
         self.edits.last_cut = None;
         if self.prompt().is_some() {
             self.checkpoint(false);
@@ -601,6 +603,7 @@ impl Screen {
         if (previous && index == 0) || (!previous && index == n) {
             return;
         }
+        self.voice_detach();
         let next = if previous {
             index.saturating_sub(1)
         } else {

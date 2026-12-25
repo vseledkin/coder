@@ -1,43 +1,18 @@
-//! Clean Whisper output: drop non-speech markers and known silence
-//! hallucinations, join phrases and find a trailing stop word.
+//! Clean non-speech markers, join phrases, and match opt-in spoken commands.
 
-/// Phrases Whisper tends to invent on silence or noise. A phrase whose whole
-/// text matches one of these (ignoring case and punctuation) is dropped.
-const HALLUCINATIONS: &[&str] = &[
-    "thank you",
-    "thanks for watching",
-    "thank you for watching",
-    "please subscribe",
-    "subtitles by the amara org community",
-    "you",
-    "продолжение следует",
-    "спасибо за просмотр",
-    "субтитры сделал dimatorzok",
-    "субтитры создавал dimatorzok",
-    "редактор субтитров а синецкая корректор а егорова",
-    "подписывайтесь на канал",
-];
+// Rust guideline compliant 2026-08-12
 
-/// Normalize for comparisons: lowercase letters and digits separated by
-/// single spaces. `ё` folds to `е` so a stop word matches either spelling.
-pub fn normalize(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for word in text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-    {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        for ch in word.chars().flat_map(char::to_lowercase) {
-            out.push(if ch == 'ё' { 'е' } else { ch });
-        }
-    }
-    out
+use icu_normalizer::ComposingNormalizer;
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Compare canonically equivalent spellings without dropping accents or marks.
+fn normalize(word: &str) -> String {
+    ComposingNormalizer::new_nfc()
+        .normalize(&word.to_lowercase())
+        .into_owned()
 }
 
-/// Remove bracketed non-speech markers such as `[BLANK_AUDIO]`, `(музыка)`
-/// or `*laughs*`, collapse whitespace and drop known hallucinations.
+/// Remove bracketed non-speech markers and collapse whitespace.
 pub fn clean(raw: &str) -> String {
     let mut kept = String::with_capacity(raw.len());
     let mut depth = 0usize;
@@ -53,65 +28,58 @@ pub fn clean(raw: &str) -> String {
     }
     let text = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let text = without_filler_loop(&text);
-    let norm = normalize(text);
-    if norm.is_empty() || HALLUCINATIONS.contains(&norm.as_str()) {
-        return String::new();
+    if text.chars().any(char::is_alphanumeric) {
+        text.to_owned()
+    } else {
+        String::new()
     }
-    text.to_owned()
 }
 
-/// Discard a repetitive filler tail, not an arbitrary repeated identifier,
-/// number, or a real sentence following a repetition. A short sign-off is a
-/// common continuation of this failure on background noise.
+/// Remove a punctuated loop of five or more identical short words at the
+/// end, optionally followed by a single closing word. Do not blacklist
+/// real phrases or strip bare repeated identifiers or numbers.
 fn without_filler_loop(text: &str) -> &str {
-    let words = word_spans(text);
-    let mut tail = words.iter().rev().peekable();
-    if tail
-        .peek()
-        .is_some_and(|(_, w)| w.eq_ignore_ascii_case("bye"))
-    {
-        tail.next();
-    }
-    let Some((_, last)) = tail.peek() else {
-        return text;
-    };
-    let filler = normalize(last);
-    if !matches!(filler.as_str(), "well" | "uh" | "um" | "ну" | "эм") {
-        return text;
-    }
-    let mut start = text.len();
-    let mut run = 0;
-    for &(offset, word) in tail {
-        if normalize(word) != filler {
+    let words: Vec<_> = text.unicode_word_indices().collect();
+    for skip in [0, 1] {
+        if words.len() < 5 + skip {
             break;
         }
-        start = offset;
-        run += 1;
+        let tail = &words[..words.len() - skip];
+        let (mut start, last) = tail[tail.len() - 1];
+        if last.graphemes(true).count() > 4 || last.chars().any(|c| c.is_numeric() || c == '_') {
+            continue;
+        }
+        let repeated = normalize(last);
+        let mut count = 1;
+        for &(offset, word) in tail[..tail.len() - 1].iter().rev() {
+            if text[offset + word.len()..start].trim().is_empty() || normalize(word) != repeated {
+                break;
+            }
+            start = offset;
+            count += 1;
+        }
+        if count >= 5 {
+            return text[..start].trim_end();
+        }
     }
-    if run >= 5 {
-        text[..start].trim_end()
-    } else {
-        text
-    }
+    text
 }
 
-/// Join two phrases with one space.
+/// Join recognized phrases without forcing a space at every pause.
 pub fn join(left: &str, right: &str) -> String {
-    match (left.is_empty(), right.is_empty()) {
-        (true, _) => right.to_owned(),
-        (_, true) => left.to_owned(),
-        _ => format!("{left} {right}"),
-    }
+    format!("{left}{}{right}", crate::spacing::separator(left, right))
 }
 
 /// If `text` ends with one of `stop_words` (as whole words, ignoring case
 /// and punctuation), return the text before it with trailing punctuation
 /// and spaces removed.
 pub fn strip_stop_word(text: &str, stop_words: &[String]) -> Option<String> {
-    let words: Vec<(usize, &str)> = word_spans(text);
+    if stop_words.is_empty() {
+        return None;
+    }
+    let words: Vec<_> = text.unicode_word_indices().collect();
     for stop in stop_words {
-        let stop = normalize(stop);
-        let wanted: Vec<&str> = stop.split(' ').filter(|w| !w.is_empty()).collect();
+        let wanted: Vec<_> = stop.unicode_words().map(normalize).collect();
         if wanted.is_empty() || wanted.len() > words.len() {
             continue;
         }
@@ -134,26 +102,6 @@ fn is_soft_punctuation(c: char) -> bool {
     matches!(c, ',' | ';' | ':' | '-' | '—' | '–' | '…')
 }
 
-/// Byte offsets and text of each alphanumeric word.
-fn word_spans(text: &str) -> Vec<(usize, &str)> {
-    let mut spans = vec![];
-    let mut start = None;
-    for (i, ch) in text.char_indices() {
-        match (ch.is_alphanumeric(), start) {
-            (true, None) => start = Some(i),
-            (false, Some(s)) => {
-                spans.push((s, &text[s..i]));
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(s) = start {
-        spans.push((s, &text[s..]));
-    }
-    spans
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,14 +111,14 @@ mod tests {
     }
 
     #[test]
-    fn cleans_markers_and_hallucinations() {
+    fn cleans_markers_without_discarding_real_phrases() {
         assert_eq!(clean(" [BLANK_AUDIO] "), "");
-        assert_eq!(clean("Продолжение следует..."), "");
+        assert_eq!(clean("Продолжение следует..."), "Продолжение следует...");
         assert_eq!(
             clean("Fix the (inaudible) parser  now"),
             "Fix the parser now"
         );
-        assert_eq!(clean("Thank you."), "");
+        assert_eq!(clean("Thank you."), "Thank you.");
         assert_eq!(clean("Thank you, it works."), "Thank you, it works.");
     }
 
@@ -209,8 +157,30 @@ mod tests {
     }
 
     #[test]
-    fn stop_word_ignores_yo() {
-        let stops = words(&["всё"]);
-        assert_eq!(strip_stop_word("Это все", &stops).as_deref(), Some("Это"));
+    fn stop_words_respect_unicode_boundaries_and_accents() {
+        let stops = words(&["всё", "envoyé", "送信", "भेजें"]);
+        assert_eq!(strip_stop_word("Это все", &stops), None);
+        for (text, kept) in [
+            ("Это всё", "Это"),
+            ("oui envoye\u{301}", "oui"),
+            ("本文送信", "本文"),
+            ("पाठ भेजें", "पाठ"),
+        ] {
+            assert_eq!(strip_stop_word(text, &stops).as_deref(), Some(kept));
+        }
+    }
+
+    #[test]
+    fn joins_phrases_without_assuming_spaces() {
+        for (a, b, expected) in [
+            ("你好", "世界", "你好世界"),
+            ("続け", "ます", "続けます"),
+            ("ทด", "สอบ", "ทดสอบ"),
+            ("صباح", "الخير", "صباح الخير"),
+            ("देखो", "यहाँ", "देखो यहाँ"),
+            ("hello", ",", "hello,"),
+        ] {
+            assert_eq!(join(a, b), expected);
+        }
     }
 }

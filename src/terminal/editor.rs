@@ -53,6 +53,7 @@ fn command(raw: &str, path: &Path, draft: Option<&str>) -> io::Result<Command> {
 
 impl Screen {
     pub(super) fn editor(&mut self) -> io::Result<()> {
+        self.voice_detach();
         let mut file = tempfile::Builder::new().suffix(".md").tempfile()?;
         file.write_all(self.input.as_bytes())?;
         self.external_editor(file.path(), true)?;

@@ -1368,13 +1368,7 @@ impl Screen {
             }
             match event {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
-                    if let Some(keep_running) = self.voice_key(k, &tx, &cancel) {
-                        if !keep_running {
-                            return Ok(());
-                        }
-                        continue;
-                    }
-                    if self.capture_drop(k, first_in_batch) {
+                    if self.voice_key(k) || self.capture_drop(k, first_in_batch) {
                         continue;
                     }
                     if !self.key(k, &tx, &cancel) {

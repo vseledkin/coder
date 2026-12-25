@@ -8,6 +8,7 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
+icu_properties = { version = "2", default-features = false, features = ["compiled_data"] }
 scope-window = { path = "crates/scope-window" }
 coder-observe = { path = "crates/coder-observe" }
 eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
@@ -31,6 +32,7 @@ codegen-units = 1
 strip = "symbols"
 
 [dependencies]
+icu_properties.workspace = true
 scope-window.workspace = true
 sigil-lang.workspace = true
 sigil-runtime.workspace = true

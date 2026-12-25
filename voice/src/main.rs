@@ -19,6 +19,7 @@ mod download;
 mod engine;
 mod isolation;
 mod protocol;
+mod spacing;
 mod text;
 
 use anyhow::{Context, Result, bail};
@@ -171,7 +172,13 @@ fn transcribe(o: Options) -> Result<()> {
     }
     pcm.extend(frontend.end(true)?);
     let started = std::time::Instant::now();
-    let text = whisper.transcribe(&pcm, "", false)?;
+    // Use the live speech threshold before decoding a file, too. Whisper
+    // can produce high-confidence words in any language on pure silence.
+    let text = if contains_speech(&pcm, o.settings.min_speech_ms) {
+        whisper.transcribe(&pcm, "", false)?
+    } else {
+        String::new()
+    };
     eprintln!(
         "coder-voice: {:.1} s of audio in {:.2} s",
         pcm.len() as f64 / dictation::RATE as f64,
@@ -179,6 +186,20 @@ fn transcribe(o: Options) -> Result<()> {
     );
     println!("{}", text::clean(&text));
     Ok(())
+}
+
+fn contains_speech(pcm: &[f32], minimum_ms: u64) -> bool {
+    let mut detector = earshot::Detector::default();
+    let mut voiced = 0;
+    for frame in pcm.as_chunks::<FRAME>().0 {
+        if detector.predict(&frame[..]).is_voice() {
+            voiced += FRAME;
+            if voiced >= dictation::samples(minimum_ms) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn download(o: &Options, expected: &str) -> Result<()> {
@@ -501,5 +522,16 @@ fn work(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn silent_file_never_reaches_whisper() {
+        assert!(!super::contains_speech(
+            &vec![0.; super::dictation::RATE * 5],
+            super::dictation::Settings::default().min_speech_ms
+        ));
     }
 }
