@@ -27,6 +27,7 @@ mod theme;
 mod transcript;
 mod vi;
 mod view;
+mod voice;
 mod vt;
 
 use crate::{config::Route, session::Session};
@@ -805,6 +806,7 @@ struct Screen {
     compacting: bool,
     edit: Option<(Instant, f64, f64)>,
     height: usize,
+    voice: voice::Voice,
 }
 
 fn terminal_controls() -> &'static regex::Regex {
@@ -1075,7 +1077,10 @@ impl Screen {
                 self.index = None;
                 self.edit = None;
             }
-            Update::Status(s) => self.status = s,
+            Update::Status(s) => {
+                self.status = s;
+                self.voice_restore();
+            }
             Update::Scope(request) => self.scope = request,
             Update::Picker(entries) => {
                 self.session_picker = entries;
@@ -1206,6 +1211,7 @@ impl Screen {
             if !self.apply_updates(&rx, &tx, &mut dirty) {
                 return Ok(());
             }
+            dirty |= self.poll_voice(&tx, &cancel);
             if self.waiting_for_question
                 || (self.dialog.is_none()
                     && self.status.model.is_empty()
@@ -1359,6 +1365,12 @@ impl Screen {
             }
             match event {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
+                    if let Some(keep_running) = self.voice_key(k, &tx, &cancel) {
+                        if !keep_running {
+                            return Ok(());
+                        }
+                        continue;
+                    }
                     if self.capture_drop(k, first_in_batch) {
                         continue;
                     }

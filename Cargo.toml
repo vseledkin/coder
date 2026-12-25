@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sigil-lang", "crates/sigil-runtime", "crates/coder-observe", "crates/coder-scope", "crates/scope-window"]
+members = ["crates/sigil-lang", "crates/sigil-runtime", "crates/coder-observe", "crates/coder-scope", "crates/scope-window", "voice"]
 default-members = ["."]
 resolver = "3"
 

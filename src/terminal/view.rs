@@ -266,12 +266,53 @@ impl Screen {
         let mut cursor = None;
         let mut text = String::new();
         let (shown, at) = self.display_draft();
+        // Show dictation in progress at the cursor: committed phrases in the
+        // text colour, the phrase still being recognized dimmed.
+        let (shown, at, voice) = if self.voice.partial.is_empty() {
+            (shown, at, None)
+        } else {
+            let lead = if shown[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| !c.is_whitespace())
+            {
+                " "
+            } else {
+                ""
+            };
+            let partial = &self.voice.partial;
+            let mut spliced = shown.into_owned();
+            spliced.insert_str(at, &format!("{lead}{partial}"));
+            let start = at + lead.len();
+            let stable = start + self.voice.stable;
+            let end = start + partial.len();
+            (
+                std::borrow::Cow::Owned(spliced),
+                end,
+                Some((start, stable, end)),
+            )
+        };
+        let color = |i: usize| match voice {
+            Some((start, stable, end)) if i >= start && i < end => {
+                if i < stable {
+                    p.accent
+                } else {
+                    p.dim
+                }
+            }
+            _ => p.text,
+        };
+        let mut current = p.text;
         for (i, ch) in shown.grapheme_indices(true) {
+            if color(i) != current {
+                row.push_span(std::mem::take(&mut text).fg(current));
+                current = color(i);
+            }
             if x + ch.width() > w || ch == "\n" {
                 if ch == "\n" && i == at {
                     cursor = Some((x.min(w - 1), rows.len()));
                 }
-                row.push_span(std::mem::take(&mut text).fg(p.text));
+                row.push_span(std::mem::take(&mut text).fg(current));
                 rows.push(row);
                 row = Row::from("  ");
                 x = 2;
@@ -290,8 +331,8 @@ impl Screen {
                 x += ch.width();
             }
         }
-        row.push_span(text.fg(p.text));
-        if self.input.is_empty() && self.prompt().is_none() {
+        row.push_span(text.fg(current));
+        if self.input.is_empty() && self.prompt().is_none() && voice.is_none() {
             let tip = if self.foreground.is_some() {
                 "Running shell command"
             } else if self.busy.is_some() {
@@ -339,6 +380,9 @@ impl Screen {
         if self.confirming_ctrl_c() {
             return Row::from(fit("  Press Ctrl-C again to quit", w)).fg(p.accent);
         }
+        if let Some(row) = self.voice_footer(w, Instant::now()) {
+            return row;
+        }
         if self.confirming_quit() {
             return Row::from(fit(
                 "  Ctrl-D again to stop and quit · Esc stops this turn",
@@ -362,6 +406,8 @@ impl Screen {
             "NORMAL · i to insert".into()
         } else if self.shell_mode() {
             "! shell · the model sees the output · !! keeps it private".into()
+        } else if let Some(hint) = self.voice_hint() {
+            hint.into()
         } else if self.busy.is_some() {
             "enter queues a message".into()
         } else {

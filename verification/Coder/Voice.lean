@@ -1,0 +1,181 @@
+/- Voice dictation in the composer (`/voice`, src/terminal/voice.rs).
+   A double tap of Space starts a recording and the next double tap stops
+   it. The first space of a pair is typed like any space and taken back when
+   the second one arrives within the window. While a dictation is open the
+   draft is never edited. The final text is appended to the draft and, with
+   `submit`, sent as one message. Esc cancels and keeps the draft. The model
+   keeps the cursor at the end of the draft; times are milliseconds. -/
+namespace Coder.Voice
+
+/-- Each helper owns a separate event queue. A verified download replaces
+    the downloader with the recognizer and its fresh queue. -/
+inductive HelperEvent | progress | downloaded | ready | exited
+
+inductive HelperPhase | downloading | loading | ready | off
+  deriving DecidableEq
+
+def pollHelper (phase : HelperPhase) (queue : List HelperEvent) : HelperPhase :=
+  match queue with
+  | [] => phase
+  | .exited :: _ => .off
+  | .downloaded :: _ => .loading
+  | .ready :: rest => pollHelper .ready rest
+  | .progress :: rest => pollHelper phase rest
+
+theorem downloader_exit_isolated (rest : List HelperEvent) :
+    let nextPhase := pollHelper .downloading (.downloaded :: .exited :: rest)
+    nextPhase = .loading ∧ pollHelper nextPhase [.ready] = .ready ∧
+    pollHelper nextPhase [.ready, .exited] = .off := by
+  exact ⟨rfl, rfl, rfl⟩
+
+inductive Phase | ready | recording | finishing
+  deriving DecidableEq
+
+structure State where
+  phase : Phase := .ready
+  draft : List Char := []
+  /-- Time of the first tap and the draft length right after it. -/
+  tap : Option (Nat × Nat) := none
+  sent : List (List Char) := []
+  submit : Bool := true
+  window : Nat := 300
+
+inductive Event
+  | space (t : Nat)
+  /-- Any other key that types a character in the composer. -/
+  | key (c : Char)
+  | escape
+  /-- The helper's final text for the open dictation. -/
+  | final (text : List Char)
+
+def within (s : State) (t : Nat) : Bool :=
+  match s.tap with
+  | some (first, _) => first ≤ t && t ≤ first + s.window
+  | none => false
+
+/-- A second tap pairs with the first only where the first left the cursor. -/
+def paired (s : State) (t : Nat) : Bool :=
+  match s.tap with
+  | some (first, len) => first ≤ t && t ≤ first + s.window && len == s.draft.length &&
+      s.draft.getLast? == some ' '
+  | none => false
+
+/-- The draft with dictated text appended, separated by one space. -/
+def join (draft text : List Char) : List Char :=
+  match draft.getLast? with
+  | some c => if c == ' ' then draft ++ text else draft ++ ' ' :: text
+  | none => text
+
+def finish (s : State) (text : List Char) : State :=
+  if text = [] then {s with phase := .ready, tap := none}
+  else if s.submit then
+    {s with phase := .ready, tap := none, draft := [], sent := s.sent ++ [join s.draft text]}
+  else {s with phase := .ready, tap := none, draft := join s.draft text}
+
+def step (s : State) : Event → State
+  | .space t =>
+    match s.phase with
+    | .ready =>
+      if paired s t then {s with phase := .recording, draft := s.draft.dropLast, tap := none}
+      else {s with draft := s.draft ++ [' '], tap := some (t, s.draft.length + 1)}
+    | .recording =>
+      if within s t then {s with phase := .finishing, tap := none}
+      else {s with tap := some (t, 0)}
+    | .finishing => s
+  | .key c =>
+    match s.phase with
+    | .ready => {s with draft := s.draft ++ [c], tap := none}
+    | _ => s
+  | .escape =>
+    match s.phase with
+    | .ready => s
+    | _ => {s with phase := .ready, tap := none}
+  | .final text =>
+    match s.phase with
+    | .ready => s
+    | _ => finish s text
+
+theorem single_space_types (s : State) (t : Nat) (h : s.phase = .ready) (idle : s.tap = none) :
+    (step s (.space t)).draft = s.draft ++ [' '] ∧ (step s (.space t)).phase = .ready := by
+  simp [step, h, paired, idle]
+
+theorem double_tap_starts_and_keeps_draft (d : List Char) (t₁ t₂ : Nat)
+    (h₁ : t₁ ≤ t₂) (h₂ : t₂ ≤ t₁ + 300) :
+    let s := step (step {draft := d} (.space t₁)) (.space t₂)
+    s.phase = .recording ∧ s.draft = d := by
+  simp [step, paired, h₁, h₂]
+
+theorem slow_taps_type_two_spaces (d : List Char) (t₁ t₂ : Nat) (slow : t₁ + 300 < t₂) :
+    let s := step (step {draft := d} (.space t₁)) (.space t₂)
+    s.phase = .ready ∧ s.draft = d ++ [' ', ' '] := by
+  have : ¬ t₂ ≤ t₁ + 300 := Nat.not_le.mpr slow
+  simp [step, paired, this]
+
+def quiet : Event → Bool
+  | .space _ | .key _ => true
+  | _ => false
+
+theorem open_dictation_freezes_draft (s : State) (es : List Event)
+    (h : s.phase ≠ .ready) (q : es.all quiet) :
+    (es.foldl step s).draft = s.draft ∧ (es.foldl step s).phase ≠ .ready := by
+  induction es generalizing s with
+  | nil => exact ⟨rfl, h⟩
+  | cons e rest ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at q
+    obtain ⟨qe, qr⟩ := q
+    have next : (step s e).draft = s.draft ∧ (step s e).phase ≠ .ready := by
+      cases e with
+      | space t =>
+        cases hp : s.phase with
+        | ready => exact absurd hp h
+        | recording => simp only [step, hp]; split <;> simp
+        | finishing => simp [step, hp]
+      | key c => cases hp : s.phase <;> simp_all [step]
+      | escape => simp [quiet] at qe
+      | final _ => simp [quiet] at qe
+    obtain ⟨d, p⟩ := next
+    have := ih (step s e) p qr
+    simpa [List.foldl_cons, d] using this
+
+theorem cancel_keeps_draft (s : State) (h : s.phase ≠ .ready) :
+    (step s .escape).draft = s.draft ∧ (step s .escape).phase = .ready ∧
+      (step s .escape).sent = s.sent := by
+  cases hp : s.phase <;> simp_all [step]
+
+theorem stale_final_ignored (s : State) (text : List Char) (h : s.phase = .ready) :
+    step s (.final text) = s := by
+  simp [step, h]
+
+theorem final_sends_once (s : State) (text : List Char)
+    (h : s.phase ≠ .ready) (some : text ≠ []) (send : s.submit = true) :
+    (step s (.final text)).sent = s.sent ++ [join s.draft text] ∧
+      (step s (.final text)).draft = [] ∧ (step s (.final text)).phase = .ready := by
+  cases hp : s.phase <;> simp_all [step, finish]
+
+theorem insert_only_keeps_text (s : State) (text : List Char)
+    (h : s.phase ≠ .ready) (send : s.submit = false) :
+    (step s (.final text)).sent = s.sent ∧
+      (step s (.final text)).draft = (if text = [] then s.draft else join s.draft text) := by
+  cases hp : s.phase <;> by_cases e : text = [] <;> simp_all [step, finish]
+
+theorem join_separates (d text : List Char) (c : Char) (h : c ≠ ' ') :
+    join (d ++ [c]) text = d ++ [c, ' '] ++ text := by
+  simp [join, h]
+
+-- The cases exercised by src/terminal/voice.rs tests, as receipts.
+def typed (es : List Event) (s : State := {}) : String × List String :=
+  let r := es.foldl step s
+  (String.ofList r.draft, r.sent.map String.ofList)
+
+def runs : List (String × List String) :=
+  [ typed ("fix".toList.map .key ++ [.space 0, .space 50, .key 'x', .space 900, .space 950,
+      .final "привет мир".toList])
+  , typed [.key 'a', .space 0, .space 350]
+  , typed [.key 'q', .space 0, .space 10, .escape]
+  , typed [.space 0, .space 10, .final "привет мир".toList] {submit := false} ]
+
+example : runs =
+    [("", ["fix привет мир"]), ("a  ", []), ("q", []), ("привет мир", [])] := by
+  native_decide
+
+end Coder.Voice

@@ -648,3 +648,14 @@ core compaction::sigil_summaries sigilWireSummaries
 core sigil_wire::histories sigilWire
 core sigil_tty_cancel::capped sigilTtyCap
 core sigil_wire::streams sigilWireStreams
+core terminal::voice::tests::double_space_records_and_second_double_space_sends
+core terminal::voice::tests::downloader_exit_does_not_stop_the_new_recognizer
+core terminal::voice::tests::escape_cancels_and_keeps_the_draft
+core terminal::voice::tests::final_after_cancel_is_ignored
+core terminal::voice::tests::helper_events_parse
+core terminal::voice::tests::insert_only_mode_keeps_text_in_the_draft
+core terminal::voice::tests::levels_map_to_bars
+core terminal::voice::tests::model_path_defaults_to_coder_home
+core terminal::voice::tests::recording_footer_shows_meter_and_partial_text
+core terminal::voice::tests::settings_defaults_and_overrides
+core terminal::voice::tests::slow_spaces_type_normally

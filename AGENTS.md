@@ -44,6 +44,15 @@ Use the applicable provider/model price tier; distinguish observed cache reads
 from projected reuse. Missing telemetry is unknown, not a zero-cost hit. Report
 cache reads, writes, output and cost per successful task, not token counts alone.
 
+## Voice input
+
+`/voice` runs Whisper in the separate `coder-voice` helper in [voice/](voice/).
+Read [doc-for-agent/voice.md](doc-for-agent/voice.md) before changing it,
+keep its protocol in step on both sides, and update
+[Voice.lean](verification/Coder/Voice.lean) when the composer's voice keys
+change. Build and test the helper with `./scripts/mbx-cargo test --locked -p coder-voice`; Linux
+needs `libasound2-dev` and CMake. Never commit model files.
+
 ## Public repository and releases
 
 Follow the [release guide](doc-for-human/release.md) and [security

@@ -16,6 +16,9 @@ For user-facing changes, update the relevant [human guide](../doc-for-human/READ
 alongside the code. Keep the root README short and follow the
 [documentation checks](../doc-for-human/development.md#maintain-the-guides).
 
+Voice dictation (`/voice` and the `coder-voice` helper) is described in
+[voice.md](voice.md).
+
 ## MBX-first Rust development
 
 Coder uses [Rust 1.100.1](../rust-toolchain.toml). Use the same version for
