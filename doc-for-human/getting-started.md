@@ -26,8 +26,8 @@ To upgrade, run `brew update` and `brew upgrade vseledkin/coder/coder-agent`.
 
 ## Install from a checkout
 
-Use Rust 1.100.1 with Cargo, a native linker, Make and CMake on macOS
-or Linux. Linux also needs pkg-config and ALSA development headers
+Use Rust 1.100.1 with Cargo, a native linker, Make and CMake 3.19 or newer
+on macOS or Linux. Linux also needs pkg-config and ALSA development headers
 (`libasound2-dev` on Debian or `alsa-lib-devel` on Fedora). Run this
 from the repository root:
 

@@ -96,8 +96,11 @@ install-scope:
 
 # Cargo installs one package per path, not the other workspace binaries.
 .PHONY: install-voice
+# Cargo does not track changes to the CMake project include of whisper-rs-sys.
+# Keep old native archives out of installs, including upgrades on a warm tree.
 install-voice:
-	$(CARGO) install --path voice --locked $(if $(filter Darwin,$(shell uname -s)),--features metal)
+	@set -eu; key=$$(cksum < voice/native/whisper.cmake | cut -d' ' -f1); \
+	$(CARGO) install --path voice --target-dir "$${CARGO_TARGET_DIR:-target}/voice-$$key" --locked $(if $(filter Darwin,$(shell uname -s)),--features metal)
 
 install: install-voice
 	$(CARGO) install --path . --locked

@@ -90,6 +90,44 @@ CODER_TEST_ISOLATOR="${CODER_HOME:-$HOME/.coder}/models/denoiser_realtime.safete
 and `CODER_TEST_REFERENCE`, WAV files containing input and the independently
 computed 48 kHz mono output with the default two-frame look-ahead.
 
+## Encoder reuse
+
+Build from the repository with CMake ≥3.19. `.cargo/config.toml` supplies
+`CMAKE_PROJECT_whisper.cpp_INCLUDE` only for the whisper.cpp CMake project.
+`voice/native/whisper.cmake` verifies both upstream translation units by
+SHA-256 (the Metal unit only on Metal builds) and compiles private copies.
+It does not change the Cargo registry. Review the corresponding upstream
+code and run the comparison again when changing either pin. `make install-voice`
+keys its target directory on this include, because Cargo does not track the
+file as a `whisper-rs-sys` build input. For direct Cargo development after
+changing the include, use fresh target and build directories.
+
+Automatic detection computes the encoder and cross-attention K/V for audio
+window zero. The hook reuses those tensors for the first decode only, when
+both contexts are default, offset is zero and no encoder, progress or abort
+callback can intervene. Explicit languages, subsequent windows and a new
+`full()` call always run their own encoder. It does not cache padding or
+assume a language on the next phrase. The second hook changes only the
+Metal compiler's capability test, preserving its unsupported-device fallback.
+
+Compare detected language, token IDs and timestamps against the original
+path by registering a harmless progress callback on a second Whisper state.
+Use a WAV of speech longer than one second. Both states receive exactly the
+same isolated PCM. No microphone is used. Do not assert timing in CI.
+
+```sh
+models="${CODER_HOME:-$HOME/.coder}/models"
+CODER_TEST_WHISPER="$models/ggml-large-v3-turbo-q5_0.bin" \
+CODER_TEST_ISOLATOR="$models/denoiser_realtime.safetensors" \
+CODER_TEST_MIX=/path/to/speech.wav \
+  mise exec -- ./scripts/mbx-cargo test --locked -p coder-voice --features metal \
+    automatic_decode_matches_two_pass_baseline -- --ignored --nocapture
+```
+
+Omit `--features metal` to test a CPU build. For a comparison with the
+unmodified dependency, build `6692784` separately and compare the same WAVs
+with the same models. See [the measurements](voice-performance.md).
+
 ## Pseudo-streaming
 
 `voice/src/dictation.rs` is pure and counts time in samples, so its tests use a

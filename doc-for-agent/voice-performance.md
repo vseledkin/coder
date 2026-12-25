@@ -2,9 +2,69 @@
 
 The target is **half the inference time for each model**, at unchanged
 recognition quality and without increasing the delay before editable text
-appears. This is an experiment, not a change to the shipping model settings.
+appears. Whisper meets the throughput target on the tested M5 Pro with
+language detection enabled. Isolation is faster but still short of 2×.
 
-## Measurements
+## Full-context implementation vs. `6692784`
+
+The current helper keeps the full 30 s context, detects each phrase's
+language and reuses only the **same call's** first encoding. No silence
+prefix, detected language, encoder output or transcript is cached across
+recordings. The Metal probe uses 16×16. Shared isolation projections fold
+contiguous positions into one matrix product without changing the 16-frame
+batch, F32 weights, attention history or look-ahead. See the
+[backend build and regression test](voice.md#encoder-reuse).
+
+Release builds on the same Apple M5 Pro with the same weights, Rust 1.100.1,
+20 ms input chunks and models already loaded. For each clip, discard the
+first of four calls, take the median of the next three and sum those medians.
+The speaker fixtures are synthetic, not live microphone recordings.
+
+| Stage | Paired input | Baseline | Optimized | Ratio |
+|---|---|---:|---:|---:|
+| Whisper only, automatic language, identical saved PCM | 9 clips | 8,175 ms | 2,533 ms | 3.23× |
+| Whisper after each build's isolation | 9 clips | 8,175 ms | 2,351 ms | 3.48× |
+| Inworld + spectral processing + conversion | Clean and noisy Russian | 2,483 ms | 1,809 ms | 1.37× |
+
+As a control, we alternated baseline → optimized → optimized → baseline
+on clean and noisy versions of the same 4.35 s phrase. Discarding each
+process's first run per clip left eight samples per clip per build. The
+sum of the two medians improved **3.35×** for Whisper and **1.30×** for
+isolation. All texts, language IDs and segment timestamps still matched.
+
+| Noisy clip, warmed | Baseline | Optimized |
+|---|---:|---:|
+| Isolation + resampling | 1,186 ms | 916 ms |
+| Automatic Whisper decoding | 879 ms | 263 ms |
+
+These are **stage** times, not an end-to-end latency claim. The fixed-PCM
+run isolates Whisper changes from differences in GGML arithmetic. For the
+second run the entire pipeline, including the flattened Rust projections,
+was active. The isolation stage was timed repeatedly only on the two Russian
+clips. The noisy fixture's relative waveform error against the independent
+reference was 0.4723% (below the existing 2% limit).
+
+- All nine clips matched baseline text, language IDs and segment times on
+  every run: Russian, French, Japanese, German, Mandarin, a short greeting,
+  a longer sentence and two noisy variants. This includes the baseline's
+  mistakes. Silence produced no text.
+- Three provisional decodes and two explicit-language decodes matched. An
+  explicit language already skips detection, so does not benefit from reuse.
+- A separate 35.9 s recording matched all eight segments across the window
+  boundary. A CPU-only control on clean Russian also matched. Single runs
+  on these edge cases are correctness checks, not throughput estimates.
+- A diagnostic build recorded successful `whisper_encode_internal` offsets
+  in 10 ms units: `[0]` for both automatic and explicit short-form recognition,
+  `[0, 2698]` for the long clip. These matched `Coder.Voice.encoderPasses`
+  using the stock window boundary. The counter was not in the timed builds.
+- A temporary `make install-voice` installation matched the stock texts on
+  clean and noisy Russian, Japanese, the multi-window recording and silence.
+
+## Earlier exploratory measurements
+
+The following experiments preceded implementation. In particular, short
+contexts, altered timestamps, F16 weight conversion, larger batches and
+unsafe layout changes are **not enabled**.
 
 Apple M5 Pro, release builds, Metal, Rust 1.100.1, `whisper-rs` 0.16.0
 and `whisper-rs-sys` 0.15.0. Both models stay resident. No microphone or
@@ -100,10 +160,11 @@ Replaying GGML's capability probe with verbose compiler diagnostics gave
 `At least one of M or N must be a multiple of 16`. In the bundled
 `whisper.cpp/ggml/src/ggml-metal/ggml-metal-device.m`, the F16 and BF16
 probes use `matmul2d_descriptor(8, 8, dynamic_extent)` and a 4×4 destination.
-An isolated copy with a 16×16 probe and matching destination passed the
+The initial experiment with a 16×16 probe and matching destination passed the
 check (`has tensor = true`). This changed the capability test, not the
-model architecture. Neither the registry source nor the shipping dependency
-was patched. Prefer a pinned upstream fix over modifying a local Cargo cache.
+model architecture. The current build applies that correction to a private
+build-tree copy. The Cargo registry stays untouched. Prefer a pinned
+upstream fix when available.
 
 The same research binary was run with and without
 `GGML_METAL_TENSOR_DISABLE=1`, holding 32-frame batching, F16 weights,
@@ -133,7 +194,7 @@ at transpose and concatenation boundaries hit a GGML contiguity assertion.
 Reject it. Use the backend's actual stride requirements, not just compatible
 shapes. A final stock baseline rerun measured 1,162 ms.
 
-**No tested configuration passed both 2× targets at unchanged quality.**
+**No exploratory configuration passed both 2× targets at unchanged quality.**
 Prioritize an upstream-compatible Metal probe fix, then optimize the shared
 projections at the existing 16-frame latency. Another 145 ms per clip would
 have to come off even the fastest measured isolation median. Profile the

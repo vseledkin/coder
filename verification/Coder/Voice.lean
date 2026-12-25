@@ -87,7 +87,28 @@ theorem isolation_required (legacy : Option Bool) :
 theorem isolation_never_bypassed (legacy : Option Bool) :
     frontend true legacy = [1, 1, 0] := rfl
 
+/-- An auto-detection pass encodes window zero. Reuse only for that window,
+    in this call, with unmodified context and no intervening callbacks. -/
+def encoderPasses (auto compatible : Bool) (windows : List Nat) : List Nat :=
+  match auto, compatible, windows with
+  | true, true, 0 :: tail => 0 :: tail
+  | true, _, ws => 0 :: ws
+  | false, _, ws => ws
+
+theorem one_encode_per_window (tail : List Nat) :
+    encoderPasses true true (0 :: tail) = 0 :: tail := rfl
+
+theorem explicit_language_no_reuse (compatible : Bool) (windows : List Nat) :
+    encoderPasses false compatible windows = windows := by cases compatible <;> rfl
+
+theorem incompatible_window_encodes_again (windows : List Nat) :
+    encoderPasses true false windows = 0 :: windows := rfl
+
+theorem offset_never_reuses_detection (n : Nat) (tail : List Nat) :
+    encoderPasses true true ((n + 1) :: tail) = 0 :: (n + 1) :: tail := rfl
+
 inductive Phase | ready | recording | finishing
+
   deriving DecidableEq
 
 structure State where

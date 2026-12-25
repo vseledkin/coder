@@ -295,7 +295,17 @@ impl Builder<'_> {
         // against the pinned checkpoint before constructing the product.
         unsafe {
             let w = self.weight(&format!("{name}{sep}weight"), &[(*x).ne[0], output])?;
-            let y = gg::ggml_mul_mat(self.ctx, w, x);
+            // The same weights apply to each position, unlike the independent
+            // band heads. Fold length and batch into one contiguous product
+            // without copying activations or waiting for another audio block.
+            let [width, length, batch, depth] = (*x).ne;
+            let y = if depth == 1 && batch > 1 && gg::ggml_is_contiguous(x) {
+                let flat = gg::ggml_reshape_2d(self.ctx, x, width, length * batch);
+                let product = gg::ggml_mul_mat(self.ctx, w, flat);
+                gg::ggml_reshape_3d(self.ctx, product, output, length, batch)
+            } else {
+                gg::ggml_mul_mat(self.ctx, w, x)
+            };
             if !bias {
                 return Ok(y);
             }
