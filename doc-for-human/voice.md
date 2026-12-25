@@ -31,9 +31,9 @@ leaves the file untouched. Custom `voice.model_path` files are not checked
 against the default checksum or offered automatic repair.
 
 Once the model loads, the footer shows `voice · double space to talk`.
-Voice mode stays on in later sessions until you run `/voice off`. This
-command stops the helper locally, even with a stray leading space. It never
-sends or queues a message.
+Voice mode stays on in later sessions until you turn it off. Type `/voice off`
+(even with a stray leading space) or say **Turn voice mode off** during
+dictation. Neither command sends or queues a message.
 
 ## Dictate
 
@@ -41,6 +41,8 @@ sends or queues a message.
 |---|---|
 | Space, Space (within 0.3 s) | Start recording. The first space is removed from the draft |
 | Say **Go go go** | Send the message up to the command, even in review mode |
+| Say **Delete the last two words** | Remove two dictated words and keep recording |
+| Say **Turn voice mode off** | Keep the draft without sending and disable voice mode |
 | Space, Space again | Stop and send the message |
 | Enter | Stop and send the message |
 | Shift+Enter or Ctrl+J | Insert a newline without stopping |
@@ -81,6 +83,35 @@ if a live recognition update catches the command.
   typed draft stays in place.
 - Only recognized speech counts. Type or paste the phrase to include it
   literally. File transcription does not execute the command.
+
+### Delete words or turn voice mode off
+
+Say **delete the last word** or **remove last two words**. With either
+verb, **the** is optional. Use English numbers from one through ninety-nine
+or a positive number in digits (for example, **delete last 3 words**).
+To remove one word, say **delete last word**.
+
+Recording continues, so you can correct yourself mid-sentence. Say
+“Review the old draft, delete last two words, new tests” to get
+**Review the new tests**. You can also chain several edits before sending.
+
+Only words from this recording are removed. Asking for more than you
+dictated won’t touch earlier, typed or pasted text.
+
+To keep your edited draft unsent, say:
+
+- **Turn voice mode off** or **turn off voice mode**
+- **Switch voice mode off** or **switch off voice mode**
+- **Disable voice mode** or **voice mode off**
+
+Short forms such as **turn voice off**, **turn off voice**, **switch voice off**,
+**switch off voice** and **disable voice** also work.
+
+The first **Go go go** or voice-off command wins. Later speech is ignored.
+Only live speech triggers commands, never typing, pasting or file transcription.
+
+Voice mode stays off until you run `/voice on`. Double-tap Space to resume
+dictation.
 
 Whisper still detects the language for each phrase without translating.
 To add other stop phrases, set `voice.stop_words`, for example `["send it"]`.
@@ -135,7 +166,7 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 | `submit` | `false` keeps ordinary stops in the editor. **Go go go** still sends |
 | `trigger` | `double-space` (default) or `ctrl+space`, which starts and stops with one press |
 | `double_tap_ms` | Longest gap between the two spaces, 100 to 1000 ms |
-| `stop_words` | Additional stop phrases. `[]` (default) leaves only **Go go go** |
+| `stop_words` | Additional stop phrases. `[]` (default) leaves the built-in commands active |
 | `silence_stop_ms` | End the dictation after this much silence, in ms. `0` (default) waits for a key |
 | `partial_ms` | How often provisional text is refreshed. `0` shows text only after pauses |
 | `pause_ms` | Silence that closes a phrase |

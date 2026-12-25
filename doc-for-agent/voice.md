@@ -74,8 +74,9 @@ go to stderr, which `coder` discards unless `CODER_VOICE_LOG` names a file.
 | `model_damaged` | Managed file failed the checksum before Whisper loaded. Close this helper and offer repair. |
 | `recording` | Input open |
 | `level {rms, voice}` | Eight per second of isolated audio, from the ingest thread, so the meter moves while Whisper is busy |
-| `partial {text, stable}` | Dictation so far; `text[..stable]` is committed and never changes |
-| `final {text, reason}` | `stop`, `submit`, `stop_word`, `silence`, `no_speech` or `limit` |
+| `partial {text, stable}` | Replacement transcript and confirmed UTF-8 byte count after edits |
+| `rewind {keep}` | Before a confirmed edit, retain at most `keep` locked dictated words (a word count, not a byte offset) |
+| `final {text, reason}` | `stop`, `submit`, `voice_off`, `stop_word`, `silence`, `no_speech` or `limit` |
 | `error {message, fatal}` | `fatal` means the helper exits |
 | `progress {done, total}`, `downloaded` | From `coder-voice download` |
 
@@ -180,22 +181,43 @@ Whisper detects each phrase by default and never translates. Additional
 and NFC without stripping accents. `voice/src/spacing.rs` applies the same Unicode
 line-break classes to both phrase joins and insertions into the draft.
 
-`voice/src/submit.rs` scans only the combined recognized text, including
-previously committed phrases. The first three consecutive ASCII-case-insensitive
-`go` words end a live or committed decode with `final {reason: "submit"}`.
-Keep the text before that run, trimming dangling separators as for stop words.
-This check precedes custom stop words. Hold back ambiguous trailing command
-words in previews so an edit cannot lock them into the draft. A normal stop
-restores incomplete commands. Live cleanup preserves repeated `go` words for
-this check; standalone `transcribe` retains its existing cleanup and never
-executes commands.
-
 Threads: stdin reader → main (owns the cpal stream) → ingest (convert, VAD,
 levels) → dictation (Whisper). Control messages travel through the ingest
 channel so `stop` always follows the last captured chunk. The meter groups
 2,000 samples at 16 kHz (125 ms) and carries any remainder into the next
 reading. Speech detection and dictation still receive every 256-sample
 frame. Isolation is batched, so consecutive readings may arrive together.
+
+## Spoken commands
+
+`voice/src/commands.rs` reduces each snapshot of the unedited recognized
+phrases and the current decode. Never feed a rendered preview back into the
+scanner. This prevents a repeated partial from deleting twice, allows a revised
+count to restore words, and prevents a deletion from joining separate `go`
+words into a send command. The scanner uses Unicode word boundaries and
+ASCII-insensitive command words. Retain incomplete command suffixes for an
+ordinary Stop, but keep them out of previews so editing cannot lock them in.
+Standalone `transcribe` never runs the scanner.
+
+- `delete` or `remove`, optional `the`, `last`, then `word` or a positive count
+  and `words` removes at most the available dictated words. Accept English
+  one through ninety-nine or decimal digits, and singular `one word`/`1 word`.
+  Use the original word offsets to retain spelling and punctuation. Recording
+  continues. An optional stop word must also end the unedited speech.
+- The first `go go go` or voice-off command ends the decode, even during a
+  partial. Drop the command and everything after it. `submit` explicitly sends;
+  `voice_off` detaches the draft and uses the local `/voice off` persistence
+  path, never Enter. See the [spoken variants](../doc-for-human/voice.md#delete-words-or-turn-voice-mode-off).
+- `rewind` precedes a confirmed partial or final only for newly completed
+  deletions. It shortens the locked prefix if necessary, leaving typed and
+  pasted bytes alone. Provisional revisions do not move that anchor. Cancelled
+  and stale recordings cannot apply a rewind. The following snapshot replaces
+  the live tail; `keep` is not an instruction to delete again.
+
+`Voice.Edit` proves the word-level rules. `voiceCommands` compares the real
+scanner and composer against Lean for deletion, command order, aliases and
+near misses. Helper tests separately cover VAD pauses, partial revisions,
+Unicode byte boundaries, and manual Stop.
 
 ## Composer rules
 
@@ -227,8 +249,8 @@ Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
   detaches without submitting the visible text or targeting a new prompt.
 - A `final` applies only to an open recording, after any pending `cancelled`
   acknowledgments. A nonempty `submit` final uses the ordinary Enter path
-  even if `voice.submit` is false, without changing the setting. Other finals
-  honor the setting. An empty spoken prefix never sends an existing draft.
+  even if `voice.submit` is false, without changing the setting. Ordinary
+  stops honor the setting. An empty spoken prefix never sends an existing draft.
   `voiceSubmit` compares the scanner and terminal send buffer with Lean, including
   duplicate and stale finals. `voiceEdits` checks live edits as code points.
 

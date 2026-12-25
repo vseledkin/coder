@@ -7,14 +7,15 @@ use std::{ops::Range, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Only the untouched tail is replaceable by another Whisper revision.
-/// Earlier fragments are tracked for cancellation, never for replacement.
+/// Only cancellation or an explicit deletion can remove earlier fragments.
 #[derive(Clone, Default)]
 pub(in crate::terminal) struct Speech {
     earlier: Vec<Range<usize>>,
     tail: Range<usize>,
     stable: usize,
     previous: Arc<str>,
-    locked: usize,
+    // Preserved independently of shorter speculative deletion previews.
+    locked: Arc<str>,
 }
 
 impl Speech {
@@ -36,7 +37,7 @@ impl Speech {
             let end = shift(self.tail.end.max(change.end));
             self.tail = end..end;
             self.stable = end;
-            self.locked = self.previous.len();
+            self.locked = Arc::clone(&self.previous);
         }
         if self.earlier.is_empty() {
             return;
@@ -56,7 +57,7 @@ impl Speech {
     /// A decoder may revise an edited word. Resume after the corresponding
     /// Unicode words instead of restoring what the user deleted.
     fn resume_at(&self, text: &str) -> usize {
-        let prefix = &self.previous[..self.locked];
+        let prefix = self.locked.as_ref();
         if prefix.is_empty()
             || text.starts_with(prefix)
                 && !text
@@ -72,6 +73,46 @@ impl Speech {
 }
 
 impl Screen {
+    /// Release deleted words from the lock without deleting manual corrections.
+    pub(super) fn voice_rewind(&mut self, keep: usize) {
+        let Some(speech) = &mut self.edits.speech else {
+            return;
+        };
+        let Some((at, _)) = speech.locked.unicode_word_indices().nth(keep) else {
+            return;
+        };
+        let removed = speech.locked[at..].unicode_words().count();
+        speech.locked = Arc::from(speech.locked[..at].trim_end());
+        // Only fully speech-owned words are removable. Include punctuation
+        // up to the next word, but never trim the space before a correction.
+        let end = speech.tail.start;
+        let mut right = end;
+        let mut cuts = Vec::new();
+        for (at, word) in self.input[..end].unicode_word_indices().rev().take(removed) {
+            if let Some(r) = speech
+                .earlier
+                .iter()
+                .rev()
+                .find(|r| r.start <= at && r.end >= at + word.len())
+            {
+                let from = r.start + self.input[r.start..at].trim_end().len();
+                let until = right.min(r.end);
+                let until = if until < end {
+                    from + self.input[from..until].trim_end().len()
+                } else {
+                    until
+                };
+                cuts.push(from..until);
+            }
+            right = at;
+        }
+        for range in cuts {
+            self.cursor -= self.cursor.min(range.end).saturating_sub(range.start);
+            self.replace_text(range, "");
+        }
+        self.align_cursor();
+    }
+
     pub(super) fn voice_revision(&mut self, text: &str, stable: usize) {
         if text.is_empty() && self.edits.speech.is_none() {
             return;
@@ -124,7 +165,6 @@ impl Screen {
                 .min(text.len())
                 .saturating_sub(text.len() - words.len());
         speech.previous = Arc::from(text);
-        speech.locked = offset;
         self.edits.speech = Some(speech);
     }
 

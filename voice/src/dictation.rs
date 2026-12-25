@@ -7,8 +7,8 @@
 //! * While a phrase is open, the open phrase is decoded again every
 //!   `partial_every_ms`, and the result is shown as provisional text.
 //! * When the speaker pauses for `pause_ms`, the phrase is decoded one last
-//!   time and its text is committed. Later partials never change it.
-//! * “Go go go” in any decode submits only the speech before it.
+//!   time. Store the recognized words so later commands can edit them.
+//! * Deletions keep recording; “Go go go” sends and voice-off does not.
 //! * Otherwise dictation ends when Coder sends `stop`, when the committed text ends
 //!   with a stop word, after `silence_stop_ms` of silence following speech,
 //!   after `no_speech_stop_ms` without any speech, or at `max_ms`.
@@ -18,8 +18,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+use crate::commands::{self, Action};
 use crate::protocol::{Event, Reason};
-use crate::submit::{self, Decision};
 use crate::text;
 
 /// Whisper's sample rate.
@@ -76,6 +76,13 @@ pub(crate) fn samples(ms: u64) -> usize {
     usize::try_from(ms).unwrap_or(usize::MAX / RATE) * RATE / 1000
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Decode {
+    Preview,
+    Pause,
+    Stop(Reason),
+}
+
 /// One recording, from `start` to its final event.
 pub struct Dictation {
     settings: Settings,
@@ -92,7 +99,10 @@ pub struct Dictation {
     heard_speech: bool,
     last_partial: usize,
     shown: String,
+    /// Unedited recognized phrases, including command words.
     committed: String,
+    /// Confirmed display prefix after reducing spoken edits.
+    confirmed: String,
     finished: bool,
 }
 
@@ -111,6 +121,7 @@ impl Dictation {
             last_partial: 0,
             shown: String::new(),
             committed: String::new(),
+            confirmed: String::new(),
             finished: false,
         }
     }
@@ -154,13 +165,14 @@ impl Dictation {
         let len = self.audio.len();
         if self.phrase_speech > 0
             && self.silence >= samples(self.settings.pause_ms)
-            && let Some(done) = self.commit(engine, &mut events)
+            && let Some(done) = self.commit(engine, &mut events, Decode::Pause)
         {
             events.push(done);
             return events;
         }
         if len >= samples(self.settings.max_ms) {
-            events.push(self.finish(engine, Reason::Limit));
+            let done = self.finish(engine, Reason::Limit, &mut events);
+            events.push(done);
             return events;
         }
         if self.heard_speech
@@ -168,11 +180,13 @@ impl Dictation {
             && self.phrase_speech == 0
             && self.silence >= samples(self.settings.silence_stop_ms)
         {
-            events.push(self.finish(engine, Reason::Silence));
+            let done = self.finish(engine, Reason::Silence, &mut events);
+            events.push(done);
             return events;
         }
         if !self.heard_speech && len >= samples(self.settings.no_speech_stop_ms) {
-            events.push(self.finish(engine, Reason::NoSpeech));
+            let done = self.finish(engine, Reason::NoSpeech, &mut events);
+            events.push(done);
             return events;
         }
         let every = samples(self.settings.partial_every_ms);
@@ -184,17 +198,8 @@ impl Dictation {
             self.last_partial = len;
             match engine.transcribe(&self.audio[self.phrase_start..len], &self.prompt, true) {
                 Ok(raw) => {
-                    let text = text::join(&self.committed, &text::dictation(&raw));
-                    match submit::scan(&text) {
-                        Decision::Send(prefix) => events.push(self.submit(prefix)),
-                        Decision::Preview(visible) if visible != self.shown => {
-                            self.shown = visible.to_owned();
-                            events.push(Event::Partial {
-                                stable: self.committed.len().min(visible.len()),
-                                text: self.shown.clone(),
-                            });
-                        }
-                        Decision::Preview(_) => {}
+                    if let Some(done) = self.update(&raw, &mut events, Decode::Preview) {
+                        events.push(done);
                     }
                 }
                 Err(error) => events.push(Event::Error {
@@ -206,38 +211,88 @@ impl Dictation {
         events
     }
 
-    /// End the dictation now with everything heard so far.
-    pub fn finish(&mut self, engine: &mut dyn Engine, reason: Reason) -> Event {
-        let mut reason = reason;
-        if !self.finished && self.phrase_speech >= samples(self.settings.min_speech_ms) {
-            let mut ignored = vec![];
-            if let Some(done) = self.commit(engine, &mut ignored) {
-                return done;
-            }
+    /// End the dictation, preserving confirmed edits before the final event.
+    pub fn finish(
+        &mut self,
+        engine: &mut dyn Engine,
+        reason: Reason,
+        events: &mut Vec<Event>,
+    ) -> Event {
+        if !self.finished
+            && self.phrase_speech >= samples(self.settings.min_speech_ms)
+            && let Some(done) = self.commit(engine, events, Decode::Stop(reason))
+        {
+            return done;
         }
-        if let Some(kept) = text::strip_stop_word(&self.committed, &self.settings.stop_words) {
-            self.committed = kept;
-            if reason == Reason::Stop {
-                reason = Reason::StopWord;
-            }
-        }
-        self.finished = true;
-        Event::Final {
-            text: std::mem::take(&mut self.committed),
-            reason,
-        }
+        // A normal stop must restore any unfinished command as literal speech.
+        let revision = commands::scan(&self.committed, self.committed.len());
+        self.finalize(revision.text, reason)
     }
 
-    fn submit(&mut self, prefix: &str) -> Event {
+    fn finalize(&mut self, text: String, reason: Reason) -> Event {
         self.finished = true;
-        Event::Final {
-            text: prefix.to_owned(),
-            reason: Reason::Submit,
-        }
+        Event::Final { text, reason }
     }
 
-    /// Commit the open phrase, checking the submit command before optional stop words.
-    fn commit(&mut self, engine: &mut dyn Engine, events: &mut Vec<Event>) -> Option<Event> {
+    /// Apply one complete recognition snapshot, never incremental edits to a preview.
+    fn update(&mut self, raw: &str, events: &mut Vec<Event>, decode: Decode) -> Option<Event> {
+        let joined = text::join(&self.committed, &text::dictation(raw));
+        let revision = commands::scan(&joined, self.committed.len());
+        let terminal = match revision.action {
+            Action::Send => Some(Reason::Submit),
+            Action::Off => Some(Reason::VoiceOff),
+            Action::Continue => None,
+        };
+        // Only confirmed edits may change a manually locked anchor. A quick
+        // decode with a terminal command counts as the final confirmation.
+        if (decode != Decode::Preview || terminal.is_some())
+            && let Some(keep) = revision.keep
+        {
+            events.push(Event::Rewind { keep });
+        }
+        if let Some(reason) = terminal {
+            return Some(self.finalize(revision.text, reason));
+        }
+        let visible = &revision.text[..revision.visible];
+        if decode != Decode::Preview {
+            // Replay from actual speech at every decode. In particular an edit
+            // joining separate “go” words must never synthesize a command.
+            self.committed = joined;
+            // Deleting a suffix must not turn earlier prose into a stop command.
+            if let Some(kept) = text::strip_stop_word(&revision.text, &self.settings.stop_words)
+                && text::strip_stop_word(&self.committed, &self.settings.stop_words).is_some()
+            {
+                return Some(self.finalize(kept, Reason::StopWord));
+            }
+            if let Decode::Stop(reason) = decode {
+                return Some(self.finalize(revision.text, reason));
+            }
+            self.confirmed = visible.to_owned();
+        } else if visible == self.shown {
+            return None;
+        }
+        self.shown = visible.to_owned();
+        let stable = self
+            .confirmed
+            .chars()
+            .zip(visible.chars())
+            .take_while(|(a, b)| a == b)
+            .map(|(c, _)| c.len_utf8())
+            .sum();
+        events.push(Event::Partial {
+            text: self.shown.clone(),
+            stable,
+        });
+        None
+    }
+
+    /// Commit the open phrase, checking built-in commands before optional stop words.
+    fn commit(
+        &mut self,
+        engine: &mut dyn Engine,
+        events: &mut Vec<Event>,
+        decode: Decode,
+    ) -> Option<Event> {
         let pad = samples(200);
         let end = (self.voice_end + pad).min(self.audio.len());
         let speech = self.phrase_speech;
@@ -248,38 +303,16 @@ impl Dictation {
         if speech < samples(self.settings.min_speech_ms) || end <= start {
             return None;
         }
-        let phrase = match engine.transcribe(&self.audio[start..end], &self.prompt, false) {
-            Ok(raw) => text::dictation(&raw),
+        match engine.transcribe(&self.audio[start..end], &self.prompt, false) {
+            Ok(raw) => self.update(&raw, events, decode),
             Err(error) => {
                 events.push(Event::Error {
                     message: format!("{error:#}"),
                     fatal: false,
                 });
-                return None;
+                None
             }
-        };
-        let joined = text::join(&self.committed, &phrase);
-        let visible = match submit::scan(&joined) {
-            Decision::Send(prefix) => return Some(self.submit(prefix)),
-            Decision::Preview(prefix) => prefix.len(),
-        };
-        self.committed = joined;
-        if let Some(kept) = text::strip_stop_word(&self.committed, &self.settings.stop_words) {
-            self.committed = kept;
-            self.finished = true;
-            return Some(Event::Final {
-                text: std::mem::take(&mut self.committed),
-                reason: Reason::StopWord,
-            });
         }
-        // Always report a commit, even with unchanged text: the stable
-        // prefix grew, and Coder shows committed text differently.
-        self.shown = self.committed[..visible].to_owned();
-        events.push(Event::Partial {
-            text: self.shown.clone(),
-            stable: visible,
-        });
-        None
     }
 }
 
@@ -363,7 +396,7 @@ mod tests {
             matches!(events.last(), Some(Event::Partial { text, stable: 7 }) if text == "fix the")
         );
         feed(&mut d, &mut e, 3, 400, &mut events);
-        let done = d.finish(&mut e, Reason::Stop);
+        let done = d.finish(&mut e, Reason::Stop, &mut vec![]);
         assert_eq!(
             done,
             Event::Final {
@@ -382,7 +415,7 @@ mod tests {
             feed(&mut d, &mut e, 1, 600, &mut events);
             feed(&mut d, &mut e, 0, 800, &mut events);
             feed(&mut d, &mut e, 2, 1200, &mut events);
-            let done = d.finish(&mut e, Reason::Stop);
+            let done = d.finish(&mut e, Reason::Stop, &mut vec![]);
             // One partial and one commit per phrase.
             assert_eq!(e.prompts, [prompt; 4]);
             assert!(matches!(done, Event::Final {text, ..} if text == "Проверь ввод"));
@@ -460,7 +493,7 @@ mod tests {
             let mut d = Dictation::new(settings(), String::new());
             feed(&mut d, &mut e, 1, 400, &mut vec![]);
             assert_eq!(
-                d.finish(&mut e, Reason::Stop),
+                d.finish(&mut e, Reason::Stop, &mut vec![]),
                 Event::Final {
                     text: kept.into(),
                     reason
@@ -481,12 +514,162 @@ mod tests {
             matches!(events.last(), Some(Event::Partial { text, .. }) if text == "Use Go for this")
         );
         assert_eq!(
-            d.finish(&mut e, Reason::Stop),
+            d.finish(&mut e, Reason::Stop, &mut vec![]),
             Event::Final {
                 text: "Use Go for this".into(),
                 reason: Reason::Stop
             }
         );
+    }
+
+    #[test]
+    fn deletion_replays_from_raw_speech_and_can_be_revised() {
+        let mut d = Dictation::new(settings(), String::new());
+        let mut events = vec![];
+        d.update("первый второй третий", &mut events, Decode::Pause);
+        for (spoken, expected) in [
+            ("delete the last 2 words", "первый"),
+            ("delete the last 2 words", "первый"),
+            ("delete last word", "первый второй"),
+            ("обычный текст", "первый второй третий обычный текст"),
+        ] {
+            assert!(d.update(spoken, &mut events, Decode::Preview).is_none());
+            assert_eq!(d.shown, expected);
+        }
+        assert!(!events.iter().any(|e| matches!(e, Event::Rewind { .. })));
+        d.update("delete last two words", &mut events, Decode::Pause);
+        d.update("четвертый", &mut events, Decode::Pause);
+        assert_eq!(d.shown, "первый четвертый");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e, Event::Rewind { keep: 1 }))
+                .count(),
+            1
+        );
+        for event in events {
+            if let Event::Partial { text, stable } = event {
+                assert!(text.is_char_boundary(stable));
+            }
+        }
+        assert!(!d.finished());
+    }
+
+    #[test]
+    fn deletion_across_pauses_then_stop_keeps_corrected_words() {
+        let mut d = Dictation::new(settings(), String::new());
+        let mut e = fake(&["save old files. Remove the", "last two", "words new files"]);
+        let mut events = vec![];
+        for id in 1..=3 {
+            feed(&mut d, &mut e, id, 400, &mut events);
+            if id < 3 {
+                feed(&mut d, &mut e, 0, 800, &mut events);
+            }
+        }
+        assert_eq!(d.shown, "save old files.");
+        assert_eq!(
+            d.finish(&mut e, Reason::Stop, &mut events),
+            Event::Final {
+                text: "save new files".into(),
+                reason: Reason::Stop
+            }
+        );
+        assert_eq!(events.last(), Some(&Event::Rewind { keep: 1 }));
+    }
+
+    #[test]
+    fn a_deletion_cannot_create_a_spoken_submit() {
+        let mut d = Dictation::new(settings(), String::new());
+        let mut events = vec![];
+        for phrase in ["go go back delete last word go", "now"] {
+            assert!(d.update(phrase, &mut events, Decode::Pause).is_none());
+        }
+        assert_eq!(d.shown, "go go go now");
+    }
+
+    #[test]
+    fn voice_off_ends_capture_without_submitting() {
+        let mut d = Dictation::new(settings(), String::new());
+        let mut events = vec![];
+        assert!(
+            d.update("keep this Turn voice", &mut events, Decode::Pause)
+                .is_none()
+        );
+        assert_eq!(d.shown, "keep this");
+        assert_eq!(
+            d.update("mode OFF! go go go", &mut events, Decode::Preview),
+            Some(Event::Final {
+                text: "keep this".into(),
+                reason: Reason::VoiceOff
+            })
+        );
+        assert!(d.finished());
+    }
+
+    #[test]
+    fn deleting_words_does_not_activate_an_earlier_custom_stop() {
+        let mut d = Dictation::new(settings(), String::new());
+        let mut events = vec![];
+        assert!(
+            d.update(
+                "всё готово сейчас delete last word",
+                &mut events,
+                Decode::Pause
+            )
+            .is_none()
+        );
+        assert_eq!(d.shown, "всё готово");
+        assert_eq!(
+            d.update("дальше готово", &mut events, Decode::Pause),
+            Some(Event::Final {
+                text: "всё готово дальше".into(),
+                reason: Reason::StopWord,
+            })
+        );
+    }
+
+    #[test]
+    fn counts_and_command_boundaries() {
+        for (input, expected) in [
+            ("use café 茶 DELETE THE LAST 2 WORDS now", "use now"),
+            ("a b c remove last word d delete last two words", "a"),
+            ("a b c delete last ninety-nine words", ""),
+            ("a b c delete the last 99999 words", ""),
+            ("a b delete last one word c", "a c"),
+            ("a b delete last 1 word", "a"),
+        ] {
+            assert_eq!(commands::scan(input, 0).text, expected, "{input}");
+        }
+        for input in [
+            "a delete last 0 words",
+            "a delete last -3 words",
+            "a delete last 2.5 words",
+            "a delete last words",
+            "a delete last 1 file",
+            "a delete last three",
+            "a turn voice mode on",
+            "a return voice mode",
+            "a disable voicemail",
+        ] {
+            let r = commands::scan(input, 0);
+            assert_eq!(r.action, Action::Continue);
+            assert_eq!(r.text, input);
+        }
+        let long = "a ".repeat(100);
+        for (n, left) in [
+            ("ninety-nine", 1),
+            ("twenty two", 78),
+            ("thirteen", 87),
+            ("72", 28),
+        ] {
+            assert_eq!(
+                commands::scan(&format!("{long}delete last {n} words"), 0)
+                    .text
+                    .split_whitespace()
+                    .count(),
+                left
+            );
+        }
     }
 
     #[test]
@@ -558,7 +741,7 @@ mod tests {
         let mut events = vec![];
         feed(&mut d, &mut e, 1, 48, &mut events);
         feed(&mut d, &mut e, 0, 800, &mut events);
-        let done = d.finish(&mut e, Reason::Stop);
+        let done = d.finish(&mut e, Reason::Stop, &mut vec![]);
         assert_eq!(
             done,
             Event::Final {
@@ -593,7 +776,7 @@ mod tests {
         feed(&mut d, &mut e, 1, 400, &mut events);
         feed(&mut d, &mut e, 2, 400, &mut events);
         assert_eq!(
-            d.finish(&mut e, Reason::Stop),
+            d.finish(&mut e, Reason::Stop, &mut vec![]),
             Event::Final {
                 text: "run".into(),
                 reason: Reason::StopWord

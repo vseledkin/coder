@@ -34,6 +34,8 @@ pub enum Reason {
     Stop,
     /// The built-in “Go go go” command explicitly requested submission.
     Submit,
+    /// Keep the draft locally and persistently disable voice mode.
+    VoiceOff,
     /// The speaker said one of the configured stop words.
     StopWord,
     /// The speaker was silent for the configured silence timeout.
@@ -54,8 +56,9 @@ pub enum Event {
     Recording,
     /// Input level for the meter, eight times per second of audio.
     Level { rms: f32, voice: bool },
-    /// The dictation so far. `stable` is the byte length of the prefix that
-    /// later partials keep (phrases already closed by a pause).
+    /// Confirmed spoken edit: reset the live anchor before the next revision.
+    Rewind { keep: usize },
+    /// The dictation so far. `stable` is the committed byte count after edits.
     Partial { text: String, stable: usize },
     /// The finished dictation.
     Final { text: String, reason: Reason },

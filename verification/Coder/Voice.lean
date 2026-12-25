@@ -178,6 +178,86 @@ theorem incomplete_not_command :
     cut ["go"] = none ∧ cut ["go", "go"] = none ∧ cut ["cargo", "go", "go"] = none ∧
     cut ["go", "go", "going"] = none ∧ cut ["Go", "GO", "go"] = some [] := by decide
 
+/- Spoken editing starts with tokenized speech, never with the keyboard draft.
+    Number recognition supplies a positive count; incomplete commands, invalid
+    counts and near misses remain ordinary text on final decode. -/
+namespace Edit
+
+inductive Op
+  | words (text : List String)
+  | delete (count : Nat)
+  | off
+  | send
+  deriving DecidableEq
+
+inductive Status | recording | disabled | submitted
+  deriving DecidableEq
+
+structure Snapshot where
+  speech : List String := []
+  status : Status := .recording
+  deriving DecidableEq
+
+/-- Replay from the last committed speech, never from the previous preview. -/
+def run (speech : List String) : List Op → Snapshot
+  | [] => {speech}
+  | .words ws :: rest => run (speech ++ ws) rest
+  | .delete n :: rest => run (speech.take (speech.length - n)) rest
+  | .off :: _ => ⟨speech, .disabled⟩
+  | .send :: _ => ⟨speech, .submitted⟩
+
+/-- The editor adds the protected draft only after spoken operations. -/
+def draft (typed : List String) (s : Snapshot) := typed ++ s.speech
+
+def deliver (s : Snapshot) := s.status == .submitted && !s.speech.isEmpty
+
+theorem delete_exact (typed left right : List String) :
+    let s := run (left ++ right) [.delete right.length]
+    draft typed s = typed ++ left ∧ s.status = .recording ∧ deliver s = false := by
+  simp [run, draft, deliver]
+
+theorem delete_saturates (typed spoken : List String) (n : Nat) (h : spoken.length ≤ n) :
+    draft typed (run spoken [.delete n]) = typed := by
+  simp [draft, run, Nat.sub_eq_zero_of_le h]
+
+theorem delete_chain (ws : List String) (m n : Nat) (rest : List Op) :
+    run ws (.delete m :: .delete n :: rest) = run ws (.delete (m+n) :: rest) := by
+  simp only [run, List.length_take, List.take_take]
+  congr 2
+  omega
+
+theorem off_keeps_draft (typed ws : List String) (rest : List Op) :
+    let s := run ws (.off :: rest)
+    s.status = .disabled ∧ draft typed s = typed ++ ws ∧ deliver s = false := by
+  simp [run, draft, deliver]
+
+theorem submit_first (ws : List String) (rest : List Op) :
+    run ws (.send :: rest) = ⟨ws, .submitted⟩ := rfl
+
+theorem empty_after_deletion (ws : List String) (rest : List Op) :
+    deliver (run ws (.delete ws.length :: .send :: rest)) = false := by
+  simp [run, deliver]
+
+/-- Off aliases after case folding and punctuation removal. -/
+def offPhrase : List String → Bool
+  | "turn" :: "voice" :: "mode" :: "off" :: _
+  | "turn" :: "voice" :: "off" :: _
+  | "turn" :: "off" :: "voice" :: _
+  | "switch" :: "voice" :: "mode" :: "off" :: _
+  | "switch" :: "voice" :: "off" :: _
+  | "switch" :: "off" :: "voice" :: _
+  | "disable" :: "voice" :: _
+  | "voice" :: "mode" :: "off" :: _ => true
+  | _ => false
+
+theorem off_aliases (tail : List String) :
+    offPhrase (["turn", "voice", "mode", "off"] ++ tail) = true ∧
+    offPhrase (["switch", "off", "voice"] ++ tail) = true ∧
+    offPhrase ["turn", "voice", "mode", "on"] = false := by
+  exact ⟨rfl, rfl, rfl⟩
+
+end Edit
+
 structure State where
   phase : Phase := .ready
   draft : List Char := []
@@ -412,3 +492,22 @@ def Coder.voiceSubmit : List (List Nat) :=
     let event := if kept.isSome then Voice.Event.spoken text else .final text
     let s := Voice.step (Voice.step {phase, submit, draft := draft.toList} event) event
     [kept.isSome.toNat, s.sent.length] :: [text, s.draft, s.sent.flatten].map (·.map Char.toNat)
+
+/-- Compare actual edited drafts, recording state and outbound messages. The
+    count cases enter the model at the command boundary; aliases enter as words. -/
+def Coder.voiceCommands : List (List Nat) :=
+  open Voice.Edit in
+  let aliases := [["turn", "off", "voice", "mode"], ["switch", "voice", "mode", "off"],
+    ["switch", "off", "voice", "mode"], ["disable", "voice", "mode"], ["voice", "mode", "off"],
+    ["turn", "voice", "off"], ["turn", "off", "voice"], ["turn", "voice", "mode", "on"]]
+  let cases : List (List Op) :=
+    [[.words ["red", "blue", "green"], .delete 2], [.words ["old"], .delete 8],
+     [.words ["red", "blue"], .delete 1, .words ["green"], .send, .off],
+     [.words ["red", "blue"], .delete 1, .words ["green"], .off, .send]] ++
+    aliases.map (fun ws => [.words ["red"], if offPhrase ws then .off else .words ws]) ++
+    [[.words ["red", "delete", "last", "0", "words"]]]
+  cases.flatMap fun ops =>
+    let s := run [] ops
+    let text := (List.intercalate [' '] ((draft ["typed"] s).map String.toList)).map Char.toNat
+    [[(s.status == .disabled).toNat, (s.status == .recording).toNat, (deliver s).toNat],
+      if deliver s then [] else text, if deliver s then text else []]

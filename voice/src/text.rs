@@ -102,7 +102,7 @@ pub fn strip_stop_word(text: &str, stop_words: &[String]) -> Option<String> {
             .all(|((_, got), want)| normalize(got) == *want);
         if matches {
             let cut = tail[0].0;
-            return Some(crate::submit::before_command(&text[..cut]).to_owned());
+            return Some(crate::commands::before_command(&text[..cut]).to_owned());
         }
     }
     None

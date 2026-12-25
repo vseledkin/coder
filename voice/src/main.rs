@@ -14,13 +14,13 @@
 // Rust guideline compliant 2026-08-12
 
 mod audio;
+mod commands;
 mod dictation;
 mod download;
 mod engine;
 mod isolation;
 mod protocol;
 mod spacing;
-mod submit;
 mod text;
 
 use anyhow::{Context, Result, bail};
@@ -526,7 +526,12 @@ fn work(
                     if let Some(mut d) = current.take()
                         && !d.finished()
                     {
-                        out.emit(&d.finish(engine, Reason::Stop));
+                        let mut edits = vec![];
+                        let done = d.finish(engine, Reason::Stop, &mut edits);
+                        for event in edits {
+                            out.emit(&event);
+                        }
+                        out.emit(&done);
                     }
                 }
                 Work::Cancel => {

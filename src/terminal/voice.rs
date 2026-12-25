@@ -12,13 +12,13 @@
 
 // Rust guideline compliant 2026-08-12
 
+#[cfg(test)]
+#[path = "../../voice/src/commands.rs"]
+mod commands;
 mod live;
 mod setup;
 #[path = "../../voice/src/spacing.rs"]
 mod spacing;
-#[cfg(test)]
-#[path = "../../voice/src/submit.rs"]
-mod submit;
 
 pub(super) use live::Speech;
 
@@ -169,6 +169,9 @@ pub(crate) enum Event {
     Level {
         rms: f32,
         voice: bool,
+    },
+    Rewind {
+        keep: usize,
     },
     Partial {
         text: String,
@@ -689,7 +692,13 @@ impl Screen {
                     self.voice.speaking = voice;
                 }
             }
-            Event::Partial { .. } | Event::Final { .. } if self.voice.cancelling > 0 => {}
+            Event::Rewind { .. } | Event::Partial { .. } | Event::Final { .. }
+                if self.voice.cancelling > 0 => {}
+            Event::Rewind { keep } => {
+                if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
+                    self.voice_rewind(keep);
+                }
+            }
             Event::Partial { text, stable } => {
                 if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
                     self.voice_revision(super::clean(&text).trim(), stable);
@@ -759,6 +768,11 @@ impl Screen {
             self.voice_revision(&text, text.len());
         }
         self.end_speech(text.is_empty());
+        if reason == "voice_off" {
+            // Detach the accepted draft before closing the helper. Never press Enter.
+            self.voice_command("off");
+            return;
+        }
         self.voice.reset_recording();
         if self.voice.phase != Phase::Off {
             self.voice.phase = Phase::Ready;
@@ -1462,8 +1476,155 @@ cat >/dev/null
     }
 
     #[test]
+    fn spoken_edits_and_shutdown_are_local() {
+        use super::commands::{Action, scan};
+        let mut rows = Vec::new();
+        for spoken in [
+            "red blue green delete last two words",
+            "old remove the last 8 words",
+            "red blue REMOVE last word green go go go turn voice mode off",
+            "red blue delete the last word green turn voice mode off Go Go Go",
+            "red turn off voice mode",
+            "red switch voice mode off",
+            "red switch off voice mode",
+            "red disable voice mode",
+            "red voice mode off",
+            "red turn voice off",
+            "red turn off voice",
+            "red turn voice mode on",
+            "red delete last 0 words",
+        ] {
+            let (tx, rx) = mpsc::channel();
+            let cancel = AtomicBool::new(false);
+            let mut s = Screen::default();
+            s.set_input("typed".into());
+            s.voice_start();
+            let r = scan(spoken, 0);
+            if let Some(keep) = r.keep {
+                s.voice_event(Event::Rewind { keep }, &tx, &cancel);
+            }
+            let event = match r.action {
+                Action::Continue => Event::Partial {
+                    text: r.text[..r.visible].to_owned(),
+                    stable: r.visible,
+                },
+                Action::Send => Event::Final {
+                    text: r.text,
+                    reason: "submit".into(),
+                },
+                Action::Off => Event::Final {
+                    text: r.text,
+                    reason: "voice_off".into(),
+                },
+            };
+            s.voice_event(event, &tx, &cancel);
+            let sent: Vec<_> = rx.try_iter().map(|m| m.text).collect();
+            rows.push(vec![
+                u32::from(s.voice.phase == Phase::Off),
+                u32::from(s.voice.phase == Phase::Recording),
+                sent.len() as u32,
+            ]);
+            rows.push(s.input.chars().map(u32::from).collect());
+            rows.push(sent.concat().chars().map(u32::from).collect());
+        }
+        crate::receipts::observe("voiceCommands.json", &rows);
+    }
+
+    #[test]
+    fn spoken_off_persists_without_sending_or_queueing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::auth::Store(dir.path().into());
+        let route = crate::config::Route {
+            provider: crate::config::RESPONSES.into(),
+            base: String::new(),
+            mode: String::new(),
+            model: String::new(),
+            key: None,
+            effort: String::new(),
+            gateway: Value::Null,
+        };
+        for busy in [false, true] {
+            store
+                .write(
+                    "config.json",
+                    br#"{"voice":{"enabled":true,"language":"fr"}}"#,
+                )
+                .unwrap();
+            let mut s = ready_screen();
+            s.status.source = Some(Box::new(crate::terminal::picker::Source::new(
+                &store,
+                &route,
+                &Value::Null,
+            )));
+            if busy {
+                s.update(crate::terminal::Update::Active(true));
+            }
+            let (tx, rx) = mpsc::channel();
+            let cancel = AtomicBool::new(false);
+            s.set_input("base".into());
+            s.voice_start();
+            s.voice_revision("review turn voice", 0);
+            let off = || {
+                serde_json::from_str(r#"{"type":"final","text":"review","reason":"voice_off"}"#)
+                    .unwrap()
+            };
+            s.voice_event(off(), &tx, &cancel);
+            s.voice_event(
+                Event::Final {
+                    text: "late".into(),
+                    reason: "submit".into(),
+                },
+                &tx,
+                &cancel,
+            );
+            assert!(s.voice.helper.is_none());
+            assert_eq!(s.voice.phase, Phase::Off);
+            assert_eq!(s.input, "base review");
+            assert!(s.queued.lines().is_empty() && rx.try_recv().is_err());
+            assert_eq!(
+                s.voice_config()["voice"],
+                json!({"enabled":false,"language":"fr"})
+            );
+        }
+    }
+
+    #[test]
+    fn spoken_rewind_preserves_corrections_and_new_words() {
+        let (tx, rx) = mpsc::channel();
+        let cancel = AtomicBool::new(false);
+        for (pos, letter, expected) in [(0, 'R', "Red green"), (4, 'B', "red Blue green")] {
+            let mut s = Screen::default();
+            s.voice_start();
+            s.voice_revision("red blue", 0);
+            key(&mut s, K::Home, &tx);
+            for _ in 0..pos {
+                key(&mut s, K::Right, &tx);
+            }
+            key(&mut s, K::Delete, &tx);
+            key(&mut s, K::Char(letter), &tx);
+            s.voice_revision("red", 0);
+            s.voice_event(Event::Rewind { keep: 1 }, &tx, &cancel);
+            s.voice_revision("red green", 9);
+            s.voice_revision("red green", 9);
+            assert_eq!(s.input, expected);
+            key(&mut s, K::Esc, &tx);
+            s.voice_event(
+                Event::Final {
+                    text: "late".into(),
+                    reason: "voice_off".into(),
+                },
+                &tx,
+                &cancel,
+            );
+            assert_eq!(s.voice.phase, Phase::Ready);
+            assert_eq!(s.input, letter.to_string());
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
     fn spoken_submit_sends_only_the_prefix_once() {
-        use super::submit::{Decision, scan};
+        use super::commands::{Action, scan};
 
         let mut rows = Vec::new();
         for (spoken, draft, phase, submit) in [
@@ -1487,9 +1648,12 @@ cat >/dev/null
             let (tx, rx) = mpsc::channel();
             let cancel = AtomicBool::new(false);
             // Use the helper's actual scanner. Ordinary Stop restores an incomplete command.
-            let (text, reason) = match scan(spoken) {
-                Decision::Send(prefix) => (prefix, "submit"),
-                Decision::Preview(_) => (spoken, "stop"),
+            let revision = scan(spoken, 0);
+            let text = revision.text.as_str();
+            let reason = if revision.action == Action::Send {
+                "submit"
+            } else {
+                "stop"
             };
             for _ in 0..2 {
                 s.voice_event(
