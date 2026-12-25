@@ -5,10 +5,12 @@
 //! code cannot end the session. See `doc-for-agent/voice.md`.
 //!
 //! ```text
-//! coder-voice serve --model PATH [--language ru] [options]   JSON lines on stdin/stdout
+//! coder-voice serve --model PATH [--sha1 HEX] [--language ru] [options]   JSON lines on stdin/stdout
 //! coder-voice transcribe --model PATH [--language ru] FILE.wav
 //! coder-voice download --dest PATH --sha1 HEX URL...
 //! ```
+
+// Rust guideline compliant 2026-08-12
 
 mod audio;
 mod dictation;
@@ -198,10 +200,26 @@ enum Control {
     Closed,
 }
 
+/// Verify managed models before passing the file to the native decoder.
+/// A checksum mismatch is repairable; an I/O or decoder error is not proof of damage.
+fn serve_model(o: &Options) -> Result<Option<engine::Whisper>> {
+    let path = o.model.as_deref().context("--model is required")?;
+    if let Some(expected) = &o.sha1
+        && !download::digest(std::path::Path::new(path))?.eq_ignore_ascii_case(expected)
+    {
+        return Ok(None);
+    }
+    load(o).map(Some)
+}
+
 fn serve(o: Options) -> Result<()> {
     let out = Out::new();
-    let mut whisper = match load(&o) {
-        Ok(w) => w,
+    let mut whisper = match serve_model(&o) {
+        Ok(Some(w)) => w,
+        Ok(None) => {
+            out.emit(&Event::ModelDamaged);
+            bail!("The installed speech model failed its checksum");
+        }
         Err(error) => {
             out.emit(&Event::Error {
                 message: format!("{error:#}"),

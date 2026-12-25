@@ -6,7 +6,8 @@ User guide: [doc-for-human/voice.md](../doc-for-human/voice.md).
 
 | Part | Where | Role |
 |---|---|---|
-| Composer integration | `src/terminal/voice.rs` | `/voice`, consent, double-tap trigger, footer meter, provisional text, submit |
+| Composer integration | `src/terminal/voice.rs` | `/voice`, double-tap trigger, footer meter, provisional text, submit |
+| Setup dialog | `src/terminal/voice/setup.rs` | Consent, clickable buttons, download progress and cancellation |
 | Rendering hooks | `src/terminal/view.rs` (`composer`, `footer`), `src/terminal/activity.rs` | Splice the partial at the cursor; redraw every 80 ms while animating |
 | Helper binary | `voice/` (workspace member `coder-voice`) | Microphone, resampling, VAD, Whisper, model download |
 | Model | `verification/Coder/Voice.lean` | Trigger and draft invariants, audited in `Audit.lean` |
@@ -19,7 +20,7 @@ executable, then `PATH`.
 
 ## Helper protocol
 
-`coder-voice serve --model PATH [--language L] [--partial-ms N] [--pause-ms N]
+`coder-voice serve --model PATH [--sha1 HEX] [--language L] [--partial-ms N] [--pause-ms N]
 [--silence-stop-ms N] [--stop-word W]... [--input-wav FILE] [--cpu]`
 
 One JSON object per line. Nothing else is written to stdout; whisper.cpp logs
@@ -35,12 +36,18 @@ go to stderr, which `coder` discards unless `CODER_VOICE_LOG` names a file.
 | stdout | Meaning |
 |---|---|
 | `ready` | Model loaded |
+| `model_damaged` | Managed file failed the checksum before Whisper loaded. Close this helper and offer repair. |
 | `recording` | Input open |
 | `level {rms, voice}` | About 20 per second, from the ingest thread, so the meter moves while Whisper is busy |
 | `partial {text, stable}` | Dictation so far; `text[..stable]` is committed and never changes |
 | `final {text, reason}` | `stop`, `stop_word`, `silence`, `no_speech` or `limit` |
 | `error {message, fatal}` | `fatal` means the helper exits |
 | `progress {done, total}`, `downloaded` | From `coder-voice download` |
+
+The terminal passes `--sha1` to `serve` for the managed model only. Custom
+`voice.model_path` files are not compared against the managed checksum.
+An I/O error or a decoder failure alone does not trigger repair. After
+consent, repair uses the ordinary verified download and replacement path.
 
 `coder-voice download --dest PATH --sha1 HEX URL...` tries each URL, resumes
 `PATH.bin.part` with a Range request and renames only after the SHA-1
@@ -67,6 +74,10 @@ channel so `stop` always follows the last captured chunk.
 
 Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
 
+- During setup the modal consumes keyboard, mouse and paste events. Only
+  approval starts a download. The pinned model size (574,041,195 bytes)
+  supplies the total before the first event and when a mirror omits it.
+  At 100% the helper still needs to verify the file.
 - In `Ready`, a space types normally and remembers `(time, cursor after it)`.
   A second space within `double_tap_ms` at that cursor removes the first
   and starts recording. Any other key clears the pending tap.

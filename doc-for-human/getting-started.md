@@ -26,14 +26,18 @@ To upgrade, run `brew update` and `brew upgrade vseledkin/coder/coder-agent`.
 
 ## Install from a checkout
 
-Use Rust 1.100.1 with Cargo and a native linker on macOS
-or Linux. Run the following command from the repository root:
+Use Rust 1.100.1 with Cargo, a native linker, Make and CMake on macOS
+or Linux. Linux also needs pkg-config and ALSA development headers
+(`libasound2-dev` on Debian or `alsa-lib-devel` on Fedora). Run this
+from the repository root:
 
 ```sh
 make install
 ```
 
-Cargo installs the release build at `~/.cargo/bin/coder` by default.
+Cargo installs `coder` and `coder-voice` in `~/.cargo/bin/` by default.
+If Homebrew also provides `coder`, run `~/.cargo/bin/coder` to use this build.
+`make install-voice` installs just the [voice helper](voice.md).
 
 ## First launch
 

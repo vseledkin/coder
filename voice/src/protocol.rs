@@ -4,6 +4,8 @@
 //! stdout, one JSON object per line. Nothing else is written to stdout, so
 //! whisper.cpp and ggml diagnostics go to stderr.
 
+// Rust guideline compliant 2026-08-12
+
 use serde::{Deserialize, Serialize};
 
 /// A command from Coder.
@@ -61,6 +63,8 @@ pub enum Event {
     Progress { done: u64, total: u64 },
     /// The model file is downloaded and verified.
     Downloaded { path: String },
+    /// The installed file failed its checksum. Whisper was not started.
+    ModelDamaged,
     /// Something failed. `fatal` means the helper is about to exit.
     Error { message: String, fatal: bool },
 }

@@ -802,6 +802,10 @@ impl Screen {
         if self.drag.is_some() {
             self.highlight_selection(f);
         }
+        if self.voice.setup_open() {
+            self.voice.render_setup(f, self.theme, now);
+            return;
+        }
         f.set_cursor_position(Position::new(
             input.x + cx as u16,
             input.y + (cy - offset) as u16,

@@ -7,6 +7,44 @@
    keeps the cursor at the end of the draft; times are milliseconds. -/
 namespace Coder.Voice
 
+/-- The checksum-pinned Whisper model has an exact size even before the
+    first progress event or if a mirror omits Content-Length. -/
+def modelBytes : Nat := 574041195
+
+def downloadSize (reported : Nat) : Nat := if reported = 0 then modelBytes else reported
+
+def percent (done reported : Nat) : Nat :=
+  let total := downloadSize reported
+  min done total * 100 / total
+
+theorem pinned_size_fallback (done : Nat) : percent done 0 = percent done modelBytes := by
+  rfl
+
+theorem partial_below_complete (done reported : Nat) (h : done < downloadSize reported) :
+    percent done reported < 100 := by
+  have pos : 0 < downloadSize reported := by omega
+  simp only [percent, Nat.min_eq_left (Nat.le_of_lt h)]
+  exact (Nat.div_lt_iff_lt_mul pos).mpr (by omega)
+
+theorem complete_at_total (done reported : Nat) (h : downloadSize reported ≤ done) :
+    percent done reported = 100 := by
+  have pos : 0 < downloadSize reported := by
+    unfold downloadSize modelBytes
+    split <;> omega
+  simp [percent, Nat.min_eq_right h, Nat.mul_div_cancel_left _ pos]
+
+/-- Only a mismatch on the managed file warrants a repair offer. A read error
+    or decoder failure does not establish a mismatch. -/
+def offerRepair (managed mismatch : Bool) : Bool := managed && mismatch
+
+def startRepair (managed mismatch consent : Bool) : Bool :=
+  offerRepair managed mismatch && consent
+
+theorem repair_requires_consent (managed mismatch consent : Bool) :
+    startRepair managed mismatch consent = true ↔
+      managed = true ∧ mismatch = true ∧ consent = true := by
+  simp [startRepair, offerRepair, and_assoc]
+
 /-- Each helper owns a separate event queue. A verified download replaces
     the downloader with the recognizer and its fresh queue. -/
 inductive HelperEvent | progress | downloaded | ready | exited
@@ -27,6 +65,16 @@ theorem downloader_exit_isolated (rest : List HelperEvent) :
     nextPhase = .loading ∧ pollHelper nextPhase [.ready] = .ready ∧
     pollHelper nextPhase [.ready, .exited] = .off := by
   exact ⟨rfl, rfl, rfl⟩
+
+/-- The composer recognizes the complete stop command by words, before
+    deciding whether to submit a message or queue it behind a busy turn. -/
+def routeOff (words : List String) (busy : Bool) : List Nat :=
+  let stop := words == ["/voice", "off"]
+  [busy, stop, !stop && !busy, !stop && busy].map Bool.toNat
+
+theorem off_never_sends_or_queues (busy : Bool) :
+    routeOff ["/voice", "off"] busy = [busy.toNat, 1, 0, 0] := by
+  cases busy <;> rfl
 
 inductive Phase | ready | recording | finishing
   deriving DecidableEq
@@ -179,3 +227,25 @@ example : runs =
   native_decide
 
 end Coder.Voice
+
+/-- Compare with the displayed text in the Rust terminal, not the raw helper events. -/
+def Coder.voiceProgress : List (List Nat) :=
+  let maxCount := 18446744073709551615
+  let size := Voice.modelBytes
+  [(0, 0), (8000000, 0), (287020598, 0), (size - 1, 0), (size, 0), (287020598, size),
+   (2, 3), (101, 100), (maxCount, maxCount)].map fun (done, reported) =>
+    [done, reported, Voice.percent done reported]
+
+/-- Observe the repair button and the actual downloader start independently. -/
+def Coder.voiceRepair : List (List Nat) :=
+  [false, true].flatMap fun managed => [false, true].flatMap fun mismatch =>
+    [false, true].map fun consent =>
+      [managed, mismatch, consent, Voice.offerRepair managed mismatch,
+       Voice.startRepair managed mismatch consent].map Bool.toNat
+
+/-- Replay typed, space-prefixed and pasted controls, a literal command and prose. -/
+def Coder.voiceOff : List (List Nat) :=
+  [false, true].flatMap fun busy =>
+    ["/voice off", " /voice off", "\t/voice   off \n", " /quit", "explain /voice off"].map fun text =>
+      let words := (text.toList.splitOnP Char.isWhitespace).filter (· != [])
+      Voice.routeOff (words.map String.ofList) busy

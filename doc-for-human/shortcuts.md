@@ -99,6 +99,7 @@ commands use temporary output storage. The terminal, shell environment,
 hooks and files created by the command can still contain local data.
 A leading space sends a command as literal text. For example, ` !pwd`
 goes to the model, while `!pwd` runs locally when Bash is enabled.
+The standalone `/voice off` command stays local even with a leading space.
 
 ---
 

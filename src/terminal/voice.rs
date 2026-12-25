@@ -10,6 +10,10 @@
 //! is typed as usual and removed when the second arrives in time, so single
 //! spaces keep working while you type.
 
+// Rust guideline compliant 2026-08-12
+
+mod setup;
+
 use super::Screen;
 use crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
 use ratatui::{style::Color, text::Line};
@@ -28,6 +32,8 @@ use std::time::{Duration, Instant};
 pub(crate) const MODEL_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
 /// SHA-1 published by whisper.cpp in `models/README.md` for that file.
 pub(crate) const MODEL_SHA1: &str = "e050f7970618a659205450ad97eb95a18d69c9ee";
+/// Exact length of the file pinned by MODEL_SHA1, independent of the mirror.
+const MODEL_BYTES: u64 = 574_041_195;
 /// Download size shown before asking for consent.
 pub(crate) const MODEL_SIZE: &str = "574 MB";
 /// Download sources, tried in order. The first is a release asset of the
@@ -40,6 +46,16 @@ pub(crate) const MODEL_URLS: &[&str] = &[
 const LEVELS: usize = 24;
 /// Clock for the spinner and the recording dot.
 static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+
+/// Share the recording meter's 80 ms refresh cadence.
+fn animation_tick(now: Instant) -> usize {
+    (now.saturating_duration_since(*EPOCH).as_millis() / 80) as usize
+}
+
+fn spinner(now: Instant) -> char {
+    const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+    FRAMES[animation_tick(now) % FRAMES.len()]
+}
 
 /// User settings from the `voice` object in `config.json`.
 #[derive(Debug, Clone, PartialEq)]
@@ -149,6 +165,7 @@ pub(crate) enum Event {
         total: u64,
     },
     Downloaded {},
+    ModelDamaged,
     Error {
         message: String,
         fatal: bool,
@@ -238,7 +255,10 @@ pub(crate) enum Phase {
     #[default]
     Off,
     /// Waiting for a yes or no to download the model.
-    Consent,
+    Consent {
+        download: bool,
+        repair: bool,
+    },
     Downloading,
     Loading,
     Ready,
@@ -398,18 +418,11 @@ impl Screen {
         let model = self.voice.settings.model(&home);
         if model.is_file() {
             self.voice_load(&model);
-            self.save_voice_enabled(true);
         } else if ask {
-            self.voice.phase = Phase::Consent;
-            self.notice(
-                format!(
-                    "Voice input runs Whisper large-v3-turbo (q5_0) on this computer. \
-                     It needs a one-time download of {MODEL_SIZE} to {}. \
-                     Audio never leaves your machine.",
-                    model.display()
-                ),
-                true,
-            );
+            self.voice.phase = Phase::Consent {
+                download: true,
+                repair: false,
+            };
         } else {
             self.notice(
                 "Voice mode is on in settings but the model is missing · /voice to download it"
@@ -440,6 +453,11 @@ impl Screen {
             "--silence-stop-ms".into(),
             s.silence_stop_ms.to_string(),
         ];
+        // User-supplied models may use different weights and must never be
+        // judged against the checksum of our downloadable model.
+        if s.model_path.is_none() {
+            args.extend(["--sha1".into(), MODEL_SHA1.into()]);
+        }
         for word in &s.stop_words {
             args.extend(["--stop-word".into(), word.clone()]);
         }
@@ -551,6 +569,9 @@ impl Screen {
         match event {
             Event::Ready {} => {
                 self.voice.phase = Phase::Ready;
+                if !self.voice.settings.enabled {
+                    self.save_voice_enabled(true);
+                }
                 let key = if self.voice.settings.trigger == "ctrl+space" {
                     "Ctrl+Space"
                 } else {
@@ -592,7 +613,18 @@ impl Screen {
                 if let Some(home) = self.voice.home.clone() {
                     let model = self.voice.settings.model(&home);
                     self.voice_load(&model);
-                    self.save_voice_enabled(true);
+                }
+            }
+            Event::ModelDamaged => {
+                // Dropping this helper also discards its queued exit event.
+                self.voice_off();
+                if self.voice.settings.model_path.is_none() {
+                    self.voice.phase = Phase::Consent {
+                        download: true,
+                        repair: true,
+                    };
+                } else {
+                    self.notice("voice · check the configured model file".into(), true);
                 }
             }
             Event::Error { message, fatal } => {
@@ -607,14 +639,11 @@ impl Screen {
             }
             Event::Exited => {
                 if self.voice.phase != Phase::Off {
-                    let was = self.voice.phase;
                     self.voice_off();
-                    if was != Phase::Downloading {
-                        self.notice(
-                            "voice · the speech helper stopped · /voice to restart".into(),
-                            true,
-                        );
-                    }
+                    self.notice(
+                        "voice · the speech helper stopped · /voice to restart".into(),
+                        true,
+                    );
                 }
             }
         }
@@ -669,26 +698,9 @@ impl Screen {
         let double_tap = Duration::from_millis(self.voice.settings.double_tap_ms);
         let by_ctrl = self.voice.settings.trigger == "ctrl+space";
         match self.voice.phase {
-            Phase::Off => None,
-            Phase::Consent => {
-                match k.code {
-                    K::Char('y' | 'Y') | K::Enter => self.voice_download(),
-                    K::Char('n' | 'N') | K::Esc => {
-                        self.voice.phase = Phase::Off;
-                        self.notice("voice · not downloaded · voice mode stays off".into(), true);
-                    }
-                    _ => {}
-                }
-                Some(true)
-            }
-            Phase::Downloading | Phase::Loading => {
-                if k.code == K::Esc && self.voice.phase == Phase::Downloading {
-                    self.voice_off();
-                    self.notice("voice · download stopped · /voice resumes it".into(), true);
-                    return Some(true);
-                }
-                None
-            }
+            Phase::Off | Phase::Loading => None,
+            // The setup dialog handles its own mouse and keyboard events.
+            Phase::Consent { .. } | Phase::Downloading => Some(true),
             Phase::Recording | Phase::Finishing => {
                 if k.code == K::Esc || (ctrl && k.code == K::Char('c')) {
                     self.voice_cancel();
@@ -756,48 +768,22 @@ impl Screen {
             "double space"
         };
         let ms = now.saturating_duration_since(*EPOCH).as_millis();
-        let spinner = || {
-            const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-            FRAMES[(ms / 80 % 10) as usize]
-        };
         let fit = |s: &str| super::theme::fit(s, w);
         match self.voice.phase {
-            Phase::Off | Phase::Ready => None,
-            Phase::Consent => Some(
-                Row::from(fit(&format!(
-                    "  Download the {MODEL_SIZE} speech model now? y/enter yes · n/esc no"
-                )))
-                .fg(p.accent)
-                .bold(),
-            ),
-            Phase::Downloading => {
-                let (done, total) = self.voice.progress;
-                let mb = |n: u64| n / 1_000_000;
-                let text = if total > 0 {
-                    let share = done as f64 / total as f64;
-                    let cells = 20;
-                    let full = (share * cells as f64).round() as usize;
-                    format!(
-                        "  {} downloading speech model {}{} {} of {} MB · esc stops",
-                        spinner(),
-                        "█".repeat(full),
-                        "░".repeat(cells - full.min(cells)),
-                        mb(done),
-                        mb(total)
-                    )
-                } else {
-                    format!(
-                        "  {} connecting to download the speech model · esc stops",
-                        spinner()
-                    )
-                };
-                Some(Row::from(fit(&text)).fg(p.accent))
-            }
+            Phase::Off | Phase::Ready | Phase::Consent { .. } | Phase::Downloading => None,
             Phase::Loading => Some(
-                Row::from(fit(&format!("  {} loading the speech model…", spinner()))).fg(p.dim),
+                Row::from(fit(&format!(
+                    "  {} loading the speech model…",
+                    spinner(now)
+                )))
+                .fg(p.dim),
             ),
             Phase::Finishing => Some(
-                Row::from(fit(&format!("  {} transcribing…  esc cancels", spinner()))).fg(p.accent),
+                Row::from(fit(&format!(
+                    "  {} transcribing…  esc cancels",
+                    spinner(now)
+                )))
+                .fg(p.accent),
             ),
             Phase::Recording => {
                 let elapsed = self.voice.started.map_or(0, |t| t.elapsed().as_secs());
@@ -887,6 +873,235 @@ mod tests {
             s.poll_voice(tx, &cancel);
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    fn setup_rows(s: &mut Screen, (w, h): (u16, u16)) -> Vec<String> {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        term.draw(|f| s.render(f, Instant::now())).unwrap();
+        term.backend()
+            .buffer()
+            .content
+            .chunks(usize::from(w))
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn voice_off_stays_local_even_with_a_stray_space() {
+        let mut rows = Vec::new();
+        for busy in [false, true] {
+            for text in [
+                "/voice off",
+                " /voice off",
+                "\t/voice   off \n",
+                " /quit",
+                "explain /voice off",
+            ] {
+                let mut s = ready_screen();
+                if busy {
+                    s.update(crate::terminal::Update::Active(true));
+                }
+                let (tx, rx) = mpsc::channel();
+                if text.starts_with('\t') {
+                    s.paste(text);
+                } else {
+                    for c in text.chars() {
+                        key(&mut s, K::Char(c), &tx);
+                    }
+                }
+                key(&mut s, K::Enter, &tx);
+                let stopped = s.voice.phase == Phase::Off && s.voice.helper.is_none();
+                let sent = rx.try_recv().is_ok();
+                let queued = !s.queued.lines().is_empty();
+                let control = text.trim_start().starts_with("/voice");
+                assert_eq!(
+                    (stopped, sent, queued),
+                    (control, !control && !busy, !control && busy),
+                    "{text:?}, busy={busy}"
+                );
+                rows.push([busy, stopped, sent, queued].map(u8::from));
+            }
+        }
+        crate::receipts::observe("voiceOff.json", &rows);
+    }
+
+    #[test]
+    fn setup_clicks_follow_the_visible_buttons_after_resize() {
+        use crossterm::event::{Event as InputEvent, MouseButton, MouseEvent, MouseEventKind};
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let helper = dir.path().join("helper");
+        std::fs::write(&helper, "#!/bin/sh\nread -r line\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut s = Screen::default();
+        s.voice.home = Some(dir.path().to_owned());
+        s.voice.settings.helper = Some(helper);
+        s.set_input("draft".into());
+        let click = |s: &mut Screen, size, label: &str| {
+            let rows = setup_rows(s, size);
+            let (row, text) = rows
+                .iter()
+                .enumerate()
+                .find(|(_, r)| r.contains(label))
+                .unwrap();
+            let column = text.split_once(label).unwrap().0.chars().count();
+            let event = InputEvent::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: column as u16,
+                row: row as u16,
+                modifiers: M::NONE,
+            });
+            assert!(s.voice_setup_event(&event, size));
+        };
+        let wide = (90, 24);
+        let key = |code| InputEvent::Key(KeyEvent::new(code, M::NONE));
+        s.voice.phase = Phase::Consent {
+            download: true,
+            repair: false,
+        };
+        let rows = setup_rows(&mut s, wide).join("\n");
+        for label in [
+            "Voice input",
+            "Whisper large-v3-turbo",
+            MODEL_SIZE,
+            MODEL_FILE,
+            "Audio stays on this computer",
+        ] {
+            assert!(rows.contains(label), "missing {label}");
+        }
+        assert!(s.voice_setup_event(&InputEvent::Paste("y".into()), wide));
+        assert!(s.voice_setup_event(&key(K::Enter), (10, 4)));
+        assert_eq!(
+            s.voice.phase,
+            Phase::Consent {
+                download: true,
+                repair: false
+            }
+        );
+        assert!(s.voice_setup_event(&key(K::Tab), wide));
+        assert!(s.voice_setup_event(&key(K::Enter), wide));
+        assert_eq!(s.voice.phase, Phase::Off);
+        for size in [(12, 6), (26, 8), (40, 10), wide] {
+            s.voice.phase = Phase::Consent {
+                download: true,
+                repair: false,
+            };
+            click(&mut s, size, if size.0 < 32 { "No" } else { "Not now" });
+            assert_eq!(s.voice.phase, Phase::Off);
+            s.voice.phase = Phase::Consent {
+                download: true,
+                repair: false,
+            };
+            click(&mut s, size, "Yes");
+            assert_eq!(s.voice.phase, Phase::Downloading);
+            assert!(s.voice.helper.is_some());
+            assert!(s.voice_setup_event(&key(K::Enter), size));
+            assert_eq!(s.voice.phase, Phase::Downloading);
+            click(&mut s, (32, 9), "Cancel");
+            assert_eq!(s.voice.phase, Phase::Off);
+            assert!(s.voice.helper.is_none());
+            assert_eq!(s.input, "draft");
+        }
+    }
+
+    #[test]
+    fn repair_requires_a_managed_checksum_failure_and_consent() {
+        use crossterm::event::Event as InputEvent;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let helper = dir.path().join("helper");
+        std::fs::write(&helper, "#!/bin/sh\nread -r line\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let path = dir.path().join("models").join(MODEL_FILE);
+        std::fs::create_dir(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"damaged").unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let mut observations = Vec::new();
+        for managed in [false, true] {
+            for mismatch in [false, true] {
+                for accept in [false, true] {
+                    let mut s = Screen::default();
+                    s.voice.home = Some(dir.path().to_owned());
+                    s.voice.settings.helper = Some(helper.clone());
+                    if !managed {
+                        s.voice.settings.model_path = Some(dir.path().join("custom.bin"));
+                    }
+                    s.voice.phase = Phase::Loading;
+                    let event = if mismatch {
+                        serde_json::from_str(r#"{"type":"model_damaged"}"#).unwrap()
+                    } else {
+                        Event::Error {
+                            message: "read failed".into(),
+                            fatal: true,
+                        }
+                    };
+                    s.voice_event(event, &tx, &AtomicBool::new(false));
+                    let rows = setup_rows(&mut s, (90, 24)).join("\n");
+                    let offered = rows.contains("Repair model");
+                    assert_eq!(offered, managed && mismatch);
+                    assert!(s.voice.helper.is_none());
+                    if offered {
+                        assert!(rows.contains("Voice model damaged"));
+                        let key = if accept { K::Enter } else { K::Esc };
+                        assert!(s.voice_setup_event(
+                            &InputEvent::Key(KeyEvent::new(key, M::NONE)),
+                            (90, 24)
+                        ));
+                    }
+                    let started = s.voice.phase == Phase::Downloading && s.voice.helper.is_some();
+                    assert_eq!(started, offered && accept);
+                    assert_eq!(std::fs::read(&path).unwrap(), b"damaged");
+                    observations.push([managed, mismatch, accept, offered, started].map(u8::from));
+                }
+            }
+        }
+        crate::receipts::observe("voiceRepair.json", &observations);
+    }
+
+    #[test]
+    fn setup_displays_measured_download_progress() {
+        let mut s = Screen::default();
+        s.voice.phase = Phase::Downloading;
+        let (tx, _rx) = mpsc::channel();
+        let mut observations = Vec::new();
+        for (done, total) in [
+            (0, 0),
+            (8_000_000, 0),
+            (287_020_598, 0),
+            (MODEL_BYTES - 1, 0),
+            (MODEL_BYTES, 0),
+            (287_020_598, MODEL_BYTES),
+            (2, 3),
+            (101, 100),
+            (u64::MAX, u64::MAX),
+        ] {
+            s.voice_event(
+                Event::Progress { done, total },
+                &tx,
+                &AtomicBool::new(false),
+            );
+            let rows = setup_rows(&mut s, (80, 20)).join("\n");
+            let percent = rows
+                .split_whitespace()
+                .find_map(|s| s.strip_suffix('%'))
+                .expect("progress percentage")
+                .parse::<u64>()
+                .unwrap();
+            assert!(rows.contains("Cancel"));
+            if done == 0 {
+                assert!(rows.contains("0 / 574 MB") && rows.contains("Connecting"));
+            }
+            if done == 287_020_598 {
+                assert!(rows.contains("287 / 574 MB") && rows.contains("50%"));
+                assert!(rows.contains("━━") && rows.contains("──"));
+            }
+            if done == MODEL_BYTES {
+                assert!(rows.contains("Verifying"));
+                assert_eq!(s.voice.phase, Phase::Downloading);
+            }
+            observations.push([done, total, percent]);
+        }
+        crate::receipts::observe("voiceProgress.json", &observations);
     }
 
     #[test]

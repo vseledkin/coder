@@ -1363,6 +1363,9 @@ impl Screen {
                 }
                 continue;
             }
+            if self.voice_setup_event(&event, size) {
+                continue;
+            }
             match event {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
                     if let Some(keep_running) = self.voice_key(k, &tx, &cancel) {

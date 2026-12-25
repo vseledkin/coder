@@ -240,6 +240,12 @@ impl Screen {
     }
 
     fn local(&mut self, text: &str) -> bool {
+        // A stray space left by the dictation trigger must never turn the
+        // stop command into a message. Keep the literal escape for other commands.
+        if text.split_whitespace().eq(["/voice", "off"]) {
+            self.voice_command("off");
+            return true;
+        }
         let (cmd, arg) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
         if cmd == "/voice" {
             self.voice_command(arg.trim());

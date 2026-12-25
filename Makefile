@@ -17,7 +17,7 @@ $(DEV_GOALS): export CARGO_TARGET_DIR ?= $(CURDIR)/target/mbx/dev
 
 # Packaging and installation must not consume the shared development cache.
 CARGO ?= cargo
-install install-scope licenses dist: export MBX_DISABLE := 1
+install install-voice install-scope licenses dist: export MBX_DISABLE := 1
 
 # Pass the prompt as one literal argument, including quotes and dollar signs.
 PROMPT ?= Hello
@@ -56,7 +56,8 @@ help:
 		'  make scope-live     Watch two tool-free interpreter fixtures in Scope' \
 		'  make scope          Open the native offline Sigil viewer' \
 		'  make build          Build the CLI with MBX' \
-		'  make install        Install the release binary with Cargo' \
+		'  make install        Install coder and coder-voice with Cargo' \
+		'  make install-voice  Install just the speech helper (Metal on macOS)' \
 		'  make licenses       Check license policy and generate dependency notices' \
 		'  make dist           Build the native release archive with notices' \
 		'  make test           Run the default test suite' \
@@ -93,7 +94,12 @@ build:
 install-scope:
 	$(CARGO) install --path crates/coder-scope --locked
 
-install:
+# Cargo installs one package per path, not the other workspace binaries.
+.PHONY: install-voice
+install-voice:
+	$(CARGO) install --path voice --locked $(if $(filter Darwin,$(shell uname -s)),--features metal)
+
+install: install-voice
 	$(CARGO) install --path . --locked
 
 licenses:

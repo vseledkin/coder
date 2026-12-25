@@ -1,5 +1,7 @@
 //! Download a model file with resume, progress events and checksum check.
 
+// Rust guideline compliant 2026-08-12
+
 use crate::protocol::Event;
 use anyhow::{Context, Result, bail};
 use sha1::{Digest, Sha1};
@@ -105,6 +107,47 @@ pub fn digest(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repair_only_replaces_the_installed_file_after_verification() {
+        use std::net::TcpListener;
+        let dir = std::env::temp_dir().join(format!("coder-voice-repair-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let dest = dir.join("model.bin");
+        fs::write(&dest, b"old").unwrap();
+        let expected = "a9993e364706816aba3e25717850c26c9cd0d89d";
+        let options = crate::Options {
+            model: Some(dest.to_string_lossy().into_owned()),
+            sha1: Some(expected.into()),
+            ..Default::default()
+        };
+        // Even damage that preserves file size must not reach Whisper.
+        assert!(crate::serve_model(&options).unwrap().is_none());
+        for (body, valid) in [("bad", false), ("abc", true)] {
+            let server = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/model", server.local_addr().unwrap());
+            let reply = std::thread::spawn(move || {
+                let (mut stream, _) = server.accept().unwrap();
+                let mut request = [0; 1024];
+                assert!(stream.read(&mut request).unwrap() > 0);
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n{body}").unwrap();
+            });
+            let result = fetch(&[url], &dest, expected, &|_| {
+                assert_eq!(fs::read(&dest).unwrap(), b"old");
+            });
+            assert_eq!(result.is_ok(), valid);
+            reply.join().unwrap();
+            assert_eq!(
+                fs::read(&dest).unwrap(),
+                if valid { b"abc" } else { b"old" }
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+        assert!(
+            crate::serve_model(&options).is_err(),
+            "missing file is not a checksum mismatch"
+        );
+    }
 
     #[test]
     fn hashes_files() {

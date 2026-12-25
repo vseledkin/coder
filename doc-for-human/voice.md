@@ -8,20 +8,30 @@ the machine and no account is needed.
 
 ## Turn voice mode on
 
-Type `/voice` in the full-screen terminal. The first time, Coder explains
-what it needs and asks before downloading anything:
+Type `/voice` in the full-screen terminal. If the speech model is missing,
+Coder opens a dialog showing its size (574 MB), where it will be saved and
+how audio is handled. Nothing downloads until you confirm.
 
-```text
-Download the 574 MB speech model now? y/enter yes · n/esc no
-```
+- Click **Yes, download**, press `Y`, or press Enter on the selected button.
+  Use Tab or ←/→ to switch buttons. Choose **Not now**, `N` or Esc to dismiss.
+- The dialog shows a progress bar, percentage and MB downloaded. Click
+  **Cancel** or press Esc to stop. Run `/voice` again to resume.
 
-Press `y` to download `ggml-large-v3-turbo-q5_0.bin` to
-`~/.coder/models/` (or `$CODER_HOME/models/`). The footer shows progress and
-Esc stops the download. Run `/voice` again to resume it. Coder checks the
-file's SHA-1 against the value whisper.cpp publishes before using it.
+Coder checks the model against the SHA-1 published by whisper.cpp before
+loading it. By default, the file is `ggml-large-v3-turbo-q5_0.bin` in
+`~/.coder/models/` (or `$CODER_HOME/models/`).
+
+Coder checks the default model again before loading it, including at startup.
+If the file is missing, run `/voice` to download it. If the checksum is wrong,
+choose **Repair model** to download a replacement. The existing file stays
+in place until the replacement passes verification. **Not now** or Esc
+leaves the file untouched. Custom `voice.model_path` files are not checked
+against the default checksum or offered automatic repair.
 
 Once the model loads, the footer shows `voice · double space to talk`.
-Voice mode stays on in later sessions until you run `/voice off`.
+Voice mode stays on in later sessions until you run `/voice off`. This
+command stops the helper locally, even with a stray leading space. It never
+sends or queues a message.
 
 ## Dictate
 
@@ -83,9 +93,10 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 ## Requirements and troubleshooting
 
 - Voice input needs the `coder-voice` helper next to `coder` or on your
-  `PATH`. Build it with `cargo build --release -p coder-voice` (add
-  `--features metal` on a Mac). Linux builds need `libasound2-dev`
-  (`alsa-lib-devel` on Fedora) and CMake.
+  `PATH`. From a checkout, `make install` installs both with Cargo. To add
+  just the helper, run `make install-voice`. Both enable Metal on macOS.
+  Building needs CMake, plus pkg-config and `libasound2-dev` on Linux
+  (`alsa-lib-devel` on Fedora). Check `~/.cargo/bin/coder-voice --version`.
 - On macOS the permission prompt comes from your terminal app, not from
   Coder. If you denied it, run `tccutil reset Microphone com.apple.Terminal`
   (or your terminal's bundle ID), quit the terminal with Cmd+Q and try again.
