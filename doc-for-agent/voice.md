@@ -9,7 +9,7 @@ See the [inference measurements and experiments](voice-performance.md).
 |---|---|---|
 | Composer integration | `src/terminal/voice.rs` | `/voice`, double-tap trigger, footer meter, provisional text, submit |
 | Setup dialog | `src/terminal/voice/setup.rs` | Consent, clickable buttons, download progress and cancellation |
-| Rendering hooks | `src/terminal/view.rs` (`composer`, `footer`), `src/terminal/activity.rs` | Highlight the live editor span; redraw every 80 ms while animating |
+| Rendering hooks | `src/terminal/view.rs` (`composer`, `footer`), `src/terminal/activity.rs` | Highlight the live editor span; refresh at blink boundaries, 125 ms for recording and 80 ms for spinners |
 | Helper binary | `voice/` (workspace member `coder-voice`) | Microphone, resampling, VAD, Whisper, model download |
 | Model | `verification/Coder/Voice.lean` | Trigger and draft invariants, audited in `Audit.lean` |
 
@@ -40,7 +40,7 @@ go to stderr, which `coder` discards unless `CODER_VOICE_LOG` names a file.
 | `isolation_damaged` | Inworld failed SHA-256. Offer repair for the isolator only. |
 | `model_damaged` | Managed file failed the checksum before Whisper loaded. Close this helper and offer repair. |
 | `recording` | Input open |
-| `level {rms, voice}` | About 20 per second, from the ingest thread, so the meter moves while Whisper is busy |
+| `level {rms, voice}` | Eight per second of isolated audio, from the ingest thread, so the meter moves while Whisper is busy |
 | `partial {text, stable}` | Dictation so far; `text[..stable]` is committed and never changes |
 | `final {text, reason}` | `stop`, `stop_word`, `silence`, `no_speech` or `limit` |
 | `error {message, fatal}` | `fatal` means the helper exits |
@@ -149,7 +149,10 @@ line-break classes to both phrase joins and insertions into the draft.
 
 Threads: stdin reader → main (owns the cpal stream) → ingest (convert, VAD,
 levels) → dictation (Whisper). Control messages travel through the ingest
-channel so `stop` always follows the last captured chunk.
+channel so `stop` always follows the last captured chunk. The meter groups
+2,000 samples at 16 kHz (125 ms) and carries any remainder into the next
+reading. Speech detection and dictation still receive every 256-sample
+frame. Isolation is batched, so consecutive readings may arrive together.
 
 ## Composer rules
 
@@ -165,6 +168,15 @@ Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
 - During recording, the same double tap or plain Enter stops dictation.
   Repeated Enter during final decoding cannot send early. The other editor
   keys, modified Enter and paste take their usual paths in both phases.
+- `Voice::cursor` uses the existing animation refresh and the recording start
+  time. `view::composer` reserves two cells for 🎤 (or ◉) during both halves
+  of the 500 ms blink. Ratatui hides the native cursor when no frame cursor
+  is set, including the blank half. The cursor is a separate display span,
+  never an edit. A key routed to the editor or a paste restores the native
+  cursor immediately. While recording or finishing, alternate its visibility
+  every 500 ms from the last edit, independently of meter redraws. The hidden
+  frame adds no cells. Other phases leave blinking to the terminal.
+  `voiceCursor` records the glyph and visibility at the blink boundaries.
 - `src/terminal/voice/live.rs` tracks speech-owned byte ranges in the draft
   and undo snapshots. Edits through the live span lock the visible wording.
   Revisions resume after that prefix or its Unicode word count if the decoder

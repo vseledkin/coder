@@ -50,7 +50,7 @@ pub enum Event {
     Ready { model: String },
     /// The microphone is open.
     Recording,
-    /// Input level for the meter, about 20 times a second.
+    /// Input level for the meter, eight times per second of audio.
     Level { rms: f32, voice: bool },
     /// The dictation so far. `stable` is the byte length of the prefix that
     /// later partials keep (phrases already closed by a pause).

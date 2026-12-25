@@ -357,6 +357,7 @@ impl Screen {
     }
 
     pub(super) fn paste(&mut self, text: &str) {
+        self.voice.manual_input();
         self.voice.clear_tap();
         self.edits.last_cut = None;
         if self.prompt().is_some() {
@@ -715,6 +716,7 @@ impl Screen {
         tx: &mpsc::Sender<super::Input>,
         cancel: &AtomicBool,
     ) -> bool {
+        self.voice.manual_input();
         let keep_running = self.key_with_clipboard(k, tx, cancel, crate::images::clipboard);
         self.align_cursor();
         keep_running

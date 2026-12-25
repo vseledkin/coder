@@ -226,6 +226,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Voice.off_never_sends_or_queues, ``Voice.isolation_required, ``Voice.isolation_never_bypassed,
   ``Voice.one_encode_per_window, ``Voice.explicit_language_no_reuse,
   ``Voice.incompatible_window_encodes_again, ``Voice.offset_never_reuses_detection,
+  ``Voice.manual_cursor, ``Voice.manual_blink, ``Voice.eight_levels_per_second,
+  ``Voice.blink_hides_native_cursor, ``Voice.half_second_blink,
   ``Voice.single_space_types, ``Voice.double_tap_starts_and_keeps_draft,
   ``Voice.slow_taps_type_two_spaces, ``Voice.editing_keeps_phase, ``Voice.open_single_space_types,
   ``Voice.double_tap_finishes_and_keeps_edits, ``Voice.revision_preserves_edits,

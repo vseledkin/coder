@@ -7,6 +7,7 @@ use super::{
     input::COMMANDS,
     theme::fit,
     transcript::{self, duration},
+    voice::Cursor,
 };
 use ratatui::{
     Frame,
@@ -248,7 +249,7 @@ impl Screen {
         rows
     }
 
-    fn composer(&self, w: usize) -> (Vec<Row>, usize, usize) {
+    fn composer(&self, w: usize, caret: Option<&'static str>) -> (Vec<Row>, usize, usize) {
         let p = self.theme;
         let shell = self.shell_mode();
         let prefix = if self.prompt() == Some(super::Prompt::Find) {
@@ -284,13 +285,25 @@ impl Screen {
             _ => p.text,
         };
         let mut current = p.text;
-        for (i, ch) in shown.grapheme_indices(true) {
+        // Insert the caret as one wrapping unit, not as draft bytes. Retain
+        // the original byte offsets for highlighting and folded paste labels.
+        let (left, right) = shown.split_at(at);
+        let cells = left
+            .grapheme_indices(true)
+            .map(|(i, ch)| (i, ch, false))
+            .chain(caret.map(|glyph| (at, glyph, true)))
+            .chain(
+                right
+                    .grapheme_indices(true)
+                    .map(|(i, ch)| (at + i, ch, false)),
+            );
+        for (i, ch, marker) in cells {
             if color(i) != current {
                 row.push_span(std::mem::take(&mut text).fg(current));
                 current = color(i);
             }
             if x + ch.width() > w || ch == "\n" {
-                if ch == "\n" && i == at {
+                if ch == "\n" && i == at && caret.is_none() {
                     cursor = Some((x.min(w - 1), rows.len()));
                 }
                 row.push_span(std::mem::take(&mut text).fg(current));
@@ -301,8 +314,14 @@ impl Screen {
                     continue;
                 }
             }
-            if i == at {
+            if i == at && (marker || caret.is_none()) {
                 cursor = Some((x, rows.len()));
+            }
+            if marker {
+                row.push_span(std::mem::take(&mut text).fg(current));
+                row.push_span(ch.to_owned().fg(p.accent).bold());
+                x += ch.width();
+                continue;
             }
             if shell && i == 0 {
                 row.push_span("! ".fg(p.shell).bold());
@@ -313,7 +332,7 @@ impl Screen {
             }
         }
         row.push_span(text.fg(current));
-        if self.input.is_empty() && self.prompt().is_none() && voice.is_none() {
+        if self.input.is_empty() && self.prompt().is_none() && voice.is_none() && caret.is_none() {
             let tip = if self.foreground.is_some() {
                 "Running shell command"
             } else if self.busy.is_some() {
@@ -726,7 +745,14 @@ impl Screen {
         let menu_height = h.saturating_sub(if self.help { 5 } else { 6 });
         let mut menu = self.menu(w, menu_height, now);
         menu.truncate(menu_height);
-        let (draft, cx, cy) = self.composer(w);
+        let caret = self.voice.cursor(now);
+        let (draft, cx, cy) = self.composer(
+            w,
+            match caret {
+                Cursor::Glyph(glyph) => Some(glyph),
+                Cursor::Native | Cursor::Hidden => None,
+            },
+        );
         // Keep the draft and activity visible on short terminals.
         let ruler = if menu.is_empty() && h >= 12 && draft.len().min(12) + 10 <= h {
             self.status
@@ -787,9 +813,11 @@ impl Screen {
             self.voice.render_setup(f, self.theme, now);
             return;
         }
-        f.set_cursor_position(Position::new(
-            input.x + cx as u16,
-            input.y + (cy - offset) as u16,
-        ));
+        if caret == Cursor::Native {
+            f.set_cursor_position(Position::new(
+                input.x + cx as u16,
+                input.y + (cy - offset) as u16,
+            ));
+        }
     }
 }

@@ -108,8 +108,42 @@ theorem offset_never_reuses_detection (n : Nat) (tail : List Nat) :
     encoderPasses true true ((n + 1) :: tail) = 0 :: (n + 1) :: tail := rfl
 
 inductive Phase | ready | recording | finishing
-
   deriving DecidableEq
+
+/-- Cursor frame code and hardware visibility, observed at the terminal.
+    0 = native, 1 = microphone, 2 = reserved blank, 3 = monochrome, 4 = spinner. -/
+def cursorFrame (phase : Phase) (editing emoji : Bool) (ms : Nat) : List Nat :=
+  let dark := ms / 500 % 2 = 1
+  match phase with
+  | .ready => [0, 1]
+  | .recording | .finishing =>
+    if editing then [0, if dark then 0 else 1]
+    else if phase = .finishing then [4, 0]
+    else [if dark then 2 else if emoji then 1 else 3, 0]
+
+theorem manual_cursor (phase : Phase) (emoji : Bool) :
+    cursorFrame phase true emoji 0 = [0, 1] := by cases phase <;> rfl
+
+theorem manual_blink (phase : Phase) (active : phase ≠ .ready) (emoji : Bool) (ms : Nat) :
+    cursorFrame phase true emoji (ms + 500) ≠ cursorFrame phase true emoji ms := by
+  cases phase <;> simp_all [cursorFrame] <;> split <;> split <;> omega
+
+/-- Each complete window contains exactly 2,000 isolated 16 kHz samples. -/
+def meterReports (samples : Nat) := samples / 2000
+
+theorem eight_levels_per_second (samples : Nat) :
+    meterReports (samples + 16000) = meterReports samples + 8 := by
+  unfold meterReports
+  omega
+
+theorem blink_hides_native_cursor (emoji : Bool) (ms : Nat) :
+    (cursorFrame .recording false emoji ms).getLast? = some 0 := by
+  simp [cursorFrame]
+
+theorem half_second_blink (ms : Nat) :
+    cursorFrame .recording false true (ms + 500) ≠ cursorFrame .recording false true ms := by
+  simp [cursorFrame]
+  split <;> split <;> omega
 
 structure State where
   phase : Phase := .ready
@@ -293,3 +327,14 @@ def Coder.voiceEdits : List (List Nat) :=
     let result := (edited.revise " tests".toList).render
     let final := Voice.finish {phase := .finishing, submit := submit} result
     [started.draft, v.render, final.draft, final.sent.flatten].map (·.map Char.toNat)
+
+/-- Ready, five blink boundaries, fallback, typing, cancellation, stopping,
+    paste during final decoding and return to the editor. -/
+def Coder.voiceCursor : List (List Nat) :=
+  let frame := Voice.cursorFrame
+  [frame .ready false true 0] ++
+  [0, 499, 500, 999, 1000].map (frame .recording false true) ++
+  [frame .recording false false 0] ++
+  [0, 499, 500, 999, 1000].map (frame .recording true false) ++
+  [frame .ready false false 0, frame .finishing false false 0, frame .finishing true false 0,
+   frame .finishing true false 500, frame .ready false false 0]

@@ -53,8 +53,16 @@ Opening search, history, or the external editor ends dictation and keeps
 what is visible, without sending it. To review after stopping, set
 `"submit": false` and press Enter when you're ready to send.
 
-The `● REC` footer shows the input level and elapsed time. The current
-phrase is dimmed until a pause confirms it.
+While you dictate, a blinking 🎤 replaces the normal cursor. A spinner
+appears while Coder finishes transcribing. Typing, moving the cursor or
+pasting brings the normal cursor back without interrupting dictation.
+The cursor blinks every half second even while the meter is moving.
+Neither indicator is part of the message. If the microphone appears as a
+box or disrupts spacing, set `"emoji_cursor": false` in `voice` for a
+blinking ◉ instead.
+
+The `● REC` footer shows elapsed time and eight volume readings per second
+of audio. The current phrase is dimmed until a pause confirms it.
 
 Coder uses Whisper's automatic language detection for each phrase and
 transcribes without translating. No words send a message by default.
@@ -91,6 +99,7 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 {
   "voice": {
     "language": "auto",
+    "emoji_cursor": true,
     "submit": true,
     "trigger": "double-space",
     "double_tap_ms": 300,
@@ -105,6 +114,7 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 | Field | Meaning |
 |---|---|
 | `language` | ISO code such as `ru` or `en`, or `auto` (default) to detect each phrase |
+| `emoji_cursor` | Use 🎤 instead of ◉. Defaults to `true` except when `TERM` is `linux` or `dumb` |
 | `submit` | `false` inserts the text into the draft for editing instead of sending it |
 | `trigger` | `double-space` (default) or `ctrl+space`, which starts and stops with one press |
 | `double_tap_ms` | Longest gap between the two spaces, 100 to 1000 ms |

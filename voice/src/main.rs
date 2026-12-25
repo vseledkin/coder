@@ -398,6 +398,42 @@ fn serve(o: Options) -> Result<()> {
     Ok(())
 }
 
+/// Eight equal windows per second of isolated audio. A 125 ms boundary can
+/// fall inside a 16 ms detector frame, so keep the remainder for the next one.
+#[derive(Default)]
+struct Meter {
+    energy: f32,
+    samples: usize,
+    voiced: bool,
+}
+
+impl Meter {
+    fn push(&mut self, frame: &[f32; FRAME], voiced: bool) -> Option<Event> {
+        const WINDOW: usize = dictation::RATE / 8;
+        const { assert!(FRAME <= WINDOW) };
+        let (head, tail) = frame.split_at((WINDOW - self.samples).min(FRAME));
+        self.accumulate(head, voiced);
+        if self.samples < WINDOW {
+            return None;
+        }
+        let level = Event::Level {
+            rms: (self.energy / WINDOW as f32).sqrt(),
+            voice: self.voiced,
+        };
+        *self = Self::default();
+        if !tail.is_empty() {
+            self.accumulate(tail, voiced);
+        }
+        Some(level)
+    }
+
+    fn accumulate(&mut self, samples: &[f32], voiced: bool) {
+        self.energy += samples.iter().map(|s| s * s).sum::<f32>();
+        self.samples += samples.len();
+        self.voiced |= voiced;
+    }
+}
+
 fn ingest(
     rx: Receiver<Ingest>,
     tx: Sender<Work>,
@@ -406,7 +442,7 @@ fn ingest(
 ) -> Result<()> {
     let mut detector = earshot::Detector::default();
     let mut pending = Vec::new();
-    let (mut level_sum, mut level_frames, mut level_voice) = (0f32, 0usize, false);
+    let mut meter = Meter::default();
     let mut active = false;
     for message in rx {
         let stopping = matches!(message, Ingest::Stop);
@@ -418,7 +454,7 @@ fn ingest(
                 active = true;
                 detector.reset();
                 pending.clear();
-                (level_sum, level_frames, level_voice) = (0., 0, false);
+                meter = Meter::default();
                 if tx.send(Work::Start(prompt)).is_err() {
                     break;
                 }
@@ -443,16 +479,8 @@ fn ingest(
         let complete = pending.len() / FRAME * FRAME;
         for frame in pending.as_chunks::<FRAME>().0 {
             let voice = detector.predict(&frame[..]).is_voice();
-            level_sum += frame.iter().map(|s| s * s).sum::<f32>() / FRAME as f32;
-            level_frames += 1;
-            level_voice |= voice;
-            // Three frames are 48 ms: about 20 meter updates a second.
-            if level_frames == 3 {
-                out.emit(&Event::Level {
-                    rms: (level_sum / 3.).sqrt(),
-                    voice: level_voice,
-                });
-                (level_sum, level_frames, level_voice) = (0., 0, false);
+            if let Some(level) = meter.push(frame, voice) {
+                out.emit(&level);
             }
             if tx.send(Work::Frame(frame.to_vec(), voice)).is_err() {
                 return Ok(());
@@ -527,6 +555,57 @@ fn work(
 
 #[cfg(test)]
 mod tests {
+    use super::{Event, FRAME, Meter, dictation::RATE};
+
+    #[test]
+    fn meter_reports_eight_levels_per_second_without_drift() {
+        let mut meter = Meter::default();
+        let mut reports = 0;
+        for i in 1..=RATE * 10 / FRAME {
+            if let Some(level) = meter.push(&[0.5; FRAME], false) {
+                assert_eq!(
+                    level,
+                    Event::Level {
+                        rms: 0.5,
+                        voice: false
+                    }
+                );
+                reports += 1;
+            }
+            assert_eq!(reports, i * FRAME * 8 / RATE);
+        }
+        assert_eq!(reports, 80);
+    }
+
+    #[test]
+    fn meter_splits_energy_and_voice_across_windows() {
+        let mut meter = Meter::default();
+        let levels: Vec<_> = (0..24)
+            .filter_map(|i| {
+                let active = i == 7;
+                meter.push(&[if active { 1. } else { 0. }; FRAME], active)
+            })
+            .collect();
+        // Frame 7 covers samples 1792..2048 and straddles sample 2000.
+        assert_eq!(
+            levels,
+            [
+                Event::Level {
+                    rms: (208f32 / 2000.).sqrt(),
+                    voice: true
+                },
+                Event::Level {
+                    rms: (48f32 / 2000.).sqrt(),
+                    voice: true
+                },
+                Event::Level {
+                    rms: 0.,
+                    voice: false
+                },
+            ]
+        );
+    }
+
     #[test]
     fn silent_file_never_reaches_whisper() {
         assert!(!super::contains_speech(

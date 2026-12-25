@@ -59,13 +59,13 @@ const LEVELS: usize = 24;
 /// Clock for the spinner and the recording dot.
 static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
 
-/// Share the recording meter's 80 ms refresh cadence.
+/// Spinners advance every 80 ms, independently of the input meter.
 fn animation_tick(now: Instant) -> usize {
     (now.saturating_duration_since(*EPOCH).as_millis() / 80) as usize
 }
 
-fn spinner(now: Instant) -> char {
-    const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+fn spinner(now: Instant) -> &'static str {
+    const FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
     FRAMES[animation_tick(now) % FRAMES.len()]
 }
 
@@ -73,6 +73,8 @@ fn spinner(now: Instant) -> char {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Settings {
     pub enabled: bool,
+    /// Use a microphone rather than a monochrome recording symbol.
+    pub emoji_cursor: bool,
     /// ISO language code, or `auto`.
     pub language: String,
     /// Send the message when dictation ends. Off inserts the text only.
@@ -95,6 +97,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: false,
+            emoji_cursor: !matches!(std::env::var("TERM").as_deref(), Ok("linux" | "dumb")),
             language: "auto".into(),
             submit: true,
             trigger: "double-space".into(),
@@ -126,6 +129,7 @@ impl Settings {
         };
         Self {
             enabled: v["enabled"].as_bool().unwrap_or(d.enabled),
+            emoji_cursor: v["emoji_cursor"].as_bool().unwrap_or(d.emoji_cursor),
             language: v["language"].as_str().unwrap_or(&d.language).to_owned(),
             submit: v["submit"].as_bool().unwrap_or(d.submit),
             trigger: match v["trigger"].as_str() {
@@ -280,6 +284,14 @@ pub(crate) enum Phase {
     Finishing,
 }
 
+/// Hiding the hardware cursor must not insert a blank into editable text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cursor {
+    Native,
+    Hidden,
+    Glyph(&'static str),
+}
+
 /// Voice mode state owned by the screen.
 #[derive(Default)]
 pub(crate) struct Voice {
@@ -296,22 +308,58 @@ pub(crate) struct Voice {
     /// Which managed model the setup dialog is displaying.
     setting_up_isolator: bool,
     pub started: Option<Instant>,
+    /// The editor owns the cursor after a key or paste in this phase.
+    edited_at: Option<Instant>,
     /// Time and cursor position after the first space of a double tap.
     tap: Option<(Instant, usize)>,
     home: Option<PathBuf>,
 }
 
 impl Voice {
-    /// Whether the screen should keep redrawing for the meter or spinner.
-    pub(crate) fn animating(&self) -> bool {
-        matches!(
-            self.phase,
-            Phase::Recording | Phase::Finishing | Phase::Loading | Phase::Downloading
-        )
+    /// Redraw on blink boundaries even when recent meter events reset `drawn`.
+    pub(super) fn animation_due(&self, drawn: Instant, now: Instant) -> bool {
+        let interval = match self.phase {
+            Phase::Recording => 125,
+            Phase::Loading | Phase::Finishing | Phase::Downloading => 80,
+            _ => return false,
+        };
+        now.saturating_duration_since(drawn) >= Duration::from_millis(interval)
+            || self.cursor(drawn) != self.cursor(now)
     }
 
     pub(crate) fn active(&self) -> bool {
         self.phase != Phase::Off
+    }
+
+    pub(super) fn cursor(&self, now: Instant) -> Cursor {
+        let visible = |start| now.saturating_duration_since(start).as_millis() % 1000 < 500;
+        // Meter redraws reposition the native cursor and can repeatedly reset
+        // the terminal's own blink timer. Only take over during dictation.
+        match (self.phase, self.edited_at) {
+            (Phase::Recording | Phase::Finishing, Some(last_edit)) => {
+                if visible(last_edit) {
+                    Cursor::Native
+                } else {
+                    Cursor::Hidden
+                }
+            }
+            (Phase::Recording, None) if self.started.is_some_and(visible) => {
+                Cursor::Glyph(if self.settings.emoji_cursor {
+                    "🎤"
+                } else {
+                    "◉ "
+                })
+            }
+            (Phase::Recording, None) => Cursor::Glyph("  "),
+            (Phase::Finishing, None) => Cursor::Glyph(spinner(now)),
+            _ => Cursor::Native,
+        }
+    }
+
+    pub(super) fn manual_input(&mut self) {
+        if matches!(self.phase, Phase::Recording | Phase::Finishing) {
+            self.edited_at = Some(Instant::now());
+        }
     }
 
     pub(super) fn clear_tap(&mut self) {
@@ -322,6 +370,7 @@ impl Voice {
         self.levels.clear();
         self.speaking = false;
         self.started = None;
+        self.edited_at = None;
         self.tap = None;
     }
 }
@@ -559,6 +608,7 @@ impl Screen {
 
     fn voice_stop(&mut self) {
         self.voice.phase = Phase::Finishing;
+        self.voice.edited_at = None;
         self.voice.tap = None;
         self.voice_send(json!({"type": "stop"}));
     }
@@ -910,6 +960,153 @@ mod tests {
             .chunks(usize::from(w))
             .map(|row| row.iter().map(|cell| cell.symbol()).collect())
             .collect()
+    }
+
+    #[test]
+    fn voice_cursor_blinks_without_editing_the_draft() {
+        let (tx, rx) = mpsc::channel();
+        let mut s = Screen::default();
+        s.voice.phase = Phase::Ready;
+        s.voice.settings.emoji_cursor = true;
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(28, 10)).unwrap();
+        let mut rows = Vec::new();
+        let mut observe = |s: &mut Screen, now| {
+            let before = (s.input.clone(), s.cursor);
+            term.draw(|f| s.render(f, now)).unwrap();
+            let backend = term.backend();
+            let input = backend
+                .buffer()
+                .content
+                .chunks(28)
+                .find(|line| line[0].symbol() == "›")
+                .unwrap();
+            let code = if !s.input.is_empty() {
+                // Both halves of the editing blink preserve the underlying text.
+                assert_eq!(input[2].symbol(), &s.input[..1]);
+                0
+            } else if backend.cursor_visible() {
+                0
+            } else {
+                match input[2].symbol() {
+                    "🎤" => 1,
+                    " " => 2,
+                    "◉" => 3,
+                    glyph if glyph == spinner(now) => 4,
+                    other => panic!("unexpected cursor {other:?}"),
+                }
+            };
+            if backend.cursor_visible() {
+                assert!(input.iter().all(|c| !matches!(c.symbol(), "🎤" | "◉")));
+            }
+            assert_eq!((&s.input, s.cursor), (&before.0, before.1));
+            rows.push([code, u8::from(backend.cursor_visible())]);
+        };
+        observe(&mut s, Instant::now());
+        for _ in 0..2 {
+            key(&mut s, K::Char(' '), &tx);
+        }
+        let start = s.voice.started.unwrap();
+        for time in [0, 499, 500, 999, 1000] {
+            observe(&mut s, start + Duration::from_millis(time));
+        }
+        s.voice.settings.emoji_cursor = false;
+        observe(&mut s, start);
+        key(&mut s, K::Char('x'), &tx);
+        let edited = s.voice.edited_at.unwrap();
+        for ms in [0, 499, 500, 999, 1000] {
+            s.voice_event(
+                Event::Level {
+                    rms: 0.1,
+                    voice: true,
+                },
+                &tx,
+                &AtomicBool::new(false),
+            );
+            observe(&mut s, edited + Duration::from_millis(ms));
+        }
+        assert!(s.activity_tick(
+            edited + Duration::from_millis(499),
+            edited + Duration::from_millis(500),
+            28
+        ));
+        key(&mut s, K::Esc, &tx);
+        observe(&mut s, start);
+        assert_eq!(s.input, "x");
+        s.set_input(String::new());
+        s.voice_start();
+        key(&mut s, K::Enter, &tx);
+        observe(&mut s, start);
+        s.paste("note");
+        let pasted = s.voice.edited_at.unwrap();
+        observe(&mut s, pasted);
+        observe(&mut s, pasted + Duration::from_millis(500));
+        s.voice.settings.submit = false;
+        s.voice_event(
+            Event::Final {
+                text: "hello".into(),
+                reason: "stop".into(),
+            },
+            &tx,
+            &AtomicBool::new(false),
+        );
+        observe(&mut s, start);
+        assert_eq!(s.input, "note hello");
+        assert!(rx.try_recv().is_err());
+        assert_eq!(
+            &rows[0..7],
+            &[[0, 1], [1, 0], [1, 0], [2, 0], [2, 0], [1, 0], [3, 0]]
+        );
+        assert_eq!(
+            &rows[7..13],
+            &[[0, 1], [0, 1], [0, 0], [0, 0], [0, 1], [0, 1]]
+        );
+        assert_eq!(&rows[13..], &[[4, 0], [0, 1], [0, 0], [0, 1]]);
+        crate::receipts::observe("voiceCursor.json", &rows);
+    }
+
+    #[test]
+    fn voice_cursor_wraps_as_one_unit_and_restores_editing() {
+        let mut s = Screen::default();
+        s.voice.settings.emoji_cursor = true;
+        s.set_input("123456789界".into());
+        s.cursor = 9;
+        s.voice_start();
+        let start = s.voice.started.unwrap();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(12, 9)).unwrap();
+        for (ms, symbol) in [(0, "🎤"), (500, " "), (1000, "🎤")] {
+            term.draw(|f| s.render(f, start + Duration::from_millis(ms)))
+                .unwrap();
+            assert!(!term.backend().cursor_visible());
+            let buffer = term.backend().buffer();
+            let y = buffer
+                .content
+                .chunks(12)
+                .position(|r| r[0].symbol() == "›")
+                .unwrap() as u16;
+            assert_eq!(buffer[(10, y)].symbol(), "9");
+            assert_eq!(buffer[(2, y + 1)].symbol(), symbol);
+            assert_eq!(buffer[(4, y + 1)].symbol(), "界");
+            assert_eq!((s.input.as_str(), s.cursor), ("123456789界", 9));
+        }
+        let (tx, _) = mpsc::channel();
+        key(&mut s, K::Left, &tx);
+        term.draw(|f| s.render(f, start)).unwrap();
+        assert!(term.backend().cursor_visible());
+        assert_eq!(term.backend().cursor_position().x, 10);
+        let edited = s.voice.edited_at.unwrap();
+        let shown = term.backend().buffer().clone();
+        // Repainting the level meter must not hold the hardware cursor on.
+        term.draw(|f| s.render(f, edited + Duration::from_millis(500)))
+            .unwrap();
+        assert!(!term.backend().cursor_visible());
+        let y = term.backend().cursor_position().y;
+        for x in 0..12 {
+            assert_eq!(term.backend().buffer()[(x, y)], shown[(x, y)]);
+        }
+        key(&mut s, K::Right, &tx);
+        term.draw(|f| s.render(f, Instant::now())).unwrap();
+        assert!(term.backend().cursor_visible());
+        assert_eq!(s.voice.phase, Phase::Recording);
     }
 
     #[test]
@@ -1482,9 +1679,9 @@ cat >/dev/null
         let s = Settings::from_config(&json!({"voice": {
             "enabled": true, "submit": false, "trigger": "ctrl+space",
             "double_tap_ms": 5, "stop_words": ["over"], "model_url": "https://example.test/m.bin",
-            "language": "ru"
+            "language": "ru", "emoji_cursor": false
         }}));
-        assert!(s.enabled && !s.submit);
+        assert!(s.enabled && !s.submit && !s.emoji_cursor);
         assert_eq!(s.trigger, "ctrl+space");
         assert_eq!(s.double_tap_ms, 100, "clamped to a usable window");
         assert_eq!(s.stop_words, ["over"]);
