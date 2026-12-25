@@ -2,7 +2,10 @@
 
 // Rust guideline compliant 2026-08-12
 
-use super::{MODEL_BYTES, MODEL_SIZE, Phase, Screen, Voice, animation_tick, spinner};
+use super::{
+    ISOLATOR_BYTES, MODEL_BYTES, MODEL_SIZE, Phase, Screen, Voice, animation_tick, isolator_path,
+    spinner,
+};
 use crate::terminal::{
     Theme, clean,
     theme::{blend, suffix},
@@ -136,7 +139,11 @@ impl Voice {
         let Some(home) = &self.home else {
             return String::new();
         };
-        let path = self.settings.model(home);
+        let path = if self.setting_up_isolator {
+            isolator_path(home)
+        } else {
+            self.settings.model(home)
+        };
         let path = std::env::home_dir()
             .and_then(|base| path.strip_prefix(base).ok())
             .map_or_else(|| path.clone(), |tail| std::path::Path::new("~").join(tail));
@@ -187,7 +194,7 @@ impl Voice {
         let hint = if let Phase::Consent { download, repair } = self.phase {
             panel.consent(f, p, self, download, repair)
         } else {
-            panel.progress(f, p, self.progress, now)
+            panel.progress(f, p, self, now)
         };
         if area.height >= 10 {
             panel.line(f, area.height - 2, Line::from(hint).fg(p.dim));
@@ -213,6 +220,12 @@ impl Panel {
                 "The installed model failed its checksum."
             } else if repair && width >= 16 {
                 "Checksum failed"
+            } else if voice.setting_up_isolator {
+                if width >= 36 {
+                    "Download Inworld Voice Isolator v1?"
+                } else {
+                    "Inworld"
+                }
             } else if width >= 40 {
                 "Download Whisper large-v3-turbo (Q5_0)?"
             } else if width >= 22 {
@@ -222,14 +235,21 @@ impl Panel {
             };
             self.line(f, body, Line::from(model).fg(p.text).bold());
         }
-        let mut size = Line::from(MODEL_SIZE.fg(p.accent).bold());
+        let model_size = if voice.setting_up_isolator {
+            "233 MB"
+        } else {
+            MODEL_SIZE
+        };
+        let mut size = Line::from(model_size.fg(p.accent).bold());
         if width >= 28 {
-            let detail = if repair {
+            let detail = if voice.setting_up_isolator {
+                "  ·  Inworld realtime"
+            } else if repair {
                 "  ·  Whisper large-v3-turbo"
             } else {
                 "  ·  One-time download"
             };
-            if MODEL_SIZE.width() + detail.width() <= width {
+            if model_size.width() + detail.width() <= width {
                 size.push_span(detail.fg(p.dim));
             }
         }
@@ -283,21 +303,20 @@ impl Panel {
         }
     }
 
-    fn progress(
-        &self,
-        f: &mut Frame<'_>,
-        p: Theme,
-        progress: (u64, u64),
-        now: Instant,
-    ) -> &'static str {
+    fn progress(&self, f: &mut Frame<'_>, p: Theme, voice: &Voice, now: Instant) -> &'static str {
         let height = self.area.height;
         let width = usize::from(self.area.width - 2);
         let roomy = height >= 12;
         let body = if roomy { 4 } else { 2 };
-        let (done, reported) = progress;
+        let (done, reported) = voice.progress;
+        let pinned = if voice.setting_up_isolator {
+            ISOLATOR_BYTES
+        } else {
+            MODEL_BYTES
+        };
         // The model is pinned, so even before the HTTP headers arrive we
         // know the denominator. A resumed transfer already includes prior bytes.
-        let total = if reported == 0 { MODEL_BYTES } else { reported };
+        let total = if reported == 0 { pinned } else { reported };
         let done = done.min(total);
         let percent = (u128::from(done) * 100 / u128::from(total)) as usize;
         let bar_width = width.saturating_sub(6).max(8);
@@ -306,6 +325,8 @@ impl Panel {
                 "Connecting…"
             } else if done == total {
                 "Verifying model"
+            } else if voice.setting_up_isolator {
+                "Downloading Inworld"
             } else {
                 "Downloading Whisper"
             };

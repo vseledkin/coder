@@ -9,10 +9,10 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
 
-/// Try each URL in turn until one delivers a file with the expected SHA-1.
+/// Try each URL in turn until one delivers a file with the expected SHA-1 or SHA-256.
 /// The file is written to `dest.part`, resumed with an HTTP range request
 /// when a partial file exists, and renamed only after the checksum matches.
-pub fn fetch(urls: &[String], dest: &Path, sha1: &str, emit: &dyn Fn(Event)) -> Result<()> {
+pub fn fetch(urls: &[String], dest: &Path, expected: &str, emit: &dyn Fn(Event)) -> Result<()> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("Could not create {}", parent.display()))?;
@@ -22,8 +22,12 @@ pub fn fetch(urls: &[String], dest: &Path, sha1: &str, emit: &dyn Fn(Event)) -> 
     for url in urls {
         match fetch_one(url, &part, emit) {
             Ok(()) => {
-                let got = digest(&part)?;
-                if got.eq_ignore_ascii_case(sha1) {
+                let got = if expected.len() == 64 {
+                    sha256(&part)?
+                } else {
+                    digest(&part)?
+                };
+                if got.eq_ignore_ascii_case(expected) {
                     fs::rename(&part, dest).with_context(|| {
                         format!("Could not move the model to {}", dest.display())
                     })?;
@@ -31,7 +35,7 @@ pub fn fetch(urls: &[String], dest: &Path, sha1: &str, emit: &dyn Fn(Event)) -> 
                 }
                 // A corrupt or different file must not be resumed from.
                 let _ = fs::remove_file(&part);
-                errors.push(format!("{url}: checksum {got} does not match {sha1}"));
+                errors.push(format!("{url}: checksum {got} does not match {expected}"));
             }
             Err(error) => errors.push(format!("{url}: {error:#}")),
         }
@@ -86,9 +90,17 @@ fn fetch_one(url: &str, part: &Path, emit: &dyn Fn(Event)) -> Result<()> {
 
 /// Hex SHA-1 of a file.
 pub fn digest(path: &Path) -> Result<String> {
+    hash::<Sha1>(path)
+}
+
+fn sha256(path: &Path) -> Result<String> {
+    hash::<sha2::Sha256>(path)
+}
+
+fn hash<D: Digest>(path: &Path) -> Result<String> {
     let mut file =
         File::open(path).with_context(|| format!("Could not read {}", path.display()))?;
-    let mut hasher = Sha1::new();
+    let mut hasher = D::new();
     let mut buffer = vec![0; 1 << 20];
     loop {
         let n = file.read(&mut buffer)?;

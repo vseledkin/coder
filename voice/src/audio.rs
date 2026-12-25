@@ -1,6 +1,6 @@
 //! Audio input: the default microphone through cpal, or a WAV file played
 //! in real time for tests and machines without a microphone. Both deliver
-//! interleaved `f32` chunks at their native rate; [`Converter`] turns them
+//! interleaved `f32` at their native rate. After isolation, [`Converter`] turns 48 kHz
 //! into 16 kHz mono frames.
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -35,7 +35,7 @@ impl Drop for Input {
 }
 
 /// Open the default microphone and send its chunks to `tx`.
-pub fn microphone(tx: Sender<Chunk>) -> Result<Input> {
+pub fn microphone(tx: Sender<crate::Ingest>) -> Result<Input> {
     let host = cpal::default_host();
     let device = host
         .default_input_device()
@@ -51,11 +51,11 @@ pub fn microphone(tx: Sender<Chunk>) -> Result<Input> {
         cpal::SampleFormat::F32 => device.build_input_stream(
             config,
             move |data: &[f32], _: &_| {
-                let _ = tx.send(Chunk {
+                let _ = tx.send(crate::Ingest::Audio(Chunk {
                     samples: data.to_vec(),
                     rate,
                     channels,
-                });
+                }));
             },
             on_error,
             timeout,
@@ -63,11 +63,11 @@ pub fn microphone(tx: Sender<Chunk>) -> Result<Input> {
         cpal::SampleFormat::I16 => device.build_input_stream(
             config,
             move |data: &[i16], _: &_| {
-                let _ = tx.send(Chunk {
+                let _ = tx.send(crate::Ingest::Audio(Chunk {
                     samples: data.iter().map(|&s| f32::from(s) / 32_768.).collect(),
                     rate,
                     channels,
-                });
+                }));
             },
             on_error,
             timeout,
@@ -75,14 +75,14 @@ pub fn microphone(tx: Sender<Chunk>) -> Result<Input> {
         cpal::SampleFormat::U16 => device.build_input_stream(
             config,
             move |data: &[u16], _: &_| {
-                let _ = tx.send(Chunk {
+                let _ = tx.send(crate::Ingest::Audio(Chunk {
                     samples: data
                         .iter()
                         .map(|&s| (f32::from(s) - 32_768.) / 32_768.)
                         .collect(),
                     rate,
                     channels,
-                });
+                }));
             },
             on_error,
             timeout,
@@ -120,7 +120,7 @@ pub fn read_wav(path: &str) -> Result<Chunk> {
 
 /// Play a WAV file into `tx` in real time, then keep sending silence until
 /// the input is dropped, like a microphone in a quiet room.
-pub fn file(path: &str, tx: Sender<Chunk>) -> Result<Input> {
+pub fn file(path: &str, tx: Sender<crate::Ingest>) -> Result<Input> {
     let wav = read_wav(path)?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -136,11 +136,11 @@ pub fn file(path: &str, tx: Sender<Chunk>) -> Result<Input> {
                 let samples = chunks.next().unwrap_or(&silence).to_vec();
                 sent += samples.len();
                 if tx
-                    .send(Chunk {
+                    .send(crate::Ingest::Audio(Chunk {
                         samples,
                         rate: wav.rate,
                         channels: wav.channels,
-                    })
+                    }))
                     .is_err()
                 {
                     return;
@@ -156,49 +156,48 @@ pub fn file(path: &str, tx: Sender<Chunk>) -> Result<Input> {
     Ok(Input::File(stop))
 }
 
-/// Downmix to mono and resample to 16 kHz.
-///
-/// Each output sample averages the input samples it covers (a box filter),
-/// which suppresses most aliasing when going down from 44.1 or 48 kHz. That
-/// is enough for speech, whose useful band for Whisper ends at 8 kHz.
+/// Decimate isolated 48 kHz mono by three using a windowed sinc low-pass.
+/// Keep the filter history and phase across worker packets. Zero-pad only
+/// at the recording boundaries, not between consecutive packets.
 #[derive(Default)]
 pub struct Converter {
-    /// Position of the next output sample, in input samples, relative to
-    /// the start of `carry`.
-    position: f64,
     carry: Vec<f32>,
 }
 
+const HALF: usize = 48;
+const TAPS: usize = 2 * HALF + 1;
+
+static FILTER: std::sync::LazyLock<[f32; TAPS]> = std::sync::LazyLock::new(|| {
+    use std::f64::consts::PI;
+    // 7.2 kHz cutoff, below the 8 kHz output Nyquist frequency.
+    let mut taps = std::array::from_fn(|i| {
+        let x = PI * (i as f64 - HALF as f64);
+        let sinc = if i == HALF { 0.3 } else { (x * 0.3).sin() / x };
+        (sinc * (0.5 + 0.5 * (x / HALF as f64).cos())) as f32
+    });
+    let norm: f32 = taps.iter().sum();
+    for tap in &mut taps {
+        *tap /= norm;
+    }
+    taps
+});
+
 impl Converter {
-    /// Convert one chunk. Output length varies by a sample between calls.
-    pub fn convert(&mut self, chunk: &Chunk) -> Vec<f32> {
-        let channels = usize::from(chunk.channels.max(1));
-        self.carry.extend(
-            chunk
-                .samples
-                .chunks_exact(channels)
-                .map(|frame| frame.iter().sum::<f32>() / channels as f32),
-        );
-        let step = f64::from(chunk.rate) / crate::dictation::RATE as f64;
-        if (step - 1.).abs() < f64::EPSILON {
-            self.position = 0.;
-            return std::mem::take(&mut self.carry);
+    pub fn convert(&mut self, samples: &[f32], last: bool) -> Vec<f32> {
+        if self.carry.is_empty() {
+            self.carry.resize(HALF, 0.);
         }
-        let mut out = Vec::with_capacity((self.carry.len() as f64 / step) as usize + 1);
-        let half = (step / 2.).max(0.5);
-        loop {
-            let from = (self.position - half).max(0.).floor() as usize;
-            let to = (self.position + half).ceil() as usize;
-            if to >= self.carry.len() {
-                break;
-            }
-            let window = &self.carry[from..=to];
-            out.push(window.iter().sum::<f32>() / window.len() as f32);
-            self.position += step;
+        self.carry.extend_from_slice(samples);
+        if last {
+            self.carry.resize(self.carry.len() + HALF, 0.);
         }
-        let consumed = ((self.position - half).max(0.).floor() as usize).min(self.carry.len());
-        self.carry.drain(..consumed);
-        self.position -= consumed as f64;
+        let out: Vec<f32> = self
+            .carry
+            .windows(TAPS)
+            .step_by(3)
+            .map(|window| window.iter().zip(FILTER.iter()).map(|(x, w)| x * w).sum())
+            .collect();
+        self.carry.drain(..out.len() * 3);
         out
     }
 }
@@ -208,32 +207,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resamples_48k_stereo_to_16k_mono() {
+    fn resamples_48k_to_16k_independently_of_packet_boundaries() {
+        let signal: Vec<_> = (0..48_000).map(|n| (n as f32 * 0.15).sin()).collect();
         let mut converter = Converter::default();
-        let mut total = 0;
-        for _ in 0..50 {
-            // 20 ms of stereo 48 kHz audio, left 0.5 and right -0.1.
-            let samples = [0.5f32, -0.1].repeat(960);
-            let out = converter.convert(&Chunk {
-                samples,
-                rate: 48_000,
-                channels: 2,
-            });
-            assert!(out.iter().all(|s| (s - 0.2).abs() < 1e-5));
-            total += out.len();
+        let mut out = vec![];
+        for chunk in signal.chunks(137) {
+            out.extend(converter.convert(chunk, false));
         }
-        // One second in, one second out, give or take the filter's delay.
-        assert!((15_990..=16_000).contains(&total), "{total}");
+        out.extend(converter.convert(&[], true));
+        assert_eq!(out.len(), 16_000);
+        assert_eq!(out, Converter::default().convert(&signal, true));
+        assert!(out[20..15980].iter().any(|x| *x > 0.99));
     }
 
     #[test]
-    fn passes_16k_mono_through() {
-        let mut converter = Converter::default();
-        let out = converter.convert(&Chunk {
-            samples: vec![0.25; 320],
-            rate: 16_000,
-            channels: 1,
-        });
-        assert_eq!(out.len(), 320);
+    fn rejects_high_frequency_aliasing() {
+        let out = Converter::default().convert(&[0., 1., 0., -1.].repeat(1200), true);
+        assert!(out[20..1580].iter().all(|x| x.abs() < 0.001));
     }
 }

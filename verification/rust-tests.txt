@@ -655,6 +655,7 @@ core terminal::voice::tests::final_after_cancel_is_ignored
 core terminal::voice::tests::helper_events_parse
 core terminal::voice::tests::insert_only_mode_keeps_text_in_the_draft
 core terminal::voice::tests::levels_map_to_bars
+core terminal::voice::tests::local_frontend_and_unprompted_start voiceFrontend
 core terminal::voice::tests::model_path_defaults_to_coder_home
 core terminal::voice::tests::recording_footer_shows_meter_and_partial_text
 core terminal::voice::tests::repair_requires_a_managed_checksum_failure_and_consent voiceRepair

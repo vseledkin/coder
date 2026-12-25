@@ -21,14 +21,14 @@ executable, then `PATH`.
 ## Helper protocol
 
 `coder-voice serve --model PATH [--sha1 HEX] [--language L] [--partial-ms N] [--pause-ms N]
-[--silence-stop-ms N] [--stop-word W]... [--input-wav FILE] [--cpu]`
+[--silence-stop-ms N] [--stop-word W]... [--input-wav FILE] [--isolate FILE] [--cpu]`
 
 One JSON object per line. Nothing else is written to stdout; whisper.cpp logs
 go to stderr, which `coder` discards unless `CODER_VOICE_LOG` names a file.
 
 | stdin | Effect |
 |---|---|
-| `{"type":"start","prompt":"…"}` | Open the input and begin a dictation. `prompt` biases spelling |
+| `{"type":"start"}` | Open the input and begin dictation. An explicit `prompt` is still accepted, but the composer never supplies one |
 | `{"type":"stop"}` | Close the input, decode what is left, emit `final` |
 | `{"type":"cancel"}` | Close the input, discard, emit `cancelled` |
 | `{"type":"quit"}` or EOF | Exit |
@@ -36,6 +36,7 @@ go to stderr, which `coder` discards unless `CODER_VOICE_LOG` names a file.
 | stdout | Meaning |
 |---|---|
 | `ready` | Model loaded |
+| `isolation_damaged` | Inworld failed SHA-256. Offer repair for the isolator only. |
 | `model_damaged` | Managed file failed the checksum before Whisper loaded. Close this helper and offer repair. |
 | `recording` | Input open |
 | `level {rms, voice}` | About 20 per second, from the ingest thread, so the meter moves while Whisper is busy |
@@ -53,6 +54,40 @@ consent, repair uses the ordinary verified download and replacement path.
 `PATH.bin.part` with a Range request and renames only after the SHA-1
 matches. `coder-voice transcribe --model PATH FILE.wav` decodes a file once.
 
+## Required local isolation
+
+`make install` builds both `coder` and `coder-voice`. The helper implements
+[Inworld Voice Isolator v1 realtime](https://github.com/inworld-ai/voice-isolator)
+in Rust. It shares the GGML primitives provided by `whisper-rs` with Whisper.
+There is no separate inference service or worker executable.
+
+`coder-voice download-isolator --dest PATH` fetches the pinned official
+`denoiser_realtime.safetensors` with resume and SHA-256 verification. Both
+`serve` and `transcribe` take `--isolate FILE`, defaulting to that filename
+beside the Whisper model. The composer always passes the managed path. It
+asks separately for each missing file, never downloads on startup, and
+never sends unisolated audio to Whisper.
+
+`voice/src/isolation.rs` converts to mono 48 kHz and uses a 2048-point Hann
+STFT with a 480-sample hop. `isolation/graph.rs` builds seven alternating
+transformer and Mamba blocks over time and 46 frequency bands. Each batch
+contains 16 frames, with two frames of look-ahead. Temporal attention uses
+a 1200-frame causal window. Rust applies the mask and bounded complex
+correction and reconstructs audio with normalized overlap-add. A low-pass
+filter decimates the isolated stream to 16 kHz before Earshot. Stop flushes
+the last samples; cancel discards them. Neither carries over model state.
+
+To exercise a local checkpoint without microphone or network access:
+
+```sh
+CODER_TEST_ISOLATOR="${CODER_HOME:-$HOME/.coder}/models/denoiser_realtime.safetensors" \
+  mise exec -- ./scripts/mbx-cargo test --locked -p coder-voice streaming_rates_cancel_and_flush -- --ignored
+```
+
+`matches_inworld_realtime_reference` additionally takes `CODER_TEST_MIX`
+and `CODER_TEST_REFERENCE`, WAV files containing input and the independently
+computed 48 kHz mono output with the default two-frame look-ahead.
+
 ## Pseudo-streaming
 
 `voice/src/dictation.rs` is pure and counts time in samples, so its tests use a
@@ -63,7 +98,10 @@ phrase is open it is re-decoded every `partial_ms` without fallback, and
 only when no captured audio is waiting, so a slow CPU spends its time on
 committed phrases. Phrases with less than 160 ms of speech are never sent
 to Whisper, which hallucinates on silence; `text::clean` also drops known
-silence hallucinations and bracketed markers. Stop words are matched as
+silence hallucinations, bracketed markers and long trailing filler loops.
+The composer does not inject folder names or coding vocabulary. Neither
+partials nor committed phrases feed back into decoding after a pause, to
+limit [repetition loops](https://github.com/openai/whisper/blob/main/whisper/transcribe.py). Stop words are matched as
 whole trailing words after normalization (case, punctuation, ё→е).
 
 Threads: stdin reader → main (owns the cpal stream) → ingest (convert, VAD,

@@ -76,6 +76,17 @@ theorem off_never_sends_or_queues (busy : Bool) :
     routeOff ["/voice", "off"] busy = [busy.toNat, 1, 0, 0] := by
   cases busy <;> rfl
 
+/-- Given an installed Whisper model, no legacy setting can disable the
+    isolation requirement or inject a spelling prompt into Start. -/
+def frontend (installed : Bool) (_legacy : Option Bool) : List Nat :=
+  [installed, installed, false].map Bool.toNat
+
+theorem isolation_required (legacy : Option Bool) :
+    frontend false legacy = [0, 0, 0] := rfl
+
+theorem isolation_never_bypassed (legacy : Option Bool) :
+    frontend true legacy = [1, 1, 0] := rfl
+
 inductive Phase | ready | recording | finishing
   deriving DecidableEq
 
@@ -249,3 +260,8 @@ def Coder.voiceOff : List (List Nat) :=
     ["/voice off", " /voice off", "\t/voice   off \n", " /quit", "explain /voice off"].map fun text =>
       let words := (text.toList.splitOnP Char.isWhitespace).filter (· != [])
       Voice.routeOff (words.map String.ofList) busy
+
+/-- Compare helper argv and the actual first JSON command on its stdin. -/
+def Coder.voiceFrontend : List (List Nat) :=
+  [false, true].flatMap fun installed =>
+    [none, some false, some true].map (Voice.frontend installed)

@@ -52,11 +52,47 @@ pub fn clean(raw: &str) -> String {
         }
     }
     let text = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-    let norm = normalize(&text);
+    let text = without_filler_loop(&text);
+    let norm = normalize(text);
     if norm.is_empty() || HALLUCINATIONS.contains(&norm.as_str()) {
         return String::new();
     }
-    text
+    text.to_owned()
+}
+
+/// Discard a repetitive filler tail, not an arbitrary repeated identifier,
+/// number, or a real sentence following a repetition. A short sign-off is a
+/// common continuation of this failure on background noise.
+fn without_filler_loop(text: &str) -> &str {
+    let words = word_spans(text);
+    let mut tail = words.iter().rev().peekable();
+    if tail
+        .peek()
+        .is_some_and(|(_, w)| w.eq_ignore_ascii_case("bye"))
+    {
+        tail.next();
+    }
+    let Some((_, last)) = tail.peek() else {
+        return text;
+    };
+    let filler = normalize(last);
+    if !matches!(filler.as_str(), "well" | "uh" | "um" | "ну" | "эм") {
+        return text;
+    }
+    let mut start = text.len();
+    let mut run = 0;
+    for &(offset, word) in tail {
+        if normalize(word) != filler {
+            break;
+        }
+        start = offset;
+        run += 1;
+    }
+    if run >= 5 {
+        text[..start].trim_end()
+    } else {
+        text
+    }
 }
 
 /// Join two phrases with one space.
@@ -136,6 +172,24 @@ mod tests {
         );
         assert_eq!(clean("Thank you."), "");
         assert_eq!(clean("Thank you, it works."), "Thank you, it works.");
+    }
+
+    #[test]
+    fn rejects_repetitive_filler_tail_without_losing_real_words() {
+        assert_eq!(
+            clean("Проверь код. Well, well, well, well, well, well, well. Bye."),
+            "Проверь код."
+        );
+        assert_eq!(clean("Ну, ну, ну, ну, ну."), "");
+        for phrase in [
+            "Well, well, well, well.",
+            "go go go go go",
+            "1 1 1 1 1",
+            "Well, well, well, well, well, check this.",
+            "Bye.",
+        ] {
+            assert_eq!(clean(phrase), phrase);
+        }
     }
 
     #[test]

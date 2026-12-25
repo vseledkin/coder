@@ -65,6 +65,8 @@ pub enum Event {
     Downloaded { path: String },
     /// The installed file failed its checksum. Whisper was not started.
     ModelDamaged,
+    /// The Inworld checkpoint failed its SHA-256 check before startup.
+    IsolationDamaged,
     /// Something failed. `fatal` means the helper is about to exit.
     Error { message: String, fatal: bool },
 }

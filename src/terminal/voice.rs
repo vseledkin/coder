@@ -43,6 +43,13 @@ pub(crate) const MODEL_URLS: &[&str] = &[
     "https://github.com/vseledkin/coder/releases/download/models-v1/ggml-large-v3-turbo-q5_0.bin",
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
 ];
+const ISOLATOR_FILE: &str = "denoiser_realtime.safetensors";
+const ISOLATOR_BYTES: u64 = 232_780_800;
+
+fn isolator_path(home: &Path) -> PathBuf {
+    home.join("models").join(ISOLATOR_FILE)
+}
+
 const LEVELS: usize = 24;
 /// Clock for the spinner and the recording dot.
 static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
@@ -166,6 +173,7 @@ pub(crate) enum Event {
     },
     Downloaded {},
     ModelDamaged,
+    IsolationDamaged,
     Error {
         message: String,
         fatal: bool,
@@ -280,6 +288,8 @@ pub(crate) struct Voice {
     pub partial: String,
     pub stable: usize,
     pub progress: (u64, u64),
+    /// Which managed model the setup dialog is displaying.
+    setting_up_isolator: bool,
     pub started: Option<Instant>,
     /// Time and cursor position after the first space of a double tap.
     tap: Option<(Instant, usize)>,
@@ -415,9 +425,15 @@ impl Screen {
         };
         self.voice.home = Some(home.clone());
         self.voice.settings = Settings::from_config(&self.voice_config());
-        let model = self.voice.settings.model(&home);
-        if model.is_file() {
-            self.voice_load(&model);
+        self.voice_require_models(&home, ask);
+    }
+
+    fn voice_require_models(&mut self, home: &Path, ask: bool) {
+        let model = self.voice.settings.model(home);
+        let isolator = isolator_path(home);
+        self.voice.setting_up_isolator = model.is_file();
+        if self.voice.setting_up_isolator && isolator.is_file() {
+            self.voice_load(&model, &isolator);
         } else if ask {
             self.voice.phase = Phase::Consent {
                 download: true,
@@ -438,7 +454,7 @@ impl Screen {
         self.voice.reset_recording();
     }
 
-    fn voice_load(&mut self, model: &Path) {
+    fn voice_load(&mut self, model: &Path, isolator: &Path) {
         let s = &self.voice.settings;
         let mut args = vec![
             "serve".into(),
@@ -458,6 +474,7 @@ impl Screen {
         if s.model_path.is_none() {
             args.extend(["--sha1".into(), MODEL_SHA1.into()]);
         }
+        args.extend(["--isolate".into(), isolator.display().to_string()]);
         for word in &s.stop_words {
             args.extend(["--stop-word".into(), word.clone()]);
         }
@@ -493,6 +510,18 @@ impl Screen {
         let Some(home) = self.voice.home.clone() else {
             return;
         };
+        self.voice.progress = (0, 0);
+        if self.voice.setting_up_isolator {
+            self.voice_spawn(
+                &[
+                    "download-isolator".into(),
+                    "--dest".into(),
+                    isolator_path(&home).display().to_string(),
+                ],
+                Phase::Downloading,
+            );
+            return;
+        }
         let model = self.voice.settings.model(&home);
         let mut args = vec![
             "download".into(),
@@ -502,7 +531,6 @@ impl Screen {
             MODEL_SHA1.into(),
         ];
         args.extend(self.voice.settings.model_urls.iter().cloned());
-        self.voice.progress = (0, 0);
         self.voice_spawn(&args, Phase::Downloading);
     }
 
@@ -512,18 +540,12 @@ impl Screen {
         }
     }
 
-    fn voice_prompt(&self) -> String {
-        // Folder names bias spelling towards the project's own words.
-        let folder = self.status.cwd.rsplit('/').next().unwrap_or_default();
-        format!("{folder}. Rust, cargo, git, coder.")
-    }
-
     fn voice_start(&mut self) {
         self.voice.reset_recording();
         self.voice.phase = Phase::Recording;
         self.voice.started = Some(Instant::now());
-        let prompt = self.voice_prompt();
-        self.voice_send(json!({"type": "start", "prompt": prompt}));
+        // Whisper can echo spelling hints verbatim on noise or brief pauses.
+        self.voice_send(json!({"type": "start"}));
     }
 
     fn voice_stop(&mut self) {
@@ -611,14 +633,14 @@ impl Screen {
             Event::Downloaded {} => {
                 self.voice.helper = None;
                 if let Some(home) = self.voice.home.clone() {
-                    let model = self.voice.settings.model(&home);
-                    self.voice_load(&model);
+                    self.voice_require_models(&home, true);
                 }
             }
-            Event::ModelDamaged => {
+            Event::ModelDamaged | Event::IsolationDamaged => {
                 // Dropping this helper also discards its queued exit event.
                 self.voice_off();
-                if self.voice.settings.model_path.is_none() {
+                self.voice.setting_up_isolator = matches!(event, Event::IsolationDamaged);
+                if self.voice.setting_up_isolator || self.voice.settings.model_path.is_none() {
                     self.voice.phase = Phase::Consent {
                         download: true,
                         repair: true,
@@ -1121,6 +1143,9 @@ mod tests {
         s.voice.home = Some(home.path().to_owned());
         s.voice.settings.helper = Some(program);
         s.voice.phase = Phase::Downloading;
+        std::fs::create_dir(home.path().join("models")).unwrap();
+        std::fs::write(isolator_path(home.path()), []).unwrap();
+        std::fs::write(s.voice.settings.model(home.path()), []).unwrap();
         // Both events are queued before the terminal's next poll.
         let (events, queue) = mpsc::channel();
         s.voice.helper.as_mut().expect("downloader").events = queue;
@@ -1130,6 +1155,73 @@ mod tests {
         assert!(s.poll_voice(&tx, &AtomicBool::new(false)));
         assert!(matches!(s.voice.phase, Phase::Loading | Phase::Ready));
         wait_for(&mut s, &tx, |s| s.voice.phase == Phase::Ready);
+    }
+
+    #[test]
+    fn local_frontend_and_unprompted_start() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mut rows = Vec::new();
+        for installed in [false, true] {
+            let home = tempfile::tempdir().unwrap();
+            std::fs::create_dir(home.path().join("models")).unwrap();
+            std::fs::write(home.path().join("models").join(MODEL_FILE), []).unwrap();
+            if installed {
+                std::fs::write(isolator_path(home.path()), []).unwrap();
+            }
+            let program = home.path().join("helper");
+            std::fs::write(
+                &program,
+                r#"#!/bin/sh
+printf '%s\n' "$@" > "$0.args"
+echo '{"type":"ready"}'
+read -r line
+printf '%s' "$line" > "$0.start"
+echo '{"type":"recording"}'
+echo '{"type":"level","rms":0.1,"voice":true}'
+cat >/dev/null
+"#,
+            )
+            .unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+            for setting in [None, Some(false), Some(true)] {
+                let mut s = Screen::default();
+                s.voice.home = Some(home.path().to_owned());
+                s.voice.settings = Settings::from_config(&json!({"voice": {
+                    "enabled":true, "helper":program, "isolation":setting
+                }}));
+                s.voice_require_models(home.path(), true);
+                if !installed {
+                    assert!(s.voice.helper.is_none());
+                    assert!(matches!(
+                        s.voice.phase,
+                        Phase::Consent { repair: false, .. }
+                    ));
+                    let screen = setup_rows(&mut s, (90, 24)).join("\n");
+                    assert!(screen.contains("Inworld") && screen.contains("233 MB"));
+                    rows.push([0, 0, 0]);
+                    continue;
+                }
+                let (tx, _rx) = mpsc::channel();
+                wait_for(&mut s, &tx, |s| s.voice.phase == Phase::Ready);
+                s.voice_start();
+                wait_for(&mut s, &tx, |s| !s.voice.levels.is_empty());
+                let args = std::fs::read_to_string(program.with_extension("args")).unwrap();
+                let isolated = args.lines().any(|arg| arg == "--isolate");
+                let start: Value = serde_json::from_slice(
+                    &std::fs::read(program.with_extension("start")).unwrap(),
+                )
+                .unwrap();
+                assert_eq!(start, json!({"type":"start"}));
+                assert!(isolated, "legacy settings cannot bypass isolation");
+                assert!(
+                    args.lines()
+                        .any(|arg| Path::new(arg) == isolator_path(home.path()))
+                );
+                rows.push([installed, isolated, start.get("prompt").is_some()].map(u8::from));
+            }
+        }
+        crate::receipts::observe("voiceFrontend.json", &rows);
     }
 
     #[test]

@@ -8,8 +8,8 @@ the machine and no account is needed.
 
 ## Turn voice mode on
 
-Type `/voice` in the full-screen terminal. If the speech model is missing,
-Coder opens a dialog showing its size (574 MB), where it will be saved and
+Type `/voice` in the full-screen terminal. If a required model is missing,
+Coder opens a dialog showing its size, where it will be saved and
 how audio is handled. Nothing downloads until you confirm.
 
 - Click **Yes, download**, press `Y`, or press Enter on the selected button.
@@ -17,7 +17,9 @@ how audio is handled. Nothing downloads until you confirm.
 - The dialog shows a progress bar, percentage and MB downloaded. Click
   **Cancel** or press Esc to stop. Run `/voice` again to resume.
 
-Coder checks the model against the SHA-1 published by whisper.cpp before
+The two downloads require separate approval. Whisper large-v3-turbo is
+574 MB. Inworld Voice Isolator v1 realtime is 233 MB. Coder checks the
+Whisper file against the SHA-1 published by whisper.cpp before
 loading it. By default, the file is `ggml-large-v3-turbo-q5_0.bin` in
 `~/.coder/models/` (or `$CODER_HOME/models/`).
 
@@ -56,6 +58,23 @@ Whisper decodes whole windows rather than a live stream. Coder re-reads the
 phrase you are saying about every two seconds and fixes it when you pause,
 so the provisional words can change once before they settle. On a slow
 CPU, the text can trail your speech; the final text is still complete.
+
+## Offline noise suppression
+
+Voice input always isolates foreground speech **before** detecting speech
+and running Whisper. The [Inworld v1 realtime checkpoint](https://huggingface.co/inworld/voice-isolator)
+is stored in `~/.coder/models/denoiser_realtime.safetensors` (or under
+`$CODER_HOME/models`). Coder checks its SHA-256 before use and offers repair
+on a checksum mismatch. A missing or unusable isolator stops voice input;
+there is no bypass, including when you select a custom Whisper model.
+
+`make install` builds the Rust implementation into `coder-voice`. Restart
+Coder, run `/voice`, and approve any missing weights. Both networks run
+locally after setup. Sending a message still sends its text to your provider.
+
+Noise suppression can remove quiet speech. For mostly Russian speech with
+English technical terms, try `"language": "ru"` rather than detecting the
+language after every pause. Set `"submit": false` to review before sending.
 
 ## Settings
 

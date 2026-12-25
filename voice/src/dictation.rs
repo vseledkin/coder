@@ -178,7 +178,7 @@ impl Dictation {
             && len - self.last_partial >= every
         {
             self.last_partial = len;
-            match engine.transcribe(&self.audio[self.phrase_start..len], &self.context(), true) {
+            match engine.transcribe(&self.audio[self.phrase_start..len], &self.prompt, true) {
                 Ok(raw) => {
                     let text = text::join(&self.committed, &text::clean(&raw));
                     if text != self.shown {
@@ -233,7 +233,7 @@ impl Dictation {
         if speech < samples(self.settings.min_speech_ms) || end <= start {
             return None;
         }
-        let phrase = match engine.transcribe(&self.audio[start..end], &self.context(), false) {
+        let phrase = match engine.transcribe(&self.audio[start..end], &self.prompt, false) {
             Ok(raw) => text::clean(&raw),
             Err(error) => {
                 events.push(Event::Error {
@@ -261,16 +261,6 @@ impl Dictation {
         });
         None
     }
-
-    /// The caller's prompt followed by the end of the committed text, so a
-    /// new phrase continues the spelling and language of the last one.
-    fn context(&self) -> String {
-        let tail: String = {
-            let chars: Vec<char> = self.committed.chars().collect();
-            chars[chars.len().saturating_sub(200)..].iter().collect()
-        };
-        text::join(&self.prompt, &tail)
-    }
 }
 
 #[cfg(test)]
@@ -282,16 +272,18 @@ mod tests {
     struct Fake {
         words: Vec<&'static str>,
         calls: usize,
+        prompts: Vec<String>,
     }
 
     impl Engine for Fake {
         fn transcribe(
             &mut self,
             audio: &[f32],
-            _prompt: &str,
+            prompt: &str,
             _quick: bool,
         ) -> anyhow::Result<String> {
             self.calls += 1;
+            self.prompts.push(prompt.to_owned());
             let mut out: Vec<&str> = vec![];
             let mut last = 0usize;
             for chunk in audio.chunks(FRAME) {
@@ -309,6 +301,7 @@ mod tests {
         Fake {
             words: words.to_vec(),
             calls: 0,
+            prompts: Vec::new(),
         }
     }
 
@@ -358,6 +351,22 @@ mod tests {
                 reason: Reason::Stop
             }
         );
+    }
+
+    #[test]
+    fn previous_phrases_are_never_fed_back_as_spelling_hints() {
+        for prompt in ["", "explicit hint"] {
+            let mut e = fake(&["Проверь", "ввод"]);
+            let mut d = Dictation::new(settings(), prompt.to_owned());
+            let mut events = vec![];
+            feed(&mut d, &mut e, 1, 600, &mut events);
+            feed(&mut d, &mut e, 0, 800, &mut events);
+            feed(&mut d, &mut e, 2, 1200, &mut events);
+            let done = d.finish(&mut e, Reason::Stop);
+            // One partial and one commit per phrase.
+            assert_eq!(e.prompts, [prompt; 4]);
+            assert!(matches!(done, Event::Final {text, ..} if text == "Проверь ввод"));
+        }
     }
 
     #[test]

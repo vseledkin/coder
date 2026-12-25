@@ -7,6 +7,7 @@
 //! ```text
 //! coder-voice serve --model PATH [--sha1 HEX] [--language ru] [options]   JSON lines on stdin/stdout
 //! coder-voice transcribe --model PATH [--language ru] FILE.wav
+//! coder-voice download-isolator --dest PATH
 //! coder-voice download --dest PATH --sha1 HEX URL...
 //! ```
 
@@ -16,6 +17,7 @@ mod audio;
 mod dictation;
 mod download;
 mod engine;
+mod isolation;
 mod protocol;
 mod text;
 
@@ -35,10 +37,21 @@ struct Options {
     threads: usize,
     cpu: bool,
     input_wav: Option<String>,
+    isolate: Option<std::path::PathBuf>,
     dest: Option<String>,
     sha1: Option<String>,
     free: Vec<String>,
     settings: Settings,
+}
+
+impl Options {
+    fn isolator(&self) -> Result<std::path::PathBuf> {
+        let model = self.model.as_deref().context("--model is required")?;
+        Ok(self
+            .isolate
+            .clone()
+            .unwrap_or_else(|| std::path::Path::new(model).with_file_name(isolation::FILE)))
+    }
 }
 
 fn parse(args: &[String]) -> Result<Options> {
@@ -65,6 +78,7 @@ fn parse(args: &[String]) -> Result<Options> {
             }
             "--threads" => o.threads = value()?.parse().context("--threads takes a number")?,
             "--cpu" => o.cpu = true,
+            "--isolate" => o.isolate = Some(value()?.into()),
             "--input-wav" => o.input_wav = Some(value()?),
             "--dest" => o.dest = Some(value()?),
             "--sha1" => o.sha1 = Some(value()?),
@@ -108,14 +122,19 @@ fn main() -> std::process::ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("serve") => parse(&args[1..]).and_then(serve),
         Some("transcribe") => parse(&args[1..]).and_then(transcribe),
-        Some("download") => parse(&args[1..]).and_then(download),
+        Some("download-isolator") => parse(&args[1..]).and_then(|mut o| {
+            o.free = vec![isolation::URL.to_owned()];
+            download(&o, isolation::SHA256)
+        }),
+        Some("download") => parse(&args[1..])
+            .and_then(|o| download(&o, o.sha1.as_deref().context("--sha1 is required")?)),
         Some("--version") => {
             println!("coder-voice {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         _ => {
             eprintln!(
-                "Usage: coder-voice serve|transcribe|download ... (see doc-for-agent/voice.md)"
+                "Usage: coder-voice serve|transcribe|download|download-isolator ... (see doc-for-agent/voice.md)"
             );
             return std::process::ExitCode::from(2);
         }
@@ -138,7 +157,19 @@ fn transcribe(o: Options) -> Result<()> {
     let path = o.free.first().context("Give a WAV file to transcribe")?;
     let mut whisper = load(&o)?;
     let wav = audio::read_wav(path)?;
-    let pcm = audio::Converter::default().convert(&wav);
+    let isolator = o.isolator()?;
+    let mut frontend =
+        isolation::Frontend::open(&isolator, o.cpu)?.context("Invalid Inworld model checksum")?;
+    let mut pcm = Vec::new();
+    let block = (wav.rate as usize / 5).max(1) * usize::from(wav.channels.max(1));
+    for samples in wav.samples.chunks(block) {
+        pcm.extend(frontend.push(&audio::Chunk {
+            samples: samples.to_vec(),
+            rate: wav.rate,
+            channels: wav.channels,
+        })?);
+    }
+    pcm.extend(frontend.end(true)?);
     let started = std::time::Instant::now();
     let text = whisper.transcribe(&pcm, "", false)?;
     eprintln!(
@@ -150,15 +181,15 @@ fn transcribe(o: Options) -> Result<()> {
     Ok(())
 }
 
-fn download(o: Options) -> Result<()> {
+fn download(o: &Options, expected: &str) -> Result<()> {
     let dest = o.dest.as_deref().context("--dest is required")?;
-    let sha1 = o.sha1.as_deref().context("--sha1 is required")?;
+
     if o.free.is_empty() {
         bail!("Give at least one URL");
     }
     let out = Out::new();
     let dest = std::path::Path::new(dest);
-    match download::fetch(&o.free, dest, sha1, &|e| out.emit(&e)) {
+    match download::fetch(&o.free, dest, expected, &|e| out.emit(&e)) {
         Ok(()) => {
             out.emit(&Event::Downloaded {
                 path: dest.display().to_string(),
@@ -178,6 +209,7 @@ fn download(o: Options) -> Result<()> {
 /// Messages for the ingest thread, in capture order.
 enum Ingest {
     Audio(audio::Chunk),
+    Reset,
     Start(String),
     Stop,
     Cancel,
@@ -231,30 +263,41 @@ fn serve(o: Options) -> Result<()> {
     let (control_tx, control) = mpsc::channel::<Control>();
     let (ingest_tx, ingest_rx) = mpsc::channel::<Ingest>();
     let (work_tx, work_rx) = mpsc::channel::<Work>();
-    let (audio_tx, audio_rx) = mpsc::channel::<audio::Chunk>();
-
-    // Forward raw audio into the ordered ingest stream.
-    let forward = ingest_tx.clone();
-    std::thread::Builder::new()
-        .name("audio-forward".into())
-        .spawn(move || {
-            for chunk in audio_rx {
-                if forward.send(Ingest::Audio(chunk)).is_err() {
-                    return;
-                }
-            }
-        })?;
+    let isolator = o.isolator()?;
+    let frontend = match isolation::Frontend::open(&isolator, o.cpu) {
+        Ok(Some(input)) => input,
+        Ok(None) => {
+            out.emit(&Event::IsolationDamaged);
+            bail!("The Inworld model failed its checksum");
+        }
+        Err(error) => {
+            out.emit(&Event::Error {
+                message: format!("Cannot load Inworld: {error:#}"),
+                fatal: true,
+            });
+            return Err(error);
+        }
+    };
     // Convert, measure and detect voice in real time, so the level meter
     // keeps moving while the recognizer is busy.
     let levels = out.clone();
-    std::thread::Builder::new()
+    let close = control_tx.clone();
+    let ingest_thread = std::thread::Builder::new()
         .name("ingest".into())
-        .spawn(move || ingest(ingest_rx, work_tx, levels))?;
+        .spawn(move || {
+            if let Err(error) = ingest(ingest_rx, work_tx, &levels, frontend) {
+                levels.emit(&Event::Error {
+                    message: format!("Voice isolation stopped: {error:#}"),
+                    fatal: true,
+                });
+                let _ = close.send(Control::Closed);
+            }
+        })?;
     // Recognize on its own thread.
     let events = out.clone();
     let finished = control_tx.clone();
     let settings = o.settings.clone();
-    std::thread::Builder::new()
+    let dictation_thread = std::thread::Builder::new()
         .name("dictation".into())
         .spawn(move || work(work_rx, &mut whisper, settings, events, finished))?;
     // Read commands.
@@ -287,20 +330,23 @@ fn serve(o: Options) -> Result<()> {
         match message {
             Control::Command(Command::Start { prompt }) => {
                 drop(input.take());
+                let _ = ingest_tx.send(Ingest::Start(prompt));
                 let opened = match &o.input_wav {
-                    Some(path) => audio::file(path, audio_tx.clone()),
-                    None => audio::microphone(audio_tx.clone()),
+                    Some(path) => audio::file(path, ingest_tx.clone()),
+                    None => audio::microphone(ingest_tx.clone()),
                 };
                 match opened {
                     Ok(i) => {
                         input = Some(i);
-                        let _ = ingest_tx.send(Ingest::Start(prompt));
                         out.emit(&Event::Recording);
                     }
-                    Err(error) => out.emit(&Event::Error {
-                        message: format!("{error:#}"),
-                        fatal: false,
-                    }),
+                    Err(error) => {
+                        let _ = ingest_tx.send(Ingest::Reset);
+                        out.emit(&Event::Error {
+                            message: format!("{error:#}"),
+                            fatal: false,
+                        });
+                    }
                 }
             }
             Control::Command(Command::Stop) => {
@@ -313,65 +359,93 @@ fn serve(o: Options) -> Result<()> {
                 drop(input.take());
                 let _ = ingest_tx.send(Ingest::Cancel);
             }
-            Control::Finished => drop(input.take()),
+            Control::Finished => {
+                drop(input.take());
+                let _ = ingest_tx.send(Ingest::Reset);
+            }
             Control::Command(Command::Quit) | Control::Closed => break,
         }
     }
+    // GGML tears down its shared Metal device at process exit. Close input
+    // and join both owners before returning so no GPU allocations survive.
+    drop(input);
+    drop(ingest_tx);
+    let ingested = ingest_thread.join();
+    let decoded = dictation_thread.join();
+    ingested.map_err(|_| anyhow::anyhow!("Voice input thread failed"))?;
+    decoded.map_err(|_| anyhow::anyhow!("Dictation thread failed"))?;
     Ok(())
 }
 
-fn ingest(rx: Receiver<Ingest>, tx: Sender<Work>, out: Out) {
-    let mut converter = audio::Converter::default();
+fn ingest(
+    rx: Receiver<Ingest>,
+    tx: Sender<Work>,
+    out: &Out,
+    mut frontend: isolation::Frontend,
+) -> Result<()> {
     let mut detector = earshot::Detector::default();
-    let mut pending: Vec<f32> = Vec::with_capacity(FRAME * 4);
+    let mut pending = Vec::new();
     let (mut level_sum, mut level_frames, mut level_voice) = (0f32, 0usize, false);
     let mut active = false;
     for message in rx {
-        let sent = match message {
-            Ingest::Audio(chunk) => {
-                if !active {
-                    continue;
-                }
-                pending.extend(converter.convert(&chunk));
-                let mut ok = true;
-                while pending.len() >= FRAME {
-                    let frame: Vec<f32> = pending.drain(..FRAME).collect();
-                    let voice = detector.predict(&frame[..]).is_voice();
-                    level_sum += frame.iter().map(|s| s * s).sum::<f32>() / FRAME as f32;
-                    level_frames += 1;
-                    level_voice |= voice;
-                    // Three frames are 48 ms: about 20 meter updates a second.
-                    if level_frames == 3 {
-                        out.emit(&Event::Level {
-                            rms: (level_sum / 3.).sqrt(),
-                            voice: level_voice,
-                        });
-                        (level_sum, level_frames, level_voice) = (0., 0, false);
-                    }
-                    ok &= tx.send(Work::Frame(frame, voice)).is_ok();
-                }
-                ok
-            }
+        let stopping = matches!(message, Ingest::Stop);
+        match message {
             Ingest::Start(prompt) => {
+                if active {
+                    frontend.end(false)?;
+                }
                 active = true;
-                converter = audio::Converter::default();
                 detector.reset();
                 pending.clear();
-                tx.send(Work::Start(prompt)).is_ok()
+                (level_sum, level_frames, level_voice) = (0., 0, false);
+                if tx.send(Work::Start(prompt)).is_err() {
+                    break;
+                }
+                continue;
             }
+            Ingest::Cancel | Ingest::Reset => {
+                frontend.end(false)?;
+                active = false;
+                if matches!(message, Ingest::Cancel) && tx.send(Work::Cancel).is_err() {
+                    break;
+                }
+                continue;
+            }
+            _ if !active => continue,
+            Ingest::Audio(chunk) => pending.extend(frontend.push(&chunk)?),
             Ingest::Stop => {
-                active = false;
-                tx.send(Work::Stop).is_ok()
+                pending.extend(frontend.end(true)?);
+                // Earshot needs complete frames. Retain the last partial frame.
+                pending.resize(pending.len().next_multiple_of(FRAME), 0.);
             }
-            Ingest::Cancel => {
-                active = false;
-                tx.send(Work::Cancel).is_ok()
+        }
+        let complete = pending.len() / FRAME * FRAME;
+        for frame in pending.as_chunks::<FRAME>().0 {
+            let voice = detector.predict(&frame[..]).is_voice();
+            level_sum += frame.iter().map(|s| s * s).sum::<f32>() / FRAME as f32;
+            level_frames += 1;
+            level_voice |= voice;
+            // Three frames are 48 ms: about 20 meter updates a second.
+            if level_frames == 3 {
+                out.emit(&Event::Level {
+                    rms: (level_sum / 3.).sqrt(),
+                    voice: level_voice,
+                });
+                (level_sum, level_frames, level_voice) = (0., 0, false);
             }
-        };
-        if !sent {
-            return;
+            if tx.send(Work::Frame(frame.to_vec(), voice)).is_err() {
+                return Ok(());
+            }
+        }
+        pending.drain(..complete);
+        if stopping {
+            active = false;
+            if tx.send(Work::Stop).is_err() {
+                break;
+            }
         }
     }
+    Ok(())
 }
 
 fn work(
