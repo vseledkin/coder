@@ -26,22 +26,33 @@ pub(super) enum Report {
 }
 
 #[derive(Default)]
-pub(super) struct Reader {
+pub(crate) struct Reader {
     pending: Vec<u8>,
     paste_at: Option<usize>,
     received: Option<Instant>,
     appearance: reports::Parser,
-    pub reports: Vec<Report>,
+    pub(super) reports: Vec<Report>,
 }
 
 const ESC: u8 = 27;
 const END: &[u8] = b"\x1b[201~";
 
 impl Reader {
-    pub fn poll(&mut self, events: &mut VecDeque<Event>) -> io::Result<()> {
+    pub(super) fn poll(&mut self, events: &mut VecDeque<Event>) -> io::Result<()> {
+        self.read_events(events, 20)
+    }
+
+    /// Reads available keys without blocking the phone signaling loop.
+    pub(crate) fn poll_now(&mut self, events: &mut VecDeque<Event>) -> io::Result<()> {
+        self.read_events(events, 0)?;
+        self.reports.clear();
+        Ok(())
+    }
+
+    fn read_events(&mut self, events: &mut VecDeque<Event>, timeout_ms: u16) -> io::Result<()> {
         let stdin = io::stdin();
         let mut fd = [PollFd::new(stdin.as_fd(), PollFlags::POLLIN)];
-        match poll(&mut fd, 20u16) {
+        match poll(&mut fd, timeout_ms) {
             Err(Errno::EINTR) => return Ok(()),
             Err(e) => return Err(e.into()),
             Ok(0) => {

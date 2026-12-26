@@ -1,3 +1,4 @@
+import Coder.Phone
 import Coder.Release
 import Coder.TraceDelta
 import Coder.Selection
@@ -56,6 +57,10 @@ namespace Coder
 
 private def codes (s : String) : List Nat := s.toList.map Char.toNat
 
+def phoneDashboard := Phone.dashboard
+def phoneDisplay := Phone.displayCases
+def phoneJourney := Phone.journey
+def phoneCompletion := Phone.completion
 def imageOwners := Attachments.runs
 def vimCounts := Vim.runs
 def progressNotes := Progress.requests

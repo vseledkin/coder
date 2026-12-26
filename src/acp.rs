@@ -14,7 +14,7 @@ use crate::{
     transport,
 };
 use anyhow::Result;
-pub(crate) use content::Sink;
+pub(crate) use content::{Prompt, Sink, Stream};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 use std::{
@@ -241,7 +241,7 @@ impl Server {
     }
     fn sink(&self, sid: &str, cwd: PathBuf) -> Sink {
         Sink {
-            wire: self.wire.clone(),
+            destination: content::Destination::Editor(self.wire.clone()),
             sid: sid.into(),
             cwd,
             current: Default::default(),
@@ -329,14 +329,14 @@ impl Server {
                 refresh,
                 limit,
             }
-            .run(&control, &mut session, prompt);
+            .run(&mut control, &mut session, prompt, None);
             if let Some(sink) = &control.acp {
                 sink.interrupt_tool();
             }
             let reason = if control.cancelled.load(Ordering::Relaxed) {
                 Ok("cancelled")
             } else {
-                result.map_err(|_| FAILED)
+                result.map(|(reason, _)| reason).map_err(|_| FAILED)
             };
             drop(session);
             let _ = tx.send(Event::Done(sid, reason.map(|r| json!({"stopReason":r}))));
@@ -409,20 +409,21 @@ impl Server {
     }
 }
 
-struct Turn {
-    store: Store,
-    client: Client,
-    settings: Value,
-    refresh: bool,
-    limit: u32,
+pub(crate) struct Turn {
+    pub(crate) store: Store,
+    pub(crate) client: Client,
+    pub(crate) settings: Value,
+    pub(crate) refresh: bool,
+    pub(crate) limit: u32,
 }
 impl Turn {
-    fn run(
+    pub(crate) fn run(
         self,
-        control: &Control,
+        control: &mut Control,
         session: &mut Session,
-        prompt: content::Prompt,
-    ) -> Result<&'static str> {
+        prompt: Prompt,
+        job: Option<(&str, &Cli)>,
+    ) -> Result<(&'static str, String)> {
         let Self {
             store,
             client,
@@ -432,25 +433,42 @@ impl Turn {
         } = self;
         let route = session.record.route.clone();
         let started = Instant::now();
-        if refresh && session.record.agent && !session.items.is_empty() {
-            let note = crate::mcp::context(&settings)?;
-            session.mcp_refresh = Some(if note.is_empty() {
-                "No MCP servers.".into()
-            } else {
-                note
-            });
-        }
-        control.check()?;
-        session.submit(&store, &settings, &route, &prompt.text, &prompt.images)?;
-        let answer = agent::run(
-            &store,
-            &settings,
-            &route,
-            &OpenAi::new(&client),
-            session,
-            limit,
-            control,
-        );
+        let submit = (|| -> Result<()> {
+            if let Some((id, cli)) = job {
+                session.log(json!({"type":"phone_job","job":id}))?;
+                control.configure(cli, &session.record.config)?;
+                control.check()?;
+                transport::check_credentials(&store, &route)?;
+                agent::check_cost(session, control)?;
+                if control.allow_bash {
+                    crate::hooks::start(session, Some(control));
+                }
+            }
+            if refresh && session.record.agent && !session.items.is_empty() {
+                let note = crate::mcp::context(&settings)?;
+                session.mcp_refresh = Some(if note.is_empty() {
+                    "No MCP servers.".into()
+                } else {
+                    note
+                });
+            }
+            control.check()?;
+            session.submit(&store, &settings, &route, &prompt.text, &prompt.images)
+        })();
+        // An accepted host job needs a durable result even on preflight failure.
+        let answer = match submit {
+            Err(error) if job.is_some() => Err(error),
+            Err(error) => return Err(error),
+            Ok(()) => agent::run(
+                &store,
+                &settings,
+                &route,
+                &OpenAi::new(&client),
+                session,
+                limit,
+                control,
+            ),
+        };
         let (status, summary) = match &answer {
             _ if control.cancelled.load(Ordering::Relaxed) => ("interrupted", String::new()),
             Ok(text) => ("done", text.clone()),
@@ -463,7 +481,9 @@ impl Turn {
                     None if status != "error" => error.to_string(),
                     None => String::new(),
                 };
-                if let Some(sink) = &control.acp {
+                if job.is_none()
+                    && let Some(sink) = &control.acp
+                {
                     sink.text("agent_message_chunk", &summary);
                 }
                 (status, summary)
@@ -472,9 +492,15 @@ impl Turn {
         if answer.is_err() || status == "interrupted" {
             session.stopped(&route, control, status)?;
         }
-        crate::hooks::finish(session, status, started, None);
+        if job.is_none() || control.allow_bash {
+            crate::hooks::finish(session, status, started, None);
+        }
         session.result(status, &summary, true)?;
-        session.log(json!({"type":"result","status":status,"summary":summary}))?;
+        let mut result = json!({"type":"result","status":status,"summary":summary});
+        if let Some((id, _)) = job {
+            result["job"] = json!(id);
+        }
+        session.log(result)?;
         match status {
             "stopped_max_turns" => Ok("max_turn_requests"),
             "context_full" => Ok("max_tokens"),
@@ -482,6 +508,7 @@ impl Turn {
             "interrupted" => Ok("cancelled"),
             _ => answer.map(|_| "end_turn"),
         }
+        .map(|reason| (reason, summary))
     }
 }
 

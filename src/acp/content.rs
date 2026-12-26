@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) struct Prompt {
+pub(crate) struct Prompt {
     pub text: String,
     pub images: Vec<Vec<u8>>,
 }
@@ -125,28 +125,69 @@ fn tool_output(output: &str, clipped: bool) -> std::borrow::Cow<'_, str> {
     Cow::Owned(format!("{head}\n… {removed} …\n{tail}"))
 }
 
+/// Live turn output without tool arguments, results, or reasoning text.
+pub(crate) enum Stream<'a> {
+    Text(&'a str),
+    Thinking,
+    ToolStarted(&'static str),
+    ToolFinished { success: bool },
+    Retry,
+}
+
+pub(super) enum Destination {
+    Editor(Wire),
+    Local(Box<dyn Fn(Stream<'_>) + Send>),
+}
+
 pub(crate) struct Sink {
-    pub(super) wire: Wire,
+    pub(super) destination: Destination,
     pub(super) sid: String,
     pub cwd: PathBuf,
     pub(super) current: RefCell<Option<(String, String)>>,
 }
 impl Sink {
+    pub(crate) fn local(cwd: PathBuf, emit: impl Fn(Stream<'_>) + Send + 'static) -> Self {
+        Self {
+            destination: Destination::Local(Box::new(emit)),
+            sid: String::new(),
+            cwd,
+            current: RefCell::default(),
+        }
+    }
     pub(crate) fn retry(&self) {
+        if let Destination::Local(emit) = &self.destination {
+            return emit(Stream::Retry);
+        }
         self.text(
             "agent_message_chunk",
             "\n\n[Retrying the model request. Partial output may repeat.]\n\n",
         );
     }
     fn update(&self, update: Value) {
-        self.wire.send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":self.sid,"update":update}}))
+        if let Destination::Editor(wire) = &self.destination {
+            wire.send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":self.sid,"update":update}}));
+        }
     }
     pub fn text(&self, kind: &str, text: &str) {
         if !text.is_empty() {
+            if let Destination::Local(emit) = &self.destination {
+                return match kind {
+                    "agent_message_chunk" => emit(Stream::Text(text)),
+                    "agent_thought_chunk" => emit(Stream::Thinking),
+                    _ => (),
+                };
+            }
             self.update(json!({"sessionUpdate":kind,"content":{"type":"text","text":text}}))
         }
     }
     pub fn start(&self, name: &str, args: &Value) {
+        if let Destination::Local(emit) = &self.destination {
+            // Only Bash is dispatched natively. Never forward arbitrary tool IDs.
+            return emit(Stream::ToolStarted(match name {
+                "bash" | "Bash" => "Bash",
+                _ => "MCP",
+            }));
+        }
         self.interrupt_tool();
         // Model call IDs can be reused between prompts and older journals omit them.
         let id = uuid::Uuid::new_v4().simple().to_string();
@@ -170,6 +211,9 @@ impl Sink {
         log: Option<&Path>,
         success: bool,
     ) {
+        if let Destination::Local(emit) = &self.destination {
+            return emit(Stream::ToolFinished { success });
+        }
         if let Some((id, _)) = self.current.take() {
             // The model's clipped preview contains the private log path.
             // Use the same bounded, session-local log reader for live tool

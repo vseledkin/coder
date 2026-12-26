@@ -1,0 +1,8 @@
+[
+  {"v":2,"type":"accepted","id":"00000000-0000-4000-8000-00000000000A","workspace":"mac","session":"a","seq":1,"body":{"text":"question","answer":"","activity":"Queued"}},
+  {"v":2,"type":"progress","id":"00000000-0000-4000-8000-00000000000B","workspace":"mac","session":"b","seq":3,"body":{"text":"other","answer":"Прив","activity":"Writing","tools":[{"name":"Bash","state":"done"}]}},
+  {"v":2,"type":"interrupted","id":"00000000-0000-4000-8000-00000000000A","workspace":"mac","session":"a","seq":3,"body":{"text":"question","answer":"partial","activity":"Interrupted; check for partial changes"}},
+  {"v":2,"type":"done","id":"00000000-0000-4000-8000-00000000000B","workspace":"mac","session":"b","seq":4,"body":{"text":"other","answer":"Привет ✓","activity":"Done","tools":[{"name":"Bash","state":"done"}],"status":"Custom model · medium"}},
+  {"v":2,"type":"progress","id":"00000000-0000-4000-8000-00000000000B","workspace":"mac","session":"b","seq":3,"body":{"text":"other","answer":"Прив","activity":"Writing","tools":[{"name":"Bash","state":"done"}]}},
+  {"v":2,"type":"progress","id":"00000000-0000-4000-8000-00000000000A","workspace":"mac","session":"a","seq":2,"body":{"text":"question","answer":"p","activity":"Writing"}}
+]

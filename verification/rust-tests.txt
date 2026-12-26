@@ -578,3 +578,23 @@ core compaction::unresolved_summary_stops_automatic_replay_across_overflow_and_r
 core compaction::summary_admission_preserves_usage_and_blocks_ambiguous_retries summaryAdmission
 core stats_parity::recovered_receipts_keep_original_day_and_count_once_across_forks forkBilling
 core session::billing::pending_recovery_replays_only_unfinished_work pendingBilling
+core serve::peer::tests::webrtc_loopback_binary_hello_and_close
+core serve::peer::tests::webrtc_loopback_rejects_mismatched_fingerprint
+core serve::lan::tests::dashboard_controls phoneDashboard
+core serve::lan::tests::pairing_screen phoneDisplay
+core serve::lan::tests::authenticated_signaling
+core phone::parallel_streams_cancel_only_the_target_session
+core phone::shared_workspace_serializes_sessions_and_skips_cancelled_jobs
+core phone::reconnect_replays_once_and_resumes_native_history
+core serve::coordinator::tests::startup_and_long_home_contribute_only_a_shortcut
+core serve::coordinator::tests::only_stale_sockets_are_replaced
+core serve::coordinator::tests::unsafe_directory_and_endpoint_are_refused
+core serve::coordinator::tests::invalid_or_unqueued_shortcuts_are_not_acknowledged
+core serve::worker::tests::split_controls_never_enter_answer_snapshots
+core serve::worker::tests::recent_tools_preserve_completed_states_on_cancellation
+core serve::worker::tests::model_labels_require_a_bundled_name
+core serve::recovery::tests::exposes_only_the_successful_result_summary
+core serve::recovery::tests::rejects_missing_conflicting_or_torn_evidence
+core serve::recovery::tests::requires_the_bound_unlocked_session_and_confirmed_workdir
+core phone::exact_journal_receipt_recovers_without_dispatch phoneCompletion
+core phone::interruption_requires_exact_confirmation_before_followup

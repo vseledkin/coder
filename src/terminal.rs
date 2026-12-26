@@ -28,6 +28,7 @@ mod transcript;
 mod vi;
 mod view;
 mod vt;
+pub(crate) use vt::Reader as KeyReader;
 
 use crate::{config::Route, session::Session};
 use activity::{ACTIVITY_DELAY, Activity};

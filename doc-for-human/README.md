@@ -33,6 +33,7 @@
 - [Run bounded tasks and process JSON output](scripting.md)
 - [Add skills and MCP servers](skills-mcp.md)
 - [Connect an editor with ACP](acp.md)
+- [Connect an iPhone over local WebRTC](iphone.md)
 - [Run a standalone task directory](task-directories.md)
 - [Run a Harbor benchmark](harbor.md)
 

@@ -31,6 +31,7 @@ mod reasoning;
 #[cfg(test)]
 mod receipts;
 mod sdk;
+mod serve;
 mod session;
 mod setup;
 mod shell;
@@ -180,6 +181,8 @@ enum Action {
         #[arg(long)]
         json: bool,
     },
+    /// Pair an iPhone and run independent Coder sessions over local WebRTC
+    Serve(serve::Options),
     /// Serve the Agent Client Protocol over standard input and output
     Acp {
         /// Enable unsandboxed shell commands for this editor connection
@@ -392,6 +395,7 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     };
     match cli.command.take() {
         Some(Action::RunSession { .. } | Action::Logout { .. }) => unreachable!("handled above"),
+        Some(Action::Serve(options)) => serve::run(cli, store, client, options)?,
         Some(Action::Acp {
             allow_bash,
             model,

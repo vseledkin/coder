@@ -54,6 +54,8 @@ editor=bundled
 if test "${NVIM_BIN+x}" = x; then editor=custom; fi
 if test -d "target/neovim/v1/$editor"; then touch "$dir/neovim-ready"; fi
 run_tests "$dir/all.log" --all-features -- --format pretty --color never
+# Observe the all-features CLI before the minimal test rebuilds it.
+python3 verification/phone_evidence.py "$CARGO_TARGET_DIR/debug/coder" > "$dir/phoneJourney.tmp"
 mkdir "$dir/minimal"
 CODER_TEST_RECEIPTS="$dir/minimal" run_tests "$dir/minimal/run.log" --no-default-features \
     --test cli -- --format pretty --color never --exact terminal::secure_websocket_first_turn_negotiates_tls_and_survives_a_failed_handshake
@@ -81,6 +83,8 @@ echo 'Lean rejected the missing Rust result as expected.'
 # receipt separate from the exact Rust inventory audited in Suite.lean.
 (cd .. && python3 verification/release_evidence.py) > "$dir/releaseGate.json"
 echo releaseGate >> "$dir/observations"
+mv "$dir/phoneJourney.tmp" "$dir/phoneJourney.json"
+echo phoneJourney >> "$dir/observations"
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
 cp ../src/transport/faults.rs "$dir/faults.rs"
@@ -346,6 +350,8 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation phoneJourney 'attaching through another workspace' \
+    's/\[3,2,1,0\]/[3,2,1,1,0]/'
 reject_changed_observation releaseGate 'publishing without immutable releases' 's/\[1,0,/[1,1,/'
 reject_changed_observation imageOwners 'a missing image taking the next attachment' \
     's/\[2\],\[3,3\]/[2,3],[3]/'

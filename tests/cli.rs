@@ -42,6 +42,8 @@ mod oauth;
 mod options;
 #[path = "cli/pairs.rs"]
 mod pairs;
+#[path = "cli/phone.rs"]
+mod phone;
 #[path = "cli/playback.rs"]
 mod playback;
 #[path = "cli/product.rs"]
