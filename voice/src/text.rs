@@ -2,27 +2,20 @@
 
 // Rust guideline compliant 2026-08-12
 
-use icu_normalizer::ComposingNormalizer;
+use crate::commands::{Bindings, normalize};
 use unicode_segmentation::UnicodeSegmentation;
-
-/// Compare canonically equivalent spellings without dropping accents or marks.
-fn normalize(word: &str) -> String {
-    ComposingNormalizer::new_nfc()
-        .normalize(&word.to_lowercase())
-        .into_owned()
-}
 
 /// Remove bracketed non-speech markers and collapse whitespace.
 pub fn clean(raw: &str) -> String {
-    clean_phrase(raw, false)
+    clean_phrase(raw, None)
 }
 
 /// Keep repeated command words for live detection, not file transcription.
-pub fn dictation(raw: &str) -> String {
-    clean_phrase(raw, true)
+pub fn dictation(raw: &str, bindings: &Bindings) -> String {
+    clean_phrase(raw, Some(bindings))
 }
 
-fn clean_phrase(raw: &str, live: bool) -> String {
+fn clean_phrase(raw: &str, bindings: Option<&Bindings>) -> String {
     let mut kept = String::with_capacity(raw.len());
     let mut depth = 0usize;
     let mut star = false;
@@ -36,7 +29,7 @@ fn clean_phrase(raw: &str, live: bool) -> String {
         }
     }
     let text = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = without_filler_loop(&text, live);
+    let text = without_filler_loop(&text, bindings);
     if text.chars().any(char::is_alphanumeric) {
         text.to_owned()
     } else {
@@ -47,7 +40,7 @@ fn clean_phrase(raw: &str, live: bool) -> String {
 /// Remove a punctuated loop of five or more identical short words at the
 /// end, optionally followed by a single closing word. Do not blacklist
 /// real phrases or strip bare repeated identifiers or numbers.
-fn without_filler_loop(text: &str, live: bool) -> &str {
+fn without_filler_loop<'a>(text: &'a str, bindings: Option<&Bindings>) -> &'a str {
     let words: Vec<_> = text.unicode_word_indices().collect();
     for skip in [0, 1] {
         if words.len() < 5 + skip {
@@ -59,7 +52,7 @@ fn without_filler_loop(text: &str, live: bool) -> &str {
             continue;
         }
         let repeated = normalize(last);
-        if live && repeated == "go" {
+        if bindings.is_some_and(|b| b.starts_with(&repeated)) {
             continue;
         }
         let mut count = 1;

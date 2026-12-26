@@ -5,7 +5,7 @@
 //! code cannot end the session. See `doc-for-agent/voice.md`.
 //!
 //! ```text
-//! coder-voice serve --model PATH [--sha1 HEX] [--language ru] [options]   JSON lines on stdin/stdout
+//! coder-voice serve --model PATH [--sha1 HEX] [--commands-stdin] [options]   JSON lines on stdin/stdout
 //! coder-voice transcribe --model PATH [--language ru] FILE.wav
 //! coder-voice download-isolator --dest PATH
 //! coder-voice download --dest PATH --sha1 HEX URL...
@@ -43,6 +43,7 @@ struct Options {
     dest: Option<String>,
     sha1: Option<String>,
     free: Vec<String>,
+    commands_stdin: bool,
     settings: Settings,
 }
 
@@ -89,6 +90,7 @@ fn parse(args: &[String]) -> Result<Options> {
             "--silence-stop-ms" => o.settings.silence_stop_ms = ms(value()?)?,
             "--no-speech-ms" => o.settings.no_speech_stop_ms = ms(value()?)?,
             "--max-ms" => o.settings.max_ms = ms(value()?)?,
+            "--commands-stdin" => o.commands_stdin = true,
             "--stop-word" => o.settings.stop_words.push(value()?),
             flag if flag.starts_with("--") => bail!("Unknown option {flag}"),
             _ => o.free.push(arg.clone()),
@@ -266,8 +268,35 @@ fn serve_model(o: &Options) -> Result<Option<engine::Whisper>> {
     load(o).map(Some)
 }
 
-fn serve(o: Options) -> Result<()> {
+/// Read only voice bindings over the existing private pipe, before loading models.
+fn read_commands(input: &mut impl BufRead, settings: &mut Settings) -> Result<()> {
+    let mut line = String::new();
+    input.read_line(&mut line)?;
+    let config: serde_json::Value =
+        serde_json::from_str(&line).context("Invalid voice configuration")?;
+    if let Some(value) = config.get("commands") {
+        settings.commands = Arc::new(commands::Bindings::parse(value)?);
+        settings.stop_words.clear();
+    } else if let Some(words) = config.get("stop_words") {
+        settings.stop_words =
+            serde_json::from_value(words.clone()).context("Invalid voice.stop_words")?;
+    } else {
+        bail!("Missing voice command configuration");
+    }
+    Ok(())
+}
+
+fn serve(mut o: Options) -> Result<()> {
     let out = Out::new();
+    if o.commands_stdin
+        && let Err(error) = read_commands(&mut std::io::stdin().lock(), &mut o.settings)
+    {
+        out.emit(&Event::Error {
+            message: format!("Check voice.commands in config.json: {error}"),
+            fatal: true,
+        });
+        return Err(error);
+    }
     let mut whisper = match serve_model(&o) {
         Ok(Some(w)) => w,
         Ok(None) => {
@@ -610,6 +639,26 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn command_prelude_is_consumed_once_and_replaces_legacy_stops() {
+        let mut settings = super::Settings::default();
+        let mut input =
+            &b"{\"stop_words\":[\"old\"]}\n{\"commands\":{}}\n{\"type\":\"start\"}\n"[..];
+        super::read_commands(&mut input, &mut settings).unwrap();
+        assert_eq!(settings.stop_words, ["old"]);
+        super::read_commands(&mut input, &mut settings).unwrap();
+        assert!(settings.stop_words.is_empty());
+        assert_eq!(input, b"{\"type\":\"start\"}\n");
+        for bad in [
+            "",
+            "{}",
+            r#"{"commands":null}"#,
+            r#"{"commands":{"oops":"delete_0_words"}}"#,
+        ] {
+            assert!(super::read_commands(&mut bad.as_bytes(), &mut settings).is_err());
+        }
     }
 
     #[test]

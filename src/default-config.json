@@ -1,0 +1,7 @@
+{
+  "voice": {
+    "commands": {
+      "go go go": "submit_voice_input"
+    }
+  }
+}

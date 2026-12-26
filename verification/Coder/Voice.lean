@@ -146,26 +146,31 @@ theorem half_second_blink (ms : Nat) :
   split <;> split <;> omega
 
 /-- Work on whole recognized words, not substrings or the typed draft. The
-    tokenizer supplies their original spelling without command punctuation. -/
-def command (words : List String) : Bool :=
-  (words.take 3).map (fun w => w.toList.map Char.toLower) == List.replicate 3 ['g', 'o']
+    tokenizer supplies word boundaries and Unicode normalization; also fold
+    ASCII here for the mixed-case submit fixtures. -/
+def command (phrase words : List String) : Bool :=
+  let fold := fun (w : String) => w.toList.map Char.toLower
+  (words.take phrase.length).map fold == phrase.map fold
 
-/-- `none` leaves dictation open. `some []` stops without sending. -/
-def cut : List String → Option (List String)
+/-- Single nonempty binding for the submit-only workflow. -/
+def cut (phrase : List String) : List String → Option (List String)
   | [] => none
-  | w :: ws => if command (w :: ws) then some [] else (cut ws).map (w :: ·)
+  | w :: ws => if command phrase (w :: ws) then some [] else (cut phrase ws).map (w :: ·)
 
-/-- The first occurrence wins, regardless of later words or further commands. -/
-theorem first_command (before after : List String)
-    (first : ∀ i < before.length, command ((before ++ ["go", "go", "go"]).drop i) = false) :
-    cut ((before ++ ["go", "go", "go"]) ++ after) = some before := by
+theorem first_command (phrase before after : List String) (valid : phrase ≠ [])
+    (first : ∀ i < before.length, command phrase ((before ++ phrase).drop i) = false) :
+    cut phrase ((before ++ phrase) ++ after) = some before := by
   induction before with
-  | nil => rfl
+  | nil =>
+    have hit : command phrase (phrase ++ after) = true := by simp [command]
+    cases phrase with
+    | nil => contradiction
+    | cons w ws => simp only [List.nil_append, List.cons_append] at hit ⊢; rw [cut, hit]; rfl
   | cons w ws ih =>
     have miss := first 0 (by simp)
     rw [List.drop_zero] at miss
-    have bound : 3 ≤ (w :: ws ++ ["go", "go", "go"]).length := by simp
-    have skip : command ((w :: ws ++ ["go", "go", "go"]) ++ after) = false := by
+    have bound : phrase.length ≤ (w :: ws ++ phrase).length := by simp; omega
+    have skip : command phrase ((w :: ws ++ phrase) ++ after) = false := by
       unfold command
       rw [List.take_append_of_le_length bound]
       exact miss
@@ -174,23 +179,34 @@ theorem first_command (before after : List String)
     rw [cut, skip, rest]
     rfl
 
-theorem incomplete_not_command :
-    cut ["go"] = none ∧ cut ["go", "go"] = none ∧ cut ["cargo", "go", "go"] = none ∧
-    cut ["go", "go", "going"] = none ∧ cut ["Go", "GO", "go"] = some [] := by decide
+theorem incomplete_not_command (phrase words : List String) (short : words.length < phrase.length) :
+    cut phrase words = none := by
+  induction words with
+  | nil => rfl
+  | cons w ws ih =>
+    have miss : command phrase (w :: ws) = false := by
+      simp only [command, beq_eq_false_iff_ne]
+      intro h
+      have lengths := congrArg List.length h
+      simp only [List.length_map, List.length_take] at lengths
+      omega
+    rw [cut, miss, ih (by simp at short; omega)]
+    rfl
 
-/- Spoken editing starts with tokenized speech, never with the keyboard draft.
-    Number recognition supplies a positive count; incomplete commands, invalid
-    counts and near misses remain ordinary text on final decode. -/
+/- Only configured values supply counts. Incomplete or unconfigured phrases
+   remain ordinary speech on final decode. -/
 namespace Edit
 
 inductive Op
   | words (text : List String)
   | delete (count : Nat)
   | off
+  | review
+  | cancel
   | send
   deriving DecidableEq
 
-inductive Status | recording | disabled | submitted
+inductive Status | recording | disabled | submitted | reviewing | cancelled
   deriving DecidableEq
 
 structure Snapshot where
@@ -203,6 +219,8 @@ def run (speech : List String) : List Op → Snapshot
   | [] => {speech}
   | .words ws :: rest => run (speech ++ ws) rest
   | .delete n :: rest => run (speech.take (speech.length - n)) rest
+  | .review :: _ => ⟨speech, .reviewing⟩
+  | .cancel :: _ => ⟨[], .cancelled⟩
   | .off :: _ => ⟨speech, .disabled⟩
   | .send :: _ => ⟨speech, .submitted⟩
 
@@ -238,23 +256,51 @@ theorem empty_after_deletion (ws : List String) (rest : List Op) :
     deliver (run ws (.delete ws.length :: .send :: rest)) = false := by
   simp [run, deliver]
 
-/-- Off aliases after case folding and punctuation removal. -/
-def offPhrase : List String → Bool
-  | "turn" :: "voice" :: "mode" :: "off" :: _
-  | "turn" :: "voice" :: "off" :: _
-  | "turn" :: "off" :: "voice" :: _
-  | "switch" :: "voice" :: "mode" :: "off" :: _
-  | "switch" :: "voice" :: "off" :: _
-  | "switch" :: "off" :: "voice" :: _
-  | "disable" :: "voice" :: _
-  | "voice" :: "mode" :: "off" :: _ => true
-  | _ => false
+theorem review_keeps_draft (typed ws : List String) (rest : List Op) :
+    let s := run ws (.review :: rest)
+    s.status = .reviewing ∧ draft typed s = typed ++ ws ∧ deliver s = false := by
+  simp [run, draft, deliver]
 
-theorem off_aliases (tail : List String) :
-    offPhrase (["turn", "voice", "mode", "off"] ++ tail) = true ∧
-    offPhrase (["switch", "off", "voice"] ++ tail) = true ∧
-    offPhrase ["turn", "voice", "mode", "on"] = false := by
-  exact ⟨rfl, rfl, rfl⟩
+theorem cancel_keeps_manual_only (typed ws : List String) (rest : List Op) :
+    let s := run ws (.cancel :: rest)
+    s.status = .cancelled ∧ draft typed s = typed ∧ deliver s = false := by
+  simp [run, draft, deliver]
+
+/-- Validated phrase/action pairs, with distinct nonempty normalized keys. -/
+abbrev Bindings := List (List String × Op)
+
+/-- `none` denotes an absent file. An existing file with no map is `some []`. -/
+def seedFile (starter : Bindings) (file : Option Bindings) := file.getD starter
+
+theorem existing_never_reseeded (starter saved : Bindings) :
+    seedFile starter (some saved) = saved := rfl
+
+/-- Independent linear search for the longest full phrase at this position. -/
+def select (bindings : Bindings) (ws : List String) : Option (Nat × Op) :=
+  bindings.foldl (fun best entry =>
+    let n := entry.1.length
+    if n > (best.map Prod.fst).getD 0 && entry.1 == ws.take n then some (n, entry.2)
+    else best) none
+
+theorem removed_is_literal (starter : Bindings) (ws : List String) :
+    select (seedFile starter (some [])) ws = none := rfl
+
+theorem configured_alias (phrase tail : List String) (action : Op) (valid : phrase ≠ []) :
+    select [(phrase, action)] (phrase ++ tail) = some (phrase.length, action) := by
+  have pos : 0 < phrase.length := List.length_pos_iff.mpr valid
+  simp [select, pos]
+
+theorem longest_phrase (a b : Op) :
+    select [(["send"], a), (["send", "later"], b)] ["send", "later"] = some (2,b) ∧
+    select [(["send", "later"], b), (["send"], a)] ["send", "later"] = some (2,b) := by
+  exact ⟨rfl, rfl⟩
+
+/-- Decode only the raw word stream. Consuming a binding never scans rendered text. -/
+def decode (bindings : Bindings) : Nat → List String → List Op
+  | 0, _ | _, [] => []
+  | fuel+1, w :: ws => match select bindings (w :: ws) with
+    | none => .words [w] :: decode bindings fuel ws
+    | some (n, op) => op :: decode bindings fuel (ws.drop (n-1))
 
 end Edit
 
@@ -487,7 +533,7 @@ def Coder.voiceSubmit : List (List Nat) :=
    ("test go go going", "go go go", .recording, false)].flatMap fun (speech, draft, phase, submit) =>
     let raw := speech.toList.splitOnP Char.isWhitespace
     let words := raw.map fun w => String.ofList (w.filter (fun c => ![',', '!', '.'].contains c))
-    let kept := Voice.cut words
+    let kept := Voice.cut ["go", "go", "go"] words
     let text := List.intercalate [' '] (raw.take (kept.getD words).length)
     let event := if kept.isSome then Voice.Event.spoken text else .final text
     let s := Voice.step (Voice.step {phase, submit, draft := draft.toList} event) event
@@ -500,14 +546,32 @@ def Coder.voiceCommands : List (List Nat) :=
   let aliases := [["turn", "off", "voice", "mode"], ["switch", "voice", "mode", "off"],
     ["switch", "off", "voice", "mode"], ["disable", "voice", "mode"], ["voice", "mode", "off"],
     ["turn", "voice", "off"], ["turn", "off", "voice"], ["turn", "voice", "mode", "on"]]
+  let bindings := (aliases.take 7).map fun phrase => (phrase, Op.off)
   let cases : List (List Op) :=
     [[.words ["red", "blue", "green"], .delete 2], [.words ["old"], .delete 8],
      [.words ["red", "blue"], .delete 1, .words ["green"], .send, .off],
      [.words ["red", "blue"], .delete 1, .words ["green"], .off, .send]] ++
-    aliases.map (fun ws => [.words ["red"], if offPhrase ws then .off else .words ws]) ++
+    aliases.map (fun ws => .words ["red"] :: decode bindings ws.length ws) ++
     [[.words ["red", "delete", "last", "0", "words"]]]
   cases.flatMap fun ops =>
     let s := run [] ops
     let text := (List.intercalate [' '] ((draft ["typed"] s).map String.toList)).map Char.toNat
     [[(s.status == .disabled).toNat, (s.status == .recording).toNat, (deliver s).toNat],
       if deliver s then [] else text, if deliver s then text else []]
+
+/-- A first write, existing empty files, deletion of the starter key, two
+    rebindings, and a replacement alias, each followed by a preference save. -/
+def Coder.voiceBindings : List (List Nat) :=
+  open Voice.Edit in
+  let trigger := ["go", "go", "go"]
+  let alias := ["отправляй"]
+  let files : List (Option Bindings) := [none, some [], some [], some [],
+    some [(trigger, .review)], some [(trigger, .cancel)], some [(alias, .send)]]
+  files.flatMap fun file =>
+    let starter := [(trigger, Op.send)]
+    let saved := seedFile starter (some (seedFile starter file))
+    [trigger, alias].flatMap fun ws =>
+      let s := run ["red"] (decode saved ws.length ws)
+      let text := (List.intercalate [' '] ((draft ["typed"] s).map String.toList)).map Char.toNat
+      [[(s.status == .recording).toNat, (deliver s).toNat],
+        if deliver s then [] else text, if deliver s then text else []]

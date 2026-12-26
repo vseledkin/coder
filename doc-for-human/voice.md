@@ -32,17 +32,15 @@ against the default checksum or offered automatic repair.
 
 Once the model loads, the footer shows `voice · double space to talk`.
 Voice mode stays on in later sessions until you turn it off. Type `/voice off`
-(even with a stray leading space) or say **Turn voice mode off** during
-dictation. Neither command sends or queues a message.
+to turn it off without sending or queuing a message. You can also assign a
+spoken phrase to `disable_voice_mode`.
 
 ## Dictate
 
 | Keys or speech | Action |
 |---|---|
 | Space, Space (within 0.3 s) | Start recording. The first space is removed from the draft |
-| Say **Go go go** | Send the message up to the command, even in review mode |
-| Say **Delete the last two words** | Remove two dictated words and keep recording |
-| Say **Turn voice mode off** | Keep the draft without sending and disable voice mode |
+| Say **Go go go** (if configured) | Send the message up to the command, even in review mode |
 | Space, Space again | Stop and send the message |
 | Enter | Stop and send the message |
 | Shift+Enter or Ctrl+J | Insert a newline without stopping |
@@ -54,8 +52,8 @@ A single space still types a space. New recognition results update the
 unmodified part of the transcript without replacing your corrections.
 Opening search, history, or the external editor ends dictation and keeps
 what is visible, without sending it. To review after stopping, set
-`"submit": false` and press Enter when you’re ready to send. The spoken
-**Go go go** command still sends immediately.
+`"submit": false` and press Enter when you’re ready to send. A configured
+`submit_voice_input` command still sends immediately.
 
 While you dictate, a blinking 🎤 replaces the normal cursor. A spinner
 appears while Coder finishes transcribing. Typing, moving the cursor or
@@ -68,55 +66,60 @@ blinking ◉ instead.
 The `● REC` footer shows elapsed time and eight volume readings per second
 of audio. The current phrase is dimmed until a pause confirms it.
 
-### Send by voice
+### Spoken commands
 
-Say **Go go go** while recording. For example, “Please review the parser.
-Go, go, go! Ignore this part” sends **Please review the parser.** Coder
-stops on the first recognized match, removes the command and all later
-speech, and submits the edited draft once. No extra key or pause is needed
-if a live recognition update catches the command.
+When Coder creates `~/.coder/config.json` (or `$CODER_HOME/config.json`), it
+includes just one binding: `"go go go": "submit_voice_input"`. For example,
+“Review the parser. Go, go, go! Ignore this part” sends **Review the parser.**
 
-- Capitalization and punctuation between words don’t matter. The three
-  words can span pauses. “Cargo”, “going” and “go go” don’t trigger it.
-- A trailing “go” or “go go” may stay hidden until you say another word or
-  stop recording. If you only say the command, nothing is sent and your
-  typed draft stays in place.
-- Only recognized speech counts. Type or paste the phrase to include it
-  literally. File transcription does not execute the command.
+**Existing files are not upgraded.** To enable spoken commands, edit
+`voice.commands` in your file. Choose phrases in any language. You can
+rename, remove or reassign any phrase, including “go go go”. For example:
 
-### Delete words or turn voice mode off
+```json
+{
+  "voice": {
+    "commands": {
+      "go go go": "submit_voice_input",
+      "отправляй": "submit_voice_input",
+      "let me review": "stop_voice_input",
+      "never mind": "cancel_voice_input",
+      "stop listening": "disable_voice_mode",
+      "oops": "delete_1_words",
+      "scratch that": "delete_10_words",
+      "big mistake": "delete_56_words"
+    }
+  }
+}
+```
 
-Say **delete the last word** or **remove last two words**. With either
-verb, **the** is optional. Use English numbers from one through ninety-nine
-or a positive number in digits (for example, **delete last 3 words**).
-To remove one word, say **delete last word**.
+| Action | What happens |
+|---|---|
+| `submit_voice_input` | Send the edited message once, even if `submit` is false. If no dictated words remain, keep the typed draft unsent. |
+| `stop_voice_input` | Stop recording and keep the edited draft without sending. |
+| `cancel_voice_input` | Discard this dictation and keep manual edits. |
+| `disable_voice_mode` | Keep the draft unsent and turn voice mode off until `/voice on`. |
+| `delete_N_words` | Delete up to N preceding words from this recording and continue listening. Typed and pasted text is protected. |
 
-Recording continues, so you can correct yourself mid-sentence. Say
-“Review the old draft, delete last two words, new tests” to get
-**Review the new tests**. You can also chain several edits before sending.
+The count belongs in the action, not the speech. Use a positive decimal
+integer, such as `delete_2_words`. With the example above, “Review the old,
+oops, new tests” becomes **Review the new tests**. No English phrases or
+number words have special meaning.
 
-Only words from this recording are removed. Asking for more than you
-dictated won’t touch earlier, typed or pasted text.
+Only live recognized speech counts, never typing, pasting or file transcription.
+Coder matches whole words, ignoring case and punctuation between words. A
+phrase can span pauses. A partial match may stay hidden until you continue or
+stop. If two phrases start alike, the longest complete match wins; a pause can
+confirm the shorter one. The first command that ends recording discards its
+trigger and everything after it. Choose distinctive phrases to avoid accidental
+sends.
 
-To keep your edited draft unsent, say:
-
-- **Turn voice mode off** or **turn off voice mode**
-- **Switch voice mode off** or **switch off voice mode**
-- **Disable voice mode** or **voice mode off**
-
-Short forms such as **turn voice off**, **turn off voice**, **switch voice off**,
-**switch off voice** and **disable voice** also work.
-
-The first **Go go go** or voice-off command wins. Later speech is ignored.
-Only live speech triggers commands, never typing, pasting or file transcription.
-
-Voice mode stays off until you run `/voice on`. Double-tap Space to resume
-dictation.
-
-Whisper still detects the language for each phrase without translating.
-To add other stop phrases, set `voice.stop_words`, for example `["send it"]`.
-Unlike **Go go go**, these must come at the end of a phrase and follow
-`submit` rather than forcing a send.
+Restart voice mode with `/voice off` and `/voice on` after editing. Missing
+`commands` or `"commands": {}` means no bindings. Older files without
+`commands` can still specify `voice.stop_words`: these match only at phrase
+endings and follow `submit`. Use `{}` to disable those too. Unknown actions,
+invalid counts, empty phrases and duplicate normalized phrases prevent voice
+startup until corrected.
 
 Whisper decodes whole windows rather than a live stream. Coder re-reads the
 phrase you are saying about every two seconds and fixes it when you pause,
@@ -151,7 +154,7 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
     "submit": true,
     "trigger": "double-space",
     "double_tap_ms": 300,
-    "stop_words": [],
+    "commands": { "go go go": "submit_voice_input" },
     "silence_stop_ms": 0,
     "partial_ms": 2000,
     "pause_ms": 700
@@ -163,10 +166,10 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 |---|---|
 | `language` | ISO code such as `ru` or `en`, or `auto` (default) to detect each phrase |
 | `emoji_cursor` | Use 🎤 instead of ◉. Defaults to `true` except when `TERM` is `linux` or `dumb` |
-| `submit` | `false` keeps ordinary stops in the editor. **Go go go** still sends |
+| `submit` | `false` keeps ordinary stops in the editor. `submit_voice_input` still sends |
 | `trigger` | `double-space` (default) or `ctrl+space`, which starts and stops with one press |
 | `double_tap_ms` | Longest gap between the two spaces, 100 to 1000 ms |
-| `stop_words` | Additional stop phrases. `[]` (default) leaves the built-in commands active |
+| `commands` | [Spoken phrases and actions](#spoken-commands). `{}` disables all spoken controls |
 | `silence_stop_ms` | End the dictation after this much silence, in ms. `0` (default) waits for a key |
 | `partial_ms` | How often provisional text is refreshed. `0` shows text only after pauses |
 | `pause_ms` | Silence that closes a phrase |

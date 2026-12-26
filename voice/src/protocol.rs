@@ -32,8 +32,12 @@ pub enum Command {
 pub enum Reason {
     /// Coder sent `stop` (the dictation key was released or pressed again).
     Stop,
-    /// The built-in “Go go go” command explicitly requested submission.
+    /// The speaker explicitly requested submission.
     Submit,
+    /// Keep the edited draft even when ordinary stops submit.
+    Review,
+    /// Discard dictated input and keep manual edits.
+    Cancel,
     /// Keep the draft locally and persistently disable voice mode.
     VoiceOff,
     /// The speaker said one of the configured stop words.

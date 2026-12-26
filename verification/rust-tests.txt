@@ -649,6 +649,7 @@ core sigil_wire::histories sigilWire
 core sigil_tty_cancel::capped sigilTtyCap
 core sigil_wire::streams sigilWireStreams
 core terminal::voice::tests::cancel_keeps_keyboard_and_paste_edits_only
+core terminal::voice::tests::command_config_is_seeded_only_on_creation voiceBindings
 core terminal::voice::tests::double_space_records_and_second_double_space_sends
 core terminal::voice::tests::downloader_exit_does_not_stop_the_new_recognizer
 core terminal::voice::tests::editing_shortcuts_and_prompt_do_not_send_live_text
@@ -666,6 +667,7 @@ core terminal::voice::tests::settings_defaults_and_overrides
 core terminal::voice::tests::setup_clicks_follow_the_visible_buttons_after_resize
 core terminal::voice::tests::setup_displays_measured_download_progress voiceProgress
 core terminal::voice::tests::slow_spaces_type_normally
+core terminal::voice::tests::spoken_cancel_keeps_manual_edits_and_ignores_late_finals
 core terminal::voice::tests::spoken_edits_and_shutdown_are_local voiceCommands
 core terminal::voice::tests::spoken_off_persists_without_sending_or_queueing
 core terminal::voice::tests::spoken_rewind_preserves_corrections_and_new_words

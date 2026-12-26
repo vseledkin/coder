@@ -8,7 +8,7 @@
 //!   `partial_every_ms`, and the result is shown as provisional text.
 //! * When the speaker pauses for `pause_ms`, the phrase is decoded one last
 //!   time. Store the recognized words so later commands can edit them.
-//! * Deletions keep recording; “Go go go” sends and voice-off does not.
+//! * Configured deletions keep recording; other voice actions end it.
 //! * Otherwise dictation ends when Coder sends `stop`, when the committed text ends
 //!   with a stop word, after `silence_stop_ms` of silence following speech,
 //!   after `no_speech_stop_ms` without any speech, or at `max_ms`.
@@ -18,9 +18,10 @@
 
 // Rust guideline compliant 2026-08-12
 
-use crate::commands::{self, Action};
+use crate::commands::{self, Action, Bindings};
 use crate::protocol::{Event, Reason};
 use crate::text;
+use std::sync::Arc;
 
 /// Whisper's sample rate.
 pub const RATE: usize = 16_000;
@@ -51,6 +52,8 @@ pub struct Settings {
     /// Words that end the dictation when they close a phrase. They are
     /// removed from the text.
     pub stop_words: Vec<String>,
+    /// Compiled once per helper, never inferred from a default phrase.
+    pub commands: Arc<Bindings>,
     /// A phrase with less detected speech than this is treated as noise.
     pub min_speech_ms: u64,
     /// Audio kept before the first voiced frame of a phrase.
@@ -66,6 +69,7 @@ impl Default for Settings {
             no_speech_stop_ms: 60_000,
             max_ms: 600_000,
             stop_words: vec![],
+            commands: Arc::default(),
             min_speech_ms: 160,
             preroll_ms: 300,
         }
@@ -225,7 +229,12 @@ impl Dictation {
             return done;
         }
         // A normal stop must restore any unfinished command as literal speech.
-        let revision = commands::scan(&self.committed, self.committed.len());
+        let revision = commands::scan(
+            &self.settings.commands,
+            &self.committed,
+            self.committed.len(),
+            false,
+        );
         self.finalize(revision.text, reason)
     }
 
@@ -236,11 +245,19 @@ impl Dictation {
 
     /// Apply one complete recognition snapshot, never incremental edits to a preview.
     fn update(&mut self, raw: &str, events: &mut Vec<Event>, decode: Decode) -> Option<Event> {
-        let joined = text::join(&self.committed, &text::dictation(raw));
-        let revision = commands::scan(&joined, self.committed.len());
+        let bindings = &self.settings.commands;
+        let joined = text::join(&self.committed, &text::dictation(raw, bindings));
+        let revision = commands::scan(
+            bindings,
+            &joined,
+            self.committed.len(),
+            decode == Decode::Preview,
+        );
         let terminal = match revision.action {
             Action::Send => Some(Reason::Submit),
             Action::Off => Some(Reason::VoiceOff),
+            Action::Review => Some(Reason::Review),
+            Action::Cancel => return Some(self.finalize(String::new(), Reason::Cancel)),
             Action::Continue => None,
         };
         // Only confirmed edits may change a manually locked anchor. A quick
@@ -256,7 +273,7 @@ impl Dictation {
         let visible = &revision.text[..revision.visible];
         if decode != Decode::Preview {
             // Replay from actual speech at every decode. In particular an edit
-            // joining separate “go” words must never synthesize a command.
+            // joining separate words must never synthesize a command.
             self.committed = joined;
             // Deleting a suffix must not turn earlier prose into a stop command.
             if let Some(kept) = text::strip_stop_word(&revision.text, &self.settings.stop_words)
@@ -286,7 +303,7 @@ impl Dictation {
         None
     }
 
-    /// Commit the open phrase, checking built-in commands before optional stop words.
+    /// Commit the open phrase, checking configured commands before optional stop words.
     fn commit(
         &mut self,
         engine: &mut dyn Engine,
@@ -375,6 +392,11 @@ mod tests {
         Settings {
             partial_every_ms: 1_000,
             stop_words: vec!["готово".into()],
+            commands: Arc::new(Bindings::parse(&serde_json::json!({
+                "go go go": "submit_voice_input", "turn voice mode off": "disable_voice_mode",
+                "delete the last 2 words": "delete_2_words", "delete last word": "delete_1_words",
+                "delete last two words": "delete_2_words", "remove the last two words": "delete_2_words"
+            })).unwrap()),
             ..Settings::default()
         }
     }
@@ -630,46 +652,123 @@ mod tests {
 
     #[test]
     fn counts_and_command_boundaries() {
-        for (input, expected) in [
-            ("use café 茶 DELETE THE LAST 2 WORDS now", "use now"),
-            ("a b c remove last word d delete last two words", "a"),
-            ("a b c delete last ninety-nine words", ""),
-            ("a b c delete the last 99999 words", ""),
-            ("a b delete last one word c", "a c"),
-            ("a b delete last 1 word", "a"),
+        let commands = Bindings::parse(&serde_json::json!({
+            "oops":"delete_1_words", "очень плохо": "delete_2_words",
+            "scratch that":"delete_56_words", "delete ten":"delete_10_words",
+            "全部": "delete_99999_words", "go go go": "stop_voice_input"
+        }))
+        .unwrap();
+        for (spoken, expected) in [
+            ("use café 茶 ОЧЕНЬ, плохо now", "use now"),
+            ("a b c oops d очень плохо", "a"),
+            ("a b c scratch that", ""),
+            ("a b c 全部", ""),
+            ("a b oops c", "a c"),
+            ("a b oops", "a"),
         ] {
-            assert_eq!(commands::scan(input, 0).text, expected, "{input}");
+            assert_eq!(commands::scan(&commands, spoken, 0, false).text, expected);
         }
-        for input in [
-            "a delete last 0 words",
-            "a delete last -3 words",
-            "a delete last 2.5 words",
-            "a delete last words",
-            "a delete last 1 file",
-            "a delete last three",
-            "a turn voice mode on",
-            "a return voice mode",
-            "a disable voicemail",
+        for phrase in [
+            "delete last word",
+            "delete last 10 words",
+            "delete the last two words",
+            "remove last word",
+            "turn voice mode off",
+            "oopsie",
+            "scratch this",
         ] {
-            let r = commands::scan(input, 0);
+            let r = commands::scan(&commands, phrase, 0, false);
             assert_eq!(r.action, Action::Continue);
-            assert_eq!(r.text, input);
+            assert_eq!(r.text, phrase);
         }
-        let long = "a ".repeat(100);
-        for (n, left) in [
-            ("ninety-nine", 1),
-            ("twenty two", 78),
-            ("thirteen", 87),
-            ("72", 28),
-        ] {
+        for (trigger, left) in [("scratch that", 44), ("delete ten", 90)] {
+            let phrase = format!("{}{trigger}", "a ".repeat(100));
             assert_eq!(
-                commands::scan(&format!("{long}delete last {n} words"), 0)
+                commands::scan(&commands, &phrase, 0, false)
                     .text
                     .split_whitespace()
                     .count(),
                 left
             );
         }
+        assert_eq!(
+            commands::scan(&commands, "edit go go go", 0, false).action,
+            Action::Review
+        );
+    }
+
+    #[test]
+    fn empty_bindings_and_invalid_maps_never_supply_commands() {
+        let mut d = Dictation::new(Settings::default(), String::new());
+        let speech = "test go go go delete last word turn voice mode off";
+        assert!(d.update(speech, &mut vec![], Decode::Pause).is_none());
+        assert_eq!(d.shown, speech);
+        for name in [
+            "delete_0_words",
+            "delete_-5_words",
+            "delete_+2_words",
+            "delete_2.5_words",
+            "delete_ten_words",
+            "delete_{n}_words",
+            "delete_18446744073709551616_words",
+            "submit",
+            "execute_shell_command",
+        ] {
+            assert!(
+                Bindings::parse(&serde_json::json!({"ok":"submit_voice_input","oops": name}))
+                    .is_err(),
+                "{name}"
+            );
+        }
+        for invalid in [
+            "null",
+            "[]",
+            r#"{"one":42}"#,
+            r#"{"!!!":"submit_voice_input"}"#,
+            r#"{"ÇA":"submit_voice_input", "c\u0327a!":"disable_voice_mode"}"#,
+        ] {
+            assert!(Bindings::parse(&serde_json::from_str(invalid).unwrap()).is_err());
+        }
+    }
+
+    #[test]
+    fn overlapping_phrases_wait_for_disambiguation_and_cancel_discards_edits() {
+        let settings = Settings { commands: Arc::new(Bindings::parse(&serde_json::json!({
+            "send":"submit_voice_input", "send later":"stop_voice_input",
+            "never mind":"cancel_voice_input", "oops":"delete_1_words", "envoyé": "submit_voice_input"
+        })).unwrap()), ..Settings::default() };
+        for (phrase, text, reason) in [
+            ("ok send later ignore", "ok", Reason::Review),
+            ("ok send now", "ok", Reason::Submit),
+            ("ok now oops never mind send", "", Reason::Cancel),
+            ("ok ENVOYE\u{301}", "ok", Reason::Submit),
+        ] {
+            let mut d = Dictation::new(settings.clone(), String::new());
+            let mut events = vec![];
+            assert!(d.update("ok send", &mut events, Decode::Preview).is_none());
+            assert_eq!(d.shown, "ok");
+            assert_eq!(
+                d.update(phrase, &mut events, Decode::Preview),
+                Some(Event::Final {
+                    text: text.into(),
+                    reason
+                })
+            );
+            assert!(d.finished());
+            assert!(
+                !events
+                    .iter()
+                    .any(|event| matches!(event, Event::Rewind { .. }))
+            );
+        }
+        let mut d = Dictation::new(settings, String::new());
+        assert_eq!(
+            d.update("ok send", &mut vec![], Decode::Pause),
+            Some(Event::Final {
+                text: "ok".into(),
+                reason: Reason::Submit
+            })
+        );
     }
 
     #[test]

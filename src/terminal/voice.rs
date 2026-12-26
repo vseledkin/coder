@@ -86,6 +86,7 @@ pub(crate) struct Settings {
     pub trigger: String,
     /// Longest gap between the two taps of a double tap.
     pub double_tap_ms: u64,
+    pub commands: Option<Value>,
     pub stop_words: Vec<String>,
     /// End the dictation after this much silence. Zero disables it.
     pub silence_stop_ms: u64,
@@ -105,6 +106,7 @@ impl Default for Settings {
             submit: true,
             trigger: "double-space".into(),
             double_tap_ms: 300,
+            commands: None,
             stop_words: Vec::new(),
             silence_stop_ms: 0,
             partial_ms: 2_000,
@@ -140,6 +142,7 @@ impl Settings {
                 _ => d.trigger,
             },
             double_tap_ms: ms("double_tap_ms", d.double_tap_ms).clamp(100, 1_000),
+            commands: v.get("commands").cloned(),
             stop_words: strings("stop_words").unwrap_or(d.stop_words),
             silence_stop_ms: ms("silence_stop_ms", d.silence_stop_ms),
             partial_ms: ms("partial_ms", d.partial_ms),
@@ -149,6 +152,14 @@ impl Settings {
                 .or_else(|| v["model_url"].as_str().map(|s| vec![s.to_owned()]))
                 .unwrap_or(d.model_urls),
             helper: v["helper"].as_str().map(PathBuf::from),
+        }
+    }
+
+    /// Send only explicitly configured phrases, never the entire settings file.
+    fn command_config(&self) -> Value {
+        match &self.commands {
+            Some(commands) => json!({"commands": commands}),
+            None => json!({"stop_words": self.stop_words}),
         }
     }
 
@@ -432,7 +443,7 @@ impl Screen {
         let store = crate::auth::Store(home);
         let result = (|| -> anyhow::Result<()> {
             let _guard = store.lock("config.lock")?;
-            let mut settings = crate::config::settings(&store)?;
+            let mut settings = crate::config::settings_for_update(&store)?;
             if !settings["voice"].is_object() {
                 settings["voice"] = json!({});
             }
@@ -486,7 +497,19 @@ impl Screen {
             return;
         };
         self.voice.home = Some(home.clone());
-        self.voice.settings = Settings::from_config(&self.voice_config());
+        let store = crate::auth::Store(home.clone());
+        if ask && let Err(error) = crate::config::initialize_settings(&store) {
+            self.notice(format!("Cannot initialize config.json: {error}"), true);
+            return;
+        }
+        let config = match crate::config::settings(&store) {
+            Ok(config) => config,
+            Err(error) => {
+                self.notice(format!("Cannot read voice settings: {error}"), true);
+                return;
+            }
+        };
+        self.voice.settings = Settings::from_config(&config);
         self.voice_require_models(&home, ask);
     }
 
@@ -539,14 +562,14 @@ impl Screen {
             args.extend(["--sha1".into(), MODEL_SHA1.into()]);
         }
         args.extend(["--isolate".into(), isolator.display().to_string()]);
-        for word in &s.stop_words {
-            args.extend(["--stop-word".into(), word.clone()]);
-        }
+        args.push("--commands-stdin".into());
+        let commands = s.command_config();
         if let Some(wav) = std::env::var_os("CODER_VOICE_INPUT_WAV") {
             // Tests and machines without a microphone play a file instead.
             args.extend(["--input-wav".into(), wav.to_string_lossy().into_owned()]);
         }
         self.voice_spawn(&args, Phase::Loading);
+        self.voice_send(commands);
     }
 
     fn voice_spawn(&mut self, args: &[String], phase: Phase) {
@@ -763,6 +786,13 @@ impl Screen {
         tx: &mpsc::Sender<super::Input>,
         cancel: &std::sync::atomic::AtomicBool,
     ) {
+        if reason == "cancel" {
+            self.end_speech(true);
+            self.voice.reset_recording();
+            self.voice.phase = Phase::Ready;
+            self.flash = Some((Instant::now(), "  Dictation cancelled".into()));
+            return;
+        }
         let text = super::clean(text).trim().to_owned();
         if !text.is_empty() {
             self.voice_revision(&text, text.len());
@@ -779,7 +809,7 @@ impl Screen {
         }
         if text.is_empty() {
             let note = if reason == "submit" {
-                "  Nothing dictated before Go go go · not sent"
+                "  Nothing dictated before submit · not sent"
             } else if reason == "no_speech" {
                 "  Dictation stopped · no speech heard"
             } else {
@@ -788,7 +818,9 @@ impl Screen {
             self.flash = Some((Instant::now(), note.into()));
             return;
         }
-        if (reason == "submit" || self.voice.settings.submit) && !self.input.trim().is_empty() {
+        if (reason == "submit" || (reason != "review" && self.voice.settings.submit))
+            && !self.input.trim().is_empty()
+        {
             self.menu_closed = true;
             self.key(KeyEvent::new(K::Enter, M::NONE), tx, cancel);
         }
@@ -1394,6 +1426,8 @@ mod tests {
                 &program,
                 r#"#!/bin/sh
 printf '%s\n' "$@" > "$0.args"
+read -r line
+printf '%s' "$line" > "$0.commands"
 echo '{"type":"ready"}'
 read -r line
 printf '%s' "$line" > "$0.start"
@@ -1408,7 +1442,8 @@ cat >/dev/null
                 let mut s = Screen::default();
                 s.voice.home = Some(home.path().to_owned());
                 s.voice.settings = Settings::from_config(&json!({"voice": {
-                    "enabled":true, "helper":program, "isolation":setting
+                    "enabled":true, "helper":program, "isolation":setting,
+                    "commands":{"private phrase":"stop_voice_input"}, "stop_words":["unused"]
                 }}));
                 s.voice_require_models(home.path(), true);
                 if !installed {
@@ -1433,6 +1468,16 @@ cat >/dev/null
                 )
                 .unwrap();
                 assert_eq!(start, json!({"type":"start"}));
+                assert!(args.contains("--commands-stdin"));
+                let bindings: Value = serde_json::from_slice(
+                    &std::fs::read(program.with_extension("commands")).unwrap(),
+                )
+                .unwrap();
+                assert_eq!(
+                    bindings,
+                    json!({"commands":{"private phrase":"stop_voice_input"}})
+                );
+                assert!(!args.contains("private phrase"));
                 assert!(args.contains("--language\nauto\n"));
                 assert!(!args.contains("--stop-word"));
                 assert!(isolated, "legacy settings cannot bypass isolation");
@@ -1479,6 +1524,15 @@ cat >/dev/null
     fn spoken_edits_and_shutdown_are_local() {
         use super::commands::{Action, scan};
         let mut rows = Vec::new();
+        let bindings = commands::Bindings::parse(&json!({
+            "delete last two words":"delete_2_words", "remove the last 8 words":"delete_8_words",
+            "remove last word":"delete_1_words", "delete the last word":"delete_1_words",
+            "go go go":"submit_voice_input", "turn voice mode off":"disable_voice_mode",
+            "turn off voice mode":"disable_voice_mode", "switch voice mode off":"disable_voice_mode",
+            "switch off voice mode":"disable_voice_mode", "disable voice mode":"disable_voice_mode",
+            "voice mode off":"disable_voice_mode", "turn voice off":"disable_voice_mode",
+            "turn off voice":"disable_voice_mode"
+        })).unwrap();
         for spoken in [
             "red blue green delete last two words",
             "old remove the last 8 words",
@@ -1499,7 +1553,7 @@ cat >/dev/null
             let mut s = Screen::default();
             s.set_input("typed".into());
             s.voice_start();
-            let r = scan(spoken, 0);
+            let r = scan(&bindings, spoken, 0, false);
             if let Some(keep) = r.keep {
                 s.voice_event(Event::Rewind { keep }, &tx, &cancel);
             }
@@ -1512,6 +1566,7 @@ cat >/dev/null
                     text: r.text,
                     reason: "submit".into(),
                 },
+                Action::Cancel | Action::Review => panic!("unexpected action"),
                 Action::Off => Event::Final {
                     text: r.text,
                     reason: "voice_off".into(),
@@ -1627,6 +1682,9 @@ cat >/dev/null
         use super::commands::{Action, scan};
 
         let mut rows = Vec::new();
+        let config: Value = serde_json::from_str(include_str!("../default-config.json")).unwrap();
+        let bindings = commands::Bindings::parse(&config["voice"]["commands"]).unwrap();
+        assert!(bindings.starts_with("go"));
         for (spoken, draft, phase, submit) in [
             (
                 "Fix GO, go! Go. ignore go go go",
@@ -1648,7 +1706,7 @@ cat >/dev/null
             let (tx, rx) = mpsc::channel();
             let cancel = AtomicBool::new(false);
             // Use the helper's actual scanner. Ordinary Stop restores an incomplete command.
-            let revision = scan(spoken, 0);
+            let revision = scan(&bindings, spoken, 0, false);
             let text = revision.text.as_str();
             let reason = if revision.action == Action::Send {
                 "submit"
@@ -1920,6 +1978,122 @@ cat >/dev/null
     }
 
     #[test]
+    fn command_config_is_seeded_only_on_creation() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::auth::Store(dir.path().into());
+        let path = dir.path().join("config.json");
+        let starter = json!({"voice":{"commands":{"go go go":"submit_voice_input"}}});
+        assert_eq!(crate::config::settings(&store).unwrap(), json!({}));
+        assert_eq!(crate::config::settings_for_update(&store).unwrap(), starter);
+        assert!(
+            !path.exists(),
+            "reading or abandoning a write must not create a file"
+        );
+        let mut rows = Vec::new();
+        for existing in [
+            None,
+            Some(json!({})),
+            Some(json!({"voice":{"enabled":true}})),
+            Some(json!({"voice":{"commands":{},"stop_words":["go go go"]}})),
+            Some(json!({"voice":{"commands":{"go go go":"stop_voice_input"}}})),
+            Some(json!({"voice":{"commands":{"go go go":"cancel_voice_input"}}})),
+            Some(json!({"voice":{"commands":{"отправляй":"submit_voice_input"}}})),
+        ] {
+            if let Some(config) = &existing {
+                std::fs::write(&path, config.to_string()).unwrap();
+            }
+            crate::config::initialize_settings(&store).unwrap();
+            if let Some(config) = existing {
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), config.to_string());
+            } else {
+                assert_eq!(crate::config::settings(&store).unwrap(), starter);
+            }
+            // The same locked read/modify/write used by unrelated preferences.
+            {
+                let _lock = store.lock("config.lock").unwrap();
+                let mut saved = crate::config::settings_for_update(&store).unwrap();
+                saved["theme"] = json!("light");
+                store
+                    .write("config.json", saved.to_string().as_bytes())
+                    .unwrap();
+            }
+            let settings = Settings::from_config(&crate::config::settings(&store).unwrap());
+            let wire = settings.command_config();
+            let bindings = match wire.get("commands") {
+                Some(map) => commands::Bindings::parse(map).unwrap(),
+                None => {
+                    assert_eq!(wire, json!({"stop_words":[]}));
+                    commands::Bindings::default()
+                }
+            };
+            for phrase in ["go go go", "отправляй"] {
+                let mut s = Screen::default();
+                let (tx, rx) = mpsc::channel();
+                let cancel = AtomicBool::new(false);
+                s.set_input("typed".into());
+                s.voice_start();
+                s.voice_revision("red", 3);
+                let r = commands::scan(&bindings, &format!("red {phrase}"), 0, false);
+                let reason = match r.action {
+                    commands::Action::Continue => None,
+                    commands::Action::Send => Some("submit"),
+                    commands::Action::Review => Some("review"),
+                    commands::Action::Cancel => Some("cancel"),
+                    commands::Action::Off => Some("voice_off"),
+                };
+                if let Some(reason) = reason {
+                    s.voice_event(
+                        Event::Final {
+                            text: r.text,
+                            reason: reason.into(),
+                        },
+                        &tx,
+                        &cancel,
+                    );
+                } else {
+                    s.voice_revision(&r.text, r.visible);
+                }
+                let sent: Vec<_> = rx.try_iter().map(|m| m.text).collect();
+                rows.push(vec![
+                    u32::from(s.voice.phase == Phase::Recording),
+                    sent.len() as u32,
+                ]);
+                rows.push(s.input.chars().map(u32::from).collect());
+                rows.push(sent.concat().chars().map(u32::from).collect());
+            }
+        }
+        std::fs::write(&path, b"{").unwrap();
+        assert!(crate::config::settings_for_update(&store).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{");
+        crate::receipts::observe("voiceBindings.json", &rows);
+    }
+
+    #[test]
+    fn spoken_cancel_keeps_manual_edits_and_ignores_late_finals() {
+        let mut s = Screen::default();
+        let (tx, rx) = mpsc::channel();
+        let cancel = AtomicBool::new(false);
+        s.set_input("typed".into());
+        s.voice_start();
+        s.voice_revision("red blue", 0);
+        key(&mut s, K::Char('!'), &tx);
+        s.voice_revision("red blue green", 0);
+        for reason in ["cancel", "submit"] {
+            s.voice_event(
+                Event::Final {
+                    text: "ignored".into(),
+                    reason: reason.into(),
+                },
+                &tx,
+                &cancel,
+            );
+        }
+        assert_eq!(s.input, "typed!");
+        assert_eq!(s.voice.phase, Phase::Ready);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
     fn settings_defaults_and_overrides() {
         let d = Settings::from_config(&json!({}));
         assert_eq!(d, Settings::default());
@@ -1931,7 +2105,7 @@ cat >/dev/null
         assert!(s.enabled && !s.submit && !s.emoji_cursor);
         assert_eq!(s.trigger, "ctrl+space");
         assert_eq!(s.double_tap_ms, 100, "clamped to a usable window");
-        assert_eq!(s.stop_words, ["over"]);
+        assert_eq!(s.command_config(), json!({"stop_words":["over"]}));
         assert_eq!(s.model_urls, ["https://example.test/m.bin"]);
         assert_eq!(s.language, "ru");
         let bad = Settings::from_config(&json!({"voice": {"trigger": "cmd+cmd"}}));

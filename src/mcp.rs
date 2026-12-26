@@ -196,7 +196,7 @@ fn update(store: &Store, name: String, spec: Option<Value>) -> Result<()> {
         "Invalid server name"
     );
     let _guard = store.lock("config.lock")?;
-    let mut settings = config::settings(store)?;
+    let mut settings = config::settings_for_update(store)?;
     if settings["mcp_servers"].is_null() {
         settings["mcp_servers"] = json!({});
     }

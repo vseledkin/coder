@@ -55,10 +55,18 @@ owner. The current Rust conformance gate does not test this future service.
 ## Helper protocol
 
 `coder-voice serve --model PATH [--sha1 HEX] [--language L] [--partial-ms N] [--pause-ms N]
-[--silence-stop-ms N] [--stop-word W]... [--input-wav FILE] [--isolate FILE] [--cpu]`
+[--silence-stop-ms N] [--commands-stdin] [--stop-word W]... [--input-wav FILE] [--isolate FILE] [--cpu]`
 
 One JSON object per line. Nothing else is written to stdout; whisper.cpp logs
 go to stderr, which `coder` discards unless `CODER_VOICE_LOG` names a file.
+
+With `--commands-stdin`, read one configuration line **before** loading either
+model. The TUI writes only `{"commands":{"phrase":"stop_voice_input"}}` or,
+when the property is absent, `{"stop_words":[]}` with any legacy suffixes.
+Never send unrelated settings, or put the map in process arguments. Invalid
+configuration emits a fatal error instead of starting with partial bindings.
+Direct `serve` without this flag has no command bindings and still supports
+`--stop-word`. The normal command stream follows:
 
 | stdin | Effect |
 |---|---|
@@ -76,7 +84,7 @@ go to stderr, which `coder` discards unless `CODER_VOICE_LOG` names a file.
 | `level {rms, voice}` | Eight per second of isolated audio, from the ingest thread, so the meter moves while Whisper is busy |
 | `partial {text, stable}` | Replacement transcript and confirmed UTF-8 byte count after edits |
 | `rewind {keep}` | Before a confirmed edit, retain at most `keep` locked dictated words (a word count, not a byte offset) |
-| `final {text, reason}` | `stop`, `submit`, `voice_off`, `stop_word`, `silence`, `no_speech` or `limit` |
+| `final {text, reason}` | `stop`, `submit`, `review`, `cancel`, `voice_off`, `stop_word`, `silence`, `no_speech` or `limit` |
 | `error {message, fatal}` | `fatal` means the helper exits |
 | `progress {done, total}`, `downloaded` | From `coder-voice download` |
 
@@ -190,31 +198,39 @@ frame. Isolation is batched, so consecutive readings may arrive together.
 
 ## Spoken commands
 
-`voice/src/commands.rs` reduces each snapshot of the unedited recognized
-phrases and the current decode. Never feed a rendered preview back into the
-scanner. This prevents a repeated partial from deleting twice, allows a revised
-count to restore words, and prevents a deletion from joining separate `go`
-words into a send command. The scanner uses Unicode word boundaries and
-ASCII-insensitive command words. Retain incomplete command suffixes for an
-ordinary Stop, but keep them out of previews so editing cannot lock them in.
-Standalone `transcribe` never runs the scanner.
+`src/default-config.json` is a first-write template, not a runtime default.
+All user settings writers call `settings_for_update` under `config.lock`.
+Explicit voice startup materializes the template if the file is absent, so
+recognition reads exactly what the user can edit. Do not merge the template
+into existing files or silently migrate old English commands. An explicit
+empty map suppresses legacy suffixes as well.
 
-- `delete` or `remove`, optional `the`, `last`, then `word` or a positive count
-  and `words` removes at most the available dictated words. Accept English
-  one through ninety-nine or decimal digits, and singular `one word`/`1 word`.
-  Use the original word offsets to retain spelling and punctuation. Recording
-  continues. An optional stop word must also end the unedited speech.
-- The first `go go go` or voice-off command ends the decode, even during a
-  partial. Drop the command and everything after it. `submit` explicitly sends;
-  `voice_off` detaches the draft and uses the local `/voice off` persistence
-  path, never Enter. See the [spoken variants](../doc-for-human/voice.md#delete-words-or-turn-voice-mode-off).
+`voice/src/commands.rs` compiles [the configured actions](../doc-for-human/voice.md#spoken-commands)
+into a Unicode word trie once per helper. Normalize both sides with lowercase
+and NFC. Reject normalized collisions, empty keys, unknown values, and counts
+other than positive decimal `usize` values. Counts come only from action
+strings; there is no spoken-number parser, arbitrary code or second model.
+
+Replay raw committed phrases plus the current decode, never the rendered
+preview. This avoids double deletions and synthesized commands. Match left to
+right, longest complete phrase first. Defer ambiguous suffixes on previews;
+a pause can confirm a shorter complete binding. Restore unfinished phrases
+on ordinary Stop. Standalone `transcribe` never runs the scanner.
+
+- `delete_N_words` saturates at the available dictated words and continues.
+  Use original word offsets to preserve spelling and punctuation.
+- First terminal match ends the decode, even on a partial. Drop it and all
+  subsequent speech. `submit` explicitly sends; `review` overrides automatic
+  submission once; `cancel` discards owned speech without sending a second
+  cancel request; `voice_off` keeps the draft and uses local `/voice off`.
 - `rewind` precedes a confirmed partial or final only for newly completed
   deletions. It shortens the locked prefix if necessary, leaving typed and
   pasted bytes alone. Provisional revisions do not move that anchor. Cancelled
   and stale recordings cannot apply a rewind. The following snapshot replaces
   the live tail; `keep` is not an instruction to delete again.
 
-`Voice.Edit` proves the word-level rules. `voiceCommands` compares the real
+`Voice.Edit` proves the word-level rules. `voiceBindings` compares config creation,
+removal, reassignment, review and cancellation. `voiceCommands` compares the real
 scanner and composer against Lean for deletion, command order, aliases and
 near misses. Helper tests separately cover VAD pauses, partial revisions,
 Unicode byte boundaries, and manual Stop.

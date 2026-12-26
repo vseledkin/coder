@@ -3,13 +3,118 @@
 // Rust guideline compliant 2026-08-12
 
 use super::spacing;
+use anyhow::{Result, bail, ensure};
+use icu_normalizer::ComposingNormalizer;
+use serde_json::Value;
+use std::{collections::BTreeMap, num::NonZeroUsize};
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Continue,
     Send,
+    Review,
+    Cancel,
     Off,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Binding {
+    End(Action),
+    Delete(NonZeroUsize),
+}
+
+fn parse_action(value: &str) -> Result<Binding> {
+    Ok(match value {
+        "submit_voice_input" => Binding::End(Action::Send),
+        "stop_voice_input" => Binding::End(Action::Review),
+        "cancel_voice_input" => Binding::End(Action::Cancel),
+        "disable_voice_mode" => Binding::End(Action::Off),
+        _ => {
+            let count = value
+                .strip_prefix("delete_")
+                .and_then(|s| s.strip_suffix("_words"))
+                .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|s| s.parse().ok());
+            let Some(count) = count else {
+                bail!("Unknown voice action or invalid delete_N_words count");
+            };
+            Binding::Delete(count)
+        }
+    })
+}
+
+/// Compare canonically equivalent spellings without dropping accents or marks.
+pub fn normalize(word: &str) -> String {
+    ComposingNormalizer::new_nfc()
+        .normalize(&word.to_lowercase())
+        .into_owned()
+}
+
+/// A normalized word trie. No bindings exist unless supplied by the caller.
+#[derive(Clone, Debug, Default)]
+pub struct Bindings {
+    next: BTreeMap<String, Self>,
+    binding: Option<Binding>,
+}
+
+impl Bindings {
+    /// Compile the complete phrase map or reject it before recording starts.
+    pub fn parse(value: &Value) -> Result<Self> {
+        let Some(map) = value.as_object() else {
+            bail!("voice.commands must be an object")
+        };
+        let mut root = Self::default();
+        for (phrase, value) in map {
+            let Some(name) = value.as_str() else {
+                bail!("Voice actions must be strings")
+            };
+            let mut node = &mut root;
+            let mut words = phrase.unicode_words().peekable();
+            ensure!(words.peek().is_some(), "Voice phrases must contain a word");
+            for word in words {
+                node = node.next.entry(normalize(word)).or_default();
+            }
+            ensure!(node.binding.is_none(), "Duplicate normalized voice phrase");
+            node.binding = Some(parse_action(name)?);
+        }
+        Ok(root)
+    }
+
+    /// Do not strip a repeated command word as a hallucinated filler loop.
+    pub fn starts_with(&self, word: &str) -> bool {
+        self.next.contains_key(word)
+    }
+
+    fn recognize(&self, words: &[Word<'_>], preview: bool) -> Match {
+        let mut node = self;
+        let mut found = Match::Literal;
+        for (i, &(_, word)) in words.iter().enumerate() {
+            let Some(next) = node.next.get(&normalize(word)) else {
+                return found;
+            };
+            node = next;
+            if let Some(binding) = node.binding {
+                found = match binding {
+                    Binding::End(action) => Match::End(action),
+                    Binding::Delete(n) => Match::Delete {
+                        count: n.get(),
+                        consumed: i + 1,
+                    },
+                };
+            }
+            if node.next.is_empty() {
+                return found;
+            }
+        }
+        // A short command can prefix a longer one. Do not fire it on a
+        // provisional decode until the next word or a pause disambiguates it.
+        if preview || matches!(found, Match::Literal) {
+            Match::Pending
+        } else {
+            found
+        }
+    }
 }
 
 /// A replacement snapshot, not a sequence of destructive editor operations.
@@ -23,61 +128,7 @@ pub struct Revision {
     pub keep: Option<usize>,
 }
 
-const OFF: &[&[&str]] = &[
-    &["turn", "voice", "mode", "off"],
-    &["turn", "off", "voice"],
-    &["turn", "voice", "off"],
-    &["switch", "voice", "mode", "off"],
-    &["switch", "off", "voice"],
-    &["switch", "voice", "off"],
-    &["disable", "voice"],
-    &["voice", "mode", "off"],
-];
-
-const SMALL: &[&str] = &[
-    "one",
-    "two",
-    "three",
-    "four",
-    "five",
-    "six",
-    "seven",
-    "eight",
-    "nine",
-    "ten",
-    "eleven",
-    "twelve",
-    "thirteen",
-    "fourteen",
-    "fifteen",
-    "sixteen",
-    "seventeen",
-    "eighteen",
-    "nineteen",
-];
-const TENS: &[&str] = &[
-    "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
-];
-
 type Word<'a> = (usize, &'a str);
-
-/// True when the available words and the command agree up to the shorter one.
-fn starts(words: &[Word<'_>], phrase: &[&str]) -> bool {
-    words
-        .iter()
-        .zip(phrase)
-        .all(|((_, w), expected)| w.eq_ignore_ascii_case(expected))
-}
-
-fn number(word: &str) -> Option<usize> {
-    if let Some(i) = SMALL.iter().position(|s| s.eq_ignore_ascii_case(word)) {
-        return Some(i + 1);
-    }
-    if let Some(i) = TENS.iter().position(|s| s.eq_ignore_ascii_case(word)) {
-        return Some((i + 2) * 10);
-    }
-    word.parse().ok().filter(|n: &usize| *n > 0)
-}
 
 enum Match {
     Delete { count: usize, consumed: usize },
@@ -86,84 +137,16 @@ enum Match {
     Literal,
 }
 
-fn deletion(text: &str, words: &[Word<'_>]) -> Match {
-    let mut i = 1;
-    if words
-        .get(i)
-        .is_some_and(|(_, w)| w.eq_ignore_ascii_case("the"))
-    {
-        i += 1;
-    }
-    let Some(&(_, last)) = words.get(i) else {
-        return Match::Pending;
-    };
-    if !last.eq_ignore_ascii_case("last") {
-        return Match::Literal;
-    }
-    i += 1;
-    let Some(&(at, word)) = words.get(i) else {
-        return Match::Pending;
-    };
-    if word.eq_ignore_ascii_case("word") {
-        return Match::Delete {
-            count: 1,
-            consumed: i + 1,
-        };
-    }
-    // A minus sign is punctuation to the Unicode tokenizer, not a positive count.
-    if text[..at].trim_end().ends_with(['-', '−']) {
-        return Match::Literal;
-    }
-    let Some(mut count) = number(word) else {
-        return Match::Literal;
-    };
-    i += 1;
-    if TENS.iter().any(|s| s.eq_ignore_ascii_case(word))
-        && let Some(&(_, unit)) = words.get(i)
-        && let Some(n) = SMALL[..9].iter().position(|s| s.eq_ignore_ascii_case(unit))
-    {
-        count += n + 1;
-        i += 1;
-    }
-    let Some(&(_, noun)) = words.get(i) else {
-        return Match::Pending;
-    };
-    if noun.eq_ignore_ascii_case("words") || count == 1 && noun.eq_ignore_ascii_case("word") {
-        Match::Delete {
-            count,
-            consumed: i + 1,
-        }
-    } else {
-        Match::Literal
-    }
-}
-
-fn recognize(text: &str, words: &[Word<'_>]) -> Match {
-    let first = words[0].1;
-    if first.eq_ignore_ascii_case("delete") || first.eq_ignore_ascii_case("remove") {
-        return deletion(text, words);
-    }
-    if starts(words, &["go", "go", "go"]) {
-        return if words.len() < 3 {
-            Match::Pending
-        } else {
-            Match::End(Action::Send)
-        };
-    }
-    for phrase in OFF {
-        if starts(words, phrase) {
-            return if words.len() < phrase.len() {
-                Match::Pending
-            } else {
-                Match::End(Action::Off)
-            };
-        }
-    }
-    Match::Literal
-}
-
 /// Replay one decode against the last commit. Never feed back a preview.
-pub fn scan(text: &str, committed: usize) -> Revision {
+pub fn scan(bindings: &Bindings, text: &str, committed: usize, preview: bool) -> Revision {
+    if bindings.next.is_empty() {
+        return Revision {
+            text: text.to_owned(),
+            action: Action::Continue,
+            visible: text.len(),
+            keep: None,
+        };
+    }
     let words: Vec<_> = text.unicode_word_indices().collect();
     let mut result = String::with_capacity(text.len());
     let mut offsets = Vec::new();
@@ -171,7 +154,7 @@ pub fn scan(text: &str, committed: usize) -> Revision {
     let mut i = 0;
     let mut start = 0;
     while i < words.len() {
-        match recognize(text, &words[i..]) {
+        match bindings.recognize(&words[i..], preview) {
             Match::Literal => i += 1,
             Match::Pending => {
                 // Keep incomplete commands for an ordinary Stop, not the preview.

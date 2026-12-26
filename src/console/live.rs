@@ -58,7 +58,7 @@ impl Live {
         match cmd {
             "/theme" | "/thinking" | "/vim" | "/mouse" => {
                 let _guard = store.lock("config.lock")?;
-                let mut settings = crate::config::settings(store)?;
+                let mut settings = crate::config::settings_for_update(store)?;
                 let (key, value) = match cmd {
                     "/theme" => {
                         ensure!(
