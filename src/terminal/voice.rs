@@ -36,6 +36,9 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// Shared by the inline argument hint and prefix completions.
+pub(super) const OPTIONS: &[&str] = &["on", "off", "mute", "unmute"];
+
 /// The default model: Whisper large-v3-turbo quantized to q5_0.
 pub(crate) const MODEL_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
 /// SHA-1 published by whisper.cpp in `models/README.md` for that file.
@@ -296,6 +299,8 @@ pub(crate) enum Phase {
     Downloading,
     Loading,
     Ready,
+    /// Keep the helper loaded but ignore recording shortcuts in this TUI.
+    Muted,
     Recording,
     /// Stopped; waiting for the final text.
     Finishing,
@@ -456,20 +461,37 @@ impl Screen {
         }
     }
 
-    /// Handle `/voice [on|off]`.
+    /// Handle local `/voice` commands. Only on/off change saved preferences.
     pub(super) fn voice_command(&mut self, arg: &str) {
         let turn_on = match arg {
             "" => !self.voice.active(),
             "on" => true,
             "off" => false,
+            "mute" | "unmute" => {
+                if arg == "mute" {
+                    self.voice_detach();
+                }
+                if !matches!(self.voice.phase, Phase::Ready | Phase::Muted) {
+                    self.notice("Voice input must be ready first · /voice on".into(), true);
+                    return;
+                }
+                self.voice.clear_tap();
+                self.voice.phase = if arg == "mute" {
+                    Phase::Muted
+                } else {
+                    Phase::Ready
+                };
+                return;
+            }
             _ => {
-                self.notice("Use /voice, /voice on or /voice off".into(), true);
+                self.notice(format!("Use /voice [{}]", OPTIONS.join(", ")), true);
                 return;
             }
         };
         if turn_on {
             self.voice_on(true);
         } else {
+            self.voice_detach();
             self.voice_off();
             self.save_voice_enabled(false);
             self.notice("voice · off".into(), true);
@@ -834,7 +856,7 @@ impl Screen {
         let recording = self.voice.phase == Phase::Recording;
         let by_ctrl = self.voice.settings.trigger == "ctrl+space";
         match self.voice.phase {
-            Phase::Off | Phase::Loading => return false,
+            Phase::Off | Phase::Muted | Phase::Loading => return false,
             Phase::Consent { .. } | Phase::Downloading => return true,
             Phase::Recording | Phase::Finishing => {
                 if k.code == K::Esc || (ctrl && k.code == K::Char('c')) {
@@ -897,7 +919,11 @@ impl Screen {
         let ms = now.saturating_duration_since(*EPOCH).as_millis();
         let fit = |s: &str| super::theme::fit(s, w);
         match self.voice.phase {
-            Phase::Off | Phase::Ready | Phase::Consent { .. } | Phase::Downloading => None,
+            Phase::Off
+            | Phase::Ready
+            | Phase::Muted
+            | Phase::Consent { .. }
+            | Phase::Downloading => None,
             Phase::Loading => Some(
                 Row::from(fit(&format!(
                     "  {} loading the speech model…",
@@ -939,6 +965,9 @@ impl Screen {
 
     /// Hint for the usual footer while voice mode is ready.
     pub(super) fn voice_hint(&self) -> Option<&'static str> {
+        if self.voice.phase == Phase::Muted {
+            return Some("voice · muted · /voice unmute to resume");
+        }
         (self.voice.phase == Phase::Ready).then(|| {
             if self.voice.settings.trigger == "ctrl+space" {
                 "voice · ctrl+space to talk"
@@ -1011,6 +1040,132 @@ mod tests {
             .chunks(usize::from(w))
             .map(|row| row.iter().map(|cell| cell.symbol()).collect())
             .collect()
+    }
+
+    #[test]
+    fn voice_option_hint_is_dim_and_display_only() {
+        let mut s = Screen::default();
+        let (tx, _rx) = mpsc::channel();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(48, 14)).unwrap();
+        let mut rows = Vec::new();
+        for c in "/voice".chars() {
+            key(&mut s, K::Char(c), &tx);
+        }
+        for next in [None, Some(' '), Some('m')] {
+            if let Some(c) = next {
+                key(&mut s, K::Char(c), &tx);
+            }
+            let before = (s.input.clone(), s.cursor);
+            term.draw(|f| s.render(f, Instant::now())).unwrap();
+            let pos = term.backend().cursor_position();
+            let line = term
+                .backend()
+                .buffer()
+                .content
+                .chunks(48)
+                .nth(pos.y as usize)
+                .unwrap();
+            let text: String = line[2..].iter().map(|c| c.symbol()).collect();
+            let suffix = text[s.input.len()..].trim_end();
+            assert_eq!(before, (s.input.clone(), s.cursor));
+            assert!(
+                line[2..2 + s.input.len()]
+                    .iter()
+                    .all(|c| c.fg == s.theme.text)
+            );
+            let dim = line[2 + s.input.len()..2 + s.input.len() + suffix.len()]
+                .iter()
+                .all(|c| c.fg == s.theme.dim);
+            rows.push(vec![pos.x as u32, u32::from(dim)]);
+            rows.push(suffix.chars().map(u32::from).collect());
+            if next == Some(' ') {
+                assert_eq!(suffix, "[on, off, mute, unmute]");
+                assert!(dim && s.choices().is_empty());
+            } else {
+                assert!(suffix.is_empty());
+            }
+        }
+        assert_eq!(s.choices(), ["/voice mute"]);
+        key(&mut s, K::Backspace, &tx);
+        let wrapped = setup_rows(&mut s, (14, 14));
+        assert!(wrapped.iter().any(|line| line.contains("unmute]")));
+        assert_eq!((s.input.as_str(), s.cursor), ("/voice ", 7));
+        key(&mut s, K::Left, &tx);
+        assert!(!setup_rows(&mut s, (48, 14)).join("").contains("[on,"));
+        crate::receipts::observe("voiceOptions.json", &rows);
+    }
+
+    #[test]
+    fn mute_suspends_both_triggers_without_restarting_the_helper() {
+        let mut rows = Vec::new();
+        for ctrl in [false, true] {
+            let mut s = ready_screen();
+            if ctrl {
+                s.voice.settings.trigger = "ctrl+space".into();
+            }
+            let id = s.voice.helper.as_ref().unwrap().child.id();
+            let (tx, rx) = mpsc::channel();
+            for command in ["/voice mute", "/voice unmute"] {
+                s.set_input(command.into());
+                key(&mut s, K::Enter, &tx);
+                assert_eq!(s.voice.helper.as_ref().unwrap().child.id(), id);
+                assert!(rx.try_recv().is_err());
+                if ctrl {
+                    let consumed = s.voice_key(KeyEvent::new(K::Char(' '), M::CONTROL));
+                    assert_eq!(consumed, command == "/voice unmute");
+                } else {
+                    key(&mut s, K::Char(' '), &tx);
+                    key(&mut s, K::Char(' '), &tx);
+                }
+                rows.push([
+                    u8::from(s.voice.phase == Phase::Muted),
+                    u8::from(s.voice.phase == Phase::Recording),
+                    s.input.len() as u8,
+                ]);
+            }
+        }
+        crate::receipts::observe("voiceMute.json", &rows);
+    }
+
+    #[test]
+    fn local_controls_keep_live_text_and_reject_late_submission() {
+        let mut rows = Vec::new();
+        for phase in [Phase::Recording, Phase::Finishing] {
+            for command in ["off", "mute"] {
+                let mut s = ready_screen();
+                let (tx, rx) = mpsc::channel();
+                s.set_input("typed".into());
+                s.voice_start();
+                s.voice_revision("live", 0);
+                s.voice.phase = phase;
+                s.voice_command(command);
+                s.voice_event(
+                    Event::Final {
+                        text: "late".into(),
+                        reason: "submit".into(),
+                    },
+                    &tx,
+                    &AtomicBool::new(false),
+                );
+                rows.push([
+                    u8::from(s.voice.phase == Phase::Off),
+                    u8::from(s.voice.phase == Phase::Muted),
+                    u8::from(s.voice.helper.is_some()),
+                    u8::from(s.input == "typed live"),
+                    u8::from(rx.try_recv().is_ok()),
+                ]);
+                if command == "mute" {
+                    s.voice_command("unmute");
+                    assert_eq!(s.voice.phase, Phase::Ready);
+                    assert_eq!(s.input, "typed live");
+                }
+            }
+        }
+        let mut s = Screen::default();
+        s.voice_command("mute");
+        s.voice_command("unmute");
+        assert_eq!(s.voice.phase, Phase::Off);
+        crate::receipts::observe("voiceControls.json", &rows);
     }
 
     #[test]

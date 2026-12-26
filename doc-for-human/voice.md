@@ -30,10 +30,15 @@ in place until the replacement passes verification. **Not now** or Esc
 leaves the file untouched. Custom `voice.model_path` files are not checked
 against the default checksum or offered automatic repair.
 
-Once the model loads, the footer shows `voice · double space to talk`.
-Voice mode stays on in later sessions until you turn it off. Type `/voice off`
-to turn it off without sending or queuing a message. You can also assign a
-spoken phrase to `disable_voice_mode`.
+Type `/voice` followed by a space to see `/voice [on, off, mute, unmute]`.
+The dimmed list, including its brackets, is a hint only. Start typing an
+option to narrow the completions.
+
+- `/voice on` and `/voice off` change the saved preference. You can also
+  configure `disable_voice_mode` to turn voice mode off by voice.
+- `/voice mute` blocks recording shortcuts but keeps the model loaded.
+  `/voice unmute` restores the shortcuts without starting a recording.
+  Neither command changes your saved preference.
 
 ## Dictate
 

@@ -88,7 +88,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("skills", "the skills a new session here is told about"),
     (
         "voice",
-        "dictate with local Whisper: double Space to talk, double Space to send (/voice off)",
+        "local dictation · on/off · mute/unmute · double Space to talk/send",
     ),
     ("theme", "dark or light colours, or auto (the terminal's)"),
     ("vim", "vim keys in the input, or back to the usual ones"),
@@ -474,7 +474,8 @@ impl Screen {
             let options: &[&str] = match command {
                 "/theme" => &["auto", "light", "dark"],
                 "/thinking" => &["titles", "full", "off"],
-                "/voice" => &["on", "off"],
+                // The bare argument slot has an inline hint, not a selected action.
+                "/voice" if !prefix.is_empty() => super::voice::OPTIONS,
                 "/login" | "/logout" => {
                     let services = crate::config::SERVICES
                         .as_object()

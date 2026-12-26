@@ -332,7 +332,31 @@ impl Screen {
             }
         }
         row.push_span(text.fg(current));
-        if self.input.is_empty() && self.prompt().is_none() && voice.is_none() && caret.is_none() {
+        if self.input == "/voice "
+            && self.cursor == self.input.len()
+            && self.prompt().is_none()
+            && self.session_picker.edit.is_none()
+            && !self.pasted_message()
+            && !matches!(
+                self.voice.phase,
+                super::voice::Phase::Recording | super::voice::Phase::Finishing
+            )
+        {
+            // Keep the cursor at the end of the real draft even when the hint wraps.
+            cursor = Some((x, rows.len()));
+            let hint = format!("[{}]", super::voice::OPTIONS.join(", "));
+            for part in hint.split_inclusive(' ') {
+                if row.width() + part.width() > w {
+                    rows.push(row);
+                    row = Row::from("  ");
+                }
+                row.push_span(part.to_owned().fg(p.dim));
+            }
+        } else if self.input.is_empty()
+            && self.prompt().is_none()
+            && voice.is_none()
+            && caret.is_none()
+        {
             let tip = if self.foreground.is_some() {
                 "Running shell command"
             } else if self.busy.is_some() {

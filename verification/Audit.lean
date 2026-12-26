@@ -228,6 +228,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``SharedVoice.draining_drops_final, ``SharedVoice.handoff, ``SharedVoice.restart,
   ``Voice.pinned_size_fallback, ``Voice.partial_below_complete, ``Voice.complete_at_total,
   ``Voice.repair_requires_consent, ``Voice.downloader_exit_isolated,
+  ``Voice.option_hint_only_after_space, ``Voice.Control.mute_preserves_helper,
+  ``Voice.Control.muted_blocks_start, ``Voice.Control.stop_blocks_late_finals,
   ``Voice.off_never_sends_or_queues, ``Voice.isolation_required, ``Voice.isolation_never_bypassed,
   ``Voice.one_encode_per_window, ``Voice.explicit_language_no_reuse,
   ``Voice.incompatible_window_encodes_again, ``Voice.offset_never_reuses_detection,

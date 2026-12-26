@@ -239,6 +239,15 @@ Unicode byte boundaries, and manual Stop.
 
 Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
 
+- `view::composer` renders `[on, off, mute, unmute]` in the theme’s dim color
+  after an exact `/voice `, without editing the draft or moving the cursor.
+  `voiceOptions` checks the rendered cells. Only show argument completions
+  after a prefix, so the hint is not an implicit selection.
+- `/voice mute` keeps the helper warm but disables both recording triggers.
+  `/voice unmute` returns to `Ready`, not `Recording`. Neither writes
+  `voice.enabled`. Detach visible text before muting or disabling voice and
+  ignore stale finals. `voiceControls` and `voiceMute` check these transitions
+  against `Voice.Control`.
 - During setup the modal consumes keyboard, mouse and paste events. Only
   approval starts a download. The pinned model size (574,041,195 bytes)
   supplies the total before the first event and when a mirror omits it.

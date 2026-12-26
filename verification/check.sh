@@ -449,6 +449,9 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation voiceOptions "undimming the voice argument brackets" 's/9,1\],\[91,111/9,0],[91,111/'
+reject_changed_observation voiceMute "starting a recording while muted" 's/1,0,2\]/0,1,0]/'
+reject_changed_observation voiceControls "submitting a stale final after muting" 's/0,1,1,1,0\]/0,1,1,0,1]/'
 reject_changed_observation voiceBindings "restoring a deleted voice binding" 's/1,0\],\[116,121,112,101,100,32,114,101,100,32,103/0,1],[116,121,112,101,100,32,114,101,100,32,103/'
 reject_changed_observation voiceBindings "sending a draft on spoken review" 's/0,0\],\[116,121,112,101,100,32,114,101,100\]/0,1],[116,121,112,101,100,32,114,101,100]/'
 reject_changed_observation voiceBindings "keeping dictated words on spoken cancel" 's/0,0\],\[116,121,112,101,100\]/0,0],[116,121,112,101,100,32,114,101,100]/'

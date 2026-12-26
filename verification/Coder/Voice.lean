@@ -76,6 +76,48 @@ theorem off_never_sends_or_queues (busy : Bool) :
     routeOff ["/voice", "off"] busy = [busy.toNat, 1, 0, 0] := by
   cases busy <;> rfl
 
+/-- A hint belongs to the display, not the draft or the cursor calculation. -/
+def optionHint (draft : String) (cursor : Nat) (eligible : Bool) : String :=
+  if eligible && draft == "/voice " && cursor == draft.length then "[on, off, mute, unmute]" else ""
+
+theorem option_hint_only_after_space (draft : String) (cursor : Nat) (eligible : Bool) :
+    optionHint draft cursor eligible ≠ "" ↔ eligible = true ∧ draft = "/voice " ∧ cursor = draft.length := by
+  simp [optionHint, and_assoc]
+
+namespace Control
+
+inductive Mode | off | ready | muted | recording | finishing
+  deriving DecidableEq
+
+inductive Command | disable | mute | unmute
+
+def applyCommand (mode : Mode) (cmd : Command) : Mode :=
+  match cmd, mode with
+  | .disable, _ | _, .off => .off
+  | .mute, _ => .muted
+  | .unmute, .muted => .ready
+  | .unmute, other => other
+
+def trigger : Mode → Mode
+  | .ready => .recording
+  | other => other
+
+theorem mute_preserves_helper (m : Mode) :
+    (applyCommand m .mute = .off ↔ m = .off) ∧ applyCommand m .mute ≠ .recording := by
+  cases m <;> decide
+
+theorem muted_blocks_start : trigger (applyCommand .ready .mute) = .muted ∧
+    trigger (applyCommand .muted .unmute) = .recording := by decide
+
+/-- Only an open dictation owns a late final. -/
+def acceptsFinal (mode : Mode) := mode == .recording || mode == .finishing
+
+theorem stop_blocks_late_finals (m : Mode) :
+    acceptsFinal (applyCommand m .disable) = false ∧ acceptsFinal (applyCommand m .mute) = false := by
+  cases m <;> decide
+
+end Control
+
 /-- Given an installed Whisper model, no legacy setting can disable the
     isolation requirement or inject a spelling prompt into Start. -/
 def frontend (installed : Bool) (_legacy : Option Bool) : List Nat :=
@@ -575,3 +617,24 @@ def Coder.voiceBindings : List (List Nat) :=
       let text := (List.intercalate [' '] ((draft ["typed"] s).map String.toList)).map Char.toNat
       [[(s.status == .recording).toNat, (deliver s).toNat],
         if deliver s then [] else text, if deliver s then text else []]
+
+/-- Visible cursor column, uniform dim style and the displayed suffix. -/
+def Coder.voiceOptions : List (List Nat) :=
+  ["/voice", "/voice ", "/voice m"].flatMap fun draft =>
+    [[2 + draft.length, 1], (Voice.optionHint draft draft.length true).toList.map Char.toNat]
+
+def Coder.voiceMute : List (List Nat) :=
+  open Voice.Control in
+  [false, true].flatMap fun ctrl =>
+    [applyCommand .ready .mute, applyCommand .muted .unmute].map fun mode =>
+      let next := trigger mode
+      [(next == .muted).toNat, (next == .recording).toNat,
+        if !ctrl && next == .muted then 2 else 0]
+
+def Coder.voiceControls : List (List Nat) :=
+  open Voice.Control in
+  [Mode.recording, Mode.finishing].flatMap fun phase =>
+    [Command.disable, Command.mute].map fun cmd =>
+      let next := applyCommand phase cmd
+      let send := acceptsFinal next
+      [next == .off, next == .muted, next != .off, !send, send].map Bool.toNat
