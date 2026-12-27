@@ -76,6 +76,11 @@ impl Screen {
             }
             text.to_mut().replace_range(range, &label);
         }
+        let spaces = self.voice.space_preview();
+        if !spaces.is_empty() {
+            text.to_mut().insert_str(cursor, spaces);
+            cursor += spaces.len();
+        }
         (text, cursor)
     }
 

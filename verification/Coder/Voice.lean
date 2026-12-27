@@ -1,7 +1,8 @@
 /- Voice dictation in the composer (`/voice`, src/terminal/voice.rs).
    A double tap of Space starts a recording and the next double tap stops
    it. A third tap inside the next window toggles mute instead of resolving
-   the pair. Single spaces type normally. Ordinary editing stays active
+   the pair. The draft in State includes provisional spaces on screen;
+   these are not edits or part of undo history. Ordinary editing stays active
    through the final decode. The trigger model places the cursor at the end
    of a space-separated draft; Live models edits around a revisable span.
    Times are milliseconds. -/
@@ -495,6 +496,20 @@ theorem triple_tap_preserves_draft (d : List Char) (p : Phase) (m : Bool) (t₁ 
     s.phase = .ready ∧ s.muted = !m ∧ s.draft = d ∧ s.sent = [] := by
   cases m <;> cases p <;> simp [space, expire, paired, literalPair, h₁, h₂, Nat.not_lt.mpr h₃]
 
+/-- Pending spaces belong to the visible suffix only. A transcription can
+    update the text under them without saving them in an undo snapshot. -/
+def editedDraft (s : State) : List Char :=
+  if s.tap.isSome then s.draft.dropLast
+  else if s.pair.isSome && literalPair s then s.draft.dropLast.dropLast
+  else s.draft
+
+theorem gesture_prefix_is_not_an_edit (d : List Char) (p : Phase) (m : Bool)
+    (t₁ t₂ : Nat) (h₁ : t₁ ≤ t₂) (h₂ : t₂ ≤ t₁ + 300) :
+    let a := space {draft := d, phase := p, muted := m} t₁
+    let b := space a t₂
+    editedDraft a = d ∧ editedDraft b = d := by
+  cases p <;> cases m <;> simp [editedDraft, space, expire, paired, literalPair, h₁, h₂]
+
 /-- Only the live span may change. Both sides belong to the editor. -/
 structure Live where
   left : List Char
@@ -699,3 +714,16 @@ def Coder.voiceSpaces : List (List Nat) :=
     let b := space a 100
     [row a, row b, row (expire b 401), row a, row b,
      row (step (space b 400) (.spoken "late".toList))]
+
+/-- First tap, first partial at the cursor, double-stop or triple-mute,
+    then Undo. Both original spaces belong to the user. -/
+def Coder.voiceSpaceDraft : List (List Nat) :=
+  open Voice in
+  let left := "лево ".toList
+  let right := " право".toList
+  let a := space {phase := .recording, draft := left} 0
+  let prior := editedDraft a
+  let revised := prior ++ "текст".toList
+  let b := space {a with draft := revised ++ [' '], tap := some (0, revised.length + 1)} 100
+  [expire b 401, space b 200].flatMap fun s =>
+    [editedDraft s ++ right, prior ++ right].map (·.map Char.toNat)

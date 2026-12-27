@@ -332,8 +332,8 @@ impl Screen {
             }
         }
         row.push_span(text.fg(current));
-        if self.input == "/voice "
-            && self.cursor == self.input.len()
+        if shown == "/voice "
+            && at == shown.len()
             && self.prompt().is_none()
             && self.session_picker.edit.is_none()
             && !self.pasted_message()
@@ -352,10 +352,7 @@ impl Screen {
                 }
                 row.push_span(part.to_owned().fg(p.dim));
             }
-        } else if self.input.is_empty()
-            && self.prompt().is_none()
-            && voice.is_none()
-            && caret.is_none()
+        } else if shown.is_empty() && self.prompt().is_none() && voice.is_none() && caret.is_none()
         {
             let tip = if self.foreground.is_some() {
                 "Running shell command"

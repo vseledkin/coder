@@ -449,6 +449,8 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation voiceSpaceDraft 'restoring a shortcut space through undo' 's/1086,32,32,1087/1086,32,32,32,1087/'
+reject_changed_observation voiceSpaceDraft 'removing a user space with the gesture' 's/1090,32,1087/1090,1087/'
 reject_changed_observation voiceSpaces 'opening the microphone before ruling out a third tap' 's/0,0,0,1,1,0\]/1,0,0,0,1,0]/'
 reject_changed_observation voiceSpaces 'sending on triple Space instead of muting' 's/1,0,0,1,1,0\],\[0,0,1,0,1,0\]/1,0,0,1,1,0],[0,0,0,0,0,1]/'
 reject_changed_observation voiceStatus "showing voice on while muted" 's/1,109,117,116,101,100\]/1,111,110]/'

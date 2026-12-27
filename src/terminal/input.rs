@@ -358,7 +358,7 @@ impl Screen {
 
     pub(super) fn paste(&mut self, text: &str) {
         self.voice.manual_input();
-        self.voice.clear_tap();
+        self.commit_space_preview();
         self.edits.last_cut = None;
         if self.prompt().is_some() {
             self.checkpoint(false);

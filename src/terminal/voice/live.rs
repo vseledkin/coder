@@ -117,16 +117,9 @@ impl Screen {
         if text.is_empty() && self.edits.speech.is_none() {
             return;
         }
-        // A partial can arrive between the two spaces of a stop gesture.
-        // Keep the actual typed space after the revision until it is paired.
-        let tapped = self.voice.tap.filter(|&(at, after)| {
-            after == self.cursor
-                && at.elapsed().as_millis() <= u128::from(self.voice.settings.double_tap_ms)
-                && self.input[..self.cursor].ends_with(' ')
-        });
         let mut speech = self.edits.speech.take().unwrap_or_else(|| {
             self.checkpoint(false);
-            let anchor = self.cursor - usize::from(tapped.is_some());
+            let anchor = self.cursor;
             Speech {
                 tail: anchor..anchor,
                 ..Speech::default()
@@ -154,9 +147,6 @@ impl Screen {
             self.replace_text(old.clone(), &new);
             self.align_cursor();
             self.column = None;
-            if let Some((at, _)) = tapped {
-                self.voice.tap = Some((at, self.cursor));
-            }
         }
         speech.tail = old.start..end;
         speech.stable = old.start

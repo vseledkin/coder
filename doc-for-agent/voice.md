@@ -257,14 +257,17 @@ Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
   approval starts a download. The pinned model size (574,041,195 bytes)
   supplies the total before the first event and when a mirror omits it.
   At 100% the helper still needs to verify the file.
-- Single Space types normally. With the default trigger the second tap at the
-  same cursor removes the first space, but does not start or stop the helper
+- `display_draft` previews pending spaces at the cursor without modifying
+  the draft, speech ranges or undo history. `voiceSpaceDraft` checks Undo
+  after a partial between taps. Commit ordinary spaces before the next edit
+  or on timeout. With the default trigger a second tap removes the preview
+  but does not start or stop the helper
   until the next non-space key or the `double_tap_ms` deadline passes. A third
   tap within that window toggles mute without starting or sending. While
-  muted, finishing, or using `ctrl+space`, the first two spaces remain literal
+  muted, finishing, or using `ctrl+space`, the first two spaces become literal
   unless a third arrives. Hold racing finals until the gesture resolves;
   discard them on mute. Esc, paste and changing drafts clear pending gestures.
-  `voiceSpaces` compares the state and draft after each step with Lean.
+  `voiceSpaces` compares the state and visible draft after each step with Lean.
 - During recording, the active shortcut or plain Enter stops dictation.
   Repeated Enter during final decoding cannot send early. The other editor
   keys, modified Enter and paste take their usual paths in both phases.

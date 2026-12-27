@@ -65,7 +65,9 @@ the microphone idle.
 
 The transcript is editable while you record and while the footer says
 `transcribing`. Move the cursor, correct words, paste, undo, or type normally.
-A single space still types a space. New recognition results update the
+A single space appears immediately. Double and triple Space shortcuts leave
+no spaces in the draft or its undo history. Spaces you typed before the
+shortcut stay in place. New recognition results update the
 unmodified part of the transcript without replacing your corrections.
 Opening search, history, or the external editor ends dictation and keeps
 what is visible, without sending it. To review after stopping, set

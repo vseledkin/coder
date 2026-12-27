@@ -671,6 +671,8 @@ core terminal::voice::tests::setup_displays_measured_download_progress voiceProg
 core terminal::voice::tests::pending_double_space_does_not_cross_cancel_paste_or_draft_change
 core terminal::voice::tests::space_gestures_preserve_edits_and_cancel_racing_finals
 core terminal::voice::tests::triple_space_toggles_mute_without_capture_or_submission voiceSpaces
+core terminal::voice::tests::gesture_spaces_never_enter_the_draft_history voiceSpaceDraft
+core terminal::voice::tests::space_gestures_do_not_lock_a_live_word
 core terminal::voice::tests::slow_spaces_type_normally
 core terminal::voice::tests::spoken_cancel_keeps_manual_edits_and_ignores_late_finals
 core terminal::voice::tests::spoken_edits_and_shutdown_are_local voiceCommands

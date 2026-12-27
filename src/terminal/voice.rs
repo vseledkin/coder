@@ -316,7 +316,6 @@ pub(super) enum Cursor {
 #[derive(Clone, Copy)]
 struct SpacePair {
     at: Instant,
-    after: usize,
     literal: bool,
 }
 
@@ -338,8 +337,8 @@ pub(crate) struct Voice {
     pub started: Option<Instant>,
     /// The editor owns the cursor after a key or paste in this phase.
     edited_at: Option<Instant>,
-    /// Time and cursor position after the first space of a double tap.
-    tap: Option<(Instant, usize)>,
+    /// A pending space follows the live cursor without editing the text.
+    tap: Option<Instant>,
     pair: Option<SpacePair>,
     /// Hold a final arriving between taps until mute is ruled out.
     deferred_final: Option<Event>,
@@ -390,6 +389,16 @@ impl Voice {
     pub(super) fn manual_input(&mut self) {
         if matches!(self.phase, Phase::Recording | Phase::Finishing) {
             self.edited_at = Some(Instant::now());
+        }
+    }
+
+    pub(super) fn space_preview(&self) -> &'static str {
+        if self.tap.is_some() {
+            " "
+        } else if self.pair.is_some_and(|p| p.literal) {
+            "  "
+        } else {
+            ""
         }
     }
 
@@ -881,15 +890,28 @@ impl Screen {
         }
     }
 
+    /// Only commit ordinary typing. A gesture preview never reaches the draft,
+    /// the speech ownership ranges, or an undo/redo snapshot.
+    pub(super) fn commit_space_preview(&mut self) {
+        let text = self.voice.space_preview();
+        self.voice.clear_tap();
+        if !text.is_empty() {
+            self.checkpoint(true);
+            self.insert(text);
+        }
+    }
+
     /// A pair is a prefix of a mute gesture. Never send Start or Stop until
     /// another key rules out a triple, or the third-tap deadline passes.
     fn resolve_pair(&mut self) -> bool {
-        let Some(pair) = self.voice.pair.take() else {
-            return false;
-        };
-        if pair.literal || pair.after != self.cursor {
+        if self.voice.pair.is_none() {
             return false;
         }
+        if !self.voice.space_preview().is_empty() {
+            self.commit_space_preview();
+            return true;
+        }
+        self.voice.clear_tap();
         match self.voice.phase {
             Phase::Ready => self.voice_start(),
             Phase::Recording => self.voice_stop(),
@@ -903,9 +925,10 @@ impl Screen {
         if self
             .voice
             .tap
-            .is_some_and(|(at, _)| now.duration_since(at) > window)
+            .is_some_and(|at| now.duration_since(at) > window)
         {
-            self.voice.tap = None;
+            self.commit_space_preview();
+            return true;
         }
         self.voice
             .pair
@@ -913,40 +936,17 @@ impl Screen {
             && self.resolve_pair()
     }
 
-    fn space_tap(&mut self, now: Instant) -> bool {
-        if let Some(pair) = self.voice.pair.take()
-            && pair.after == self.cursor
-            && (!pair.literal || self.input[..self.cursor].ends_with("  "))
-        {
-            if pair.literal {
-                self.replace_text(self.cursor - 2..self.cursor, "");
-                self.cursor -= 2;
-            }
+    fn space_tap(&mut self, now: Instant) {
+        if self.voice.pair.take().is_some() {
             let muted = self.voice.phase == Phase::Muted;
             self.voice_command(if muted { "unmute" } else { "mute" });
-            return true;
-        }
-        if let Some((_, after)) = self.voice.tap.take()
-            && after == self.cursor
-            && self.input[..self.cursor].ends_with(' ')
-        {
-            // In these modes a pair is ordinary typing unless followed by
-            // a third tap. Only remove spaces inserted by this gesture.
+        } else if self.voice.tap.take().is_some() {
             let literal = self.voice.settings.trigger == "ctrl+space"
                 || matches!(self.voice.phase, Phase::Muted | Phase::Finishing);
-            if !literal {
-                self.replace_text(self.cursor - 1..self.cursor, "");
-                self.cursor -= 1;
-            }
-            self.voice.pair = Some(SpacePair {
-                at: now,
-                after: self.cursor + usize::from(literal),
-                literal,
-            });
-            return !literal;
+            self.voice.pair = Some(SpacePair { at: now, literal });
+        } else {
+            self.voice.tap = Some(now);
         }
-        self.voice.tap = Some((now, self.cursor + 1));
-        false
     }
 
     /// Consume only recording controls; route editing to the ordinary composer.
@@ -970,11 +970,20 @@ impl Screen {
             return false;
         }
         if k.code == K::Char(' ') && !k.modifiers.intersects(M::CONTROL | M::ALT) && !self.normal {
-            return self.space_tap(now);
+            // Let a completed Finder drop consume its own separator first.
+            if self.edits.drop_path.is_some() && self.capture_drop(k, true) {
+                return true;
+            }
+            self.voice.manual_input();
+            self.flash = None;
+            self.space_tap(now);
+            return true;
         }
-        self.voice.tap = None;
+        if !self.voice.space_preview().is_empty() {
+            self.commit_space_preview();
+        }
         if cancel {
-            let pending = self.voice.pair.take().is_some_and(|p| !p.literal);
+            let pending = self.voice.pair.take().is_some();
             if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
                 self.voice_close(true);
                 return true;
@@ -1227,9 +1236,7 @@ mod tests {
                 } else {
                     key(&mut s, K::Char(' '), &tx);
                     key(&mut s, K::Char(' '), &tx);
-                    if command == "/voice unmute" {
-                        settle_pair(&mut s);
-                    }
+                    settle_pair(&mut s);
                 }
                 rows.push([
                     u8::from(s.voice.phase == Phase::Muted),
@@ -1769,7 +1776,12 @@ cat >/dev/null
             key(&mut s, K::Char(c), &tx);
         }
         key(&mut s, K::Char(' '), &tx);
-        assert_eq!(s.input, "fix ", "a single space types as usual");
+        assert_eq!(
+            s.display_draft().0,
+            "fix ",
+            "a single space is visible immediately"
+        );
+        assert_eq!(s.input, "fix", "a pending space is not an edit");
         key(&mut s, K::Char(' '), &tx);
         settle_pair(&mut s);
         assert_eq!(s.voice.phase, Phase::Recording);
@@ -2177,7 +2189,7 @@ cat >/dev/null
                         u8::from(s.voice.phase == Phase::Finishing),
                         u8::from(s.voice.phase == Phase::Muted),
                         u8::from(s.voice.pair.is_some()),
-                        s.input.len() as u8,
+                        s.display_draft().0.len() as u8,
                         u8::from(rx.try_recv().is_ok()),
                     ]
                 };
@@ -2270,6 +2282,52 @@ cat >/dev/null
     }
 
     #[test]
+    fn gesture_spaces_never_enter_the_draft_history() {
+        let (tx, _rx) = mpsc::channel();
+        let mut rows = Vec::new();
+        for taps in [2, 3] {
+            let mut s = Screen::default();
+            s.set_input("лево  право".into());
+            s.cursor = "лево ".len();
+            s.voice_start();
+            key(&mut s, K::Char(' '), &tx);
+            s.voice_revision("текст", 0);
+            for _ in 1..taps {
+                key(&mut s, K::Char(' '), &tx);
+            }
+            if taps == 2 {
+                settle_pair(&mut s);
+            }
+            assert_eq!(s.input, "лево текст право");
+            assert_eq!(s.cursor, "лево текст".len());
+            rows.push(s.input.chars().map(u32::from).collect::<Vec<_>>());
+            s.undo(false);
+            assert_eq!(
+                s.input, "лево  право",
+                "Undo restored a gesture space after {taps} taps"
+            );
+            assert_eq!(s.cursor, "лево ".len());
+            rows.push(s.input.chars().map(u32::from).collect());
+        }
+        crate::receipts::observe("voiceSpaceDraft.json", &rows);
+    }
+
+    #[test]
+    fn space_gestures_do_not_lock_a_live_word() {
+        let (tx, _rx) = mpsc::channel();
+        let mut s = Screen::default();
+        s.voice_start();
+        s.voice_revision("hello", 0);
+        s.cursor = 2;
+        key(&mut s, K::Char(' '), &tx);
+        key(&mut s, K::Char(' '), &tx);
+        settle_pair(&mut s);
+        s.voice_revision("help", 0);
+        assert_eq!(s.input, "help");
+        assert_eq!(s.cursor, 2);
+    }
+
+    #[test]
     fn slow_spaces_type_normally() {
         let mut s = ready_screen();
         let (tx, _rx) = mpsc::channel();
@@ -2277,6 +2335,8 @@ cat >/dev/null
         key(&mut s, K::Char(' '), &tx);
         std::thread::sleep(Duration::from_millis(350));
         key(&mut s, K::Char(' '), &tx);
+        assert_eq!(s.display_draft().0, "a  ");
+        s.expire_spaces(Instant::now() + Duration::from_secs(2));
         assert_eq!(s.input, "a  ");
         assert_eq!(s.voice.phase, Phase::Ready);
         // A space typed after moving the cursor does not pair with an

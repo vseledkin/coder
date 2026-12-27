@@ -243,7 +243,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Voice.Edit.configured_alias, ``Voice.Edit.longest_phrase,
   ``Voice.first_command, ``Voice.incomplete_not_command, ``Voice.spoken_sends_once,
   ``Voice.empty_spoken_keeps_draft, ``Voice.cancel_blocks_spoken,
-  ``Voice.triple_tap_preserves_draft,
+  ``Voice.triple_tap_preserves_draft, ``Voice.gesture_prefix_is_not_an_edit,
   ``Voice.single_space_types, ``Voice.double_tap_starts_and_keeps_draft,
   ``Voice.slow_taps_type_two_spaces, ``Voice.editing_keeps_phase, ``Voice.open_single_space_types,
   ``Voice.double_tap_finishes_and_keeps_edits, ``Voice.revision_preserves_edits,
