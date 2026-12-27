@@ -5,6 +5,8 @@ of Coder’s subsystems, prove their invariants, and establish consistency
 across subsystem boundaries. When intended behavior changes, update the
 affected models and proofs accordingly.
 
+Use nagative control to prove Lean code able to detect implementation issues.
+
 Verify that the Rust implementation conforms to the models by comparing
 independently observed behavior with Lean’s predictions. Cover subsystem
 interactions, edge cases, and failure paths.
