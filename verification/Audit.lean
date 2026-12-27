@@ -272,6 +272,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Discovery.offered_by_active_login, ``Discovery.no_fallback,
   ``Design.preserves, ``Design.valid_history,
   ``Design.returns_ready, ``Design.failure_preserves_calls, ``Design.projection, ``Design.executions_agree,
+  ``Effort.provider_exact, ``Effort.isolated, ``Effort.synced_next,
+  ``Effort.invalid_time, ``Effort.explicit_empty,
   ``Effort.optimal, ``Effort.offered, ``Effort.preserved, ``Effort.positive, ``Effort.tie_up, ``Effort.nearest,
   ``Transport.step_safe, ``Transport.history_safe, ``Transport.no_reupgrade,
   ``SigilCheckpoint.stale, ``SigilCheckpoint.zero_unknown, ``SigilCheckpoint.decision,

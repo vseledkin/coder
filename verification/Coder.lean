@@ -472,7 +472,15 @@ def fallback : List (List Nat) :=
   -- GET on upgrade, POST otherwise.
   [[first, retry, second].map fun s => if s.phase == .socket then 0 else 1]
 
-def effort : List (List Nat) := (List.range 64).map Effort.casesFor
+def effort : List (List Nat) := (List.range (2 ^ Effort.ranks.length)).map Effort.casesFor
+
+def effortSources := Effort.sourceCases
+
+-- The listing, not the fitting rank, supplies the labels. Select the last menu entry.
+def effortPicker : List (List Nat) := [7,6,5].map fun count =>
+  let reported := List.range' 1 count
+  let menu := (Effort.resolve 1 {provider := some reported}).2
+  menu ++ [menu.getLast?.getD 0]
 
 end Coder
 

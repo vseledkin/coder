@@ -511,11 +511,7 @@ impl Screen {
                 .collect();
         }
         if let Some(prefix) = q.strip_prefix("/effort ") {
-            let offered = self
-                .status
-                .efforts
-                .as_deref()
-                .unwrap_or(&["low", "medium", "high", "xhigh", "max"]);
+            let offered = &self.status.efforts.levels;
             return offered
                 .iter()
                 .map(|level| crate::catalog::effort_label(level, offered))

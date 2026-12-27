@@ -137,7 +137,6 @@ impl Meter {
             ("description", "Description"),
             ("input_modalities", "Input"),
             ("output_modalities", "Output"),
-            ("supported_reasoning_levels", "Provider efforts"),
             ("default_reasoning_level", "Default effort"),
             ("default_verbosity", "Default verbosity"),
             ("additional_speed_tiers", "Speed tiers"),

@@ -19,7 +19,7 @@ fn effort_selection_matrix() {
         gateway: Value::Null,
     };
     let mut rows = Vec::new();
-    for mask in 0..64 {
+    for mask in 0..(1 << LEVELS.len()) {
         let offered: Vec<_> = LEVELS
             .into_iter()
             .enumerate()
@@ -42,6 +42,79 @@ fn effort_selection_matrix() {
         rows.push(row);
     }
     crate::receipts::observe("effort.json", &rows);
+}
+
+#[test]
+fn effort_sources_keep_the_connection_and_model_boundary() {
+    use super::effort::Source;
+    let home = tempfile::tempdir().unwrap();
+    let store = Store(home.path().into());
+    let mut route = Route {
+        provider: crate::config::RESPONSES.into(),
+        base: crate::auth::RESOURCE.into(),
+        model: "gpt-6-astra".into(),
+        effort: "high".into(),
+        mode: "none".into(),
+        key: None,
+        gateway: Value::Null,
+    };
+    let scope = crate::transport::model_scope(&store, &route);
+    let now = crate::auth::now() as u64;
+    let mut rows = vec![];
+    // Use an actual bundled profile and a deliberately different synchronized list.
+    // The provider includes an opaque future ID, malformed entries and a duplicate.
+    for case in 0..12 {
+        let mut entry = json!({"id":"gpt-6-astra", "supported_reasoning_levels":[
+            {"effort":"high"},"ultra","persistent","deep-v2","high","bad level","bad\nvalue"
+        ]});
+        let mut at = now;
+        match case {
+            1 => entry["supported_reasoning_levels"] = json!([]),
+            2 => entry = json!({"reasoning":false}),
+            3 => at = 1,
+            4 => at = now + 3600,
+            5 => at = 0,
+            6..=9 => entry = json!({}),
+            _ => (),
+        }
+        let mut snapshot = metadata::public_fields(&entry);
+        snapshot["observed_at"] = json!(at);
+        let mut cache = json!({"discovery":{(scope.clone()):{"models":{"gpt-6-astra":snapshot}}}});
+        if case != 8 && case != 9 {
+            cache["efforts"]["openai"]["gpt-6-astra"] =
+                json!(if case == 7 { "" } else { "minimal medium" });
+        }
+        fs::write(home.path().join("models.json"), cache.to_string()).unwrap();
+        route.model = if matches!(case, 9 | 11) {
+            "other-test-model"
+        } else {
+            "gpt-6-astra"
+        }
+        .into();
+        route.key = (case == 10).then(|| "ANOTHER_ACCOUNT_KEY".to_string());
+        let options = effort::options(&store, &route);
+        let source = match options.source {
+            Source::Provider => 1,
+            Source::Synced => 2,
+            Source::Bundled => 3,
+            Source::Unverified => 4,
+        };
+        let mut row = vec![source, usize::from(options.stale)];
+        row.extend(options.levels.iter().map(|v| match v.as_str() {
+            "minimal" => 1,
+            "low" => 2,
+            "medium" => 3,
+            "high" => 4,
+            "xhigh" => 5,
+            "max" => 6,
+            "ultra" => 7,
+            "persistent" => 8,
+            "deep-v2" => 9,
+            _ => panic!("unexpected effort {v}"),
+        }));
+        rows.push(row);
+    }
+    crate::receipts::observe("effortSources.json", &rows);
 }
 
 #[test]

@@ -123,11 +123,28 @@ their original endpoint.
 
 ## Choose a reasoning level
 
-The `/effort` picker uses the selected provider and model. Provider discovery takes priority over synced and bundled effort metadata. Changing
-models keeps an available level or selects the closest positive level,
-preferring the higher level on ties. Use `/effort off` where supported.
-For a simple toggle, `/effort on` selects `high`. The picker uses the same
-labels. A model without configurable levels leaves the setting alone.
+Run `/model-info` to refresh the model list, then `/effort` to see the
+levels for this model and connection. Select a level or type it directly,
+for example `/effort ultra`. Use `--effort LEVEL` for a single launch.
+`/model-info --offline` checks local information without contacting the provider.
+
+The picker identifies where its choices came from:
+
+- **Provider discovery** uses the list returned for your account and model.
+  If Astra reports `ultra` and `persistent` after `max`, both appear. Other
+  models, or the same model on a different connection, may offer fewer levels.
+  A cached list older than 24 hours is marked **stale**. Use `/model-info`
+  to refresh it. A public catalog cannot override this account-specific list.
+- **Synced catalog** or **bundled catalog** supplies choices when the
+  provider did not report them. These are model presets, not proof of access.
+- **Unverified defaults** are manual choices for models with no known list.
+  The provider may reject them. An explicitly empty list means the effort
+  is not configurable; Coder does not fill it with defaults.
+
+Changing models keeps a level the new model offers. Otherwise Coder picks
+the nearest known positive level, preferring the higher level on ties.
+Use `/effort off` where supported. For a simple toggle, `/effort on`
+selects `high`. A model without configurable levels leaves the setting alone.
 
 ## Configure Responses requests
 

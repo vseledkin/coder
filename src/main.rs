@@ -133,8 +133,8 @@ struct Cli {
     /// Model name (OpenAI default gpt-6.3-astra)
     #[arg(long)]
     model: Option<String>,
-    /// Reasoning effort (default high)
-    #[arg(long, value_parser=["none","low","medium","high","xhigh","max"])]
+    /// Reasoning effort for this model (default high; see /model-info)
+    #[arg(long)]
     effort: Option<String>,
     /// Maximum model turns per task (default 1000 for -p, unlimited interactively)
     #[arg(long)]

@@ -171,6 +171,19 @@ impl Screen {
                 .fg(p.dim),
             );
         }
+        if !self.menu_closed
+            && self.input[..self.cursor].starts_with("/effort ")
+            && self.prompt().is_none()
+            && !self.pasted_message()
+        {
+            let options = &self.status.efforts;
+            let note = if options.levels.is_empty() {
+                "not configurable"
+            } else {
+                options.label()
+            };
+            rows.push(Row::from(fit(&format!("  Effort · {note}"), w)).fg(p.dim));
+        }
         let values = self.choices();
         let picking = self.picking_model();
         if !picking {

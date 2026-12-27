@@ -2229,12 +2229,12 @@ fn manual_shell_output_is_visible_without_expanding_the_model_commands() {
 #[test]
 fn reasoning_picker_shows_on_only_for_a_toggle() {
     let mut screen = Screen::default();
-    screen.status.efforts = Some(vec!["none", "high"]);
+    screen.status.efforts.levels = vec!["none".into(), "high".into()];
     screen.insert("/effort o");
     assert_eq!(screen.choices(), ["/effort off", "/effort on"]);
-    screen.status.efforts = Some(vec!["none", "low", "high"]);
+    screen.status.efforts.levels = vec!["none".into(), "low".into(), "high".into()];
     assert_eq!(screen.choices(), ["/effort off"]);
-    screen.status.efforts = Some(vec![]);
+    screen.status.efforts.levels.clear();
     assert!(screen.choices().is_empty());
 }
 

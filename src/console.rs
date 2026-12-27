@@ -150,7 +150,7 @@ pub fn run(
     )?;
     if cli.effort.is_some() {
         let offered = crate::catalog::efforts(store, &route);
-        if !offered.contains(&route.effort.as_str()) {
+        if !offered.contains(&route.effort) {
             return Ok(crate::startup_error(
                 &cli,
                 if offered.is_empty() {
@@ -883,7 +883,7 @@ impl Console<'_> {
                     if let Some(levels) = &offered {
                         let level = levels
                             .iter()
-                            .find(|&&level| {
+                            .find(|&level| {
                                 args == level || args == crate::catalog::effort_label(level, levels)
                             })
                             .with_context(|| {
@@ -895,7 +895,7 @@ impl Console<'_> {
                                 format!("Unsupported reasoning effort. Available levels: {choices}")
                             })?;
                         s.change_effort(level)?;
-                        route.effort = (*level).into();
+                        route.effort.clone_from(level);
                     } else {
                         let mut next = route.clone();
                         let name = if crate::terminal::enabled() {

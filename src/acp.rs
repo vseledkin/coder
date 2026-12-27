@@ -166,7 +166,7 @@ impl Server {
         } else {
             let mut route = Route::new(&self.cli, &settings).map_err(|_| INVALID)?;
             if self.cli.effort.is_some() {
-                if !crate::catalog::efforts(&self.store, &route).contains(&route.effort.as_str()) {
+                if !crate::catalog::efforts(&self.store, &route).contains(&route.effort) {
                     return Err(INVALID);
                 }
             } else {

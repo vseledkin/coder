@@ -63,11 +63,10 @@ pub(crate) fn public_fields(item: &Value) -> Value {
             info[key] = json!(crate::history::single_line(s));
         }
     }
-    for key in [
-        "supported_reasoning_levels",
-        "additional_speed_tiers",
-        "output_modalities",
-    ] {
+    if let Some(levels) = item["supported_reasoning_levels"].as_array() {
+        info["supported_reasoning_levels"] = json!(super::effort::advertised(levels));
+    }
+    for key in ["additional_speed_tiers", "output_modalities"] {
         if let Some(xs) = item[key].as_array() {
             let values: Vec<_> = xs
                 .iter()

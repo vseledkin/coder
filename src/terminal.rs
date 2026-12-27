@@ -71,7 +71,7 @@ struct Status {
     shell_dir: Option<std::path::PathBuf>,
     live: Option<Box<crate::console::Live>>,
     image_limit: Option<u64>,
-    efforts: Option<Vec<&'static str>>,
+    efforts: crate::catalog::effort::Options,
     source: Option<Box<picker::Source>>,
     model: String,
     provider: String,
@@ -423,7 +423,7 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
         shell_dir: s.path().map(std::path::Path::to_owned),
         live: Some(Box::new(crate::console::Live::new(s))),
         image_limit: Some(crate::images::limit(&s.record.config)),
-        efforts: Some(crate::catalog::efforts(store, r)),
+        efforts: crate::catalog::effort::options(store, r),
         source: Some(Box::new(picker::Source::new(
             store,
             r,
@@ -1271,6 +1271,10 @@ impl Screen {
                 dirty = true;
             }
             if self.models.poll(self.status.source.as_deref()) {
+                if let Some(source) = self.status.source.as_deref() {
+                    let store = crate::auth::Store(source.home.clone());
+                    self.status.efforts = crate::catalog::effort::options(&store, &source.route);
+                }
                 if let Some(error) = self.models.error.take()
                     && self.input.starts_with("/model")
                 {

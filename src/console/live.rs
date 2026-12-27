@@ -120,10 +120,16 @@ impl Live {
                 ui_println!("Connection  {}", transport::credential_label(store, route));
                 ui_println!("Context  {}", self.context);
                 ui_println!("{}", self.model_info);
-                ui_println!(
-                    "Coder efforts  {}",
-                    crate::catalog::efforts(store, route).join(" · ")
-                );
+                let options = crate::catalog::effort::options(store, route);
+                let choices = if options.levels.is_empty() {
+                    "not configurable".into()
+                } else {
+                    options.levels.join(" · ")
+                };
+                if options.source == crate::catalog::effort::Source::Provider {
+                    ui_println!("Provider efforts  {choices}");
+                }
+                ui_println!("Coder efforts  {choices} ({})", options.label());
             }
             "/coderscope" => {
                 ensure!(args.is_empty(), "Use /coderscope without arguments");
