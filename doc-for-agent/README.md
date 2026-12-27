@@ -4,20 +4,25 @@ Start with the [project instructions](../AGENTS.md) and the
 [numbered backlog](backlog/backlog.md). Use the Coder item ID in tests,
 commits or follow-up discussions when it helps identify the work.
 
-For the programmable agent roadmap, use the [numbered Coder, Sigil and Scope
-implementation checklist](../doc-for-human/implementation-plan.md). Keep proof,
-implementation and benchmark evidence separate when updating a step.
+## Develop and maintain Coder
 
-The [comparison guide](../doc-for-human/parity-tests.md) explains how to test
-Coder against Freehand. The [Freehand bug log](../freehand-bugs.md) records upstream
-defects to avoid reproducing in Coder.
+- [Build, test and maintain the guides](development.md) · [MBX setup and measurements](build-acceleration.md)
+- [Verify the model and implementation](../verification/README.md) · [Compare with Freehand](parity-tests.md) · [Upstream issue log](../freehand-bugs.md)
+- [Release gates](release.md) · [Security policy](../SECURITY.md) · [Data sources and licenses](development.md#data-sources-and-licenses)
+- [Session recovery and ACP internals](session-internals.md)
+- [Voice helper and terminal integration](voice.md) · [Inference experiments](voice-performance.md)
+
+## Design and implementation
+
+- [Coder, Sigil and Scope checklist](implementation-plan.md) · [Work planner and research roadmap](agent-plan.md)
+- [Sigil architecture and execution](sigil.md) · [Language specification](sigil-language-specification.md) · [Behavioral parity audit](sigil-parity.md)
+- [Scope observation protocol](scope-protocol.md) · [Local viewer fixtures and walkthroughs](scope-examples.md)
+
+Keep design proposals, proof coverage, implementation status and measured results separate.
 
 For user-facing changes, update the relevant [human guide](../doc-for-human/README.md)
 alongside the code. Keep the root README short and follow the
-[documentation checks](../doc-for-human/development.md#maintain-the-guides).
-
-Voice dictation (`/voice` and the `coder-voice` helper) is described in
-[voice.md](voice.md).
+[documentation checks](development.md#maintain-the-guides).
 
 ## MBX-first Rust development
 
@@ -25,7 +30,7 @@ Coder uses [Rust 1.100.1](../rust-toolchain.toml). Use the same version for
 new and unpinned projects unless the project requires a different toolchain.
 
 Read the [portable skill](skills/rust-build-acceleration/SKILL.md) and the
-[operator guide](../doc-for-human/build-acceleration.md). To install the skill
+[operator guide](build-acceleration.md). To install the skill
 for other projects, copy its directory to `$CODER_HOME/skills/` (default
 `~/.coder/skills/`) after checking for an existing copy. Verify with `coder skills`.
 
@@ -42,9 +47,14 @@ for other projects, copy its directory to `$CODER_HOME/skills/` (default
   Isolate untrusted task code. Do not share the developer cache with Colima
   or expose it to external pull requests. Retain the normal Lean gates.
 
-## Context benchmarks
+## Benchmarks and experiments
 
-[Work planner design and gates](../doc-for-human/agent-plan.md): `coder plan-work` is offline Rust replay, not permission to dispatch. Keep Lean out of production. Never equate synthetic grades with live worker performance.
+- [Context policy experiments and trace analysis](context-experiments.md)
+- [Illustrated setup and measurement guide](context-benchmark.md)
+- [Run a Harbor benchmark](harbor.md)
+- [Browse the task registry](../benchmarks/tasks/README.md)
+
+[Work planner design and gates](agent-plan.md): `coder plan-work` is offline Rust replay, not permission to dispatch. Keep Lean out of production. Never equate synthetic grades with live worker performance.
 
 Check the [task registry](../benchmarks/tasks/README.md) before selecting a task.
 Use `trajectory tasks list`, `tasks show 001` and `tasks validate` on the rebuilt

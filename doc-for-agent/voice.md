@@ -1,5 +1,7 @@
 # Voice input internals
 
+[Agent guides](README.md)
+
 User guide: [doc-for-human/voice.md](../doc-for-human/voice.md).
 See the [inference measurements and experiments](voice-performance.md).
 

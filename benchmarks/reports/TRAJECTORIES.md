@@ -30,7 +30,7 @@ first exchange but requested a note for the large second exchange. The separate
 [CLI tests](../../tests/cli/context_policy.rs) also cover Bash, recall, transcript edits
 and projection across restarts.
 
-For a live run with a model you choose, see the [guide](../../doc-for-human/context.md#compare-the-five-policies).
+For a live run with a model you choose, see the [guide](../../doc-for-agent/context-experiments.md#compare-the-five-policies).
 `optimized.log` is from the earlier **two-policy** serialization microbenchmark,
 not this test. Never commit live session data or provider traces.
 

@@ -1,6 +1,6 @@
 # Run a Harbor benchmark
 
-[All guides](README.md)
+[Agent guides](README.md)
 
 The optional Harbor adapter runs Coder inside a benchmark environment. You can test the adapter locally before running container trials.
 
@@ -82,4 +82,4 @@ tokens, $1 per million cached tokens and $50 per million output tokens.
 
 ---
 
-[Run a standalone task directory](task-directories.md) · [Build and verify Coder](development.md) · [Compare Coder with Freehand](parity-tests.md)
+[Run a standalone task directory](../doc-for-human/task-directories.md) · [Build and verify Coder](development.md) · [Compare Coder with Freehand](parity-tests.md)

@@ -55,7 +55,7 @@ not live inference. See the [registry](../tasks/README.md) for versioning rules.
 
 ## 2026-12-21 21:39 UTC — Local compiler reuse
 
-[Measurements](20261221T213908963Z-e5b0cc71-9d30-46d0-9ed1-32d8c627efd8/results.json) · [Journal](20261221T213908963Z-e5b0cc71-9d30-46d0-9ed1-32d8c627efd8/journal.jsonl) · [Reproduce](../../doc-for-human/build-acceleration.md#reproduce-the-comparison)
+[Measurements](20261221T213908963Z-e5b0cc71-9d30-46d0-9ed1-32d8c627efd8/results.json) · [Journal](20261221T213908963Z-e5b0cc71-9d30-46d0-9ed1-32d8c627efd8/journal.jsonl) · [Reproduce](../../doc-for-agent/build-acceleration.md#reproduce-the-comparison)
 
 `make mbx-benchmark` produces a separate `build-reuse-v1` schema, **not** a
 policy batch. Its five phases record fresh-target wall time, individual worker

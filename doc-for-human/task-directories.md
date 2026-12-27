@@ -95,4 +95,4 @@ Metadata records model latency separately from completed waits on HTTP
 
 ---
 
-[Script a task and set limits](scripting.md) · [Inspect a run and edit its transcript](transcripts.md) · [Run a Harbor benchmark](harbor.md)
+[Script a task and set limits](scripting.md) · [Inspect a run and edit its transcript](transcripts.md)

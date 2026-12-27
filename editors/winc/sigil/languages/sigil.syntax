@@ -1,5 +1,5 @@
 # Sigil 0. Follows crates/sigil-lang/src/parse.rs and
-# doc-for-human/sigil-language-specification.md, section 2.
+# doc-for-agent/sigil-language-specification.md, section 2.
 language sigil
 name Sigil
 extensions sgl

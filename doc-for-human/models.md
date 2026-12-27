@@ -8,10 +8,8 @@ Use `coder models` to list visible models, `/model` to switch, and `/effort` to 
 
 Most live testing has been with **OpenAI**. Coder aims to work with every
 [Freehand provider and model](https://github.com/microsoft/FreeHand#models-and-providers).
-Other providers remain untested with live accounts. The
-[compatibility tests](parity-tests.md#requests-responses-and-accounting)
-use scripted replies to check OpenAI Responses, Chat Completions and
-Anthropic Messages. They cannot confirm your deployment, permissions or billing.
+Other providers remain untested with live accounts. Check that your account
+supports the model, tools and billing settings you plan to use.
 
 1. Run `coder status` to confirm the selected provider and credential source.
 2. Run `coder models` if your provider supports model discovery. A catalog

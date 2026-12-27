@@ -1,5 +1,7 @@
 # Local voice inference: 2× speed investigation
 
+[Agent guides](README.md)
+
 The target is **half the inference time for each model**, at unchanged
 recognition quality and without increasing the delay before editable text
 appears. Whisper meets the throughput target on the tested M5 Pro with

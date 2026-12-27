@@ -66,7 +66,7 @@ Lean prediction with an observed run through the relevant product interface.
 - [ ] **CODER-012** — Map every in-scope Freehand requirement to its Coder
   implementation, test and Lean evidence where available. Record omissions
   and intentional differences explicitly. Start with the
-  [comparison suites](../../doc-for-human/parity-tests.md).
+  [comparison suites](../parity-tests.md).
 - [x] **CODER-013** — Add continuous integration for both Make commands
   below. Demonstrate an isolated model run without Cargo, a passing
   conformance run and a failing run for a changed prediction. Report
@@ -136,7 +136,7 @@ Lean prediction with an observed run through the relevant product interface.
 The agent loop, image attachments, cross-client session recovery, MCP,
 Git and worktrees passed the selected checks. ACP was exercised with SDK
 clients and Neovim. Seven native and seven Docker Harbor trials passed.
-These results cover the [documented scenarios](../../doc-for-human/parity-tests.md).
+These results cover the [documented scenarios](../parity-tests.md).
 
 Run the two independent checks from the repository root.
 

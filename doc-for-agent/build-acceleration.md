@@ -1,6 +1,6 @@
 # Rust builds use Mr Boxington
 
-[All guides](README.md) · [Build and verify](development.md) · [Agent skill](../doc-for-agent/skills/rust-build-acceleration/SKILL.md)
+[Agent guides](README.md) · [Build and verify](development.md) · [Agent skill](skills/rust-build-acceleration/SKILL.md)
 
 **MBX is the default for Coder development.** Run `make build`, `make test`,
 `make benchmark` or `make check` with no flag. The [adapter](../scripts/mbx-cargo)
@@ -138,7 +138,7 @@ performance gain.
   Use `./scripts/mbx-cargo explain --last` to investigate misses. Do not
   change a test, proof or Rust pin just to obtain a hit.
 
-For another Rust project, follow the [portable skill](../doc-for-agent/skills/rust-build-acceleration/SKILL.md).
+For another Rust project, follow the [portable skill](skills/rust-build-acceleration/SKILL.md).
 Coder's Make targets are repository-specific. To undo standalone activation,
 use `mbx setup --uninstall` in the original scope and remove only the PATH
 entry or shim links you added. Restore prior user settings, not other build

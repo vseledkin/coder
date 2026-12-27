@@ -1,6 +1,6 @@
 # Benchmark task registry
 
-[Operator guide](../README.md) · [Illustrated methodology](../../doc-for-human/context-benchmark.md) · [Registry file](registry.toml) · [Experiment records](../experiments/README.md)
+[Operator guide](../README.md) · [Illustrated methodology](../../doc-for-agent/context-benchmark.md) · [Registry file](registry.toml) · [Experiment records](../experiments/README.md)
 
 A **task** defines the problem and how to grade it. A **policy** changes how
 Coder manages history while solving it. A **suite** is an ordered list of task

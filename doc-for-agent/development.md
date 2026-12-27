@@ -1,10 +1,62 @@
 # Build and verify Coder
 
-[All guides](README.md)
+[Agent guides](README.md)
 
 Use `make check` for formatting, linting and conformance. Run the model and implementation checks independently while investigating a failure.
 
 [Mr Boxington](build-acceleration.md) is required for Rust development. The Make targets invoke MBX by default.
+
+## Use a key or ChatGPT from the repository
+
+For development commands, [install MBX](build-acceleration.md) first. To use an OpenAI API key from the command line, run these commands from the repository root.
+When `make login-openai` asks for the key, paste it and press Enter.
+The terminal hides the input.
+
+```sh
+make login-openai
+make status
+make run-openai PROMPT="Hello"
+```
+
+For ChatGPT sign-in, use `make login`. Run `make hello` to send a short
+prompt with the default credentials, or `make run PROMPT="Your question"`
+to supply your own. Run `make help` for all targets.
+
+## Run a development build
+
+The development Make targets use [MBX](build-acceleration.md) by default.
+
+```sh
+make build
+./target/mbx/dev/debug/coder login
+./target/mbx/dev/debug/coder status
+./target/mbx/dev/debug/coder -p "Explain Rust ownership in one paragraph."
+```
+
+Use `./scripts/mbx-cargo build --locked --no-default-features` to omit the Google SDK.
+
+## Common Make targets
+
+```sh
+make chat                      # direct questions
+make chat-agent                # enable unsandboxed Bash
+make sessions                  # list conversations in this directory
+make continue                  # latest local conversation, tools off
+make continue-agent            # latest local conversation with Bash
+make resume ID=20261213-104215-abc  # substitute a unique prefix from make sessions
+make stats                     # usage across sessions for the last seven days
+```
+
+`make hello`, `make run`, and `make run-openai` send direct questions without
+tools or automatic project instructions. Both direct questions and agent
+tasks save a local transcript. The following example grants **unsandboxed Bash**.
+Use only in a trusted checkout. `make agent` uses the [Freehand prompt](../src/prompt.md).
+Interactive sessions also use [progress instructions](../src/progress.md) by default.
+
+```sh
+make trust
+make agent PROMPT="Run make test and summarize the results."
+```
 
 ## Verify the Lean model and Rust implementation
 
@@ -51,13 +103,36 @@ callbacks, a test Copilot adapter, and real local Bash commands. They require
 no provider accounts. Building and running Coder does not require the
 reference checkout.
 
+### Codex sign-in verification
+
+The [Lean model](../verification/Coder/Login.lean) covers sign-in outcomes,
+source selection and cleanup. The [CLI tests](../tests/cli/codex.rs)
+compare 8 sign-in cases and 12 lifecycle cases with Lean. The remote
+OAuth service and OS keyring are outside the model.
+
+## Measure rendering
+
+Ratatui renders the screen and Crossterm handles terminal events and raw mode.
+
+For development, run `CODER_TUI_METRICS=1 coder` in a terminal. After
+leaving full-screen mode, Coder prints one line to standard error. It counts
+completed draws (`requested`), frames sent (`written`), changed cells
+(`cells`), frame bytes including synchronization markers (`bytes`), total
+draw time including output (`draw_us`), and average frame bytes per second
+across the session (`bytes_per_second`). A cursor-only update counts as a
+frame but changes no cells. The counters exclude terminal setup, teardown
+and the scrollback copy. They record no prompts or screen text.
+
 ## Maintain the guides
 
 Keep the [project README](../README.md) focused on installation and the
 first successful run. Put detailed instructions in one guide per task.
 When behavior changes, update the guide and its examples in the same
-change. Add new guides to the [index](README.md), use relative links
-and include a way to verify the result.
+change. Keep usage, features and high-level explanations in the
+[user guides](../doc-for-human/README.md). Put build and test procedures,
+implementation details, design proposals, verification, benchmarks and release
+instructions in the [agent guides](README.md). Link each new page from its
+own index and back to it. Use relative links and show how to verify the result.
 
 Run `./scripts/mbx-cargo test --locked --test cli docs::` to check guide navigation,
 local links, headings and fenced JSON examples.
@@ -132,7 +207,7 @@ for the original catalog download.
 
 Running [`coder models --sync`](../src/catalog.rs) fetches fresh metadata
 and prices directly from models.dev by default. It updates the local cache
-and leaves the bundled tables intact. See [how Coder selects a value](models.md#find-the-context-window-and-price-profile)
+and leaves the bundled tables intact. See [how Coder selects a value](../doc-for-human/models.md#find-the-context-window-and-price-profile)
 and the [models.dev MIT license](../LICENSE-models.dev).
 
 ### Context compaction
@@ -147,9 +222,9 @@ Coder gets its bundled data through Freehand.
 Coder's [Rust implementation](../src/compaction.rs) adapts Freehand's
 Python version but changes when compaction runs. By default, Coder tries
 to compact before crossing into
-a higher input price tier. See [compaction settings](context.md#configure-automatic-compaction)
+a higher input price tier. See [compaction settings](../doc-for-human/context.md#configure-automatic-compaction)
 and the [pi-mono MIT license](../LICENSE-pi-mono).
 
 ---
 
-[Compare Coder with Freehand](parity-tests.md) · [Install Coder and send your first message](getting-started.md)
+[Compare Coder with Freehand](parity-tests.md) · [Install Coder and send your first message](../doc-for-human/getting-started.md)

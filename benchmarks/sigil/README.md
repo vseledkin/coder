@@ -1,6 +1,6 @@
 # Sigil interpreter and local review fixtures
 
-[Language specification](../../doc-for-human/sigil-language-specification.md) · [Implementation checklist](../../doc-for-human/implementation-plan.md) · [Pre-interpreter baseline](baseline.toml)
+[Language specification](../../doc-for-agent/sigil-language-specification.md) · [Implementation checklist](../../doc-for-agent/implementation-plan.md) · [Pre-interpreter baseline](baseline.toml)
 
 **Runnable now:** [Coder with scripted and loopback Full text turns](#full-comparison), Echo, BoundedLoop, Retry, [NestedRetry](nested-retry.sgl)
 an [automatic compaction probe](#automatic-compaction-probe) and [HTTP compaction](#loopback-compaction). The [independent CLI driver](../sigil_replay.rs)
@@ -24,7 +24,7 @@ applies only to the scripted host. Do not send these inputs to a provider.
    text response. Surplus replies expose work after termination. Denial before
    entry must consume neither a call nor a reply.
 4. [Coder](coder.sgl), entry `Coder`, is the parity target. It contains the
-   `CompactContext` child. The [audit](../../doc-for-human/sigil-parity.md)
+   `CompactContext` child. The [audit](../../doc-for-agent/sigil-parity.md)
    covers recovery, billing, tools and caller obligations. The gate compares
    the two `finish.empty` edges against Retry and checks six overflow edges.
    The Rust checker also validates all 42 nodes and both entries. The offline
@@ -457,7 +457,7 @@ prior token totals: the aggregate stays incomplete even with full new receipts.
 
 The historical status is a **negative control**, not a successful parity row.
 The historical code misses the `tempfile::PersistError` wrapper when checking
-for I/O errors. Current native and Sigil both enforce [C10](../../doc-for-human/sigil-parity.md).
+for I/O errors. Current native and Sigil both enforce [C10](../../doc-for-agent/sigil-parity.md).
 The graph records `commit.failed` and propagates `CompactionError` for forced
 recovery. Its public summary stays generic; native exposes the underlying error.
 The driver compares the actual journal error category, request bodies,

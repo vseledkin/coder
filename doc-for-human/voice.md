@@ -154,9 +154,9 @@ is stored in `~/.coder/models/denoiser_realtime.safetensors` (or under
 on a checksum mismatch. A missing or unusable isolator stops voice input;
 there is no bypass, including when you select a custom Whisper model.
 
-`make install` builds the Rust implementation into `coder-voice`. Restart
-Coder, run `/voice`, and approve any missing weights. Both networks run
-locally after setup. Sending a message still sends its text to your provider.
+After installing the helper, restart Coder, run `/voice` and approve any
+missing model downloads. Both models run locally after setup. When you submit
+a message, its text goes to your provider.
 
 Noise suppression can remove quiet speech. If Whisper frequently guesses
 the wrong language, set `language` to its ISO code instead of `auto`.

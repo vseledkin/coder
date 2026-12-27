@@ -1,6 +1,6 @@
 # Sigil 0: symbolic agent graph language
 
-[All guides](README.md) · [Implementation checklist](implementation-plan.md) · [Scope and runtime design](sigil.md) · [Review fixtures](../benchmarks/sigil/README.md)
+[Agent guides](README.md) · [Implementation checklist](implementation-plan.md) · [Scope and runtime design](sigil.md) · [Review fixtures](../benchmarks/sigil/README.md)
 
 **G0 review draft.** Source files end in `.sgl`. This document specifies what
 a conforming implementation must do. The [Rust subset](../benchmarks/sigil/README.md)
@@ -11,7 +11,7 @@ It accepts up to 256 KiB per file, 64 agents, 64 inputs and outputs each,
 naturals. It reports the first error at a primary token, not all related spans.
 Generic schemas, parallel children, suspension and durable replay remain open. The [proof boundary](#9-proof-boundary) is narrower than
 the language. Validation does not authorize live effects. Only the reviewed
-`coder.sgl` revision is admitted by the explicit [persistent session profile](sigil.md#persistent-sessions).
+`coder.sgl` revision is admitted by the explicit [persistent session profile](../doc-for-human/sigil.md#persistent-sessions).
 
 ## 1. The graph is the program
 
@@ -58,13 +58,13 @@ an empty string. This graph has no model or shell capability.
   within the turn; each view and attempt gets a fresh identity. Image or
   input repair consumes the turn. Recall grants one original-evidence view
   per invocation, not another inference budget.
-  The [persistent session profile](sigil.md#persistent-sessions) binds an
+  The [persistent session profile](../doc-for-human/sigil.md#persistent-sessions) binds an
   existing tool-free Full Responses session to `OpenSession`. The host
   submits the user input exactly once before entering the graph. The graph
   receives no second copy of the prompt. The binding borrows the session
   for one invocation, including continuation settlement; the host retains
   its lease, cancellation flag, presentation and publication responsibilities.
-  A [standalone task](sigil.md#standalone-tasks) uses the same borrowed
+  A [standalone task](../doc-for-human/sigil.md#standalone-tasks) uses the same borrowed
   binding with `Denied`. The task host checks the lease, configuration and
   cumulative spending before submitting input. A resume without `--message`
   reuses saved history, not a second copy of `task.md`. Neither directory
@@ -73,13 +73,13 @@ an empty string. This graph has no model or shell capability.
   matching direct Chat or Messages route instead of Responses. This check
   does not alter routing. The same graph receives normalized outcomes from
   the native protocol decoder and never handles raw provider replies.
-  A distinct [agent print profile](sigil.md#workspace-print-tasks) binds a
-  fresh session only. For an [editor agent](sigil.md#editor-agents), the
+  A distinct [agent print profile](../doc-for-human/sigil.md#workspace-print-tasks) binds a
+  fresh session only. For an [editor agent](../doc-for-human/sigil.md#editor-agents), the
   connection template cannot execute. The host binds a distinct chat under
   its ACP lease to a session ID, directory identities and the published MCP
   marker (including removed names). Editor registrations need separate consent.
   A changed binding cannot dispatch a call, even after a previous offer.
-  A [terminal agent](sigil.md#terminal-agents) binds only the initial
+  A [terminal agent](../doc-for-human/sigil.md#terminal-agents) binds only the initial
   full-screen chat, its connection and the launch directory. A menu can
   disable and restore that live grant but cannot change native grant storage.
   Selecting another session or connection attenuates to tool-free chat.

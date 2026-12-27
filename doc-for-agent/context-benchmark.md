@@ -1,6 +1,6 @@
 # How Coder compares context policies
 
-[All guides](README.md) · [Run a rehearsal](#run-a-rehearsal) · [Read the results](#read-the-results) · [Lab journal](../benchmarks/experiments/README.md)
+[Agent guides](README.md) · [Run a rehearsal](#run-a-rehearsal) · [Read the results](#read-the-results) · [Lab journal](../benchmarks/experiments/README.md)
 
 **Can Coder spend less on a correct repair without making it slower?** We give
 four independent workers the same broken Rust project. What changes is how
@@ -67,7 +67,7 @@ next run passes. Should it keep sending the old failure on every request?
 A shorter view does not erase the original evidence. The projection rules
 protect user messages, tool ordering and fresh results. When space runs out,
 capacity can override the economic preference. See the [policy rules and
-limits](context.md#cache-first-and-economic-checkpoints).
+limits](context-experiments.md#cache-first-and-economic-checkpoints).
 
 ### What stays fixed?
 
@@ -110,7 +110,7 @@ The rewrite costs **$0.0091 more on this request**. It might still pay off if
 many later requests reuse the shorter prefix. That is why the experiment
 measures the whole task, including output, writes, recovery and any retries.
 Use the applicable price tier for each request. A measured zero means a cold
-read; absent telemetry means **unknown**. See [usage and pricing](pricing.md).
+read; absent telemetry means **unknown**. See [usage and pricing](../doc-for-human/pricing.md).
 
 ## Run a rehearsal
 

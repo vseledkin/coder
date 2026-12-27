@@ -1,6 +1,6 @@
 # Work planner: synthetic replay protocol
 
-[Architecture, proof boundaries and milestones](../../doc-for-human/agent-plan.md) · [CLI workload](../work_planner.rs) · [Model](../../verification/Coder/WorkPlanner.lean)
+[Architecture, proof boundaries and milestones](../../doc-for-agent/agent-plan.md) · [CLI workload](../work_planner.rs) · [Model](../../verification/Coder/WorkPlanner.lean)
 
 This is a deterministic test of the actual Rust command, not an experiment
 on model quality. No worker runs and the supplied milliseconds are not a

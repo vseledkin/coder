@@ -1,6 +1,6 @@
 # Coder parity audit: what the Sigil graph must reproduce
 
-[All guides](README.md) · [Implementation checklist](implementation-plan.md) · [Sigil 0](sigil-language-specification.md) · [Target graph](../benchmarks/sigil/coder.sgl) · [Frozen baseline](../benchmarks/sigil/baseline.toml)
+[Agent guides](README.md) · [Implementation checklist](implementation-plan.md) · [Sigil 0](sigil-language-specification.md) · [Target graph](../benchmarks/sigil/coder.sgl) · [Frozen baseline](../benchmarks/sigil/baseline.toml)
 
 **First goal: reproduce the current agent before optimizing it.** Preserve the
 original `master` at `24456e3` as the historical Full control. The later
@@ -15,7 +15,7 @@ independent control paths. Shared Rust adapters are appropriate. Calling
 boundaries, not every Coder feature. The revised `.sgl` is a **design target**.
 Rust validates both definitions and exports the graph: 31 + 11 sites,
 54 + 21 outcome edges and two starts. The interpreter runs `--entry Coder`
-under scripted Full, a [loopback-only Responses host](../benchmarks/sigil/README.md#loopback-text-host) and the [reviewed session profile](sigil.md#persistent-sessions). Six successful, empty, exhausted and cutoff histories compare the
+under scripted Full, a [loopback-only Responses host](../benchmarks/sigil/README.md#loopback-text-host) and the [reviewed session profile](../doc-for-human/sigil.md#persistent-sessions). Six successful, empty, exhausted and cutoff histories compare the
 HTTP graph with native Full on request JSON, transcripts, selected accounting,
 results and a fresh-process resume. [Twenty HTTP compaction cases](../benchmarks/sigil/README.md#loopback-compaction)
 exercise actual automatic and forced batches under Full. The loopback host
@@ -312,11 +312,11 @@ The print selector does not grant any ACP, MCP or interactive access.
 | Core, cache-first, economic, adaptive | Short resume; both pinned rejection paths for the three checkpoint policies | Current native policy settings only |
 | [Console `/compact`](../tests/cli/sigil_manual.rs) | Caller-only `CompactContext` on the open session, no tools or main request | Current Full: empty history, manual retry and admission denial |
 | Print, interactive terminal, ACP | Explicit reviewed session graph, tool-free Full Responses | Current native only, local synthetic servers |
-| [Standalone tasks](sigil.md#standalone-tasks) | `run-session DIR --program FILE`, no tools | Current Full: startup, follow-up, lease, process kill, handoff, caps and result publication. Unsolicited call handling differs. |
+| [Standalone tasks](../doc-for-human/sigil.md#standalone-tasks) | `run-session DIR --program FILE`, no tools | Current Full: startup, follow-up, lease, process kill, handoff, caps and result publication. Unsolicited call handling differs. |
 | Maintenance, preview | No graph replacement; native paths remain available independently | Not an interpreter fallback |
-| [Workspace print](sigil.md#workspace-print-tasks) | Explicit fresh Full Responses print with unsandboxed Bash | Current native: ordered and skipped calls, clipping, cancellation, busy lease, interruption and tool-free resume |
-| [Editor agents](sigil.md#editor-agents) | Explicit Full Responses with Bash and optional editor MCP registrations | Current native: two projects, ordered updates, cancellation, reload, broker reuse and hook refusal. Additional graph-only checks for stale identities and admission. |
-| [Terminal agents](sigil.md#terminal-agents) | Explicit fresh full-screen Full Responses with temporary Bash | Native comparison of `!` vs `!!`, `/tools`, model execution, queued draft cancellation, manual compaction and tool-free restart. Graph-specific denial tests. |
+| [Workspace print](../doc-for-human/sigil.md#workspace-print-tasks) | Explicit fresh Full Responses print with unsandboxed Bash | Current native: ordered and skipped calls, clipping, cancellation, busy lease, interruption and tool-free resume |
+| [Editor agents](../doc-for-human/sigil.md#editor-agents) | Explicit Full Responses with Bash and optional editor MCP registrations | Current native: two projects, ordered updates, cancellation, reload, broker reuse and hook refusal. Additional graph-only checks for stale identities and admission. |
+| [Terminal agents](../doc-for-human/sigil.md#terminal-agents) | Explicit fresh full-screen Full Responses with temporary Bash | Native comparison of `!` vs `!!`, `/tools`, model execution, queued draft cancellation, manual compaction and tool-free restart. Graph-specific denial tests. |
 | Live providers, real credentials, full hook and command inventory | Not verified by the local host tests | Separate authorization for live trials |
 
 The Full comparison covers 74 cases: 51 HTTP, seven steering, two manual,

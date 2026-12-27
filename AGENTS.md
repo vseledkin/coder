@@ -55,7 +55,7 @@ needs `libasound2-dev` and CMake. Never commit model files.
 
 ## Public repository and releases
 
-Follow the [release guide](doc-for-human/release.md) and [security
+Follow the [release guide](doc-for-agent/release.md) and [security
 policy](SECURITY.md). Treat tracked files, CI logs and artifacts as public.
 
 - Never commit, print or upload private keys, credentials, local signing

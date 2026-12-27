@@ -1,9 +1,9 @@
 # Scope observation protocol v1
 
-[All guides](README.md) · [Offline viewer](coder-scope.md) · [Design](sigil.md#5-automatic-discovery-and-local-socket) · [Checklist](implementation-plan.md#09-connect-scope-automatically-and-safely--u2)
+[Agent guides](README.md) · [Offline viewer](scope-examples.md) · [Design](sigil.md#5-automatic-discovery-and-local-socket) · [Checklist](implementation-plan.md#09-connect-scope-automatically-and-safely--u2)
 
 **09.1 specification, not an enabled IPC transport.** The
-[local demonstration](coder-scope.md#watch-the-interpreter) uses an in-process
+[local demonstration](scope-examples.md#watch-the-interpreter) uses an in-process
 queue and calls the snapshot and read encoders directly. It does not implement
 or bypass a network handshake; there is no external peer. Coder owns execution and the
 observation stream; Scope owns only its display. The offline `Replay` format
@@ -12,7 +12,7 @@ to send for arbitrary programs.
 
 ## Terminal push channel
 
-**Implemented separately from v1.** [Reviewed Sigil terminals](coder-scope.md#watch-a-terminal-chat)
+**Implemented separately from v1.** [Reviewed Sigil terminals](../doc-for-human/coder-scope.md#watch-a-terminal-chat)
 use `scope-terminal/2` to a dedicated headless relay, followed by
 `scope-hub/2` to the shared desktop. This replaces the first single-window
 terminal push format; incompatible versions fail closed. Neither is an

@@ -1,6 +1,6 @@
 # Compare Coder with Freehand
 
-[All guides](README.md)
+[Agent guides](README.md)
 
 Run the targets from the repository root.
 
@@ -135,4 +135,4 @@ credentials are excluded from the test environment.
 
 ---
 
-[Build and verify Coder](development.md) · [Connect an editor with ACP](acp.md) · [Run a Harbor benchmark](harbor.md)
+[Build and verify Coder](development.md) · [Connect an editor with ACP](../doc-for-human/acp.md) · [Run a Harbor benchmark](harbor.md)

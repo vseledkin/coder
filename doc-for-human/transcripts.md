@@ -34,17 +34,11 @@ $CODER_HOME/sessions/<id>/
 
 ## Resume across clients
 
-Rust and Python share the session layout, transcript hashes, lock and
-journal. Earlier UUID-based Rust sessions are migrated when resumed.
-Rust uses a temporary checkpoint during atomic file replacement and
-keeps pending tool results until the batch is saved. After a hard crash
-during Bash, reopen in Rust first to recover that batch. Coder checkpoints
-a batch of tool calls before execution and after each result. After a crash,
-resume keeps completed results and their tool and Bash counts. Older pending
-files lack these counts, so recovery retains the last committed totals.
-Coder marks uncertain calls interrupted, including an error flag in
-Anthropic Messages. Check their effects before retrying. Killing the CLI abruptly can leave a
-child process running. `log/journal.jsonl` records the sequence of events.
+Coder and Freehand can share saved sessions. If Coder crashes during a Bash
+command, reopen the session in Coder first. It recovers completed results and
+marks uncertain calls as interrupted. A child process may still be running.
+Check what changed before retrying, and inspect `log/journal.jsonl` to see
+the order of events.
 
 ## Recover unmatched tool calls
 

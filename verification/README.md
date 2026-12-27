@@ -13,8 +13,8 @@ make lean-verify-implementation-conform-to-model
 | `make lean-verify-model` | Lean builds the design, evaluates the product scenarios and audits the listed theorems for unexpected axioms. This works without Cargo, tests or Rust sources. |
 | `make lean-verify-implementation-conform-to-model` | The implementation passes the checked test plan. Lean checks the model proofs, the measured behavior, selected source files and the rejection of deliberate changes. This command works on its own. |
 
-The implementation gate requires [MBX](../doc-for-human/build-acceleration.md), Python 3.11+ and OpenSSH with `ssh-keygen -Y`.
-[Release checks](../doc-for-human/release.md) compare observed archive and detached
+The implementation gate requires [MBX](../doc-for-agent/build-acceleration.md), Python 3.11+ and OpenSSH with `ssh-keygen -Y`.
+[Release checks](../doc-for-agent/release.md) compare observed archive and detached
 approval decisions against [the Lean policy](Coder/Release.lean). The fixtures use
 synthetic executables and a temporary key; GitHub, Git tag and platform trust
 responses are simulated. A passing fixture is not approval for a real draft.
@@ -289,7 +289,7 @@ semantic dependency oracle. The first forecast uses the last measured input,
 reads, output and a locally estimated delta. Repeats assume full reads with
 no writes. Repricing uses `usage::Input` for each branch, including output.
 Unmodeled writes, invalid telemetry, unpublished read prices, arithmetic
-failure or ties do not justify voluntary resets. See the [user guide](../doc-for-human/context.md#cache-first-and-economic-checkpoints)
+failure or ties do not justify voluntary resets. See the [experiment guide](../doc-for-agent/context-experiments.md#cache-first-and-economic-checkpoints)
 for capacity, recovery and estimator bounds.
 
 `riskReplay` compares two distributions with identical means and different
@@ -383,7 +383,7 @@ reconstruction, the content-free report and switching back to Full. `coreEdges`
 compares projected text in Responses, Chat and Anthropic formats for progress,
 failed builds, later success, pending histories, tiny results and different
 commands. Mutation checks remove a pinned requirement and hide an unresolved
-failure. The [user guide](../doc-for-human/context.md#try-core-on-your-own-task)
+failure. The [experiment guide](../doc-for-agent/context-experiments.md#try-core-on-your-own-task)
 explains the available evidence and recovery boundary.
 
 ### Structured journal experiment
@@ -757,7 +757,7 @@ The primary run ignores reference tests, checked separately when Freehand
 is present. The `editor` case must pass if the pinned Neovim fixture was
 provisioned before the run; otherwise it must be reported as ignored. The
 runner records that prerequisite in `neovim-ready` independently of the
-Cargo output. See [editor setup](../doc-for-human/parity-tests.md#neovim).
+Cargo output. See [editor setup](../doc-for-agent/parity-tests.md#neovim).
 
 The inventory check is a Lean program that reads Cargo reports. It trusts
 the assertions in each ordinary Rust test. Semantic replay additionally
@@ -864,7 +864,7 @@ integer amounts and classifies fields as absent, valid or invalid. JSON
 decoding, floating point conversion, formatting and the Rust compiler
 remain outside the proof.
 
-With [Harbor and Docker](../doc-for-human/harbor.md) installed,
+With [Harbor and Docker](../doc-for-agent/harbor.md) installed,
 `make prove-harbor` runs seven trials. [The exporter](../tests/harbor_results.py)
 compares saved metadata with Harbor's published results and writes one
 numeric row per trial. Each optional total uses zero for absence and the
@@ -1223,7 +1223,7 @@ success, hit count, transfer and divergence against the [Rust predicate](../benc
 tests both transfer directions and rejects a zero-hit mutation. This tests the
 interpretation of counters, not the correctness of MBX itself. `make prove` always runs Rust through the MBX adapter. The model-only gate
 still runs without Rust or MBX. See the
-[build guide](../doc-for-human/build-acceleration.md) for trust boundaries.
+[build guide](../doc-for-agent/build-acceleration.md) for trust boundaries.
 
 ## Live benchmark authentication
 
@@ -1237,7 +1237,7 @@ availability are external checks, not assumptions verified by the fixture.
 
 ## Sigil and Coder consistency
 
-[Sigil](../doc-for-human/sigil.md#lean-contract-for-sigil-and-coder) uses `.sgl`
+[Sigil](../doc-for-agent/sigil.md#lean-contract-for-sigil-and-coder) uses `.sgl`
 source. [Sigil.lean](Coder/Sigil.lean) defines permitted guarded transitions
 and proves equivalence to an evaluator that rejects ambiguous routes, even
 with a fallback. [SigilCoder.lean](Coder/SigilCoder.lean) projects one reply
@@ -1258,7 +1258,7 @@ and a terminal status independently. It verifies the observed rows, not the
 whole Rust interpreter; four structural error codes are fixture expectations,
 not derivations from a Lean parser.
 
-The [Sigil 0 specification](../doc-for-human/sigil-language-specification.md)
+The [Sigil 0 specification](../doc-for-agent/sigil-language-specification.md)
 uses hybrid execution. [Guards](Coder/Sigil/Guards.lean) proves that the
 finite endpoint test for one natural-valued selector covers the entire domain.
 [Activation](Coder/Sigil/Activation.lean) models readiness from control plus
@@ -1282,7 +1282,7 @@ appends a test parent to `coder.sgl` without changing the actual child graph.
 [Sigil compaction](Coder/Sigil/Compaction.lean) models eligibility, forced
 recovery, pending summary prompts, and conditional preservation of history.
 The implementation gate checks six overflow edges in the proposed coding
-profile and rejects a second forced recovery. [The parity audit](../doc-for-human/sigil-parity.md)
+profile and rejects a second forced recovery. [The parity audit](../doc-for-agent/sigil-parity.md)
 distinguishes Rust tests, Lean decision models and the scripted Coding subset.
 
 [Full](Coder/Sigil/Full.lean) projects text-turn observations from `Agent.run`
@@ -1324,7 +1324,7 @@ discount. The historical comparison is opt-in and uses the original master CLI.
 controller. It proves admissibility, weighted minimum and Pareto efficiency
 on supplied forecasts, team capacity, cache-aware billing including the merge,
 measured resource deductions, verdict gating and decreasing rank. See the
-[claim boundaries and roadmap](../doc-for-human/agent-plan.md).
+[claim boundaries and roadmap](../doc-for-agent/agent-plan.md).
 The [independent Rust driver](../benchmarks/work_planner.rs) runs the actual
 `coder plan-work` process with its environment cleared. `workPlanner` covers
 48 numeric observations including admission, routing, a per-call tariff
@@ -1509,7 +1509,7 @@ These projections assume successful local writes and synthetic replies. They
 model existing usage records, not a new tariff. The publication probe checks
 measured cache reads of eight then zero. Interrupted host streams have no
 completed usage receipt; the tests infer neither a free call nor a price.
-See the [acceptance gaps](../doc-for-human/sigil-parity.md#host-acceptance-gaps).
+See the [acceptance gaps](../doc-for-agent/sigil-parity.md#host-acceptance-gaps).
 
 ### Sigil session spending
 
@@ -1898,7 +1898,7 @@ readers and reconnect from zero. Six adverse changes target those boundaries.
 [Separate tests](../crates/coder-observe/tests/stream.rs) challenge every
 truncation point of a snapshot, size limits, duplicate and forbidden fields,
 changed graph aliases, ID reuse, invalid transitions and sequence overflow.
-The [v1 specification](../doc-for-human/scope-protocol.md) also defines
+The [v1 specification](../doc-for-agent/scope-protocol.md) also defines
 future producer and negotiation obligations outside these tests.
 
 ### Scope publication and dispatch

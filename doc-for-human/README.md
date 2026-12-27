@@ -8,6 +8,18 @@
 2. [Choose a provider](authentication.md) and [check your connection](models.md#check-provider-compatibility).
 3. [Start a conversation](terminal.md). Enable [Bash access](agents.md) only in a trusted environment.
 
+## How Coder works
+
+Coder sends your message and relevant conversation history to the model you
+choose. With [Bash enabled](agents.md), the model can run commands as you,
+read their output and decide what to do next. Use `/diff` to review changes
+and `/undo` to preview a restore.
+
+Coder saves [sessions](sessions.md) locally. In a long conversation, it can
+[summarize older messages](context.md#compact-older-messages) to make room
+for new ones. The [context ruler](context.md) shows how much space the last
+request used. `/usage` shows totals for the whole session.
+
 ## Work in the terminal
 
 | I want to… | Read |
@@ -31,31 +43,17 @@
 
 ## Connect tools and automate tasks
 
-- [Coder, Sigil and Scope: numbered implementation checklist for review](implementation-plan.md)
-- [Rust work planner: architecture, scaling, proofs and benchmark roadmap](agent-plan.md)
-- [Coder-to-Sigil behavioral parity audit and compaction contract](sigil-parity.md)
-- [Sigil 0 language specification: grammar, ports and hybrid execution](sigil-language-specification.md)
-- [Scope observation protocol v1: read-only frames and recovery](scope-protocol.md)
-- [Coder Scope: browse sessions, navigate graphs and watch Sigil terminals](coder-scope.md)
-- [Sigil agent language and Coder Scope desktop design](sigil.md)
-- [Edit Sigil files in Winc](../editors/winc/sigil/README.md)
-
-- [Run bounded tasks and process JSON output](scripting.md)
 - [Add skills and MCP servers](skills-mcp.md)
 - [Connect an editor with ACP](acp.md)
+- [Run bounded tasks and process JSON output](scripting.md)
 - [Run a standalone task directory](task-directories.md)
-- [Compare context policies: illustrated experiment guide](context-benchmark.md)
-- [Browse the benchmark task registry](../benchmarks/tasks/README.md)
-- [Run a Harbor benchmark](harbor.md)
 
-## Develop and verify Coder
+## Explore programmable agents
 
-- [Build, test and maintain the guides](development.md)
-- [Speed up Rust builds with Mr Boxington](build-acceleration.md)
-- [Where the code and model data come from](development.md#data-sources-and-licenses)
-- [Run comparisons with Freehand](parity-tests.md)
-- [Issues reproduced in Freehand](../freehand-bugs.md)
-- [Lean model and conformance checks](../verification/README.md)
-- [Readiness backlog](../doc-for-agent/backlog/backlog.md)
+- [Run a chat or task with Sigil](sigil.md)
+- [Browse sessions and watch a live graph in Coder Scope](coder-scope.md)
+- [Edit Sigil files in Winc](../editors/winc/sigil/README.md)
 
-- [Maintainer release gates](release.md) · [Security policy](../SECURITY.md)
+---
+
+Working on Coder itself? See the [development and agent guides](../doc-for-agent/README.md).

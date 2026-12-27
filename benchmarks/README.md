@@ -4,9 +4,9 @@
 interpreter and the [Full comparison](sigil/README.md#full-comparison). Native and Sigil paths use a loopback fixture; scripted Sigil is checked separately.
 
 
-[Illustrated setup and methodology](../doc-for-human/context-benchmark.md) · [Laboratory journal](experiments/README.md)
+[Illustrated setup and methodology](../doc-for-agent/context-benchmark.md) · [Laboratory journal](experiments/README.md)
 
-Run from the repository root with Rust and [MBX](../doc-for-human/build-acceleration.md):
+Run from the repository root with Rust and [MBX](../doc-for-agent/build-acceleration.md):
 
 ```sh
 make benchmark
@@ -33,7 +33,7 @@ provider timings, charges or responses as evidence of autonomous performance.
 `make benchmark` uses MBX for host compilations in the existing offline
 suite. `make mbx-benchmark` instead runs the [Rust build comparison](build_reuse.rs)
 in private temporary targets and writes [timestamped evidence](experiments/README.md).
-See the [setup and measurement guide](../doc-for-human/build-acceleration.md).
+See the [setup and measurement guide](../doc-for-agent/build-acceleration.md).
 Neither measures model performance or exposes a compiler cache to candidates.
 
 ## Task registry
@@ -56,7 +56,7 @@ creating a separate `BATCH-ID` record per task. Four policies run for each task.
 ## Price–time Pareto chart
 
 New verified live batches save `pareto.svg` and `pareto.json` beside `results.json`.
-[View E001](experiments/20261221T222112700Z-a83c6d87fb9f4f6f86c9a5a6978ab2a5/pareto.svg) · [Read the comparison](../doc-for-human/context-benchmark.md#read-the-pareto-chart).
+[View E001](experiments/20261221T222112700Z-a83c6d87fb9f4f6f86c9a5a6978ab2a5/pareto.svg) · [Read the comparison](../doc-for-agent/context-benchmark.md#read-the-pareto-chart).
 Reproduce from the public report alone, without a batch, account or provider:
 
 ```sh
@@ -82,7 +82,7 @@ Scripted rehearsals do not produce fronts.
 | [cache_replay](cache_replay.rs) | Analyze a journal, reprice with Lean, or run [offline counterfactuals](../verification/README.md). |
 | [context_bench](context_bench.rs) | Scripted unit replay against Coder's private request builder. |
 | [context_once](context_once.rs) | [Single-decision](reports/ONE_CALL.md) and [structured](reports/STRUCTURED.md) trials; loopback unless `--live`. |
-| [context_compare](context_compare.rs) | Older [five-policy selection trial](../doc-for-human/context.md#compare-the-five-policies). **Live requests** when invoked. |
+| [context_compare](context_compare.rs) | Older [five-policy selection trial](../doc-for-agent/context-experiments.md#compare-the-five-policies). **Live requests** when invoked. |
 
 Cargo example names are stable. `target/{debug,release}/examples/` contains
 build outputs only. The production context controller stays in `src/`, its CLI
@@ -307,7 +307,7 @@ builds with **separate** reports. Do not remove failed trials to obtain a report
 
 ## Rust work-planner benchmark
 
-[Architecture and research plan](../doc-for-human/agent-plan.md) · [Protocol and width checks](planner/README.md) · [Example input](planner/example.json) · [CLI replay](work_planner.rs)
+[Architecture and research plan](../doc-for-agent/agent-plan.md) · [Protocol and width checks](planner/README.md) · [Example input](planner/example.json) · [CLI replay](work_planner.rs)
 
 ```sh
 ./scripts/mbx-cargo build --locked --release --bin coder --example work_planner

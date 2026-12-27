@@ -20,10 +20,8 @@ open Sessions only. The command never sends a prompt or grants Bash access.
 
 ## Read the screen
 
-Run `coder` in a terminal for the full-screen conversation. Ratatui
-renders the screen and Crossterm handles terminal events and raw mode.
-The plain text header shows the version, model, connection and working
-directory. The UI and OpenAI chat run in Rust without Python. The input stays visible
+Run `coder` in a terminal for the full-screen conversation. The header shows
+the version, model, connection and working directory. The input stays visible
 as replies and Bash output arrive. Replies support Markdown, tables and
 syntax highlighting for completed code blocks. The footer shows the
 model, reasoning effort, context usage and estimated cost when space allows. Use
@@ -200,14 +198,3 @@ first line, including when reopening a session.
 ---
 
 [Keyboard shortcuts and slash commands](shortcuts.md) · [Attach screenshots and paste text](images.md) · [Resume, fork and export conversations](sessions.md)
-
-## Measure rendering
-
-For development, run `CODER_TUI_METRICS=1 coder` in a terminal. After
-leaving full-screen mode, Coder prints one line to standard error. It counts
-completed draws (`requested`), frames sent (`written`), changed cells
-(`cells`), frame bytes including synchronization markers (`bytes`), total
-draw time including output (`draw_us`), and average frame bytes per second
-across the session (`bytes_per_second`). A cursor-only update counts as a
-frame but changes no cells. The counters exclude terminal setup, teardown
-and the scrollback copy. They record no prompts or screen text.

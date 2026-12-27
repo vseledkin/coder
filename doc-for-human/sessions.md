@@ -145,7 +145,7 @@ A branch keeps the full single-line title, including names longer than
 80 characters. Forking it again keeps a single `(branch)` suffix.
 When forking an edited transcript, Coder keeps the objects in a bare list
 or in `items`. An unreadable JSON structure produces an empty branch
-transcript. Rust stats exclude the duplicated portion of a fork's journal.
+transcript. `coder stats` excludes the duplicated portion of a fork's journal.
 
 ## Rewind a turn
 

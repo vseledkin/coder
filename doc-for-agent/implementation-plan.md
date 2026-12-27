@@ -1,6 +1,6 @@
 # Coder, Sigil and Scope: implementation checklist
 
-[All guides](README.md) · [Sigil 0 specification](sigil-language-specification.md) · [Architecture and research](agent-plan.md) · [Sigil language and desktop design](sigil.md) · [Verification](../verification/README.md) · [Benchmarks](../benchmarks/README.md)
+[Agent guides](README.md) · [Sigil 0 specification](sigil-language-specification.md) · [Architecture and research](agent-plan.md) · [Sigil language and desktop design](sigil.md) · [Verification](../verification/README.md) · [Benchmarks](../benchmarks/README.md)
 
 **Goal:** run a high-level `.sgl` graph in Coder's Rust interpreter. First
 express today's coding agent, then support other domains and bounded teams.
@@ -9,11 +9,11 @@ lowest cost and elapsed time **subject to authorization, safety and independent
 acceptance**. A lower price never excuses a failed task or a forbidden effect.
 
 **Status:** the planner is an offline numeric simulator. The Sigil 0 grammar,
-[review fixtures](../benchmarks/sigil/README.md), a [native Scope viewer](coder-scope.md) and initial
+[review fixtures](../benchmarks/sigil/README.md), a [native Scope viewer](../doc-for-human/coder-scope.md) and initial
 Lean consistency proofs exist. The Rust checker validates `coder.sgl` and
 its compaction child. The interpreter runs scripted Core subgraphs and one
-[automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted and loopback Full](../benchmarks/sigil/README.md#full-comparison) cover text turns in `Coder`. The loopback host also exercises [automatic and forced compaction](../benchmarks/sigil/README.md#loopback-compaction), not all Coding behavior. The [reviewed session controller](sigil.md#persistent-sessions) is opt-in for
-tool-free Responses chats. A [separate print selector](sigil.md#workspace-print-tasks) enables explicitly authorized workspace Bash. No remote team dispatch, safety kernel or live viewer connection yet.
+[automatic compaction probe](../benchmarks/sigil/README.md#automatic-compaction-probe). [Scripted and loopback Full](../benchmarks/sigil/README.md#full-comparison) cover text turns in `Coder`. The loopback host also exercises [automatic and forced compaction](../benchmarks/sigil/README.md#loopback-compaction), not all Coding behavior. The [reviewed session controller](../doc-for-human/sigil.md#persistent-sessions) is opt-in for
+tool-free Responses chats. A [separate print selector](../doc-for-human/sigil.md#workspace-print-tasks) enables explicitly authorized workspace Bash. No remote team dispatch, safety kernel or live viewer connection yet.
 
 This is the tracking file. The linked designs explain why. Keep the numbered
 IDs stable. Mark a box only when its specific deliverable exists; attach a
@@ -337,7 +337,7 @@ benchmarks and `make check` passed. Of the 74 bounded Full comparisons, 74
 match current native and 72 match historical master. The 18 current-only
 policy comparisons and host tests remain separate.
 
-**07.30.1–07.30.2 evidence:** [Workspace print](sigil.md#workspace-print-tasks)
+**07.30.1–07.30.2 evidence:** [Workspace print](../doc-for-human/sigil.md#workspace-print-tasks)
 requires a fresh task, exact reviewed graph and explicit unsandboxed Bash
 consent. [Typed grants](../crates/sigil-runtime/src/text.rs) distinguish
 no tools, fixed fixtures and real workspace calls. [Five differential cases](../tests/cli/sigil_workspace.rs)
@@ -364,7 +364,7 @@ Clippy and `make check` passed. The existing 74 current Full matches, 72
 historical matches plus two documented status differences, and 18 separate
 policy comparisons remain unchanged. No live provider was benchmarked.
 
-**07.30.3 evidence:** [Editor agents](sigil.md#editor-agents) require
+**07.30.3 evidence:** [Editor agents](../doc-for-human/sigil.md#editor-agents) require
 `acp --agent-program FILE --allow-bash`. A separate `--allow-editor-mcp`
 opts into editor registrations. [The two-project test](../tests/cli/sigil_editor.rs)
 checks B can finish while A is running, ordered ACP updates, cancellation,
@@ -387,7 +387,7 @@ benchmarks passed. The 74 current Full matches, 72 historical matches plus
 two documented storage-status differences, and 18 additional policy
 comparisons are unchanged. No live provider was benchmarked.
 
-**07.30.4 evidence:** [Temporary full-screen agents](sigil.md#terminal-agents)
+**07.30.4 evidence:** [Temporary full-screen agents](../doc-for-human/sigil.md#terminal-agents)
 bind the launch workspace, chat and connection. [PTY transitions](../tests/cli/sigil_tty.rs)
 compare private and shared manual commands, model tools and `/tools` off/on.
 [Cancellation](../tests/cli/sigil_tty_cancel.rs) restores a draft, terminates
@@ -412,7 +412,7 @@ with historical master plus two documented storage-status differences, and
 18 extra policy comparisons. The six terminal receipts are current-host
 evidence only. No live-provider trial or desktop build was run.
 
-**07.31 evidence:** [Standalone tasks](sigil.md#standalone-tasks) now accept
+**07.31 evidence:** [Standalone tasks](../doc-for-human/sigil.md#standalone-tasks) now accept
 `run-session DIR --program FILE` for one reviewed, tool-free invocation.
 The [differential test](../tests/cli/sigil_task.rs) starts with `task.md`,
 continues with `--message`, verifies the trace and published result, then
@@ -470,7 +470,7 @@ those gaps or introducing a new execution strategy.
 - [x] **08.5** Link one definition to all its activations and each visit back to the exact source revision. Double-click a composite to open its child graph. Pause freezes the display only.
 - [ ] **08.6 · Review C2** Compare with the [mockup](../benchmarks/figures/sigil-scope.svg). Show two simulated analysts finishing in reverse order, one join in input order, and a failed run without losing graph positions.
 
-**08.1–5 evidence:** [Launch and walkthrough](coder-scope.md) ·
+**08.1–5 evidence:** [Launch and walkthrough](../doc-for-human/coder-scope.md) ·
 [replay schema](../crates/coder-observe/src/lib.rs) ·
 [graph projection](../crates/coder-scope/src/definition.rs) ·
 [cameras](../crates/coder-scope/src/camera.rs) ·
@@ -478,7 +478,7 @@ those gaps or introducing a new execution strategy.
 [Lean contract and observations](../verification/README.md#scope-replay).
 `make scope` opens a separate native app; `make build` remains CLI-only.
 The two checked programs are definition-only. Brief is an illustration,
-not a checked Teams program. The [C2 exercise](coder-scope.md#replay-the-brief-illustration)
+not a checked Teams program. The [C2 exercise](scope-examples.md#replay-the-brief-illustration)
 reproduces the mockup's linked selection and join behavior, replacing the
 proposed Live badge with an explicit synthetic label. Desktop review remains
 with the reviewer; CPU rendering tests do not certify native display behavior.
@@ -512,17 +512,17 @@ These are not additional Full benchmark cases.
 
 **09.3–7 partial evidence — shared terminal attachment, no general discovery:**
 
-- [x] **09.3a** [Explicit desktop activation and saved session list](coder-scope.md#open-sessions).
+- [x] **09.3a** [Explicit desktop activation and saved session list](../doc-for-human/coder-scope.md#open-sessions).
   `coder coderscope` and `/coderscope` focus the existing window for the
   Coder home or request a known installed executable. An empty lease file
   carries no session identifier. The desktop reads local metadata only.
   No automatic launch, execution grants, live session streaming or IPC discovery.
 - [x] **09.3b** Collapsible, resizable Sessions sidebar and [expanded pane
-  navigation](coder-scope.md#navigate-the-graphs). Checked native macOS
+  navigation](../doc-for-human/coder-scope.md#navigate-the-graphs). Checked native macOS
   window captures with disposable metadata: resizing, collapse, activation,
   zoom steps, position-only and zoom-only resets and split-view return.
   [Model and observation limits](../verification/README.md#scope-desktop-controls).
-- [x] **09.3c** [Light, Dark and System appearance](coder-scope.md#appearance)
+- [x] **09.3c** [Light, Dark and System appearance](../doc-for-human/coder-scope.md#appearance)
   across both panes and the desktop. Select a live row for its feed, or a
   saved row for metadata and a copyable resume command. The viewer does not
   execute commands or recover graphs from saved metadata.
@@ -538,7 +538,7 @@ These are not additional Full benchmark cases.
   the window showed event 25 pending and 40 returned, then feed closure.
   [Independent admission and stream checks](../verification/README.md#scope-terminal-attachment).
   No background discovery, Bash workers, reconnect or cross-session switching.
-- [x] **09.4c–09.5c** [Shared Sessions window and bounded reconnect](coder-scope.md#switch-and-reconnect).
+- [x] **09.4c–09.5c** [Shared Sessions window and bounded reconnect](../doc-for-human/coder-scope.md#switch-and-reconnect).
   A paired relay per opted-in terminal, authenticated same-installation hub,
   16 independent feed slots and memory-only replay at root boundaries.
   Display measured durations, admitted iterations and session meter totals.
@@ -546,14 +546,14 @@ These are not additional Full benchmark cases.
   sends, returned one, selected the other, restarted Scope mid-request,
   recovered both aliases and finished both chats. [Model and tests](../verification/README.md#scope-terminal-attachment).
   This does not establish worker isolation or live-provider performance.
-- [x] **09.4d** [Observe the explicitly authorized terminal agent](coder-scope.md#watch-a-terminal-chat).
+- [x] **09.4d** [Observe the explicitly authorized terminal agent](../doc-for-human/coder-scope.md#watch-a-terminal-chat).
   Both startup and idle attachment followed a localhost Bash tool request and
   `/tools` off/on in the initial chat. The original launch and turn grants
   must agree. Bash remains unsandboxed; worker isolation is still open.
 - [x] **09.5a** Incremental in-process cards, independent tabs and cameras,
   display-only pause, explicit losses and resnapshot. The initial page view
   was replaced by the connected activity graph in 09.5b.
-- [x] **09.5b** [Native graph walkthrough and capture](coder-scope.md#watch-the-interpreter).
+- [x] **09.5b** [Native graph walkthrough and capture](scope-examples.md#watch-the-interpreter).
   Draw the actual same-frame route and composite calls, preserve earlier
   visits under pan/zoom, mark new activity, and locate the latest dispatch
   in both panes. Tested on macOS with the bundled synchronous hosts, not IPC.
@@ -563,7 +563,7 @@ These are not additional Full benchmark cases.
   listener repair button. [Evidence](../verification/README.md#scope-desktop-controls).
 - [x] **09.6a** [Synthetic pressure and CPU tessellation](../benchmarks/sigil/README.md#scope-pressure).
   Not a native frame, resident memory, worker or IPC performance certification.
-- [x] **09.7a** [Watch the reviewed graph](coder-scope.md#watch-the-interpreter).
+- [x] **09.7a** [Watch the reviewed graph](scope-examples.md#watch-the-interpreter).
   Two simultaneous tool-free fixtures, not two external sessions. Compare
   full reports with no observer, attached, dropped and expired readers.
   [Lean comparisons](../verification/README.md#scope-publication-and-dispatch)

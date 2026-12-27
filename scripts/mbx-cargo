@@ -2,7 +2,7 @@
 # Single executable for Make and verification/check.sh. Do not rely on a global shim.
 set -eu
 command -v mbx >/dev/null || {
-    echo 'MBX not found. Install mbx for Rust development. See doc-for-human/build-acceleration.md.' >&2
+    echo 'MBX not found. Install mbx for Rust development. See doc-for-agent/build-acceleration.md.' >&2
     exit 127
 }
 if test -n "${RUSTC_WRAPPER:-}${RUSTC_WORKSPACE_WRAPPER:-}${CARGO_BUILD_RUSTC_WRAPPER:-}${CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER:-}"; then

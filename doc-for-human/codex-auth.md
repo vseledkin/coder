@@ -76,13 +76,6 @@ using its legacy `getAuthStatus` method. See OpenAI's
 [authentication guide](https://learn.chatgpt.com/docs/auth) for storage
 options and shared session behavior.
 
-## Verification
-
-The [Lean model](../verification/Coder/Login.lean) covers sign-in outcomes,
-source selection and cleanup. The [CLI tests](../tests/cli/codex.rs)
-compare 8 sign-in cases and 12 lifecycle cases with Lean. The remote
-OAuth service and OS keyring are outside the model.
-
 ---
 
 [Sign in and manage credentials](authentication.md) · [Read the context ruler](context.md) · [Diagnose connections and inspect traces](diagnostics.md)

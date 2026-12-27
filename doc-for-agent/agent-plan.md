@@ -1,6 +1,6 @@
 # Coder work planner: design and delivery plan
 
-[All guides](README.md) · [Sigil 0 specification](sigil-language-specification.md) · [Numbered implementation checklist](implementation-plan.md) · [Rust machine](../src/agent/planner.rs) · [Lean model](../verification/Coder/WorkPlanner.lean) · [Benchmark driver](../benchmarks/work_planner.rs) · [Live evidence](../benchmarks/experiments/README.md)
+[Agent guides](README.md) · [Sigil 0 specification](sigil-language-specification.md) · [Numbered implementation checklist](implementation-plan.md) · [Rust machine](../src/agent/planner.rs) · [Lean model](../verification/Coder/WorkPlanner.lean) · [Benchmark driver](../benchmarks/work_planner.rs) · [Live evidence](../benchmarks/experiments/README.md)
 
 **Decision:** build a Rust supervisor that uses the least expensive acceptable
 way to reach a verified checkpoint within a deadline. Start with one writer.
@@ -338,7 +338,7 @@ checks an action against an explicit policy and the events that led to it.
 Adopt that separation: a model can propose an action but cannot grant authority,
 certify a check, or change the rules. Version 0 of `plan-work` takes `authorized`
 as an input. Its admission proof does not establish who set that flag. In live
-Coder today, [Bash runs with the user's permissions](AGENTS.md) and a hook is
+Coder today, [Bash runs with the user's permissions](../doc-for-human/agents.md) and a hook is
 not a sandbox. Do not use this design as a claim about current protection.
 
 ### Policy and enforcement boundary
