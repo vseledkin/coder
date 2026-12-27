@@ -253,7 +253,7 @@ def display : List (List Nat) :=
   let failed := call (beginAttempt s) 5000 0 0 0 true
   let second := call (beginAttempt failed) 4000 2000 1000 100 true
   let last := call (beginAttempt (call {} 10000 10000 0 0)) 10000 0 0 1 true
-  let label := "Cache-read ratio " ++ percent s.counts ++ " · $0.95"
+  let label := "voice off   Cache hit: " ++ percent s.counts ++ " · $0.95"
   let left := "  fixture   ? for shortcuts"
   let gap := String.ofList (List.replicate (100 - 2 - left.length - label.length) ' ')
   [notice first, notice second, notice last, (left ++ gap ++ label).toList.map Char.toNat]
@@ -265,15 +265,18 @@ def footerSamples : List (List Nat) :=
   let hint := left ++ "   ? for shortcuts"
   let ratio := percent ⟨150000,80000,0⟩
   let cost := "$0.95"
-  let short := "Read " ++ ratio ++ " · " ++ cost
-  let full := "Cache-read ratio " ++ ratio ++ " · " ++ cost
+  let short := "Hit: " ++ ratio ++ " · " ++ cost
+  let full := "Cache hit: " ++ ratio ++ " · " ++ cost
+  let voice := "voice off   "
   let bash := "Bash enabled   "
   let row := fun (width : Nat) (model right : String) =>
     let gap := String.ofList (List.replicate (width - 4 - model.length - right.length) ' ')
     "  " ++ model ++ gap ++ right
-  [row 12 "…" cost, row 40 left short, row 54 left full, row 100 hint full,
-   "Bash " ++ cost, row 40 left (bash ++ cost), row 54 left (bash ++ short),
-   row 100 hint (bash ++ full)].map (·.toList.map Char.toNat)
+  [row 12 "…" cost, row 40 left (voice ++ cost), row 48 left (voice ++ short),
+   row 54 left (voice ++ full),
+   row 100 hint (voice ++ full), "Bash " ++ cost, row 40 left (bash ++ cost),
+   row 48 left (bash ++ cost), row 54 left (voice ++ bash ++ cost),
+   row 100 hint (voice ++ bash ++ full)].map (·.toList.map Char.toNat)
 
 -- Trade the three-column separator and outer padding for a short label.
 def bashWidth (width cost : Nat) : Nat :=
@@ -318,7 +321,7 @@ def compactionTotals :=
   let continued := call resumed 5000 0 0 1000
   let metrics := fun (s : Session) =>
     let cents := s.spent.getD 0 / 10000000000
-    ("Cache-read ratio " ++ percent s.counts ++ " · $0." ++ toString cents).toList.map Char.toNat
+    ("Cache hit: " ++ percent s.counts ++ " · $0." ++ toString cents).toList.map Char.toNat
   let billing := fun (s : Session) =>
     [s.counts.input, s.counts.read, s.spent.getD 0 / 1000000, s.summaryCost.getD 0]
   [metrics compacted, metrics resumed, metrics continued, billing continued,

@@ -2938,7 +2938,7 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     let metrics = |t: &Terminal| {
         let screen = t.visible();
         let footer = screen.lines().last().unwrap();
-        footer[footer.find("Cache-read ratio").unwrap()..]
+        footer[footer.find("Cache hit:").unwrap()..]
             .chars()
             .map(u64::from)
             .collect::<Vec<_>>()
@@ -2951,14 +2951,14 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
         200,
         answer(&"old content ".repeat(4200), 20000, 10000),
     );
-    t.wait("Cache-read ratio 50% · $0.15");
+    t.wait("Cache hit: 50% · $0.15");
     t.send("second question\r");
     reply(
         f.request("/responses"),
         200,
         answer("recent answer", 30000, 0),
     );
-    t.wait("Cache-read ratio 20% · $0.48");
+    t.wait("Cache hit: 20% · $0.48");
     t.send("/compact\r");
     let mut summary = f.request("/responses");
     assert!(body(&mut summary).to_string().contains("old content"));
@@ -2967,13 +2967,13 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     assert!(body(&mut split).to_string().contains("second question"));
     reply(split, 200, answer("second summary", 1000, 0));
     t.wait("Compaction cost $0.170");
-    t.wait("Cache-read ratio 16.4% · $0.65");
+    t.wait("Cache hit: 16.4% · $0.65");
     assert!(!t.visible().contains("Est. "));
     let mut rows = vec![metrics(&t)];
     t.finish();
     let mut t = Terminal::sized(&f, &["-c"], 32, 140);
     t.wait("Compaction cost $0.170");
-    t.wait("Cache-read ratio 16.4% · $0.65");
+    t.wait("Cache hit: 16.4% · $0.65");
     assert!(!t.visible().contains("Est. "));
     rows.push(metrics(&t));
     t.send("/usage\r");
@@ -2984,7 +2984,7 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     let mut req = f.request("/responses");
     assert!(body(&mut req).to_string().contains("old summary"));
     reply(req, 200, answer("continued", 5000, 0));
-    t.wait("Cache-read ratio 15.2% · $0.73");
+    t.wait("Cache hit: 15.2% · $0.73");
     assert!(!t.visible().contains("Est. "));
     rows.push(metrics(&t));
     t.finish();

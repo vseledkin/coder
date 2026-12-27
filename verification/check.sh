@@ -449,6 +449,9 @@ reject_changed_observation() {
     echo "Lean rejected $label as expected."
 }
 
+reject_changed_observation voiceSpaces 'opening the microphone before ruling out a third tap' 's/0,0,0,1,1,0\]/1,0,0,0,1,0]/'
+reject_changed_observation voiceSpaces 'sending on triple Space instead of muting' 's/1,0,0,1,1,0\],\[0,0,1,0,1,0\]/1,0,0,1,1,0],[0,0,0,0,0,1]/'
+reject_changed_observation voiceStatus "showing voice on while muted" 's/1,109,117,116,101,100\]/1,111,110]/'
 reject_changed_observation voiceOptions "undimming the voice argument brackets" 's/9,1\],\[91,111/9,0],[91,111/'
 reject_changed_observation voiceMute "starting a recording while muted" 's/1,0,2\]/0,1,0]/'
 reject_changed_observation voiceControls "submitting a stale final after muting" 's/0,1,1,1,0\]/0,1,1,0,1]/'

@@ -7,7 +7,7 @@ See the [inference measurements and experiments](voice-performance.md).
 
 | Part | Where | Role |
 |---|---|---|
-| Composer integration | `src/terminal/voice.rs` | `/voice`, double-tap trigger, footer meter, provisional text, submit |
+| Composer integration | `src/terminal/voice.rs` | `/voice`, recording controls, footer meter, provisional text, submit |
 | Setup dialog | `src/terminal/voice/setup.rs` | Consent, clickable buttons, download progress and cancellation |
 | Rendering hooks | `src/terminal/view.rs` (`composer`, `footer`), `src/terminal/activity.rs` | Highlight the live editor span; refresh at blink boundaries, 125 ms for recording and 80 ms for spinners |
 | Helper binary | `voice/` (workspace member `coder-voice`) | Microphone, resampling, VAD, Whisper, model download |
@@ -239,11 +239,16 @@ Unicode byte boundaries, and manual Stop.
 
 Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
 
+- `voice_status` reflects the live session, not the saved startup preference.
+  Show `voice off` (dim), `voice on` (ok), or `voice muted` (warning) before
+  Bash in the ordinary footer. Keep this separate from the optional key hint.
+  `voiceStatus` checks the rendered label and theme ink; `sessionEconomics`
+  checks the complete row including cost, cache ratio and permissions.
 - `view::composer` renders `[on, off, mute, unmute]` in the theme’s dim color
   after an exact `/voice `, without editing the draft or moving the cursor.
   `voiceOptions` checks the rendered cells. Only show argument completions
   after a prefix, so the hint is not an implicit selection.
-- `/voice mute` keeps the helper warm but disables both recording triggers.
+- `/voice mute` keeps the helper warm but blocks all recording triggers.
   `/voice unmute` returns to `Ready`, not `Recording`. Neither writes
   `voice.enabled`. Detach visible text before muting or disabling voice and
   ignore stale finals. `voiceControls` and `voiceMute` check these transitions
@@ -252,10 +257,15 @@ Checked in `Voice.lean` and the `terminal::voice::tests` Rust tests:
   approval starts a download. The pinned model size (574,041,195 bytes)
   supplies the total before the first event and when a mirror omits it.
   At 100% the helper still needs to verify the file.
-- In `Ready`, a space types normally and remembers `(time, cursor after it)`.
-  A second space within `double_tap_ms` at that cursor removes the first
-  and starts recording. Any other key clears the pending tap.
-- During recording, the same double tap or plain Enter stops dictation.
+- Single Space types normally. With the default trigger the second tap at the
+  same cursor removes the first space, but does not start or stop the helper
+  until the next non-space key or the `double_tap_ms` deadline passes. A third
+  tap within that window toggles mute without starting or sending. While
+  muted, finishing, or using `ctrl+space`, the first two spaces remain literal
+  unless a third arrives. Hold racing finals until the gesture resolves;
+  discard them on mute. Esc, paste and changing drafts clear pending gestures.
+  `voiceSpaces` compares the state and draft after each step with Lean.
+- During recording, the active shortcut or plain Enter stops dictation.
   Repeated Enter during final decoding cannot send early. The other editor
   keys, modified Enter and paste take their usual paths in both phases.
 - `Voice::cursor` uses the existing animation refresh and the recording start

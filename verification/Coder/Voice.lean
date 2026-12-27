@@ -1,7 +1,7 @@
 /- Voice dictation in the composer (`/voice`, src/terminal/voice.rs).
    A double tap of Space starts a recording and the next double tap stops
-   it. The first space of a pair is typed like any space and taken back when
-   the second one arrives within the window. Ordinary editing stays active
+   it. A third tap inside the next window toggles mute instead of resolving
+   the pair. Single spaces type normally. Ordinary editing stays active
    through the final decode. The trigger model places the cursor at the end
    of a space-separated draft; Live models edits around a revisable span.
    Times are milliseconds. -/
@@ -102,6 +102,19 @@ def trigger : Mode → Mode
   | .ready => .recording
   | other => other
 
+/-- A live session label, independent of the saved preference and the optional
+    key hint. Recording and finishing replace the normal footer. -/
+def status : Mode → String
+  | .off => "off"
+  | .ready => "on"
+  | .muted => "muted"
+  | .recording | .finishing => ""
+
+theorem status_follows_commands :
+    status (applyCommand .ready .mute) = "muted" ∧
+    status (applyCommand .muted .unmute) = "on" ∧
+    status (applyCommand .muted .disable) = "off" := by decide
+
 theorem mute_preserves_helper (m : Mode) :
     (applyCommand m .mute = .off ↔ m = .off) ∧ applyCommand m .mute ≠ .recording := by
   cases m <;> decide
@@ -117,6 +130,7 @@ theorem stop_blocks_late_finals (m : Mode) :
   cases m <;> decide
 
 end Control
+
 
 /-- Given an installed Whisper model, no legacy setting can disable the
     isolation requirement or inject a spelling prompt into Start. -/
@@ -351,12 +365,15 @@ structure State where
   draft : List Char := []
   /-- Time of the first tap and the draft length right after it. -/
   tap : Option (Nat × Nat) := none
+  pair : Option Nat := none
+  muted : Bool := false
   sent : List (List Char) := []
   submit : Bool := true
   window : Nat := 300
 
 inductive Event
   | space (t : Nat)
+  | tick (t : Nat)
   /-- Any other key that types a character in the composer. -/
   | key (c : Char)
   | escape
@@ -379,26 +396,42 @@ def join (draft text : List Char) : List Char :=
   | none => text
 
 def finish (s : State) (text : List Char) (explicitSend := false) : State :=
-  if text = [] then {s with phase := .ready, tap := none}
+  if text = [] then {s with phase := .ready, tap := none, pair := none}
   else if explicitSend || s.submit then
-    {s with phase := .ready, tap := none, draft := [], sent := s.sent ++ [join s.draft text]}
-  else {s with phase := .ready, tap := none, draft := join s.draft text}
+    {s with phase := .ready, tap := none, pair := none, draft := [], sent := s.sent ++ [join s.draft text]}
+  else {s with phase := .ready, tap := none, pair := none, draft := join s.draft text}
 
+/-- Only a resolved double tap changes recording state. -/
+def resolvePair (s : State) : State :=
+  if s.pair.isSome && !s.muted then
+    {s with pair := none, phase := match s.phase with
+      | .ready => .recording
+      | _ => .finishing}
+  else {s with pair := none}
+
+def expire (s : State) (t : Nat) : State :=
+  match s.pair with
+  | some second => if second + s.window < t then resolvePair s else s
+  | none => s
+
+def literalPair (s : State) := s.muted || s.phase == .finishing
+
+def space (s : State) (t : Nat) : State :=
+  let s := expire s t
+  if s.pair.isSome then
+    {s with phase := .ready, muted := !s.muted, pair := none,
+            draft := if literalPair s then s.draft.dropLast.dropLast else s.draft}
+  else if paired s t then
+    {s with tap := none, pair := some t,
+            draft := if literalPair s then s.draft ++ [' '] else s.draft.dropLast}
+  else {s with draft := s.draft ++ [' '], tap := some (t, s.draft.length + 1)}
+
+/-- Final events here are delivered by the renderer after the gesture resolves. -/
 def step (s : State) : Event → State
-  | .space t =>
-    match s.phase with
-    | .ready =>
-      if paired s t then {s with phase := .recording, draft := s.draft.dropLast, tap := none}
-      else {s with draft := s.draft ++ [' '], tap := some (t, s.draft.length + 1)}
-    | .recording =>
-      if paired s t then {s with phase := .finishing, draft := s.draft.dropLast, tap := none}
-      else {s with draft := s.draft ++ [' '], tap := some (t, s.draft.length + 1)}
-    | .finishing => {s with draft := s.draft ++ [' '], tap := none}
-  | .key c => {s with draft := s.draft ++ [c], tap := none}
-  | .escape =>
-    match s.phase with
-    | .ready => s
-    | _ => {s with phase := .ready, tap := none}
+  | .space t => space s t
+  | .tick t => expire s t
+  | .key c => {resolvePair s with draft := s.draft ++ [c], tap := none}
+  | .escape => {s with phase := .ready, tap := none, pair := none}
   | .final text =>
     match s.phase with
     | .ready => s
@@ -422,38 +455,45 @@ theorem empty_spoken_keeps_draft (s : State) :
 
 theorem cancel_blocks_spoken (s : State) (text : List Char) :
     step (step s .escape) (.spoken text) = step s .escape := by
-  cases hp : s.phase <;> simp [step, hp]
+  rfl
 
-theorem single_space_types (s : State) (t : Nat) (h : s.phase = .ready) (idle : s.tap = none) :
+theorem single_space_types (s : State) (t : Nat) (h : s.phase = .ready)
+    (idle : s.tap = none) (noPair : s.pair = none) :
     (step s (.space t)).draft = s.draft ++ [' '] ∧ (step s (.space t)).phase = .ready := by
-  simp [step, h, paired, idle]
+  simp [step, space, expire, noPair, paired, idle, h]
 
 theorem double_tap_starts_and_keeps_draft (d : List Char) (t₁ t₂ : Nat)
     (h₁ : t₁ ≤ t₂) (h₂ : t₂ ≤ t₁ + 300) :
     let s := step (step {draft := d} (.space t₁)) (.space t₂)
-    s.phase = .recording ∧ s.draft = d := by
-  simp [step, paired, h₁, h₂]
+    s.phase = .ready ∧ (expire s (t₂ + 301)).phase = .recording ∧ s.draft = d := by
+  simp [step, space, expire, paired, literalPair, resolvePair, h₁, h₂]
 
 theorem slow_taps_type_two_spaces (d : List Char) (t₁ t₂ : Nat) (slow : t₁ + 300 < t₂) :
     let s := step (step {draft := d} (.space t₁)) (.space t₂)
     s.phase = .ready ∧ s.draft = d ++ [' ', ' '] := by
   have : ¬ t₂ ≤ t₁ + 300 := Nat.not_le.mpr slow
-  simp [step, paired, this]
+  simp [step, space, expire, paired, this]
 
 theorem editing_keeps_phase (s : State) (c : Char) :
-    (step s (.key c)).draft = s.draft ++ [c] ∧ (step s (.key c)).phase = s.phase ∧
+    (step s (.key c)).draft = s.draft ++ [c] ∧ (step s (.key c)).phase = (resolvePair s).phase ∧
       (step s (.key c)).sent = s.sent ∧ (step s (.key c)).tap = none := by
-  simp [step]
+  simp [step, resolvePair]; split <;> rfl
 
-theorem open_single_space_types (s : State) (t : Nat) (idle : s.tap = none) :
+theorem open_single_space_types (s : State) (t : Nat) (idle : s.tap = none) (noPair : s.pair = none) :
     (step s (.space t)).draft = s.draft ++ [' '] ∧ (step s (.space t)).phase = s.phase := by
-  cases h : s.phase <;> simp [step, h, paired, idle]
+  simp [step, space, expire, paired, noPair, idle]
 
 theorem double_tap_finishes_and_keeps_edits (d : List Char) (t₁ t₂ : Nat)
     (h₁ : t₁ ≤ t₂) (h₂ : t₂ ≤ t₁ + 300) :
     let s := step (step {draft := d, phase := .recording} (.space t₁)) (.space t₂)
-    s.phase = .finishing ∧ s.draft = d ∧ s.sent = [] := by
-  simp [step, paired, h₁, h₂]
+    s.phase = .recording ∧ (expire s (t₂ + 301)).phase = .finishing ∧ s.draft = d ∧ s.sent = [] := by
+  simp [step, space, expire, paired, literalPair, resolvePair, h₁, h₂]
+
+theorem triple_tap_preserves_draft (d : List Char) (p : Phase) (m : Bool) (t₁ t₂ t₃ w : Nat)
+    (h₁ : t₁ ≤ t₂) (h₂ : t₂ ≤ t₁ + w) (h₃ : t₃ ≤ t₂ + w) :
+    let s := space (space (space {draft := d, phase := p, muted := m, window := w} t₁) t₂) t₃
+    s.phase = .ready ∧ s.muted = !m ∧ s.draft = d ∧ s.sent = [] := by
+  cases m <;> cases p <;> simp [space, expire, paired, literalPair, h₁, h₂, Nat.not_lt.mpr h₃]
 
 /-- Only the live span may change. Both sides belong to the editor. -/
 structure Live where
@@ -503,7 +543,7 @@ def runs : List (String × List String) :=
       .final "привет мир".toList])
   , typed [.key 'a', .space 0, .space 350]
   , typed [.key 'q', .space 0, .space 10, .escape]
-  , typed [.space 0, .space 10, .final "привет мир".toList] {submit := false} ]
+  , typed [.space 0, .space 10, .tick 311, .final "привет мир".toList] {submit := false} ]
 
 example : runs =
     [("", ["fixx привет мир"]), ("a  ", []), ("q", []), ("привет мир", [])] := by
@@ -623,6 +663,13 @@ def Coder.voiceOptions : List (List Nat) :=
   ["/voice", "/voice ", "/voice m"].flatMap fun draft =>
     [[2 + draft.length, 1], (Voice.optionHint draft draft.length true).toList.map Char.toNat]
 
+/-- Rendered state word and matching theme ink, in dark and light themes. -/
+def Coder.voiceStatus : List (List Nat) :=
+  open Voice.Control in
+  let afterMute := applyCommand .ready .mute
+  let states := [Mode.off, .ready, afterMute, applyCommand afterMute .unmute]
+  (states ++ states).map fun m => 1 :: (status m).toList.map Char.toNat
+
 def Coder.voiceMute : List (List Nat) :=
   open Voice.Control in
   [false, true].flatMap fun ctrl =>
@@ -638,3 +685,17 @@ def Coder.voiceControls : List (List Nat) :=
       let next := applyCommand phase cmd
       let send := acceptsFinal next
       [next == .off, next == .muted, next != .off, !send, send].map Bool.toNat
+
+/-- Observe the ambiguous prefix, then either a timeout or a third space
+    followed by a stale submit. A muted double tap remains literal. -/
+def Coder.voiceSpaces : List (List Nat) :=
+  open Voice in
+  let row := fun (s : State) =>
+    [(s.phase == .recording).toNat, (s.phase == .finishing).toNat, s.muted.toNat,
+      s.pair.isSome.toNat, s.draft.length, s.sent.length]
+  let modes : List (Phase × Bool) := [(.ready,false), (.recording,false), (.finishing,false), (.ready,true)]
+  modes.flatMap fun (phase, muted) =>
+    let a := space {phase, muted, draft := ['x']} 0
+    let b := space a 100
+    [row a, row b, row (expire b 401), row a, row b,
+     row (step (space b 400) (.spoken "late".toList))]

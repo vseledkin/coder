@@ -61,7 +61,9 @@ fn welcome_and_shortcuts_fit_each_terminal_width() {
         } else {
             assert!(start[0].starts_with("  Coder  v"));
             assert_eq!(start[21], "› Ask anything · / commands · @ files");
-            assert_eq!(start[23], "  gpt-6.3-astra · high   ? for shortcuts");
+            let hint = "  gpt-6.3-astra · high   ? for shortcuts";
+            let room = usize::from(width) - 2 - "voice off".len();
+            assert_eq!(start[23], format!("{hint:<room$}voice off"));
         }
         press(&mut s, K::Char('?'), M::NONE);
         let help = lines(&draw(&mut s, width, 24));
@@ -2513,6 +2515,49 @@ fn notices_keep_their_turn_and_copy_boundaries_across_reflow() {
 }
 
 #[test]
+fn voice_status_precedes_bash_and_tracks_the_session() {
+    use super::voice::Phase;
+    let mut rows = Vec::new();
+    for theme in ["dark", "light"] {
+        let mut s = Screen {
+            theme: super::Theme::new(theme),
+            ..Screen::default()
+        };
+        s.status.model = "model · high".into();
+        s.status.shell_dir = Some("/tmp".into());
+        s.status.cost = Some("$0.95".into());
+        for (phase, label, color) in [
+            (Phase::Off, "voice off", s.theme.dim),
+            (Phase::Ready, "voice on", s.theme.ok),
+            (Phase::Muted, "voice muted", s.theme.warning),
+            (Phase::Ready, "voice on", s.theme.ok),
+        ] {
+            match (s.voice.phase, phase) {
+                (Phase::Ready, Phase::Muted) => s.voice_command("mute"),
+                (Phase::Muted, Phase::Ready) => s.voice_command("unmute"),
+                _ => s.voice.phase = phase,
+            }
+            // Too narrow for the shortcut hint, but the state still fits.
+            let buf = draw(&mut s, 60, 24);
+            let line = &lines(&buf)[23];
+            let (before, status) = line.split_once("voice ").unwrap();
+            let (word, _) = status.split_once("   Bash enabled   $0.95").unwrap();
+            let start = before.chars().count();
+            let cells = &buf.content[23 * 60 + start..][..label.len()];
+            assert!(line.starts_with("  model · high"));
+            assert!(line.ends_with(&format!("{label}   Bash enabled   $0.95")));
+            let mut row = vec![u32::from(cells.iter().all(|cell| cell.fg == color))];
+            row.extend(word.chars().map(u32::from));
+            rows.push(row);
+            s.status.shell_dir = None;
+            assert!(lines(&draw(&mut s, 100, 24))[23].contains(label));
+            s.status.shell_dir = Some("/tmp".into());
+        }
+    }
+    crate::receipts::observe("voiceStatus.json", &rows);
+}
+
+#[test]
 fn session_economics_show_cache_and_recorded_costs() {
     use crate::{auth::Store, usage::Meter};
     use serde_json::json;
@@ -2568,7 +2613,7 @@ fn session_economics_show_cache_and_recorded_costs() {
         assert_eq!(line.width(), usize::from(width) - 2);
         if width >= 90 {
             assert!(line.starts_with("  fixture   ? for shortcuts"));
-            assert!(line.ends_with("Cache-read ratio 53.3% · $0.95"));
+            assert!(line.ends_with("Cache hit: 53.3% · $0.95"));
         }
     }
     // First attempt was billed but failed. Only the second installed a summary.
@@ -2635,7 +2680,7 @@ fn session_economics_show_cache_and_recorded_costs() {
     screen.status.model = "model · high".into();
     for bash in [false, true] {
         screen.status.shell_dir = bash.then(|| home.path().into());
-        for width in [12, 40, 54, 100] {
+        for width in [12, 40, 48, 54, 100] {
             let footer = &lines(&draw(&mut screen, width, 24))[23];
             assert!(footer.ends_with("$0.95"));
             assert_eq!(footer.contains("Bash"), bash);

@@ -351,7 +351,7 @@ impl Meter {
         if let Some(percent) = self.cache_ratio() {
             let mark = if ledger.missing == Some(0) { "" } else { "≥" };
             text.push_str(&format!(
-                "\nCache-read ratio {percent} · {mark}{} read / {} input tokens",
+                "\nCache hit: {percent} · {mark}{} read / {} input tokens",
                 self.cached, self.input
             ));
         }

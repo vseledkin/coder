@@ -471,8 +471,19 @@ impl Screen {
         if compact && let Some(b) = self.status.budget {
             let (pct, color) = super::ruler::usage(b, p);
             if pct.width() <= spare {
+                spare = spare.saturating_sub(pct.width() + 3);
                 right.push_span(pct.fg(color).bold());
             }
+        }
+        // Keep voice beside the permission indicator, independent of the
+        // left-hand shortcut hint. Never truncate the model to fit a badge.
+        if let Some((label, color)) = self.voice_status()
+            && model.width() + 2 + label.width() <= spare
+        {
+            if !right.spans.is_empty() {
+                right.push_span("   ");
+            }
+            right.push_span(label.fg(color));
         }
         if let Some(label) = bash {
             if !right.spans.is_empty() {
@@ -485,7 +496,7 @@ impl Screen {
         let mut metrics = cost.to_owned();
         if let Some(ratio) = &self.status.ratio {
             let separator = if cost.is_empty() { "" } else { " · " };
-            for label in ["Cache-read ratio ", "Read "] {
+            for label in ["Cache hit: ", "Hit: "] {
                 let text = format!("{label}{ratio}{separator}{cost}");
                 if text.width() + model.width() + 2 <= available {
                     metrics = text;

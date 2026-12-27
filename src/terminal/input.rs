@@ -88,7 +88,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("skills", "the skills a new session here is told about"),
     (
         "voice",
-        "local dictation · on/off · mute/unmute · double Space to talk/send",
+        "local dictation · double Space to talk/stop · triple Space to mute/unmute",
     ),
     ("theme", "dark or light colours, or auto (the terminal's)"),
     ("vim", "vim keys in the input, or back to the usual ones"),

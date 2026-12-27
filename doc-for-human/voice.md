@@ -42,11 +42,23 @@ option to narrow the completions.
 
 ## Dictate
 
+The footer shows `voice off`, `voice on`, or `voice muted` just before the
+Bash indicator, even when the shortcut hint does not fit. `voice on` means
+ready, not recording. Look for `REC` during capture. On very narrow screens,
+the model, Bash permission and cost take priority over the voice label.
+
+Tap **Space twice** to start or stop dictation. Tap **Space three times** to
+mute or unmute. Coder waits briefly after the second tap so a triple tap
+never starts or sends a dictation. The default gap is 0.3 seconds between
+successive taps. Muting keeps the visible draft unsent. Unmuting leaves
+the microphone idle.
+
 | Keys or speech | Action |
 |---|---|
-| Space, Space (within 0.3 s) | Start recording. The first space is removed from the draft |
+| Space, Space | Start recording |
+| Space, Space, Space | Mute or unmute without sending |
 | Say **Go go go** (if configured) | Send the message up to the command, even in review mode |
-| Space, Space again | Stop and send the message |
+| Same shortcut again | Stop and send, or keep the draft if `submit` is `false` |
 | Enter | Stop and send the message |
 | Shift+Enter or Ctrl+J | Insert a newline without stopping |
 | Esc or Ctrl+C | Cancel dictation and keep manual edits |
@@ -157,7 +169,6 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
     "language": "auto",
     "emoji_cursor": true,
     "submit": true,
-    "trigger": "double-space",
     "double_tap_ms": 300,
     "commands": { "go go go": "submit_voice_input" },
     "silence_stop_ms": 0,
@@ -172,8 +183,8 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 | `language` | ISO code such as `ru` or `en`, or `auto` (default) to detect each phrase |
 | `emoji_cursor` | Use 🎤 instead of ◉. Defaults to `true` except when `TERM` is `linux` or `dumb` |
 | `submit` | `false` keeps ordinary stops in the editor. `submit_voice_input` still sends |
-| `trigger` | `double-space` (default) or `ctrl+space`, which starts and stops with one press |
-| `double_tap_ms` | Longest gap between the two spaces, 100 to 1000 ms |
+| `trigger` | `double-space` (default) or `ctrl+space` for start/stop. Triple Space toggles mute with either setting |
+| `double_tap_ms` | Longest gap between successive taps, 100 to 1000 ms |
 | `commands` | [Spoken phrases and actions](#spoken-commands). `{}` disables all spoken controls |
 | `silence_stop_ms` | End the dictation after this much silence, in ms. `0` (default) waits for a key |
 | `partial_ms` | How often provisional text is refreshed. `0` shows text only after pauses |

@@ -5,10 +5,8 @@
 //! with JSON lines. See `doc-for-agent/voice.md` for the protocol and
 //! `doc-for-human/voice.md` for the user guide.
 //!
-//! In voice mode, a double tap of Space starts a recording and the next
-//! double tap stops it and sends the text. The first space of a double tap
-//! is typed as usual and removed when the second arrives in time, so single
-//! spaces keep working while you type.
+//! Double Space starts/stops dictation. Triple Space toggles mute without
+//! starting a capture or submitting a draft. Single spaces type normally.
 
 // Rust guideline compliant 2026-08-12
 
@@ -87,7 +85,7 @@ pub(crate) struct Settings {
     pub submit: bool,
     /// `double-space` (default) or `ctrl+space`.
     pub trigger: String,
-    /// Longest gap between the two taps of a double tap.
+    /// Longest gap between adjacent taps of a space gesture.
     pub double_tap_ms: u64,
     pub commands: Option<Value>,
     pub stop_words: Vec<String>,
@@ -314,6 +312,14 @@ pub(super) enum Cursor {
     Glyph(&'static str),
 }
 
+/// The second tap awaits a possible third; literal pairs still occupy two cells.
+#[derive(Clone, Copy)]
+struct SpacePair {
+    at: Instant,
+    after: usize,
+    literal: bool,
+}
+
 /// Voice mode state owned by the screen.
 #[derive(Default)]
 pub(crate) struct Voice {
@@ -334,6 +340,9 @@ pub(crate) struct Voice {
     edited_at: Option<Instant>,
     /// Time and cursor position after the first space of a double tap.
     tap: Option<(Instant, usize)>,
+    pair: Option<SpacePair>,
+    /// Hold a final arriving between taps until mute is ruled out.
+    deferred_final: Option<Event>,
     home: Option<PathBuf>,
 }
 
@@ -386,6 +395,7 @@ impl Voice {
 
     pub(super) fn clear_tap(&mut self) {
         self.tap = None;
+        self.pair = None;
     }
 
     fn reset_recording(&mut self) {
@@ -393,7 +403,8 @@ impl Voice {
         self.speaking = false;
         self.started = None;
         self.edited_at = None;
-        self.tap = None;
+        self.clear_tap();
+        self.deferred_final = None;
     }
 }
 
@@ -666,6 +677,7 @@ impl Screen {
 
     /// Changing drafts must never apply a pending final to a different input.
     pub(super) fn voice_detach(&mut self) {
+        self.voice.clear_tap();
         if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
             self.voice_close(false);
         }
@@ -690,7 +702,19 @@ impl Screen {
         tx: &mpsc::Sender<super::Input>,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> bool {
-        let mut changed = false;
+        let mut changed = self.expire_spaces(Instant::now());
+        // Keep the draft stable during the third-tap window. In particular,
+        // never deliver a pending final ahead of a mute or cancellation.
+        if self.voice.pair.is_some() {
+            return changed;
+        }
+        if self.voice.deferred_final.is_some() && self.voice.tap.is_some() {
+            return changed;
+        }
+        if let Some(event) = self.voice.deferred_final.take() {
+            self.voice_event(event, tx, cancel);
+            changed = true;
+        }
         // Downloaded replaces the helper. Read from its new receiver rather
         // than applying the old downloader's queued exit to the recognizer.
         while let Some(event) = self
@@ -699,6 +723,10 @@ impl Screen {
             .as_ref()
             .and_then(|helper| helper.events.try_recv().ok())
         {
+            if self.voice.tap.is_some() && matches!(event, Event::Final { .. }) {
+                self.voice.deferred_final = Some(event);
+                break;
+            }
             changed = true;
             self.voice_event(event, tx, cancel);
         }
@@ -722,8 +750,13 @@ impl Screen {
                 } else {
                     "double Space"
                 };
+                let action = if self.voice.settings.submit {
+                    "send"
+                } else {
+                    "review"
+                };
                 self.notice(
-                    format!("voice · on · {key} to talk, {key} again to send"),
+                    format!("voice · on · {key} to talk, again to {action} · triple Space to mute"),
                     true,
                 );
             }
@@ -848,62 +881,117 @@ impl Screen {
         }
     }
 
-    /// Consume only recording controls; route editing to the ordinary composer.
-    pub(super) fn voice_key(&mut self, k: KeyEvent) -> bool {
-        let ctrl = k.modifiers.contains(M::CONTROL);
-        let plain_space = k.code == K::Char(' ') && !k.modifiers.intersects(M::CONTROL | M::ALT);
-        let ctrl_space = k.code == K::Null || (ctrl && k.code == K::Char(' '));
-        let recording = self.voice.phase == Phase::Recording;
-        let by_ctrl = self.voice.settings.trigger == "ctrl+space";
-        match self.voice.phase {
-            Phase::Off | Phase::Muted | Phase::Loading => return false,
-            Phase::Consent { .. } | Phase::Downloading => return true,
-            Phase::Recording | Phase::Finishing => {
-                if k.code == K::Esc || (ctrl && k.code == K::Char('c')) {
-                    self.voice_close(true);
-                    return true;
-                }
-                if (k.code == K::Enter && k.modifiers.is_empty()) || (by_ctrl && ctrl_space) {
-                    if recording {
-                        self.voice_stop();
-                    }
-                    return true;
-                }
-                if !recording {
-                    return false;
-                }
-            }
-            Phase::Ready => {
-                if self.prompt().is_some() || self.foreground.is_some() {
-                    return false;
-                }
-                if by_ctrl && ctrl_space {
-                    self.voice_start();
-                    return true;
-                }
-            }
-        }
-        if by_ctrl || !plain_space || self.normal {
-            self.voice.tap = None;
+    /// A pair is a prefix of a mute gesture. Never send Start or Stop until
+    /// another key rules out a triple, or the third-tap deadline passes.
+    fn resolve_pair(&mut self) -> bool {
+        let Some(pair) = self.voice.pair.take() else {
+            return false;
+        };
+        if pair.literal || pair.after != self.cursor {
             return false;
         }
-        let now = Instant::now();
-        if let Some((at, after)) = self.voice.tap.take()
-            && now.duration_since(at) <= Duration::from_millis(self.voice.settings.double_tap_ms)
+        match self.voice.phase {
+            Phase::Ready => self.voice_start(),
+            Phase::Recording => self.voice_stop(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn expire_spaces(&mut self, now: Instant) -> bool {
+        let window = Duration::from_millis(self.voice.settings.double_tap_ms);
+        if self
+            .voice
+            .tap
+            .is_some_and(|(at, _)| now.duration_since(at) > window)
+        {
+            self.voice.tap = None;
+        }
+        self.voice
+            .pair
+            .is_some_and(|p| now.duration_since(p.at) > window)
+            && self.resolve_pair()
+    }
+
+    fn space_tap(&mut self, now: Instant) -> bool {
+        if let Some(pair) = self.voice.pair.take()
+            && pair.after == self.cursor
+            && (!pair.literal || self.input[..self.cursor].ends_with("  "))
+        {
+            if pair.literal {
+                self.replace_text(self.cursor - 2..self.cursor, "");
+                self.cursor -= 2;
+            }
+            let muted = self.voice.phase == Phase::Muted;
+            self.voice_command(if muted { "unmute" } else { "mute" });
+            return true;
+        }
+        if let Some((_, after)) = self.voice.tap.take()
             && after == self.cursor
             && self.input[..self.cursor].ends_with(' ')
         {
-            self.replace_text(self.cursor - 1..self.cursor, "");
-            self.cursor -= 1;
-            if recording {
-                self.voice_stop();
-            } else {
-                self.voice_start();
+            // In these modes a pair is ordinary typing unless followed by
+            // a third tap. Only remove spaces inserted by this gesture.
+            let literal = self.voice.settings.trigger == "ctrl+space"
+                || matches!(self.voice.phase, Phase::Muted | Phase::Finishing);
+            if !literal {
+                self.replace_text(self.cursor - 1..self.cursor, "");
+                self.cursor -= 1;
             }
-            return true;
+            self.voice.pair = Some(SpacePair {
+                at: now,
+                after: self.cursor + usize::from(literal),
+                literal,
+            });
+            return !literal;
         }
         self.voice.tap = Some((now, self.cursor + 1));
         false
+    }
+
+    /// Consume only recording controls; route editing to the ordinary composer.
+    pub(super) fn voice_key(&mut self, k: KeyEvent) -> bool {
+        let now = Instant::now();
+        self.expire_spaces(now);
+        let ctrl = k.modifiers.contains(M::CONTROL);
+        let cancel = k.code == K::Esc || (ctrl && k.code == K::Char('c'));
+        if matches!(self.voice.phase, Phase::Off | Phase::Loading) {
+            return false;
+        }
+        if self.voice.setup_open() {
+            return true;
+        }
+        if self.prompt().is_some()
+            || self.foreground.is_some()
+            || self.session_picker.active
+            || self.help
+        {
+            self.voice.clear_tap();
+            return false;
+        }
+        if k.code == K::Char(' ') && !k.modifiers.intersects(M::CONTROL | M::ALT) && !self.normal {
+            return self.space_tap(now);
+        }
+        self.voice.tap = None;
+        if cancel {
+            let pending = self.voice.pair.take().is_some_and(|p| !p.literal);
+            if matches!(self.voice.phase, Phase::Recording | Phase::Finishing) {
+                self.voice_close(true);
+                return true;
+            }
+            return pending;
+        }
+        self.resolve_pair();
+        let ctrl_space = self.voice.settings.trigger == "ctrl+space"
+            && (k.code == K::Null || (ctrl && k.code == K::Char(' ')));
+        let enter = k.code == K::Enter && k.modifiers.is_empty();
+        match self.voice.phase {
+            Phase::Ready if ctrl_space => self.voice_start(),
+            Phase::Recording if enter || ctrl_space => self.voice_stop(),
+            Phase::Finishing if enter || ctrl_space => (),
+            _ => return false,
+        }
+        true
     }
 
     /// The footer while voice mode has something to say, or `None` to show
@@ -951,8 +1039,13 @@ impl Screen {
                 for &level in &self.voice.levels {
                     row.push_span(bar(level).to_string().fg(meter_color(p, level)));
                 }
+                let action = if self.voice.settings.submit {
+                    "sends"
+                } else {
+                    "stops"
+                };
                 let tail = format!(
-                    " {}:{:02} · {key} sends · esc cancels",
+                    " {}:{:02} · {key} {action} · esc cancels",
                     elapsed / 60,
                     elapsed % 60
                 );
@@ -963,18 +1056,26 @@ impl Screen {
         }
     }
 
-    /// Hint for the usual footer while voice mode is ready.
-    pub(super) fn voice_hint(&self) -> Option<&'static str> {
-        if self.voice.phase == Phase::Muted {
-            return Some("voice · muted · /voice unmute to resume");
+    /// Live session state, not the saved startup preference. Loading and
+    /// capture have dedicated footers; setup is not ready to record yet.
+    pub(super) fn voice_status(&self) -> Option<(&'static str, Color)> {
+        match self.voice.phase {
+            Phase::Off => Some(("voice off", self.theme.dim)),
+            Phase::Ready => Some(("voice on", self.theme.ok)),
+            Phase::Muted => Some(("voice muted", self.theme.warning)),
+            _ => None,
         }
-        (self.voice.phase == Phase::Ready).then(|| {
-            if self.voice.settings.trigger == "ctrl+space" {
-                "voice · ctrl+space to talk"
-            } else {
-                "voice · double space to talk"
+    }
+
+    pub(super) fn voice_hint(&self) -> Option<&'static str> {
+        match self.voice.phase {
+            Phase::Muted => Some("triple space to unmute"),
+            Phase::Ready if self.voice.settings.trigger == "ctrl+space" => {
+                Some("ctrl+space to talk · triple space to mute")
             }
-        })
+            Phase::Ready => Some("double space to talk · triple space to mute"),
+            _ => None,
+        }
     }
 }
 
@@ -1015,6 +1116,16 @@ mod tests {
         if !s.voice_key(k) {
             assert!(s.key(k, tx, &cancel));
         }
+    }
+
+    fn settle_pair(s: &mut Screen) {
+        let at = s.voice.pair.expect("second space pending").at;
+        let window = Duration::from_millis(s.voice.settings.double_tap_ms);
+        assert!(
+            !s.expire_spaces(at + window),
+            "third tap is still allowed at the boundary"
+        );
+        assert!(s.expire_spaces(at + window + Duration::from_millis(1)));
     }
 
     fn wait_for(
@@ -1116,6 +1227,9 @@ mod tests {
                 } else {
                     key(&mut s, K::Char(' '), &tx);
                     key(&mut s, K::Char(' '), &tx);
+                    if command == "/voice unmute" {
+                        settle_pair(&mut s);
+                    }
                 }
                 rows.push([
                     u8::from(s.voice.phase == Phase::Muted),
@@ -1211,6 +1325,7 @@ mod tests {
         for _ in 0..2 {
             key(&mut s, K::Char(' '), &tx);
         }
+        settle_pair(&mut s);
         let start = s.voice.started.unwrap();
         for time in [0, 499, 500, 999, 1000] {
             observe(&mut s, start + Duration::from_millis(time));
@@ -1656,6 +1771,7 @@ cat >/dev/null
         key(&mut s, K::Char(' '), &tx);
         assert_eq!(s.input, "fix ", "a single space types as usual");
         key(&mut s, K::Char(' '), &tx);
+        settle_pair(&mut s);
         assert_eq!(s.voice.phase, Phase::Recording);
         assert_eq!(
             s.input, "fix",
@@ -1668,6 +1784,7 @@ cat >/dev/null
         assert_eq!(s.input, "fix привет мирx");
         key(&mut s, K::Char(' '), &tx);
         key(&mut s, K::Char(' '), &tx);
+        settle_pair(&mut s);
         assert_eq!(s.voice.phase, Phase::Finishing);
         wait_for(&mut s, &tx, |s| s.voice.phase == Phase::Ready);
         let sent = rx.try_recv().expect("the dictation is sent");
@@ -2035,8 +2152,121 @@ cat >/dev/null
         s.voice_revision("開始", 0);
         s.voice_revision("開始します", 0);
         key(&mut s, K::Char(' '), &tx);
+        settle_pair(&mut s);
         assert_eq!(s.voice.phase, Phase::Finishing);
         assert_eq!(s.input, "one three\na開始します");
+    }
+
+    #[test]
+    fn triple_space_toggles_mute_without_capture_or_submission() {
+        let mut rows = Vec::new();
+        for phase in [
+            Phase::Ready,
+            Phase::Recording,
+            Phase::Finishing,
+            Phase::Muted,
+        ] {
+            for triple in [false, true] {
+                let mut s = Screen::default();
+                let (tx, rx) = mpsc::channel();
+                s.set_input("x".into());
+                s.voice.phase = phase;
+                let observe = |s: &Screen| {
+                    [
+                        u8::from(s.voice.phase == Phase::Recording),
+                        u8::from(s.voice.phase == Phase::Finishing),
+                        u8::from(s.voice.phase == Phase::Muted),
+                        u8::from(s.voice.pair.is_some()),
+                        s.input.len() as u8,
+                        u8::from(rx.try_recv().is_ok()),
+                    ]
+                };
+                for _ in 0..2 {
+                    key(&mut s, K::Char(' '), &tx);
+                    rows.push(observe(&s));
+                    assert_eq!(s.voice.phase, phase);
+                }
+                let at = s.voice.pair.unwrap().at;
+                assert!(!s.expire_spaces(at + Duration::from_millis(300)));
+                if triple {
+                    key(&mut s, K::Char(' '), &tx);
+                    s.voice_event(
+                        Event::Final {
+                            text: "late".into(),
+                            reason: "submit".into(),
+                        },
+                        &tx,
+                        &AtomicBool::new(false),
+                    );
+                    assert_eq!(s.input, "x");
+                    assert_eq!(s.cursor, 1);
+                } else {
+                    s.expire_spaces(at + Duration::from_millis(301));
+                }
+                rows.push(observe(&s));
+            }
+        }
+        crate::receipts::observe("voiceSpaces.json", &rows);
+    }
+
+    #[test]
+    fn space_gestures_preserve_edits_and_cancel_racing_finals() {
+        let (tx, rx) = mpsc::channel();
+        for trigger in ["double-space", "ctrl+space"] {
+            let mut s = ready_screen();
+            let id = s.voice.helper.as_ref().unwrap().child.id();
+            s.voice.settings.trigger = trigger.into();
+            s.set_input("typed ".into());
+            s.voice_start();
+            wait_for(&mut s, &tx, |s| s.edits.speech.is_some());
+            key(&mut s, K::Char('!'), &tx);
+            key(&mut s, K::Char(' '), &tx);
+            // A spoken send that races the gesture may not win over mute.
+            s.voice.deferred_final = Some(Event::Final {
+                text: "late".into(),
+                reason: "submit".into(),
+            });
+            for _ in 0..2 {
+                s.poll_voice(&tx, &AtomicBool::new(false));
+                key(&mut s, K::Char(' '), &tx);
+            }
+            assert_eq!(s.voice.phase, Phase::Muted);
+            assert_eq!(s.input, "typed привет мир!");
+            assert!(s.voice.deferred_final.is_none());
+            for _ in 0..3 {
+                key(&mut s, K::Char(' '), &tx);
+            }
+            assert_eq!(s.voice.phase, Phase::Ready);
+            assert_eq!(s.input, "typed привет мир!");
+            assert_eq!(s.voice.helper.as_ref().unwrap().child.id(), id);
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn pending_double_space_does_not_cross_cancel_paste_or_draft_change() {
+        let (tx, _rx) = mpsc::channel();
+        let mut s = Screen::default();
+        s.voice.phase = Phase::Ready;
+        for end in [0, 1, 2] {
+            s.set_input("original".into());
+            key(&mut s, K::Char(' '), &tx);
+            key(&mut s, K::Char(' '), &tx);
+            match end {
+                0 => key(&mut s, K::Esc, &tx),
+                1 => s.paste("   "),
+                _ => s.set_input("new".into()),
+            }
+            assert!(!s.expire_spaces(Instant::now() + Duration::from_secs(2)));
+            assert_eq!(s.voice.phase, Phase::Ready);
+            assert_eq!(s.input, ["original", "original   ", "new"][end]);
+        }
+        s.voice.phase = Phase::Off;
+        for _ in 0..3 {
+            key(&mut s, K::Char(' '), &tx);
+        }
+        assert_eq!(s.input, "new   ");
+        assert_eq!(s.voice.phase, Phase::Off);
     }
 
     #[test]
@@ -2252,6 +2482,11 @@ cat >/dev/null
     fn settings_defaults_and_overrides() {
         let d = Settings::from_config(&json!({}));
         assert_eq!(d, Settings::default());
+        assert_eq!(d.trigger, "double-space");
+        assert_eq!(
+            Settings::from_config(&json!({"voice":{"trigger":"double-space"}})).trigger,
+            "double-space"
+        );
         let s = Settings::from_config(&json!({"voice": {
             "enabled": true, "submit": false, "trigger": "ctrl+space",
             "double_tap_ms": 5, "stop_words": ["over"], "model_url": "https://example.test/m.bin",

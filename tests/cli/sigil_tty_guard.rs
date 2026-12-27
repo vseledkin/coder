@@ -290,7 +290,7 @@ fn compact() {
             &format!("{}\nold answer", "earlier text ".repeat(1200)),
             8,
         );
-        t.wait("Cache-read ratio 20%");
+        t.wait("Cache hit: 20%");
         t.wait_for("shortcuts", "esc to interrupt");
         t.send("second question\r");
         let next = exchange(false, "second question", "recent answer", 0);

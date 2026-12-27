@@ -14,7 +14,8 @@ cost. A reported zero remains visible.
 
 ## Read the footer and compaction notices
 
-`Cache-read ratio` is the sum of cache-read tokens divided by the sum of
+`Cache hit: 97.1%` (or `Hit: 97.1%` in a narrow footer) means 97.1% of input
+tokens came from cache. The percentage divides total cache-read tokens by total
 input tokens, including summary calls. It measures tokens, not requests or
 money. Compaction never subtracts past usage. Cache writes count as input,
 not hits. `0%` means confirmed misses. `≥` marks a lower bound when only

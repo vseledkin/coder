@@ -530,6 +530,7 @@ core terminal::tests::vim_operators_do_not_split_adjacent_pastes_and_named_regis
 core terminal::tests::vim_text_objects_and_character_search_keep_whole_units
 core terminal::tests::vim_word_motion_keeps_combining_marks_with_their_base_and_handles_fast_escape
 core terminal::tests::vim_yank_delete_and_change_apply_to_logical_lines
+core terminal::tests::voice_status_precedes_bash_and_tracks_the_session voiceStatus
 core terminal::tests::welcome_and_shortcuts_fit_each_terminal_width
 core terminal::tests::word_shortcuts_respect_graphemes_folded_pastes_and_undo
 core terminal::tests::wrapping::cjk_wrap_preserves_punctuation_copy_text_and_styled_words
@@ -667,6 +668,9 @@ core terminal::voice::tests::repair_requires_a_managed_checksum_failure_and_cons
 core terminal::voice::tests::settings_defaults_and_overrides
 core terminal::voice::tests::setup_clicks_follow_the_visible_buttons_after_resize
 core terminal::voice::tests::setup_displays_measured_download_progress voiceProgress
+core terminal::voice::tests::pending_double_space_does_not_cross_cancel_paste_or_draft_change
+core terminal::voice::tests::space_gestures_preserve_edits_and_cancel_racing_finals
+core terminal::voice::tests::triple_space_toggles_mute_without_capture_or_submission voiceSpaces
 core terminal::voice::tests::slow_spaces_type_normally
 core terminal::voice::tests::spoken_cancel_keeps_manual_edits_and_ignores_late_finals
 core terminal::voice::tests::spoken_edits_and_shutdown_are_local voiceCommands
