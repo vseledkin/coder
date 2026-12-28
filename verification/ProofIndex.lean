@@ -18,12 +18,31 @@ private def role (env : Environment) (info : ConstantInfo) : CoreM String := do
   | .inductInfo _ => return if invariant info then "relation" else "type"
   | _ => return ""
 
+private def requiredBindings : List (String × String × String × String) := [
+  ("src/agent.rs::run", "-", "System.Session.engines_agree", "systemGoalHistory"),
+  ("src/agent.rs::continue_goal", "-", "System.Session.engines_agree", "systemGoalHistory"),
+  ("src/goal.rs::Goal::continuation", "-", "System.Session.engines_agree", "systemGoalHistory"),
+  ("src/agent/loopback.rs::run_session", "-", "System.Session.engines_agree", "systemGoalHistory"),
+  ("src/agent.rs::perform", "-", "System.GoalBatch.ordered_cut", "goalBatch"),
+  ("src/goal.rs::Goal::tool", "-", "System.GoalBatch.stop_closes", "goalBatch"),
+  ("src/goal.rs::Goal::stopping", "-", "System.GoalBatch.limit_cut", "goalBatch"),
+  ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.GoalBatch.post_cut", "goalBatch"),
+  ("src/agent.rs::reserve", "-", "System.Recovery.normalize", "goalRecovery"),
+  ("src/session.rs::Session::pending", "-", "System.Recovery.completion_boundary", "goalRecovery"),
+  ("src/session.rs::Session::account", "-", "System.Recovery.usage_once", "goalRecovery"),
+  ("src/goal.rs::Goal::account", "-", "System.Recovery.usage_once", "goalRecovery"),
+  ("src/session/billing.rs::Session::commit_charge", "-", "System.Recovery.completion_boundary", "goalRecovery"),
+  ("src/session/billing.rs::Session::recover_receipt", "-", "System.Recovery.repair_cut", "goalRecovery"),
+  ("src/session.rs::Session::merge_turn", "-", "System.Recovery.normalize", "goalRecovery"),
+  ("src/session.rs::Session::open", "-", "System.Recovery.durable", "goalRecovery")]
+
 -- Read the live metadata, not a cached include_str. Every inventoried
 -- function has a row even when no reviewed contract is registered.
 private def contractIndex (env : Environment) (dest : System.FilePath)
     (inventory : List (String × List String)) : CoreM Unit := do
   let mut tests : Std.HashSet String := {}
   for line in ← IO.FS.lines "rust-tests.txt" do tests := tests.insert line
+  let mut bindings : Std.HashMap String (String × String) := {}
   let mut contracts : Std.HashMap String (String × String) := {}
   for row in ← IO.FS.lines "system-contracts.tsv" do
     if row.startsWith "#" then continue
@@ -39,8 +58,15 @@ private def contractIndex (env : Environment) (dest : System.FilePath)
     let some (.defnInfo _) := env.find? ("Coder." ++ receipt).toName
       | throwError "{sym}: missing prediction: {receipt}"
     let detail := String.intercalate "\t" ["replay",entry,effect,name,test,receipt,gap]
+    bindings := bindings.insert key (proof,receipt)
     contracts := contracts.insert key (digest,detail)
   if contracts.isEmpty then throwError "Empty Rust contract map"
+  -- Obligations are not inferred from the evidence being checked. Otherwise
+  -- deleting a reviewed row would silently demote it to inventory-only.
+  for (symbol,guard,proof,receipt) in requiredBindings do
+    let some link := bindings[symbol ++ "\t" ++ guard]?
+      | throwError "Required Rust contract missing: {symbol}"
+    unless link == (proof,receipt) do throwError "Required Rust contract redirected: {symbol}"
   let mut seen : Std.HashSet String := {}
   let mut expected : Std.HashMap String Nat := {}
   for (path, names) in inventory do
