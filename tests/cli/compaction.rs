@@ -1288,3 +1288,72 @@ fn summary_attempt_identity() {
     }
     observe("summaryAttempts.json", &rows);
 }
+
+// Restore a saved objective at the outstanding-intent boundary. The original
+// foreground timer does not survive opening the session in another process.
+#[test]
+fn summary_goal_recovery() {
+    let mut rows = Vec::new();
+    for (case, status, cap) in [
+        (0, "active", Some(40)),
+        (1, "paused", Some(40)),
+        (2, "active", None),
+    ] {
+        let f = Fixture::new();
+        let original = seed(&f, "openai-responses", Outcome::Accepted);
+        let mut child = resume(&f);
+        let mut request = f.request("/responses");
+        assert!(body(&mut request).to_string().contains("<conversation>"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        drop(request);
+        let mut meta = f.read("task/.state/meta.json");
+        let stamp = meta["summary_submission"].clone();
+        assert!(stamp["id"].is_string() && stamp["ts"].is_number());
+        meta["thread_goal"] = json!({"objective":"verify widget", "token_budget":cap,
+            "tokens_used":13,"status":status,"estimated":false,"elapsed_ms":27});
+        fs::write(
+            f.home.path().join("task/.state/meta.json"),
+            meta.to_string(),
+        )
+        .unwrap();
+        let mut row = vec![case];
+        for _ in 0..2 {
+            let _ = resume(&f).wait_with_output().unwrap();
+            assert!(f.server.try_recv().unwrap().is_none());
+            let saved = f.read("task/.state/meta.json");
+            assert_eq!(f.read("task/transcript.json"), original);
+            let goal = &saved["thread_goal"];
+            assert_eq!(goal["objective"], "verify widget");
+            assert_eq!(goal["token_budget"], json!(cap));
+            assert_eq!(goal["elapsed_ms"], 27);
+            assert!(saved["billing_receipt"].is_null() && saved["summary_submission"].is_null());
+            assert_eq!(saved["last_billing_id"], stamp["id"]);
+            let log = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
+            let postings: Vec<Value> = log
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|e| e["type"] == "usage")
+                .collect();
+            assert_eq!(postings.len(), 1);
+            assert_eq!(postings[0]["billing_id"], stamp["id"]);
+            assert_eq!(postings[0]["ts"], stamp["ts"]);
+            assert_eq!(postings[0]["purpose"], "compaction");
+            row.extend([
+                match goal["status"].as_str().unwrap() {
+                    "paused" => 0,
+                    "usage_limited" => 1,
+                    status => panic!("unexpected recovered status: {status}"),
+                },
+                goal["tokens_used"].as_u64().unwrap(),
+                goal["estimated"].as_bool().unwrap().into(),
+                saved["model_calls"].as_u64().unwrap(),
+                saved["economics"]["summary_calls"].as_u64().unwrap(),
+                saved["cost_known"].as_bool().unwrap().into(),
+                postings.len() as u64,
+            ]);
+        }
+        rows.push(row);
+    }
+    observe("summaryGoalRecovery.json", &rows);
+}

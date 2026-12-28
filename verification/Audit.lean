@@ -128,6 +128,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.SummaryAttempts.closed, ``System.SummaryAttempts.repeated, ``System.SummaryAttempts.normalize,
   ``System.SummaryAttempts.accounted, ``System.SummaryAttempts.once, ``System.SummaryAttempts.first_billable,
   ``System.SummaryAttempts.suppress, ``System.SummaryAttempts.overshoot, ``System.SummaryAttempts.witnesses,
+  ``System.SummaryGoal.stable, ``System.SummaryGoal.repeated_open,
+  ``System.SummaryGoal.reconcile, ``System.SummaryGoal.witnesses,
   ``System.foreground_safe, ``System.requests_bounded, ``System.dispatch_authorized,
   ``System.objective_preserved,
   ``EvidencePool.bounded, ``EvidencePool.five_workers, ``EvidencePool.serial_equivalent,

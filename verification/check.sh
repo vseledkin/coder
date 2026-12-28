@@ -808,6 +808,16 @@ reject_changed_observation switchPrices 'old provider rates bypassing the cap' \
     's/1001000000000,0/2000000000,1/'
 reject_changed_observation summaryReplay 'a second summary after overflow' \
     's/0,0,1,1,1,1,1,0/0,0,2,1,1,1,1,0/'
+reject_changed_observation summaryGoalRecovery 'parking a budgeted goal before summary reconciliation' \
+    's/0,1,13,1,2,1,0,1,1,13,1,2,1,0,1/0,0,13,1,2,1,0,1,1,13,1,2,1,0,1/'
+reject_changed_observation summaryGoalRecovery 'assigning an uncertain summary to a paused goal' \
+    's/1,0,13,0,2,1,0,1,0,13,0,2,1,0,1/1,0,13,1,2,1,0,1,0,13,0,2,1,0,1/'
+reject_changed_observation summaryGoalRecovery 'losing the incomplete usage flag without a token budget' \
+    's/2,0,13,1,2,1,0,1,0,13,1,2,1,0,1/2,0,13,0,2,1,0,1,0,13,1,2,1,0,1/'
+reject_changed_observation summaryGoalRecovery 'charging tokens on the second summary reopen' \
+    's/0,1,13,1,2,1,0,1,1,13,1,2,1,0,1/0,1,13,1,2,1,0,1,1,26,1,2,1,0,1/'
+reject_changed_observation summaryGoalRecovery 'duplicating the recovered summary journal entry' \
+    's/2,0,13,1,2,1,0,1,0,13,1,2,1,0,1/2,0,13,1,2,1,0,1,0,13,1,2,1,0,2/'
 reject_changed_observation summaryAttempts 'changing billing identity between physical attempts' \
     's/0,1,1,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7/0,0,1,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7/'
 reject_changed_observation summaryAttempts 'losing reported cost on an error reply' \

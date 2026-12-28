@@ -3,6 +3,7 @@ import Coder.System.DeliveryReplay
 import Coder.System.Interleave
 import Coder.System.Recovery
 import Coder.System.SummaryAttempts
+import Coder.System.SummaryGoal
 import Coder.System.Hierarchy
 
 /-! Product boundary for independent foreground goals. A session key owns
