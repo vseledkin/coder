@@ -11,6 +11,12 @@
   `coder-voice` helper, which is not yet part of release archives. See
   [Voice input](doc-for-human/voice.md).
 
+### See the current goal
+
+- The line above the input now names the goal's state and objective at every
+  terminal width, including while a menu is open. It used to be a footer hint
+  that disappeared next to a long model name, Bash or cost.
+
 ### Read earlier messages while Coder works
 
 - Scroll up with the mouse wheel or Page Up. The first visible line stays in

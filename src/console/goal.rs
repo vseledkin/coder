@@ -140,6 +140,9 @@ impl Console<'_> {
         goal.start()?;
         let prompt = goal.prompt();
         save(s, Some(goal))?;
+        // Show the goal, and let /goal pause reach it, before preparing the
+        // first request. That step can compact the context first.
+        terminal::status(s, route, self.store);
         ui_println!("Goal active · /goal for progress · Esc or /goal pause to stop");
         let result = self
             .turn(s, route, &prompt, Some(input))

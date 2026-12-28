@@ -642,14 +642,17 @@ shows the expected budgets. Two models connect those numbers to the UI.
    cells. The default divider meets the price change. A custom threshold
    moves the trigger and reserve together. The label proofs establish
    that a countdown which fits its slot stays within it and that the
-   three accepted label slots do not overlap.
+   three accepted label slots do not overlap. `goal_visible` keeps the
+   goal's name on the rule above the input at every drawn width.
 
 The Rust tests read the actual Ratatui buffer. The `priceRuler` receipt
 checks the horizontal stroke and the divider's leading edge in half cells.
 `rulerLabels` checks regular weight and both label positions. `windowRuler`
 checks alternative window sizes, current usage and invalid budgets. It
 also covers a legacy Codex cache, discovery of a larger maximum, explicit
-settings and gateway updates for the same model ID.
+settings and gateway updates for the same model ID. `goalRule` reads the
+goal's state and objective above the input for six states and six widths,
+with and without the command menu, beside a full footer.
 Run `./scripts/mbx-cargo test --locked ruler_` to exercise these cases quickly, then
 use the two Lean commands above to check the proofs and compare receipts.
 

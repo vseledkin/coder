@@ -113,6 +113,40 @@ theorem labels_disjoint (w a b u z : Nat)
   simp only [ite_eq_right hz, ite_eq_right he] at fit ⊢
   split <;> split at fit <;> simp only at fit ⊢ <;> omega
 
+/- The rule above the input names any current goal. Widths exclude the two
+   leading strokes, the spaces around the text and one closing stroke. A
+   state that does not fit leaves the bare word. An objective needs at least
+   eight cells. Neither depends on the footer's price, model or menu. -/
+structure GoalRule where
+  title : Nat
+  objective : Nat
+
+def goalRule (width state objective : Nat) : GoalRule :=
+  let room := width - 5
+  let title := if 7 + state ≤ room then 7 + state else 4
+  let left := room - (title + 3)
+  ⟨title, if 8 ≤ left then 3 + min objective left else 0⟩
+
+-- The renderer draws no chat below twelve columns.
+theorem goal_visible (width state objective : Nat) (h : 12 ≤ width) :
+    let r := goalRule width state objective
+    4 ≤ r.title ∧ r.title + r.objective + 5 ≤ width := by
+  simp only [goalRule]
+  split <;> split <;> omega
+
+theorem goal_state_shown (width state objective : Nat) (h : state + 12 ≤ width) :
+    (goalRule width state objective).title = 7 + state := by
+  have : 7 + state ≤ width - 5 := by omega
+  simp [goalRule, this]
+
+-- Active, paused, blocked, usage limited, budget limited and complete, each
+-- with an empty draft and an open command menu. The objective has 30 cells.
+def goalCases : List (List Nat) :=
+  [6, 6, 7, 13, 14, 8].zipIdx.flatMap fun (state, i) =>
+    [12, 24, 32, 40, 80, 120].flatMap fun width =>
+      let r := goalRule width state 30
+      List.replicate 2 [i, width, width, r.title, r.objective]
+
 -- Window label widths include the two end caps, zero, and outer padding.
 structure Scenario where
   window : Nat

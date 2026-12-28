@@ -48,6 +48,15 @@ commands in that reply.
 | `/goal clear` | Remove the current goal, not the chat history or file changes. |
 | `/goal --budget 20000 OBJECTIVE` | Start with a positive token budget. |
 
+In full-screen chat the line above the input shows the goal's state and the
+start of its objective until you clear it:
+
+```text
+── Goal · active · Reproduce the parser failure, fix it and run the parser tests. ────
+```
+
+A narrow window shows less of the objective, then only the word `Goal`.
+
 Type `/goal` to check progress. In this example the model reported completion
 and used 27 of 100 tokens. Check the test output before trusting that report.
 

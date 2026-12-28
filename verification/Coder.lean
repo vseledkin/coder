@@ -829,6 +829,7 @@ def rulerLabels : List (List Nat) :=
 def sourceTrust := Catalog.trustCases
 def resolvedCatalog := Catalog.openai.map Catalog.resolution
 def windowRuler := ContextUI.windowCases
+def goalRule := ContextUI.goalCases
 
 def compaction : List (List Nat) :=
   (List.range 3).flatMap fun api =>

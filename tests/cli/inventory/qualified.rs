@@ -105,3 +105,45 @@ pub(super) fn rows(path: &str, tree: &syn::File) -> Vec<String> {
     index.scope(path.to_owned(), &tree.attrs, |s| s.visit_file(tree));
     index.rows
 }
+
+#[test]
+fn lexical_identity_and_drift() {
+    let sample = r#"
+        #[cfg(test)] mod inner {
+            trait Read { fn read(); }
+            impl Read for A { fn read() {} }
+            impl B { fn read() { fn nested() {} } }
+            #[cfg(unix)] fn variant() {}
+            #[cfg(windows)] fn variant() {}
+        }
+        fn outside() -> u8 { 1 }
+    "#;
+    let parse = |src: &str| rows("test.rs", &syn::parse_file(src).unwrap());
+    let before = parse(sample);
+    let identities: Vec<_> = before
+        .iter()
+        .map(|row| row.rsplit_once('\t').unwrap().0)
+        .collect();
+    assert_eq!(
+        identities,
+        [
+            "test.rs::inner::trait Read::read\tcfg (test)",
+            "test.rs::inner::<A as Read>::read\tcfg (test)",
+            "test.rs::inner::B::read\tcfg (test)",
+            "test.rs::inner::B::read::nested\tcfg (test)",
+            "test.rs::inner::variant\tcfg (test);cfg (unix)",
+            "test.rs::inner::variant\tcfg (test);cfg (windows)",
+            "test.rs::outside\t-",
+        ]
+    );
+    assert_eq!(before, parse(&sample.replace("{ 1 }", "{1}")));
+    let after = parse(&sample.replace("{ 1 }", "{ 2 }"));
+    let (old, unchanged) = before.split_last().unwrap();
+    let (new, others) = after.split_last().unwrap();
+    assert_eq!(unchanged, others);
+    assert_eq!(
+        old.rsplit_once('\t').unwrap().0,
+        new.rsplit_once('\t').unwrap().0
+    );
+    assert_ne!(old, new);
+}

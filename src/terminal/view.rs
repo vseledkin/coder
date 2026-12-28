@@ -9,6 +9,7 @@ use super::{
     transcript::{self, duration},
     voice::Cursor,
 };
+use crate::goal::Status;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Position, Rect},
@@ -415,6 +416,46 @@ impl Screen {
         (rows, cx.min(w - 1), cy)
     }
 
+    /// Draw the rule above the input, naming any current goal.
+    ///
+    /// The footer yields its hints to prices and menus. This row is always
+    /// drawn, so a run that can keep spending never becomes invisible.
+    fn input_rule(&self, w: usize) -> Row {
+        // Two leading strokes, a space on each side and one closing stroke.
+        const FRAME: usize = 5;
+        const SEPARATOR: &str = " · ";
+        // A shorter excerpt of the objective is noise rather than a reminder.
+        const MIN_OBJECTIVE: usize = 8;
+
+        let p = self.theme;
+        let color = if self.shell_mode() { p.shell } else { p.rule };
+        let Some(goal) = self.status.live.as_ref().and_then(|s| s.goal.as_ref()) else {
+            return Row::from("─".repeat(w)).fg(color);
+        };
+        let accent = match goal.status {
+            Status::Active => p.accent,
+            Status::Blocked | Status::UsageLimited | Status::BudgetLimited => p.warning,
+            Status::Paused | Status::Complete => p.dim,
+        };
+        let room = w.saturating_sub(FRAME);
+        let mut title = format!("Goal{SEPARATOR}{}", goal.status.label());
+        if title.width() > room {
+            title = "Goal".into();
+        }
+        let mut row = Row::from("── ".fg(color));
+        let left = room.saturating_sub(title.width() + SEPARATOR.width());
+        row.push_span(title.fg(accent).bold());
+        if left >= MIN_OBJECTIVE {
+            // An objective can hold 4,000 characters over several lines.
+            let words: Vec<_> = goal.objective.split_whitespace().collect();
+            let text = fit(&super::clean(&words.join(" ")), left);
+            row.push_span(format!("{SEPARATOR}{text}").fg(p.dim));
+        }
+        row.push_span(" ".fg(color));
+        row.push_span("─".repeat(w.saturating_sub(row.width())).fg(color));
+        row
+    }
+
     fn footer(&self, w: usize, found: usize, compact: bool) -> Row {
         let p = self.theme;
         if self.confirming_escape() {
@@ -459,8 +500,6 @@ impl Screen {
             "! shell · the model sees the output · !! keeps it private".into()
         } else if let Some(hint) = self.voice_hint() {
             hint.into()
-        } else if let Some(goal) = self.status.live.as_ref().and_then(|s| s.goal.as_ref()) {
-            format!("Goal · {} · /goal", goal.status.label())
         } else if self.busy.is_some() {
             "enter queues a message".into()
         } else {
@@ -850,7 +889,7 @@ impl Screen {
         } else {
             self.theme.rule
         });
-        f.render_widget(&rule, top);
+        f.render_widget(self.input_rule(w), top);
         f.render_widget(rule, bottom);
         f.render_widget(
             Paragraph::new(

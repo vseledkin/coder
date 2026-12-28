@@ -841,6 +841,10 @@ reject_changed_observation windowRuler 'an 8192-token window with only one usabl
     's/\[7,80,6144,2048,71,0,71,53,71,18\]/[7,80,1,8191,71,0,71,0,71,18]/'
 reject_changed_observation windowRuler 'accepting a reserve that consumes the entire window' \
     's/\[15\]/[15,80,1,8192,71,0,71,0,71,0]/'
+reject_changed_observation goalRule 'hiding an active goal on a narrow terminal' \
+    's/\[0,12,12,4,0\]/[0,12,12,0,0]/'
+reject_changed_observation goalRule 'dropping the objective from a wide terminal' \
+    's/\[0,80,80,13,33\]/[0,80,80,13,0]/'
 reject_changed_observation priceCompaction 'delayed Astra compaction at the lower input rate' \
     's/\[4,255617,1\]/[4,255617,0]/'
 reject_changed_observation compaction 'an unbilled refusal followed by another request' \

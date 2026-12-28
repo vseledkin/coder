@@ -53,7 +53,7 @@ fn load(screen: &mut Screen, id: &str) {
     ));
 }
 
-fn new_session(store: &Store) -> (Route, Session) {
+pub(super) fn new_session(store: &Store) -> (Route, Session) {
     let route = Route {
         provider: crate::config::RESPONSES.into(),
         base: String::new(),

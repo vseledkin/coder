@@ -191,6 +191,7 @@ core images::tests::png_offers_select_wayland_or_fall_back_to_x11
 core images::tests::wsl_preserves_drive_and_unc_spelling_and_checks_converter_output
 core incomplete_stream_and_disabled_shell_never_execute_commands
 core invalid_key_entries_do_not_disable_valid_credentials
+core inventory::qualified::lexical_identity_and_drift
 core inventory::system_functions
 core invocation::json_task_errors_are_consistent_before_dispatch
 core invocation::mixed_launch_modes_never_apply_a_subcommand launchConflicts
@@ -476,6 +477,7 @@ core terminal::terminal_output_rejects_control_sequences_from_replies_and_tools
 core terminal::terminal_uses_stdout_geometry_after_resize ptyGeometry
 core terminal::termination_restores_the_terminal_before_exit
 core terminal::picker::tests::model_picker_discards_results_from_previous_connections_and_logins pickerScope
+core terminal::tests::goal::goal_stays_above_the_input_at_every_width goalRule
 core terminal::tests::guides::documented_commands
 core terminal::tests::guides::documentation_controls documentationChecks
 core terminal::tests::activity_keeps_the_timer_and_streamed_count_on_narrow_screens

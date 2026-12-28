@@ -1,0 +1,63 @@
+"""Challenge the live proof index in isolated copies, without rebuilding Lake."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from controls import workers
+
+
+def check(case):
+    expected, contracts, symbols = case
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name in ['ProofIndex.lean', 'system-functions.txt', 'features.tsv', 'rust-tests.txt']:
+            shutil.copyfile(name, root / name)
+        (root / 'system-contracts.tsv').write_text('\n'.join(contracts) + '\n')
+        (root / 'system-symbols.tsv').write_text('\n'.join(symbols) + '\n')
+        result = subprocess.run(
+            ['lean', '--json', '-DwarningAsError=true', 'ProofIndex.lean'], cwd=root,
+            env=dict(os.environ, LEAN_NUM_THREADS='1', CODER_PROOF_INDEX=str(root / 'proof-index.tsv')),
+            text=True, capture_output=True, timeout=90, check=False,
+        )
+        diagnostics = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
+        errors = [d['data'] for d in diagnostics if d.get('severity') == 'error']
+        if result.returncode != 1 or errors != [expected]:
+            raise RuntimeError(f'Expected only {expected!r}, got {result.returncode}: '
+                               f'{result.stdout}{result.stderr}')
+        return expected
+
+
+def mutations():
+    contracts = Path('system-contracts.tsv').read_text().splitlines()
+    symbols = Path('system-symbols.tsv').read_text().splitlines()
+    key = 'src/agent.rs::run'
+    row = next(r for r in contracts if r.startswith(key + '\t-\t'))
+    fields = row.split('\t')
+    others = [r for r in contracts if r != row]
+
+    def change(column, value):
+        edited = fields.copy()
+        edited[column] = value
+        return '\t'.join(edited)
+
+    yield f'Required Rust contract missing: {key}', others, symbols
+    yield f'Required Rust contract redirected: {key}', others + [change(5, 'System.Recovery.durable')], symbols
+    yield f'Stale Rust contract fingerprint: {key}\t-', others + [change(2, '0' * 64)], symbols
+    yield f'{key}: wrong receipt owner: {fields[7]}', others + [change(6, 'goal::ordered_goal_batch')], symbols
+    yield f'{key}: not a theorem: Coder.goalBatch', others + [change(5, 'goalBatch')], symbols
+    yield f'Duplicate Rust contract: {key}\t-', contracts + [row], symbols
+    yield f'Orphan Rust contract: {key}_absent\t-', contracts + [change(0, key + '_absent')], symbols
+    symbol = next(s for s in symbols if s.startswith(key + '\t-\t'))
+    yield f'Duplicate Rust symbol: {key}\t-', contracts, symbols + [symbol]
+    yield f'Missing Rust declaration: {key}', contracts, [s for s in symbols if s != symbol]
+
+
+if __name__ == '__main__':
+    with ThreadPoolExecutor(workers()) as pool:
+        for diagnostic in pool.map(check, mutations()):
+            print('Rejected:', diagnostic)

@@ -32,7 +32,7 @@ fn collect(dir: &Path, rows: &mut Vec<String>, symbols: &mut Vec<String>) {
                 syn::parse_file(&source).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             let mut names = Declarations::default();
             names.visit_file(&tree);
-            let found = qualified::rows(path.to_str().unwrap(), &tree);
+            let found = qualified::rows(&path.to_string_lossy().replace('\\', "/"), &tree);
             assert_eq!(
                 found.len(),
                 names.0.len(),
@@ -70,6 +70,14 @@ fn system_functions() {
             .write_all(observed.as_bytes())
             .unwrap();
     }
+    symbols.sort_unstable();
+    let qualified = symbols.join("\n") + "\n";
+    if let Some(dir) = env::var_os("CODER_TEST_RECEIPTS") {
+        fs::File::create_new(Path::new(&dir).join("system-symbols.tsv"))
+            .unwrap()
+            .write_all(qualified.as_bytes())
+            .unwrap();
+    }
     let expected = fs::read_to_string("verification/system-functions.txt").unwrap();
     if observed != expected {
         let diff = rows
@@ -85,14 +93,6 @@ fn system_functions() {
             "Review system inventory drift at {:?}; compare system-functions.txt in the receipt directory",
             diff.and_then(|row| row.split_whitespace().next())
         );
-    }
-    symbols.sort_unstable();
-    let qualified = symbols.join("\n") + "\n";
-    if let Some(dir) = env::var_os("CODER_TEST_RECEIPTS") {
-        fs::File::create_new(Path::new(&dir).join("system-symbols.tsv"))
-            .unwrap()
-            .write_all(qualified.as_bytes())
-            .unwrap();
     }
     let expected = fs::read_to_string("verification/system-symbols.tsv")
         .expect("Review system-symbols.tsv in the receipt directory");

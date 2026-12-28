@@ -815,7 +815,7 @@ src/console/bash.rs::fingerprint	-	3d5ce71cad495986217469f2fd83ec27501345a19a167
 src/console/bash.rs::grant	-	fb8a25f4d1bae38eb75bcd81874d874d48c3ed04590dcdcc09ac8aeca80be1d8
 src/console/bash.rs::resolve	-	4f58d51b8afced2e4a7c56c68f37368e3685d166be0a78813e4d5041d6d9f42f
 src/console/bash.rs::tools	-	8d1ff6ae404814bac9cf4c910c98d7a53bf4eac75571de9cc259b33821d878d3
-src/console/goal.rs::Console < \'_ >::goal	-	cd38705ef74ad48df8bc91c41039942afb5b2b9c176f59b7d2cf4f1f42273154
+src/console/goal.rs::Console < \'_ >::goal	-	ed5fe0c52eff05aa0608b90e7a19996bc54a302ebefec140e0d5c61cc8dd6afd
 src/console/goal.rs::replace	-	3635ba8725386aa391c0b57ceea7c881daf413847027ecba4d0b5c3b04a671f3
 src/console/goal.rs::save	-	bf94a1d666e095b864837d40636adf91a581848ef2c630b23f25a3406160364c
 src/console/goal.rs::show	-	57d89a24fcdecf2b7ae6ad5e4b4a44e7aae253830e562c144b311adb4578fec4
@@ -1792,12 +1792,14 @@ src/terminal/tests/attachments.rs::folded_prefix_dispatch_matrix	test	d68d227b48
 src/terminal/tests/attachments.rs::identical_pastes_keep_their_own_numbers_through_edits_and_undo	test	30a1c87af159226c0801d110eb39be286f780475a489a84118927938b62d5f61
 src/terminal/tests/attachments.rs::load	-	1067f38d18d8638812c6d812acdc155a3831e7c7bb41a9a1f5597e97dd7c451f
 src/terminal/tests/attachments.rs::navigating_submitted_rows_keeps_captures_with_the_pending_draft	test	d34e272291427dbd7cc808247655c7fb10aa1a88a034f0a35b02a00950a04ce8
-src/terminal/tests/attachments.rs::new_session	-	6f48e4e9757844d688c5b76370a76441df17894e36b07c5ada739408aa7c413e
+src/terminal/tests/attachments.rs::new_session	-	b5f1ed989cc5bd647df804097e8f2fa04da3a72c6751c51a3b5c8bc2d0e48e13
 src/terminal/tests/attachments.rs::observe	-	7b7eb36a8055b6df44fcc9f0b6fdb54c1edd1a16903379e08cd22e61a17a40f2
 src/terminal/tests/attachments.rs::only_bound_clipboard_tokens_are_folded_and_removed_from_recall	test	39467abdedba19b5fd6527b9b45bdb225d363db24d6ae5f7abff411479151307
 src/terminal/tests/attachments.rs::selecting_identical_history_text_does_not_submit_a_capture	test	0f8464271322f461a90889bfaeb3aac73319e58e52b75d1af7081410bed7e809
 src/terminal/tests/context.rs::discovered_windows	-	15683e45095b2304c61ad941986ec71ca32066e2a6d6a839b1ade1b31369719e
 src/terminal/tests/context.rs::ruler_window_matrix	test	774478b99395d7b57bd4f401173c4f1b729b9ca716465ff3c92182be66f07af5
+src/terminal/tests/goal.rs::goal_stays_above_the_input_at_every_width	test	3129f21ed9054afd6ebe4b53ad9164af7a2062e1477703878248aac6d0353e36
+src/terminal/tests/goal.rs::observed	-	613bb0058d70d1a7b4a9f9e231baa3eca61a4784bbbbaa53eed0251f23311071
 src/terminal/tests/guides.rs::advertised	-	1f3934d60196ead89ce137a1e9f1fd3fdaa9b80060e5f53400500ee23304a703
 src/terminal/tests/guides.rs::advertised::commands	-	05e80a9de166eda8c2a5c75726c56dae9dfec30a39e206a094506dd5062289c9
 src/terminal/tests/guides.rs::documentation_controls	test	2bfe85440b08e27a38e71158cff23a9cbabf367f85d6991c3d3e67d91e901933
@@ -1896,9 +1898,10 @@ src/terminal/vi/motion.rs::Screen::word_runs	-	e4a4999da0e7915569431122a75f7db7d
 src/terminal/view.rs::Screen::activity	-	d132df8dff413f6d586133ab02b4364a15647a39cfdb4a1454a6f769274b58cc
 src/terminal/view.rs::Screen::composer	-	b6b4bd8e16a4691d136c5e14175b51fe54839c5c8c62d2a7776722b9fe976aa6
 src/terminal/view.rs::Screen::conversation	-	5249e30534d78b36852d870bc5cae641ebee3839c652ae99001916de1a143f4e
-src/terminal/view.rs::Screen::footer	-	c89e819db623f23282f4b4e87b0b238b5d3189bb58482e7607f9173203722686
+src/terminal/view.rs::Screen::footer	-	d7cf08565e1d53adb1c8f10f1ff0fd1a5419978625035fd8d909b9543cfd7d05
+src/terminal/view.rs::Screen::input_rule	-	55958bdfbc69a11d3451c69cac6052a84a8fdd58b25a4f5d5cf482df1612de5c
 src/terminal/view.rs::Screen::menu	-	f9e34785e3b93b27d34ab7dadaa8a6f8d948e6ac4556ef08b92142a3d26392dd
-src/terminal/view.rs::Screen::render	-	d6c4ae5e596687c8118e458918da4211490c5a688a39166a42b7ba096fe32d88
+src/terminal/view.rs::Screen::render	-	c2733bb457982b6e7ca9808f34cead9daf3db90c2d5ce105ecabafebffc9bf4f
 src/terminal/view.rs::ScrollAnchor::capture	-	f301479498199fe6172064f2c353b258827c140974277e194e5457382b22dbc9
 src/terminal/view.rs::ScrollAnchor::top	-	44b4c3941ea1c59c797812b1973af822ecc9d2d1dd5493e341cae0df98fb3b38
 src/terminal/voice.rs::<Helper as Drop>::drop	-	7f27e50736b0e295886470acf173a5c123c1e2a776b9c678510546331feff9d0

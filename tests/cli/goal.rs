@@ -168,11 +168,13 @@ fn pause_edit_restart_resume_and_clear_are_local() {
     t.wait("No goal is currently set");
     t.send("/goal check the widget\r");
     let pending = f.request("/responses");
-    t.wait("Goal · active");
+    // The rule above the input names the goal and its objective.
+    t.wait("── Goal · active · check the widget ─");
     t.send("/goal\r");
     t.wait("Objective: check the widget");
     t.send("/goal pause\r");
     t.wait("Goal paused.");
+    t.wait("── Goal · paused · check the widget ─");
     drop(pending);
     t.send("/goal edit check both widgets\r");
     t.wait("Objective: check both widgets");
