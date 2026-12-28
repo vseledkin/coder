@@ -131,7 +131,10 @@ Repeat the same command to reopen the viewer without restarting the feed.
    A missing range beyond the replay window is marked **History incomplete**.
 5. Switching to a different chat with `/new` or `/resume` ends the binding.
    **Reconnect** cannot revive a closed chat, override permissions or recover
-   events that were never recorded.
+   events that were never recorded. If you switch chats while a replacement
+   relay is starting, Coder checks the old binding again before replaying
+   its buffer. Earlier events may still be visible in the old feed. To watch
+   the new chat, attach to it separately.
 
 ### Read a live graph
 

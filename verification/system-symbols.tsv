@@ -730,14 +730,21 @@ src/coderscope/terminal/link.rs::Link::send	-	681b9e2fc91340ef98bd731084ae00629c
 src/coderscope/terminal/link.rs::Link::start	-	4ccce27692f497156f789473db18f289622aabeffcfa2ecc6a57dbd8d566687d
 src/coderscope/terminal/link.rs::Numbers::map	-	65497decfae706a2d819489e4dc4fe213d9896340b2dd35d1156ca519e7f8e0a
 src/coderscope/terminal/link.rs::Request::open	-	35125f9e7d973e57e7aa47b9bc44dd9b50063cba2a6f8b14f54db055656bb4e7
-src/coderscope/terminal/link.rs::forward	-	d85331079d8a2a9baaf10bd56ce0f80514d045b8491a2624e0ffc63e1f607a2a
+src/coderscope/terminal/link.rs::forward	-	4ae48be1f96c73cf8355c9a3c4b83f1500e6ec5d60d2e216b715d1d3bc4880fc
 src/coderscope/terminal/link.rs::send	-	719f7af1a53bcd511d9519e3672038798c6af82d2e9a8462fbe4a52e9caab9e5
+src/coderscope/terminal/link.rs::tests::reconnect_cut	cfg (test);test	9b85223ed122fd44088d33759b0dc7ac8804612e2f1d53253cf21f4863cb7328
+src/coderscope/terminal/tests.rs::ScopeFeed::evidence	-	fb683e5d95417a2d982ca4e011b1b674cbd593d14a78a95eef789bd943d5dbc6
+src/coderscope/terminal/tests.rs::ScopeFeed::next	-	9203a1a02fca44f6cd47f2e2f2f6ad0a9a16dc806930c48457146f7d8fef8c0b
 src/coderscope/terminal/tests.rs::late_attach_recovers_the_open_stack_after_relay_exit	test	bd3b1df7be30952e3f37226776a3c42fd9bc1133a4164241f2b12cf751aff426
 src/coderscope/terminal/tests.rs::observed_grants	test	9d1a78cead57802d6f2b1a024dbdfb0cb33ed48413beeb8e994885bc6dff2d41
 src/coderscope/terminal/tests.rs::paired_link	-	f30c636def8eda58467a8af19ebbb45134e22128dc765f10035b71b799cfc4b7
 src/coderscope/terminal/tests.rs::paired_turns_preserve_requests_and_usage	test	00b4835ca33dcd3673539391f77e5b1b61b630fa1cb03e9eb22e1b5f03c6a7aa
 src/coderscope/terminal/tests.rs::read_child	-	7ddf4a31ca01a2f82f18bcede0e350879f9ecff86570399d8899d1b9c1c3486a
 src/coderscope/terminal/tests.rs::run	-	b111e37bf9338d4cf01ca280e67dc75e4dfdea1423deec46420f0bb60992260c
+src/coderscope/terminal/tests.rs::scope_case	-	56b36180a439bf7ab0b77edff3fd33833065c8a77d153084fd2fd7c4c72056b3
+src/coderscope/terminal/tests.rs::scope_effects	-	c41d0ae999a8e1475ce23e01050bfd2624337238e9b6292fd1c24112b292116a
+src/coderscope/terminal/tests.rs::scope_exchange	-	edb50b86ebbbcf4ab151b58e63ec37d9aa7ecd790ba40799141dabf7a01d44e0
+src/coderscope/terminal/tests.rs::scope_read_only	test	64ec3762b39edb04fba1be0ad445b4a989a1ff94d63d89fa39a7b49ab07bc043
 src/coderscope/terminal/tests.rs::stalled_or_foreign_observers_lose_the_stream	test	47914fe3297e26c94dde0de2d58344fc22fd1ce1e07684ad43fc6369ef3a9d4a
 src/coderscope/terminal/tests.rs::wait_for	-	fd31d4da0ed2f2504b60e1599549d628247ef9e6541d530caa99d91d13aed697
 src/compaction.rs::Budget::marker	-	90b15afe0b0b156cf11d7b620e4b050ed22895671f189267474d0502356cf40e

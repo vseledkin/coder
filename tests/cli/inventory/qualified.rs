@@ -10,11 +10,15 @@ use syn::{
     visit::{self, Visit},
 };
 
+#[path = "footprint.rs"]
+mod footprint;
+
 #[derive(Default)]
 struct Index {
     owners: Vec<String>,
     guards: Vec<String>,
     rows: Vec<String>,
+    sites: Vec<String>,
 }
 
 fn text(t: &impl ToTokens) -> String {
@@ -40,7 +44,7 @@ impl Index {
         self.guards.truncate(depth);
     }
 
-    fn emit(&mut self, item: &impl ToTokens) {
+    fn emit(&mut self, item: &impl ToTokens, sig: &syn::Signature, body: Option<&syn::Block>) {
         let digest = Sha256::digest(item.to_token_stream().to_string().as_bytes());
         let guard = if self.guards.is_empty() {
             "-".into()
@@ -51,6 +55,8 @@ impl Index {
         for byte in digest {
             write!(row, "{byte:02x}").unwrap();
         }
+        self.sites
+            .push(format!("{row}\t{}", footprint::row(sig, body)));
         self.rows.push(row);
     }
 }
@@ -76,34 +82,34 @@ impl<'ast> Visit<'ast> for Index {
     }
     fn visit_item_fn(&mut self, n: &'ast syn::ItemFn) {
         self.scope(n.sig.ident.to_string(), &n.attrs, |s| {
-            s.emit(n);
+            s.emit(n, &n.sig, Some(&n.block));
             visit::visit_item_fn(s, n)
         });
     }
     fn visit_impl_item_fn(&mut self, n: &'ast syn::ImplItemFn) {
         self.scope(n.sig.ident.to_string(), &n.attrs, |s| {
-            s.emit(n);
+            s.emit(n, &n.sig, Some(&n.block));
             visit::visit_impl_item_fn(s, n)
         });
     }
     fn visit_trait_item_fn(&mut self, n: &'ast syn::TraitItemFn) {
         self.scope(n.sig.ident.to_string(), &n.attrs, |s| {
-            s.emit(n);
+            s.emit(n, &n.sig, n.default.as_ref());
             visit::visit_trait_item_fn(s, n)
         });
     }
     fn visit_foreign_item_fn(&mut self, n: &'ast syn::ForeignItemFn) {
         self.scope(n.sig.ident.to_string(), &n.attrs, |s| {
-            s.emit(n);
+            s.emit(n, &n.sig, None);
             visit::visit_foreign_item_fn(s, n)
         });
     }
 }
 
-pub(super) fn rows(path: &str, tree: &syn::File) -> Vec<String> {
+pub(super) fn rows(path: &str, tree: &syn::File) -> (Vec<String>, Vec<String>) {
     let mut index = Index::default();
     index.scope(path.to_owned(), &tree.attrs, |s| s.visit_file(tree));
-    index.rows
+    (index.rows, index.sites)
 }
 
 #[test]
@@ -118,7 +124,7 @@ fn lexical_identity_and_drift() {
         }
         fn outside() -> u8 { 1 }
     "#;
-    let parse = |src: &str| rows("test.rs", &syn::parse_file(src).unwrap());
+    let parse = |src: &str| rows("test.rs", &syn::parse_file(src).unwrap()).0;
     let before = parse(sample);
     let identities: Vec<_> = before
         .iter()

@@ -390,6 +390,28 @@ def attribute(rows, path):
             raise ValueError(f'unclassified workspace row: {r.kind}')
 
 
+def local_sites(rows, path):
+    # Qualified body hashes join the exact AST snapshot, never bare names.
+    functions = {(r.subject, r.guard): r for r in rows if r.kind == 'function'}
+    seen = set()
+    for name, guard, sha, mutable, writes, calls, opaque in table(path, 7):
+        key = name, guard
+        require(key not in seen, f'duplicate footprint: {name}')
+        seen.add(key)
+        r = functions.get(key)
+        require(r and r.sha == sha, f'stale or orphan footprint: {name}')
+        if r.scope == 'test':
+            continue
+        for field in (mutable, writes, calls, opaque):
+            entries = field.split(';')
+            require(all(entries) and entries == sorted(set(entries)), f'malformed footprint: {name}')
+        yield Row('syntax', 'workspace', name, guard, target=r.target, domain=r.domain,
+                  owner=r.owner, entry=name, sha=sha, evidence='source-note',
+                  effect=f'mutable={mutable} writes={writes} calls={calls} opaque={opaque}',
+                  gap='lexical only; no expansion, resolution, order, multiplicity or transitive effects')
+    require(seen == functions.keys(), 'missing function footprint')
+
+
 def generate(args):
     rows = []
     tracked = files()
@@ -397,6 +419,7 @@ def generate(args):
     rust(rows, roots, sources, args)
     other(rows, tracked, sources)
     rows = list(attribute(rows, args.modules))
+    rows.extend(local_sites(rows, args.verification / 'system-sites.tsv'))
     require(len(set(rows)) == len(rows), 'duplicate matrix row')
     return sorted(rows)
 

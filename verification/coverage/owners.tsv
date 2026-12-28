@@ -91,3 +91,6 @@ adapter	src/coderscope/terminal/link.rs::forward	observer link	Scope attach	forw
 adapter	src/config.rs::gateway_target	gateway route	model selection	select protocol and endpoint for deployment
 adapter	voice/src/engine.rs::Whisper::load	engine model	voice recognition	load recognizer with requested device parameters
 foreground	src/config.rs::Route::permits_refresh	direct service identity	/goal resume	refuse a changed endpoint before restart
+adapter	src/coderscope/terminal/link.rs::Link::close	Scope terminal link	--scope	revoke a queued replacement
+adapter	src/coderscope/terminal.rs::Tap::observe	Scope terminal link	--scope	preserve Full work under observation
+adapter	src/coderscope/terminal.rs::Tap::totals	Scope terminal link	--scope	report settled calls after completion or refusal

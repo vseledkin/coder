@@ -43,7 +43,11 @@ paths, credentials, raw usage documents or task outputs appear in the feed.
    After a relay exit or write failure, recheck the installed executable,
    pair a fresh child, and replay the same alias from a whole-root boundary.
    The replacement receives the omitted visit count, not a session ID, and
-   never launches a window.
+   never launches a window. Check the terminal link's close latch before
+   pairing and again before handing history to a replacement. An old queued
+   packet is not a grant. A write admitted earlier may still drain. Test
+   `reconnect_cut` for both boundaries and `scope_read_only` for Full
+   success and refusal with the viewer off, live, late or disconnected.
 3. The relay uses the same installed executable as the desktop. It requests
    Sessions once and then reconnects only to an open viewer. The home lock
    remains a focus signal and exclusive listener lease, never a grant. The

@@ -1031,15 +1031,19 @@ fn summary_admission_preserves_usage_and_blocks_ambiguous_retries() {
         if sdk {
             // An explicit rejection can proceed to the ordinary call. A
             // local timeout after handing off the request must stop instead.
-            let script = match case {
-                10 => "IFS= read -r request; sleep 3",
-                11 => r#"IFS= read -r request; echo '{"error":"denied","status":403}'"#,
-                _ => r#"IFS= read -r request; echo '{"error":"SDK failure","status":400}'"#,
+            let response = match case {
+                // Wait for another line instead of racing a fixed sleep.
+                10 => "IFS= read -r unexpected",
+                11 => r#"echo '{"error":"denied","status":403}'"#,
+                _ => r#"echo '{"error":"SDK failure","status":400}'"#,
             };
-            let _ = super::copilot::adapter(&f, script, json!({}));
+            let script = format!("IFS= read -r request; echo $$ >> received; {response}");
+            let _ = super::copilot::adapter(&f, &script, json!({}));
             config.as_object_mut().unwrap().remove("api_base");
             config.as_object_mut().unwrap().remove("request_extra");
-            config["stream_idle_timeout_ms"] = json!(300);
+            // Idle time includes scheduling the new shell and draining the
+            // pipe. Leave room for startup, still below the 5s task deadline.
+            config["stream_idle_timeout_ms"] = json!(2000);
             cmd.env("CODER_COPILOT_PYTHON", f.home.path().join("adapter"))
                 .env("GH_TOKEN", "fixture");
         } else if case == 9 {
@@ -1081,11 +1085,15 @@ fn summary_admission_preserves_usage_and_blocks_ambiguous_retries() {
             "case {case}: {report}"
         );
         if sdk {
+            let started = super::copilot::pids(&f);
             assert_eq!(
-                super::copilot::pids(&f).lines().count(),
+                started.lines().count(),
                 if case == 11 { 2 } else { 1 },
-                "{report}"
+                "case {case}: {report}"
             );
+            let received = fs::read_to_string(f.home.path().join("received"))
+                .unwrap_or_else(|e| panic!("case {case}: {e}: {report}"));
+            assert_eq!(received, started, "case {case}: {report}");
         }
         assert_eq!(f.read("task/transcript.json"), original);
         let log = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
@@ -1094,6 +1102,15 @@ fn summary_admission_preserves_usage_and_blocks_ambiguous_retries() {
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             .find(|e| e["type"] == "compaction_failed")
             .unwrap_or_else(|| panic!("case {case}: {report}"));
+        if case == 10 {
+            assert!(
+                failed["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Copilot timed out"),
+                "{failed}"
+            );
+        }
         let label = failed["economics"].as_str().unwrap();
         assert!(!label.contains("next step"));
         let expected = match case {

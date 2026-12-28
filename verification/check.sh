@@ -154,6 +154,7 @@ echo paretoFront >> "$dir/observations"
 echo workPlanner >> "$dir/observations"
 printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection sigilSteered sigilManual sigilCheckpoint sigilQueue sigilDisconnect sigilStorage sigilBilling sigilReplacement sigilProgress sigilJoint sigilOverhead sigilLease >> "$dir/observations"
 printf '%s\n' buildReuse usageRepair evidencePool fixtureOrder >> "$dir/observations"
+(cd .. && python3 -B verification/coverage/external.py --indexes "$dir" --receipts "$dir" --probe)
 printf '10000 9000 0 0 0 10 1 0 0 0 19000\n' | lake env lean --run VerifyUsage.lean > "$dir/cache-price.txt"
 grep -qx '1 19000' "$dir/cache-price.txt"
 if printf '10000 9000 0 0 0 10 1 0 0 0 100000\n' | lake env lean --run VerifyUsage.lean > "$dir/cache-price-invalid.log" 2>&1 ||
@@ -500,6 +501,17 @@ reject_changed_observation pendingImage 'losing the last output unit on recovery
 reject_changed_observation pendingImage 'committing a recorded preview without its debit' 's/4,1,1,1,100,80,5,7,1,0,0,0,0,0,0,0,0,0,1,0,1,7,27,1/4,1,1,1,100,80,5,7,1,0,0,0,0,0,0,0,0,0,1,0,1,7,27,2/'
 reject_changed_observation pendingImage 'reapplying a debit on reopen' 's/1,7,27,2,1,0,1,7/2,14,54,2,1,0,1,7/'
 reject_changed_observation pendingImage 'duplicating usage after the second reopen' 's/1,8,28,1,1,0,1,8,1,0,1]/1,8,28,1,1,0,2,8,1,0,1]/'
+reject_changed_observation scopeRevoke 'suppressing live replacement replay' 's/0,0,1,2,1,1/0,0,1,0,1,1/'
+reject_changed_observation scopeRevoke 'pairing after terminal close' 's/1,1,0,0,0,0/1,1,1,0,0,0/'
+reject_changed_observation scopeRevoke 'releasing buffered history after close during pairing' 's/2,1,1,0,0,0/2,1,1,1,0,0/'
+reject_changed_observation scopeRevoke 'reviving an ended grant' 's/2,1,1,0,0,0/2,0,1,0,0,0/'
+reject_changed_observation scopeReadOnly 'issuing an extra POST while live' 's/1,0,2,1,1,2,54,1,5,1,2,1,2,1/1,0,3,1,1,2,54,1,5,1,2,1,2,1/'
+reject_changed_observation scopeReadOnly 'replaying a completed Send at late attach' 's/2,0,2,1,1,2,54,1,5,0,1,1,2,1/2,0,2,1,1,2,54,1,5,0,2,1,2,1/'
+reject_changed_observation scopeReadOnly 'reporting a detached reader as complete' 's/3,0,2,1,1,2,54,1,5,1,1,0,0,0/3,0,2,1,1,2,54,1,5,1,1,0,0,1/'
+reject_changed_observation scopeReadOnly 'retaining a refused update' 's/1,1,2,1,0,2,54,0,3,1,2,1,2,1/1,1,2,1,1,2,54,0,3,1,2,1,2,1/'
+reject_changed_observation scopeReadOnly 'losing a usage record at late attach' 's/2,1,2,1,0,2,54,0,3,0,1,1,2,1/2,1,2,1,0,1,54,0,3,0,1,1,2,1/'
+reject_changed_observation scopeReadOnly 'rolling back usage on observer loss' 's/3,1,2,1,0,2,54,0,3,1,1,0,0,0/3,1,2,1,0,2,27,0,3,1,1,0,0,0/'
+reject_changed_observation scopeReadOnly 'finishing a refused goal after reader loss' 's/3,1,2,1,0,2,54,0,3,1,1,0,0,0/3,1,2,1,0,2,54,1,3,1,1,0,0,0/'
 reject_changed_observation refreshIdentity 'retaining the old provider session on explicit reconnect' 's/0,0,1,0,0,0,0,1,1,1,46,81/0,0,0,0,0,0,0,1,1,1,46,81/'
 reject_changed_observation refreshIdentity 'omitting conversion on an endpoint change' 's/0,1,1,1,1,1,1,0,0,0,0,54/0,1,1,0,1,1,1,0,0,0,0,54/'
 reject_changed_observation refreshIdentity 'accepting a changed peer route' 's/1,1,1,1,1,1,1,0,0,0,0,54/1,1,1,1,1,0,1,0,0,0,0,54/'

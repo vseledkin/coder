@@ -65,8 +65,8 @@ src/chat.rs all_small_choice_packets cap_key fill_call_ids image_part image_url 
 src/chat/choice.rs primary
 src/coderscope.rs browse discovery_rejects_workspace_redirects_and_writable_installations executable installed open trusted viewer
 src/coderscope/terminal.rs drop grant_matches no_hooks observe pair_child permits prepare totals
-src/coderscope/terminal/link.rs close closed forward map open request send send start
-src/coderscope/terminal/tests.rs late_attach_recovers_the_open_stack_after_relay_exit observed_grants paired_link paired_turns_preserve_requests_and_usage read_child run stalled_or_foreign_observers_lose_the_stream wait_for
+src/coderscope/terminal/link.rs close closed forward map open reconnect_cut request send send start
+src/coderscope/terminal/tests.rs evidence late_attach_recovers_the_open_stack_after_relay_exit next observed_grants paired_link paired_turns_preserve_requests_and_usage read_child run scope_case scope_effects scope_exchange scope_read_only stalled_or_foreign_observers_lose_the_stream wait_for
 src/compaction.rs admit assistant budget budget call chars checkpoint commit compact context description estimate failed fits history_digest ids label marker new new plan preflight projection_limit prompts reason request resolve result start text tokens user validate validate validate_settings
 src/compaction/boundary.rs eligible
 src/compaction/fingerprint.rs array digest scalar value

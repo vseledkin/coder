@@ -65,6 +65,8 @@ core chat_gateway_names_its_key_and_gets_a_tool_result_in_chat_format
 core coder_home_precedence_and_legacy_credentials
 core coderscope::terminal::tests::late_attach_recovers_the_open_stack_after_relay_exit scopeLate
 core coderscope::terminal::tests::observed_grants scopeGrant
+core coderscope::terminal::link::tests::reconnect_cut scopeRevoke
+core coderscope::terminal::tests::scope_read_only scopeReadOnly
 core coderscope::terminal::tests::paired_turns_preserve_requests_and_usage
 core coderscope::terminal::tests::stalled_or_foreign_observers_lose_the_stream
 core coderscope::live_opt_in_refuses_unsafe_terminals_before_launch
@@ -200,6 +202,7 @@ core images::tests::png_offers_select_wayland_or_fall_back_to_x11
 core images::tests::wsl_preserves_drive_and_unc_spelling_and_checks_converter_output
 core incomplete_stream_and_disabled_shell_never_execute_commands
 core invalid_key_entries_do_not_disable_valid_credentials
+core inventory::qualified::footprint::separates_deferred_calls_from_nested_items
 core inventory::qualified::lexical_identity_and_drift
 core inventory::system_functions
 core invocation::json_task_errors_are_consistent_before_dispatch

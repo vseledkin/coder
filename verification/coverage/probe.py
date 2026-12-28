@@ -34,6 +34,15 @@ def verify(text):
               r['state-owner'] == 'Session / Control' for r in rows), 'module masked a reviewed owner')
     functions = [r for r in rows if r['kind'] == 'function']
     keys = {(r['subject'], r['guard'], r['sha256']) for r in functions}
+    sites = [r for r in rows if r['kind'] == 'syntax']
+    check(Counter((r['subject'], r['guard'], r['sha256']) for r in sites) ==
+          Counter({(r['subject'], r['guard'], r['sha256']): 1 for r in functions
+                   if r['scope'] == 'workspace'}), 'site inventory')
+    for suffix, required in [('agent.rs::continue_goal', ['arg:session', '.goal_waiting', 'check_cost']),
+                             ('coderscope/terminal.rs::Tap::permits', ['writes=-', '.close', 'no_hooks']),
+                             ('session/shared.rs::Session::refresh', ['*self', 'Self::open_locked'])]:
+        check(any(r['subject'] == 'src/'+suffix and all(term in r['effect'] for term in required)
+                  for r in sites), 'lost decision sites: ' + suffix)
     baseline = Path('verification/system-symbols.tsv').read_text().splitlines()
     check(len(keys) == len(baseline) and {'\t'.join(k) for k in keys} == set(baseline), 'symbol universe')
     contracts = [line.split('\t') for line in Path('verification/system-contracts.tsv').read_text().splitlines()
@@ -72,7 +81,7 @@ def verify(text):
 
 
 def exercise(directory, indexes):
-    for name in ('system-contracts.tsv', 'system-symbols.tsv', 'rust-tests.txt', 'system-functions.txt'):
+    for name in ('system-contracts.tsv', 'system-symbols.tsv', 'system-sites.tsv', 'rust-tests.txt', 'system-functions.txt'):
         shutil.copyfile(Path('verification')/name, directory/name)
     for name in ('contract-index.tsv', 'proof-index.tsv'):
         shutil.copyfile(indexes/name, directory/name)
@@ -132,6 +141,14 @@ def exercise(directory, indexes):
            lambda s: s.replace('agent loop', 'unknown'), 'incomplete module authority: src/agent.rs')
     mutate('redirected module owner', 'modules.tsv', module,
            lambda s: s.replace('Foreground controller', 'Observer'), 'summary drift', *locked)
+    site = lambda s: s.startswith('src/agent.rs::continue_goal\t')
+    mutate('lost direct sites', 'system-sites.tsv', site, drop, 'missing function footprint')
+    mutate('duplicate direct sites', 'system-sites.tsv', site, lambda s: s+s,
+           'duplicate footprint: src/agent.rs::continue_goal')
+    mutate('wrong direct owner', 'system-sites.tsv', site,
+           lambda s: s.replace('continue_goal', 'other_goal'), 'stale or orphan footprint: src/agent.rs::other_goal')
+    mutate('lost cost guard call', 'system-sites.tsv', site,
+           lambda s: s.replace(';check_cost', ''), 'summary drift', *locked)
     mutate('missing symbol', 'system-symbols.tsv', lambda s: s.startswith(RUN+'\t'), drop,
            'declaration multiplicity mismatch: src/agent.rs')
     mutate('duplicate symbol', 'system-symbols.tsv', lambda s: s.startswith(RUN+'\t'), lambda s: s+s,
@@ -162,9 +179,9 @@ def exercise(directory, indexes):
            drop, 'matrix drift', *compare)
     mutate('removed feature', 'matrix.tsv', lambda s: '\tfeature\tworkspace\tcoder:vertex\t' in s,
            drop, 'matrix drift', *compare)
-    # Remove the same unreviewed declaration from all three mutually checked
+    # Remove the same unreviewed declaration from all four mutually checked
     # inputs. Internal joins are now consistent; the independent pins must fail.
-    names = ['system-functions.txt', 'system-symbols.tsv', index]
+    names = ['system-functions.txt', 'system-symbols.tsv', 'system-sites.tsv', index]
     originals = {directory/name: (directory/name).read_text() for name in names}
     try:
         for path, original in originals.items():

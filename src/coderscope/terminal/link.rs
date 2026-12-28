@@ -244,7 +244,13 @@ fn forward(
             }
         }
         if output.is_none() && Instant::now() >= retry {
+            // A queued packet can outlive the chat that authorized this link.
+            if closed.load(Ordering::Acquire) {
+                return Ok(());
+            }
             if let Ok(mut relay) = reconnect(history.base())
+                // Pairing can block. Recheck before releasing the retained history.
+                && !closed.load(Ordering::Acquire)
                 && history
                     .records()
                     .all(|packet| send(&mut relay, packet).is_ok())
@@ -253,5 +259,80 @@ fn forward(
             }
             retry = Instant::now() + Duration::from_secs(2);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, io::Read};
+
+    // Queue work before the forwarder runs. Exit and close are synchronized
+    // explicitly: no timing, actual desktop, process IDs or real sessions.
+    #[test]
+    fn reconnect_cut() {
+        let mut rows = Vec::new();
+        for cut in 0..=2_u64 {
+            let link = Link::default();
+            let (tx, rx) = mpsc::sync_channel(2);
+            let packet = Packet::Totals(Default::default());
+            tx.send(packet).unwrap();
+            tx.send(Packet::End).unwrap();
+            drop(tx);
+            let (socket, _reader) = UnixStream::pair().unwrap();
+            let (exit, exited) = mpsc::channel();
+            exit.send(()).unwrap();
+            let (replacement, mut reader) = UnixStream::pair().unwrap();
+            let replacement = Cell::new(Some(replacement));
+            let attempts = Cell::new(0_u64);
+            if cut == 1 {
+                link.close();
+            }
+            forward(
+                Vec::new(),
+                rx,
+                Relay { socket, exited },
+                |base| {
+                    assert_eq!(base, 0);
+                    attempts.set(attempts.get() + 1);
+                    if cut == 2 {
+                        link.close();
+                    }
+                    Ok(Relay {
+                        socket: replacement.take().expect("unexpected second pairing"),
+                        exited: mpsc::channel().1,
+                    })
+                },
+                &link.closed,
+            )
+            .unwrap();
+            drop(replacement);
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes).unwrap();
+            let (records, rest) = bytes.as_chunks::<64>();
+            assert!(rest.is_empty());
+            let packets: Vec<_> = records
+                .iter()
+                .map(|&b| Packet::decode(b).unwrap())
+                .collect();
+            rows.push([
+                cut,
+                u64::from(link.closed()),
+                attempts.get(),
+                packets.len() as u64,
+                u64::from(packets.first() == Some(&packet)),
+                u64::from(packets.last() == Some(&Packet::End)),
+            ]);
+            if cut == 0 {
+                assert_eq!(packets, [packet, Packet::End]);
+            } else {
+                assert!(
+                    packets.is_empty(),
+                    "closed chat replayed queued bytes at cut {cut}"
+                );
+            }
+            assert_eq!(attempts.get(), u64::from(cut != 1));
+        }
+        crate::receipts::observe("scopeRevoke.json", &rows);
     }
 }
