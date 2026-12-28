@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Startup
 
 /- A local session or standalone task has been selected and locked. Check
@@ -5,13 +6,13 @@ import Coder.Startup
    sessions. An append must never modify an inode shared with another file. -/
 namespace Coder.SessionFiles
 
-inductive Shape | absent | regular | directory | link | pipe | alias
+@[coder_level 0] inductive Shape | absent | regular | directory | link | pipe | alias
   deriving DecidableEq
 
-inductive Role | folder | input | log
+@[coder_level 0] inductive Role | folder | input | log
   deriving DecidableEq
 
-def role (path : String) : Role :=
+@[coder_level 0] def role (path : String) : Role :=
   if [".state", "log", "log/outputs"].contains path then .folder
   else if ["log/journal.jsonl", "log/harness.log"].contains path then .log
   else .input
@@ -52,17 +53,17 @@ structure Effects where
   diagnostic : Bool
   deriving DecidableEq
 
-def reopen (files : Layout) (fork : Bool) : Effects :=
+@[coder_level 3] def reopen (files : Layout) (fork : Bool) : Effects :=
   let result := admit files
   let accepted := result == .accepted
   let disk := Startup.commit ⟨false, false⟩ (!fork) result
   ⟨accepted, accepted && !fork, accepted && fork, disk.data, !fork && disk.diagnostic⟩
 
-theorem refusal (files : Layout) (fork : Bool) (invalid : admit files = .invalid) :
+@[coder_level 3] theorem refusal (files : Layout) (fork : Bool) (invalid : admit files = .invalid) :
     reopen files fork = ⟨false,false,false,false,!fork⟩ := by
   simp [reopen, invalid, Startup.commit]
 
-theorem parent_unchanged (files : Layout) : (reopen files true).changed = false := by
+@[coder_level 3] theorem parent_unchanged (files : Layout) : (reopen files true).changed = false := by
   unfold reopen
   cases admit files <;> rfl
 

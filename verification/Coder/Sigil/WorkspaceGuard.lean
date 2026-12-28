@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Workspace
 import Coder.Sigil.Authority
 import Coder.Sigil.Lease
@@ -52,12 +53,12 @@ theorem reopen (point : Nat) : cut point = SigilToolCut.row point ++ [1,0,1] := 
   rfl
 
 -- This character limit is applied to a complete UTF-8 log below the byte cap.
-def clip (length limit : Nat) :=
+@[coder_level 0] def clip (length limit : Nat) :=
   let n := min length limit
   let left := n / 2
   [length, left, length - n, n - left]
 
-theorem clip_conserves (length limit : Nat) (h : limit < length) :
+@[coder_level 0] theorem clip_conserves (length limit : Nat) (h : limit < length) :
     let left := limit / 2
     clip length limit = [length, left, length - limit, limit - left] ∧
     left + (length - limit) + (limit - left) = length := by
@@ -100,7 +101,7 @@ def Coder.sigilAgentAdmission := invalid.zipIdx.map fun (r,i) => admission i r
 
 def Coder.sigilMoved := [SigilWorkspaceGuard.moved]
 def Coder.sigilAgentCut := (List.range 7).map fun i => SigilWorkspaceGuard.cut (i+1)
-def Coder.sigilAgentClip := [SigilWorkspaceGuard.clip 10 5]
+@[coder_level 0] def Coder.sigilAgentClip := [SigilWorkspaceGuard.clip 10 5]
 def Coder.sigilAgentCancel := [SigilWorkspaceGuard.cancelled 1]
 
 def Coder.sigilAgentDuplicate := [SigilWorkspaceGuard.duplicate 1]

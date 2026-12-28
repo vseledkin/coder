@@ -52,8 +52,8 @@ def verify(text):
           Counter((c[0], c[1], c[7]) for c in contracts), 'lost or invented links')
     check(len(functions) == len(keys) + len(linked) - len({(r['subject'], r['guard']) for r in linked}),
           'unexpected function multiplicity')
-    check({r['receipt'] for r in linked if r['subject'] == ACCOUNT} == {'goalRecovery', 'goalCacheEvidence'},
-          'shared declaration')
+    check({r['receipt'] for r in linked if r['subject'] == ACCOUNT} ==
+          {'goalRecovery', 'goalCacheEvidence', 'goalLifecycle'}, 'shared declaration')
     check(all(r['theorem'] == '-' and r['level'] == '-' and r['receipt'] == '-'
               for r in rows if r['evidence'] != 'replay-link'), 'evidence leaked to unlinked rows')
     check({r['target'] for r in rows if r['kind'] in ('bin', 'lib')} == {
@@ -155,6 +155,8 @@ def exercise(directory, indexes):
            'duplicate declaration: ' + RUN)
     mutate('missing unreviewed row', index, lambda s: '\tsrc/main.rs::main\t' in s, drop,
            'index coverage mismatch: src/main.rs::main')
+    mutate('lost lifecycle receipt', index, lambda s: ACCOUNT in s and 'goalLifecycle' in s, drop,
+           'index coverage mismatch: ' + ACCOUNT)
     mutate('lost second receipt', index, lambda s: ACCOUNT in s and 'goalCacheEvidence' in s, drop,
            'index coverage mismatch: ' + ACCOUNT)
     mutate('stale body', index, lambda s: '\t'+RUN+'\t' in s, stale, 'orphan or stale index: ' + RUN)

@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Standalone
 import Coder.Sigil.TerminalAgent
 import Coder.Spending
@@ -26,7 +27,7 @@ def report : Provider → Nat → Report
 
 -- The duration detail partitions the writes; it is not additional input.
 -- No rate or tier is assumed. The ledger exposes only the aggregate writes.
-def Report.counts : Report → Pricing.Counts
+@[coder_level 0] def Report.counts : Report → Pricing.Counts
   | .chat prompt cached _ => ⟨prompt,cached,0,0⟩
   | .anthropic input read created _ hour _ => ⟨input + read + created,read,created,hour⟩
 
@@ -34,7 +35,7 @@ def Report.call (r : Report) : Accounting.Call :=
   let output := match r with | .chat _ _ n | .anthropic _ _ _ _ _ n => n
   {input := r.counts.input, cached := r.counts.cached, output, counted := true}
 
-theorem anthropic_split (input read created short hour output : Nat)
+@[coder_level 0] theorem anthropic_split (input read created short hour output : Nat)
     (split : short + hour = created) :
     Pricing.split (Report.anthropic input read created short hour output).counts =
       some [input,read,short,hour] := by
@@ -44,11 +45,11 @@ theorem anthropic_split (input read created short hour output : Nat)
   rw [Pricing.valid_split (Report.anthropic input read created short hour output).counts valid]
   simp only [Report.counts, plain, five]
 
-def Report.parts : Report → List Nat
+@[coder_level 0] def Report.parts : Report → List Nat
   | .chat prompt cached _ => [prompt - cached,cached,0,0]
   | .anthropic input read _ short hour _ => [input,read,short,hour]
 
-theorem normalization (p : Provider) (i : Nat) :
+@[coder_level 3] theorem normalization (p : Provider) (i : Nat) :
     let r := report p i
     r.call = SigilProvider.usage i ∧ Pricing.split r.counts = some r.parts ∧
     r.counts.written = (match p, i with | .anthropic, 0 => 4 | _, _ => 0) := by
@@ -84,7 +85,7 @@ def Trace.close (t : Trace) (status : Status) := {t with results := t.results ++
 
 -- Each completed physical exchange posts before decoding, including invalid
 -- and refused envelopes. Only a blank can consume the next scripted reply.
-def exchange (p : Provider) (l : Launch) (t : Trace) (turn : Agent.Turn) :
+@[coder_level 3] def exchange (p : Provider) (l : Launch) (t : Trace) (turn : Agent.Turn) :
     List (Reason × Option Nat) → Trace
   | [] => t
   | (reason,text) :: rest =>
@@ -101,12 +102,12 @@ def exchange (p : Provider) (l : Launch) (t : Trace) (turn : Agent.Turn) :
         done.close (if l.message.isSome then .replied else .done)
       | _ => sent.close .error
 
-def invoke (p : Provider) (l : Launch) (t : Trace) (rs : List (Reason × Option Nat)) :=
+@[coder_level 3] def invoke (p : Provider) (l : Launch) (t : Trace) (rs : List (Reason × Option Nat)) :=
   match SigilStandalone.input {file := some 10, saved := t.saved} l.message with
   | none => t
   | some items => exchange p l {t with saved := items} {} rs
 
-def run (graph : Bool) (p : Provider) (s : Schedule) : Trace :=
+@[coder_level 4] def run (graph : Bool) (p : Provider) (s : Schedule) : Trace :=
   let start := invoke p ⟨1,graph,none⟩ {}
   let ok := match p with | .chat => Reason.stop | .anthropic => .endTurn
   match s with
@@ -117,12 +118,12 @@ def run (graph : Bool) (p : Provider) (s : Schedule) : Trace :=
     start [(reason,some 99)]
   | .invalid => start [(.unsupported,some 99)]
 
-theorem native_agreement (p : Provider) (s : Schedule) : run true p s = run false p s := by
+@[coder_level 4] theorem native_agreement (p : Provider) (s : Schedule) : run true p s = run false p s := by
   cases p <;> cases s <;> rfl
 
 -- Trace deltas are over requests, not saved answers. In particular a blank
 -- retries the original user input, with no assistant item or new graph exit.
-theorem histories (p : Provider) (graph : Bool) :
+@[coder_level 4] theorem histories (p : Provider) (graph : Bool) :
     let a : History := [.user 10]
     let b := a ++ [.assistant 11,.user 20]
     let resumed := run graph p .restart
@@ -143,7 +144,7 @@ def payload (p : Provider) (r : Request) : String × List String × Bool :=
   | .chat => ("/chat/completions", "system" :: roles, r.tools)
   | .anthropic => ("/v1/messages", roles, r.tools)
 
-theorem role_order (graph : Bool) :
+@[coder_level 4] theorem role_order (graph : Bool) :
     (run graph .chat .restart).wire.map (payload .chat) =
       [("/chat/completions",["system","user"],false),
        ("/chat/completions",["system","user","assistant","user"],false)] ∧
@@ -151,14 +152,14 @@ theorem role_order (graph : Bool) :
       [("/v1/messages",["user"],false),("/v1/messages",["user","assistant","user"],false)] := by
   cases graph <;> exact ⟨rfl,rfl⟩
 
-theorem rejection (p : Provider) (l : Launch) (t : Trace) (reason : Reason) (status : Status)
+@[coder_level 3] theorem rejection (p : Provider) (l : Launch) (t : Trace) (reason : Reason) (status : Status)
     (bad : decode p reason = .error status) (text : Option Nat) (rest : List (Reason × Option Nat)) :
     exchange p l t {} ((reason,text) :: rest) = {t with
       wire := t.wire ++ [⟨t.saved,l.tools⟩], posts := t.posts ++ [report p t.posts.length],
       results := t.results ++ [status]} := by
   simp only [exchange, bad, Trace.close]
 
-theorem settlement (p : Provider) (s : Schedule) (graph : Bool) :
+@[coder_level 4] theorem settlement (p : Provider) (s : Schedule) (graph : Bool) :
     let t := run graph p s
     t.ledger = SigilWorkspace.ledger t.wire.length ∧ t.ledger.priced = false ∧
     SigilStandalone.verified 0 [] t.wire = true := by
@@ -174,17 +175,17 @@ def row (p : Provider) (s : Schedule) : List Nat :=
 end Coder.SigilWire
 
 open Coder.SigilWire in
-def Coder.sigilWire : List (List Nat) :=
+@[coder_level 4] def Coder.sigilWire : List (List Nat) :=
   [Provider.chat,.anthropic].flatMap fun p =>
     [Schedule.restart,.blank,.refusal,.invalid].map (row p)
 
 -- At this boundary the transport has assembled a completed stream. The
 -- Rust test independently drives deltas and checks the original wire trace.
 open Coder.SigilWire in
-def Coder.sigilWireStreams : List (List Nat) :=
+@[coder_level 4] def Coder.sigilWireStreams : List (List Nat) :=
   [Provider.chat,.anthropic].flatMap fun p => [Schedule.restart,.blank].map (row p)
 
-theorem Coder.SigilWire.predictions : Coder.sigilWire = [
+@[coder_level 4] theorem Coder.SigilWire.predictions : Coder.sigilWire = [
     [0,0,2,2,80,8,0,4,2,1,0], [0,1,2,2,80,8,0,4,1,0,0],
     [0,2,1,1,40,8,0,2,1,2,0], [0,3,1,1,40,8,0,2,1,3,0],
     [1,0,2,2,80,8,4,4,2,1,0], [1,1,2,2,80,8,4,4,1,0,0],
@@ -230,13 +231,13 @@ structure State where
 
 def State.ledger (s : State) := (s.posts.map Prod.snd).foldl Accounting.record {}
 
-def State.admit (s : State) (limit : Nat) :=
+@[coder_level 3] def State.admit (s : State) (limit : Nat) :=
   let l := s.ledger
   Spending.policy (some limit) (Accounting.publish l.priced (l.cost + l.extra))
 
 -- The engine selects one outer tool turn. The two independent durable slots,
 -- not the outer turn's run counter, determine which effects are possible.
-def start (m : Mode) (key draft : Nat) (g : BashGrants.Grants) : State :=
+@[coder_level 3] def start (m : Mode) (key draft : Nat) (g : BashGrants.Grants) : State :=
   let s : State := {key}
   let allow := (fresh m key g).active
   if s.admit 20000000 = .allow then
@@ -254,7 +255,7 @@ def start (m : Mode) (key draft : Nat) (g : BashGrants.Grants) : State :=
 
 -- Interrupt before the next dispatch. Only the active tool gets an end
 -- event. Consuming the pending stamp rules out a second settlement.
-def escape (s : State) : State :=
+@[coder_level 3] def escape (s : State) : State :=
   match s.pending with
   | none => s
   | some stamp =>
@@ -267,7 +268,7 @@ def escape (s : State) : State :=
 
 -- Only an admitted print can append the new prompt. The terminal composer
 -- is not durable input. The reload explicitly selects a tool-free host.
-def admitted (m : Mode) (g : BashGrants.Grants) (s : State) (prompt : Nat) : State :=
+@[coder_level 3] def admitted (m : Mode) (g : BashGrants.Grants) (s : State) (prompt : Nat) : State :=
     let allow := (reload m s.key (fresh m s.key g).grants).active
     let input := s.saved ++ [.user prompt]
     let sent := {s with
@@ -277,7 +278,7 @@ def admitted (m : Mode) (g : BashGrants.Grants) (s : State) (prompt : Nat) : Sta
       {sent with saved := input ++ [.answer 31], stops := s.stops ++ [.endTurn]}
     else sent
 
-def restart (m : Mode) (g : BashGrants.Grants) (s : State) (limit prompt : Nat) : State :=
+@[coder_level 3] def restart (m : Mode) (g : BashGrants.Grants) (s : State) (limit prompt : Nat) : State :=
   if s.admit limit = .allow then admitted m g s prompt else s
 
 structure Schedule where
@@ -285,12 +286,12 @@ structure Schedule where
   denied : State
   resumed : State
 
-def run (m : Mode) (key draft : Nat) (g : BashGrants.Grants) : Schedule :=
+@[coder_level 4] def run (m : Mode) (key draft : Nat) (g : BashGrants.Grants) : Schedule :=
   let stopped := escape (start m key draft g)
   let denied := restart m g stopped 20000000 20
   ⟨stopped,denied,restart m g denied 30000000 30⟩
 
-theorem interruption (m : Mode) (key draft : Nat) (g : BashGrants.Grants) :
+@[coder_level 3] theorem interruption (m : Mode) (key draft : Nat) (g : BashGrants.Grants) :
     let busy := start m key draft g
     let s := escape busy
     busy.composer.queued = [.text draft] ∧ busy.composer.outbound = [] ∧
@@ -302,19 +303,19 @@ theorem interruption (m : Mode) (key draft : Nat) (g : BashGrants.Grants) :
 
 -- Admission depends only on the settled ledger. Normalize that ledger
 -- before projecting any of the transcript or execution fields.
-theorem limits (s : State) (one : s.posts = [quoted 0 20000000]) :
+@[coder_level 3] theorem limits (s : State) (one : s.posts = [quoted 0 20000000]) :
     s.admit 20000000 = .reached ∧ s.admit 30000000 = .allow := by
   simp only [State.admit, State.ledger, one]
   exact ⟨rfl,rfl⟩
 
-theorem schedule (m : Mode) (key draft : Nat) (g : BashGrants.Grants) :
+@[coder_level 4] theorem schedule (m : Mode) (key draft : Nat) (g : BashGrants.Grants) :
     let stopped := escape (start m key draft g)
     run m key draft g = ⟨stopped,stopped,admitted m g stopped 30⟩ := by
   have one : (escape (start m key draft g)).posts = [quoted 0 20000000] := by cases m <;> rfl
   have h := limits _ one
   simp only [run, restart, h.1, h.2, reduceCtorEq, ↓reduceIte]
 
-theorem no_relaunch (m : Mode) (key draft : Nat) (g : BashGrants.Grants)
+@[coder_level 3] theorem no_relaunch (m : Mode) (key draft : Nat) (g : BashGrants.Grants)
     (events : List Journal.Event) :
     let s := (run m key draft g).resumed
     (events.foldl Journal.step s.first).executions ≤ 1 ∧
@@ -329,7 +330,7 @@ theorem cap_denial (m : Mode) (g : BashGrants.Grants) (s : State) (limit prompt 
     (blocked : s.admit limit ≠ .allow) : restart m g s limit prompt = s := by
   simp [restart, blocked]
 
-theorem raised_cap_recovery (m : Mode) (key draft : Nat) (g : BashGrants.Grants) :
+@[coder_level 4] theorem raised_cap_recovery (m : Mode) (key draft : Nat) (g : BashGrants.Grants) :
     let r := run m key draft g
     let held : List Item := [.user 10,.call 1,.call 2,.output 1 .saved,
       .output 2 .interrupted,.interrupted]
@@ -346,7 +347,7 @@ theorem raised_cap_recovery (m : Mode) (key draft : Nat) (g : BashGrants.Grants)
   have h := limits _ one
   cases m <;> exact ⟨rfl,h.1,rfl,h.2,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-theorem native_agreement (key draft : Nat) (g : BashGrants.Grants) :
+@[coder_level 4] theorem native_agreement (key draft : Nat) (g : BashGrants.Grants) :
     run .graph key draft g = run .native key draft g ∧
     ((run .graph key draft g).resumed.stops.flatMap (logExit .graph)) =
       [.loopbackFailure,.success] ∧
@@ -354,7 +355,7 @@ theorem native_agreement (key draft : Nat) (g : BashGrants.Grants) :
   rw [schedule, schedule]
   exact ⟨rfl,rfl,rfl⟩
 
-def row : List Nat :=
+@[coder_level 4] def row : List Nat :=
   let r := run .graph 1 12 (fun _ => none)
   let s := r.resumed
   let requests := s.wire.drop r.denied.wire.length
@@ -367,6 +368,6 @@ def row : List Nat :=
 
 end Coder.SigilTtyCap
 
-def Coder.sigilTtyCap : List (List Nat) := [SigilTtyCap.row]
+@[coder_level 4] def Coder.sigilTtyCap : List (List Nat) := [SigilTtyCap.row]
 
-theorem Coder.SigilTtyCap.predictions : Coder.sigilTtyCap = [[1,1,1,1,0,0,1,0,0,2,2,8,2]] := rfl
+@[coder_level 4] theorem Coder.SigilTtyCap.predictions : Coder.sigilTtyCap = [[1,1,1,1,0,0,1,0,0,2,2,8,2]] := rfl

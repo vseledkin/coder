@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Journal
 import Coder.Sigil.Loopback
 
@@ -9,20 +10,20 @@ namespace Coder.SigilTools
 inductive Call | alpha | beta | nonzero | incomplete | malformed | unknown | denied
   deriving DecidableEq
 
-def runnable : Call → Bool
+@[coder_level 1] def runnable : Call → Bool
   | .alpha | .beta | .nonzero => true
   | _ => false
 
-def release (grant : Bool) (seen ids : List Nat) (calls : List Call) : List Call :=
+@[coder_level 1] def release (grant : Bool) (seen ids : List Nat) (calls : List Call) : List Call :=
   if grant && (seen ++ ids).Nodup && ids.length == calls.length then calls.filter runnable else []
 
-theorem no_grant (seen ids : List Nat) (cs : List Call) : release false seen ids cs = [] := by
+@[coder_level 1] theorem no_grant (seen ids : List Nat) (cs : List Call) : release false seen ids cs = [] := by
   simp [release]
 
-theorem duplicate_blocks (seen ids : List Nat) (cs : List Call) (bad : ¬(seen ++ ids).Nodup) :
+@[coder_level 1] theorem duplicate_blocks (seen ids : List Nat) (cs : List Call) (bad : ¬(seen ++ ids).Nodup) :
     release true seen ids cs = [] := by simp [release,bad]
 
-theorem incomplete_blocked (grant : Bool) (seen ids : List Nat) (cs : List Call) :
+@[coder_level 1] theorem incomplete_blocked (grant : Bool) (seen ids : List Nat) (cs : List Call) :
     .incomplete ∉ release grant seen ids cs := by
   unfold release; split <;> simp [runnable]
 
@@ -33,7 +34,7 @@ theorem prefix_once (s : Journal.Ledger) (xs : List Bool) :
   dsimp only
   rw [Journal.once, Journal.recovered_prefix]
 
-def code : Call → Nat
+@[coder_level 0] def code : Call → Nat
   | .alpha => 1 | .beta => 2 | .nonzero => 3 | .incomplete => 4
   | .malformed => 5 | .unknown => 6 | .denied => 8
 

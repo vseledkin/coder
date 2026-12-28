@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Full
 
 /-! Node visits for the offline, below-threshold Full text scripts in coder.sgl.
@@ -11,7 +12,7 @@ inductive Site
   | tail | final | queue | send
   deriving DecidableEq
 
-def text : Reply → Bool
+@[coder_level 0] def text : Reply → Bool
   | .answer | .empty | .cutoff => true
   | .bash | .incomplete => false
 
@@ -66,7 +67,7 @@ private theorem prefix_counts (rs : List Reply) (h : rs.all text = true) :
     have hr := h.1
     cases r <;> simp [text] at hr <;> simp [exchange, -List.length_flatMap] <;> omega
 
-theorem visit_accounting (limit : Nat) (rs : List Reply) (h : rs.all text = true) :
+@[coder_level 3] theorem visit_accounting (limit : Nat) (rs : List Reply) (h : rs.all text = true) :
     let t := Agent.run limit false rs
     let used := rs.take t.calls
     let extra := if t.status = .exhausted then 1 else 0
@@ -86,13 +87,13 @@ theorem visit_accounting (limit : Nat) (rs : List Reply) (h : rs.all text = true
   simp only [visits, graph, SigilCoder.history_agrees]
   split <;> simp [List.count_append, -List.length_flatMap] <;> omega
 
-theorem native_agreement (limit : Nat) (rs : List Reply) (h : rs.all text = true) :
+@[coder_level 3] theorem native_agreement (limit : Nat) (rs : List Reply) (h : rs.all text = true) :
     let t := Agent.run limit false rs
     row limit rs = [SigilReplay.status t.status, t.calls, (visits limit rs).length, t.calls, 0] := by
   obtain ⟨_, _, ask, progress, send⟩ := visit_accounting limit rs h
   simp only [row, ask, progress, send, graph, SigilCoder.history_agrees]
 
-theorem exhausted_not_request (limit : Nat) (rs : List Reply) (h : rs.all text = true)
+@[coder_level 3] theorem exhausted_not_request (limit : Nat) (rs : List Reply) (h : rs.all text = true)
     (stop : (Agent.run limit false rs).status = .exhausted) :
     let v := visits limit rs
     v.count .turn = v.count .ask + 1 ∧ v.count .progress = v.count .ask := by

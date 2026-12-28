@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Consistency
 
 /-! Offline observation contract for the first Sigil CLI. Node IDs here
@@ -6,7 +7,7 @@ visits, not just the final model answer or a claimed validation result. -/
 namespace Coder.SigilReplay
 open Agent
 
-def status : Status → Nat
+@[coder_level 0] def status : Status → Nat
   | .done => 0
   | .error => 1
   | .exhausted => 2
@@ -24,11 +25,11 @@ theorem retry_projection (limit : Nat) (rs : List Reply) :
                              (Agent.run limit false rs).calls] := by
   simp [retry, SigilCoder.history_agrees]
 
-def pureLoop (x fuel : Nat) : List Nat :=
+@[coder_level 1] def pureLoop (x fuel : Nat) : List Nat :=
   if fuel = 0 then [4,0] else
   if fuel = 1 ∨ x < 3 then [4,0,7] ++ List.replicate (fuel - 1) 8 else [0,0,7,8]
 
-theorem pure_terminates (x fuel : Nat) :
+@[coder_level 1] theorem pure_terminates (x fuel : Nat) :
     (pureLoop x fuel).head? = some 0 ↔ 2 ≤ fuel ∧ 3 ≤ x := by
   unfold pureLoop
   split <;> simp <;> grind
@@ -41,7 +42,7 @@ def scripts : List (Nat × List Reply) := [
 def executions := [[0,0,7], pureLoop 3 2, pureLoop 2 3, [301,0]] ++
   scripts.map (fun (limit,rs) => retry limit rs)
 
-def guards (arms : List (Sigil.Arm Bool)) : List Nat :=
+@[coder_level 1] def guards (arms : List (Sigil.Arm Bool)) : List Nat :=
   let table := Sigil.table arms none
   let bad := (0 :: Sigil.cuts arms).filter (fun x => (Sigil.route table x).isNone)
   match bad.min? with
@@ -52,7 +53,7 @@ def guards (arms : List (Sigil.Arm Bool)) : List Nat :=
 def invalid := [[101], [103], guards [⟨0,some 3,true⟩,⟨2,none,false⟩],
   guards [⟨0,some 2,true⟩,⟨3,none,false⟩], [203], [204]]
 
-theorem witnesses : invalid = [[101],[103],[201,2],[202,2],[203],[204]] := by decide
+@[coder_level 1] theorem witnesses : invalid = [[101],[103],[201,2],[202,2],[203],[204]] := by decide
 
 end Coder.SigilReplay
 
@@ -61,7 +62,7 @@ def Coder.sigilReplay := SigilReplay.executions ++ SigilReplay.invalid
 -- Sorted (source, outcome, target, guard) rows from the independent Retry
 -- diagram. Sites 1..6 are open, turn, context, ask, classify, finish;
 -- destinations 0/10/11 denote success, TurnLimit and EmptyReply.
-def Coder.sigilGraph : List (List Nat) :=
+@[coder_level 0] def Coder.sigilGraph : List (List Nat) :=
   [[0,0,1,0], [1,1,2,0], [2,1,3,0], [2,2,10,0], [3,1,4,0], [4,3,5,0],
    [5,4,6,0], [5,5,6,0], [5,6,6,0], [6,5,2,Coder.SigilCoder.threshold],
    [6,5,11,1], [6,6,0,0], [6,7,2,0]]

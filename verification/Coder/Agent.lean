@@ -16,13 +16,13 @@ structure Turn where
   runs : Nat := 0
   blanks : Nat := 0
 
-def nextStatus (r : Reply) (blanks calls limit : Nat) : Status :=
+@[coder_level 1] def nextStatus (r : Reply) (blanks calls limit : Nat) : Status :=
   if r = .answer then .done
   else if blanks ≥ 3 then .error
   else if calls ≥ limit then .exhausted
   else .running
 
-def step (limit : Nat) (allow : Bool) (t : Turn) (r : Reply) : Turn :=
+@[coder_level 1] def step (limit : Nat) (allow : Bool) (t : Turn) (r : Reply) : Turn :=
   if t.status ≠ .running ∨ t.calls ≥ limit then t else
     let blanks := if r = .empty then t.blanks + 1 else 0
     { status := nextStatus r blanks (t.calls + 1) limit
@@ -54,7 +54,7 @@ theorem valid_history (limit : Nat) (allow : Bool) (rs : List Reply) :
   | nil => exact init
   | cons r rs ih => exact ih _ (preserves limit allow t r init)
 
-theorem incomplete_never_executes (limit : Nat) (allow : Bool) (t : Turn) :
+@[coder_level 1] theorem incomplete_never_executes (limit : Nat) (allow : Bool) (t : Turn) :
     (step limit allow t .incomplete).runs = t.runs := by simp [step]; split <;> rfl
 
 theorem terminal_stable (limit : Nat) (allow : Bool) (t : Turn)

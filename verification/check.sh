@@ -1087,6 +1087,16 @@ reject_changed_observation codexLogin 'a cancelled Codex login replacing the act
     's/\[1,0,0,0,0\]/[1,0,0,0,1]/'
 reject_changed_observation loginCallbacks 'forwarding a busy port instead of the listener' \
     's/\[1,5,1,404,400,200,1,1,1\]/[1,5,0,404,400,200,1,1,1]/'
+reject_changed_observation goalLifecycle 'admitting an unconfirmed replacement' 's/0,2,0,1,1,2,27,135,1,1,0,0,1,0,0,0,0/0,2,1,1,1,2,27,135,1,1,0,0,1,0,0,0,0/'
+reject_changed_observation goalLifecycle 'resetting goal units on paused edit' 's/0,3,0,0,2,2,27,135,1,1,0,0,1,0,0,0,0/0,3,0,0,2,2,0,135,1,1,0,0,1,0,0,0,0/'
+reject_changed_observation goalLifecycle 'sending a stale balance on resume' 's/0,4,2,0,2,3,81,135,3,6,108,81,3,0,27,1,1/0,4,2,0,2,3,81,135,3,6,135,81,3,0,27,1,1/'
+reject_changed_observation goalLifecycle 'skipping the completed edit launch' 's/0,5,1,0,3,3,108,135,4,10,54,0,4,0,81,3,6/0,5,0,0,3,3,108,135,4,10,54,0,4,0,81,3,6/'
+reject_changed_observation goalLifecycle 'discarding old charges on replacement' 's/0,6,2,0,4,4,54,54,6,21,54,27,6,0,0,4,10/0,6,2,0,4,4,54,54,6,21,54,27,6,0,0,4,0/'
+reject_changed_observation goalLifecycle 'preferring completion to exact exhaustion' 's/1,6,2,0,4,4,54,54,6,21,54,27,6,1,0,4,10/1,6,2,0,4,3,54,54,6,21,54,27,6,1,0,4,10/'
+reject_changed_observation goalLifecycle 'resuming an exhausted objective' 's/1,7,0,2,4,4,54,54,6,21,0,0,6,0,0,0,0/1,7,1,2,4,4,54,54,6,21,0,0,6,0,0,0,0/'
+reject_changed_observation goalLifecycle 'forgetting journal entries on clear' 's/1,8,0,0,0,0,0,0,6,21,0,0,6,0,0,0,0/1,8,0,0,0,0,0,0,6,21,0,0,0,0,0,0,0/'
+reject_changed_observation goalLifecycle 'sending at the retained session cap' 's/1,9,0,3,0,0,0,0,6,21,0,0,6,0,0,0,0/1,9,1,3,0,0,0,0,6,21,0,0,6,0,0,0,0/'
+reject_changed_observation goalLifecycle 'reporting a graph exit after local denial' 's/1,9,0,3,0,0,0,0,6,21,0,0,6,0,0,0,0/1,9,0,3,0,0,0,0,6,21,0,0,6,1,0,0,0/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

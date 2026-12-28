@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Manual
 import Coder.Spending
 
@@ -14,7 +15,7 @@ def command (work : Bool) (cap : Option Nat) : Outcome :=
   else if SigilManual.allowed true (Spending.policy cap none == .allow) 1 1 then .replaced
   else .denied
 
-theorem no_work (cap : Option Nat) : command false cap = .unchanged := rfl
+@[coder_level 1] theorem no_work (cap : Option Nat) : command false cap = .unchanged := rfl
 
 theorem admission (cap : Option Nat) :
     command true cap = .replaced ↔ cap = none := by

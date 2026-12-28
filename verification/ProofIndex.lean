@@ -87,6 +87,11 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/coderscope/terminal/link.rs::Link::close", "-", "System.Revoke.permits", "scopeRevoke"),
   ("src/coderscope/terminal.rs::Tap::observe", "-", "System.Observe.equivalent", "scopeReadOnly"),
   ("src/coderscope/terminal.rs::Tap::totals", "-", "System.ReadOnly.settled", "scopeReadOnly"),
+  ("src/console/goal.rs::Console < \\'_ >::goal", "-", "System.AccountedGoal.capped", "goalLifecycle"),
+  ("src/console/goal.rs::replace", "-", "System.Lifecycle.confirm", "goalLifecycle"),
+  ("src/goal.rs::Goal::edit", "-", "System.Lifecycle.edits", "goalLifecycle"),
+  ("src/goal.rs::Goal::start", "-", "System.Lifecycle.start_authority", "goalLifecycle"),
+  ("src/goal.rs::Goal::account", "-", "System.AccountedGoal.history", "goalLifecycle"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

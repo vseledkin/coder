@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Pricing
 
 -- Session charges are in integer picodollars.
@@ -8,46 +9,46 @@ structure Counts where
   read : Nat := 0
   missing : Nat := 0
 
-def Counts.valid (a : Counts) := a.read + a.missing ≤ a.input
+@[coder_invariant, coder_level 0] def Counts.valid (a : Counts) := a.read + a.missing ≤ a.input
 
-def merge (a b : Counts) : Counts :=
+@[coder_level 0] def merge (a b : Counts) : Counts :=
   ⟨a.input + b.input, a.read + b.read, a.missing + b.missing⟩
 
-theorem commutes (a b : Counts) : merge a b = merge b a := by
+@[coder_level 0] theorem commutes (a b : Counts) : merge a b = merge b a := by
   simp [merge, Nat.add_comm]
 
-theorem associates (a b c : Counts) : merge (merge a b) c = merge a (merge b c) := by
+@[coder_level 0] theorem associates (a b c : Counts) : merge (merge a b) c = merge a (merge b c) := by
   simp [merge, Nat.add_assoc]
 
-theorem preserves (a b : Counts) (ha : a.valid) (hb : b.valid) : (merge a b).valid := by
+@[coder_level 0] theorem preserves (a b : Counts) (ha : a.valid) (hb : b.valid) : (merge a b).valid := by
   simp only [Counts.valid, merge] at *
   omega
 
-theorem measured (c : Pricing.Counts) (ok : Pricing.Valid c) :
+@[coder_level 0] theorem measured (c : Pricing.Counts) (ok : Pricing.Valid c) :
     Counts.valid ⟨c.input, c.cached, 0⟩ ∧ c.cached + (c.input - c.cached) = c.input := by
   unfold Pricing.Valid at ok
   simp [Counts.valid]; omega
 
-theorem separate (plain read write : Nat) :
+@[coder_level 0] theorem separate (plain read write : Nat) :
     Counts.valid ⟨plain + read + write, read, 0⟩ := by
   simp [Counts.valid]; omega
 
-def tenths (c : Counts) :=
+@[coder_level 0] def tenths (c : Counts) :=
   (1000 * c.read + if c.missing = 0 then c.input / 2 else 0) / c.input
 
-theorem bounded (c : Counts) (ok : c.valid) (pos : 0 < c.input) : tenths c ≤ 1000 := by
+@[coder_level 0] theorem bounded (c : Counts) (ok : c.valid) (pos : 0 < c.input) : tenths c ≤ 1000 := by
   unfold Counts.valid at ok
   apply Nat.le_of_lt_succ
   rw [tenths, Nat.div_lt_iff_lt_mul pos]
   split <;> omega
 
-theorem lower_bound (c : Counts) (hits : Nat)
+@[coder_level 0] theorem lower_bound (c : Counts) (hits : Nat)
     (partialData : c.missing ≠ 0) (observed : c.read ≤ hits) :
     tenths c * c.input ≤ 1000 * hits := by
   simp only [tenths, ite_eq_right partialData, Nat.add_zero]
   exact Nat.le_trans (Nat.div_mul_le_self _ _) (Nat.mul_le_mul_left _ observed)
 
-theorem nearest (c : Counts) (known : c.missing = 0) (pos : 0 < c.input) :
+@[coder_level 0] theorem nearest (c : Counts) (known : c.missing = 0) (pos : 0 < c.input) :
     let value := tenths c * c.input
     2 * value ≤ 2000 * c.read + c.input ∧ 2000 * c.read < 2 * value + c.input := by
   have h := Nat.div_add_mod (1000 * c.read + c.input / 2) c.input
@@ -55,7 +56,7 @@ theorem nearest (c : Counts) (known : c.missing = 0) (pos : 0 < c.input) :
   simp only [tenths, ite_eq_left known, Nat.mul_comm _ c.input]
   omega
 
-def percent (c : Counts) : String :=
+@[coder_level 0] def percent (c : Counts) : String :=
   let n := tenths c
   let mark := if c.missing = 0 then "" else "≥"
   if c.input = 0 || (c.read = 0 && c.missing ≠ 0) then ""
@@ -63,16 +64,16 @@ def percent (c : Counts) : String :=
   else if n = 1000 && c.read < c.input then ">99.9%"
   else mark ++ toString (n / 10) ++ (if n % 10 = 0 then "" else "." ++ toString (n % 10)) ++ "%"
 
-def accumulate (old next : Option Nat) : Option Nat := do return (← old) + (← next)
+@[coder_level 0] def accumulate (old next : Option Nat) : Option Nat := do return (← old) + (← next)
 
-theorem unpriced (cost : Option Nat) :
+@[coder_level 0] theorem unpriced (cost : Option Nat) :
     accumulate none cost = none ∧ accumulate cost none = none := by
   cases cost <;> exact ⟨rfl, rfl⟩
 
-theorem fits_footer (left right width : Nat) (budget : right + 4 ≤ width)
+@[coder_level 0] theorem fits_footer (left right width : Nat) (budget : right + 4 ≤ width)
     (fits : left ≤ width - (right + 4)) : 2 + left + right + 2 ≤ width := by omega
 
-theorem no_overhead_credit (old new overhead : Nat) :
+@[coder_level 0] theorem no_overhead_credit (old new overhead : Nat) :
     (old + overhead) - (new + overhead) = old - new := by omega
 
 -- Only submitted requests with billing evidence contribute known charges.
@@ -89,7 +90,7 @@ structure Session where
 
 def beginAttempt (s : Session) : Session := {s with attempts := s.attempts + 1, batch := some 0}
 
-def ticket (s : Session) := (s.attempts, s.summaries)
+@[coder_level 0] def ticket (s : Session) := (s.attempts, s.summaries)
 
 def request (s : Session) (c : Counts) (charge : Option Nat) : Session :=
   {s with counts := merge s.counts c, spent := accumulate s.spent charge}
@@ -279,21 +280,21 @@ def footerSamples : List (List Nat) :=
    row 100 hint (voice ++ bash ++ full)].map (·.toList.map Char.toNat)
 
 -- Trade the three-column separator and outer padding for a short label.
-def bashWidth (width cost : Nat) : Nat :=
+@[coder_level 0] def bashWidth (width cost : Nat) : Nat :=
   if cost + 14 ≤ width then 7 else if cost + 5 ≤ width then 4 else 1
 
-theorem price_priority (w cost : Nat) (room : cost + 4 ≤ w) :
+@[coder_level 0] theorem price_priority (w cost : Nat) (room : cost + 4 ≤ w) :
     cost + bashWidth w cost + 1 ≤ w := by
   unfold bashWidth; split <;> first | omega | split <;> omega
 
-theorem bash_visible (w cost : Nat) (room : cost + 5 ≤ w) :
+@[coder_level 0] theorem bash_visible (w cost : Nat) (room : cost + 5 ≤ w) :
     4 ≤ bashWidth w cost := by
   unfold bashWidth; split <;> first | omega | split <;> omega
 
 -- Without permission the word "off" is never shortened: a bare "bash" means on.
-def bashOffWidth (width cost : Nat) : Nat := if cost + 15 ≤ width then 8 else 0
+@[coder_level 0] def bashOffWidth (width cost : Nat) : Nat := if cost + 15 ≤ width then 8 else 0
 
-theorem bash_state_visible (w cost : Nat) (room : cost + 15 ≤ w) :
+@[coder_level 0] theorem bash_state_visible (w cost : Nat) (room : cost + 15 ≤ w) :
     bashWidth w cost = 7 ∧ bashOffWidth w cost = 8 := by
   have : cost + 14 ≤ w := by omega
   simp [bashWidth, bashOffWidth, this, room]

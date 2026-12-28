@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Lease
 
 /-! 07.25.2: direct text answers with successful writes, for both native Full
@@ -55,7 +56,7 @@ theorem no_fabricated_publications (s : Task) (runs : List (Turn × Boundary)) :
     rcases r with ⟨t, b⟩
     cases b <;> simp [invoke]
 
-def postings (s : Task) (id : Nat) := (s.usage.map (·.id)).count id
+@[coder_level 0] def postings (s : Task) (id : Nat) := (s.usage.map (·.id)).count id
 
 theorem resumed_transaction (s : Task) (first next : Turn)
     (fresh : postings s first.receipt.id = 0) (distinct : first.receipt.id ≠ next.receipt.id) :

@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Session
 import Coder.Sigil.Provider
 
@@ -19,7 +20,7 @@ structure Print extends SigilSession.Request where
 
 inductive Host | session | loopback (enabled : Bool) | agent (request : Print)
 
-def grant : Host → Grant
+@[coder_level 1] def grant : Host → Grant
   | .session => .none
   | .loopback enabled => if enabled then .fixture else .none
   | .agent r =>
@@ -28,10 +29,10 @@ def grant : Host → Grant
         !r.worktree && !r.subcommand && !r.fork then .workspace else .none
 
 -- A frame may omit workspace.shell?; even a declaring child then has no shell.
-def attenuate (parent : Grant) (declared : Bool) : Grant :=
+@[coder_level 1] def attenuate (parent : Grant) (declared : Bool) : Grant :=
   if declared then parent else .none
 
-theorem workspace_iff (h : Host) (declared : Bool) :
+@[coder_level 1] theorem workspace_iff (h : Host) (declared : Bool) :
     attenuate (grant h) declared = .workspace ↔ declared = true ∧ ∃ r, h = .agent r ∧
       r.reviewed ∧ r.bash ∧ ¬r.editorTools ∧ r.full ∧ r.responses ∧ r.oneHost ∧
       0 < r.limit ∧ r.limit ≤ 65536 ∧ r.printTask ∧ ¬r.resume ∧ ¬r.continueChat ∧
@@ -41,11 +42,11 @@ theorem workspace_iff (h : Host) (declared : Bool) :
   | loopback b => cases b <;> cases declared <;> simp [grant, attenuate]
   | agent r => cases declared <;> simp [grant, attenuate, and_assoc]
 
-theorem fixture_iff (h : Host) (declared : Bool) :
+@[coder_level 1] theorem fixture_iff (h : Host) (declared : Bool) :
     attenuate (grant h) declared = .fixture ↔ declared = true ∧ h = .loopback true := by
   cases h <;> cases declared <;> simp [grant, attenuate] <;> split <;> simp_all
 
-theorem no_escalation (parent : Grant) (frames : List Bool) :
+@[coder_level 2] theorem no_escalation (parent : Grant) (frames : List Bool) :
     frames.foldl attenuate parent = if false ∈ frames then .none else parent := by
   induction frames generalizing parent with
   | nil => simp
@@ -53,32 +54,32 @@ theorem no_escalation (parent : Grant) (frames : List Bool) :
 
 -- Recheck the same dispatcher at execution. Losing authority or changing
 -- dispatcher after the offer cannot turn an old reservation into a launch.
-def dispatch (offered live : Grant) : Grant :=
+@[coder_level 1] def dispatch (offered live : Grant) : Grant :=
   if offered = live then live else .none
 
-theorem recheck (offered live : Grant) : dispatch offered live = .workspace ↔
+@[coder_level 1] theorem recheck (offered live : Grant) : dispatch offered live = .workspace ↔
     offered = .workspace ∧ live = .workspace := by
   cases offered <;> cases live <;> decide
 
 inductive Call | write | read | unknown | malformed | incompleteWrite deriving DecidableEq
 inductive Output | wrote | read (found : Bool) | skipped deriving DecidableEq
 
-def Output.exitCode : Output → Bool
+@[coder_level 0] def Output.exitCode : Output → Bool
   | .skipped => false
   | _ => true
 
-def runnable : Call → Bool
+@[coder_level 1] def runnable : Call → Bool
   | .write | .read => true
   | _ => false
 
 -- This is the workspace projection only. The fixture cannot run these calls.
-def perform (g : Grant) (file : Bool) (c : Call) : Output :=
+@[coder_level 1] def perform (g : Grant) (file : Bool) (c : Call) : Output :=
   match g, c with
   | .workspace, .write => .wrote
   | .workspace, .read => .read file
   | _, _ => .skipped
 
-def ordered (g : Grant) (file : Bool) : List Call → List Output
+@[coder_level 2] def ordered (g : Grant) (file : Bool) : List Call → List Output
   | [] => []
   | c :: cs =>
     let out := perform g file c
@@ -86,7 +87,7 @@ def ordered (g : Grant) (file : Bool) : List Call → List Output
 
 -- Every start gets an ordered result. In particular a skipped slot is not a
 -- shell completion and does not prevent a later complete call from running.
-theorem ordered_exits (g : Grant) (file : Bool) (cs : List Call) :
+@[coder_level 2] theorem ordered_exits (g : Grant) (file : Bool) (cs : List Call) :
     (ordered g file cs).map Output.exitCode =
       cs.map (fun c => g == .workspace && runnable c) := by
   induction cs generalizing file with
@@ -95,19 +96,19 @@ theorem ordered_exits (g : Grant) (file : Bool) (cs : List Call) :
     simp only [ordered, List.map_cons, ih]
     cases g <;> cases c <;> rfl
 
-theorem journal_counts (g : Grant) (file : Bool) (cs : List Call) :
+@[coder_level 3] theorem journal_counts (g : Grant) (file : Bool) (cs : List Call) :
     ((ordered g file cs).map Output.exitCode).foldl Journal.record {} =
       ⟨cs.length, if g = .workspace then (cs.filter runnable).length else 0⟩ := by
   rw [ordered_exits, Journal.completed_prefix]
   cases g <;> simp [List.count_eq_length_filter, List.filter_map, Function.comp_def]
 
-theorem written_iff (g : Grant) (file : Bool) (cs : List Call) :
+@[coder_level 2] theorem written_iff (g : Grant) (file : Bool) (cs : List Call) :
     .wrote ∈ ordered g file cs ↔ g = .workspace ∧ .write ∈ cs := by
   induction cs generalizing file with
   | nil => simp [ordered]
   | cons c cs ih => cases g <;> cases c <;> simp [ordered, perform, ih]
 
-theorem read_after_write (file : Bool) (middle rest : List Call) :
+@[coder_level 2] theorem read_after_write (file : Bool) (middle rest : List Call) :
     (ordered .workspace file (.write :: middle ++ .read :: rest)).drop (middle.length + 1) =
       .read true :: ordered .workspace true rest := by
   suffices ∀ xs : List Call, (ordered .workspace true (xs ++ .read :: rest)).drop xs.length =
@@ -120,9 +121,9 @@ theorem read_after_write (file : Bool) (middle rest : List Call) :
 
 -- Below threshold, with no retries or titles, one completed response gives
 -- one posting. IDs are session ordinals, not per-process ordinals.
-def ledger (n : Nat) := ((List.range n).map SigilProvider.usage).foldl Accounting.record {}
+@[coder_level 3] def ledger (n : Nat) := ((List.range n).map SigilProvider.usage).foldl Accounting.record {}
 
-theorem usage_totals (n : Nat) :
+@[coder_level 3] theorem usage_totals (n : Nat) :
     let l := ledger n
     l.calls = n ∧ l.input = 40 * n ∧ l.output = 2 * n ∧ l.complete ∧
       l.cached = (if n = 0 then 0 else 8) := by
@@ -218,7 +219,7 @@ theorem turn_limit (key : Nat) (cs : List Call) :
 
 -- A print process returns failure on exhaustion. This differs from the
 -- symbolic replay status code, and from the journal's stopped_max_turns.
-def printExit (s : Agent.Status) := if s = .done then 0 else 1
+@[coder_level 0] def printExit (s : Agent.Status) := if s = .done then 0 else 1
 
 def row (oneTurn : Bool) (cs : List Call) : List Nat :=
   let s := first true 0 oneTurn cs

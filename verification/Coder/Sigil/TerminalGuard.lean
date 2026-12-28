@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.TerminalAgent
 
 /-! A full-screen launch is not a general interactive grant. Identities are
@@ -12,11 +13,11 @@ structure Request extends SigilSession.Request where
   locked : Bool := false
   declared : Bool := true
 
-def admit (r : Request) :=
+@[coder_level 1] def admit (r : Request) :=
   r.tty && !r.plain && r.fresh && !r.locked && r.oneHost && !r.editorTools &&
     r.reviewed && r.declared && r.bash && r.full && r.responses && (0 < r.limit && r.limit ≤ 65536)
 
-theorem explicit (r : Request) (ok : admit r) :
+@[coder_level 1] theorem explicit (r : Request) (ok : admit r) :
     r.tty ∧ ¬r.plain ∧ r.fresh ∧ ¬r.locked ∧ r.oneHost ∧ ¬r.editorTools ∧
     r.reviewed ∧ r.declared ∧ r.bash ∧ r.full ∧ r.responses ∧ 0 < r.limit ∧ r.limit ≤ 65536 := by
   simpa [admit, and_assoc] using ok
@@ -33,7 +34,7 @@ def invalid : List Request := [
   {valid with locked := true}, {valid with oneHost := false}, {valid with full := false},
   {valid with limit := 65537}, {valid with responses := false}, {}, {valid with reviewed := false}]
 
-theorem denied : ∀ r ∈ invalid, admit r = false := by decide
+@[coder_level 1] theorem denied : ∀ r ∈ invalid, admit r = false := by decide
 
 -- After any selection change, the host offers only the original tool-free
 -- graph. Even selecting the initial identity again cannot revive the launch.
@@ -73,7 +74,7 @@ structure Identity where
   connection : Nat
   deriving DecidableEq
 
-def live (active : Bool) (held observed : Identity) :=
+@[coder_level 1] def live (active : Bool) (held observed : Identity) :=
   if active && held == observed then Grant.workspace else .none
 
 theorem stale (held observed : Identity) (changed : held ≠ observed) (active : Bool)

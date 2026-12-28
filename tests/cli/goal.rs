@@ -2045,3 +2045,387 @@ fn refresh_identity() {
     }
     design::observe("refreshIdentity.json", &rows);
 }
+
+// Labels for the four fixture objectives, not generated goal identities.
+const LIFE_OBJECTIVES: [&str; 4] = [
+    "inspect alpha",
+    "verify beta",
+    "audit gamma",
+    "review delta",
+];
+
+fn lifecycle_snapshot(meta: &Value) -> [u64; 6] {
+    let mut row = [0; 6];
+    if let Some(goal) = meta.get("thread_goal") {
+        // No persistent goal ID or revision. Fail on schema drift rather than
+        // silently treating the session UUID or a billing stamp as a goal ID.
+        let fields = goal.as_object().unwrap();
+        let keys = [
+            "objective",
+            "status",
+            "tokens_used",
+            "token_budget",
+            "estimated",
+            "elapsed_ms",
+        ];
+        assert!(fields.len() == keys.len() && keys.iter().all(|k| fields.contains_key(*k)));
+        assert_eq!(goal["estimated"], false);
+        row[0] = LIFE_OBJECTIVES
+            .iter()
+            .position(|s| goal["objective"] == *s)
+            .expect("unexpected objective") as u64
+            + 1;
+        row[1] = match goal["status"].as_str().unwrap() {
+            "active" => 1,
+            "paused" => 2,
+            "complete" => 3,
+            "budget_limited" => 4,
+            _ => panic!("unexpected lifecycle status"),
+        };
+        row[2] = goal["tokens_used"].as_u64().unwrap();
+        row[3] = goal["token_budget"].as_u64().unwrap();
+    }
+    row[4] = meta["model_calls"].as_u64().unwrap();
+    assert_eq!(meta["cost_known"], true);
+    let usd = meta["cost_usd"].as_f64().unwrap();
+    row[5] = (usd * 100.0).round() as u64;
+    assert_eq!(usd, row[5] as f64 / 100.0);
+    row
+}
+
+fn lifecycle_items(f: &Fixture) -> Vec<Value> {
+    let file = fs::read(session(f).join("transcript.json")).unwrap();
+    let saved: Value = serde_json::from_slice(&file).unwrap();
+    saved["items"].as_array().unwrap().clone()
+}
+
+// Responses strips local message IDs when resending store=false history.
+fn lifecycle_input(mut items: Vec<Value>) -> Vec<Value> {
+    for item in &mut items {
+        if item["type"] == "message"
+            && let Some(id) = item.as_object_mut().unwrap().remove("id")
+        {
+            assert!(id.is_null());
+        }
+    }
+    items
+}
+
+fn lifecycle_request(
+    f: &Fixture,
+    wire: &mut Vec<Value>,
+    prefix: &[Value],
+    version: u64,
+    prior: u64,
+    budget: u64,
+    continuing: bool,
+) -> (Request, u64, [u64; 6]) {
+    let calls = wire.len() as u64;
+    let req = pending_goal_request(f, wire);
+    let packet = wire.last().unwrap();
+    let sid = uuid::Uuid::parse_str(header(&req, "session_id").unwrap()).unwrap();
+    assert!(packet["prompt_cache_key"] == sid.simple().to_string());
+    assert!(packet["prompt_cache_key"] == wire[0]["prompt_cache_key"]);
+    assert_eq!(packet["model"], "local");
+    assert_eq!(packet["store"], false);
+    let envelope = |p: &Value| {
+        let mut fields = p.as_object().unwrap().clone();
+        fields.remove("input").unwrap();
+        fields
+    };
+    assert!(envelope(packet) == envelope(&wire[0]));
+    let tools = packet["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[0]["name"], "get_goal");
+    assert_eq!(tools[1]["name"], "update_goal");
+    let active = lifecycle_snapshot(&metadata(f));
+    assert_eq!(
+        active,
+        [version, 1, prior, budget, calls, calls * (calls + 1) / 2]
+    );
+    let input = packet["input"].as_array().unwrap();
+    assert!(*input == lifecycle_input(lifecycle_items(f)));
+    let Some([last]) = input.strip_prefix(prefix) else {
+        panic!("expected one appended prompt or reminder")
+    };
+    let objective = LIFE_OBJECTIVES[version as usize - 1];
+    let (role, lead) = if continuing {
+        ("developer", "[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked.".to_owned())
+    } else {
+        (
+            "user",
+            format!(
+                "Pursue this session goal: {objective}\n\nKeep the full objective intact. Verify each requirement against current evidence before calling update_goal with status complete. Report concrete progress; unfinished work continues automatically. Use get_goal after compaction. Only use blocked after the same unavoidable blocker persists for three consecutive goal turns. Explain the outcome before updating status."
+            ),
+        )
+    };
+    let content = last["content"][0]["text"].as_str().unwrap();
+    let room = content
+        .rsplit_once("remaining: ")
+        .unwrap()
+        .1
+        .strip_suffix('.')
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert_eq!(room, budget - prior);
+    let expected = format!("{lead} Token budget: {budget}; remaining: {room}.");
+    assert!(
+        *last
+            == json!({"type":"message","role":role,"content":[{"type":"input_text","text":expected}]})
+    );
+    (req, room, active)
+}
+
+fn lifecycle_log(log: &[Value], graph: bool, calls: usize, posts: usize, resumed: bool) -> u64 {
+    let mut expected = vec!["session"];
+    if posts > 0 {
+        expected.extend(["user", "model_call"]);
+        if posts == 2 {
+            expected.extend(["assistant", "usage", "goal_continuation", "model_call"]);
+        }
+        expected.extend(["tool_start", "tool_end", "usage"]);
+        if graph {
+            expected.push("sigil_graph");
+        }
+        expected.push("result");
+    }
+    let order: Vec<_> = log.iter().map(|e| e["type"].as_str().unwrap()).collect();
+    assert_eq!(order, expected);
+    assert_eq!(log[0]["resumed"], resumed);
+    if posts > 0 {
+        let result = log.last().unwrap();
+        assert_eq!(result["status"], "done");
+        assert_eq!(result["usage"]["model_calls"], calls);
+        assert_eq!(
+            result["usage"]["cost_usd"],
+            (calls * (calls + 1) / 2) as f64 / 100.0
+        );
+    }
+    let exits = log
+        .iter()
+        .filter(|e| e["type"] == "sigil_graph" && e["exit"] == "success")
+        .count();
+    assert_eq!(exits, usize::from(graph && posts > 0));
+    exits as u64
+}
+
+#[test]
+fn goal_lifecycle() {
+    use wait_timeout::ChildExt;
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        let f = setup();
+        let mut id = String::new();
+        let mut wire = Vec::new();
+        let mut journal = Vec::new();
+        let mut items = Vec::new();
+        let mut messages = Vec::new();
+        // Command, POST count, expected saved objective/status/units/budget/calls/cents.
+        let steps = [
+            ("/goal --budget 135 inspect alpha", 1, [1, 2, 27, 135, 1, 1]),
+            (
+                "/goal --budget 54 reject this substitution",
+                0,
+                [1, 2, 27, 135, 1, 1],
+            ),
+            ("/goal edit   verify beta  ", 0, [2, 2, 27, 135, 1, 1]),
+            ("/goal resume", 2, [2, 3, 81, 135, 3, 6]),
+            ("/goal edit audit gamma", 1, [3, 3, 108, 135, 4, 10]),
+            ("/goal --budget 54 review delta", 2, [4, 4, 54, 54, 6, 21]),
+            ("/goal resume", 0, [4, 4, 54, 54, 6, 21]),
+            ("/goal clear", 0, [0, 0, 0, 0, 6, 21]),
+            (
+                "/goal --budget 90 reject this overrun",
+                0,
+                [0, 0, 0, 0, 6, 21],
+            ),
+        ];
+        for (index, (command, expected_posts, expected)) in steps.into_iter().enumerate() {
+            let step = index + 1;
+            let mut args = vec![
+                "--max-turns",
+                "4",
+                "--timeout-s",
+                "12",
+                "--max-cost-usd",
+                if step == 9 { "0.21" } else { "1.00" },
+            ];
+            if graph {
+                args.extend(["--session-program", GRAPH]);
+            } else {
+                args.extend(["--context-policy", "full"]);
+            }
+            if step > 1 {
+                args.extend(["--resume", id.as_str()]);
+            }
+            let mut child = plain(&f, &args, command);
+            let start = wire.len();
+            let mut rooms = [0; 2];
+            let mut prefix = lifecycle_input(items.clone());
+            let call_id = format!("decision{step}");
+            let decision = if step == 1 { "paused" } else { "complete" };
+            let mut held = None;
+            for (turn, room) in rooms.iter_mut().take(expected_posts).enumerate() {
+                let prior = expected[2] - 27 * (expected_posts - turn) as u64;
+                let (req, left, active) = lifecycle_request(
+                    &f,
+                    &mut wire,
+                    &prefix,
+                    expected[0],
+                    prior,
+                    expected[3],
+                    turn != 0,
+                );
+                *room = left;
+                if turn == 0 {
+                    held = Some(active);
+                }
+                prefix = wire.last().unwrap()["input"].as_array().unwrap().clone();
+                let mut answer = if turn + 1 < expected_posts {
+                    measured(text("checked the first part"))
+                } else {
+                    update(&call_id, decision)
+                };
+                answer["usage"]["cost_usd"] = json!(wire.len() as f64 / 100.0);
+                prefix.push(answer["output"][0].clone());
+                reply(req, 200, answer);
+            }
+            if child
+                .wait_timeout(Duration::from_secs(6))
+                .unwrap()
+                .is_none()
+            {
+                let _ = child.kill();
+                child.wait().unwrap();
+                panic!("extra request or stalled lifecycle step {step}");
+            }
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success() && f.server.try_recv().unwrap().is_none());
+            let stdout = String::from_utf8(out.stdout).unwrap();
+            let stderr = String::from_utf8(out.stderr).unwrap();
+            let denial = [
+                "An unfinished goal exists. Use /goal edit OBJECTIVE or /goal clear first",
+                "Goal token budget exhausted. Use /goal clear before starting over",
+                "Reached cost limit of $0.21",
+            ]
+            .iter()
+            .position(|m| stderr.contains(&format!("/goal failed, {m}")))
+            .map_or(0, |i| i + 1);
+            assert_eq!(
+                denial,
+                match step {
+                    2 => 1,
+                    7 => 2,
+                    9 => 3,
+                    _ => 0,
+                }
+            );
+            assert_eq!(
+                stderr.matches("/goal failed,").count(),
+                usize::from(denial != 0)
+            );
+            if step == 3 {
+                assert!(stdout.contains("Objective: verify beta"));
+            }
+            if step == 8 {
+                assert!(stdout.contains("Goal cleared."));
+            }
+            let dir = session(&f);
+            if step == 1 {
+                id = dir.file_name().unwrap().to_str().unwrap().to_owned();
+            }
+            assert!(dir == f.home.path().join("sessions").join(&id));
+            assert_eq!(
+                fs::read_dir(f.home.path().join("sessions"))
+                    .unwrap()
+                    .count(),
+                1
+            );
+            let meta = metadata(&f);
+            let snapshot = lifecycle_snapshot(&meta);
+            assert_eq!(snapshot, expected);
+            assert!(meta["session_id"] == wire[0]["prompt_cache_key"]);
+            let posts = wire.len() - start;
+            assert_eq!(posts, expected_posts);
+            let log = pending_goal_log(&f);
+            let added = log
+                .strip_prefix(journal.as_slice())
+                .expect("journal prefix changed");
+            assert!(added[0]["id"] == id);
+            let exits = lifecycle_log(added, graph, wire.len(), posts, step > 1);
+            let next = lifecycle_items(&f);
+            assert!(next.starts_with(&items));
+            let normalized = lifecycle_input(next.clone());
+            let turns: Vec<Value> =
+                serde_json::from_slice(&fs::read(dir.join("messages.json")).unwrap()).unwrap();
+            assert!(turns.starts_with(&messages));
+            assert_eq!(turns.len(), messages.len() + usize::from(posts != 0));
+            if posts == 0 {
+                assert!(next == items);
+            } else {
+                let Some([result]) = normalized.strip_prefix(prefix.as_slice()) else {
+                    panic!("expected a single committed tool result")
+                };
+                assert_eq!(result["type"], "function_call_output");
+                assert!(result["call_id"] == call_id);
+                let preview: Value =
+                    serde_json::from_str(result["output"].as_str().unwrap()).unwrap();
+                for key in ["objective", "status", "tokens_used", "token_budget"] {
+                    assert!(preview[key] == meta["thread_goal"][key]);
+                }
+                assert_eq!(preview["remaining_tokens"], expected[3] - expected[2]);
+                let begin = added.iter().find(|e| e["type"] == "tool_start").unwrap();
+                assert!(begin["name"] == "update_goal" && begin["call_id"] == call_id);
+                let arguments: Value =
+                    serde_json::from_str(begin["args"].as_str().unwrap()).unwrap();
+                assert_eq!(arguments, json!({"status":decision}));
+                let end = added.iter().find(|e| e["type"] == "tool_end").unwrap();
+                assert!(end["call_id"] == call_id && end["result"] == result["output"]);
+                let prompt = &wire[start]["input"][items.len()]["content"][0]["text"];
+                assert!(added[1]["text"] == *prompt && turns.last().unwrap()["text"] == *prompt);
+                assert_eq!(turns.last().unwrap()["items"], items.len());
+            }
+            let usage: Vec<_> = log.iter().filter(|e| e["type"] == "usage").collect();
+            let mut stamps = Vec::new();
+            for (i, e) in usage.iter().enumerate() {
+                let stamp = e["billing_id"].as_str().unwrap();
+                assert!(!stamp.is_empty() && !stamps.contains(&stamp));
+                stamps.push(stamp);
+                assert_eq!(e["turn"], i + 1);
+                assert_eq!(e["cost_usd"], (i + 1) as f64 / 100.0);
+                assert_eq!(e["usage_complete"], true);
+                assert_eq!(e["cache_measured"], true);
+            }
+            assert_eq!(usage.len(), wire.len());
+            assert!(meta["last_billing_id"] == *stamps.last().unwrap());
+            assert!(
+                meta["billing_receipt"].is_null()
+                    && !dir.join(".state/pending.json").try_exists().unwrap()
+            );
+            for (key, each) in [
+                ("input_tokens", 100),
+                ("cached_tokens", 80),
+                ("cache_write_tokens", 5),
+                ("output_tokens", 7),
+            ] {
+                assert_eq!(meta[key], each * wire.len());
+                assert!(usage.iter().all(|e| e[key] == each));
+            }
+            assert_eq!(meta["usage_complete"], true);
+            assert_eq!(meta["transcript_edits"], 0);
+            assert_eq!(meta["tool_calls"], turns.len());
+            assert_eq!(meta["bash_calls"], 0);
+            let mut row = vec![graph.into(), step as u64, posts as u64, denial as u64];
+            row.extend(snapshot);
+            row.extend(rooms);
+            row.extend([usage.len() as u64, exits]);
+            row.extend(held.map_or([0; 3], |m| [m[2], m[4], m[5]]));
+            rows.push(row);
+            journal = log;
+            items = next;
+            messages = turns;
+        }
+    }
+    design::observe("goalLifecycle.json", &rows);
+}

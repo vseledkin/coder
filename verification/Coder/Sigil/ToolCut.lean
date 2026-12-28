@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Journal
 
 /-! A single reserved, complete, permitted tool call and one process exit.
@@ -35,7 +36,7 @@ def reopen (s : Snapshot) (grant : Bool) : Snapshot :=
   if s.merged then s else
     {s with tool := step s.tool (.resume grant), posted := true, merged := true}
 
-def recoveredCharge (s : Snapshot) := (!s.merged && !s.posted).toNat
+@[coder_level 0] def recoveredCharge (s : Snapshot) := (!s.merged && !s.posted).toNat
 
 theorem exactly_once (s : Snapshot) (valid : s.merged → s.posted) (grant : Bool) :
     s.posted.toNat + recoveredCharge s = 1 ∧ recoveredCharge (reopen s grant) = 0 := by

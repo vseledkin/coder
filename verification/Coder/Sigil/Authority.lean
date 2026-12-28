@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Session
 import Coder.Sigil.Hosts
 import Coder.Sigil.ToolCut
@@ -9,10 +10,10 @@ namespace Coder.SigilAuthority
 open SigilSession SigilHosts BashGrants
 
 -- Even a request to enable Bash cannot unlock a reviewed session.
-def tools (c : Chat) (k id : Nat) (pick : Option Bool) :=
+@[coder_level 3] def tools (c : Chat) (k id : Nat) (pick : Option Bool) :=
   menu c k id true (admit {bash := true}) true pick
 
-theorem locked (c : Chat) (k id : Nat) (pick : Option Bool) :
+@[coder_level 3] theorem locked (c : Chat) (k id : Nat) (pick : Option Bool) :
     tools c k id pick = c :=
   no_consent _ _ _ _ _ _ _ (.inl rfl)
 
@@ -21,14 +22,14 @@ structure Load where
   replay : History
   registered : Bool
 
-def load (history : History) (servers : Bool) : Load :=
+@[coder_level 1] def load (history : History) (servers : Bool) : Load :=
   if admit {editorTools := servers} then ⟨false, history, servers⟩ else ⟨true, [], false⟩
 
-theorem no_leak (history : History) :
+@[coder_level 1] theorem no_leak (history : History) :
     load history true = ⟨true, [], false⟩ ∧ load history false = ⟨false, history, false⟩ :=
   ⟨rfl, rfl⟩
 
-def row : List Nat :=
+@[coder_level 3] def row : List Nat :=
   let c := tools ⟨fun _ => none, false⟩ 1 1 (some true)
   let chat := run .graph 1 [(1, .submit 2), (1, .answer 3)]
   let bad := load chat.common.saved true
@@ -39,12 +40,12 @@ def row : List Nat :=
 
 -- The pending tail belongs to the *previous* native prompt. The current
 -- invocation controls the advertised tool set, even on a stale tail.
-def handoff (point : Nat) (grants : Grants) : List Nat :=
+@[coder_level 3] def handoff (point : Nat) (grants : Grants) : List Nat :=
   let grant := enabled grants (graphSelection 1 1 false)
   let chat := run .graph 1 [(1, .submit 2), (1, .answer 3)]
   SigilToolCut.observe point grant ++ [grant.toNat, chat.exits.count .success]
 
-theorem no_inheritance (point : Nat) (grants : Grants) :
+@[coder_level 3] theorem no_inheritance (point : Nat) (grants : Grants) :
     handoff point grants = SigilToolCut.row point ++ [0, 1] := by
   dsimp only [handoff]
   rw [(grant_isolation grants 1 1 false).1, SigilToolCut.recovery_independent]
@@ -52,6 +53,6 @@ theorem no_inheritance (point : Nat) (grants : Grants) :
 
 end Coder.SigilAuthority
 
-def Coder.sigilAuthority := [SigilAuthority.row]
+@[coder_level 3] def Coder.sigilAuthority := [SigilAuthority.row]
 
-def Coder.sigilHandoff := (List.range 7).map fun i => SigilAuthority.handoff (i+1) (fun _ => none)
+@[coder_level 3] def Coder.sigilHandoff := (List.range 7).map fun i => SigilAuthority.handoff (i+1) (fun _ => none)

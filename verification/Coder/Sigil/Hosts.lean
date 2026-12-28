@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Accounting
 import Coder.Interactive
 import Coder.SigilCoder
@@ -43,12 +44,12 @@ structure Session where
   common : Common := {}
   exits : List Exit := []
 
-def assistants (xs : History) := xs.filterMap fun
+@[coder_level 0] def assistants (xs : History) := xs.filterMap fun
   | .assistant n => some n
   | _ => none
 
 -- Observed input includes measured reads. No price is inferred from them.
-def reported : Accounting.Call :=
+@[coder_level 0] def reported : Accounting.Call :=
   {input := 40, cached := 8, output := 2, counted := true, charge := none}
 
 def engine (mode : Mode) (rs : List Agent.Reply) : Agent.Turn :=
@@ -62,7 +63,7 @@ theorem tool_free (mode : Mode) :
     engine mode [] = {} ∧ engine mode [.answer] = {status := .done, calls := 1} := by
   cases mode <;> exact ⟨rfl, rfl⟩
 
-def logExit (mode : Mode) (r : Stop) : List Exit :=
+@[coder_level 0] def logExit (mode : Mode) (r : Stop) : List Exit :=
   match mode, r with
   | .native, _ => []
   | .graph, .cancelled => [.loopbackFailure]
@@ -132,7 +133,7 @@ theorem durable_partial (mode : Mode) (key prompt text next : Nat) (h : text ≠
 -- An active stream is the sole possible gap between physical requests and
 -- results. The graph journal mirrors every settled stop in order, including
 -- failure; the native journal never contains a graph exit.
-def Valid (mode : Mode) (s : Session) : Prop :=
+@[coder_invariant] def Valid (mode : Mode) (s : Session) : Prop :=
   let c := s.common
   c.requests.length = c.results.length + c.pending.isSome.toNat ∧
   c.usage.length = c.results.count .endTurn ∧

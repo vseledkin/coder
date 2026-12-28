@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Init
 
 /-! Interrupted single-summary compaction. The journal here projects only usage
@@ -147,7 +148,7 @@ def Cut.unanswered : Cut → Bool | .held => true | _ => false
 
 -- The exact remaining history is stronger than a prefix test: replay cannot
 -- duplicate the checkpoint or any previous answer, even on later restarts.
-structure Recovered (cut : Cut) (old : History) (i : Intent) (ts : List Turn) (s : State) : Prop where
+@[coder_invariant] structure Recovered (cut : Cut) (old : History) (i : Intent) (ts : List Turn) (s : State) : Prop where
   clean : Clean s
   history : s.history = cut.active old ++ ts.flatMap (fun t => [t.prompt, t.answer])
   archives : s.archives = if cut.forced then [old] else []

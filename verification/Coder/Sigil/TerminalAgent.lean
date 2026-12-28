@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Hosts
 import Coder.Sigil.ManualSession
 import Coder.Sigil.Workspace
@@ -12,9 +13,9 @@ open BashGrants (Chat Grants Selection)
 
 -- Eligibility here means permission to use the *native grant store*, not
 -- permission to run a shell. The graph has only the live terminal choice.
-def persistent : Mode → Bool | .native => true | .graph => false
+@[coder_level 0] def persistent : Mode → Bool | .native => true | .graph => false
 
-def select (g : Grants) (s : Selection) : Chat :=
+@[coder_level 1] def select (g : Grants) (s : Selection) : Chat :=
   ⟨BashGrants.write g s, BashGrants.enabled g s⟩
 
 def fresh (m : Mode) (key : Nat) (g : Grants) :=
@@ -29,13 +30,13 @@ def reload (m : Mode) (key : Nat) (g : Grants) :=
     | .graph => SigilSession.graphSelection key key false
     | .native => ⟨key,key,true,.revoke⟩)
 
-theorem menu_change (m : Mode) (key : Nat) (c : Chat) (on : Bool) :
+@[coder_level 1] theorem menu_change (m : Mode) (key : Nat) (c : Chat) (on : Bool) :
     (tools m key c on).active = on ∧
     tools .graph key c on = ⟨c.grants,on⟩ := by
   obtain ⟨g,active⟩ := c
   cases m <;> cases on <;> cases active <;> exact ⟨rfl,rfl⟩
 
-theorem grant_isolation (key : Nat) (g : Grants) (picks : List Bool) :
+@[coder_level 2] theorem grant_isolation (key : Nat) (g : Grants) (picks : List Bool) :
     let initial := fresh .graph key g
     let last := picks.foldl (tools .graph key) initial
     initial.active ∧ last.grants = g ∧ last.active = picks.getLast?.getD true ∧
@@ -91,7 +92,7 @@ def Trace.shell (t : Trace) (allow hidden : Bool) (id : Nat) : Trace :=
       saved := if shared then t.saved ++ [.shell id] else t.saved}
   else t
 
-theorem private_shell (t : Trace) (id : Nat) :
+@[coder_level 3] theorem private_shell (t : Trace) (id : Nat) :
     t.shell true true id = {t with effects := t.effects ++ [.localShell id]} ∧
     t.shell true false id = {t with
       effects := t.effects ++ [.localShell id], saved := t.saved ++ [.shell id]} ∧
@@ -104,7 +105,7 @@ def engine (m : Mode) (allow : Bool) (rs : List Agent.Reply) : Agent.Turn :=
 
 -- Every request here has one decoded envelope, including the Bash call
 -- whose shell will be interrupted. Posting ordinals span the restart.
-def Trace.post (t : Trace) (allow : Bool) (input : List Item) : Trace :=
+@[coder_level 3] def Trace.post (t : Trace) (allow : Bool) (input : List Item) : Trace :=
   {t with
     wire := t.wire ++ [⟨t.key,input,allow⟩],
     usage := Accounting.record t.usage (SigilProvider.usage t.usage.calls)}
@@ -135,7 +136,7 @@ def Trace.finish (t : Trace) (m : Mode) (allow : Bool) (text : Nat) : Trace :=
     done.answer m allow [.bash] (t.saved ++ [.wrote]) text
   else t
 
-def Trace.queue (t : Trace) (draft : Nat) : Trace :=
+@[coder_level 3] def Trace.queue (t : Trace) (draft : Nat) : Trace :=
   {t with composer := Draft.enter t.running [.text draft]}
 
 def Trace.escape (t : Trace) : Trace :=
@@ -146,7 +147,7 @@ def Trace.escape (t : Trace) : Trace :=
       composer := {draft := Draft.restore t.composer}}
   else t
 
-theorem cancel_once (t : Trace) (busy : t.running) (draft late : Nat) (m : Mode) (allow : Bool) :
+@[coder_level 3] theorem cancel_once (t : Trace) (busy : t.running) (draft late : Nat) (m : Mode) (allow : Bool) :
     let queued := t.queue draft
     let done := queued.escape
     queued.composer.queued = [.text draft] ∧ queued.composer.outbound = [] ∧
@@ -212,7 +213,7 @@ theorem native_agreement (key draft : Nat) (g : Grants) :
     interrupt .graph key g draft = interrupt .native key g draft ∧
     resume .graph key g draft = resume .native key g draft := ⟨rfl,rfl,rfl⟩
 
-def Counted (t : Trace) : Prop :=
+@[coder_level 3] def Counted (t : Trace) : Prop :=
   let n := t.wire.length
   t.usage.calls = n ∧ t.usage.input = 40 * n ∧ t.usage.output = 2 * n ∧
     t.usage.complete ∧ t.usage.cached = 8
@@ -223,11 +224,11 @@ theorem usage_totals (m : Mode) (key draft : Nat) (g : Grants) :
   cases m <;> exact ⟨SigilWorkspace.usage_totals 4, SigilWorkspace.usage_totals 1,
     SigilWorkspace.usage_totals 2⟩
 
-def Trace.offered (t : Trace) (n : Nat) := (t.wire[n]?.any (·.bash)).toNat
+@[coder_level 0] def Trace.offered (t : Trace) (n : Nat) := (t.wire[n]?.any (·.bash)).toNat
 
-def Trace.markers (t : Trace) (m : Mode) := (t.stops.flatMap (logExit m)).length
+@[coder_level 0] def Trace.markers (t : Trace) (m : Mode) := (t.stops.flatMap (logExit m)).length
 
-def Trace.manualMarkers (t : Trace) : Mode → Nat
+@[coder_level 0] def Trace.manualMarkers (t : Trace) : Mode → Nat
   | .graph => t.compact.length
   | .native => 0
 

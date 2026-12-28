@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Accounting
 import Coder.Retry
 import Coder.SigilCoder
@@ -15,16 +16,16 @@ structure Policy where
 
 -- Milliseconds. Only the unbounded, unadvised case uses the representative
 -- first backoff; its jitter cannot affect eligibility in these fixtures.
-def delay (advice : Option Nat) := advice.getD 200
+@[coder_level 0] def delay (advice : Option Nat) := advice.getD 200
 
-def eligible (advice cap : Option Nat) (spent streams : Nat) (fresh : Bool) : Retry.Step :=
+@[coder_level 1] def eligible (advice cap : Option Nat) (spent streams : Nat) (fresh : Bool) : Retry.Step :=
   if Retry.fits cap spent (delay advice) then
     Retry.next .server fresh false advice.isSome (0 < streams) false
   else .stop
 
 -- Maximum ordered retry events for a persistent server fault. Each stream
 -- retry opens a new batch with one request retry, but does not reset spent.
-def schedule (advice cap : Option Nat) (spent streams : Nat) : List Layer :=
+@[coder_level 2] def schedule (advice cap : Option Nat) (spent streams : Nat) : List Layer :=
   if eligible advice cap spent streams true = .request then
     .request :: match streams with
     | 0 => []
@@ -35,7 +36,7 @@ def schedule (advice cap : Option Nat) (spent streams : Nat) : List Layer :=
       else []
   else []
 
-theorem retry_bounds (advice cap : Option Nat) (spent streams : Nat) :
+@[coder_level 2] theorem retry_bounds (advice cap : Option Nat) (spent streams : Nat) :
     let es := schedule advice cap spent streams
     es.count .stream ≤ streams ∧ es.count .request ≤ es.count .stream + 1 ∧
     es.length ≤ 2 * streams + 1 := by
@@ -49,14 +50,14 @@ theorem retry_bounds (advice cap : Option Nat) (spent streams : Nat) :
       split <;> simp <;> omega
     · simp
 
-private theorem allowed_wait (advice : Option Nat) (cap spent streams : Nat) (fresh : Bool)
+@[coder_level 1] private theorem allowed_wait (advice : Option Nat) (cap spent streams : Nat) (fresh : Bool)
     (h : eligible advice (some cap) spent streams fresh ≠ .stop) : spent + delay advice ≤ cap := by
   unfold eligible at h
   split at h
   · rename_i fits; simpa [Retry.fits] using fits
   · contradiction
 
-theorem wait_limit (advice : Option Nat) (cap spent streams : Nat) (h : spent ≤ cap) :
+@[coder_level 2] theorem wait_limit (advice : Option Nat) (cap spent streams : Nat) (h : spent ≤ cap) :
     spent + (schedule advice (some cap) spent streams).length * delay advice ≤ cap := by
   induction streams generalizing spent with
   | zero =>
@@ -80,7 +81,7 @@ theorem wait_limit (advice : Option Nat) (cap spent streams : Nat) (h : spent �
       · simpa using fits
     · simpa using h
 
-theorem advised_exhaustion (ms spent streams : Nat) :
+@[coder_level 2] theorem advised_exhaustion (ms spent streams : Nat) :
     let es := schedule (some ms) none spent streams
     es.count .request = streams + 1 ∧ es.count .stream = streams := by
   induction streams generalizing spent with
@@ -92,7 +93,7 @@ theorem advised_exhaustion (ms spent streams : Nat) :
       rw [schedule]; rfl
     simp [step, ih.1, ih.2]
 
-theorem unadvised_stops (spent streams : Nat) : schedule none none spent streams = [.request] := by
+@[coder_level 2] theorem unadvised_stops (spent streams : Nat) : schedule none none spent streams = [.request] := by
   cases streams <;> rfl
 
 inductive Reply
@@ -100,7 +101,7 @@ inductive Reply
 
 -- Assistant entries in the journal. A refusal discards even a text block
 -- that preceded the refusal in the same completed provider envelope.
-def Reply.visible : Reply → List String
+@[coder_level 0] def Reply.visible : Reply → List String
   | .cutoff text | .answer text => [text]
   | .refusal _ | .malformed => []
 
@@ -110,14 +111,14 @@ structure Exchange where
 
 -- A rate-limited attempt with a delay is a stream retry, even on HTTP
 -- without SSE. It cannot spend the per-batch server-error request allowance.
-def throttled (ms : Nat) (cap : Option Nat) (spent : Nat) : Nat → List Layer
+@[coder_level 2] def throttled (ms : Nat) (cap : Option Nat) (spent : Nat) : Nat → List Layer
   | 0 => []
   | n + 1 =>
     if Retry.fits cap spent ms && Retry.next .stream true false true true false == .stream then
       .stream :: throttled ms cap (spent + ms) n
     else []
 
-theorem throttle_budget (ms : Nat) (cap : Option Nat) (spent streams : Nat) :
+@[coder_level 2] theorem throttle_budget (ms : Nat) (cap : Option Nat) (spent streams : Nat) :
     let es := throttled ms cap spent streams
     es.count .request = 0 ∧ es.length ≤ streams ∧
     (∀ n ∈ cap, spent ≤ n → spent + es.length * ms ≤ n) := by
@@ -155,7 +156,7 @@ def http (code : Nat) (p : Policy) (advice : Option Nat) (after : Option Reply) 
   | none => {retries := es}
   | some r => if es.isEmpty then {} else {retries := es.take 1, reply := some r}
 
-theorem permanent (p : Policy) (advice : Option Nat) (after : Option Reply) :
+@[coder_level 1] theorem permanent (p : Policy) (advice : Option Nat) (after : Option Reply) :
     http 400 p advice after = {} ∧ http 401 p advice after = {} := by
   cases after <;> exact ⟨rfl, rfl⟩
 

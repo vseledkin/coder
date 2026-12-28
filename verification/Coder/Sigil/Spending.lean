@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Followup
 import Coder.SigilCoder
 
@@ -12,24 +13,24 @@ structure Receipt where
   measured : Bool := true
 
 -- Prompt IDs 1 and 2. The extra send for an empty answer belongs to 1.
-def retry (cap : Option Nat) (blank : Bool) (s : Session) : Session :=
+@[coder_level 1] def retry (cap : Option Nat) (blank : Bool) (s : Session) : Session :=
   if blank then submit cap s ⟨1, some 1⟩ else s
 
-theorem blocked_across_restart (cap : Option Nat) (s : Session) (blank : Bool)
+@[coder_level 2] theorem blocked_across_restart (cap : Option Nat) (s : Session) (blank : Bool)
     (blocked : policy cap s.spent ≠ .allow) :
     retry cap blank s = s ∧ submit cap (retry cap blank s) ⟨2, some 1⟩ = s := by
   cases blank <;> simp [retry, submit, blocked]
 
-theorem retry_requires_room (limit : Nat) (s : Session)
+@[coder_level 1] theorem retry_requires_room (limit : Nat) (s : Session)
     (sent : (retry (some limit) true s).prompts ≠ s.prompts) :
     ∃ total ∈ s.spent, total < limit :=
   safe_history limit [⟨1, some 1⟩] s sent
 
-theorem unpriced_no_retry (limit : Nat) (prior : List Nat) (blank : Bool) :
+@[coder_level 1] theorem unpriced_no_retry (limit : Nat) (prior : List Nat) (blank : Bool) :
     retry (some limit) blank ⟨none, prior⟩ = ⟨none, prior⟩ :=
   (blocked_across_restart (some limit) ⟨none, prior⟩ blank (by simp [policy, rules, Pattern.test])).1
 
-def code : Decision → Nat
+@[coder_level 0] def code : Decision → Nat
   | .allow => 0
   | .reached => 1
   | .unknown => 2

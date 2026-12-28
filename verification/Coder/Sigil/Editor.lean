@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Binding
 import Coder.Startup
 import Coder.Sigil.Hosts
@@ -55,14 +56,14 @@ def acquire (s : Chat) (peer : Nat) (config : Option Nat) : Chat :=
       binding := Binding.remember s.binding marker}
   | _ => {s with busy := s.busy + 1}
 
-theorem busy_unchanged (s : Chat) (held : s.live.isSome) (peer : Nat) (config : Option Nat) :
+@[coder_level 1] theorem busy_unchanged (s : Chat) (held : s.live.isSome) (peer : Nat) (config : Option Nat) :
     acquire s peer config = {s with busy := s.busy + 1} := by
   simp [acquire, Startup.openTask, held]
 
-def target (s : Chat) (c : Connection) :=
+@[coder_level 1] def target (s : Chat) (c : Connection) :=
   Binding.resolve s.binding (if c.registered then .active else .unrelated)
 
-theorem server_owned (s : Chat) (peer config : Nat) (free : s.live = none)
+@[coder_level 3] theorem server_owned (s : Chat) (peer config : Nat) (free : s.live = none)
     (later : List Binding.Marker) (current : Binding.Marker) :
     let loaded := acquire s peer (some config)
     loaded.live = some ⟨peer,true,0,false,0⟩ ∧ loaded.binding = .owned ∧
@@ -198,7 +199,7 @@ theorem resume (mode : Mode) (key peer prompt text : Nat) (t : Trace) (cfg : Opt
 
 -- One posting per decoded request, indexed across reloads. The first has
 -- eight measured reads and all later reports measure zero; none is priced.
-def Valid (key : Nat) (t : Trace) : Prop :=
+@[coder_invariant, coder_level 3] def Valid (key : Nat) (t : Trace) : Prop :=
   t.usage = SigilWorkspace.ledger t.wire.length ∧
   ∀ r ∈ t.wire, r.cacheKey = key ∧ r.bash
 
@@ -235,7 +236,7 @@ theorem usage_totals (mode : Mode) (key : Nat) (es : List Event) :
   exact SigilWorkspace.usage_totals _
 
 -- Only the lease holder may release, cancel, or advance the worker.
-theorem owner_only (mode : Mode) (key peer : Nat) (t : Trace) (c : Connection)
+@[coder_level 1] theorem owner_only (mode : Mode) (key peer : Nat) (t : Trace) (c : Connection)
     (owner : t.chat.live = some c) (other : peer ≠ c.owner) (a : Action)
     (notLoad : ∀ cfg, a ≠ .connect cfg) :
     step (engine mode) key t ⟨key,peer,a⟩ = t := by
@@ -266,17 +267,17 @@ theorem refresh (mode : Mode) (key peer cfg : Nat) (t : Trace) (c : Connection)
     loaded.wire = t.wire ∧ loaded.usage = t.usage := by
   simp [step, route, owner, act, idle, acquire, Startup.openTask]
 
-def Trace.starts (t : Trace) := (t.chat.updates.filter fun
+@[coder_level 0] def Trace.starts (t : Trace) := (t.chat.updates.filter fun
   | .start => true | _ => false).length
 
-def Trace.ends (t : Trace) := t.chat.updates.filterMap fun
+@[coder_level 0] def Trace.ends (t : Trace) := t.chat.updates.filterMap fun
   | .finish out => some out | _ => none
 
-def Trace.stops (t : Trace) := t.chat.updates.filterMap fun
+@[coder_level 0] def Trace.stops (t : Trace) := t.chat.updates.filterMap fun
   | .result stop => some stop | _ => none
 
 -- Observe only the new output at the end of each followup on the wire.
-def Trace.counts (t : Trace) := t.wire.filterMap fun r =>
+@[coder_level 0] def Trace.counts (t : Trace) := t.wire.filterMap fun r =>
   match r.input.getLast? with
   | some (.output (.count n)) => some n
   | _ => none

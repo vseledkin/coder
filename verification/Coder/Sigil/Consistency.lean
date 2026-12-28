@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Activation
 import Coder.Sigil.Guards
 import Coder.SigilCoder
@@ -10,13 +11,13 @@ open Sigil Agent
 
 -- Normalize the graph's < guard to [0, threshold). The coverage test is
 -- finite; equivalence to the existing routing model is for every count.
-def retryArms : List (Arm Target) := [⟨0, some threshold, .turn⟩]
+@[coder_level 0] def retryArms : List (Arm Target) := [⟨0, some threshold, .turn⟩]
 
-theorem normalized_retry (n : Nat) :
+@[coder_level 1] theorem normalized_retry (n : Nat) :
     route (table retryArms (some .failEmpty)) n = route emptyEdges n := by
   simp [route, Edges.enabled, table, retryArms, Arm.test, emptyEdges, List.filterMap_cons]
 
-theorem coverage_examples :
+@[coder_level 1] theorem coverage_examples :
     covered retryArms (some .failEmpty) = true ∧
     covered ([⟨0, some 3, true⟩, ⟨2, none, false⟩] : List (Arm Bool)) none = false ∧
     covered ([⟨0, some 2, true⟩, ⟨3, none, false⟩] : List (Arm Bool)) none = false := by decide
@@ -41,7 +42,7 @@ theorem retry_claim_iff (limit : Nat) (allow : Bool) (t : Turn) (l next : Ledger
   simp only [claim_iff, Ready, retry_signal_iff limit allow t a.visit active room, and_assoc]
 
 -- An arbitrary suffix, including a later answer, cannot undo the third blank.
-theorem third_empty_stops (limit : Nat) (allow : Bool) (rest : List Reply)
+@[coder_level 2] theorem third_empty_stops (limit : Nat) (allow : Bool) (rest : List Reply)
     (room : 3 ≤ limit) :
     (Reply.empty :: .empty :: .empty :: rest).foldl (advance limit allow) {} =
       ⟨.error, 3, 0, 0, 3⟩ := by

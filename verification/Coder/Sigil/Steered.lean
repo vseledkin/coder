@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Steering
 
 /-! A successful socket exchange can still end in a refused model turn.
@@ -9,10 +10,10 @@ open Steering
 def events (split : Bool) : List Event :=
   [.send,.send,.send,.ack true,.ack true] ++ (if split then [.next] else []) ++ [.ack true,.next]
 
-theorem all_once (split : Bool) : consumed (run (events split)) true = [0,1,2] ∧
+@[coder_level 2] theorem all_once (split : Bool) : consumed (run (events split)) true = [0,1,2] ∧
     returned (run (events split)) true = [] := by cases split <;> decide
 
-theorem no_rollback_on_refusal (split : Bool) (i : Nat) :
+@[coder_level 2] theorem no_rollback_on_refusal (split : Bool) (i : Nat) :
     i ∈ consumed (run (events split)) true → i ∉ returned (run (events split)) true := by
   simp [(all_once split).2]
 

@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /- One tool slot in a saved turn. Only the process that reserved the
    slot can launch it. Recovery of the placeholder reports interruption. -/
 namespace Coder.Journal
@@ -12,7 +13,7 @@ structure State where
   permission : Bool
   executions : Nat := 0
 
-def step (s : State) : Event → State
+@[coder_level 1] def step (s : State) : Event → State
   | .reserve => if s.slot = .fresh then {s with slot := .pending} else s
   | .launch =>
     if s.slot = .pending ∧ s.permission then
@@ -23,10 +24,10 @@ def step (s : State) : Event → State
     let slot := if s.slot = .pending ∨ s.slot = .launched then .interrupted else s.slot
     {s with slot, permission := grant}
 
-def Valid (s : State) : Prop :=
+@[coder_invariant, coder_level 1] def Valid (s : State) : Prop :=
   s.executions ≤ 1 ∧ (s.slot = .fresh ∨ s.slot = .pending → s.executions = 0)
 
-theorem preserves (s : State) (e : Event) (h : Valid s) : Valid (step s e) := by
+@[coder_level 1] theorem preserves (s : State) (e : Event) (h : Valid s) : Valid (step s e) := by
   cases e <;> simp [step, Valid] <;> unfold Valid at h <;> grind
 
 theorem at_most_once (grant : Bool) (events : List Event) :
@@ -37,7 +38,7 @@ theorem at_most_once (grant : Bool) (events : List Event) :
   | nil => exact fun _ h => h
   | cons e es ih => exact fun s h => ih _ (preserves s e h)
 
-theorem permission_on_resume (s : State) (grant : Bool) :
+@[coder_level 1] theorem permission_on_resume (s : State) (grant : Bool) :
     (step s (.resume grant)).permission = grant := rfl
 
 theorem no_replay (s : State) (h : s.slot = .pending ∨ s.slot = .launched)
@@ -58,10 +59,10 @@ structure Totals where
   tools : Nat := 0
   bash : Nat := 0
 
-def record (t : Totals) (exitCode : Bool) : Totals :=
+@[coder_level 0] def record (t : Totals) (exitCode : Bool) : Totals :=
   ⟨t.tools + 1, t.bash + exitCode.toNat⟩
 
-theorem completed_prefix (t : Totals) (xs : List Bool) :
+@[coder_level 0] theorem completed_prefix (t : Totals) (xs : List Bool) :
     xs.foldl record t = ⟨t.tools + xs.length, t.bash + xs.count true⟩ := by
   induction xs generalizing t with
   | nil => rfl
@@ -79,17 +80,17 @@ inductive Recovery
 inductive Rule | stale | complete
 def rules : List Rule := [.stale, .complete]
 
-def Rule.check (same : Bool) (t b : Option Nat) : Rule → Option Recovery
+@[coder_level 1] def Rule.check (same : Bool) (t b : Option Nat) : Rule → Option Recovery
   | .stale => if same then none else some .stale
   | .complete => match same, t, b with
     | true, some x, some y => some (.restore x y)
     | _, _, _ => none
 
-def Rule.rust : Rule → String
+@[coder_level 0] def Rule.rust : Rule → String
   | .stale => "        (false, _, _) => Recovery::Stale,\n"
   | .complete => "        (true, Some(t), Some(b)) => Recovery::Restore(t, b),\n"
 
-def source : String :=
+@[coder_level 0] def source : String :=
   "//! Checkpoint selection checked against Coder.Journal in Lean.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\n" ++
   "pub(super) enum Recovery {\n    Stale,\n    Legacy,\n    Restore(u64, u64),\n}\n\n" ++
@@ -108,7 +109,7 @@ structure Ledger where
   totals : Totals
   replies : Nat
 
-def select (g : Nat) (p : Pending) : Recovery :=
+@[coder_level 1] def select (g : Nat) (p : Pending) : Recovery :=
   (rules.findSome? (Rule.check (g == p.generation) p.tools p.bash)).getD .legacy
 
 def recover (s : Ledger) (p : Pending) : Ledger :=

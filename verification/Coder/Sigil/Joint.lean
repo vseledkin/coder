@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Progress
 import Coder.Sigil.Queue
 
@@ -63,15 +64,15 @@ theorem accounting (socket : Socket) (more : Nat) :
 
 -- At a poll, i counts silent tools since the ordinary drain. Until the
 -- budget is exhausted each posted note accounts for one full interval.
-private def aligned (i : Nat) (s : Trace) : Prop :=
+@[coder_invariant, coder_level 2] private def aligned (i : Nat) (s : Trace) : Prop :=
   let r := s.reminder
   s.journal.length = r.sent ∧ r.sent ≤ Progress.budget ∧ r.sent * Progress.threshold ≤ i ∧
     (r.sent < Progress.budget → i = r.sent * Progress.threshold + r.silent ∧
       r.silent ≤ Progress.threshold)
 
-def cumulative (i : Nat) := min (i / Progress.threshold) Progress.budget
+@[coder_level 0] def cumulative (i : Nat) := min (i / Progress.threshold) Progress.budget
 
-private theorem poll_step (i : Nat) (s : Trace) (h : aligned i s) :
+@[coder_level 2] private theorem poll_step (i : Nat) (s : Trace) (h : aligned i s) :
     let p := progress true s
     p.journal.length = cumulative i ∧
       aligned (i + 1) (completeTool true false (exchange false p)) := by
@@ -80,7 +81,7 @@ private theorem poll_step (i : Nat) (s : Trace) (h : aligned i s) :
     Progress.budget] at h ⊢
   split <;> by_cases early : s.reminder.silent < 5 <;> simp_all <;> omega
 
-private theorem silent_tail (more i : Nat) (s : Trace) (h : aligned i s) :
+@[coder_level 2] private theorem silent_tail (more i : Nat) (s : Trace) (h : aligned i s) :
     let t := run true false (more + 1) (List.replicate more false) s
     t.requests = s.requests ++ (List.range' i (more + 1)).map cumulative ∧
     t.journal.length = cumulative (i + more) := by

@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Full
 
 /-! Text-only loopback. One provider response is admitted at a time. Its
@@ -11,36 +12,36 @@ structure Ledger where
   pending : Bool := false
   deriving DecidableEq
 
-def valid (l : Ledger) := l.settled + l.pending.toNat = l.received
+@[coder_invariant, coder_level 1] def valid (l : Ledger) := l.settled + l.pending.toNat = l.received
 
-def receive (l : Ledger) : Option Ledger :=
+@[coder_level 1] def receive (l : Ledger) : Option Ledger :=
   if l.pending then none else some {l with received := l.received + 1, pending := true}
 
-def settle (l : Ledger) : Ledger :=
+@[coder_level 1] def settle (l : Ledger) : Ledger :=
   if l.pending then {l with settled := l.settled + 1, pending := false} else l
 
-theorem admit (l n : Ledger) (h : valid l) (ok : receive l = some n) :
+@[coder_level 1] theorem admit (l n : Ledger) (h : valid l) (ok : receive l = some n) :
     valid n ∧ receive n = none := by
   cases l with | mk r s p => cases p <;> simp [receive] at ok <;> subst n <;> simp_all [valid, receive]
 
-theorem close_once (l : Ledger) (h : valid l) :
+@[coder_level 1] theorem close_once (l : Ledger) (h : valid l) :
     (settle l).settled = l.received ∧ settle (settle l) = settle l := by
   cases l with | mk r s p => cases p <;> simp_all [settle, valid]
 
 -- Native Full and the interpreter must expose the same transcript length
 -- at every request. Empty replies add nothing; a cutoff appends its partial
 -- answer and a developer continuation note. A fresh user input costs one item.
-def added : Agent.Reply → Nat
+@[coder_level 0] def added : Agent.Reply → Nat
   | .empty => 0
   | .cutoff => 2
   | .answer => 1
   | _ => 0 -- tools are rejected by this host
 
-def history (n : Nat) : List Agent.Reply → List Nat
+@[coder_level 0] def history (n : Nat) : List Agent.Reply → List Nat
   | [] => [n]
   | r :: rs => n :: history (n + added r) rs
 
-theorem history_count (n : Nat) (rs : List Agent.Reply) :
+@[coder_level 0] theorem history_count (n : Nat) (rs : List Agent.Reply) :
     (history n rs).length = rs.length + 1 := by
   induction rs generalizing n with
   | nil => rfl

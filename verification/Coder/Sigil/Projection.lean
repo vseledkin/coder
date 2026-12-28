@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.ContextPolicies
 import Coder.Sigil.Compaction
 
@@ -6,9 +7,9 @@ open SigilCompaction
 
 -- The one-shot latch is per invocation, not per task directory. A second
 -- marker is parsed as a note with empty visible output, not a second grant.
-def mayRecall (used marker : Bool) := marker && !used
+@[coder_level 1] def mayRecall (used marker : Bool) := marker && !used
 
-theorem not_twice (used marker next : Bool) (h : mayRecall used marker = true) :
+@[coder_level 1] theorem not_twice (used marker next : Bool) (h : mayRecall used marker = true) :
     mayRecall (used || mayRecall used marker) next = false := by rw [h]; simp [mayRecall]
 
 def row (mode : Mode) (pinTooLarge marker : Bool) (spare := true) :=

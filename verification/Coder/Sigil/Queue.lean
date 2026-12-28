@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Steering
 
 /-! Loopback steering with one successful socket exchange and at most one
@@ -71,7 +72,7 @@ theorem cap (text : String) (pending : List Nat) :
     finish 1 .cutoff pending = ⟨[], pending, none⟩ := by simp [finish]
 
 -- The initial user prompt is "begin", not an ordinary queued submission.
-def trace (limit : Nat) (reply : Reply) : Trace :=
+@[coder_level 3] def trace (limit : Nat) (reply : Reply) : Trace :=
   if limit = 0 then ⟨[], List.range notes.length, none⟩ else
     let t := finish limit reply deferred
     {t with visits := [.drainReady initial.1, .request, .settled (.completed "first reply") steered,
@@ -108,7 +109,7 @@ def counts (vs : List Visit) : List Nat :=
   [vs.count .request, batches.length, batches.flatten.length,
     delivered.flatten.length + drained.flatten.length, delivered.length, drained.length]
 
-def noteCode (i : Nat) := if i == 1 then 4 else 3
+@[coder_level 0] def noteCode (i : Nat) := if i == 1 then 4 else 3
 
 def row (limit : Nat) (reply : Reply) : List Nat :=
   let t := trace limit reply

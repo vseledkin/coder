@@ -6,7 +6,7 @@ monetary prices. Counts are normalized at the existing cache partition; an
 absent read count uses the conservative upper bound, not a claim of zero hits. -/
 namespace Coder.Goal
 
-inductive Status | active | paused | blocked | usageLimited | budgetLimited | complete
+@[coder_level 0] inductive Status | active | paused | blocked | usageLimited | budgetLimited | complete
   deriving DecidableEq
 
 structure State where
@@ -17,10 +17,10 @@ structure State where
   turn : Nat := 1
   deriving DecidableEq
 
-inductive Update | progress | pause | blocked | complete
+@[coder_level 0] inductive Update | progress | pause | blocked | complete
   deriving DecidableEq
 
-def units (c : Pricing.Counts) (out : Nat) : Option Nat := do
+@[coder_level 0] def units (c : Pricing.Counts) (out : Nat) : Option Nat := do
   let [plain, _, short, extended] ← Pricing.split c | none
   return plain + short + extended + out
 
@@ -30,11 +30,11 @@ def units (c : Pricing.Counts) (out : Nat) : Option Nat := do
   unfold Pricing.Valid at valid
   omega
 
-theorem unknown_reads_bound (c : Pricing.Counts) (out : Nat) (valid : Pricing.Valid c) :
+@[coder_level 0] theorem unknown_reads_bound (c : Pricing.Counts) (out : Nat) (valid : Pricing.Valid c) :
     (units c out).getD 0 ≤ c.input + out := by
   rw [cache_partition _ _ valid]; simp
 
-def settle (g : State) (amount : Option Nat) (u : Update) : State :=
+@[coder_level 1] def settle (g : State) (amount : Option Nat) (u : Update) : State :=
   if g.status ≠ .active then g else
     let used := g.used + amount.getD 0
     let status := if g.budget.any (· ≤ used) then Status.budgetLimited
@@ -46,12 +46,12 @@ def settle (g : State) (amount : Option Nat) (u : Update) : State :=
         | .progress => .active
     {g with used, status}
 
-theorem budget_first (g : State) (n cap : Nat) (u : Update) (active : g.status = .active)
+@[coder_level 1] theorem budget_first (g : State) (n cap : Nat) (u : Update) (active : g.status = .active)
     (bounded : g.budget = some cap) (spent : cap ≤ g.used + n) :
     (settle g (some n) u).status = .budgetLimited := by
   simp [settle, active, bounded, spent]
 
-theorem missing_stops (g : State) (cap : Nat) (u : Update) (active : g.status = .active)
+@[coder_level 1] theorem missing_stops (g : State) (cap : Nat) (u : Update) (active : g.status = .active)
     (bounded : g.budget = some cap) : (settle g none u).status ≠ .active := by
   simp [settle, active, bounded]; split <;> simp
 
@@ -66,14 +66,14 @@ theorem stopped (g : State) (h : g.status ≠ .active) (events : List (Option Na
     g.used ≤ (settle g n u).used := by
   unfold settle; split <;> simp
 
-def reopen (g : State) : State :=
+@[coder_level 1] def reopen (g : State) : State :=
   if g.status = .active then {g with status := .paused} else g
 
-def resume (g : State) : State :=
+@[coder_level 1] def resume (g : State) : State :=
   if g.status = .complete ∨ g.status = .budgetLimited ∨ g.budget.any (· ≤ g.used) = true
   then g else {g with status := .active, turn := 1}
 
-theorem no_unattended_restart (g : State) : (reopen g).status ≠ .active := by
+@[coder_level 1] theorem no_unattended_restart (g : State) : (reopen g).status ≠ .active := by
   unfold reopen; split <;> simp_all
 
 theorem fresh_audit (g : State) (n : Option Nat) (b : g.status = .blocked)

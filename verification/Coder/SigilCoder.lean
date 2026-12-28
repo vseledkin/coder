@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil
 import Coder.Design
 
@@ -10,27 +11,27 @@ open Agent
 
 inductive Target | turn | queue | failEmpty
 
-def threshold : Nat := 3
+@[coder_level 0] def threshold : Nat := 3
 
-def emptyEdges : Sigil.Edges Nat Target :=
+@[coder_level 1] def emptyEdges : Sigil.Edges Nat Target :=
   ⟨[fun count => if count < threshold then some .turn else none], some .failEmpty⟩
 
 -- The implementation gate checks these two source lines, including the bound.
-def source : String :=
+@[coder_level 0] def source : String :=
   "    finish.empty      -> turn when finish.consecutive_empty < " ++ toString threshold ++
   "\n    finish.empty      -> fail EmptyReply otherwise\n"
 
-theorem empty_route (count : Nat) : Sigil.route emptyEdges count =
+@[coder_level 1] theorem empty_route (count : Nat) : Sigil.route emptyEdges count =
     some (if count < 3 then Target.turn else Target.failEmpty) := by
   by_cases h : count < 3 <;> simp [Sigil.route, Sigil.Edges.enabled, emptyEdges, threshold, h]
 
-def finish (r : Reply) (blanks : Nat) : Option Target :=
+@[coder_level 1] def finish (r : Reply) (blanks : Nat) : Option Target :=
   match r with
   | .answer => some .queue
   | .empty => Sigil.route emptyEdges blanks
   | .cutoff | .bash | .incomplete => some .turn
 
-def arrive (calls limit : Nat) : Option Target → Status
+@[coder_level 1] def arrive (calls limit : Nat) : Option Target → Status
   | some .queue => .done
   | some .turn => if calls < limit then .running else .exhausted
   | some .failEmpty | none => .error

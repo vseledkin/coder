@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.StandaloneGuard
 import Coder.Steering
 
@@ -17,14 +18,14 @@ structure Selection where
   bash : Bool := false
   full : Bool := true
 
-def supported (p : Protocol) := p == .chat || p == .anthropic
+@[coder_level 1] def supported (p : Protocol) := p == .chat || p == .anthropic
 
-def check (s : Selection) : SigilStandaloneGuard.Stage :=
+@[coder_level 1] def check (s : Selection) : SigilStandaloneGuard.Stage :=
   if !s.graph || !supported s.requested || s.bash then .arguments
   else if s.requested == s.resolved && s.direct && s.supportedAuth && s.full then .run
   else .configuration
 
-theorem exact_route (s : Selection) (h : check s = .run) :
+@[coder_level 1] theorem exact_route (s : Selection) (h : check s = .run) :
     s.graph ∧ (s.requested = .chat ∨ s.requested = .anthropic) ∧ s.requested = s.resolved ∧
     s.direct ∧ s.supportedAuth ∧ s.full ∧ ¬s.bash := by
   simp [check, supported] at h
@@ -35,7 +36,7 @@ def bad : List Selection := [
   {resolved := .responses}, {resolved := .anthropic}, {requested := .anthropic},
   {supportedAuth := false}, {direct := false}, {full := false}]
 
-theorem denied : ∀ s ∈ bad, check s ≠ .run := by decide
+@[coder_level 1] theorem denied : ∀ s ∈ bad, check s ≠ .run := by decide
 
 def row (s : Selection) (i : Nat) :=
   let stage := check s
@@ -55,21 +56,21 @@ def pending (cap : Option Nat) :=
 def prior (graph : Bool) :=
   if graph then SigilCoder.advance 2 true {} .bash else Agent.run 2 true [.bash]
 
-def afterTool (graph : Bool) (cap spent : Option Nat) (notes : List Nat) :=
+@[coder_level 3] def afterTool (graph : Bool) (cap spent : Option Nat) (notes : List Nat) :=
   Followup.dispatch (Followup.admit (prior graph) cap spent).status notes
 
 theorem no_socket (n : Nat) : chain (some n) = {} := rfl
 
-theorem restore (graph : Bool) (n : Nat) (spent : Option Nat) (notes : List Nat)
+@[coder_level 3] theorem restore (graph : Bool) (n : Nat) (spent : Option Nat) (notes : List Nat)
     (blocked : ∀ k ∈ spent, n ≤ k) :
     afterTool graph (some n) spent notes = {restored := notes} :=
   Followup.cost_stop _ _ _ _ blocked
 
-theorem no_loss (graph : Bool) (cap spent : Option Nat) (notes : List Nat) :
+@[coder_level 3] theorem no_loss (graph : Bool) (cap spent : Option Nat) (notes : List Nat) :
     let d := afterTool graph cap spent notes
     d.prompts.flatten ++ d.restored = notes := Followup.order _ _
 
-def budget (graph : Bool) (cap : Option Nat) :=
+@[coder_level 3] def budget (graph : Bool) (cap : Option Nat) :=
   let live := chain cap
   let d := afterTool graph cap (some 2) (pending cap)
   let sends := 1 + (decide (d.prompts ≠ [])).toNat
@@ -77,7 +78,7 @@ def budget (graph : Bool) (cap : Option Nat) :=
    d.prompts.flatten.length, d.restored.length, (prior graph).runs,
    (Spending.policy cap (some 2) == .reached).toNat]
 
-theorem agreement (cap : Option Nat) : budget true cap = budget false cap := rfl
+@[coder_level 3] theorem agreement (cap : Option Nat) : budget true cap = budget false cap := rfl
 
 theorem continued : Steering.consumed (chain none) true = [0] ∧ pending none = [1] := ⟨rfl,rfl⟩
 

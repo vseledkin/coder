@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Hosts
 import Coder.Sigil.Lease
 import Coder.Sigil.Workspace
@@ -16,9 +17,9 @@ structure Launch where
   message : Option Nat
   deriving DecidableEq
 
-def Launch.mode (l : Launch) : SigilHosts.Mode := if l.graph then .graph else .native
+@[coder_level 0] def Launch.mode (l : Launch) : SigilHosts.Mode := if l.graph then .graph else .native
 
-def Launch.tools (l : Launch) : Bool :=
+@[coder_level 3] def Launch.tools (l : Launch) : Bool :=
   if l.graph then SigilWorkspace.grant .session != .none
   else BashGrants.enabled (fun _ => none) ⟨0,0,false,.inheritGrant⟩
 
@@ -42,7 +43,7 @@ structure State where
   json : Option Status := none
   deriving DecidableEq
 
-def input (s : State) : Option Nat → Option History
+@[coder_level 1] def input (s : State) : Option Nat → Option History
   | some p => some (s.saved ++ [.user p])
   | none => if s.saved.isEmpty then s.file.map (fun p => [.user p]) else some s.saved
 
@@ -56,11 +57,11 @@ def start (s : State) (l : Launch) : Startup.Result × State :=
         wire := s.wire ++ [⟨items,l.tools⟩], json := none})
   | denied => (denied, s)
 
-theorem lease_isolation (s : State) (l : Launch) (held : s.live.isSome) :
+@[coder_level 3] theorem lease_isolation (s : State) (l : Launch) (held : s.live.isSome) :
     start s l = (.busy, s) := by
   simp [start, Startup.openTask, held]
 
-def kill (s : State) : State := {s with live := none}
+@[coder_level 1] def kill (s : State) : State := {s with live := none}
 
 -- Only a decoded response posts usage. A message replies on stdout, but
 -- only a non-message completion publishes a new standalone result file.
@@ -94,14 +95,14 @@ theorem result_persistence (s : State) (free : s.live = none) (pid prompt answer
 
 -- Trace deltas are between adjacent physical requests, including retries
 -- after a kill. Reconstruct each input from the preceding input and suffix.
-def verified (n : Nat) (prev : History) : List Request → Bool
+@[coder_level 2] def verified (n : Nat) (prev : History) : List Request → Bool
   | [] => true
   | r :: rs =>
     let d := TraceDelta.encode n prev r.input
     TraceDelta.valid d && (prev.take d.keep ++ TraceDelta.added prev r.input == r.input) &&
       verified d.n r.input rs
 
-theorem trace_replay (wire : List Request) (n : Nat) (prev : History) :
+@[coder_level 2] theorem trace_replay (wire : List Request) (n : Nat) (prev : History) :
     verified n prev wire = true := by
   induction wire generalizing n prev with
   | nil => rfl
@@ -157,7 +158,7 @@ theorem restart (graph : Bool) (prompt loser answer late : Nat) :
   cases graph <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 -- Compare the entire settled projection except the graph-only journal.
-def common (s : State) := {s with markers := 0}
+@[coder_level 0] def common (s : State) := {s with markers := 0}
 
 theorem native_agreement (prompt loser answer : Nat) :
     (lifecycle true).map common = (lifecycle false).map common ∧

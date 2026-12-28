@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Activation
 import Coder.Sigil.Compaction
 
@@ -91,14 +92,14 @@ theorem pending_blocks (ps : List Part) (smaller same fits : Bool) (h : .pending
     (probe ps smaller same fits).sent = 0 := by
   simp [probe, h]; grind
 
-theorem commit_iff (ps : List Part) (smaller same : Bool) :
+@[coder_level 2] theorem commit_iff (ps : List Part) (smaller same : Bool) :
     (parts smaller same ps).saved = true ↔
       smaller = true ∧ same = true ∧ ∀ p ∈ ps, p = .ok := by
   induction ps with
   | nil => cases smaller <;> cases same <;> decide
   | cons p ps ih => cases p <;> simp [parts, ih]
 
-def row (ps : List Part) (smaller := true) (same := true) (fits := false) :=
+@[coder_level 2] def row (ps : List Part) (smaller := true) (same := true) (fits := false) :=
   let t := probe ps smaller same fits
   [t.saved.toNat,t.sent,t.reported,t.saved.toNat] ++ t.path
 

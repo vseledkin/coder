@@ -115,10 +115,10 @@ theorem preserves (limit : Nat) (l : Ledger) (e : Snapshot × Activation)
   | cons e es ih => exact fun l h => ih _ (preserves limit l e h)
 
 -- Composition: a resolved edge supplies the only control token for this visit.
-def enter (edges : Edges S Visit) (x : S) (data : Store) (a : Activation) : Bool :=
+@[coder_level 2] def enter (edges : Edges S Visit) (x : S) (data : Store) (a : Activation) : Bool :=
   ready ⟨(route edges x).toList, data⟩ a
 
-theorem enter_iff (edges : Edges S Visit) (x : S) (data : Store) (a : Activation) :
+@[coder_level 2] theorem enter_iff (edges : Edges S Visit) (x : S) (data : Store) (a : Activation) :
     enter edges x data a = true ↔ Permits edges x a.visit ∧
       ∀ b ∈ a.inputs, data b.port = some b.schema := by
   simp [enter, ready_iff, Ready, ← route_iff]

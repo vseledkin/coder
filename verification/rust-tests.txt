@@ -727,3 +727,4 @@ core terminal::voice::tests::local_controls_keep_live_text_and_reject_late_submi
 core antigravity::shared_model_routes_by_login_and_preserves_parked_history agentPicker
 core antigravity::failed_google_login_does_not_publish_credentials_or_models
 core antigravity::agent_only_rechecks_consent_and_never_falls_back_after_failure
+core goal::goal_lifecycle goalLifecycle

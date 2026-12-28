@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Progress
 
 /-! Graph loopback with one completed fixture call per tool reply. The short
@@ -95,7 +96,7 @@ theorem disabled (repair : Bool) (limit : Nat) (tools : List Bool) (s : Trace) :
 
 -- A visible update renews the budget, not the transcript. Bound each
 -- journal index, rather than bounding the cumulative number of notes.
-def valid (s : Trace) := s.reminder.sent ≤ budget ∧ ∀ n ∈ s.journal, 0 < n ∧ n ≤ budget
+@[coder_invariant] def valid (s : Trace) := s.reminder.sent ≤ budget ∧ ∀ n ∈ s.journal, 0 < n ∧ n ≤ budget
 
 theorem bounded (repair : Bool) (limit : Nat) (tools : List Bool) (s : Trace) (h : valid s) :
     valid (run true repair limit tools s) := by

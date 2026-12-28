@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.BashGrants
 import Coder.Sigil.Full
 
@@ -15,44 +16,44 @@ structure Request where
   oneHost : Bool := true
   responses : Bool := true
 
-def admit (r : Request) : Bool :=
+@[coder_level 1] def admit (r : Request) : Bool :=
   r.reviewed && !r.bash && !r.editorTools && r.full && (0 < r.limit && r.limit ≤ 65536) && r.oneHost && r.responses
 
-theorem restricted (r : Request) (h : admit r = true) :
+@[coder_level 1] theorem restricted (r : Request) (h : admit r = true) :
     r.reviewed = true ∧ r.bash = false ∧ r.editorTools = false ∧ r.full = true ∧ 0 < r.limit ∧ r.limit ≤ 65536 ∧
     r.oneHost = true ∧ r.responses = true := by
   simp [admit] at h
   grind
 
 -- Matches turn_script in sigil-runtime: 128 visits per turn, 8,388,608 per run.
-def allowance (turns : Nat) := min (turns * 128) 8388608
+@[coder_level 0] def allowance (turns : Nat) := min (turns * 128) 8388608
 
 -- No admitted turn shares another's allowance.
-theorem full_allowance (r : Request) (h : admit r = true) : allowance r.limit = r.limit * 128 := by
+@[coder_level 1] theorem full_allowance (r : Request) (h : admit r = true) : allowance r.limit = r.limit * 128 := by
   have := restricted r h
   unfold allowance
   omega
 
-theorem allowance_tight : allowance 65537 < 65537 * 128 := by decide
+@[coder_level 0] theorem allowance_tight : allowance 65537 < 65537 * 128 := by decide
 
-def select (r : Request) := SigilFull.select true (admit r)
+@[coder_level 1] def select (r : Request) := SigilFull.select true (admit r)
 
-theorem no_fallback (r : Request) : select r ≠ .legacy := by
+@[coder_level 1] theorem no_fallback (r : Request) : select r ≠ .legacy := by
   simp [select, SigilFull.legacy_iff]
 
-def admission (r : Request) : List Nat :=
+@[coder_level 1] def admission (r : Request) : List Nat :=
   match select r with
   | .rejected => [1, 0, 0]
   | _ => [0, 1, 1]
 
 -- Console then ACP, both placements of a shell grant, mixed selectors.
-def invalid : List Request := [
+@[coder_level 0] def invalid : List Request := [
   {reviewed := false}, {bash := true}, {full := false}, {limit := 65537},
   {reviewed := false}, {bash := true}, {bash := true}, {oneHost := false}, {oneHost := false},
   -- Configured non-Full and non-Responses (console and editor), then editor MCP.
   {full := false}, {full := false}, {responses := false}, {responses := false}, {editorTools := true}]
 
-theorem denied : ∀ r ∈ invalid, select r = .rejected := by decide
+@[coder_level 1] theorem denied : ∀ r ∈ invalid, select r = .rejected := by decide
 
 def printRow (limit : Nat) (rs : List Agent.Reply) : List Nat :=
   let result := rs.foldl (SigilCoder.advance limit false) ({} : Agent.Turn)
@@ -67,10 +68,10 @@ open BashGrants
 
 -- A graph launch cannot inherit a shell grant. Only an explicit --no-bash
 -- revokes the original permission for the next native terminal launch.
-def graphSelection (key identity : Nat) (revoke : Bool) : Selection :=
+@[coder_level 1] def graphSelection (key identity : Nat) (revoke : Bool) : Selection :=
   ⟨key, identity, revoke, if revoke then .revoke else .inheritGrant⟩
 
-theorem grant_isolation (g : Grants) (key identity : Nat) (revoke : Bool) :
+@[coder_level 3] theorem grant_isolation (g : Grants) (key identity : Nat) (revoke : Bool) :
     let s := graphSelection key identity revoke
     let resume : Selection := ⟨key, identity, true, .inheritGrant⟩
     enabled g s = false ∧ enabled (write g s) resume = (!revoke && enabled g resume) := by
@@ -78,11 +79,11 @@ theorem grant_isolation (g : Grants) (key identity : Nat) (revoke : Bool) :
 
 end Coder.SigilSession
 
-def Coder.sigilGrants := BashGrants.trace (fun _ => none) [
+@[coder_level 3] def Coder.sigilGrants := BashGrants.trace (fun _ => none) [
   ⟨0,0,true,.allow⟩, SigilSession.graphSelection 0 0 false, ⟨0,0,true,.inheritGrant⟩,
   SigilSession.graphSelection 0 0 true, ⟨0,0,true,.inheritGrant⟩]
 
-def Coder.sigilAdmission := SigilSession.invalid.map SigilSession.admission
+@[coder_level 1] def Coder.sigilAdmission := SigilSession.invalid.map SigilSession.admission
 
 def Coder.sigilPrint := [SigilSession.printRow 1 [.answer],
   SigilSession.printRow 3 [.empty,.empty,.answer], SigilSession.printRow 2 [.empty,.empty],

@@ -27,7 +27,7 @@ def step (limit : Nat) (allow : Bool) (s : State) (e : Exchange) : State :=
   | some r => ⟨Transport.step via .answer, Agent.step limit allow s.turn r⟩
   | none => ⟨Transport.step via .reject, { s.turn with status := .error }⟩
 
-def Ready (s : Transport.Session) := s.backend ≠ none ∧ s.phase = .ready
+@[coder_invariant, coder_level 1] def Ready (s : Transport.Session) := s.backend ≠ none ∧ s.phase = .ready
 
 theorem returns_ready (limit : Nat) (allow : Bool) (s : State) (e : Exchange)
     (h : Ready s.connection) : Ready (step limit allow s e).connection := by

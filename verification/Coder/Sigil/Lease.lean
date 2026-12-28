@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Startup
 
 /-! 07.25.1: one trusted task, valid metadata, direct answers and successful
@@ -40,7 +41,7 @@ def finish (s : State) (answer : Nat) : State :=
     let disk : Disk := ⟨input ++ [.assistant answer], call, s.disk.journal ++ [call]⟩
     {s with disk, pending := none}
 
-theorem busy_unchanged (s : State) (prompt : Nat) (held : s.pending.isSome = true) :
+@[coder_level 1] theorem busy_unchanged (s : State) (prompt : Nat) (held : s.pending.isSome = true) :
     start s prompt = (.busy, s) := by
   simp [start, held, Startup.openTask]
 
@@ -50,7 +51,7 @@ theorem contenders_unchanged (s : State) (prompts : List Nat) (held : s.pending.
   | nil => rfl
   | cons p ps ih => simp only [List.foldl_cons, busy_unchanged s p held, ih]
 
-theorem settle_once (s : State) (answer late : Nat) :
+@[coder_level 1] theorem settle_once (s : State) (answer late : Nat) :
     (finish s answer).pending = none ∧ finish (finish s answer) late = finish s answer := by
   cases h : s.pending <;> simp [finish, h]
 
@@ -74,11 +75,11 @@ theorem resume_no_replay (d : Disk) (first reply next answer : Nat) (contenders 
   simp only [contenders_unchanged _ contenders held]
   simp [start, Startup.openTask, finish]
 
-def changedFiles (before after : Disk) : Nat :=
+@[coder_level 0] def changedFiles (before after : Disk) : Nat :=
   (before.transcript != after.transcript).toNat + (before.modelCalls != after.modelCalls).toNat +
     (before.journal != after.journal).toNat
 
-def exitCode : Startup.Result → Nat
+@[coder_level 0] def exitCode : Startup.Result → Nat
   | .accepted => 0
   | .invalid => 1
   | .busy => 2

@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Loopback
 
 /-! A transport rejection is not a completed provider reply. The fixture
@@ -16,23 +17,23 @@ structure World where
   edited : Bool := false
   image : Bool := false
 
-def choose (w : World) : Fault → Decision
+@[coder_level 1] def choose (w : World) : Fault → Decision
   | .reasoning => if w.encrypted && !w.retried then .resend else .stop
   | .image status => if status == 400 && w.edited then .restore else if w.image then .strip else .stop
   | .input => if w.edited then .restore else .stop
   | .refusal | .malformed => .stop
 
-theorem once (w : World) : choose {w with retried := true} .reasoning = .stop := by
+@[coder_level 1] theorem once (w : World) : choose {w with retried := true} .reasoning = .stop := by
   simp [choose]
 
-theorem prefer_accepted (w : World) (edit : w.edited = true) :
+@[coder_level 1] theorem prefer_accepted (w : World) (edit : w.edited = true) :
     choose w (.image 400) = .restore := by simp [choose,edit]
 
-def delivered : Fault → Bool
+@[coder_level 1] def delivered : Fault → Bool
   | .refusal | .malformed => true
   | _ => false
 
-theorem repair_unsettled (w : World) (f : Fault) (h : choose w f ≠ .stop) :
+@[coder_level 1] theorem repair_unsettled (w : World) (f : Fault) (h : choose w f ≠ .stop) :
     delivered f = false := by cases f <;> simp_all [choose,delivered]
 
 def row (w : World) (f : Fault) (spare := true) (repeatFault := false) :=

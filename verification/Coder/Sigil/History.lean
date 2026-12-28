@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Repair
 
 /-! A completed exchange, a fresh CLI facing a transport rejection, and a
@@ -25,9 +26,9 @@ theorem prompt_once (a : Decision) (ok : Bool) :
     (history a ok).count .repaired = ok.toNat := by
   cases a <;> cases ok <;> decide
 
-def nextTurn (a : Decision) := a == .restore || a == .strip
+@[coder_level 1] def nextTurn (a : Decision) := a == .restore || a == .strip
 
-def resend (a : Decision) (spare : Bool) :=
+@[coder_level 1] def resend (a : Decision) (spare : Bool) :=
   a == .resend || (nextTurn a && spare)
 
 theorem exhausted (w : World) (f : Fault) :

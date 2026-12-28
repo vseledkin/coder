@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil
 
 /-! Static coverage for a single natural-valued guard selector. Normalize
@@ -61,7 +62,7 @@ theorem same_routes (arms : List (Arm T)) (fallback : Option T) (x y : Nat)
 def covered (arms : List (Arm T)) (fallback : Option T) : Bool :=
   (0 :: cuts arms).all fun x => (route (table arms fallback) x).isSome
 
-theorem covered_iff (arms : List (Arm T)) (fallback : Option T) :
+@[coder_level 1] theorem covered_iff (arms : List (Arm T)) (fallback : Option T) :
     covered arms fallback = true ↔ ∀ x, ∃ t, Permits (table arms fallback) x t := by
   simp only [covered, List.all_eq_true, Option.isSome_iff_exists, ← route_iff]
   constructor

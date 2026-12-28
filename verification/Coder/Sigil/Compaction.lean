@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Billing
 
 /-! Routing projection of the coding profile. The host resolves policy limits,
@@ -18,18 +19,18 @@ structure Context where
   overLimit : Bool
   projectionFits : Bool
 
-def eligible (s : Context) (why : Trigger) : Bool :=
+@[coder_level 1] def eligible (s : Context) (why : Trigger) : Bool :=
   match why with
   | .manual => true
   | .overflow => s.mode != .checkpoint && !s.latched
   | .automatic => s.mode != .checkpoint && !s.latched && s.overLimit &&
       !(s.mode == .projected && s.projectionFits)
 
-theorem pinned (s : Context) (why : Trigger) (p : s.mode = .checkpoint)
+@[coder_level 1] theorem pinned (s : Context) (why : Trigger) (p : s.mode = .checkpoint)
     (automatic : why ≠ .manual) : eligible s why = false := by
   cases why <;> simp_all [eligible]
 
-theorem avoid_summary (s : Context) (p : s.mode = .projected) (fits : s.projectionFits = true) :
+@[coder_level 1] theorem avoid_summary (s : Context) (p : s.mode = .projected) (fits : s.projectionFits = true) :
     eligible s .automatic = false := by simp [eligible, p, fits]
 
 def preflight (s : Context) (why : Trigger) (u : Billing.Unresolved) (tasks : List Nat) :=
@@ -43,12 +44,12 @@ theorem no_automatic_rebill (s : Context) (why : Trigger) (u : Billing.Unresolve
 inductive Event | forcedReplacement | restoredEdit | automaticReplacement | decoded
   deriving DecidableEq
 
-def update (s : Context) : Event → Context
+@[coder_level 1] def update (s : Context) : Event → Context
   | .forcedReplacement => {s with latched := true}
   | .decoded => {s with latched := false}
   | .restoredEdit | .automaticReplacement => s
 
-theorem once_before_decode (s : Context) (es : List Event) (h : .decoded ∉ es) :
+@[coder_level 2] theorem once_before_decode (s : Context) (es : List Event) (h : .decoded ∉ es) :
     let next := es.foldl update (update s .forcedReplacement)
     eligible next .overflow = false ∧ eligible next .automatic = false := by
   have keep (t : Context) (set : t.latched = true) : (es.foldl update t).latched = true := by
@@ -61,7 +62,7 @@ theorem once_before_decode (s : Context) (es : List Event) (h : .decoded ∉ es)
   have k := keep (update s .forcedReplacement) rfl
   simp [eligible, k]
 
-theorem decode_rearms (s : Context) (p : s.mode ≠ .checkpoint) :
+@[coder_level 1] theorem decode_rearms (s : Context) (p : s.mode ≠ .checkpoint) :
     eligible (update s .decoded) .overflow = true := by simp [eligible, update, p]
 
 -- Compare the proposed two gates to the existing nested Rust policy, with
@@ -103,7 +104,7 @@ theorem preserve_history (b : Compaction.Batch) (cap : Option Nat) (parts : List
   exact ⟨(Compaction.batch_counts cap b parts).1, Compaction.preserve _ _ _ _ _ blocked⟩
 
 -- Exact source regression check, not a claim about parsing or the whole graph.
-def source := "    overflow.pinned   -> fail PinnedOverflow
+@[coder_level 0] def source := "    overflow.pinned   -> fail PinnedOverflow
     overflow.repeat   -> fail ContextFull
     overflow.recover  -> forced
     forced.done       -> recover

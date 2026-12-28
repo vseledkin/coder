@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Goal
 import Coder.Sigil.Activation
 import Coder.Sigil.Queue
@@ -13,10 +14,10 @@ open Goal Sigil
 
 inductive Target | turn | done deriving DecidableEq
 
-def edges : Edges Bool Target :=
+@[coder_level 1] def edges : Edges Bool Target :=
   ⟨[fun delivered => if delivered then some .turn else none], some .done⟩
 
-def source : String :=
+@[coder_level 0] def source : String :=
   "    finish.final      -> final\n    final.ready       -> queue\n" ++
   "    queue.delivered   -> turn\n    queue.done        -> success(answer = finish.answer)\n"
 
@@ -70,12 +71,12 @@ theorem native_agreement (g : State) (k : Gate) (owner : k.finalized = some k.ow
 
 inductive Tool | read | update | shell deriving DecidableEq
 
-def offer (active shell : Bool) : List Tool :=
+@[coder_level 1] def offer (active shell : Bool) : List Tool :=
   (if shell then [.shell] else []) ++ (if active then [.read,.update] else [])
 
-def accepts (tools batch : List Tool) := batch.all (tools.contains ·)
+@[coder_level 1] def accepts (tools batch : List Tool) := batch.all (tools.contains ·)
 
-theorem no_shell_escalation (active shell : Bool) :
+@[coder_level 1] theorem no_shell_escalation (active shell : Bool) :
     Tool.shell ∈ offer active shell ↔ shell = true := by
   cases active <;> cases shell <;> decide
 
@@ -88,9 +89,9 @@ theorem denied_batch (grants : BashGrants.Grants) (key id : Nat) (active : Bool)
   have offered := (List.all_eq_true.mp ok) Tool.shell mixed
   simp [no_shell_escalation] at offered
 
-def sample := units ⟨100,80,5,0⟩ 7
+@[coder_level 0] def sample := units ⟨100,80,5,0⟩ 7
 
-def deniedRow : List Nat :=
+@[coder_level 1] def deniedRow : List Nat :=
   let tools := offer true false
   let batch := [Tool.update, .shell]
   let permitted := accepts tools batch
@@ -109,9 +110,9 @@ def row (graph : Bool) (i cap limit : Nat) (amount : Option Nat) : List Nat :=
    (g.status == .paused).toNat,1,((offer true false).contains .shell).toNat]
 
 -- Shell effects are gated at each ordered call, not just at advertisement.
-def mayRun (g : State) (shell : Bool) := decide (g.status = .active) && shell
+@[coder_level 1] def mayRun (g : State) (shell : Bool) := decide (g.status = .active) && shell
 
-theorem terminal_batch_cut (g : State) (n : Option Nat) (shell : Bool) :
+@[coder_level 1] theorem terminal_batch_cut (g : State) (n : Option Nat) (shell : Bool) :
     mayRun (settle g n .complete) shell = false := by
   unfold mayRun settle
   split <;> grind
@@ -149,11 +150,11 @@ def spending (graph : Bool) : List Nat :=
 end Coder.SigilGoal
 
 open Coder.SigilGoal in
-def Coder.goalRuns := [false,true].flatMap fun graph =>
+@[coder_level 4] def Coder.goalRuns := [false,true].flatMap fun graph =>
   [row graph 0 100 65536 sample, row graph 1 27 65536 sample, row graph 2 100 65536 none,
    row graph 3 54 65536 sample, row graph 4 100 1 sample]
 
-def Coder.sigilGoalDenied := [SigilGoal.deniedRow]
+@[coder_level 1] def Coder.sigilGoalDenied := [SigilGoal.deniedRow]
 
 
 def Coder.goalWorkspace := [false,true].map SigilGoal.workspace

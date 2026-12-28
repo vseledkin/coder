@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Standalone
 import Coder.Sigil.Spending
 
@@ -15,7 +16,7 @@ structure Selection where
 
 -- A CLI limit is validated, not truncated. In the absence of an override,
 -- task defaults, unlimited settings and larger saved limits share a ceiling.
-def effective (s : Selection) := min 65536 s.taskLimit
+@[coder_level 0] def effective (s : Selection) := min 65536 s.taskLimit
 
 inductive Stage | arguments | configuration | run deriving DecidableEq
 
@@ -49,7 +50,7 @@ def selection (s : Selection) (i : Nat) :=
 
 -- Only the invocation chooses the host. Neither the saved agent bit nor
 -- a local fixture marker can grant a dispatcher to a borrowed task.
-theorem no_dispatch (frames : List Bool) (live : Grant) (file : Bool) (call : Call) :
+@[coder_level 2] theorem no_dispatch (frames : List Bool) (live : Grant) (file : Bool) (call : Call) :
     perform (dispatch (frames.foldl attenuate (grant .session)) live) file call = .skipped := by
   cases live <;> simp [no_escalation, grant, dispatch, perform]
 
