@@ -1,5 +1,7 @@
 import Coder.System.Documentation
 import Coder.System.DeliveryReplay
+import Coder.System.GoalResume
+import Coder.System.GoalQuote
 import Coder.System.Interleave
 import Coder.System.Recovery
 import Coder.System.SummaryAttempts
@@ -36,5 +38,9 @@ theorem objective_preserved (p : Profile) {s} (reach : Reachable (foreground p) 
   let projection := (focus (localMachine p) i).compose (Session.goals {(p i) with owner := i})
   have valid := (Session.goal_safe _).reachable (projection.reachable reach)
   exact ⟨valid.1,valid.2.1⟩
+
+theorem foreground_balanced (p : Profile) {s} (reach : Reachable (foreground p) s) (i : Nat) :
+    Session.Balanced (s i) :=
+  Session.balanced _ ((focus (localMachine p) i).reachable reach)
 
 end Coder.System

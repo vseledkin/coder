@@ -25,21 +25,38 @@ structure State where
   view : Option Nat := none
   queued : Bool := false
   cancelled : Bool := false
+  estimated : Bool := false
 
 def initial (c : Config) : State :=
   { goal := {objective := c.objective, budget := c.budget, turn := 0}, tickets := ⟨c.limit, []⟩ }
 
 structure Receipt where
   counts : Option Pricing.Counts
-  output : Nat
+  output : Option Nat
   charge : Option Nat
   update : Goal.Update
+  -- Already normalized, in ledger units. A quote can exceed the local charge.
+  quote : Option Nat := none
+  readsMeasured : Bool := true
 
-def Receipt.amount (r : Receipt) := r.counts.bind (Goal.units · r.output)
+-- A missing read sample is an upper bound on new input, not a measured
+-- cache miss. Reject invalid partitions independently of missing output.
+@[coder_level 1] def Receipt.sample (r : Receipt) : Option Pricing.Counts := do
+  let raw ← r.counts
+  let c := if r.readsMeasured then raw else {raw with cached := 0}
+  let _ ← Pricing.split c
+  return c
+
+@[coder_level 1] def Receipt.cacheMeasured (r : Receipt) :=
+  r.sample.any fun c => r.readsMeasured || c.input == 0
+
+def Receipt.amount (r : Receipt) : Option Nat := do
+  let c ← r.sample
+  Goal.units c (← r.output)
 
 def Receipt.call (r : Receipt) : Accounting.Call :=
-  { input := (r.counts.map (·.input)).getD 0, cached := (r.counts.map (·.cached)).getD 0,
-    output := r.output, counted := r.amount.isSome, charge := r.charge }
+  { input := (r.counts.map (·.input)).getD 0, cached := (r.sample.map (·.cached)).getD 0,
+    output := r.output.getD 0, counted := r.amount.isSome, charge := r.charge, quote := r.quote.getD 0 }
 
 def spent (s : State) := Accounting.publish s.bill.priced (s.bill.cost + s.bill.extra)
 
@@ -72,6 +89,7 @@ def posted (c : Config) (s : State) (r : Receipt) : State :=
   {s with
     bill := Accounting.record s.bill r.call, pending := false,
     view := (SigilQueue.delivery (s.view, 0) (.finalized c.owner)).1,
+    estimated := s.estimated || (s.goal.status == .active && (!r.cacheMeasured || r.amount.isNone)),
     goal := Goal.settle s.goal r.amount r.update}
 
 -- None means rejection, not silent successful work. Cancellation and queue

@@ -1,4 +1,5 @@
 import Coder.System.GoalBatch
+import Coder.System.GoalMeter
 import Coder.Billing
 
 /-! A single writer, a durable reservation for one goal update, and no
@@ -157,6 +158,16 @@ theorem durable (cut : Cut) (reach : Reachable (Session.machine j.config) j.sour
   refine ⟨valid,rfl,rfl,rfl,rfl,rfl,rfl,?_,?_,rfl,Goal.no_unattended_restart _,graph,native⟩ <;>
     simp [settled,tail,Journal.recovered_prefix]
 
+-- Recovery authorizes one post; parking cannot alter either token ledger.
+theorem balanced (cut : Cut) (reach : Reachable (Session.machine j.config) j.source)
+    (owed : j.source.pending = true) : Session.Balanced (reopen j (interrupt j cut)).session := by
+  rw [normalize]
+  have ok := Session.balanced _ (post_authorized j cut reach owed).2
+  have kept (g : Goal.State) : (Goal.reopen g).used = g.used := by
+    unfold Goal.reopen; split <;> rfl
+  refine ⟨by simp [settled,park,Session.posted],ok.2.1,?_,ok.2.2.2⟩
+  simpa only [settled,park,kept] using ok.2.2.1
+
 -- A completion in pending.json is not authority to reconstruct a lost
 -- update. A durable completion survives; token limits still take priority.
 theorem completion_boundary (cut : Cut) (complete : j.receipt.update = .complete)
@@ -170,7 +181,7 @@ theorem completion_boundary (cut : Cut) (complete : j.receipt.update = .complete
     · simp [Goal.settle,h] at room
   cases h : committed cut <;>
     simp [settled,park,Session.posted,reply,GoalBatch.run,GoalBatch.perform,GoalBatch.accepts,
-      complete,h,Goal.reopen,Session.Receipt.amount,Goal.settle,active] at room ⊢ <;> grind
+      complete,h,Goal.reopen,Session.Receipt.amount,Session.Receipt.sample,Goal.settle,active] at room ⊢ <;> grind
 
 theorem usage_once (cut : Cut) (active : j.source.goal.status = .active) :
     let done := reopen j (interrupt j cut)
@@ -180,8 +191,11 @@ theorem usage_once (cut : Cut) (active : j.source.goal.status = .active) :
   have kept (g : Goal.State) : (Goal.reopen g).used = g.used := by
     unfold Goal.reopen; split <;> rfl
   rw [normalize]
-  simp [settled,park,kept,Session.posted,reply,Goal.settle,active,Session.Receipt.amount,
-    Session.Receipt.call,Compaction.account]
+  refine ⟨?_,rfl,?_⟩
+  · change (Goal.reopen (Goal.settle j.source.goal j.receipt.amount _)).used = _
+    rw [kept]
+    simp [Goal.settle,active]
+  · simp [settled,Compaction.account,reply]
 
 -- This call is admitted by the session controller, not an arbitrary
 -- fabricated set of fields. Its billing stamp is not its visit key.

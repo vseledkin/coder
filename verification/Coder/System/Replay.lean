@@ -101,7 +101,8 @@ theorem advance_reachable (graph : Bool) (t : Trace) (r : Receipt)
     rw [List.foldl_cons,List.foldl_cons,same]
     exact ih _ (advance_reachable c false t r reach)
 
-def measured (u : Goal.Update) : Receipt := ⟨some ⟨100,80,5,0⟩,7,none,u⟩
+def measured (u : Goal.Update) : Receipt :=
+  {counts := some ⟨100,80,5,0⟩, output := some 7, charge := none, update := u}
 
 def fixture (budget : Nat) : Config := ⟨17,42,8,some budget,64,none⟩
 
@@ -111,10 +112,38 @@ theorem foreign_post (s : State) (id : Visit) (r : Receipt)
   have diff : id ≠ fresh c s := by intro h; simp [h,fresh,key] at foreign
   simp [step,diff]
 
+theorem protected_floor (s : State) (r : Receipt) :
+    s.bill.cost + s.bill.extra + max (r.charge.getD 0) (r.quote.getD 0) ≤
+      (posted c s r).bill.cost + (posted c s r).bill.extra :=
+  Accounting.quote_floor s.bill r.call
+
 theorem spending_preserved (s : State) (r : Receipt) :
     s.bill.cost + s.bill.extra + r.charge.getD 0 ≤
       (posted c s r).bill.cost + (posted c s r).bill.extra := by
-  simpa [posted,Receipt.call] using Accounting.quote_floor s.bill r.call
+  have floor := protected_floor c s r
+  omega
+
+-- Even with room in the goal budget, the pre-send gate must protect the
+-- full provider quote. Unknown prior spending also fails closed under a cap.
+theorem quote_blocks {s t : State} {id : Visit} {r : Receipt} {limit q : Nat}
+    (reach : Reachable (machine c) s) (hit : step c s (.post id r) = some t)
+    (cap : c.cap = some limit) (reported : r.quote = some q)
+    (exhausted : limit ≤ s.bill.cost + s.bill.extra + q) :
+    ticket c t = none ∧ nativeTicket c t = none := by
+  have next : Reachable (machine c) t := .next reach (show (machine c).step s (.post id r) t from hit)
+  rw [← native_agrees c next, and_self]
+  simp [step] at hit
+  rw [← hit.2]
+  apply blocked
+  right; right; right; right; right
+  intro allow
+  have floor := protected_floor c s r
+  rw [reported] at floor
+  obtain ⟨total,price,lt⟩ := (Spending.allowed_iff _ _).mp allow limit cap
+  unfold spent Accounting.publish at price
+  split at price <;> simp [Option.mem_def] at price
+  simp only [Option.getD_some] at floor
+  omega
 
 -- Witnesses for a real submission, two available continuations, and a
 -- refusal at exact token equality. Both are reachable, not fabricated gates.

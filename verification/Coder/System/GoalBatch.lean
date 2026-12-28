@@ -190,4 +190,4 @@ open Coder.System in
   let r := Session.measured .progress
   [GoalBatch.row graph .complete 100 0 r, GoalBatch.row graph .pause 100 0 r,
    GoalBatch.row graph .blocked 100 2 r, GoalBatch.row graph .complete 27 0 r,
-   GoalBatch.row graph .complete 100 0 {r with counts := none, output := 0}]
+   GoalBatch.row graph .complete 100 0 {r with counts := none, output := none}]

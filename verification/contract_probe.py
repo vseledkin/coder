@@ -52,6 +52,15 @@ def mutations():
     yield f'{key}: not a theorem: Coder.goalBatch', others + [change(5, 'goalBatch')], symbols
     yield f'Duplicate Rust contract: {key}\t-', contracts + [row], symbols
     yield f'Orphan Rust contract: {key}_absent\t-', contracts + [change(0, key + '_absent')], symbols
+    # A recovery receipt must not mask a lost or stale foreground binding.
+    shared = 'src/goal.rs::Goal::account'
+    second = next(r for r in contracts if r.startswith(shared + '\t-\t') and '\tgoalCacheEvidence\t' in r)
+    remaining = [r for r in contracts if r != second]
+    yield f'Required Rust contract redirected: {shared}', remaining, symbols
+    altered = second.split('\t')
+    altered[2] = '0' * 64
+    yield f'Stale Rust contract fingerprint: {shared}\t-', remaining + ['\t'.join(altered)], symbols
+    yield f'Duplicate Rust contract: {shared}\t-', contracts + [second], symbols
     symbol = next(s for s in symbols if s.startswith(key + '\t-\t'))
     yield f'Duplicate Rust symbol: {key}\t-', contracts, symbols + [symbol]
     yield f'Missing Rust declaration: {key}', contracts, [s for s in symbols if s != symbol]

@@ -576,3 +576,233 @@ fn ordered_goal_batch() {
     }
     design::observe("goalBatch.json", &rows);
 }
+
+// The local price stays below the cap. Only the provider quote changes.
+#[test]
+fn goal_quote_boundary() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for cents in [3, 4, 5] {
+            let f = setup();
+            let mut config = f.read("config.json");
+            config["pricing_per_token"] = json!({
+                "input": 0.0001, "cached_input": 0.00001, "cache_write": 0.0002,
+                "cache_write_12h": 0.0004, "output": 0.0003
+            });
+            fs::write(f.home.path().join("config.json"), config.to_string()).unwrap();
+            let mut args = vec!["--max-cost-usd", "0.04"];
+            if graph {
+                args.extend(["--session-program", GRAPH]);
+            }
+            let child = plain(&f, &args, "/goal --budget 100 check spending");
+            let mut first = measured(text("part one"));
+            first["usage"]["cost_usd"] = json!(f64::from(cents) / 100.0);
+            first["usage"]["input_tokens_details"]["cache_write_tokens_details"] =
+                json!({"ttl_30m_tokens": 3, "ttl_12h_tokens": 2});
+            reply(f.request("/responses"), 200, first);
+            let mut sends = 1;
+            if cents < 4 {
+                let mut second = f.request("/responses");
+                assert!(
+                    body(&mut second)["input"]
+                        .to_string()
+                        .contains("Goal turn 2")
+                );
+                sends += 1;
+                reply(second, 200, update("done", "complete"));
+            }
+            success(child);
+            assert!(f.server.try_recv().unwrap().is_none());
+            let meta = metadata(&f);
+            let goal = &meta["thread_goal"];
+            assert_eq!(
+                goal["status"],
+                if cents < 4 {
+                    "complete"
+                } else {
+                    "usage_limited"
+                }
+            );
+            let journal = fs::read_to_string(session(&f).join("log/journal.jsonl")).unwrap();
+            let usage: Vec<Value> = journal
+                .lines()
+                .map(|s| serde_json::from_str::<Value>(s).unwrap())
+                .filter(|e| e["type"] == "usage")
+                .collect();
+            assert_eq!(usage.len() as u64, sends);
+            let micros = |n: &Value| (n.as_f64().unwrap() * 1e6).round() as u64;
+            rows.push(vec![
+                graph.into(),
+                micros(&usage[0]["provider_cost_usd"]),
+                micros(&usage[0]["cost_usd"]),
+                sends,
+                meta["model_calls"].as_u64().unwrap(),
+                goal["tokens_used"].as_u64().unwrap(),
+                micros(&meta["cost_usd"]),
+                micros(&meta["cost_limit_extra_usd"]),
+                (goal["status"] == "complete").into(),
+            ]);
+        }
+    }
+    design::observe("goalQuoteBoundary.json", &rows);
+}
+
+// Keep the first charge when the completion reply carries only partial evidence.
+#[test]
+fn goal_cache_evidence() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        let cases = [
+            json!({"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":7}),
+            json!({"input_tokens":10,"output_tokens":7}),
+            json!({"input_tokens":10,"input_tokens_details":{"cached_tokens":11},"output_tokens":7}),
+            json!({"input_tokens":10,"input_tokens_details":{"cached_tokens":8,"cache_write_tokens":3},"output_tokens":7}),
+            json!({"input_tokens":10,"input_tokens_details":{"cached_tokens":8}}),
+            json!({"input_tokens":0,"output_tokens":7}),
+            json!({"output_tokens":7}),
+            Value::Null,
+            json!({"input_tokens":10,"input_tokens_details":{"cached_tokens":8,"cache_write_tokens":2},"output_tokens":7}),
+        ];
+        for (case, usage) in cases.into_iter().enumerate() {
+            let f = setup();
+            let args: &[&str] = if graph {
+                &["--session-program", GRAPH]
+            } else {
+                &[]
+            };
+            // 27 units on the first turn, 17 remaining at completion.
+            let child = plain(&f, args, "/goal --budget 44 verify cache counts");
+            reply(f.request("/responses"), 200, measured(text("started")));
+            let mut done = update("done", "complete");
+            done["usage"] = usage;
+            reply(f.request("/responses"), 200, done);
+            success(child);
+            assert!(f.server.try_recv().unwrap().is_none());
+            let meta = metadata(&f);
+            let goal = &meta["thread_goal"];
+            let journal = fs::read_to_string(session(&f).join("log/journal.jsonl")).unwrap();
+            let events: Vec<Value> = journal
+                .lines()
+                .map(|s| serde_json::from_str::<Value>(s).unwrap())
+                .filter(|v| v["type"] == "usage")
+                .collect();
+            assert_eq!(events.len(), 2);
+            let last = &events[1];
+            for key in [
+                "input_tokens",
+                "cached_tokens",
+                "output_tokens",
+                "cache_write_tokens",
+            ] {
+                assert_eq!(
+                    meta[key],
+                    events[0][key].as_u64().unwrap() + last[key].as_u64().unwrap(),
+                    "{key}"
+                );
+            }
+            rows.push(vec![
+                graph.into(),
+                case as u64,
+                meta["model_calls"].as_u64().unwrap(),
+                goal["tokens_used"].as_u64().unwrap(),
+                goal["estimated"].as_bool().unwrap().into(),
+                match goal["status"].as_str().unwrap() {
+                    "complete" => 0,
+                    "budget_limited" => 1,
+                    "usage_limited" => 2,
+                    status => panic!("Unexpected goal status: {status}"),
+                },
+                meta["input_tokens"].as_u64().unwrap(),
+                meta["cached_tokens"].as_u64().unwrap(),
+                meta["output_tokens"].as_u64().unwrap(),
+                meta["usage_complete"].as_bool().unwrap().into(),
+                last["cache_measured"].as_bool().unwrap().into(),
+                last["usage_complete"].as_bool().unwrap().into(),
+                last["cache_write_tokens"].as_u64().unwrap(),
+            ]);
+        }
+    }
+    design::observe("goalCacheEvidence.json", &rows);
+}
+
+// A new model changes the request, not the saved objective or ledger.
+#[test]
+fn goal_resume_model() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for (budget, cents) in [(55, 2), (54, 2), (55, 1)] {
+            let f = setup();
+            let mut args = Vec::new();
+            if graph {
+                args.extend(["--session-program", GRAPH]);
+            }
+            let child = plain(
+                &f,
+                &args,
+                &format!("/goal --budget {budget} check accounting"),
+            );
+            let mut first = f.request("/responses");
+            assert_eq!(body(&mut first)["model"], "local");
+            let mut pause = update("stop", "paused");
+            pause["usage"]["cost_usd"] = json!(0.01);
+            reply(first, 200, pause);
+            success(child);
+            let saved = metadata(&f);
+            assert_eq!(saved["thread_goal"]["status"], "paused");
+            let limit = format!("0.0{cents}");
+            args.extend([
+                "--continue",
+                "--model",
+                "local-next",
+                "--max-cost-usd",
+                &limit,
+            ]);
+            let child = plain(&f, &args, "/goal resume");
+            if cents > 1 {
+                let mut second = f.request("/responses");
+                let request = body(&mut second);
+                assert_eq!(request["model"], "local-next");
+                let prompt = request["input"].to_string();
+                assert!(prompt.contains(&format!("remaining: {}.", budget - 27)));
+                let mut done = update("done", "complete");
+                done["usage"]["cost_usd"] = json!(0.02);
+                reply(second, 200, done);
+            }
+            success(child);
+            assert!(f.server.try_recv().unwrap().is_none());
+            let after = metadata(&f);
+            let goal = &after["thread_goal"];
+            assert_eq!(goal["objective"], saved["thread_goal"]["objective"]);
+            assert_eq!(goal["token_budget"], budget);
+            let journal = fs::read_to_string(session(&f).join("log/journal.jsonl")).unwrap();
+            let models: Vec<u64> = journal
+                .lines()
+                .map(|s| serde_json::from_str::<Value>(s).unwrap())
+                .filter(|e| e["type"] == "usage")
+                .map(|e| match e["request_model"].as_str().unwrap() {
+                    "local" => 0,
+                    "local-next" => 1,
+                    other => panic!("unexpected model {other}"),
+                })
+                .collect();
+            let mut row = vec![
+                graph.into(),
+                budget,
+                cents,
+                saved["thread_goal"]["tokens_used"].as_u64().unwrap(),
+                goal["tokens_used"].as_u64().unwrap(),
+                after["model_calls"].as_u64().unwrap(),
+                (after["cost_usd"].as_f64().unwrap() * 100.0).round() as u64,
+                match goal["status"].as_str().unwrap() {
+                    "paused" => 0,
+                    "complete" => 1,
+                    "budget_limited" => 2,
+                    other => panic!("unexpected goal status {other}"),
+                },
+            ];
+            row.extend(models);
+            rows.push(row);
+        }
+    }
+    design::observe("goalResumeModel.json", &rows);
+}

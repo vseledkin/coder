@@ -44,7 +44,17 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/transport.rs::Transport < \\'a >::with_retries", "-", "System.SummaryAttempts.first_billable", "summaryAttempts"),
   ("src/session/billing.rs::Session::submit_summary", "-", "System.SummaryAttempts.normalize", "summaryAttempts"),
   ("src/session/billing.rs::Session::uncertain_summary", "-", "System.SummaryAttempts.suppress", "summaryAttempts"),
-  ("src/session/billing.rs::Session::recover_billing", "-", "System.SummaryAttempts.repeated", "summaryAttempts")]
+  ("src/session/billing.rs::Session::recover_billing", "-", "System.SummaryAttempts.repeated", "summaryAttempts"),
+  ("src/usage.rs::Meter::limit_cost", "-", "System.Session.quote_blocks", "goalQuoteBoundary"),
+  ("src/usage.rs::Meter::reported_cost", "-", "System.Session.protected_floor", "goalQuoteBoundary"),
+  ("src/goal.rs::Goal::account", "-", "System.Session.balanced", "goalCacheEvidence"),
+  ("src/usage.rs::Meter::record", "-", "System.Session.Receipt.balance", "goalCacheEvidence"),
+  ("src/usage/pricing.rs::Input::read", "-", "System.Session.Receipt.rejected", "goalCacheEvidence"),
+  ("src/goal.rs::Goal::start", "-", "System.GoalResume.valid", "goalResumeModel"),
+  ("src/usage.rs::Meter::resume", "-", "System.GoalResume.retained", "goalResumeModel"),
+  ("src/agent.rs::check_cost", "-", "System.GoalResume.denied", "goalResumeModel"),
+  ("src/session.rs::Session::select_model", "-", "System.GoalResume.model_independent", "goalResumeModel"),
+  ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
 -- function has a row even when no reviewed contract is registered.
@@ -52,8 +62,8 @@ private def contractIndex (env : Environment) (dest : System.FilePath)
     (inventory : List (String × List String)) : CoreM Unit := do
   let mut tests : Std.HashSet String := {}
   for line in ← IO.FS.lines "rust-tests.txt" do tests := tests.insert line
-  let mut bindings : Std.HashMap String (String × String) := {}
-  let mut contracts : Std.HashMap String (String × String) := {}
+  let mut bindings : Std.HashMap String (List (String × String)) := {}
+  let mut contracts : Std.HashMap String (Array (String × String)) := {}
   for row in ← IO.FS.lines "system-contracts.tsv" do
     if row.startsWith "#" then continue
     let fields := row.splitOn "\t"
@@ -61,22 +71,23 @@ private def contractIndex (env : Environment) (dest : System.FilePath)
       | throwError "Malformed contract: {row}"
     if fields.any (fun x => x.trimAscii.isEmpty) then throwError "Empty contract field: {sym}"
     let key := sym ++ "\t" ++ guard
-    if contracts.contains key then throwError "Duplicate Rust contract: {key}"
+    let prior := bindings.getD key []
+    if prior.any (fun link => link.2 == receipt) then throwError "Duplicate Rust contract: {key}"
     let name := "Coder." ++ proof
     let some (.thmInfo _) := env.find? name.toName | throwError "{sym}: not a theorem: {name}"
     unless tests.contains s!"core {test} {receipt}" do throwError "{sym}: wrong receipt owner: {receipt}"
     let some (.defnInfo _) := env.find? ("Coder." ++ receipt).toName
       | throwError "{sym}: missing prediction: {receipt}"
     let detail := String.intercalate "\t" ["replay",entry,effect,name,test,receipt,gap]
-    bindings := bindings.insert key (proof,receipt)
-    contracts := contracts.insert key (digest,detail)
+    bindings := bindings.insert key ((proof,receipt) :: prior)
+    contracts := contracts.insert key ((contracts.getD key #[]).push (digest,detail))
   if contracts.isEmpty then throwError "Empty Rust contract map"
   -- Obligations are not inferred from the evidence being checked. Otherwise
   -- deleting a reviewed row would silently demote it to inventory-only.
   for (symbol,guard,proof,receipt) in requiredBindings do
-    let some link := bindings[symbol ++ "\t" ++ guard]?
+    let some links := bindings[symbol ++ "\t" ++ guard]?
       | throwError "Required Rust contract missing: {symbol}"
-    unless link == (proof,receipt) do throwError "Required Rust contract redirected: {symbol}"
+    unless links.contains (proof,receipt) do throwError "Required Rust contract redirected: {symbol}"
   let mut seen : Std.HashSet String := {}
   let mut expected : Std.HashMap String Nat := {}
   for (path, names) in inventory do
@@ -98,19 +109,20 @@ private def contractIndex (env : Environment) (dest : System.FilePath)
     let k := path ++ "::" ++ fn
     let some count := expected[k]? | throwError "Unexpected Rust declaration: {sym}"
     expected := if count == 1 then expected.erase k else expected.insert k (count - 1)
-    let detail ← match contracts[key]? with
-      | none => pure "missing\t-\t-\t-\t-\t-\tunreviewed"
-      | some (pin,detail) => do
+    match contracts[key]? with
+    | none => rows := rows.push (String.intercalate "\t" [owner,row,"missing\t-\t-\t-\t-\t-\tunreviewed"])
+    | some links =>
+      matched := matched + 1
+      for (pin,detail) in links do
         unless digest == pin do throwError "Stale Rust contract fingerprint: {key}"
-        matched := matched + 1
-        pure detail
-    rows := rows.push (String.intercalate "\t" [owner,row,detail])
+        rows := rows.push (String.intercalate "\t" [owner,row,detail])
   for (k,_) in expected do throwError "Missing Rust declaration: {k}"
   for (k,_) in contracts do
     unless seen.contains k do throwError "Orphan Rust contract: {k}"
   let header := "domain\tsymbol\tguard\tbody-sha256\tevidence\tentry\teffect\ttheorem\ttest\treceipt\tgap\n"
   IO.FS.writeFile (dest.withFileName "contract-index.tsv") (header ++ String.intercalate "\n" rows.toList ++ "\n")
-  IO.println s!"Rust contracts: {rows.size} symbols, {matched} replay links, {rows.size - matched} unreviewed."
+  let unreviewed := seen.size - matched
+  IO.println s!"Rust contracts: {seen.size} symbols, {rows.size - unreviewed} replay links on {matched} symbols, {unreviewed} unreviewed."
 
 set_option maxHeartbeats 15000000 in
 run_cmd Lean.Elab.Command.liftCoreM do
