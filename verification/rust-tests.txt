@@ -150,6 +150,7 @@ core goal::workspace_goal_rechecks_permissions_and_stops_after_completion goalWo
 core goal::ordered_goal_batch goalBatch
 core goal::pause_edit_restart_resume_and_clear_are_local goalControls
 core goal::system_goal_history systemGoalHistory
+core goal::system_goal_turns systemTurns
 core goal::sigil_goal_cannot_acquire_shell_authority sigilGoalDenied
 core goal::default_goal_runs_continue_past_64_steps
 core goal::tool_permissions_and_blocked_audit_restart_on_resume
@@ -642,6 +643,8 @@ core sigil_spending::blocked_followup_returns_to_composer sigilDeferred
 core sigil_history::repair_across_restart sigilHistory
 core sigil_provider::responses sigilProvider
 core agent::tool_cut::goal::goal_recovery goalRecovery
+core agent::tool_cut::goal::goal_handoff goalHandoff
+core agent::tool_cut::goal::restart_isolation restartIsolation
 core agent::tool_cut::interrupted_tool sigilToolCut
 core sigil_manual::explicit_retry sigilManualSession
 core sigil_authority::deny_tools_across_hosts sigilAuthority

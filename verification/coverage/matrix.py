@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""Build Coder's 01.1 inventory from a checkout and its existing Lean indexes."""
+import argparse
+import hashlib
+import re
+import subprocess
+import sys
+import tomllib
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+VERSION = 'coverage-v1'
+HEADER = ('schema kind scope subject guard target domain state-owner entry effect theorem '
+          'level evidence test receipt gap sha256').split()
+INDEX = 'domain symbol guard body-sha256 evidence entry effect theorem test receipt gap'.split()
+PROOFS = 'level domain role declaration source attribution features'.split()
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def table(path, width, header=None):
+    lines = path.read_text(encoding='utf8').splitlines()
+    if header:
+        require(lines and lines.pop(0).split('\t') == header, f'{path.name}: bad header')
+    for number, line in enumerate(lines, 1):
+        if line.startswith('#'):
+            continue
+        fields = line.split('\t')
+        require(len(fields) == width and all(x.strip() for x in fields),
+                f'{path.name}: malformed record {number}')
+        yield fields
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+@dataclass(frozen=True, order=True)
+class Row:
+    kind: str
+    scope: str
+    subject: str
+    guard: str = '-'
+    target: str = '-'
+    domain: str = 'unknown'
+    owner: str = 'unknown'
+    entry: str = 'unknown'
+    effect: str = 'unknown'
+    theorem: str = '-'
+    level: str = '-'
+    evidence: str = 'unmodeled'
+    test: str = '-'
+    receipt: str = '-'
+    gap: str = 'state and effects not reviewed; no linked contract'
+    sha: str = '-'
+
+    def line(self):
+        values = [VERSION, *vars(self).values()]
+        require(len(values) == len(HEADER) and all(v and not re.search(r'[\t\r\n]', v) for v in values),
+                'invalid output field')
+        return '\t'.join(values) + '\n'
+
+
+def files():
+    raw = subprocess.check_output(['git', 'ls-files', '--stage', '-z']).decode()
+    result = {}
+    for record in raw.split('\0')[:-1]:
+        meta, path = record.split('\t', 1)
+        mode, _, stage = meta.split()
+        require(stage == '0' and mode in ('100644', '100755') and not Path(path).is_symlink(),
+                f'unsupported git entry: {path}')
+        result[path] = mode
+    # New nonignored sources must not disappear between a local gate and CI.
+    others = subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '-z'])
+    for path in others.decode().split('\0')[:-1]:
+        p = Path(path)
+        require(p.is_file() and not p.is_symlink(), f'unsupported untracked entry: {path}')
+        result[path] = '100755' if p.stat().st_mode & 0o111 else '100644'
+    return result
+
+
+def workspace(tracked, rows):
+    """Manifest subset used here. Refuse layouts we do not implement."""
+    members = tomllib.loads(Path('Cargo.toml').read_text())['workspace']['members']
+    roots, sources = {}, set()
+    for member in ['.', *members]:
+        base = Path(member)
+        manifest = base / 'Cargo.toml'
+        require(str(manifest) in tracked, f'unknown or nonliteral workspace member: {member}')
+        data = tomllib.loads(manifest.read_text())
+        package = data['package']
+        name = package['name']
+        require(not any(k in data for k in ('bin', 'lib', 'bench')) and not any(
+            k.startswith('auto') or k == 'build' for k in package) and not (base/'build.rs').exists()
+            and not (base/'src/bin').exists(), f'review Cargo target layout: {name}')
+        rows.append(Row('package', 'workspace', name, entry=str(manifest), sha=digest(manifest.read_bytes())))
+        src = base / 'src'
+        sources.update(str(p) for p in src.rglob('*.rs'))
+        targets = []
+        for kind, filename in [('bin', 'main.rs'), ('lib', 'lib.rs')]:
+            path = str(src / filename)
+            if path in tracked:
+                target = kind + ':' + (name if kind == 'bin' else name.replace('-', '_'))
+                roots[path] = target
+                targets.append(target)
+                rows.append(Row(kind, 'workspace', path, target=target,
+                                entry=path + ('::main' if kind == 'bin' else '')))
+        require(targets, f'no targets: {name}')
+        for feature, enables in data.get('features', {}).items():
+            rows.append(Row('feature', 'workspace', f'{name}:{feature}', target=','.join(targets),
+                            entry=str(manifest), effect='enables: ' + (','.join(enables) or '[]'),
+                            gap='manifest only; no resolved feature profiles'))
+        for condition, sections in data.get('target', {}).items():
+            for dep in sections.get('dependencies', {}):
+                rows.append(Row('dependency', 'workspace', f'{name}:{dep}', guard=condition,
+                                entry=str(manifest), gap='platform dependency; implementation external'))
+        for kind, dirname in [('example', 'examples'), ('test', 'tests'), ('bench', 'benches')]:
+            directory = base / dirname
+            extras = {p.stem: p for p in directory.glob('*.rs')}
+            extras.update({p.parent.name: p for p in directory.glob('*/main.rs')})
+            for item in data.get(kind, []):
+                extras[item['name']] = base / item['path']
+            for key, p in extras.items():
+                require(str(p) in tracked, f'unknown {kind} source: {p}')
+                rows.append(Row(kind, 'excluded', str(p), target=f'{name}:{key}', entry=str(p),
+                                evidence='excluded', gap=f'Cargo {kind}, not a production target'))
+    manifests = {str(Path(member) / 'Cargo.toml') for member in ['.', *members]}
+    for path in tracked:
+        if path.endswith('/Cargo.toml') and path not in manifests:
+            require(path.startswith('benchmarks/tasks/'), f'unclassified Cargo manifest: {path}')
+    require(sources <= tracked.keys(), 'ignored workspace Rust source')
+    return roots, sources
+
+
+MOD = re.compile(r'(?m)^((?:#\[[^\n]+\]\n)*)(?:pub(?:\(\w+\))? )?mod (\w+);')
+CFG = re.compile(r'#\s*!?\s*\[\s*cfg(?:_attr)?\s*\([^\]\n]*\)\s*\]|\bcfg!\s*\([^;\n]*?\)(?=[^\w]|$)')
+
+
+def modules(roots, sources):
+    """Follow this workspace's out-of-line modules, including inherited test edges."""
+    paths = defaultdict(set)
+    pending = [(p, target, False) for p, target in roots.items()]
+    while pending:
+        path, target, test = pending.pop()
+        if (target, test) in paths[path]:
+            continue
+        paths[path].add((target, test))
+        parent = Path(path)
+        base = parent.parent if path in roots or parent.name == 'mod.rs' else parent.with_suffix('')
+        for attrs, name in MOD.findall(parent.read_text()):
+            override = re.search(r'#\[path = "([^"]+)"\]', attrs)
+            if override:
+                child = str((parent.parent / override[1]).resolve().relative_to(Path.cwd()))
+            else:
+                child = str(base / (name + '.rs'))
+                if child not in sources:
+                    child = str(base / name / 'mod.rs')
+            inherited = test or '#[cfg(test)]' in attrs
+            if child == 'benchmarks/context_bench.rs' and inherited:
+                continue  # reported as an experiment outside src/
+            require(child in sources, f'unresolved module: {path} -> {child}')
+            pending.append((child, target, inherited))
+    require(paths.keys() == sources, f'unclassified module: {sorted(sources - paths.keys())[:1]}')
+    return paths
+
+
+def contracts(verification, indexes, sources):
+    names = {}
+    for line in (verification / 'system-functions.txt').read_text().splitlines():
+        path, *functions = line.split()
+        require(path not in names, f'duplicate module: {path}')
+        names[path] = Counter(functions)
+    require(names.keys() == sources, 'module baseline mismatch')
+    symbols = {}
+    for symbol, guard, sha in table(verification / 'system-symbols.tsv', 3):
+        key = symbol, guard
+        require(key not in symbols, f'duplicate declaration: {symbol}')
+        path, _, fn = symbol.partition('::')
+        require(path in sources and fn and re.fullmatch('[a-f0-9]{64}', sha), f'bad symbol: {symbol}')
+        names[path][fn.split('::')[-1]] -= 1
+        symbols[key] = sha
+    for path, counts in names.items():
+        require(not any(counts.values()), f'declaration multiplicity mismatch: {path}')
+
+    tests = set((verification / 'rust-tests.txt').read_text().splitlines())
+    expected = defaultdict(dict)
+    for symbol, guard, sha, entry, effect, proof, test, receipt, gap in table(
+            verification / 'system-contracts.tsv', 9):
+        key = symbol, guard
+        require(symbols.get(key) == sha, f'orphan or stale contract: {symbol}')
+        require(receipt not in expected[key], f'duplicate receipt: {symbol}')
+        require(f'core {test} {receipt}' in tests, f'wrong test owner: {receipt}')
+        expected[key][receipt] = ['replay', entry, effect, 'Coder.' + proof, test, receipt, gap]
+    require(expected, 'empty contracts')
+    referenced = {detail[3] for links in expected.values() for detail in links.values()}
+    levels = {}
+    proof_lines = (indexes / 'proof-index.tsv').read_text().splitlines()
+    require(proof_lines[0].split('\t') == PROOFS, 'bad proof index header')
+    allowed = {'L0 primitive', 'L1 component', 'L2 subsystem', 'L3 interaction',
+               'L4 product-profile', 'L5 whole-system'}
+    for line in proof_lines[1:]:
+        fields = line.split('\t')
+        require(len(fields) == len(PROOFS), 'malformed proof index row')
+        level, _, role, declaration, *_ = fields
+        if declaration in referenced:
+            require(role == 'theorem', f'not an indexed theorem: {declaration}')
+            require(level in allowed, f'bad theorem level: {declaration}')
+            require(declaration not in levels, f'duplicate theorem: {declaration}')
+            levels[declaration] = level
+    domains, links = {}, defaultdict(dict)
+    for domain, symbol, guard, sha, *detail in table(indexes / 'contract-index.tsv', 11, INDEX):
+        key = symbol, guard
+        path = symbol.partition('::')[0]
+        require(symbols.get(key) == sha, f'orphan or stale index: {symbol}')
+        require(domains.setdefault(path, domain) == domain, f'domain mismatch: {path}')
+        receipt = detail[5]
+        require(receipt not in links[key], f'duplicate index row: {symbol}')
+        links[key][receipt] = detail
+    for key in symbols:
+        wanted = expected.get(key, {'-': ['missing', '-', '-', '-', '-', '-', 'unreviewed']})
+        require(links[key] == wanted, f'index coverage mismatch: {key[0]}')
+        for detail in expected.get(key, {}).values():
+            require(detail[3] in levels, f'not an indexed theorem: {detail[3]}')
+    return symbols, domains, expected, levels
+
+
+def rust(rows, roots, sources, args):
+    paths = modules(roots, sources)
+    symbols, domains, bindings, levels = contracts(args.verification, args.indexes, sources)
+    for path, target in roots.items():
+        if target.startswith('bin:'):
+            require((path + '::main', '-') in symbols, f'missing binary entry: {path}')
+    anchors = {}
+    for kind, symbol, owner, entry, effect in table(args.owners, 5):
+        require(kind in ('foreground', 'adapter', 'linked') and symbol not in anchors, f'bad anchor: {symbol}')
+        anchors[symbol] = kind, owner, entry, effect
+    seen = set()
+    for path, edges in paths.items():
+        targets = ','.join(sorted(t + ('[test]' if test else '') for t, test in edges))
+        excluded = all(test for _, test in edges)
+        common = dict(domain=domains.get(path, 'unknown'), target=targets)
+        if excluded:
+            common.update(evidence='excluded', gap='only via cfg(test) module')
+        scope = 'test' if excluded else 'workspace'
+        rows.append(Row('module', scope, path, entry=targets, sha=digest(Path(path).read_bytes()), **common))
+        text = Path(path).read_text()
+        for match in CFG.finditer(text):
+            line = text.count('\n', 0, match.start()) + 1
+            column = match.start() - text.rfind('\n', 0, match.start())
+            guard = match.group()
+            local = common.copy()
+            if guard in ('#[cfg(test)]', 'cfg!(test)') or guard.startswith('#[cfg(all(test,'):
+                local.update(evidence='excluded', gap='test-only guard')
+            rows.append(Row('cfg', 'test' if 'evidence' in local else scope, f'{path}:{line}:{column}',
+                            guard, entry=path, **local))
+        for m in re.finditer(r'(?m)^(?:pub )?mod (\w+) \{', text):
+            require(text[:m.start()].rstrip().endswith('#[cfg(test)]'), f'review inline module: {path}')
+            rows.append(Row('inline', 'test', path + '::' + m[1], 'cfg(test)', target=targets,
+                            domain=common['domain'], evidence='excluded', gap='inline test module'))
+
+    for (symbol, guard), sha in symbols.items():
+        path = symbol.partition('::')[0]
+        edges = paths[path]
+        test = all(t for _, t in edges) or bool({'test', 'cfg (test)'} & set(guard.split(';')))
+        targets = ','.join(sorted({t for t, only_test in edges if test or not only_test}))
+        base = dict(subject=symbol, guard=guard, target=targets, domain=domains[path], sha=sha)
+        links = bindings.get((symbol, guard), {})
+        if test:
+            require(not links, f'replay on test-only symbol: {symbol}')
+            rows.append(Row('function', 'test', **base, entry=targets, evidence='excluded',
+                            gap='test attribute or test-only module'))
+            continue
+        owner, entry, effect = 'unknown', targets, 'unknown'
+        if symbol in anchors:
+            seen.add(symbol)
+            kind, owner, entry, effect = anchors[symbol]
+            if kind == 'linked':
+                require(links and entry == effect == '-', f'unbound replay owner: {symbol}')
+            else:
+                rows.append(Row(kind, 'workspace', **base, owner=owner, entry=entry, effect=effect,
+                                evidence='source-note', gap='manual boundary; not execution evidence'))
+        require(not links or owner not in ('unknown', '-'), f'missing replay owner: {symbol}')
+        if not links:
+            rows.append(Row('function', 'workspace', **base, owner=owner,
+                            entry=entry, effect=effect,
+                            gap='no reviewed replay link; effects not established'))
+        for _, entry, effect, theorem, case, receipt, gap in links.values():
+            rows.append(Row('function', 'workspace', **base, owner=owner, entry=entry, effect=effect,
+                            theorem=theorem, level=levels[theorem], evidence='replay-link', test=case,
+                            receipt=receipt, gap=gap))
+    require(seen == anchors.keys(), f'orphan anchor: {sorted(anchors.keys() - seen)[:1]}')
+
+
+def other(rows, tracked, sources):
+    operations = {
+        'Makefile': ('build workspace', 'dispatch builds, checks and packaging'),
+        'Formula/coder-agent.rb': ('Homebrew prefix', 'install packaged binary'),
+        'coder_harbor.py': ('Harbor environment', 'run Coder agent'),
+        'editors/winc/sigil/scripts/check.sh': ('Winc plugin', 'invoke Coder Sigil checker'),
+        'scripts/dist.py': ('release staging', 'build and archive distribution'),
+        'scripts/linux-license-tools.sh': ('Linux runner', 'install pinned license tools'),
+        'scripts/mbx-cargo': ('build environment', 'dispatch MBX'),
+        'scripts/publish-voice-model.sh': ('model release', 'publish voice model'),
+        'scripts/release_gate.py': ('release evidence', 'check draft, platform and approvals'),
+        'scripts/verify_release.py': ('archive', 'check binary and licenses'),
+        'voice/native/whisper.cmake': ('native build tree', 'prepare private source copies'),
+        'verification/catalog_evidence.py': ('catalog evidence', 'fetch public catalog data'),
+    }
+    for path, mode in tracked.items():
+        p = Path(path)
+        if path in sources:
+            continue
+        test = 'tests' in p.parts or path.endswith('/test.sh')
+        experiment = 'examples' in p.parts or 'benchmarks' in p.parts
+        if p.suffix == '.rs' or path.endswith('/Cargo.toml') and experiment:
+            require(test or experiment, f'unclassified Rust file: {path}')
+            rows.append(Row('external-source', 'test' if test else 'experiment', path, evidence='excluded',
+                            gap='test harness' if test else 'example, benchmark or task fixture'))
+        elif path.endswith(('.sgl', '.sgl.in')):
+            used = p.name in ('coder.sgl', 'bounded-loop.sgl', 'brief.sgl')
+            rows.append(Row('graph', 'workspace' if used else 'experiment', path, entry=path,
+                            evidence='unmodeled' if used else 'excluded', sha=digest(p.read_bytes()),
+                            gap='reviewed program or bundled viewer data; nodes not indexed' if used
+                            else 'offline graph fixture'))
+        elif (mode == '100755' or path.startswith(('scripts/', '.github/workflows/'))
+              or p.suffix in ('.py', '.sh', '.rb', '.cmake', '.ps1', '.js')
+              or p.name == 'Makefile' or path.endswith('Dockerfile')
+              or (p.parent == Path('verification') and p.suffix == '.lean' and p.name != 'Coder.lean')):
+            scope = 'test' if test else 'experiment' if experiment else 'operations'
+            owner, effect = operations.pop(path, ('unknown', 'unknown'))
+            if path.startswith('.github/workflows/'):
+                owner, effect = 'CI runner', 'workflow: ' + p.stem
+            elif owner == 'unknown' and path.startswith('verification/'):
+                owner, effect = 'verification tooling', 'check or produce verification evidence'
+            rows.append(Row('script', scope, path, entry=path, domain='operations', sha=digest(p.read_bytes()),
+                            owner=owner, effect=effect,
+                            evidence='unmodeled' if scope == 'operations' else 'excluded',
+                            gap='operational effects not linked' if scope == 'operations' else f'{scope} harness'))
+    require(not operations, f'orphan script owner: {sorted(operations)[:1]}')
+    for subject, gap in [
+        ('generated', 'macro expansions, derives and compiler-generated code outside syn baseline'),
+        ('closures', 'closures and async lowering not separately identified'),
+        ('external', 'third-party sources and native libraries outside workspace'),
+        ('outputs', 'ignored build products, generated receipts and experiment outputs'),
+        ('data', 'non-executable data, documentation and assets outside script inventory'),
+    ]:
+        rows.append(Row('exclusion', 'excluded', subject, evidence='excluded', gap=gap))
+
+
+def generate(args):
+    rows = []
+    tracked = files()
+    roots, sources = workspace(tracked, rows)
+    rust(rows, roots, sources, args)
+    other(rows, tracked, sources)
+    require(len(set(rows)) == len(rows), 'duplicate matrix row')
+    return sorted(rows)
+
+
+def render(rows, summary):
+    if not summary:
+        return '\t'.join(HEADER) + '\n' + ''.join(row.line() for row in rows)
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row.kind, row.scope, row.evidence].append(row.line())
+    text = 'schema\tkind\tscope\tevidence\trows\tsha256\n'
+    for key, lines in sorted(groups.items()):
+        text += '\t'.join([VERSION, *key, str(len(lines)), digest(''.join(lines).encode())]) + '\n'
+    return text
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--verification', type=Path, default=Path('verification'))
+    parser.add_argument('--indexes', type=Path, default=Path('target/verification'))
+    parser.add_argument('--owners', type=Path, default=HERE/'owners.tsv')
+    parser.add_argument('--summary', action='store_true', help='emit compact per-group review pins')
+    parser.add_argument('--check', type=Path, help='verify an existing matrix (or --summary pins)')
+    args = parser.parse_args()
+    text = render(generate(args), args.summary)
+    if args.check:
+        require(args.check.read_bytes() == text.encode(), 'summary drift' if args.summary else 'matrix drift')
+    else:
+        sys.stdout.write(text)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, IndexError, KeyError, subprocess.CalledProcessError) as error:
+        sys.exit(f'coverage: {error}')

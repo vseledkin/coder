@@ -13,9 +13,9 @@ use std::{
     time::Duration,
 };
 use tiny_http::{Header, Response, Server};
-use wait_timeout::ChildExt;
 
 const CHILD: &str = "CODER_TEST_GOAL_CUT";
+const CAPPED: &str = "CODER_TEST_GOAL_CAP";
 const GRAPH: &str = "CODER_TEST_GOAL_GRAPH";
 const ARGS: [&str; 3] = [
     "--exact",
@@ -26,6 +26,25 @@ const ARGS: [&str; 3] = [
 // A zero cut is a normal local status check. A second interruption can
 // occur while repairing the receipt, before the transcript is merged.
 fn run(root: &Path, server: &Server, graph: bool, cut: u8) {
+    invoke(root, server, graph, cut, None);
+}
+
+// Some requests an explicit resume, with or without a spending limit.
+fn invoke(root: &Path, server: &Server, graph: bool, cut: u8, capped: Option<bool>) {
+    let resume = cut == 0 || cut == Cut::ReceiptCleared as u8;
+    let sent = exchange(root, server, graph, cut, capped, false);
+    assert_eq!(sent, !resume || capped == Some(false));
+}
+
+// Serve any admitted request; a cap alone does not determine admission.
+fn exchange(
+    root: &Path,
+    server: &Server,
+    graph: bool,
+    cut: u8,
+    capped: Option<bool>,
+    priced_start: bool,
+) -> bool {
     let resume = cut == 0 || cut == Cut::ReceiptCleared as u8;
     let mut child = Process(
         Command::new(env::current_exe().unwrap())
@@ -36,40 +55,79 @@ fn run(root: &Path, server: &Server, graph: bool, cut: u8) {
             .env("HOME", root)
             .env("CODER_HOME", root)
             .env(CHILD, cut.to_string())
+            .env(CAPPED, capped.unwrap_or(false).to_string())
             .env(GRAPH, graph.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()
             .unwrap(),
     );
-    let input = if resume {
+    let input = if capped.is_some() {
+        "/goal resume"
+    } else if resume {
         "/goal"
     } else {
         "/goal --budget 100 check the receipt"
     };
     writeln!(child.0.stdin.take().unwrap(), "{input}").unwrap();
-    if !resume {
-        let mut req = server
-            .recv_timeout(Duration::from_secs(10))
-            .unwrap()
-            .expect("missing goal request");
+    let start = std::time::Instant::now();
+    let mut sent = false;
+    let exit = loop {
+        if let Some(exit) = child.0.try_wait().unwrap() {
+            break exit;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "goal child timed out"
+        );
+        let Some(mut req) = server.recv_timeout(Duration::from_millis(10)).unwrap() else {
+            continue;
+        };
+        assert!(!sent, "unexpected continuation");
+        sent = true;
+        assert_eq!(req.method(), &tiny_http::Method::Post);
         assert_eq!(req.url(), "/responses");
         let body: Value = serde_json::from_reader(req.as_reader()).unwrap();
         assert_eq!(body["tools"][1]["name"], "update_goal");
-        let reply = json!({"status":"completed", "output":[{"type":"function_call", "name":"update_goal",
+        let meta = read(&Host::NativePrint.directory(root).join(META));
+        assert_eq!(body["prompt_cache_key"], meta["session_id"]);
+        let header = req
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("session_id"))
+            .unwrap();
+        let session = uuid::Uuid::parse_str(header.value.as_str()).unwrap();
+        assert_eq!(meta["session_id"], session.simple().to_string());
+        let mut reply = json!({"status":"completed", "output":[{"type":"function_call", "name":"update_goal",
             "call_id":"finish", "arguments":json!({"status":"complete"}).to_string()}],
             "usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7}});
+        if capped.is_some() || priced_start {
+            if capped.is_some() {
+                let calls = meta["model_calls"].as_u64().unwrap();
+                let prompt = body["input"].as_array().unwrap().last().unwrap();
+                assert_eq!(prompt["role"], "user");
+                let (remaining, id) = match (calls, capped) {
+                    (1, _) => (73, "next"),
+                    (2, Some(true)) => (46, "again"),
+                    _ => panic!("unexpected resume after {calls} charges"),
+                };
+                assert!(
+                    prompt["content"][0]["text"]
+                        .as_str()
+                        .unwrap()
+                        .ends_with(&format!("remaining: {remaining}."))
+                );
+                reply["output"][0]["call_id"] = json!(id);
+            }
+            reply["output"][0]["arguments"] = json!(json!({"status":"paused"}).to_string());
+            reply["usage"]["cost_usd"] = json!(if priced_start { 0.01 } else { 0.02 });
+        }
         req.respond(
             Response::from_string(reply.to_string())
                 .with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
         )
         .unwrap();
-    }
-    let exit = child
-        .0
-        .wait_timeout(Duration::from_secs(10))
-        .unwrap()
-        .expect("goal child timed out");
+    };
     assert_eq!(
         exit.code(),
         Some(if cut == 0 { 0 } else { 80 + i32::from(cut) })
@@ -78,22 +136,14 @@ fn run(root: &Path, server: &Server, graph: bool, cut: u8) {
         server.try_recv().unwrap().is_none(),
         "unexpected continuation"
     );
+    sent
 }
 
 fn observe(graph: bool, cut: Cut) -> Vec<usize> {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let server = Server::http("127.0.0.1:0").unwrap();
-    let settings = json!({"provider":"openai-responses", "api_base":format!("http://{}",server.server_addr()),
-        "auth":"none", "model":"local", "stream":false, "session_titles":"off", "project_instructions":false});
-    fs::write(root.join("config.json"), settings.to_string()).unwrap();
-    if graph {
-        fs::write(
-            root.join("coder.sgl"),
-            include_str!("../../../benchmarks/sigil/coder.sgl"),
-        )
-        .unwrap();
-    }
+    configure(root, &server, graph);
     let cut = cut as u8;
     run(root, &server, graph, cut);
     let path = Host::NativePrint.directory(root);
@@ -193,6 +243,9 @@ fn goal_recovery() {
         if cut == 0 || cut == Cut::ReceiptCleared as u8 {
             args.push("--continue");
         }
+        if env::var(CAPPED).unwrap() == "true" {
+            args.extend(["--max-cost-usd", "1.00"]);
+        }
         CUT.set(cut);
         assert_eq!(
             crate::dispatch(crate::Cli::try_parse_from(args).unwrap()).unwrap(),
@@ -214,4 +267,241 @@ fn goal_recovery() {
         }
     }
     crate::receipts::observe("goalRecovery.json", &rows);
+}
+
+fn configure(root: &Path, server: &Server, graph: bool) {
+    let settings = json!({"provider":"openai-responses", "api_base":format!("http://{}",server.server_addr()),
+        "auth":"none", "model":"local", "stream":false, "session_titles":"off", "project_instructions":false});
+    fs::write(root.join("config.json"), settings.to_string()).unwrap();
+    if graph {
+        fs::write(
+            root.join("coder.sgl"),
+            include_str!("../../../benchmarks/sigil/coder.sgl"),
+        )
+        .unwrap();
+    }
+}
+
+// Reopening cannot turn a priced subtotal into a known lifetime total.
+fn handoff_snapshot(path: &Path, first: &Value) -> Vec<usize> {
+    let meta = read(&path.join(META));
+    let log = journal(path);
+    let usage = events(&log, "usage");
+    assert_eq!(usage[0]["billing_id"], first["id"]);
+    assert_eq!(usage[0]["ts"], first["ts"]);
+    assert_eq!(usage[0]["cost_known"], false);
+    assert_eq!(meta["thread_goal"]["status"], "paused");
+    assert!(!path.join(PENDING).try_exists().unwrap());
+    if usage.len() == 2 {
+        assert_ne!(usage[1]["billing_id"], first["id"]);
+        assert_eq!(usage[1]["cost_known"], true);
+        assert_eq!(usage[1]["cost_usd"], 0.02);
+    }
+    vec![
+        meta["model_calls"].as_u64().unwrap() as usize,
+        meta["thread_goal"]["tokens_used"].as_u64().unwrap() as usize,
+        usage.len(),
+        usize::from(meta["cost_known"].as_bool().unwrap()),
+        (meta["cost_usd"].as_f64().unwrap() * 100.0).round() as usize,
+    ]
+}
+
+#[test]
+fn goal_handoff() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for cut in [Cut::Reserved, Cut::Recorded] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let server = Server::http("127.0.0.1:0").unwrap();
+            configure(root, &server, graph);
+            let code = cut as u8;
+            run(root, &server, graph, code);
+            let path = Host::NativePrint.directory(root);
+            let stamp = read(&path.join(PENDING))["stamp"].clone();
+            assert!(stamp["id"].as_str().is_some_and(|s| !s.is_empty()));
+            run(root, &server, graph, 0);
+            let mut row = vec![usize::from(graph), usize::from(code)];
+            row.extend(handoff_snapshot(&path, &stamp));
+            for capped in [true, false, true] {
+                invoke(root, &server, graph, 0, Some(capped));
+                row.extend(handoff_snapshot(&path, &stamp));
+            }
+            rows.push(row);
+        }
+    }
+    crate::receipts::observe("goalHandoff.json", &rows);
+}
+
+struct Owner {
+    root: tempfile::TempDir,
+    server: Server,
+    session: Value,
+    stamp: Value,
+    priced: bool,
+    graph: bool,
+}
+
+impl Owner {
+    fn interrupt(graph: bool, cut: Cut) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let server = Server::http("127.0.0.1:0").unwrap();
+        configure(root.path(), &server, graph);
+        let priced = matches!(cut, Cut::Debited);
+        assert!(exchange(
+            root.path(),
+            &server,
+            graph,
+            cut as u8,
+            None,
+            priced
+        ));
+        let path = Host::NativePrint.directory(root.path());
+        let meta = read(&path.join(META));
+        let pending = read(&path.join(PENDING));
+        let preview: Value =
+            serde_json::from_str(pending["tail"][1]["output"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            preview["status"],
+            if priced { "paused" } else { "complete" }
+        );
+        assert_eq!(preview["tokens_used"], 27);
+        let session = meta["session_id"].clone();
+        let stamp = pending["stamp"].clone();
+        assert!(session.as_str().is_some_and(|id| !id.is_empty()));
+        assert!(stamp["id"].as_str().is_some_and(|id| !id.is_empty()));
+        assert!(stamp["ts"].is_number());
+        assert!(events(&journal(&path), "usage").is_empty());
+        if priced {
+            assert_eq!(meta["last_billing_id"], stamp["id"]);
+            assert_eq!(meta["billing_receipt"]["billing_id"], stamp["id"]);
+            assert_eq!(meta["billing_receipt"]["ts"], stamp["ts"]);
+            assert_eq!(meta["billing_receipt"]["cost_usd"], 0.01);
+        } else {
+            assert!(meta["billing_receipt"].is_null());
+            assert_eq!(meta["model_calls"], 0);
+            assert!(pending["usage"]["cost_usd"].is_null());
+        }
+        Self {
+            root,
+            server,
+            session,
+            stamp,
+            priced,
+            graph,
+        }
+    }
+
+    fn files(&self) -> [Vec<u8>; 2] {
+        let path = Host::NativePrint.directory(self.root.path());
+        [META, crate::history::files::JOURNAL].map(|file| fs::read(path.join(file)).unwrap())
+    }
+
+    fn restart(&self, peer: &Self, capped: Option<bool>) -> bool {
+        let before = peer.files();
+        let prior = self.files();
+        let sent = exchange(self.root.path(), &self.server, self.graph, 0, capped, false);
+        assert!(peer.server.try_recv().unwrap().is_none(), "request to peer");
+        assert!(before == peer.files(), "peer metadata or journal changed");
+        let after = self.files();
+        assert!(after[1].starts_with(&prior[1]), "journal rewritten");
+        let calls = |bytes: &[u8]| {
+            serde_json::from_slice::<Value>(bytes).unwrap()["model_calls"]
+                .as_u64()
+                .unwrap()
+        };
+        let expected = if capped.is_some() {
+            calls(&prior[0]) + u64::from(sent)
+        } else {
+            1
+        };
+        assert_eq!(calls(&after[0]), expected);
+        sent
+    }
+
+    fn snapshot(&self, ids: &mut std::collections::HashSet<String>) -> [usize; 5] {
+        let path = Host::NativePrint.directory(self.root.path());
+        let meta = read(&path.join(META));
+        assert_eq!(meta["session_id"], self.session);
+        assert_eq!(meta["thread_goal"]["status"], "paused");
+        assert!(meta["billing_receipt"].is_null());
+        assert!(!path.join(PENDING).try_exists().unwrap());
+        let log = journal(&path);
+        let usage = events(&log, "usage");
+        assert_eq!(usage[0]["billing_id"], self.stamp["id"]);
+        // The interrupted graph never exits; only admitted resumes finish.
+        let exits = events(&log, "sigil_graph");
+        assert_eq!(exits.len(), usize::from(self.graph) * (usage.len() - 1));
+        assert!(exits.iter().all(|e| e["exit"] == "success"));
+        assert_eq!(usage[0]["ts"], self.stamp["ts"]);
+        assert_eq!(usage[0]["cost_known"], self.priced);
+        assert_eq!(meta["cost_known"], self.priced);
+        if self.priced {
+            assert_eq!(usage[0]["cost_usd"], 0.01);
+        } else {
+            assert!(usage[0]["cost_usd"].is_null());
+        }
+        assert_eq!(meta["last_billing_id"], usage.last().unwrap()["billing_id"]);
+        for (index, event) in usage.iter().enumerate() {
+            let id = event["billing_id"].as_str().unwrap();
+            assert!(
+                !id.is_empty() && ids.insert(id.to_owned()),
+                "reused billing ID"
+            );
+            assert_eq!(event["cached_tokens"], 80);
+            if index > 0 {
+                assert_eq!(event["cost_known"], true);
+                assert_eq!(event["cost_usd"], 0.02);
+            }
+        }
+        assert_eq!(meta["model_calls"], usage.len());
+        assert_eq!(meta["thread_goal"]["tokens_used"], 27 * usage.len());
+        [
+            meta["model_calls"].as_u64().unwrap() as usize,
+            meta["thread_goal"]["tokens_used"].as_u64().unwrap() as usize,
+            usage.len(),
+            usize::from(meta["cost_known"].as_bool().unwrap()),
+            (meta["cost_usd"].as_f64().unwrap() * 100.0).round() as usize,
+        ]
+    }
+}
+
+#[test]
+fn restart_isolation() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        let a = Owner::interrupt(graph, Cut::Recorded);
+        let interrupted = a.files();
+        let b = Owner::interrupt(graph, Cut::Debited);
+        assert!(a.server.try_recv().unwrap().is_none());
+        assert!(a.files() == interrupted, "interrupting B changed A");
+        assert_ne!(a.root.path(), b.root.path());
+        assert_ne!(
+            a.server.server_addr().to_ip(),
+            b.server.server_addr().to_ip()
+        );
+        assert_ne!(a.session, b.session);
+        assert_ne!(a.stamp["id"], b.stamp["id"]);
+        assert!(!a.restart(&b, None));
+        assert!(!b.restart(&a, None));
+        let mut row = vec![usize::from(graph)];
+        let mut capture = || {
+            let mut ids = std::collections::HashSet::new();
+            row.extend(a.snapshot(&mut ids));
+            row.extend(b.snapshot(&mut ids));
+        };
+        capture();
+        for (owner, peer, capped, admitted) in [
+            (&a, &b, true, false),
+            (&b, &a, true, true),
+            (&a, &b, false, true),
+            (&b, &a, true, true),
+            (&a, &b, true, false),
+        ] {
+            assert_eq!(owner.restart(peer, Some(capped)), admitted);
+            capture();
+        }
+        rows.push(row);
+    }
+    crate::receipts::observe("restartIsolation.json", &rows);
 }

@@ -41,7 +41,7 @@ def domains : List Domain := [
     "coderscope crates/coder-scope crates/coder-observe crates/scope-window"⟩,
   ⟨.interfaces, "voice", "SharedVoice Voice", "voice"⟩,
   ⟨.assurance, "operations", "BuildReuse ControlPool EvidencePool Pareto Release SchedulerRepair TaskRegistry Trajectory UsageRepair WorkPlanner", "receipts"⟩,
-  ⟨.assurance, "composition", "System System.Composition System.Refinement System.Delivery System.DeliveryReplay System.GoalQuote System.Documentation System.Levels System.Interleave System.Session System.Proofs System.Hierarchy System.GoalBatch System.GoalResume System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay", ""⟩]
+  ⟨.assurance, "composition", "System System.Composition System.Refinement System.Delivery System.DeliveryReplay System.TurnReplay System.GoalQuote System.Documentation System.Levels System.Interleave System.Session System.Proofs System.Hierarchy System.GoalBatch System.GoalResume System.Handoff System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay", ""⟩]
 
 -- Each model has one reviewed default. A mixed module can narrow or raise
 -- individual claims with @[coder_level n]. Never infer scope from counts.
@@ -71,10 +71,10 @@ def defaults : List (Levels.Level × String) := [
     "Sigil.Hosts Sigil.Joint Sigil.Loopback Sigil.Manual Sigil.ManualSession Sigil.Provider " ++
     "Sigil.PublishCut Sigil.Replay Sigil.Spending Sigil.StandaloneGuard Sigil.Steered " ++
     "Sigil.TerminalGuard Sigil.WorkspaceGuard System.Composition System.Hierarchy " ++
-    "System.Refinement System.Delivery System.Interleave System.Proofs System.Session System.GoalBatch System.GoalResume System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay"),
+    "System.Refinement System.Delivery System.Interleave System.Proofs System.Session System.GoalBatch System.GoalResume System.Handoff System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay"),
   (.profile,
     "Product Interactive Sigil.Editor Sigil.Full Sigil.Session Sigil.Standalone " ++
-    "Sigil.TerminalAgent Sigil.Workspace System.DeliveryReplay System.GoalQuote System")]
+    "Sigil.TerminalAgent Sigil.Workspace System.DeliveryReplay System.TurnReplay System.GoalQuote System")]
 
 def words (s : String) := (s.splitOn " ").filter (!·.isEmpty)
 

@@ -806,3 +806,203 @@ fn goal_resume_model() {
     }
     design::observe("goalResumeModel.json", &rows);
 }
+
+// Respond until the CLI exits, not until an expected number of calls has arrived.
+// A zero completion turn means every reply reports more work to do.
+fn capture_goal_turns(f: &Fixture, mut child: Child, complete_at: u64) -> Vec<Value> {
+    let mut requests = Vec::new();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(10) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("goal stalled after {} requests", requests.len());
+        }
+        let Some(mut req) = f.server.recv_timeout(Duration::from_millis(10)).unwrap() else {
+            continue;
+        };
+        assert_eq!(req.url(), "/responses");
+        assert_eq!(req.method(), &tiny_http::Method::Post);
+        requests.push(body(&mut req));
+        let turn = requests.len() as u64;
+        let answer = if turn == complete_at {
+            update("finish", "complete")
+        } else {
+            measured(text(&format!("checked part {turn}")))
+        };
+        reply(req, 200, answer);
+    }
+    success(child);
+    assert!(f.server.try_recv().unwrap().is_none());
+    requests
+}
+
+// Decode only the appended pair. A prior reminder in the stable prefix
+// must not count as a second delivery or stand in for a missing one.
+fn goal_wire_reminders(requests: &[Value], budget: u64) -> Vec<u64> {
+    let first = &requests[0];
+    assert_eq!(first["input"].as_array().unwrap().len(), 1);
+    assert_eq!(first["input"][0]["role"], "user");
+    let prompt = first["input"][0]["content"][0]["text"].as_str().unwrap();
+    assert!(prompt.contains("verify each part"));
+    assert!(prompt.ends_with(&format!("Token budget: {budget}; remaining: {budget}.")));
+    let tools = first["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[0]["name"], "get_goal");
+    assert_eq!(tools[1]["name"], "update_goal");
+    let mut reminders = Vec::new();
+    for (i, pair) in requests.windows(2).enumerate() {
+        assert_eq!(pair[1]["instructions"], first["instructions"]);
+        assert_eq!(pair[1]["tools"], first["tools"]);
+        let prior = pair[0]["input"].as_array().unwrap();
+        let next = pair[1]["input"].as_array().unwrap();
+        let [answer, reminder] = next.strip_prefix(prior.as_slice()).unwrap() else {
+            panic!("expected one progress message and one reminder");
+        };
+        assert_eq!(
+            answer,
+            &text(&format!("checked part {}", i + 1))["output"][0]
+        );
+        assert_eq!(reminder["role"], "developer");
+        assert_eq!(reminder["content"].as_array().unwrap().len(), 1);
+        assert_eq!(reminder["content"][0]["type"], "input_text");
+        let note = reminder["content"][0]["text"].as_str().unwrap();
+        assert_eq!(note.matches("Goal turn ").count(), 1);
+        let turn = note
+            .strip_prefix("[harness] Goal turn ")
+            .unwrap()
+            .split_once(". ")
+            .unwrap()
+            .0
+            .parse::<u64>()
+            .unwrap();
+        let remaining = note
+            .rsplit_once("remaining: ")
+            .unwrap()
+            .1
+            .strip_suffix('.')
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert_eq!(turn, i as u64 + 2);
+        assert_eq!(remaining, budget - 27 * (turn - 1));
+        reminders.extend([turn, remaining]);
+    }
+    reminders
+}
+
+fn goal_turn_journal(f: &Fixture, graph: bool, calls: u64, meta: &Value) -> (u64, u64) {
+    let journal = fs::read_to_string(session(f).join("log/journal.jsonl")).unwrap();
+    let mut order = Vec::new();
+    let mut charges = Vec::new();
+    let mut continuations = 0;
+    for line in journal.lines() {
+        let event: Value = serde_json::from_str(line).unwrap();
+        match event["type"].as_str().unwrap() {
+            "user" => order.push("user"),
+            "model_call" => order.push("call"),
+            "usage" => {
+                order.push("usage");
+                assert_eq!(event["turn"], charges.len() + 1);
+                assert_eq!(event["usage_complete"], true);
+                assert_eq!(event["cache_measured"], true);
+                assert_eq!(event["input_tokens"], 100);
+                assert_eq!(event["cached_tokens"], 80);
+                assert_eq!(event["cache_write_tokens"], 5);
+                assert_eq!(event["output_tokens"], 7);
+                let id = event["billing_id"].as_str().unwrap().to_owned();
+                assert!(!id.is_empty() && !charges.contains(&id));
+                charges.push(id);
+            }
+            "goal_continuation" => {
+                order.push("reminder");
+                continuations += 1;
+            }
+            "sigil_graph" => {
+                assert_eq!(event["exit"], "success");
+                order.push("graph");
+            }
+            _ => {}
+        }
+    }
+    let mut expected = vec!["user", "call", "usage"];
+    for _ in 1..calls {
+        expected.extend(["reminder", "call", "usage"]);
+    }
+    if graph {
+        expected.push("graph");
+    }
+    assert_eq!(order, expected);
+    assert_eq!(meta["last_billing_id"], charges.last().unwrap().as_str());
+    (charges.len() as u64, continuations)
+}
+
+#[test]
+fn system_goal_turns() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for (budget, limit, complete_at, sends, expected) in [
+            (100, 4, 3, 3, "complete"),
+            (81, 4, 3, 3, "budget_limited"),
+            (81, 4, 0, 3, "budget_limited"),
+            (100, 3, 0, 3, "paused"),
+            (100, 2, 0, 2, "paused"),
+            (100, 4, 1, 1, "complete"),
+        ] {
+            let f = setup();
+            let max_turns = limit.to_string();
+            let mut args = vec!["--max-turns", &max_turns];
+            if graph {
+                args.extend(["--session-program", GRAPH]);
+            }
+            let child = plain(
+                &f,
+                &args,
+                &format!("/goal --budget {budget} verify each part"),
+            );
+            let requests = capture_goal_turns(&f, child, complete_at);
+            let wire = requests.len() as u64;
+            assert_eq!(
+                wire, sends,
+                "graph={graph} budget={budget} limit={limit} complete_at={complete_at}"
+            );
+            let reminders = goal_wire_reminders(&requests, budget);
+            let meta = metadata(&f);
+            let goal = &meta["thread_goal"];
+            let (usage, continuations) = goal_turn_journal(&f, graph, wire, &meta);
+            assert_eq!(meta["model_calls"], wire);
+            assert_eq!(meta["usage_complete"], true);
+            assert_eq!(meta["input_tokens"], 100 * wire);
+            assert_eq!(meta["cached_tokens"], 80 * wire);
+            assert_eq!(meta["cache_write_tokens"], 5 * wire);
+            assert_eq!(meta["output_tokens"], 7 * wire);
+            assert_eq!(meta["tool_calls"], u64::from(complete_at != 0));
+            assert_eq!(meta["bash_calls"], 0);
+            assert_eq!(goal["objective"], "verify each part");
+            assert_eq!(goal["token_budget"], budget);
+            assert_eq!(goal["estimated"], false);
+            assert_eq!(goal["tokens_used"], 27 * wire);
+            assert_eq!(goal["status"], expected);
+            let mut row = vec![
+                graph.into(),
+                budget,
+                limit,
+                complete_at,
+                wire,
+                meta["model_calls"].as_u64().unwrap(),
+                goal["tokens_used"].as_u64().unwrap(),
+                match goal["status"].as_str().unwrap() {
+                    "complete" => 0,
+                    "budget_limited" => 1,
+                    "paused" => 2,
+                    other => panic!("unexpected goal status: {other}"),
+                },
+                usage,
+                continuations,
+            ];
+            row.extend(reminders);
+            rows.push(row);
+        }
+    }
+    design::observe("systemTurns.json", &rows);
+}

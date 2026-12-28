@@ -27,6 +27,13 @@ if test "$phase" = model; then
     exit 0
 fi
 
+# Only a full checkout can enumerate workspace targets and operational scripts.
+# Reuse this run's indexes, never a separate proof-index build.
+python3 -B verification/coverage/matrix.py --indexes "$dir" > "$dir/coverage.tsv"
+python3 -B verification/coverage/probe.py --indexes "$dir" > "$dir/coverage-controls.log" ||
+    { cat "$dir/coverage-controls.log"; exit 1; }
+head -1 "$dir/coverage-controls.log"
+
 # Replay also audits all model declarations alongside the observed equalities.
 cmp "$dir/scenarios.txt" tests/product-scenarios.json || {
     echo "Review the Lean journey in $dir/scenarios.txt and update tests/product-scenarios.json." >&2
@@ -486,6 +493,11 @@ reject_changed_observation deliveryWindow 'consuming one final answer twice' 's/
 reject_changed_observation deliveryWindow 'delivering after an exhausted begin' 's/5,17,1,2,18,0/5,17,1,2,18,1/'
 reject_changed_observation deliveryWindow 'reusing the first send visit ID' 's/3,18,1,4,26,1/3,18,1,4,10,1/'
 reject_changed_observation deliveryWindow 'dropping the permitted continuation callback' 's/0,3,4,1,2,3,4,1/0,3,4,1,3,4,1/'
+reject_changed_observation systemTurns 'reversing the two native reminders' 's/0,100,4,3,3,3,81,0,3,2,2,73,3,46/0,100,4,3,3,3,81,0,3,2,3,46,2,73/'
+reject_changed_observation systemTurns 'accepting completion at exact exhaustion' 's/1,81,4,3,3,3,81,1,3,2/1,81,4,3,3,3,81,0,3,2/'
+reject_changed_observation systemTurns 'posting another reminder at the turn limit' 's/0,100,2,0,2,2,54,2,2,1/0,100,2,0,2,2,54,2,2,2/'
+reject_changed_observation systemTurns 'sending after immediate completion' 's/1,100,4,1,1,1,27,0,1,0/1,100,4,1,2,1,27,0,1,0/'
+reject_changed_observation systemTurns 'forgetting the first debit in the next reminder' 's/2,54,3,27/2,54,3,54/'
 reject_changed_observation systemGoalHistory 'delivering a continuation before settlement' 's/10,20,30,20,30,20,40/10,30,20,20,30,20,40/'
 reject_changed_observation systemGoalHistory 'creating another user prompt on the native loop' 's/10,20,30,20,30,20]/10,20,30,20,10,30,20]/'
 reject_changed_observation systemGoalHistory 'posting a duplicate charge at the Sigil budget boundary' 's/1,54,2,2,54,/1,54,2,3,81,/'
@@ -856,6 +868,15 @@ reject_changed_observation summaryAttempts 'journalizing both physical attempts 
     's/3,1,1,0,1,1,2,1,1,2,0,0,0,1,1,2,1,1,2,0,0,0,1,1,2,1,1,2,0,0/3,1,1,0,1,2,2,1,1,2,0,0,0,1,1,2,1,1,2,0,0,0,1,1,2,1,1,2,0,0/'
 reject_changed_observation summaryAdmission 'replaying a possible gateway charge' \
     's/3,1,0,0,0,0,0/3,1,0,0,0,0,1/'
+reject_changed_observation restartIsolation 'restoring lifetime pricing from the peer' 's/2,54,2,0,2,2,54,2,1,3/2,54,2,1,2,2,54,2,1,3/'
+reject_changed_observation restartIsolation 'charging the peer for an uncapped restart' 's/2,54,2,0,2,2,54,2,1,3/2,54,2,0,2,3,81,3,1,5/'
+reject_changed_observation restartIsolation 'reposting the recovered cent' 's/1,27,1,1,1,1,27/1,27,1,1,2,1,27/'
+reject_changed_observation restartIsolation 'dropping the last denied restart snapshot' 's/3,81,3,1,5,2,54,2,0,2,3,81,3,1,5/3,81,3,1,5/'
+reject_changed_observation goalHandoff 'forgetting the recovered charge on first resume' 's/0,1,1,27,1,0,0,1,27/0,1,1,27,1,0,0,1,0/'
+reject_changed_observation goalHandoff 'admitting capped work on a recovered unknown cost' 's/1,4,1,27,1,0,0,1,27,1/1,4,1,27,1,0,0,2,54,2/'
+reject_changed_observation goalHandoff 'losing a priced subtotal after the unpriced reply' 's/2,54,2,0,2,2,54/2,54,2,0,0,2,54/'
+reject_changed_observation goalHandoff 'treating the later quote as complete lifetime pricing' 's/2,54,2,0,2,2,54,2,0,2/2,54,2,1,2,2,54,2,1,2/'
+reject_changed_observation goalHandoff 'sending another capped request after a priced reply' 's/2,54,2,0,2,2,54,2,0,2/2,54,2,0,2,3,81,3,0,4/'
 reject_changed_observation goalRecovery 'promoting a recorded preview to durable completion' 's/0,4,0,0,0,0,0,0,0,1,0,1,27,1/0,4,0,0,0,0,0,0,0,1,0,1,27,2/'
 reject_changed_observation goalRecovery 'dropping a committed goal when the journal lags' 's/1,8,1,27,2,1,1,0,0,1,0,1,27,2/1,8,1,27,2,1,1,0,0,1,0,1,27,1/'
 reject_changed_observation goalRecovery 'clearing a receipt without repairing its journal' 's/1,27,2,1,0,1,0,1,0/1,27,2,1,0,0,0,1,0/'

@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Black-box controls: never import the implementation or edit original evidence."""
+import argparse
+import csv
+import io
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ACCOUNT = 'src/goal.rs::Goal::account'
+RUN = 'src/agent.rs::run'
+GOOGLE = 'src/sdk/google.rs::Google::token'
+
+
+def check(ok, label):
+    if not ok:
+        raise RuntimeError(label)
+
+
+def verify(text):
+    rows = list(csv.DictReader(io.StringIO(text), delimiter='\t', quoting=csv.QUOTE_NONE))
+    check(rows and all(r['schema'] == 'coverage-v1' and r['gap'] for r in rows), 'schema / gaps')
+    functions = [r for r in rows if r['kind'] == 'function']
+    keys = {(r['subject'], r['guard'], r['sha256']) for r in functions}
+    baseline = Path('verification/system-symbols.tsv').read_text().splitlines()
+    check(len(keys) == len(baseline) and {'\t'.join(k) for k in keys} == set(baseline), 'symbol universe')
+    contracts = [line.split('\t') for line in Path('verification/system-contracts.tsv').read_text().splitlines()
+                 if not line.startswith('#')]
+    linked = [r for r in functions if r['evidence'] == 'replay-link']
+    check(Counter((r['subject'], r['guard'], r['receipt']) for r in linked) ==
+          Counter((c[0], c[1], c[7]) for c in contracts), 'lost or invented links')
+    check(len(functions) == len(keys) + len(linked) - len({(r['subject'], r['guard']) for r in linked}),
+          'unexpected function multiplicity')
+    check({r['receipt'] for r in linked if r['subject'] == ACCOUNT} == {'goalRecovery', 'goalCacheEvidence'},
+          'shared declaration')
+    check(all(r['theorem'] == '-' and r['level'] == '-' and r['receipt'] == '-'
+              for r in rows if r['evidence'] != 'replay-link'), 'evidence leaked to unlinked rows')
+    check({r['target'] for r in rows if r['kind'] in ('bin', 'lib')} == {
+        'bin:coder', 'bin:coder-scope', 'bin:coder-voice', 'lib:coder_scope', 'lib:coder_observe',
+        'lib:scope_window', 'lib:sigil_lang', 'lib:sigil_runtime'}, 'Cargo targets')
+    check({r['subject'] for r in rows if r['kind'] == 'feature'} == {
+        'coder:default', 'coder:vertex', 'coder-voice:default', 'coder-voice:metal',
+        'coder-voice:cuda', 'coder-voice:vulkan'}, 'Cargo features')
+    check(len({r['guard'] for r in functions if r['subject'] == GOOGLE and r['scope'] == 'workspace'}) == 2,
+          'guarded alternatives collapsed')
+    check(any(r['kind'] == 'cfg' and r['subject'].startswith('src/acp.rs:') and
+              r['guard'] == 'cfg!(feature = "vertex")' for r in rows), 'non-signature feature path')
+    check(any(r['subject'].startswith('src/agent/tool_cut/goal.rs::') and r['guard'] == '-'
+              and r['evidence'] == 'excluded' for r in functions), 'inherited test guard')
+    check(any(r['subject'] == 'voice/src/spacing.rs' and r['target'] == 'bin:coder,bin:coder-voice'
+              for r in rows), 'shared module lost')
+    tracked = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
+    scripts = {p for p in tracked if p.startswith(('scripts/', '.github/workflows/')) or p.endswith(('.sh', '.py'))}
+    check(scripts <= {r['subject'] for r in rows if r['kind'] == 'script'}, 'operational scripts')
+    check(any(r['kind'] == 'graph' and r['subject'] == 'benchmarks/sigil/coder.sgl'
+              and r['scope'] == 'workspace' for r in rows), 'reviewed graph excluded')
+    check(any(r['kind'] == 'foreground' and r['subject'].endswith('::goal') and r['entry'] == '/goal'
+              for r in rows), 'submission anchor missing')
+    print(f'Validated {len(rows)} rows: {len(keys)} declarations, {len(linked)} replay links.')
+
+
+def exercise(directory, indexes):
+    for name in ('system-contracts.tsv', 'system-symbols.tsv', 'rust-tests.txt', 'system-functions.txt'):
+        shutil.copyfile(Path('verification')/name, directory/name)
+    for name in ('contract-index.tsv', 'proof-index.tsv'):
+        shutil.copyfile(indexes/name, directory/name)
+    shutil.copyfile(HERE/'owners.tsv', directory/'owners.tsv')
+    command = [sys.executable, '-B', HERE/'matrix.py', '--indexes', directory,
+               '--verification', directory, '--owners', directory/'owners.tsv']
+
+    def run(*options, error=None):
+        result = subprocess.run([*command, *options], text=True, capture_output=True, timeout=20)
+        if error is None:
+            check(result.returncode == 0 and not result.stderr, 'positive control: ' + result.stderr)
+        else:
+            check(result.returncode == 1 and result.stderr == f'coverage: {error}\n' and not result.stdout,
+                  f'expected only {error}, got {result.returncode}: {result.stderr}')
+        return result.stdout
+
+    matrix = run()
+    verify(matrix)
+    (directory/'matrix.tsv').write_text(matrix)
+    compare = ['--check', directory/'matrix.tsv']
+    locked = ['--summary', '--check', HERE/'pins.tsv']
+    run(*compare)
+    run(*locked)
+
+    def mutate(name, file, predicate, change, expected, *options):
+        path = directory/file
+        before = path.read_text()
+        lines = before.splitlines(keepends=True)
+        ids = [i for i, line in enumerate(lines) if predicate(line)]
+        check(len(ids) == 1, f'{name}: expected one mutation site, found {len(ids)}')
+        index = ids[0]
+        lines[index] = change(lines[index])
+        edited = ''.join(lines)
+        check(edited != before, name + ': no change')
+        try:
+            path.write_text(edited)
+            run(*options, error=expected)
+        finally:
+            path.write_text(before)
+        print('Rejected:', name)
+
+    def drop(_):
+        return ''
+
+    def stale(line):
+        fields = line.rstrip('\n').split('\t')
+        fields[3] = '0' * 64
+        return '\t'.join(fields) + '\n'
+
+    index = 'contract-index.tsv'
+    mutate('missing symbol', 'system-symbols.tsv', lambda s: s.startswith(RUN+'\t'), drop,
+           'declaration multiplicity mismatch: src/agent.rs')
+    mutate('duplicate symbol', 'system-symbols.tsv', lambda s: s.startswith(RUN+'\t'), lambda s: s+s,
+           'duplicate declaration: ' + RUN)
+    mutate('missing unreviewed row', index, lambda s: '\tsrc/main.rs::main\t' in s, drop,
+           'index coverage mismatch: src/main.rs::main')
+    mutate('lost second receipt', index, lambda s: ACCOUNT in s and 'goalCacheEvidence' in s, drop,
+           'index coverage mismatch: ' + ACCOUNT)
+    mutate('stale body', index, lambda s: '\t'+RUN+'\t' in s, stale, 'orphan or stale index: ' + RUN)
+    mutate('redirected theorem', index, lambda s: '\t'+RUN+'\t' in s,
+           lambda s: s.replace('Session.engines_agree', 'Recovery.durable'), 'index coverage mismatch: ' + RUN)
+    mutate('duplicate receipt', index, lambda s: '\t'+RUN+'\t' in s, lambda s: s+s, 'duplicate index row: ' + RUN)
+    mutate('non-theorem', 'proof-index.tsv', lambda s: '\tCoder.System.Session.engines_agree\t' in s,
+           lambda s: s.replace('\ttheorem\t', '\tpredicate\t'), 'not an indexed theorem: Coder.System.Session.engines_agree')
+    mutate('invented proof level', 'proof-index.tsv', lambda s: '\tCoder.System.Session.engines_agree\t' in s,
+           lambda s: 'L6 invented' + s[s.index('\t'):], 'bad theorem level: Coder.System.Session.engines_agree')
+    mutate('stale guard', index, lambda s: GOOGLE in s and 'not (' in s,
+           lambda s: s.replace('vertex', 'missing'), 'orphan or stale index: ' + GOOGLE)
+    mutate('missing receipt owner', 'rust-tests.txt', lambda s: s.endswith(' systemGoalHistory\n'), drop,
+           'wrong test owner: systemGoalHistory')
+    mutate('missing replay state owner', 'owners.tsv', lambda s: '\t'+RUN+'\t' in s, drop,
+           'missing replay owner: ' + RUN)
+    mutate('missing adapter masked as unknown', 'owners.tsv', lambda s: '\tsrc/acp.rs::serve\t' in s,
+           drop, 'summary drift', *locked)
+    mutate('removed operational script', 'matrix.tsv', lambda s: '\tscripts/mbx-cargo\t' in s,
+           drop, 'matrix drift', *compare)
+    mutate('removed test exclusion', 'matrix.tsv', lambda s: '\tmodule\ttest\tsrc/receipts.rs\t' in s,
+           drop, 'matrix drift', *compare)
+    mutate('removed feature', 'matrix.tsv', lambda s: '\tfeature\tworkspace\tcoder:vertex\t' in s,
+           drop, 'matrix drift', *compare)
+    # Remove the same unreviewed declaration from all three mutually checked
+    # inputs. Internal joins are now consistent; the independent pins must fail.
+    names = ['system-functions.txt', 'system-symbols.tsv', index]
+    originals = {directory/name: (directory/name).read_text() for name in names}
+    try:
+        for path, original in originals.items():
+            if path.name == 'system-functions.txt':
+                edited = original.replace('src/main.rs app_env ', 'src/main.rs ')
+            else:
+                edited = ''.join(line for line in original.splitlines(keepends=True)
+                                 if 'src/main.rs::app_env\t' not in line)
+            check(edited != original, 'coordinated deletion fixture')
+            path.write_text(edited)
+        run(*locked, error='summary drift')
+        print('Rejected: coordinated deletion of an unreviewed function')
+    finally:
+        for path, original in originals.items():
+            path.write_text(original)
+    run(*compare)
+    print('Restored positive control passed.')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--indexes', type=Path, default=Path('target/verification'))
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        exercise(Path(tmp), args.indexes)

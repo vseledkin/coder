@@ -1,0 +1,79 @@
+# kind	symbol	state owner	entry	effect (source review only)
+foreground	src/console/goal.rs::Console < \'_ >::goal	Console / Session.goal	/goal	parse intent, start or stop goal and persist status
+foreground	src/console/goal.rs::save	Session.goal	/goal	save metadata or restore prior goal
+foreground	src/console.rs::Console < \'_ >::turn	Console / Session	/goal	submit turn and invoke controller
+foreground	src/program.rs::check_session	SessionProgram	/goal	check host and session grant
+foreground	src/program.rs::run_turn	Control.session_program	/goal	choose native or Sigil execution
+foreground	src/agent.rs::run	Session / Control	/goal	native admission and turn loop
+foreground	src/agent/loopback.rs::run_session	Local / Session	/goal	bind session to Sigil host
+foreground	src/agent/loopback.rs::Local < \'a >::apply	Local.phase	/goal	Begin, Send, FinishView and DeliverNext transitions
+foreground	src/agent.rs::check_cost	Session.meter / Control	/goal	check spending before requesting
+foreground	src/agent.rs::request	Transport	/goal	dispatch provider request
+foreground	src/agent.rs::ProviderReply::decode	ProviderReply	/goal	decode response into turn or error
+foreground	src/session.rs::Session::finish_turn	Session	/goal	finish transcript and usage
+foreground	src/session.rs::Session::account	Session.meter	/goal	post usage to session and goal
+foreground	src/goal.rs::Goal::account	Session.goal	/goal	settle token budget
+foreground	src/goal.rs::Goal::start	Session.goal	/goal	activate goal
+foreground	src/agent.rs::continue_goal	Session.goal / Control	/goal	check continuation and append reminder
+foreground	src/goal.rs::Goal::continuation	Session.goal	/goal	advance turn
+foreground	src/agent.rs::deliver_queue	Control / Session	/goal	submit queued input or unreserve
+foreground	crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::invoke	Run	Coder Full adapter	route visits
+foreground	crates/sigil-runtime/src/lib.rs::Host < \'_ >::primitive	Host	Coder Full adapter	dispatch primitive
+foreground	crates/sigil-runtime/src/full.rs::Host < \'_ >::full_step	Host	Coder Full adapter	step Full profile
+adapter	src/transport.rs::Transport < \'a >::request	Transport	/goal	Responses request
+adapter	src/transport.rs::Transport < \'a >::chat_request	Transport	Chat Completions	issue chat request
+adapter	src/agent.rs::anthropic	Transport	Anthropic	issue messages request
+adapter	src/transport.rs::Transport < \'a >::exchange	Transport	HTTP	exchange provider messages
+adapter	src/transport/live.rs::exchange	Chain	Responses WebSocket	steer live turns
+adapter	src/transport/proxy.rs::connect	proxy connection	WebSocket proxy	connect via proxy
+adapter	src/sdk/bridge.rs::invoke	Bridge	Copilot SDK	invoke subprocess adapter
+adapter	src/sdk/google.rs::Google::token	Google	Vertex AI	resolve access or reject unsupported build
+adapter	src/oauth.rs::OpenAi < \'a >::exchange	OpenAi	OpenAI OAuth	exchange tokens
+adapter	src/auth/codex.rs::acquire	Codex grant	Codex	obtain authorization
+adapter	src/antigravity.rs::Agent::prompt	Agent	Antigravity	send ACP prompt
+adapter	src/acp.rs::serve	Server	ACP	serve editor requests
+adapter	src/mcp.rs::Rpc < \'a >::open	Rpc	MCP	open server transport
+adapter	src/mcp/editor.rs::Broker::start	Broker	editor MCP	start editor broker
+adapter	src/shell.rs::execute	shell child	Bash	execute command
+adapter	src/hooks.rs::invoke	hook child	hooks	invoke configured hook
+adapter	src/git.rs::run	worktree	Git	run Git subprocess
+adapter	src/images.rs::clipboard	clipboard	attachments	read clipboard image
+adapter	src/terminal/copy.rs::native_copy	clipboard	terminal copy	write selected text
+adapter	src/terminal/editor.rs::Screen::external_editor	Screen	terminal editor	launch external editor
+adapter	src/terminal/notify.rs::Screen::notify	Screen	terminal notifications	notify user
+adapter	src/coderscope.rs::open	viewer	Scope	open viewer
+adapter	crates/scope-window/src/hub.rs::Address::listen	Address	Scope IPC	listen for peers
+adapter	src/terminal/voice.rs::Helper::spawn	Helper	/voice	start helper
+adapter	voice/src/audio.rs::microphone	Input	coder-voice	capture audio
+adapter	voice/src/engine.rs::<Whisper as Engine>::transcribe	Whisper	coder-voice	transcribe audio
+adapter	voice/src/download.rs::fetch	model files	coder-voice	download model
+foreground	src/console.rs::Console < \'_ >::slash	Console	/goal	route slash command to goal handler
+foreground	src/session.rs::Session::user	Session	/goal	record user input
+foreground	crates/sigil-runtime/src/text.rs::execute_observed	Run / Adapter	Coder Full adapter	observe visits from text entry
+# Linked state owners only; do not copy effects or evidence from contracts here.
+linked	src/agent.rs::SummaryAttempt::send	SummaryAttempt	-	-
+linked	src/agent.rs::SummaryAttempt::settle	SummaryAttempt / Session	-	-
+linked	src/agent.rs::perform	Session / Reservation	-	-
+linked	src/agent.rs::reserve	Session / Turn	-	-
+linked	src/goal.rs::Goal::stopping	Session.goal	-	-
+linked	src/goal.rs::Goal::tool	Session.goal	-	-
+linked	src/session.rs::Session::merge_turn	Session	-	-
+linked	src/session.rs::Session::open	Session	-	-
+linked	src/session.rs::Session::pending	Session	-	-
+linked	src/session.rs::Session::select_model	Session	-	-
+linked	src/session/billing.rs::Session::commit_charge	Session billing	-	-
+linked	src/session/billing.rs::Session::recover_billing	Session billing	-	-
+linked	src/session/billing.rs::Session::recover_receipt	Session billing	-	-
+linked	src/session/billing.rs::Session::submit_summary	Session billing	-	-
+linked	src/session/billing.rs::Session::uncertain_summary	Session billing	-	-
+linked	src/transport.rs::Transport < \'a >::with_retries	Transport	-	-
+linked	src/usage.rs::Meter::limit_cost	Session.meter	-	-
+linked	src/usage.rs::Meter::record	Session.meter	-	-
+linked	src/usage.rs::Meter::reported_cost	Session.meter	-	-
+linked	src/usage.rs::Meter::resume	Session.meter	-	-
+linked	src/usage/pricing.rs::Input::read	usage input (borrowed)	-	-
+linked	src/usage/pricing.rs::cache_sample	usage input (borrowed)	-	-
+foreground	src/agent/admission.rs::decide	cap and spend inputs	/goal	decide admission for measured or unknown spending
+foreground	src/usage.rs::Meter::known_cost	Session.meter	/goal	read known lifetime cost if available
+foreground	src/goal.rs::Goal::budget	Session.goal	/goal	format remaining budget
+foreground	src/session.rs::Session::reminder	Session	/goal	append reminder

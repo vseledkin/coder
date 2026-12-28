@@ -54,6 +54,18 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/usage.rs::Meter::resume", "-", "System.GoalResume.retained", "goalResumeModel"),
   ("src/agent.rs::check_cost", "-", "System.GoalResume.denied", "goalResumeModel"),
   ("src/session.rs::Session::select_model", "-", "System.GoalResume.model_independent", "goalResumeModel"),
+  ("src/session.rs::Session::open", "-", "System.GoalResume.handoff", "goalHandoff"),
+  ("src/usage.rs::Meter::resume", "-", "System.GoalResume.unpriced_history", "goalHandoff"),
+  ("src/usage.rs::Meter::known_cost", "-", "System.GoalResume.capped_after_recovery", "goalHandoff"),
+  ("src/agent/admission.rs::decide", "-", "System.GoalResume.capped_after_recovery", "goalHandoff"),
+  ("src/goal.rs::Goal::budget", "-", "System.Turns.reminder", "systemTurns"),
+  ("src/goal.rs::Goal::continuation", "-", "System.Turns.reminder", "systemTurns"),
+  ("src/agent.rs::continue_goal", "-", "System.Turns.admitted", "systemTurns"),
+  ("src/session.rs::Session::reminder", "-", "System.Turns.replay", "systemTurns"),
+  ("src/session.rs::Session::account", "-", "System.Turns.history", "systemTurns"),
+  ("src/session.rs::Session::open", "-", "System.RestartIsolation.two_owners", "restartIsolation"),
+  ("src/usage.rs::Meter::resume", "-", "System.RestartIsolation.preserved", "restartIsolation"),
+  ("src/agent.rs::check_cost", "-", "System.RestartIsolation.capped_denial", "restartIsolation"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
