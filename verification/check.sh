@@ -1,6 +1,7 @@
 #!/bin/sh
 # The Rust tests capture data. Lean checks both the design and those exact data.
 set -eu
+export LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-10}"
 cd "$(dirname "$0")/.."
 case ${1:-implementation} in
     model|implementation) phase=${1:-implementation} ;;
@@ -74,8 +75,10 @@ if test "${NVIM_BIN+x}" = x; then editor=custom; fi
 if test -d "target/neovim/v1/$editor"; then touch "$dir/neovim-ready"; fi
 run_tests "$dir/all.log" --all-features -- --format pretty --color never
 mkdir "$dir/minimal"
-CODER_TEST_RECEIPTS="$dir/minimal" run_tests "$dir/minimal/run.log" --no-default-features \
-    --test cli -- --format pretty --color never --exact terminal::secure_websocket_first_turn_negotiates_tls_and_survives_a_failed_handshake
+# POSIX shells may retain assignments made before a shell function. Never
+# let the minimal witness redirect subsequent reference or example receipts.
+(CODER_TEST_RECEIPTS="$dir/minimal" run_tests "$dir/minimal/run.log" --no-default-features \
+    --test cli -- --format pretty --color never --exact terminal::secure_websocket_first_turn_negotiates_tls_and_survives_a_failed_handshake)
 cmp "$dir/tls.json" "$dir/minimal/tls.json"
 mode=standalone
 if test -d external/FreeHand-main; then
@@ -100,16 +103,19 @@ echo 'Lean rejected the missing Rust result as expected.'
 # receipt separate from the exact Rust inventory audited in Suite.lean.
 (cd .. && python3 verification/release_evidence.py) > "$dir/releaseGate.json"
 echo releaseGate >> "$dir/observations"
-(cd .. && "$mbx_cargo" run --quiet --locked -p coder-observe --example scope_replay) > "$dir/scopeReplay.json"
-echo scopeReplay >> "$dir/observations"
-(cd .. && "$mbx_cargo" run --quiet --locked -p coder-observe --example scope_stream) > "$dir/scopeStream.json"
-echo scopeStream >> "$dir/observations"
-(cd .. && "$mbx_cargo" run --quiet --locked -p coder-observe --example scope_producer) > "$dir/scopeProducer.json"
-echo scopeProducer >> "$dir/observations"
-(cd .. && "$mbx_cargo" run --quiet --locked -p coder-scope --example scope_live -- --receipt) > "$dir/scopeDispatch.json"
-echo scopeDispatch >> "$dir/observations"
-(cd .. && "$mbx_cargo" run --quiet --locked -p coder-scope --example scope_live -- --edges) > "$dir/scopeEdges.json"
-echo scopeEdges >> "$dir/observations"
+# Finish builds and test-owned receipts before launching any direct binaries.
+# Keep package feature sets separate and preserve the minimal TLS CLI above.
+(cd .. && "$mbx_cargo" test --locked --example cache_replay)
+(cd .. && CODER_TEST_RECEIPTS="$dir" CODER_TRAJECTORY_BINARY="$CARGO_TARGET_DIR/debug/coder" "$mbx_cargo" test --quiet --locked --example trajectory -- --include-ignored)
+(cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
+lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/cases.json
+(cd .. && "$mbx_cargo" build --locked -p coder-observe --example scope_replay --example scope_stream --example scope_producer)
+(cd .. && "$mbx_cargo" build --locked -p coder-scope --example scope_live)
+(cd .. && "$mbx_cargo" build --locked --example context_once --example cache_replay --example trajectory \
+    --example work_planner --example sigil_replay --example sigil_full --example usage_repair)
+(cd .. && python3 -B verification/evidence.py "$dir")
+# This inventory remains independent of the concurrent producer plan.
+printf '%s\n' scopeReplay scopeStream scopeProducer scopeDispatch scopeEdges >> "$dir/observations"
 cp "$dir/viewer/scopeCatalog.json" "$dir/scopeCatalog.json"
 echo scopeCatalog >> "$dir/observations"
 cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
@@ -120,20 +126,7 @@ for check in scopeTelemetry scopeHub scopeAppearance scopeInspector scopeSession
     cp "$dir/viewer/$check.json" "$dir/$check.json"
     echo "$check" >> "$dir/observations"
 done
-# The example uses a loopback Responses server (no --live) and emits numeric
-# observations from the CLI traces, production split function and quote filter.
-(cd .. && "$mbx_cargo" run --quiet --locked --example context_once -- --structured --model gpt-6.3-astra --coder "$CARGO_TARGET_DIR/debug/coder") > "$dir/semanticReplay.json"
-echo semanticReplay >> "$dir/observations"
-# Synthetic counters only. Private journals are never gate or CI inputs.
-(cd .. && "$mbx_cargo" test --locked --example cache_replay)
-(cd .. && "$mbx_cargo" run --quiet --locked --example cache_replay -- fixture) > "$dir/checkpointReplay.json"
-echo checkpointReplay >> "$dir/observations"
-(cd .. && "$mbx_cargo" run --quiet --locked --example cache_replay -- adaptive-fixture) > "$dir/adaptiveReplay.json"
-echo adaptiveReplay >> "$dir/observations"
-(cd .. && "$mbx_cargo" run --quiet --locked --example cache_replay -- continuation-fixture) > "$dir/continuationReplay.json"
-echo continuationReplay >> "$dir/observations"
-# Temporary synthetic ACP sessions only. The archive must survive their removal.
-(cd .. && CODER_TEST_RECEIPTS="$dir" CODER_TRAJECTORY_BINARY="$CARGO_TARGET_DIR/debug/coder" "$mbx_cargo" test --quiet --locked --example trajectory -- --include-ignored)
+printf '%s\n' semanticReplay checkpointReplay adaptiveReplay continuationReplay >> "$dir/observations"
 echo trajectoryEvidence >> "$dir/observations"
 echo coordinatorDecisions >> "$dir/observations"
 echo liveRoutes >> "$dir/observations"
@@ -144,18 +137,9 @@ echo configMigration >> "$dir/observations"
 echo milestoneBudget >> "$dir/observations"
 echo milestoneGrades >> "$dir/observations"
 echo paretoFront >> "$dir/observations"
-(cd .. && "$mbx_cargo" run --quiet --locked --example work_planner -- "$CARGO_TARGET_DIR/debug/coder") > "$dir/workPlanner.json"
 echo workPlanner >> "$dir/observations"
-lake env lean -DwarningAsError=true --run CheckSigil.lean ../benchmarks/sigil/cases.json
-(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_replay -- "$CARGO_TARGET_DIR/debug/coder" "$dir/sigilGraph.json" "$dir/sigilFrames.json") > "$dir/sigilReplay.json"
-(cd .. && "$mbx_cargo" run --quiet --locked --example sigil_full -- --coder "$CARGO_TARGET_DIR/debug/coder" --program benchmarks/sigil/coder.sgl --loopback-observations "$dir/sigilLoopback.json" --recovery-observations "$dir/sigilRecovery.json" --tool-observations "$dir/sigilTools.json" --repair-observations "$dir/sigilRepair.json" --projection-observations "$dir/sigilProjection.json" --steering-observations "$dir/sigilSteered.json" --manual-observations "$dir/sigilManual.json" --checkpoint-observations "$dir/sigilCheckpoint.json" --queue-observations "$dir/sigilQueue.json" --disconnect-observations "$dir/sigilDisconnect.json" --storage-observations "$dir/sigilStorage.json" --billing-observations "$dir/sigilBilling.json" --replacement-observations "$dir/sigilReplacement.json" --progress-observations "$dir/sigilProgress.json" --joint-observations "$dir/sigilJoint.json" --overhead-observations "$dir/sigilOverhead.json" --lease-observations "$dir/sigilLease.json") > "$dir/sigilFull.json"
 printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection sigilSteered sigilManual sigilCheckpoint sigilQueue sigilDisconnect sigilStorage sigilBilling sigilReplacement sigilProgress sigilJoint sigilOverhead sigilLease >> "$dir/observations"
-(cd .. && CODER_TEST_RECEIPTS="$dir" "$mbx_cargo" test --quiet --locked --example build_reuse)
-echo buildReuse >> "$dir/observations"
-(cd .. && "$mbx_cargo" run --quiet --locked --example trajectory -- tasks validate) > "$dir/task-registry.json"
-# Compile and score the reference, the broken starter and each defect independently.
-(cd .. && "$mbx_cargo" run --quiet --locked --example usage_repair -- receipt) > "$dir/usageRepair.json"
-echo usageRepair >> "$dir/observations"
+printf '%s\n' buildReuse usageRepair evidencePool fixtureOrder >> "$dir/observations"
 printf '10000 9000 0 0 0 10 1 0 0 0 19000\n' | lake env lean --run VerifyUsage.lean > "$dir/cache-price.txt"
 grep -qx '1 19000' "$dir/cache-price.txt"
 if printf '10000 9000 0 0 0 10 1 0 0 0 100000\n' | lake env lean --run VerifyUsage.lean > "$dir/cache-price-invalid.log" 2>&1 ||
@@ -163,6 +147,8 @@ if printf '10000 9000 0 0 0 10 1 0 0 0 100000\n' | lake env lean --run VerifyUsa
     echo 'Expected Lean to reject a cache-blind journal price' >&2
     exit 1
 fi
+python3 -B control_probe.py > "$dir/controlPool.json"
+echo controlPool >> "$dir/observations"
 cp Audit.lean "$dir/Replay.lean"
 cp ../src/trace/delta.rs "$dir/delta.rs"
 cp ../src/transport/faults.rs "$dir/faults.rs"
@@ -370,31 +356,11 @@ lake env lean -s65536 -DwarningAsError=true "$dir/Replay.lean" > "$dir/replay.lo
 cat "$dir/replay.log"
 echo 'Checking that changed policies and observations fail verification...'
 
-# A policy mutation must fail even with unchanged observation files.
+# Record shell-quoted arguments verbatim. Multiple checks may target the
+# same theorem; their plan index, not the theorem name, identifies each job.
+plan="$dir/controls.plan"
 reject_changed_source() {
-    name=$1
-    file=$2
-    change=$3
-    label=$4
-    ext=${5:-rs}
-    sed "$change" "$dir/$file.$ext" > "$dir/$file-mutated.$ext"
-    {
-        echo 'import Coder'
-        echo 'set_option maxRecDepth 8192 in'
-        echo 'set_option maxHeartbeats 1200000 in'
-        # Require an independent refutation, not a failure of the source tactic.
-        sed -n "/^theorem checked${name}Source /s/\"$file.$ext\"/\"$file-mutated.$ext\"/p" "$dir/Replay.lean" |
-            sed 's/by check_source$/by decide/'
-    } > "$dir/${name}SourceMutation.lean"
-    log="$dir/$file-mutation.log"
-    if lake env lean -s65536 "$dir/${name}SourceMutation.lean" > "$log" 2>&1 ||
-        ! grep -Fq "Coder.$name.source" "$log" ||
-        ! grep -q 'is false' "$log"; then
-        cat "$log"
-        echo "Expected Lean to reject $label" >&2
-        exit 1
-    fi
-    echo "Lean rejected $label as expected."
+    printf '%s\0' source "$1" "$2" "$3" "$4" "${5:-rs}" >> "$plan"
 }
 reject_changed_source SigilCompaction overflow 's/overflow.repeat   -> fail ContextFull/overflow.repeat   -> forced/' 'a second consecutive forced compaction in Sigil' sgl
 reject_changed_source SigilCoder empty 's/consecutive_empty < 3/consecutive_empty < 4/' 'a fourth empty reply in the Sigil graph' sgl
@@ -426,29 +392,14 @@ reject_changed_source Journal recovery 's/current == pending/current != pending/
 reject_changed_source Pairs boundary 's/!pending/pending/' 'a cut with pending tool calls'
 reject_changed_source Spending admission 's/total < limit/total <= limit/' 'the inclusive cost comparison'
 
-# Isolate each changed equation. Rechecking the whole source rendering and
-# every unrelated receipt can hide the cause of a failure and slows each run.
 reject_changed_observation() {
-    name=$1
-    label=$2
-    change=$3
-    {
-        echo 'import Coder'
-        echo 'set_option maxRecDepth 8192'
-        echo 'set_option maxHeartbeats 2500000'
-        sed -n "/^theorem ${name}Agrees /${change}p" "$dir/Replay.lean"
-    } > "$dir/${name}Mutation.lean"
-    log="$dir/$name-mutation.log"
-    if lake env lean -s65536 "$dir/${name}Mutation.lean" > "$log" 2>&1 ||
-        ! grep -Fq "Coder.$name =" "$log" ||
-        ! grep -q 'is false' "$log"; then
-        cat "$log"
-        echo "Expected Lean to reject $label" >&2
-        exit 1
-    fi
-    echo "Lean rejected $label as expected."
+    printf '%s\0' observation "$1" '' "$3" "$2" '' >> "$plan"
 }
 
+reject_changed_observation fixtureOrder 'publishing fixture completions instead of input order' 's/7,4,7,2,5,1,3/7,4,7,3,2,5,1/'
+reject_changed_observation evidencePool 'overbooking the Sigil comparison workers' 's/4,3,1,1/5,3,1,1/'
+reject_changed_observation evidencePool 'publishing an incomplete Sigil evidence bundle' 's/18,1,1,1,3/17,1,1,1,3/'
+reject_changed_observation controlPool 'counting the same worker result twice' 's/1,0,0,0,0,0/1,0,1,0,0,0/'
 reject_changed_observation effortSources 'replacing provider options with the catalog' 's/1,0,4,7,8,9/2,0,1,3/'
 reject_changed_observation effortSources 'borrowing effort options from another account' 's/2,0,1,3\],\[4,0,2,3,4,5,6\]\]/1,0,4,7,8,9],[4,0,2,3,4,5,6]]/'
 reject_changed_observation effortPicker 'capping the Astra menu at max' 's/1,2,3,4,5,6,7,7/1,2,3,4,5,5/'
@@ -936,6 +887,14 @@ reject_changed_observation conversionPairs 'an encrypted provider record crossin
     's/0,0,6,0,1,1,1,0/0,0,6,0,1,1,1,1/'
 reject_changed_observation conversionPairs 'a result attached to the wrong tool call' \
     's/11,12,21,22/11,12,22,21/'
+reject_changed_observation historyGuard 'a switch losing the portable summary' \
+    's/\[1,0,0,0,0,0,0,0\]/[1,1,0,0,0,0,0,0]/'
+reject_changed_observation modelSwitch 'a duplicate ID routed to the wrong connection' \
+    's/\[2,1,1,1,1\]/[2,0,1,1,1]/'
+reject_changed_observation modelSwitch 'a stale choice committing after rotation' \
+    's/\[2,0,0,1,1\],\[2,1,1,1,1\]/[2,1,1,1,1],[2,1,1,1,1]/'
+reject_changed_observation modelSwitch 'a declined choice moving history' \
+    's/\[2,0,0,1,1\]/[2,1,1,1,1]/'
 reject_changed_observation terminalSwitch 'a login sending the restored draft' \
     's/\[2,0,0,1,0,1,1,1,1\]/[2,0,0,1,0,0,1,1,2]/'
 reject_changed_observation providerSwitch 'anonymous fallback after credential loss' \
@@ -948,6 +907,8 @@ reject_changed_observation codexLogin 'a cancelled Codex login replacing the act
     's/\[1,0,0,0,0\]/[1,0,0,0,1]/'
 reject_changed_observation loginCallbacks 'forwarding a busy port instead of the listener' \
     's/\[1,5,1,404,400,200,1,1,1\]/[1,5,0,404,400,200,1,1,1]/'
+# Resolve the pinned Lean executable and import paths once for all workers.
+lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \
     "$(grep -c '^checked.*Source depends' "$dir/replay.log")" \
     "$(grep -c 'Agrees depends' "$dir/replay.log")"

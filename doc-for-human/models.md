@@ -35,12 +35,28 @@ that appears in a price table may be unavailable to your account.
 
 ## Which models appear in the picker?
 
-`/model` and Alt+P show models listed by the current session's connection.
+Type `/model` and press Enter, or use Alt+P. Search by model or connection,
+move with ↑/↓ and press Enter to select. The check mark identifies the current
+model and connection. The same ID may appear more than once: check the
+connection label to distinguish, for example, a ChatGPT plan from an OpenAI
+API key. Esc cancels. Alt+P keeps your unsent draft.
+
+The picker asks the current connection and other configured connections for
+model lists in the background. It can also use a saved login or a recognized
+environment key for a built-in service with an unambiguous endpoint. Configure
+a profile first for regional services or when one key name covers multiple
+hosts. Discovery sends no conversation history. One slow or failed service
+does not block the others. A listed model can still be restricted by the service.
+
+Selecting a different connection changes **this conversation only**. For an
+existing conversation, confirm [what history will be shared](sessions.md#switch-providers-without-starting-over).
+To enter an unlisted model on the current connection, type `/model NAME`
+directly rather than selecting another connection. `coder models` continues
+to list just the requested connection.
+
 With [ChatGPT via Codex](codex-auth.md), reopening the picker checks the
-linked account again. Changing connections or signing in again discards
-pending results from the previous login. If discovery fails or returns
-no visible models, reopen the picker to retry. The bundled pricing tables
-and cached model metadata never supply suggestions.
+linked account again. Reopen to retry failed or empty lists, or if a profile
+or sign-in changed. Bundled prices and cached metadata do not supply models.
 
 Custom gateways can also use an explicit `connections.<id>.models` list
 for the matching profile. These entries are configured locally and can

@@ -75,8 +75,9 @@ Up and Ctrl+R recall the current conversation, then earlier inputs from
 this folder, then other folders. The history includes up to 1,000 messages
 from other sessions.
 
-Alt+P opens the [model picker](models.md#which-models-appear-in-the-picker).
-While the current connection loads, the picker shows a loading message.
+Alt+P opens the [model picker](models.md#which-models-appear-in-the-picker)
+without losing your draft. Type to filter models and connections. Use ↑/↓
+and Enter to choose a row, or Esc to cancel. Results appear as services reply.
 It picks up edits to a matching custom profile's saved list, including
 the legacy `connections.current` profile when there is no active ID.
 The picker and `coder models` use the gateway's shared `api_base` for discovery, even

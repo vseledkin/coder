@@ -26,6 +26,7 @@ mod coordinator;
 mod evidence;
 #[path = "trajectory/experiment.rs"]
 mod experiment;
+mod fixture_pool;
 #[path = "trajectory/lab.rs"]
 mod lab;
 #[path = "trajectory/login.rs"]
@@ -204,6 +205,44 @@ fn save(path: &Path, value: &impl Serialize) -> Result<()> {
 
 fn accepts(required: usize, checks: &[bool]) -> bool {
     checks.len() == required && checks.iter().all(|v| *v)
+}
+
+#[cfg(test)]
+#[test]
+fn fixture_order() -> Result<()> {
+    use std::{
+        sync::{Mutex, mpsc},
+        time::Duration,
+    };
+
+    // Uneven groups and repeated values: each input must keep its position.
+    let inputs = [7, 4, 7, 2, 5, 1, 3];
+    let mut rows = Vec::new();
+    for workers in [1, 3, 4] {
+        let (tx, rx) = mpsc::channel();
+        let rx = Mutex::new(rx);
+        let output = fixture_pool::collect(&inputs, workers, |&n| {
+            if workers > 1 && n == 4 {
+                rx.lock()
+                    .expect("receiver poisoned")
+                    .recv_timeout(Duration::from_secs(10))?;
+            } else if n == 3 {
+                tx.send(())?;
+            }
+            Ok(n)
+        })?;
+        assert_eq!(output, inputs);
+        rows.push(output);
+    }
+    let failed = fixture_pool::collect(&inputs, 3, |&n| {
+        ensure!(n != 5, "fixture failure");
+        Ok(n)
+    });
+    assert_eq!(failed.unwrap_err().to_string(), "fixture failure");
+    if let Some(dir) = std::env::var_os("CODER_TEST_RECEIPTS") {
+        save(&Path::new(&dir).join("fixtureOrder.json"), &rows)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -690,7 +690,7 @@ equals the number of executions of the corresponding journal slot.
 | Model and contract | Rust evidence required by the replay |
 |---|---|
 | [SessionFiles](Coder/SessionFiles.lean) proves that an unsafe entry rejects the layout, refusal makes no request or branch, and a fork leaves the parent metadata unchanged. | [Reopen tests](../tests/cli/history/links.rs) check 28 task and fork outcomes with missing or regular logs, links, named pipes and a journal with two hard links. The model assumes correct filesystem classification. |
-| [Connection](Coder/Connection.lean) proves that changing a used session requires consent and a ready, valid target. Across switch attempts the visible history, tool pairing, call count and draft survive. An old Bash grant cannot transfer to a new identity. Named credentials resolve against current sources. | [Terminal and CLI](../tests/cli/setup.rs) record cancellation, live login, draft recovery, same-API and cross-API switches, key rotation and environment precedence in `terminalSwitch` and `providerSwitch`. [Conversion](../src/conversion.rs) records native slots, inline image and text counts, and omitted reasoning for all nine protocol pairs in `conversionPairs`. The model assumes normalized visible events and IDs, correct identity checks and successful storage. It does not verify JSON codecs, arbitrary media, OS persistence or remote token acceptance. |
+| [Connection](Coder/Connection.lean) proves that changing a used session requires consent and a ready, valid target. Across switch attempts the visible history, tool pairing, call count and draft survive. An old Bash grant cannot transfer to a new identity. Named credentials resolve against current sources. | [Terminal and CLI](../tests/cli/setup.rs) record cancellation, live login, draft recovery, same-API and cross-API switches, key rotation and environment precedence in `terminalSwitch` and `providerSwitch`. [Conversion](../src/conversion.rs) records native slots, inline image and text counts, and omitted reasoning for all nine protocol pairs in `conversionPairs`. `historyGuard` checks three round trips and deliberate loss of a summary, question, answer, call, result, result ID pairing or result text. The continuity model assumes exact fragments were identified, normalized slots and roles, correct identity checks and successful storage. It does not verify JSON codecs, arbitrary media, OS persistence or remote token acceptance. |
 | [Login](Coder/Login.lean) proves that unrelated callbacks preserve the pending state and only a real registration and a matching nonce can save a new login under its stated assumptions. | [SSH sign-in](../tests/cli/oauth.rs) compares 12 real callback sequences with loopback authorization and token servers. The port is OS-assigned or occupied. The test checks the SSH hint against the redirect URI, HTTP responses, exchanges, exit and saved credentials. |
 | [Codex sign-in](Coder/Login.lean) reuses an existing ChatGPT session, rejects API keys and leaves the profile unchanged on cancellation. The model assumes that a completed interactive login supplies a usable ChatGPT session. | [Codex CLI tests](../tests/cli/codex.rs) compare eight outcomes using a local sign-in and app-server fixture. Separate tests exercise the terminal menu, Coder's own prompts and tools, independent credentials and rejection of changed workspaces or unrelated endpoints. |
 | [Codex account management](Coder/Login.lean) proves that adoption requires matching both user and workspace. Disconnection is sticky and deleting the private cache preserves a shared link. | [Lifecycle tests](../tests/cli/codex.rs) compare 12 combinations of four external states and three cleanup actions. They check source selection, the private file, external bytes and native accounts in isolated homes. Live OAuth, the OS keyring and the remote service are outside this model. |
@@ -736,7 +736,7 @@ equals the number of executions of the corresponding journal slot.
 | [Trust](Coder/Trust.lean) accepts only explicit grants, remembers refusals and preserves every other folder's decision over a sequence of writes. The model assumes canonical path keys and JSON decoding. | [CLI and terminal](../tests/cli/setup.rs) check malformed settings, refusal on restart and 16 choices across adjacent repositories with similar names. Lean also checks the [complete decision and update module](../src/project/trust.rs). |
 | [Startup](Coder/Startup.lean) preserves saved contents across any sequence of busy and failed loads. A busy session retains its previous diagnostic. | [Standalone CLI](../tests/cli/history.rs) checks eight combinations of lock ownership, valid or malformed metadata, and text or JSON reporting. It checks exit codes, diagnostic creation and byte-for-byte preservation on failure. [Startup retries](../tests/cli/task_start.rs) compare crash counts and initial prompt delivery across lock contention, failed setup and recovery in both output modes. |
 | [Discovery](Coder/Discovery.lean) keeps the gateway list route independent of the inference protocol. Only a named credential can produce an authentication header. Only direct Messages discovery uses the native key header. | [Discovery](../tests/cli/gateway.rs) checks the URL and headers at a loopback service for 18 combinations of direct or gateway routing, three protocols and three key settings. The model covers custom endpoints with a fixture key, a missing key name or explicitly disabled authentication. |
-| [Picker](Coder/Discovery.lean) proves that every live suggestion belongs to the active connection and login's list. A missing result yields no suggestions. | [Picker](../src/terminal/picker.rs) records loading and result counts for 12 combinations of connection change, login change and provider outcome. [Terminal tests](../tests/cli/setup.rs) cover errors, empty lists, hidden models, retries and matching custom profiles. |
+| [Picker](Coder/Discovery.lean) proves that each live row comes from its own connection and current login revision. [Selection](Coder/Connection.lean) rejects stale or unauthorized switches and commits the selected pair without changing the home model. | [Picker](../src/terminal/picker.rs) records loading and result counts for 12 combinations of connection change, login change and provider outcome. [Terminal tests](../tests/cli/setup.rs) cover errors, empty lists, hidden models, retries and matching custom profiles. `modelSwitch` observes duplicate IDs, cancellation, key rotation, consent and the next requests before and after restart with two loopback providers. |
 | [Transport](Coder/Transport.lean) preserves an installed TLS backend and excludes the modeled crash over arbitrary event histories. Eligible upgrade rejection disables further upgrades for that connection. | [Terminal](../tests/cli/terminal.rs) launches `coder --allow-bash`, sends `hey`, rejects two TLS ClientHellos, runs `/status`, checks zero model calls and quits normally. [Runtime](../tests/cli/runtime.rs) independently observes GET, POST, POST across two prompts after a rejected upgrade. |
 | [Agent](Coder/Agent.lean) bounds model calls, tool requests and executions for arbitrary reply lists. Incomplete calls cannot increment executions. Terminal states are stable. | [CLI histories](../tests/cli/design.rs) record the scripted inputs, final status, persisted model and tool counts, and bytes appended by Bash. Cases include refused permission, incomplete arguments marked by the provider, a cutoff, empty replies and a reset of the empty-reply count. |
 | [Journal](Coder/Journal.lean) bounds each reserved slot to one launch, preserves completed counts and ignores stale checkpoints. | [Crash recovery](../tests/cli/pairs.rs) kills a real process during its second Bash command on three APIs. Twelve observations cover legacy and current forks, parent recovery and a stale checkpoint. They include tool availability, interrupted results, appended bytes and tool, Bash and model counts. |
@@ -747,7 +747,9 @@ equals the number of executions of the corresponding journal slot.
 
 [Suite.lean](Suite.lean) compares [the test plan](rust-tests.txt) to
 libtest discovery, then checks the name and outcome of each test in
-the fresh reports. The first column is `core`, `macos`, `editor` or `reference`.
+the fresh reports. Rust unit-test UI messages go through libtest's per-test
+capture instead of writing into concurrent result lines. The CLI under test
+still uses its real stdout and stderr. The first column is `core`, `macos`, `editor` or `reference`.
 The second column names the Rust test. The optional third column names
 its semantic observation file and matching definition in [Coder.lean](Coder.lean).
 The [Rust writer](../src/receipts.rs) checks that the libtest thread owns
@@ -766,6 +768,83 @@ compares measured behavior to an independent model with a kernel-checked
 theorem. Preserve process, I/O and integration coverage when consolidating
 tests. Remove a redundant scenario only when the remaining harness still
 exercises its inputs and observes its effects.
+
+## Parallel evidence collection
+
+After the Rust inventory and minimal TLS check, [check.sh](check.sh) runs the
+example tests and batches locked MBX builds by package. No two workspace
+builds run at once. The [collector](evidence.py) then runs 14 offline commands
+from the verification target. They reuse binaries, **not receipts**. The
+release witness, viewer receipts, test-owned trajectory observations and MBX
+reuse control stay outside the pool. It never requests live provider access.
+
+Five concurrent producers reserve one slot each. Sigil reserves three more
+for its four groups of comparisons, and registry validation reserves two more
+for three independent calibrations: at most ten scheduled slots. This is a
+worker budget, not OS CPU affinity. Each calibration uses one Cargo job and
+one test thread in a new offline fixture tree without an inherited cache.
+Candidate grading is unchanged. The [Rust pool](../benchmarks/fixture_pool.rs)
+joins contiguous groups in input order. Sigil shares one frozen program,
+keeps its dependent loopback cases together and excludes timed sample runs
+from parallel comparisons.
+
+Each command gets a fresh subdirectory under `producers/`. Only after every
+command succeeds and every expected file is present and nonempty does the
+parent link the files into the fresh run, without overwriting existing files.
+The shell independently lists the observations for replay. `task-registry.json`
+is the calibration report, not a numeric Lean observation. Per-command and
+pool wall times are printed separately and never enter the proof.
+
+[EvidencePool](Coder/EvidencePool.lean) proves the slot bound and ordered
+serial equivalence given the same indexed results. `evidencePool` records the
+slot reservations and actual file counts. `fixtureOrder` exercises serial,
+three-way and four-way collection with repeated values and delayed completion.
+[The probe](control_probe.py) also rejects duplicate, stale, missing, empty,
+over-budget and failed producers. These checks do not prove OS isolation or
+determinism for arbitrary commands.
+
+Use `CODER_EVIDENCE_SERIAL=1 make check` to run just the evidence producers
+(including nested comparisons) serially, or `make check-serial` to serialize
+both producers and mutation checks. Both collect fresh evidence and run the
+full gate; neither disables normal Cargo or Rust test parallelism.
+
+## Parallel negative controls
+
+After successful replay, `check.sh` writes the source and observation changes
+in declaration order to `controls.plan` (six NUL-delimited fields per job).
+[The runner](controls.py) resolves Lean through one `lake env` invocation and
+runs a fresh `lean -j1` per change. The pool defaults to 10 workers, and
+other Lean stages default to 10 threads. Set `CODER_VERIFY_JOBS` to
+an integer from 1 to 32 to override it. `make check-serial` runs with one
+mutation worker and serial evidence producers.
+Use fewer workers on memory-constrained hosts.
+
+Each job reads the verified equation and writes only inside its own indexed
+directory under `controls.*/`. Several jobs may mutate the same theorem.
+A no-op edit, a worker exception, a crash or an unrelated Lean error fails
+the run. Acceptance requires Lean's single `decide` refutation of the intended
+equation at the expected location. Messages are reported in plan order.
+Do not rebuild the imported Lean modules during the run.
+
+[ControlPool](Coder/ControlPool.lean) proves agreement with serial evaluation
+for a permutation of the same job verdicts, given an ordered report. It also
+proves that acceptance requires all indices exactly once and no false verdicts.
+[The probe](control_probe.py) checks out-of-order work, exception propagation
+and diagnostic classification. The `controlPool` receipt covers complete,
+missing, duplicate, reordered, extra, failed and empty reports. The model does
+not prove Python scheduling, subprocess execution or Lean's diagnostic format.
+
+To time **only** the negative controls, use an unchanged, trusted local
+implementation evidence directory from a passing run. Substitute its absolute
+path for `EVIDENCE`. This writes new isolated outputs, not a new verification
+receipt. It cannot replace the full gate.
+
+```sh
+cd verification
+for jobs in 1 10; do
+  CODER_VERIFY_JOBS=$jobs mise exec -- lake env python3 controls.py "$EVIDENCE" || exit 1
+done
+```
 
 ## Replay and trust boundary
 

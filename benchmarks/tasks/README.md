@@ -83,6 +83,8 @@ start Colima, or use a provider. `show` returns the prompt, metadata, whether
 the task can run and its identity when backed by a driver. `validate` checks
 metadata, suites, drivers and fingerprints, then runs the reference, broken
 starter and each isolated mutation for every implemented or validated task.
+`tasks validate --parallel` runs up to three independent calibrations at a
+time, retaining registry order and a fresh build directory per fixture.
 It executes repository Rust code locally: use a trusted checkout or isolated
 CI runner. `make benchmark` includes this calibration.
 

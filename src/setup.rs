@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub(crate) mod models;
+
 use crate::{
     Cli, Login,
     auth::{Store, field},
@@ -134,7 +136,7 @@ pub(crate) fn sign_in(
         if service == "openai" && transport::uses_plan(store, &next) {
             next.mode = "api_key".into();
         }
-        destination(store, route, next, settings, empty, message)
+        destination(store, route, next, settings, empty, message, None)
     };
     match service {
         "gateway" => {
@@ -236,7 +238,7 @@ pub(crate) fn sign_in(
                     if service == "openai" {
                         next.mode = "api_key".into();
                     }
-                    return destination(store, route, next, preset, empty, message);
+                    return destination(store, route, next, preset, empty, message, None);
                 }
                 _ => return Ok(SignIn::notice(message)),
             }
@@ -273,7 +275,7 @@ pub(crate) fn provider(store: &Store, route: &Route, empty: bool) -> Result<Sign
         }
     }
     let next = Route::new(&Cli::default(), &settings)?;
-    destination(store, route, next, settings, empty, String::new())
+    destination(store, route, next, settings, empty, String::new(), None)
 }
 
 fn destination(
@@ -283,9 +285,10 @@ fn destination(
     settings: Value,
     empty: bool,
     mut message: String,
+    model_target: Option<&str>,
 ) -> Result<SignIn> {
     transport::check_credentials(store, &next)?;
-    if route.permits_refresh(&next) {
+    if model_target.is_none() && route.permits_refresh(&next) {
         // Rotating a key on this connection preserves the session's model.
         if message.is_empty() {
             message.push_str("Already using this connection.");
@@ -294,11 +297,13 @@ fn destination(
     }
     crate::catalog::fit(store, &mut next);
     if !empty {
-        let label = transport::credential_label(store, &next);
+        let label = model_target
+            .map(str::to_owned)
+            .unwrap_or_else(|| transport::credential_label(store, &next));
         let choice = dialog::select(
             "Switch this conversation?",
             &format!(
-                "{} ({}) · {label}\nFuture requests will share earlier messages and tool output with this provider.",
+                "{} ({}) · {label}\nFuture requests will share earlier messages and tool output with this provider.\nPrivate reasoning and provider-only records will be omitted.",
                 next.model, next.provider
             ),
             options([

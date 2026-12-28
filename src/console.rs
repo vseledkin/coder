@@ -699,14 +699,29 @@ impl Console<'_> {
         notice: &mut Option<String>,
         draft: bool,
     ) -> Result<bool> {
-        let empty = !s.resumed
-            && s.items.is_empty()
-            && s.record.title.is_empty()
-            && !s.dir.0.join("messages.json").try_exists()?;
-        let mut login = match service {
+        let empty = Self::fresh(s)?;
+        let login = match service {
             Some(args) => crate::setup::sign_in(self.store, route, args, empty)?,
             None => crate::setup::provider(self.store, route, empty)?,
         };
+        self.apply_connection(s, route, notice, login, draft)
+    }
+
+    fn fresh(s: &Session) -> Result<bool> {
+        Ok(!s.resumed
+            && s.items.is_empty()
+            && s.record.title.is_empty()
+            && !s.dir.0.join("messages.json").try_exists()?)
+    }
+
+    fn apply_connection(
+        &mut self,
+        s: &mut Session,
+        route: &mut Route,
+        notice: &mut Option<String>,
+        mut login: crate::setup::SignIn,
+        draft: bool,
+    ) -> Result<bool> {
         if draft && (login.next.is_some() || transport::preflight(self.store, route).is_ok()) {
             login
                 .message
@@ -898,7 +913,15 @@ impl Console<'_> {
                         route.effort.clone_from(level);
                     } else {
                         let mut next = route.clone();
-                        let name = if crate::terminal::enabled() {
+                        let name = if let Some(choice) = &input.model_choice {
+                            ensure!(choice.model == args, "Model selection changed");
+                            choice.target.validate(self.store, route)?;
+                            if !choice.target.current() {
+                                let login = choice.switch(self.store, route, Self::fresh(s)?)?;
+                                return self.apply_connection(s, route, notice, login, false);
+                            }
+                            choice.model.clone()
+                        } else if crate::terminal::enabled() {
                             let Some(name) = crate::terminal::dialog::model(args, &route.model)
                             else {
                                 return Ok(false);

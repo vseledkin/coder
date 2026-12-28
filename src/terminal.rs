@@ -203,6 +203,17 @@ pub fn output(args: std::fmt::Arguments<'_>, err: bool, newline: bool) {
         } else {
             &args
         };
+        // Direct descriptor writes bypass libtest's per-test capture and can
+        // split a concurrent test's result line. CLI subprocesses still use
+        // the real descriptors and exercise the production error handling.
+        if cfg!(test) {
+            if err {
+                eprint!("{output}{tail}");
+            } else {
+                print!("{output}{tail}");
+            }
+            return;
+        }
         // A terminal can disappear between a cancellation check and a
         // final status message. Reporting it must not panic during cleanup.
         if err {
@@ -552,6 +563,7 @@ pub(crate) enum Origin {
 #[derive(Default, Clone)]
 pub(crate) struct Input {
     pub text: String,
+    pub model_choice: Option<crate::setup::models::Choice>,
     pub origin: Origin,
     /// A resolved message bypasses local commands, including on a later turn.
     /// Keep the original draft for withdrawal and recovery.
@@ -783,6 +795,7 @@ struct Screen {
     labels: paste_labels::Labels,
     files_loaded: Option<Instant>,
     models: picker::Models,
+    model_menu: picker::Menu,
     expanded: bool,
     match_at: usize,
     help: bool,
@@ -1270,6 +1283,7 @@ impl Screen {
                 self.edit = None;
                 dirty = true;
             }
+            dirty |= self.model_menu.poll();
             if self.models.poll(self.status.source.as_deref()) {
                 if let Some(source) = self.status.source.as_deref() {
                     let store = crate::auth::Store(source.home.clone());

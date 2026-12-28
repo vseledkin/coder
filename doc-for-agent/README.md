@@ -14,6 +14,7 @@ commits or follow-up discussions when it helps identify the work.
 
 ## Design and implementation
 
+- [Unified model picker implementation plan](model-picker-plan.md) · CODER-003
 - [Coder, Sigil and Scope checklist](implementation-plan.md) · [Work planner and research roadmap](agent-plan.md)
 - [Sigil architecture and execution](sigil.md) · [Language specification](sigil-language-specification.md) · [Behavioral parity audit](sigil-parity.md)
 - [Scope observation protocol](scope-protocol.md) · [Local viewer fixtures and walkthroughs](scope-examples.md)

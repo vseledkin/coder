@@ -234,13 +234,23 @@ impl Driver {
             self.prompts().all(|prompt| !prompt.trim().is_empty()),
             "Empty prompt"
         );
-        let score = |files: &Workspace| self.grade_at(files, local, &std::env::temp_dir());
+        // Concurrent calibration reserves one slot per trusted fixture.
+        // Bound each after env_clear without inheriting a cache or changing
+        // candidate grading. Each fixture still builds in a fresh directory.
+        let calibration = |root: &Path| {
+            let mut cmd = local(root);
+            cmd.env("CARGO_BUILD_JOBS", "1")
+                .env("RUST_TEST_THREADS", "1");
+            cmd
+        };
+        let score = |files: &Workspace| self.grade_at(files, calibration, &std::env::temp_dir());
         for (i, stage) in self.earlier.iter().enumerate() {
             ensure!(
                 !stage.prompt.trim().is_empty() && !stage.test.trim().is_empty(),
                 "Empty milestone"
             );
-            let check = |files: &Workspace| self.checkpoint(i, files, local, &std::env::temp_dir());
+            let check =
+                |files: &Workspace| self.checkpoint(i, files, calibration, &std::env::temp_dir());
             ensure!(check(&self.reference(i)?)?, "Milestone reference failed");
             if stage.mutation.is_some() {
                 ensure!(

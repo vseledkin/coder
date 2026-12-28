@@ -12,6 +12,7 @@ mod billing;
 mod checkpoint;
 #[path = "sigil/compact.rs"]
 mod compact;
+mod fixture_pool;
 #[path = "sigil/lease.rs"]
 mod lease;
 #[path = "sigil/manual.rs"]
@@ -88,6 +89,9 @@ struct Args {
     /// After agreement, collect paired CLI and in-process scripted samples.
     #[arg(long)]
     overhead_report: Option<PathBuf>,
+    /// Run independent verification fixtures concurrently, never timed samples.
+    #[arg(long, conflicts_with_all = ["overhead_report", "scripted_batch"])]
+    parallel_comparisons: bool,
     #[arg(long, hide = true)]
     scripted_batch: Option<usize>,
 }
@@ -697,6 +701,43 @@ fn trace(r: &Value, exit: u64) -> Result<[u64; 4]> {
     );
     Ok([exit, calls, measures, checks])
 }
+// Every comparison gets its own temporary sessions and loopback servers. Only
+// the parent writes receipts. It joins all workers before any timed sampling.
+fn comparisons(args: &Args, bin: &Path, program: &Path, master: Option<&Path>) -> Result<()> {
+    type Compare = fn(&Path, &Path, Option<&Path>) -> Result<Vec<Vec<u64>>>;
+    let checks: [(&Option<PathBuf>, Compare); 14] = [
+        (&args.joint_observations, steering::joint),
+        (&args.progress_observations, progress::compare),
+        (&args.billing_observations, billing::compare),
+        (&args.replacement_observations, checkpoint::compare),
+        (&args.tool_observations, |b, p, m| {
+            tools::compare(b, p, m, false)
+        }),
+        (&args.storage_observations, compact::storage),
+        (&args.queue_observations, steering::queue),
+        (&args.disconnect_observations, steering::disconnect),
+        (&args.checkpoint_observations, compact::checkpoints),
+        (&args.steering_observations, steering::compare),
+        (&args.manual_observations, manual::compare),
+        (&args.repair_observations, |b, p, m| {
+            tools::compare(b, p, m, true)
+        }),
+        (&args.projection_observations, |b, p, _| {
+            projection::compare(b, p)
+        }),
+        (&args.recovery_observations, compact::compare),
+    ];
+    let workers = if args.parallel_comparisons { 4 } else { 1 };
+    let rows = fixture_pool::collect(&checks, workers, |(_, check)| check(bin, program, master))?;
+    ensure!(rows.len() == checks.len(), "missing Sigil comparison");
+    for ((path, _), rows) in checks.into_iter().zip(rows) {
+        if let Some(path) = path {
+            fs::write(path, serde_json::to_vec(&rows)?)?;
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args = Args::parse();
     let bin = args.coder.canonicalize()?;
@@ -716,7 +757,7 @@ fn main() -> Result<()> {
         .collect::<String>();
     eprintln!("Candidate SHA-256: {digest}");
 
-    let master = args.master.map(fs::canonicalize).transpose()?;
+    let master = args.master.as_ref().map(fs::canonicalize).transpose()?;
     ensure!(
         master.as_ref() != Some(&bin),
         "master must be a separate binary"
@@ -747,58 +788,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
     boundaries(&bin, &program)?;
-    let joint = steering::joint(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.joint_observations {
-        fs::write(path, serde_json::to_vec(&joint)?)?;
-    }
-    let reminders = progress::compare(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.progress_observations {
-        fs::write(path, serde_json::to_vec(&reminders)?)?;
-    }
-    let billing = billing::compare(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.billing_observations {
-        fs::write(path, serde_json::to_vec(&billing)?)?;
-    }
-    let replacement = checkpoint::compare(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.replacement_observations {
-        fs::write(path, serde_json::to_vec(&replacement)?)?;
-    }
-    let tool_rows = tools::compare(&bin, &program, master.as_deref(), false)?;
-    if let Some(path) = args.tool_observations {
-        fs::write(path, serde_json::to_vec(&tool_rows)?)?;
-    }
-    let storage = compact::storage(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.storage_observations {
-        fs::write(path, serde_json::to_vec(&storage)?)?;
-    }
-    let queue = steering::queue(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.queue_observations {
-        fs::write(path, serde_json::to_vec(&queue)?)?;
-    }
-    let disconnect = steering::disconnect(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.disconnect_observations {
-        fs::write(path, serde_json::to_vec(&disconnect)?)?;
-    }
-    let checkpoints = compact::checkpoints(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.checkpoint_observations {
-        fs::write(path, serde_json::to_vec(&checkpoints)?)?;
-    }
-    let steering_rows = steering::compare(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.steering_observations {
-        fs::write(path, serde_json::to_vec(&steering_rows)?)?;
-    }
-    let manual_rows = manual::compare(&bin, &program, master.as_deref())?;
-    if let Some(path) = args.manual_observations {
-        fs::write(path, serde_json::to_vec(&manual_rows)?)?;
-    }
-    let repair_rows = tools::compare(&bin, &program, master.as_deref(), true)?;
-    if let Some(path) = args.repair_observations {
-        fs::write(path, serde_json::to_vec(&repair_rows)?)?;
-    }
-    let projections = projection::compare(&bin, &program)?;
-    if let Some(path) = args.projection_observations {
-        fs::write(path, serde_json::to_vec(&projections)?)?;
-    }
+    comparisons(&args, &bin, &program, master.as_deref())?;
     let mut rows = vec![];
     let mut observed = vec![];
     let mut resumed = None;
@@ -872,10 +862,6 @@ fn main() -> Result<()> {
         )?
         .row()?,
     );
-    let recovery = compact::compare(&bin, &program, master.as_deref())?;
-    if let Some(file) = args.recovery_observations {
-        fs::write(file, serde_json::to_vec(&recovery)?)?;
-    }
     if let Some(file) = args.loopback_observations {
         fs::write(file, serde_json::to_vec(&observed)?)?;
     }

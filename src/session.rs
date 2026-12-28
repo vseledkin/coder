@@ -450,6 +450,10 @@ impl Session {
                 &route.provider,
                 &mut messages,
             );
+            anyhow::ensure!(
+                crate::conversion::preserved(&self.items, &old.provider, &items, &route.provider),
+                "Cannot carry the conversation safely. The connection was not changed. Use /fork to review the history or /new for an empty chat."
+            );
             if !self.items.is_empty() {
                 let format = match route.provider.as_str() {
                     ANTHROPIC => "Anthropic Messages",

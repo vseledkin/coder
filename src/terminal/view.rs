@@ -188,6 +188,9 @@ impl Screen {
         let picking = self.picking_model();
         if !picking {
             self.models.closed();
+            self.model_menu.close();
+        } else if let Some(note) = self.model_menu.status() {
+            rows.push(Row::from(fit(&note, w)).fg(p.dim));
         }
         if values.is_empty() {
             if picking && self.status.source.is_some() && !self.models.loading_hidden(now) {
@@ -223,6 +226,13 @@ impl Screen {
                     (label.strip_prefix("/resume ") == Some(id)).then_some(title.as_str())
                 })
                 .unwrap_or(desc);
+            let connection;
+            let desc = if picking && let Some(source) = self.status.source.as_ref() {
+                connection = self.model_menu.description(i, &source.route.model);
+                &connection
+            } else {
+                desc
+            };
             let description = !desc.is_empty() && w >= col + 16;
             let display;
             let label = if label.starts_with('@') && label.contains(['\n', '\t']) {

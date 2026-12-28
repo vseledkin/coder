@@ -223,7 +223,7 @@ pub(crate) fn same_connection(a: &Value, b: &Value) -> bool {
     identity(a) == identity(b)
 }
 
-fn connection_label(cfg: &Value) -> Result<&'static str> {
+pub(crate) fn connection_label(cfg: &Value) -> Result<&'static str> {
     if !cfg["gateway"].is_null() {
         return Ok("Gateway");
     }

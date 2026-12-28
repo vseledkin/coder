@@ -44,4 +44,25 @@ theorem offered_by_active_login (requested active : Scope) (listed : Option (Lis
 theorem no_fallback (requested active : Scope) :
     suggestions requested active none = [] := by simp [suggestions]
 
+-- A row retains both its connection and the revision that supplied the ID.
+-- IDs need not be unique across sources. The live revision is read again on commit.
+structure Listing where
+  requested : Scope
+  listed : Option (List Nat)
+
+abbrev Row := Scope × Nat
+
+def menu (revision : Nat → Nat) (sources : List Listing) : List Row :=
+  sources.flatMap fun src =>
+    (suggestions src.requested (src.requested.1, revision src.requested.1) src.listed).map
+      fun id => (src.requested, id)
+
+theorem row_origin {rev : Nat → Nat} {sources : List Listing} {row : Row}
+    (h : row ∈ menu rev sources) :
+    row.1.2 = rev row.1.1 ∧ ∃ src ∈ sources, src.requested = row.1 ∧ row.2 ∈ src.listed.getD [] := by
+  obtain ⟨src, hs, offered⟩ := List.mem_flatMap.mp h
+  obtain ⟨id, hi, rfl⟩ := List.mem_map.mp offered
+  obtain ⟨same, valid⟩ := offered_by_active_login _ _ _ _ hi
+  exact ⟨congrArg Prod.snd same, src, hs, rfl, valid⟩
+
 end Coder.Discovery

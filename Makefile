@@ -1,14 +1,16 @@
 .PHONY: help build install licenses dist login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
-.PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove
+.PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove check-serial
 .PHONY: benchmark benchmark-sigil-full benchmark-sigil-overhead lean-verify-model lean-verify-implementation-conform-to-model
 
 .PHONY: mbx-doctor mbx-stats mbx-benchmark
+.PHONY: check-voice check-voice-metal check-voice-cuda check-voice-vulkan
 
 # Development always uses the adapter, including shells without the Cargo shim.
 # Do not export the adapter as CARGO: MBX needs to resolve the actual toolchain.
 MBX_CARGO := ./scripts/mbx-cargo
 CODER = $(MBX_CARGO) run --quiet --locked --
 DEV_GOALS = scope scope-live benchmark-scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check mbx-benchmark parity parity-neovim parity-neovim-coder \
+	check-voice check-voice-metal check-voice-cuda check-voice-vulkan \
 	parity-copilot parity-runtime parity-terminal parity-cli parity-acp parity-harbor \
 	test-harbor-adapter prove-harbor-native prove-harbor login status models logout trust \
 	untrust sessions stats skills mcp login-openai logout-openai hello run run-openai \
@@ -72,6 +74,9 @@ help:
 		'  make lean-verify-implementation-conform-to-model  Compare Coder with the Lean model' \
 		'  make prove          Run the full Lean verification including conformance' \
 		'  make check          Run formatting, Clippy, tests and Lean verification' \
+		'  make check-serial   Serialize evidence producers and mutations' \
+		'  make check-voice    Lint voice on CPU and, on macOS, Metal' \
+		'  make check-voice-{metal,cuda,vulkan}  Lint one GPU backend with its SDK' \
 		'  make parity         Compare a local task with the Python reference' \
 		'  make parity-terminal  Compare full-screen behavior in pseudo-terminals' \
 		'  make parity-cli     Run upstream CLI cases against both programs' \
@@ -179,10 +184,27 @@ scope-live:
 scope:
 	$(MBX_CARGO) run --locked -p coder-scope --example scope_examples
 
+# Whisper's GPU features require different native SDKs. Check the CPU build
+# separately, then the backend used by install-voice on this host.
+VOICE_CLIPPY = $(MBX_CARGO) clippy --locked -p coder-voice --all-targets
+check-voice:
+	$(VOICE_CLIPPY) -- -D warnings
+ifeq ($(shell uname -s),Darwin)
+	$(MAKE) check-voice-metal
+endif
+
+check-voice-metal check-voice-cuda check-voice-vulkan:
+	$(VOICE_CLIPPY) --features $(@:check-voice-%=%) -- -D warnings
+
 check:
 	$(MBX_CARGO) fmt --all --check
-	$(MBX_CARGO) clippy --workspace --locked --all-targets --all-features -- -D warnings
+	$(MBX_CARGO) clippy --workspace --exclude coder-voice --locked --all-targets --all-features -- -D warnings
+	$(MAKE) check-voice
 	$(MAKE) prove
+
+check-serial: export CODER_EVIDENCE_SERIAL := 1
+check-serial: export CODER_VERIFY_JOBS := 1
+check-serial: check
 
 prove: lean-verify-implementation-conform-to-model
 

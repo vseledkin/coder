@@ -51,6 +51,8 @@ end SourceCheck
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``EvidencePool.bounded, ``EvidencePool.five_workers, ``EvidencePool.serial_equivalent,
+  ``ControlPool.coverage, ``ControlPool.serial_equivalent, ``ControlPool.failed,
   ``TraceDelta.same_prefix, ``TraceDelta.bounded, ``TraceDelta.retry, ``TraceDelta.exact_replay,
   ``TraceDelta.unmatched_count, ``TraceDelta.edit_balance,
   ``Trajectory.replayable, ``Trajectory.unknown, ``Trajectory.paired, ``Trajectory.failures_retained,
@@ -269,6 +271,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Catalog.valid_override, ``Catalog.trigger_safe,
   ``Catalog.fresh_iff, ``Catalog.authoritative_first, ``Catalog.rejected_skipped, ``Catalog.never_stale_when_fresh,
   ``Discovery.switch_invariant, ``Discovery.no_implicit_key, ``Discovery.native_header_scope,
+  ``Connection.Continuity.keeps_context, ``Connection.Continuity.no_missing_summary,
+  ``Discovery.row_origin, ``Connection.Picker.stale, ``Connection.Picker.unchanged, ``Connection.Picker.exact_pair,
   ``Discovery.offered_by_active_login, ``Discovery.no_fallback,
   ``Design.preserves, ``Design.valid_history,
   ``Design.returns_ready, ``Design.failure_preserves_calls, ``Design.projection, ``Design.executions_agree,

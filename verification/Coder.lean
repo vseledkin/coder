@@ -18,6 +18,8 @@ import Coder.MemoryTrial
 import Coder.TraceDelta
 import Coder.Trajectory
 import Coder.TaskRegistry
+import Coder.EvidencePool
+import Coder.ControlPool
 import Coder.BuildReuse
 import Coder.UsageRepair
 import Coder.SchedulerRepair
@@ -150,9 +152,14 @@ def replyFaults := Faults.runs
 def heartbeatDeadlines := Retry.Heartbeat.runs
 def heartbeatRecovery := Retry.Heartbeat.recovery
 def retryLayers := Retry.runs
+def fixtureOrder := EvidencePool.fixtureOrder
+def evidencePool := EvidencePool.runs
+def controlPool := ControlPool.runs
 def folderTrust := Trust.runs
 def loginCallbacks := Login.runs
 def conversionPairs := Connection.conversionRuns
+def historyGuard := Connection.Continuity.runs
+def modelSwitch := Connection.Picker.runs
 def terminalSwitch := Connection.terminalRuns
 def switchPrices := SessionEconomics.migration
 def providerSwitch := Connection.providerRuns

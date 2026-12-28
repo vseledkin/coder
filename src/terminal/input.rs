@@ -73,7 +73,7 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("quit", "leave (Ctrl-D also works)"),
     ("git", "inspect status or diff"),
     ("worktree", "list linked worktrees"),
-    ("model", "switch the model"),
+    ("model", "choose a model across connections"),
     (
         "model-info",
         "current model limits, pricing, capabilities and sources",
@@ -265,6 +265,7 @@ impl Screen {
     }
     pub(super) fn set_input(&mut self, s: String) {
         self.voice_detach();
+        self.model_menu.pending = None;
         self.edits = Default::default();
         self.vi.pending = Default::default();
         self.column = None;
@@ -502,13 +503,12 @@ impl Screen {
             }
         }
         if let Some(prefix) = q.strip_prefix("/model ") {
-            return self
-                .models
-                .list(self.status.source.as_deref_mut())
-                .iter()
-                .filter(|m| m.contains(prefix))
-                .map(|m| format!("/model {m}"))
-                .collect();
+            return self.model_menu.choices(
+                self.status.source.as_deref_mut(),
+                &mut self.models,
+                prefix,
+                &mut self.selected,
+            );
         }
         if let Some(prefix) = q.strip_prefix("/effort ") {
             let offered = &self.status.efforts.levels;
@@ -727,6 +727,9 @@ impl Screen {
         clipboard: fn(u64) -> anyhow::Result<Vec<u8>>,
     ) -> bool {
         self.flash = None;
+        if k.code != K::Enter {
+            self.model_menu.pending = None;
+        }
         if k.code != K::Esc {
             self.last_escape = None;
         }
@@ -1006,8 +1009,40 @@ impl Screen {
                 self.menu_closed = true;
             }
             K::Enter | K::Tab => {
+                let mut model_choice = self
+                    .model_menu
+                    .pending
+                    .take()
+                    .filter(|choice| self.input == format!("/model {}", choice.model));
+                let picking = self.picking_model();
+                let displayed = picking
+                    .then(|| self.model_menu.choice(self.selected))
+                    .flatten();
                 let choices = self.choices();
-                if let Some(value) = choices.get(self.selected) {
+                if let Some(shown) = displayed
+                    && !self.model_menu.same_target(self.selected, &shown)
+                {
+                    // Never reinterpret a stale selection as a manual ID on the current provider.
+                    self.flash =
+                        Some((Instant::now(), "  Model list changed. Select again.".into()));
+                    return true;
+                }
+                let mut selected = choices.get(self.selected);
+                if picking && let Some(row) = self.model_menu.choice(self.selected) {
+                    // Selecting in the picker is explicit. A raw /model NAME must
+                    // never silently change provider because of a substring match.
+                    if !row.target.current()
+                        && self.prompt() != Some(Prompt::Model)
+                        && !self.model_menu.navigated
+                        && k.code != K::Tab
+                        && self.input != "/model "
+                    {
+                        selected = None;
+                    } else {
+                        model_choice = Some(row);
+                    }
+                }
+                if let Some(value) = selected {
                     let fill_only = k.code == K::Tab
                         || self.prompt() == Some(Prompt::History)
                         || value.starts_with('@')
@@ -1019,12 +1054,18 @@ impl Screen {
                     self.accept(value);
                     self.menu_closed = !value.ends_with('/');
                     if fill_only {
+                        self.model_menu.pending = model_choice;
                         return true;
                     }
                     if matches!(value.as_str(), "/theme" | "/thinking") {
                         self.set_input(String::new());
                         self.open_prompt(Prompt::Setting);
                         self.set_input(format!("{value} "));
+                        return true;
+                    }
+                    if value == "/model" && self.busy.is_none() {
+                        self.set_input(String::new());
+                        self.open_prompt(Prompt::Model);
                         return true;
                     }
                     if matches!(value.as_str(), "/rename" | "/model" | "/effort") {
@@ -1048,7 +1089,12 @@ impl Screen {
                     {
                         let command = self.input.clone();
                         self.close_prompt();
-                        return tx.send(command.into()).is_ok();
+                        return tx
+                            .send(super::Input {
+                                model_choice,
+                                ..command.into()
+                            })
+                            .is_ok();
                     }
                     return true;
                 }
@@ -1103,6 +1149,7 @@ impl Screen {
                             drops,
                             marks,
                             expanded,
+                            model_choice: None,
                             origin: super::Origin::Queued,
                         });
                         return true;
@@ -1125,6 +1172,7 @@ impl Screen {
                             drops,
                             marks,
                             expanded,
+                            model_choice,
                             origin: super::Origin::Draft,
                         })
                         .is_ok();
@@ -1168,6 +1216,7 @@ impl Screen {
                 if n == 0 || alt {
                     self.vertical(k.code == K::Up);
                 } else {
+                    self.model_menu.navigated = self.picking_model();
                     self.selected = (self.selected + if k.code == K::Up { n - 1 } else { 1 }) % n;
                 }
             }

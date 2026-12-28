@@ -163,6 +163,99 @@ def terminalRuns :=
   let repaired := step {accepted with draft := some 2} ⟨⟨2,.responses,2,false⟩,.confirmed,true,true⟩
   [initial,declined,accepted,repaired].map terminal
 
+namespace Continuity
+
+-- IDs below denote normalized slots and exact nonempty text fragments, not
+-- native wire records. Summary text is a prompt, not an opaque compaction ID.
+structure View where
+  prompts : List Nat
+  answers : List Nat
+  results : List Nat
+  slots : List (Bool × Nat)
+
+def accept (old new : View) : Bool :=
+  old.slots == new.slots && old.prompts.isSublist new.prompts &&
+    old.answers.isSublist new.answers && old.results.isSublist new.results
+
+theorem keeps_context {old new : View} (ok : accept old new = true) :
+    old.slots = new.slots ∧ old.prompts.Sublist new.prompts ∧
+    old.answers.Sublist new.answers ∧ old.results.Sublist new.results := by
+  simp only [accept, Bool.and_eq_true, beq_iff_eq, List.isSublist_iff_sublist] at ok
+  exact ⟨ok.1.1.1, ok.1.1.2, ok.1.2, ok.2⟩
+
+theorem no_missing_summary {old new : View} {summary : Nat}
+    (present : summary ∈ old.prompts) (lost : summary ∉ new.prompts) : accept old new = false := by
+  cases h : accept old new with
+  | false => rfl
+  | true => exact (lost ((keeps_context h).2.1.subset present)).elim
+
+def runs :=
+  let old : View := ⟨[0,1], [2], [3], [(true,1),(false,1)]⟩
+  let candidates := [old, {old with prompts := [1]}, {old with prompts := [0]},
+    {old with answers := []}, {old with slots := [(false,1)]},
+    {old with slots := [(true,1)], results := []},
+    {old with slots := [(true,1),(false,2)]}, {old with results := []}]
+  [Protocol.messages, .chat, .responses].map fun _ => candidates.map fun v => (accept old v).toNat
+
+end Continuity
+
+namespace Picker
+
+-- Selecting another connection is one commit, not a preference change followed
+-- by a migration. A normal resume reads the committed pair, not the home model.
+structure Saved where
+  session : State
+  model : Nat
+  home : Nat
+
+def choose (s : Saved) (rev : Nat → Nat) (sources : List Discovery.Listing)
+    (row : Discovery.Row) (a : Attempt) : Saved :=
+  if row ∈ Discovery.menu rev sources ∧ row.1.1 = a.target.identity ∧
+      a.target.identity ≠ s.session.route.identity ∧ authorized s.session a then
+    {s with session := step s.session a, model := row.2}
+  else s
+
+theorem stale (s : Saved) (rev : Nat → Nat) (sources) (row : Discovery.Row) (a : Attempt) (h : row.1.2 ≠ rev row.1.1) :
+    choose s rev sources row a = s := by
+  unfold choose
+  split
+  · rename_i ok; exact (h (Discovery.row_origin ok.1).1).elim
+  · rfl
+
+theorem unchanged (s : Saved) (rev sources row a) (h : authorized s.session a = false) :
+    choose s rev sources row a = s := by simp [choose, h]
+
+theorem exact_pair (s rev sources row a) (changed : choose s rev sources row a ≠ s) :
+    let dest := choose s rev sources row a
+    dest.session.route.identity = row.1.1 ∧ dest.model = row.2 ∧ dest.home = s.home ∧
+      dest.session.items = convert s.session.items := by
+  unfold choose at changed ⊢
+  split
+  · rename_i ok
+    obtain ⟨_, id, other, ready⟩ := ok
+    obtain ⟨route, items, _⟩ := replace _ _ ready other
+    exact ⟨by simp [route, id], rfl, rfl, items⟩
+  · rename_i denied
+    exact (changed (ite_eq_right denied)).elim
+
+def runs : List (List Nat) :=
+  let target : Route := ⟨1, .messages, 1, false⟩
+  let start : Saved := ⟨initial, 0, 0⟩
+  let lists (v : Nat) : List Discovery.Listing := [⟨(0,v), some [1]⟩, ⟨(1,v), some [1]⟩]
+  let pick (s : Saved) (shown now : Nat) (consent : Consent) :=
+    choose s (fun _ => now) (lists shown) ((1,shown),1) ⟨target,consent,true,true⟩
+  let declined := pick start 0 0 .keep
+  let rotated := pick declined 0 1 .confirmed
+  let accepted := pick rotated 1 1 .confirmed
+  let persisted (s : Saved) := [(Discovery.menu (fun _ => 0) (lists 0)).length,
+    s.session.route.identity, s.model, (s.home == start.home).toNat, s.session.calls]
+  let keys : Keys := ⟨fun _ => none, fun k => if k = 1 then some 2 else none⟩
+  let wire (s : Saved) := [(credential s.session.route keys == some 2).toNat, s.model] ++ visible s.session
+  let resumed := {accepted with session := attempt accepted.session keys false}
+  [persisted declined, persisted rotated, persisted accepted, wire accepted, wire resumed]
+
+end Picker
+
 private def observe (cross : Bool) (s : State) (n : Nat) (keys : Keys) :=
   let r := s.route
   let key := credential r keys

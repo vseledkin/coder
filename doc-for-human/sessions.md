@@ -51,8 +51,9 @@ and rejects an explicit `--auth` override.
 
 ## Switch providers without starting over
 
-In full-screen chat, use `/provider` to choose the current default or a
-saved connection. Use `/login` if you need a new credential. For an existing
+In full-screen chat, use [the model picker](models.md#which-models-appear-in-the-picker)
+to select a model and connection together, or `/provider` to choose the current
+default or a saved connection. Use `/login` if you need a new credential. For an existing
 conversation, select **Switch and keep history** to confirm. Esc keeps the
 current connection. It does not undo a key or default you already saved.
 Check `/status` before sending the next message.
@@ -71,11 +72,19 @@ not authorize the new connection.
 
 **Future requests can share the conversation with the new provider**, including
 prior messages, images and tool output. Use `/new` instead to start without
-history. Coder converts the transcript locally when moving between APIs,
+history. A model change on the same connection and API normally keeps the
+existing format. A smaller context window can require compaction. When
+changing connections or switching APIs, Coder converts the transcript locally,
 keeps tool calls paired with results, and only carries portable message data.
+Coder checks the converted text, including its own compaction summary, and
+the order and IDs of calls and results before saving. If the check fails,
+the switch stops. Conversion itself does not ask a model to summarize or
+send the conversation to the destination.
 Encrypted compaction records, reasoning, provider IDs, annotations and unknown
 record types stay behind even between providers using the same API. An image
-that requires a provider file handle is replaced with an omission note. Session usage totals carry over;
+that requires a provider file handle is replaced with an omission note.
+Switching back does not restore omitted records. Use `/fork` before switching
+if you need to keep the original conversation intact. Session usage totals carry over;
 the new provider gets a fresh request UUID.
 
 ## Remember or revoke Bash access

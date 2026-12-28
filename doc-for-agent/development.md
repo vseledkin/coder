@@ -3,6 +3,12 @@
 [Agent guides](README.md)
 
 Use `make check` for formatting, linting and conformance. Run the model and implementation checks independently while investigating a failure.
+The MBX adapter defaults to 10 Cargo jobs and 10 Rust test threads. Verification
+uses up to 10 [evidence slots](../verification/README.md#parallel-evidence-collection),
+10 Lean threads and 10 single-threaded mutation workers in separate stages.
+Use `make check-serial` for serial evidence and negative controls or set
+`CODER_VERIFY_JOBS` to tune the [mutation pool](../verification/README.md#parallel-negative-controls).
+Run one full verification at a time; the worker pool is internal to each run.
 
 [Mr Boxington](build-acceleration.md) is required for Rust development. The Make targets invoke MBX by default.
 

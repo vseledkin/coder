@@ -21,7 +21,11 @@ pub(super) enum Action {
     /// Print metadata and the full prompt or draft for one ID.
     Show { id: String },
     /// Check the embedded catalog, fingerprints and executable fixtures offline.
-    Validate,
+    Validate {
+        /// Allow three independent offline calibrations to run concurrently.
+        #[arg(long)]
+        parallel: bool,
+    },
 }
 
 #[derive(clap::Args, Clone, Default)]
@@ -307,15 +311,20 @@ pub(super) fn command(action: Action) -> Result<()> {
                 .or_else(|| e.draft_prompt.clone());
             json!({"entry":e,"identity":driver.map(|d|e.identity(d)).transpose()?,"prompt":prompt,"runnable":e.status==Status::Validated})
         }
-        Action::Validate => {
-            let mut checked = Vec::new();
-            for e in &registry.tasks {
-                if matches!(e.status, Status::Validated | Status::Implemented) {
-                    let driver = e.driver().context("Missing driver")?;
-                    let score = driver.calibrate()?;
-                    checked.push(json!({"identity":e.identity(driver)?,"checks":score.rows.len(),"defects":driver.defects.len(),"milestones":driver.earlier.len()+1}));
-                }
-            }
+        Action::Validate { parallel } => {
+            let entries: Vec<_> = registry
+                .tasks
+                .iter()
+                .filter(|e| matches!(e.status, Status::Validated | Status::Implemented))
+                .collect();
+            let workers = if parallel { 3 } else { 1 };
+            let checked = crate::fixture_pool::collect(&entries, workers, |e| {
+                let driver = e.driver().context("Missing driver")?;
+                let score = driver.calibrate()?;
+                Ok(
+                    json!({"identity":e.identity(driver)?,"checks":score.rows.len(),"defects":driver.defects.len(),"milestones":driver.earlier.len()+1}),
+                )
+            })?;
             json!({"valid":true,"tasks":registry.tasks.len(),"calibrated":checked,"suites":registry.suites})
         }
     };

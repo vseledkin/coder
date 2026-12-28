@@ -1366,3 +1366,171 @@ fn interrupted_switch_selects_history_for_committed_route() {
         }
     }
 }
+
+#[test]
+fn model_picker_switches_duplicate_ids_only_with_fresh_consent() {
+    let f = Fixture::new();
+    let other = Fixture::new();
+    f.save(&["login", "--key-env", "SECOND_KEY"], "synthetic-second");
+    let home = json!({"api_base":f.base, "model":"original", "session_titles":"off",
+    "active_connection":"first", "request_extra":{"origin_flag":true},
+    "connections":{
+        "first":{"name":"Primary", "config":{"api_base":f.base}},
+        "second":{"name":"Alternate", "config":{"api_base":other.base,
+            "provider":"anthropic", "api_key_env":"SECOND_KEY", "model":"not-the-choice"}}
+    }});
+    fs::write(f.home.path().join("config.json"), home.to_string()).unwrap();
+    let mut t = Terminal::open(&f, &[]);
+    t.wait("Ask anything");
+    t.send("earlier question\r");
+    let mut answer = text("earlier answer");
+    answer["output"].as_array_mut().unwrap().insert(
+        0,
+        json!({"type":"reasoning","encrypted_content":"bound-to-origin"}),
+    );
+    reply(f.request("/responses"), 200, answer);
+    t.wait("earlier answer");
+    t.wait("shortcuts");
+    let dir = super::runtime::session(&f);
+    let read = |name: &str| -> Value {
+        serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap()
+    };
+    let mut rows = vec![];
+    assert!(
+        read("transcript.json")
+            .to_string()
+            .contains("bound-to-origin")
+    );
+    for step in 0..3 {
+        t.send(if step == 0 { "/model\r" } else { "\x1bp" });
+        if step != 1 {
+            let list = f.request("/models");
+            let second = other.request("/v1/models?limit=1000");
+            assert!(header(&list, "x-api-key").is_none());
+            assert_eq!(
+                header(&second, "x-api-key"),
+                Some(if step == 0 {
+                    "synthetic-second"
+                } else {
+                    "synthetic-rotated"
+                })
+            );
+            // A slow alternate must not block selection of the first result.
+            reply(list, 200, json!({"data":[{"id":"shared-id"}]}));
+            t.wait("❯ /model shared-id");
+            reply(
+                second,
+                200,
+                json!({"data":[{"id":"shared-id"},{"id":"not-visible","visibility":"hide"}]}),
+            );
+        }
+        t.wait("Alternate");
+        let screen = t.visible();
+        assert!(!screen.contains("not-visible"));
+        let count = screen.matches("/model shared-id").count() as u64;
+        t.send("\x1b[B\r");
+        t.wait("Switch this conversation?");
+        t.wait("Alternate");
+        if step == 0 {
+            t.send("\x1b");
+            t.wait("Connection unchanged");
+        } else {
+            if step == 1 {
+                f.save(&["login", "--key-env", "SECOND_KEY"], "synthetic-rotated");
+            }
+            t.send("\x1b[B\r");
+            t.wait(if step == 1 {
+                "Connection changed"
+            } else {
+                "This session now uses"
+            });
+        }
+        t.wait("shortcuts");
+        let cfg = read("config.json");
+        rows.push(vec![
+            count,
+            (cfg["connection_id"] == "second").into(),
+            (cfg["model"] == "shared-id").into(),
+            (f.read("config.json")["model"] == "original").into(),
+            read(".state/meta.json")["model_calls"].as_u64().unwrap(),
+        ]);
+    }
+    let mut observe = || {
+        let mut req = other.request("/v1/messages");
+        let credential = header(&req, "x-api-key") == Some("synthetic-rotated");
+        assert!(header(&req, "Authorization").is_none());
+        let sent = body(&mut req);
+        let history = sent["messages"].to_string();
+        assert!(!sent.to_string().contains("bound-to-origin"));
+        assert!(sent.get("origin_flag").is_none());
+        rows.push(vec![
+            credential.into(),
+            (sent["model"] == "shared-id").into(),
+            history.contains("earlier question").into(),
+            history.contains("earlier answer").into(),
+        ]);
+        reply(
+            req,
+            200,
+            json!({"stop_reason":"end_turn","content":[{"type":"text","text":"alternate reply"}]}),
+        );
+    };
+    t.send("new question\r");
+    observe();
+    t.wait("alternate reply");
+    t.wait("shortcuts");
+    assert!(!t.finish().contains("synthetic-"));
+    let child = f.cmd(&["-c", "-p", "after restart"]).spawn().unwrap();
+    observe();
+    success(child);
+    assert_eq!(f.read("config.json")["active_connection"], "first");
+    assert!(f.server.try_recv().unwrap().is_none());
+    super::design::observe("modelSwitch.json", &rows);
+}
+
+#[test]
+fn model_picker_keeps_highlight_and_draft_when_other_connections_finish() {
+    let f = Fixture::new();
+    let alternate = Fixture::new();
+    let denied = Fixture::new();
+    let cfg = json!({"api_base":f.base, "model":"origin", "active_connection":"main",
+    "connections":{
+        "main":{"name":"Primary", "config":{"api_base":f.base}},
+        "other":{"name":"Alternate", "config":{"api_base":alternate.base}},
+        "denied":{"name":"Denied", "config":{"api_base":denied.base}}
+    }});
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let mut t = Terminal::open(&f, &[]);
+    t.wait("Ask anything");
+    t.send("unsent draft\x1bp");
+    let slow = f.request("/models");
+    reply(
+        alternate.request("/models"),
+        200,
+        json!({"data":[{"id":"twin"}]}),
+    );
+    t.wait("❯ /model twin");
+    reply(denied.request("/models"), 403, json!({"error":"denied"}));
+    t.wait("could not list models");
+    reply(slow, 200, json!({"data":[{"id":"twin"}]}));
+    t.wait("Primary");
+    let screen = t.visible();
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains("❯ /model twin") && line.contains("Alternate"))
+    );
+    t.send("\t\r");
+    t.wait("This session now uses twin");
+    t.wait("unsent draft");
+    t.send("\x15");
+    t.wait_for("shortcuts", "unsent draft");
+    t.finish();
+    let path = super::runtime::session(&f).join("config.json");
+    let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(saved["api_base"], alternate.base);
+    assert_eq!(f.read("config.json")["model"], "origin");
+    for fixture in [&f, &alternate, &denied] {
+        assert!(fixture.server.try_recv().unwrap().is_none());
+    }
+}
