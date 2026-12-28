@@ -1006,3 +1006,756 @@ fn system_goal_turns() {
     }
     design::observe("systemTurns.json", &rows);
 }
+
+// The provider holds the HTTP exchange open, or the tool blocks on a FIFO
+// after the CLI has taken responsibility for the reply's usage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u64)]
+enum PendingGoal {
+    Abort,
+    CancelTool,
+    Queue,
+    QueueAndCancelTool,
+}
+
+const PENDING_DRAFT: &str = "check the other part";
+
+fn pending_goal_log(f: &Fixture) -> Vec<Value> {
+    fs::read_to_string(session(f).join("log/journal.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn pending_goal_request(f: &Fixture, wire: &mut Vec<Value>) -> Request {
+    let mut req = f.request("/responses");
+    assert_eq!(req.method(), &tiny_http::Method::Post);
+    let data = body(&mut req);
+    assert_eq!(data["stream"], false);
+    assert_eq!(data["prompt_cache_key"], metadata(f)["session_id"]);
+    wire.push(data);
+    req
+}
+
+fn pending_goal_followup(f: &Fixture, wire: &mut Vec<Value>, req: Request) {
+    reply(req, 200, measured(text("first part checked")));
+    let next = pending_goal_request(f, wire);
+    let after = metadata(f);
+    assert_eq!(after["model_calls"], 1);
+    assert_eq!(after["thread_goal"]["tokens_used"], 27);
+    assert_eq!(after["thread_goal"]["status"], "paused");
+    let input = wire[1]["input"].as_array().unwrap();
+    let first = wire[0]["input"].as_array().unwrap();
+    assert!(input.starts_with(first));
+    assert_eq!(input[first.len()], text("first part checked")["output"][0]);
+    let last = input.last().unwrap();
+    assert_eq!(last["role"], "user");
+    assert_eq!(last["content"][0]["text"], PENDING_DRAFT);
+    assert_eq!(
+        wire[1]["input"].to_string().matches(PENDING_DRAFT).count(),
+        1
+    );
+    assert!(!wire[1]["input"].to_string().contains("Goal turn"));
+    assert_eq!(wire[1]["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(wire[1]["tools"][0]["name"], "bash");
+    // A distinct charge for the ordinary user turn must not debit the goal.
+    let mut answer = text("other part checked");
+    answer["usage"] = json!({"input_tokens":12,"input_tokens_details":{"cached_tokens":4,"cache_write_tokens":2},"output_tokens":3});
+    reply(next, 200, answer);
+}
+
+fn pending_goal_tool(f: &Fixture, t: &mut terminal::Terminal, req: Request) -> fs::File {
+    use nix::{sys::stat::Mode, unistd::mkfifo};
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let gate = f.home.path().join("goal-gate");
+    mkfifo(&gate, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+    // Open the writer without waiting on the child. Keep it open but never
+    // write, so the shell cannot finish the read before cancellation.
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(&gate)
+        .unwrap();
+    let writer = fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(&gate)
+        .unwrap();
+    // Only shell output, not the command preview, contains the complete cue.
+    let command = "echo reserved-$(printf goal); read -r release < goal-gate";
+    reply(req, 200, measured(bash(command)));
+    t.wait("reserved-goal");
+    drop(reader);
+    writer
+}
+
+fn pending_goal_order(log: &[Value], case: PendingGoal) {
+    use PendingGoal::{Abort, CancelTool, Queue, QueueAndCancelTool};
+    let order: Vec<_> = log
+        .iter()
+        .map(|e| e["type"].as_str().unwrap())
+        .filter(|kind| {
+            matches!(
+                *kind,
+                "user"
+                    | "model_call"
+                    | "tool_start"
+                    | "tool_end"
+                    | "usage"
+                    | "interrupt"
+                    | "goal_continuation"
+                    | "result"
+            )
+        })
+        .collect();
+    let mut expected = vec!["user", "model_call"];
+    match case {
+        Abort => expected.extend(["interrupt", "result"]),
+        CancelTool | QueueAndCancelTool => {
+            expected.extend(["tool_start", "tool_end", "usage", "interrupt", "result"]);
+        }
+        Queue => expected.extend(["usage", "result", "user", "model_call", "usage", "result"]),
+    }
+    assert_eq!(order, expected, "{case:?}");
+}
+
+fn pending_goal_run(graph: bool, case: PendingGoal) -> Vec<u64> {
+    use PendingGoal::{Abort, CancelTool, Queue, QueueAndCancelTool};
+
+    let f = setup();
+    let mut t = workspace(&f, graph);
+    let mut wire = Vec::new();
+    t.send("/goal --budget 100 inspect both parts\r");
+    let mut held = Some(pending_goal_request(&f, &mut wire));
+    assert_eq!(wire[0]["tools"][2]["name"], "update_goal");
+    assert!(!wire[0]["input"].to_string().contains(PENDING_DRAFT));
+    t.wait("Goal · active · inspect both parts");
+    t.wait("esc to interrupt");
+    let pending = session(&f).join(".state/pending.json");
+    let tool = matches!(case, CancelTool | QueueAndCancelTool);
+    let _gate = tool.then(|| pending_goal_tool(&f, &mut t, held.take().unwrap()));
+    let queue = matches!(case, Queue | QueueAndCancelTool);
+    if queue {
+        t.send(&format!("{PENDING_DRAFT}\r"));
+        t.wait("take back");
+        t.wait(PENDING_DRAFT);
+    }
+    let queued = t.visible().contains("take back");
+    assert_eq!(queued, queue);
+    let stamp = pending.try_exists().unwrap().then(|| {
+        let record: Value = serde_json::from_slice(&fs::read(&pending).unwrap()).unwrap();
+        assert_eq!(record["usage"], measured(text(""))["usage"]);
+        assert_eq!(record["tail"][0]["call_id"], "edit");
+        assert!(
+            record["stamp"]["id"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty())
+        );
+        record["stamp"].clone()
+    });
+    assert_eq!(stamp.is_some(), tool);
+    let before = metadata(&f);
+    let prefix = pending_goal_log(&f);
+    let count = |kind: &str| prefix.iter().filter(|e| e["type"] == kind).count() as u64;
+    assert_eq!(count("model_call"), 1);
+    assert_eq!(count("user"), 1);
+    assert_eq!(count("tool_start"), u64::from(tool));
+    assert_eq!(count("usage"), 0);
+    assert_eq!(count("result"), 0);
+    assert_eq!(before["thread_goal"]["status"], "active");
+    assert_eq!(before["thread_goal"]["tokens_used"], 0);
+    assert_eq!(before["model_calls"], 0);
+    assert!(f.server.try_recv().unwrap().is_none());
+
+    if case == Queue {
+        pending_goal_followup(&f, &mut wire, held.take().unwrap());
+        t.wait("other part checked");
+    } else {
+        t.send("\x1b");
+        if queued {
+            t.wait_for("back in the input", "take back");
+        }
+        t.wait("Interrupted");
+    }
+    let restored = t.visible().contains("back in the input");
+    assert_eq!(restored, case == QueueAndCancelTool);
+    if restored {
+        let draft = format!("› {PENDING_DRAFT}");
+        t.wait(&draft);
+        assert_eq!(t.visible().matches(&draft).count(), 1);
+        t.send("\x15");
+        t.wait_for("Ask anything", PENDING_DRAFT);
+    }
+    t.wait_for("Goal · paused · inspect both parts", "esc to interrupt");
+    t.wait("? for shortcuts");
+    t.finish();
+    // In Abort, retain the unanswered request until the CLI has exited. Even
+    // tiny_http's automatic response on drop cannot be mistaken for a reply.
+    drop(held);
+    assert!(f.server.try_recv().unwrap().is_none());
+    assert!(!pending.try_exists().unwrap());
+    let meta = metadata(&f);
+    let goal = &meta["thread_goal"];
+    assert_eq!(meta["session_id"], before["session_id"]);
+    assert_eq!(goal["status"], "paused");
+    assert!(meta["billing_receipt"].is_null());
+    let log = pending_goal_log(&f);
+    assert!(log.starts_with(&prefix));
+    pending_goal_order(&log, case);
+    let events = |kind: &str| log.iter().filter(|e| e["type"] == kind).collect::<Vec<_>>();
+    let results = events("result");
+    let usage = events("usage");
+    let interrupted = results[0]["status"] == "interrupted";
+    let settled = u64::from(case != Abort);
+    let followup = u64::from(case == Queue);
+    assert_eq!(results.len(), 1 + followup as usize);
+    assert_eq!(
+        results[0]["status"],
+        if case == Queue { "done" } else { "interrupted" }
+    );
+    assert_eq!(results[0]["usage"]["model_calls"], settled);
+    assert_eq!(goal["tokens_used"], 27 * settled);
+    assert_eq!(events("interrupt").len(), usize::from(interrupted));
+    assert!(events("goal_continuation").is_empty());
+    assert_eq!(events("model_call").len(), wire.len());
+    assert_eq!(events("user").len(), results.len());
+    assert_eq!(events("tool_end").len(), usize::from(tool));
+    assert_eq!(usage.len() as u64, settled + followup);
+    assert_eq!(meta["model_calls"], usage.len());
+    assert_eq!(meta["input_tokens"], 100 * settled + 12 * followup);
+    assert_eq!(meta["cached_tokens"], 80 * settled + 4 * followup);
+    assert_eq!(meta["cache_write_tokens"], 5 * settled + 2 * followup);
+    assert_eq!(meta["output_tokens"], 7 * settled + 3 * followup);
+    if let Some(stamp) = &stamp {
+        assert_eq!(usage[0]["billing_id"], stamp["id"]);
+        assert_eq!(usage[0]["ts"], stamp["ts"]);
+        assert_eq!(events("tool_end")[0]["result"], "bash: Interrupted");
+    }
+    if let Some(last) = usage.last() {
+        assert_eq!(meta["last_billing_id"], last["billing_id"]);
+    } else {
+        assert!(meta["last_billing_id"].is_null());
+        assert!(events("assistant").is_empty());
+    }
+    if case == Queue {
+        assert_eq!(events("user")[1]["text"], PENDING_DRAFT);
+        assert_ne!(usage[0]["billing_id"], usage[1]["billing_id"]);
+        assert_eq!(results[1]["status"], "done");
+    } else {
+        assert!(!json!(log).to_string().contains(PENDING_DRAFT));
+    }
+    let exits = events("sigil_graph");
+    assert_eq!(exits.len(), usize::from(graph) * results.len());
+    for exit in exits {
+        assert_eq!(
+            exit["exit"],
+            if interrupted {
+                "LoopbackFailure"
+            } else {
+                "success"
+            }
+        );
+    }
+    vec![
+        graph.into(),
+        case as u64,
+        count("model_call"),
+        count("usage"),
+        stamp.is_some().into(),
+        queued.into(),
+        restored.into(),
+        wire.len() as u64,
+        results[0]["usage"]["model_calls"].as_u64().unwrap(),
+        goal["tokens_used"].as_u64().unwrap(),
+        (goal["status"] == "paused").into(),
+        interrupted.into(),
+        events("goal_continuation").len() as u64,
+        events("user").len() as u64,
+        meta["model_calls"].as_u64().unwrap(),
+        usage.len() as u64,
+    ]
+}
+
+#[test]
+fn pending_goal_input() {
+    use PendingGoal::{Abort, CancelTool, Queue, QueueAndCancelTool};
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for case in [Abort, CancelTool, Queue, QueueAndCancelTool] {
+            rows.push(pending_goal_run(graph, case));
+        }
+    }
+    design::observe("goalPending.json", &rows);
+}
+
+// The contender stays open with a stale, one-charge view. Only the other
+// terminal's held POST keeps the session busy; the test never parks a lock.
+fn lease_terminal(f: &Fixture, graph: bool, id: Option<&str>, cap: &str) -> terminal::Terminal {
+    let mut args = vec!["--max-cost-usd", cap];
+    if graph {
+        args.extend(["--session-program", GRAPH]);
+    } else {
+        args.extend(["--context-policy", "full"]);
+    }
+    if let Some(id) = id {
+        args.extend(["--resume", id]);
+    }
+    let mut t = terminal::Terminal::sized(f, &args, 36, 128);
+    t.wait("Ask anything");
+    t
+}
+
+fn lease_held(lock: &fs::File) -> bool {
+    match lock.try_lock() {
+        Err(fs::TryLockError::WouldBlock) => true,
+        Err(fs::TryLockError::Error(e)) => panic!("session lock probe failed: {e}"),
+        Ok(()) => {
+            lock.unlock().unwrap();
+            false
+        }
+    }
+}
+
+fn lease_post(f: &Fixture, wire: &mut Vec<Value>) -> (Request, u64) {
+    let req = pending_goal_request(f, wire);
+    let packet = wire.last().unwrap();
+    let session_id = uuid::Uuid::parse_str(header(&req, "session_id").unwrap()).unwrap();
+    assert_eq!(packet["prompt_cache_key"], session_id.simple().to_string());
+    assert_eq!(packet["prompt_cache_key"], wire[0]["prompt_cache_key"]);
+    assert_eq!(packet["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(packet["tools"][0]["name"], "get_goal");
+    assert_eq!(packet["tools"][1]["name"], "update_goal");
+    let prior = wire.len() - 1;
+    let input = packet["input"].as_array().unwrap();
+    assert_eq!(input.len(), 1 + 3 * prior);
+    if prior > 0 {
+        let prefix = wire[prior - 1]["input"].as_array().unwrap();
+        let [call, result, _] = input.strip_prefix(prefix.as_slice()).unwrap() else {
+            panic!("expected prior goal call, saved result and explicit resume");
+        };
+        assert_eq!(call["name"], "update_goal");
+        assert_eq!(call["call_id"], ["seed", "owner"][prior - 1]);
+        assert_eq!(result["type"], "function_call_output");
+        assert_eq!(result["call_id"], call["call_id"]);
+        let preview: Value = serde_json::from_str(result["output"].as_str().unwrap()).unwrap();
+        assert_eq!(preview["status"], "paused");
+        assert_eq!(preview["tokens_used"], 27 * prior);
+    }
+    let prompt = input.last().unwrap();
+    assert_eq!(prompt["role"], "user");
+    let text = prompt["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("lease proof"));
+    let remaining = text
+        .rsplit_once("remaining: ")
+        .unwrap()
+        .1
+        .strip_suffix('.')
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    let meta = metadata(f);
+    assert_eq!(meta["thread_goal"]["status"], "active");
+    assert_eq!(meta["thread_goal"]["tokens_used"], 27 * prior);
+    assert_eq!(meta["model_calls"], prior);
+    assert_eq!(remaining, 100 - 27 * prior as u64);
+    (req, remaining)
+}
+
+fn lease_settle(t: &mut terminal::Terminal, req: Request, id: &str, status: &str) {
+    // Observe busy first: a resumed screen can already show the old pause.
+    t.wait("esc to interrupt");
+    let mut answer = update(id, status);
+    answer["usage"]["cost_usd"] = json!(0.01);
+    reply(req, 200, answer);
+    t.wait_for(
+        &format!("Goal · {status} · lease proof"),
+        "esc to interrupt",
+    );
+    t.wait("? for shortcuts");
+}
+
+fn lease_ledger(f: &Fixture, controllers: &[bool]) -> [u64; 5] {
+    let log = pending_goal_log(f);
+    let meta = metadata(f);
+    let mut order = Vec::new();
+    let mut ids = Vec::new();
+    let mut exits = 0;
+    for event in &log {
+        let kind = event["type"].as_str().unwrap();
+        match kind {
+            "usage" => {
+                let id = event["billing_id"].as_str().unwrap();
+                assert!(!id.is_empty() && !ids.contains(&id));
+                ids.push(id);
+                assert_eq!(event["turn"], ids.len());
+                assert_eq!(event["cache_measured"], true);
+                assert_eq!(event["usage_complete"], true);
+                assert_eq!(event["input_tokens"], 100);
+                assert_eq!(event["cached_tokens"], 80);
+                assert_eq!(event["cache_write_tokens"], 5);
+                assert_eq!(event["output_tokens"], 7);
+                assert_eq!(event["cost_usd"], 0.01);
+            }
+            "sigil_graph" => {
+                assert_eq!(event["exit"], "success");
+                exits += 1;
+            }
+            "result" => {
+                assert_eq!(event["status"], "done");
+                assert_eq!(event["usage"]["model_calls"], ids.len());
+            }
+            "user" | "model_call" | "tool_start" | "tool_end" | "goal_continuation"
+            | "interrupt" | "recovery" => {}
+            _ => continue,
+        }
+        order.push(kind);
+    }
+    let mut expected = Vec::new();
+    for &graph in controllers {
+        expected.extend(["user", "model_call", "tool_start", "tool_end", "usage"]);
+        if graph {
+            expected.push("sigil_graph");
+        }
+        expected.push("result");
+    }
+    assert_eq!(order, expected);
+    let calls = controllers.len() as u64;
+    assert_eq!(meta["model_calls"], calls);
+    assert_eq!(meta["transcript_edits"], 0);
+    let messages: Vec<Value> =
+        serde_json::from_slice(&fs::read(session(f).join("messages.json")).unwrap()).unwrap();
+    assert_eq!(messages.len(), controllers.len());
+    assert_eq!(meta["thread_goal"]["objective"], "lease proof");
+    assert_eq!(meta["thread_goal"]["token_budget"], 100);
+    assert_eq!(meta["thread_goal"]["tokens_used"], 27 * calls);
+    assert_eq!(meta["last_billing_id"], *ids.last().unwrap());
+    assert!(meta["billing_receipt"].is_null());
+    assert!(!session(f).join(".state/pending.json").try_exists().unwrap());
+    assert_eq!(meta["input_tokens"], 100 * calls);
+    assert_eq!(meta["cached_tokens"], 80 * calls);
+    assert_eq!(meta["cache_write_tokens"], 5 * calls);
+    assert_eq!(meta["output_tokens"], 7 * calls);
+    assert_eq!(meta["cost_known"], true);
+    let cents = (meta["cost_usd"].as_f64().unwrap() * 100.0).round() as u64;
+    assert_eq!(cents, calls);
+    [
+        meta["model_calls"].as_u64().unwrap(),
+        meta["thread_goal"]["tokens_used"].as_u64().unwrap(),
+        cents,
+        ids.len() as u64,
+        exits,
+    ]
+}
+
+fn lease_case(contender: bool, owner: bool, tight: bool) -> Vec<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let f = setup();
+    let mut wire = Vec::new();
+    let mut first = lease_terminal(&f, contender, None, if tight { "0.02" } else { "0.03" });
+    first.send("/goal --budget 100 lease proof\r");
+    let (seed, _) = lease_post(&f, &mut wire);
+    let dir = session(&f);
+    let lock_path = dir.join(".state/session.lock");
+    let lock = fs::File::open(&lock_path).unwrap();
+    let held = || {
+        let current = fs::metadata(&lock_path).unwrap();
+        let original = lock.metadata().unwrap();
+        assert_eq!(
+            (current.dev(), current.ino()),
+            (original.dev(), original.ino())
+        );
+        lease_held(&lock)
+    };
+    assert!(held());
+    lease_settle(&mut first, seed, "seed", "paused");
+    assert!(!held());
+    let seed_ledger = lease_ledger(&f, &[contender]);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let mut second = lease_terminal(&f, owner, Some(id), "1.00");
+    second.wait("Goal · paused · lease proof");
+    second.send("/goal resume\r");
+    let (pending, owner_room) = lease_post(&f, &mut wire);
+    assert!(held());
+    let files = || {
+        [
+            ".state/meta.json",
+            "transcript.json",
+            "messages.json",
+            "log/journal.jsonl",
+        ]
+        .map(|name| fs::read(dir.join(name)).unwrap())
+    };
+    let before = files();
+    let prefix = pending_goal_log(&f);
+    let count = |kind: &str| prefix.iter().filter(|e| e["type"] == kind).count() as u64;
+    assert_eq!(
+        (
+            count("user"),
+            count("model_call"),
+            count("usage"),
+            count("result")
+        ),
+        (2, 2, 1, 1)
+    );
+    first.send("/goal resume\r");
+    first.wait("Session already in use");
+    let busy = first.visible().contains("Session already in use");
+    // A slash command also has a transcript echo. Only an editable draft
+    // can respond to this extra key; put it back before releasing the owner.
+    first.send("x");
+    first.wait("› /goal resumex");
+    first.send("\x7f");
+    first.wait_for("› /goal resume", "› /goal resumex");
+    let blocked = held();
+    let unchanged = files() == before;
+    assert!(blocked && unchanged);
+    assert!(f.server.try_recv().unwrap().is_none());
+
+    lease_settle(&mut second, pending, "owner", "paused");
+    let released = !held();
+    assert!(released);
+    let after = lease_ledger(&f, &[contender, owner]);
+    assert_eq!(metadata(&f)["thread_goal"]["status"], "paused");
+    let committed = pending_goal_log(&f);
+    assert!(committed.starts_with(&prefix));
+    // Both terminals remain alive. Observe an editor-only action after the
+    // unlock, not a timed silence or a new process loading the saved state.
+    first.send("y");
+    first.wait("› /goal resumey");
+    let restored = first.visible().contains("› /goal resumey");
+    let unsolicited = f.server.try_recv().unwrap().is_some();
+    assert!(!unsolicited && !held());
+    assert_eq!(pending_goal_log(&f), committed);
+    first.send("\x7f\r");
+    let mut controllers = vec![contender, owner];
+    let (retry_room, retry_held, denied) = if tight {
+        let limit = "Reached cost limit of $0.02";
+        first.wait(limit);
+        (0, false, first.visible().contains(limit))
+    } else {
+        let (retry, remaining) = lease_post(&f, &mut wire);
+        let acquired = held();
+        assert!(acquired);
+        controllers.push(contender);
+        lease_settle(&mut first, retry, "retry", "complete");
+        (remaining, acquired, false)
+    };
+    first.finish();
+    second.finish();
+    assert!(!held());
+    assert!(f.server.try_recv().unwrap().is_none());
+    assert_eq!(
+        fs::read_dir(f.home.path().join("sessions"))
+            .unwrap()
+            .count(),
+        1
+    );
+    let log = pending_goal_log(&f);
+    assert!(log.starts_with(&committed));
+    if tight {
+        assert_eq!(log, committed);
+    }
+    let final_ledger = lease_ledger(&f, &controllers);
+    let meta = metadata(&f);
+    assert_eq!(meta["session_id"], wire[0]["prompt_cache_key"]);
+    let status = &meta["thread_goal"]["status"];
+    assert_eq!(status, if tight { "paused" } else { "complete" });
+    assert_eq!(wire.len(), controllers.len());
+    let mut row: Vec<u64> = vec![contender.into(), owner.into(), tight.into()];
+    row.extend(seed_ledger);
+    row.extend([
+        owner_room,
+        count("model_call"),
+        count("usage"),
+        blocked.into(),
+        busy.into(),
+        unchanged.into(),
+        released.into(),
+        restored.into(),
+        unsolicited.into(),
+    ]);
+    row.extend(after);
+    row.extend([
+        denied.into(),
+        retry_room,
+        retry_held.into(),
+        wire.len() as u64,
+    ]);
+    row.extend(final_ledger);
+    row.push(u64::from(status == "complete"));
+    row
+}
+
+#[test]
+fn lease_handoff() {
+    let mut rows = Vec::new();
+    for contender in [false, true] {
+        for owner in [false, true] {
+            for tight in [false, true] {
+                rows.push(lease_case(contender, owner, tight));
+            }
+        }
+    }
+    design::observe("leaseHandoff.json", &rows);
+}
+
+// Keep the original inode alive across the rename. A matching pathname and
+// an available lock do not suffice to reclaim a different session lock.
+fn lock_identity_case(graph: bool, replace: bool) -> Vec<u64> {
+    use std::os::unix::fs::MetadataExt;
+
+    let f = setup();
+    let mut t = lease_terminal(&f, graph, None, "1.00");
+    let mut wire = Vec::new();
+    t.send("/goal --budget 100 lease proof\r");
+    let (seed, _) = lease_post(&f, &mut wire);
+    let dir = session(&f);
+    let state = dir.join(".state");
+    let path = state.join("session.lock");
+    let original = fs::File::open(&path).unwrap();
+    assert!(lease_held(&original));
+    lease_settle(&mut t, seed, "seed", "paused");
+    assert!(!lease_held(&original));
+    let baseline = lease_ledger(&f, &[graph]);
+    let saved = metadata(&f);
+    assert_eq!(saved["thread_goal"]["status"], "paused");
+    let prefix = pending_goal_log(&f);
+    let identity = |m: fs::Metadata| (m.dev(), m.ino());
+    let directory = identity(fs::metadata(&dir).unwrap());
+    let files = || {
+        [
+            ".state/meta.json",
+            "log/journal.jsonl",
+            "messages.json",
+            "transcript.json",
+            "session.json",
+        ]
+        .map(|name| {
+            let file = dir.join(name);
+            let m = fs::symlink_metadata(&file).unwrap();
+            assert!(m.is_file());
+            (m.modified().unwrap(), identity(m), fs::read(file).unwrap())
+        })
+    };
+    let before = files();
+    if replace {
+        // Same directory, no missing-path interval, no competing writer.
+        tempfile::NamedTempFile::new_in(&state)
+            .unwrap()
+            .persist(&path)
+            .unwrap();
+    }
+    let current = fs::File::open(&path).unwrap();
+    let current_id = identity(current.metadata().unwrap());
+    let changed = identity(original.metadata().unwrap()) != current_id;
+    assert_eq!(changed, replace);
+    let available = !lease_held(&original) && !lease_held(&current);
+    assert!(available);
+
+    // Editing is not submission. Only Enter is a fresh request to resume.
+    t.send("/goal resume");
+    t.wait("› /goal resume");
+    let draft_only = files() == before && f.server.try_recv().unwrap().is_none();
+    assert!(draft_only);
+    t.send("\r");
+    let (remaining, held_on_resume) = if replace {
+        // Never send /quit here: a busy draft or a reset is not an error exit.
+        (0, false)
+    } else {
+        let (req, room) = lease_post(&f, &mut wire);
+        let held = lease_held(&original) && lease_held(&current);
+        assert!(held);
+        lease_settle(&mut t, req, "owner", "complete");
+        t.send("/quit\r");
+        (room, held)
+    };
+    let (status, raw) = t.wait_exit();
+    let code = status.code().expect("expected a normal process exit");
+    let (_, tail) = raw
+        .rsplit_once("\x1b[?1049l")
+        .expect("alternate screen not restored");
+    let diagnostic = tail.contains("Session lock was replaced");
+    let busy = raw.contains("Session already in use");
+    let reset = raw.contains("previous session was removed");
+    assert_eq!(code, i32::from(replace));
+    assert_eq!(diagnostic, replace);
+    assert!(!busy && !reset);
+    assert!(f.server.try_recv().unwrap().is_none());
+    assert!(fs::symlink_metadata(&path).unwrap().is_file());
+    assert!(identity(fs::metadata(&path).unwrap()) == current_id);
+    let released = !lease_held(&original) && !lease_held(&current);
+    assert!(released);
+    let same_session = fs::read_dir(f.home.path().join("sessions"))
+        .unwrap()
+        .count()
+        == 1
+        && session(&f) == dir
+        && identity(fs::metadata(&dir).unwrap()) == directory
+        && metadata(&f)["session_id"] == saved["session_id"];
+    assert!(same_session);
+
+    let after = files();
+    let same_meta = before[0] == after[0];
+    let same_journal = before[1] == after[1];
+    let same_history = before[2..] == after[2..];
+    assert_eq!(
+        (same_meta, same_journal, same_history),
+        (replace, replace, replace)
+    );
+    let log = pending_goal_log(&f);
+    let added = log
+        .strip_prefix(prefix.as_slice())
+        .expect("journal prefix changed");
+    let count = |kind: &str| added.iter().filter(|e| e["type"] == kind).count();
+    let posts = wire.len() - 1;
+    assert_eq!(posts, usize::from(!replace));
+    assert_eq!(count("user"), posts);
+    assert_eq!(count("model_call"), posts);
+    let ledger = lease_ledger(&f, &vec![graph; wire.len()]);
+    let meta = metadata(&f);
+    let complete = meta["thread_goal"]["status"] == "complete";
+    if replace {
+        assert!(added.is_empty());
+        assert_eq!(ledger, baseline);
+        assert_eq!(meta["thread_goal"]["status"], "paused");
+    } else {
+        assert!(complete);
+        assert!(meta["last_billing_id"] != saved["last_billing_id"]);
+    }
+    let mut row: Vec<u64> = vec![
+        graph.into(),
+        changed.into(),
+        available.into(),
+        draft_only.into(),
+        code as u64,
+        diagnostic.into(),
+        busy.into(),
+        reset.into(),
+        same_session.into(),
+        same_meta.into(),
+        same_journal.into(),
+        same_history.into(),
+        count("user") as u64,
+        count("model_call") as u64,
+        posts as u64,
+        remaining,
+        held_on_resume.into(),
+        released.into(),
+        complete.into(),
+    ];
+    row.extend(ledger);
+    row
+}
+
+#[test]
+fn lock_identity() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for replace in [false, true] {
+            rows.push(lock_identity_case(graph, replace));
+        }
+    }
+    design::observe("lockIdentity.json", &rows);
+}

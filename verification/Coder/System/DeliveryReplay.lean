@@ -6,7 +6,7 @@ No assertion here identifies a logical ticket with a runtime visit. -/
 namespace Coder.System.Delivery.Replay
 open Session
 
-structure Capture where
+@[coder_level 1] structure Capture where
   id : Nat := 0
   visits : List Nat := []
   callbacks : List Nat := []
@@ -15,17 +15,17 @@ structure Capture where
 -- Seven intervening nodes between turn and ask: edit, budget, drain,
 -- gate, progress, context, fit. Five between ask and final: prior, decode,
 -- accept, classify, finish. OpenSession occupies the first visit.
-def mark (s : Capture) (site : Nat) (r : Result) : Capture :=
+@[coder_level 1] def mark (s : Capture) (site : Nat) (r : Result) : Capture :=
   let id := s.id + 1 + (if site = 4 ∧ r = .sent then 7 else 0)
   let failed := r == .stale
   let notify := !failed && r != .limit && r != .revoked
   ⟨id,s.visits ++ [site,id,(!failed).toNat],
     s.callbacks ++ (if notify then [site] else []),s.failed || failed⟩
 
-def site : Action → Nat
+@[coder_level 0] def site : Action → Nat
   | .finish .. => 1 | .deliver .. => 2 | .beginTurn => 3 | .ask => 4 | .exhaust => 5
 
-def schedule (i : Nat) : List Action :=
+@[coder_level 0] def schedule (i : Nat) : List Action :=
   let finishView := Action.finish 1 1
   let queue := Action.deliver 0
   match i with
@@ -38,7 +38,7 @@ def schedule (i : Nat) : List Action :=
   | 8 => [finishView,.deliver 1]
   | _ => [finishView,queue]
 
-def window (c : Config) (w : Window) (s : Capture) (actions : List Action) :=
+@[coder_level 2] def window (c : Config) (w : Window) (s : Capture) (actions : List Action) :=
   let start := {s with id := s.id + 5}
   let endState := actions.foldl (fun (p,acc) op =>
     -- The foreign handle comes from a second OpenSession, not the first turn.

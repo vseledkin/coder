@@ -8,23 +8,23 @@ Only already reported amounts enter the ledger, never a price estimate. -/
 namespace Coder.System.SummaryAttempts
 open Billing
 
-structure Stamp where
+@[coder_level 1] structure Stamp where
   id : Nat
   time : Nat
   prompt : Nat
   deriving DecidableEq
 
-structure Response where
+@[coder_level 1] structure Response where
   outcome : Outcome
   offered : Bool
 
 -- Inventory attempts separately from the stable submission. Empty input
 -- means the process exited with an intent but no further durable answer.
-structure Flight where
+@[coder_level 1] structure Flight where
   visits : List (Stamp × Nat)
   final : Option Outcome
 
-def run (s : Stamp) (n fuel : Nat) : List Response → Flight
+@[coder_level 2] def run (s : Stamp) (n fuel : Nat) : List Response → Flight
   | [] => ⟨[],none⟩
   | r :: rs =>
     if r.offered && mayRetry r.outcome && fuel > 0 then
@@ -32,11 +32,11 @@ def run (s : Stamp) (n fuel : Nat) : List Response → Flight
       ⟨(s,n) :: tail.visits,tail.final⟩
     else ⟨[(s,n)],some r.outcome⟩
 
-@[coder_invariant] def Ordered (s : Stamp) (n fuel : Nat) (f : Flight) : Prop :=
+@[coder_invariant, coder_level 1] def Ordered (s : Stamp) (n fuel : Nat) (f : Flight) : Prop :=
   f.visits.length ≤ fuel + 1 ∧
   f.visits = (List.range' n f.visits.length).map (fun i => (s,i))
 
-theorem ordered (s : Stamp) (n fuel : Nat) (rs : List Response) : Ordered s n fuel (run s n fuel rs) := by
+@[coder_level 2] theorem ordered (s : Stamp) (n fuel : Nat) (rs : List Response) : Ordered s n fuel (run s n fuel rs) := by
   induction rs generalizing n fuel with
   | nil => simp [run,Ordered]
   | cons r rs ih =>
@@ -51,13 +51,13 @@ theorem ordered (s : Stamp) (n fuel : Nat) (rs : List Response) : Ordered s n fu
 
 -- Regardless of any later successes in the provider script, the first
 -- possibly billable answer terminates this invocation, even with spare fuel.
-theorem stop (s : Stamp) (n fuel : Nat) (r : Response) (rs : List Response)
+@[coder_level 1] theorem stop (s : Stamp) (n fuel : Nat) (r : Response) (rs : List Response)
     (billable : mayRetry r.outcome = false) :
     run s n fuel (r :: rs) = ⟨[(s,n)],some r.outcome⟩ := by simp [run,billable]
 
-def safeRetry (r : Response) := r.offered = true ∧ mayRetry r.outcome = true
+@[coder_level 1] def safeRetry (r : Response) := r.offered = true ∧ mayRetry r.outcome = true
 
-theorem after_retries (s : Stamp) (n fuel : Nat) (pre rest : List Response)
+@[coder_level 2] theorem after_retries (s : Stamp) (n fuel : Nat) (pre rest : List Response)
     (ok : ∀ r ∈ pre, safeRetry r) (room : pre.length ≤ fuel) :
     (run s n fuel (pre ++ rest)).final = (run s (n+pre.length) (fuel-pre.length) rest).final := by
   induction pre generalizing n fuel with
@@ -72,7 +72,7 @@ theorem after_retries (s : Stamp) (n fuel : Nat) (pre rest : List Response)
 
 -- One fresh stamp, atomic debit and outbox replacement, successful writes.
 -- The journal and cache counter are local deltas, not the whole session.
-structure Disk where
+@[coder_level 1] structure Disk where
   meter : Compaction.Meter
   pending : Option Stamp
   last : Option Stamp := none
@@ -81,7 +81,7 @@ structure Disk where
   unresolved : Unresolved := []
   reads : Nat := 0
 
-def reserve (m : Compaction.Meter) (s : Stamp) : Disk := {meter := m,pending := some s}
+@[coder_level 1] def reserve (m : Compaction.Meter) (s : Stamp) : Disk := {meter := m,pending := some s}
 
 def settle (d : Disk) (o : Outcome) : Disk :=
   match d.pending with
@@ -95,21 +95,21 @@ def settle (d : Disk) (o : Outcome) : Disk :=
     | .uncertain => {post none with unresolved := (s.prompt,s.id) :: d.unresolved}
     | .reported cost hits => {post (some cost) with reads := d.reads + hits}
 
-def append (d : Disk) : Disk :=
+@[coder_level 1] def append (d : Disk) : Disk :=
   match d.receipt with
   | none => d
   | some s => if d.log.any (·.id == s.id) then d else {d with log := s :: d.log}
 
-def repair (d : Disk) : Disk := {append d with receipt := none}
+@[coder_level 1] def repair (d : Disk) : Disk := {append d with receipt := none}
 
-def reopen (d : Disk) := repair (settle (repair d) .uncertain)
+@[coder_level 2] def reopen (d : Disk) := repair (settle (repair d) .uncertain)
 
-theorem closed (d : Disk) : (reopen d).pending = none ∧ (reopen d).receipt = none := by
+@[coder_level 2] theorem closed (d : Disk) : (reopen d).pending = none ∧ (reopen d).receipt = none := by
   unfold reopen
   generalize repair d = x
   cases h : x.pending <;> simp [settle,h,repair,append] <;> split <;> simp_all <;> split <;> simp_all
 
-theorem repeated (d : Disk) (times : Nat) :
+@[coder_level 2] theorem repeated (d : Disk) (times : Nat) :
     (List.range times).foldl (fun x _ => reopen x) (reopen d) = reopen d := by
   have once : reopen (reopen d) = reopen d := by
     obtain ⟨hp,hr⟩ := closed d
@@ -119,14 +119,14 @@ theorem repeated (d : Disk) (times : Nat) :
   | zero => rfl
   | succ n ih => rw [List.range_succ,List.foldl_append,ih]; exact once
 
-inductive Cut | outstanding | debit | logged | cleared
+@[coder_level 0] inductive Cut | outstanding | debit | logged | cleared
 
-def durable (cut : Cut) (answer : Option Outcome) :=
+@[coder_level 1] def durable (cut : Cut) (answer : Option Outcome) :=
   match cut with
   | .outstanding => Outcome.uncertain
   | _ => answer.getD .uncertain
 
-def interrupt (d : Disk) (answer : Option Outcome) (cut : Cut) : Disk :=
+@[coder_level 2] def interrupt (d : Disk) (answer : Option Outcome) (cut : Cut) : Disk :=
   match answer with
   | none => d
   | some o => match cut with
@@ -135,7 +135,7 @@ def interrupt (d : Disk) (answer : Option Outcome) (cut : Cut) : Disk :=
     | .logged => append (settle d o)
     | .cleared => repair (settle d o)
 
-theorem normalize (m : Compaction.Meter) (s : Stamp) (answer : Option Outcome) (cut : Cut) :
+@[coder_level 2] theorem normalize (m : Compaction.Meter) (s : Stamp) (answer : Option Outcome) (cut : Cut) :
     reopen (interrupt (reserve m s) answer cut) =
       repair (settle (reserve m s) (durable cut answer)) := by
   cases answer with
@@ -204,18 +204,18 @@ theorem overshoot (m : Compaction.Meter) (s : Stamp) (cap cost reads : Nat)
   simp [repair,settle,reserve,append,Compaction.account,Compaction.Meter.spent,known,Spending.priced,
     below,above, Nat.not_lt_of_ge (Nat.le_of_lt above)]
 
-@[coder_level 4] def sample : Stamp := ⟨47,23,91⟩
-@[coder_level 4] def initial : Compaction.Meter := ⟨1,1,some 71,0,true⟩
-@[coder_level 4] def rejected : Response := ⟨classify true 429 none,true⟩
-@[coder_level 4] def lost : Response := ⟨classify true 503 none,true⟩
+@[coder_level 0] def sample : Stamp := ⟨47,23,91⟩
+@[coder_level 0] def initial : Compaction.Meter := ⟨1,1,some 71,0,true⟩
+@[coder_level 1] def rejected : Response := ⟨classify true 429 none,true⟩
+@[coder_level 1] def lost : Response := ⟨classify true 503 none,true⟩
 
-@[coder_level 4] theorem witnesses :
+@[coder_level 2] theorem witnesses :
     (run sample 0 2 [rejected,lost,rejected]).visits = [(sample,0),(sample,1)] ∧
     (run sample 0 2 [rejected,lost,rejected]).final = some .uncertain ∧
     (run sample 0 0 [rejected,lost]).final = some .rejected ∧
     (run sample 0 2 [rejected,⟨classify true 400 (some (2,7)),true⟩,lost]).final = some (.reported 2 7) := by decide
 
-@[coder_level 4] def snapshot (d : Disk) : List Nat :=
+@[coder_level 0] def snapshot (d : Disk) : List Nat :=
   [d.pending.isSome.toNat,(d.last == some sample).toNat,d.log.length,d.meter.calls,
    d.meter.calls - initial.calls,d.meter.known.toNat,d.meter.subtotal,
    (d.unresolved.lookup sample.prompt == some sample.id).toNat,d.reads]

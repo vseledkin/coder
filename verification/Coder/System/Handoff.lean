@@ -6,7 +6,7 @@ namespace Coder.System.GoalResume
 open Session
 
 -- No later successful reply repairs missing price evidence for an earlier one.
-theorem unpriced_history (c : Config) (events : List Restart) (s : Saved)
+@[coder_level 2] theorem unpriced_history (c : Config) (events : List Restart) (s : Saved)
     (missing : s.state.bill.priced = false) :
     (events.foldl (restart c) s).state.bill.priced = false := by
   induction events generalizing s with
@@ -69,7 +69,7 @@ open GoalResume
   let last := restart c priced (attempt 45 (some 1000000000))
   [saved,first,priced,last]
 
-@[coder_level 4] def snapshot (s : Saved) : List Nat :=
+@[coder_level 0] def snapshot (s : Saved) : List Nat :=
   [calls s,s.state.goal.used,s.models.length,s.state.bill.priced.toNat,s.state.bill.cost / 10000000]
 
 @[coder_level 4] def row (graph : Bool) (code : Nat) (cut : Recovery.Cut) :=

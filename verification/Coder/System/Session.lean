@@ -9,7 +9,7 @@ an invented finalized answer. Later calls consume the current view. -/
 namespace Coder.System.Session
 open Sigil
 
-structure Config where
+@[coder_level 1] structure Config where
   owner : Nat
   run : Nat
   objective : Nat
@@ -17,7 +17,7 @@ structure Config where
   limit : Nat
   cap : Option Nat := none
 
-structure State where
+@[coder_level 1] structure State where
   goal : Goal.State
   tickets : Ledger
   bill : Accounting.Ledger := {}
@@ -27,10 +27,10 @@ structure State where
   cancelled : Bool := false
   estimated : Bool := false
 
-def initial (c : Config) : State :=
+@[coder_level 1] def initial (c : Config) : State :=
   { goal := {objective := c.objective, budget := c.budget, turn := 0}, tickets := ⟨c.limit, []⟩ }
 
-structure Receipt where
+@[coder_level 1] structure Receipt where
   counts : Option Pricing.Counts
   output : Option Nat
   charge : Option Nat
@@ -50,23 +50,23 @@ structure Receipt where
 @[coder_level 1] def Receipt.cacheMeasured (r : Receipt) :=
   r.sample.any fun c => r.readsMeasured || c.input == 0
 
-def Receipt.amount (r : Receipt) : Option Nat := do
+@[coder_level 1] def Receipt.amount (r : Receipt) : Option Nat := do
   let c ← r.sample
   Goal.units c (← r.output)
 
-def Receipt.call (r : Receipt) : Accounting.Call :=
+@[coder_level 1] def Receipt.call (r : Receipt) : Accounting.Call :=
   { input := (r.counts.map (·.input)).getD 0, cached := (r.sample.map (·.cached)).getD 0,
     output := r.output.getD 0, counted := r.amount.isSome, charge := r.charge, quote := r.quote.getD 0 }
 
-def spent (s : State) := Accounting.publish s.bill.priced (s.bill.cost + s.bill.extra)
+@[coder_level 1] def spent (s : State) := Accounting.publish s.bill.priced (s.bill.cost + s.bill.extra)
 
-def gate (c : Config) (s : State) : SigilGoal.Gate :=
+@[coder_level 1] def gate (c : Config) (s : State) : SigilGoal.Gate :=
   ⟨c.owner, s.view, s.bill.calls, c.limit, s.queued, s.cancelled, c.cap, spent s⟩
 
 -- Site 0 denotes the unique model request site in this projection.
 @[coder_level 0] def key (c : Config) (serial : Nat) : Visit := ⟨c.run, c.owner, 0, serial⟩
 
-def fresh (c : Config) (s : State) := key c (s.bill.calls + 1)
+@[coder_level 0] def fresh (c : Config) (s : State) := key c (s.bill.calls + 1)
 
 def ticket (c : Config) (s : State) : Option Ledger :=
   let a : Activation := ⟨fresh c s, []⟩
@@ -75,7 +75,7 @@ def ticket (c : Config) (s : State) : Option Ledger :=
     if SigilGoal.allowed s.goal (gate c s) then claim s.tickets ⟨[a.visit], fun _ => none⟩ a else none
   else SigilGoal.ask s.goal (gate c s) s.tickets (fun _ => none) a
 
-inductive Event where
+@[coder_level 1] inductive Event where
   | send (id : Visit)
   | post (id : Visit) (r : Receipt)
   | enqueue | cancel
@@ -119,7 +119,7 @@ def Permit (c : Config) (s : State) : Event → Prop
   g.objective = c.objective ∧ g.budget = c.budget ∧
     (g.status = .active → ∀ n ∈ g.budget, g.used < n)
 
-def Admissible (c : Config) := ∀ n ∈ c.budget, 0 < n
+@[coder_level 1] def Admissible (c : Config) := ∀ n ∈ c.budget, 0 < n
 
 def machine (c : Config) : Machine State Event where
   init := fun s => s = initial c ∧ Admissible c

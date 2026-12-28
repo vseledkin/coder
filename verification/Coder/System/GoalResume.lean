@@ -8,12 +8,12 @@ open Session
 
 -- The call count in Session is the run-local visit serial. Retain the
 -- lifetime count separately and project it back at the disk boundary.
-structure Saved where
+@[coder_level 1] structure Saved where
   state : State
   base : Nat := 0
   models : List Nat := []
 
-def calls (s : Saved) := s.base + s.state.bill.calls
+@[coder_level 0] def calls (s : Saved) := s.base + s.state.bill.calls
 
 def reset (c : Config) (s : Saved) : State :=
   {s.state with
@@ -62,7 +62,7 @@ theorem denied (c : Config) (graph : Bool) (s : Saved) (model : Nat) (r : Receip
 
 -- The new call is actually pending. An old response cannot take its
 -- place even if the two runs use the same session and visit serial.
-theorem stale (c : Config) (s : Saved) (old : Sigil.Visit) (r : Receipt)
+@[coder_level 2] theorem stale (c : Config) (s : Saved) (old : Sigil.Visit) (r : Receipt)
     (freshRun : old.run ≠ c.run) (l : Sigil.Ledger)
     (grant : ticket c (reset c s) = some l) :
     let start := reset c s
@@ -78,7 +78,7 @@ theorem stale (c : Config) (s : Saved) (old : Sigil.Visit) (r : Receipt)
 
 -- A change of model cannot change the retained ledger or the acceptance
 -- test. The receipt itself may of course differ with the chosen model.
-theorem model_independent (c : Config) (graph : Bool) (s : Saved) (a b : Nat) (r : Receipt) :
+@[coder_level 1] theorem model_independent (c : Config) (graph : Bool) (s : Saved) (a b : Nat) (r : Receipt) :
     (submit c graph s a r).state = (submit c graph s b r).state := by
   unfold submit; dsimp only; split <;> rfl
 
@@ -130,14 +130,14 @@ theorem preserve (c : Config) (graph : Bool) (s : Saved) (model : Nat) (r : Rece
     change (s.models ++ [model]).length = calls s + 1
     simp [ok.2.2.2]
 
-structure Restart where
+@[coder_level 1] structure Restart where
   graph : Bool
   model : Nat
   run : Nat
   cap : Option Nat
   reply : Receipt
 
-def restart (c : Config) (s : Saved) (e : Restart) :=
+@[coder_level 1] def restart (c : Config) (s : Saved) (e : Restart) :=
   submit {c with run := e.run, cap := e.cap} e.graph s e.model e.reply
 
 theorem history (c : Config) (s : Saved) (events : List Restart) (ok : Consistent c s) :
@@ -162,20 +162,20 @@ theorem history (c : Config) (s : Saved) (events : List Restart) (ok : Consisten
     exact ⟨final,models.trans more,Nat.le_trans used units,Nat.le_trans cost price⟩
 
 -- Supplied provider amounts in cents, with no local price computation.
-@[coder_level 4] def billed (u : Goal.Update) (cents : Nat) : Receipt :=
+@[coder_level 0] def billed (u : Goal.Update) (cents : Nat) : Receipt :=
   {measured u with charge := some (cents * 10000000), quote := some (cents * 10000000)}
 
-@[coder_level 4] def paused (graph : Bool) (budget : Nat) : Saved :=
+@[coder_level 2] def paused (graph : Bool) (budget : Nat) : Saved :=
   let c := fixture budget
   let t := advance c graph {state := initial c} (billed .pause 1)
   {state := t.state, models := [0]}
 
-@[coder_level 4] theorem reachable (graph : Bool) (budget : Nat) (pos : 0 < budget) :
+@[coder_level 2] theorem reachable (graph : Bool) (budget : Nat) (pos : 0 < budget) :
     Reachable (machine (fixture budget)) (paused graph budget).state := by
   apply advance_reachable
   exact .start ⟨rfl,by simp [Admissible,fixture,Option.mem_def,pos]⟩
 
-@[coder_level 4] theorem paused_consistent (graph : Bool) (budget : Nat) (pos : 0 < budget) :
+@[coder_level 3] theorem paused_consistent (graph : Bool) (budget : Nat) (pos : 0 < budget) :
     Consistent (fixture budget) (paused graph budget) := by
   have reach := reachable graph budget pos
   refine ⟨?_, ((safe _).reachable reach).1, balanced _ reach, ?_⟩ <;>

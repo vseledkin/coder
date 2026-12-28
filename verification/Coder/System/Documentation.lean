@@ -1,9 +1,11 @@
+import Coder.System.Levels
+
 /-! Structural guide coverage is separate from proof of the documented
 behavior. An image can be waived for a text-only, sensitive or variable
 surface, never by silently dropping the visual decision. -/
 namespace Coder.System.Documentation
 
-inductive Visual | image | cli | privateData | variableOutput
+@[coder_level 0] inductive Visual | image | cli | privateData | variableOutput
   deriving DecidableEq
 
 structure Entry where
@@ -39,7 +41,7 @@ theorem every_feature (surface : List String) (guides : String → Option (Visua
     exact ⟨v,e,rfl,hasSectionOk,mentions,by rintro rfl; exact screen_required _ ok⟩
 
 -- Real section, wrong heading, prefix collision, empty alt, absent image.
-def examples : List Entry := [⟨true,true,true⟩,⟨false,false,false⟩,⟨true,false,false⟩,
+@[coder_level 0] def examples : List Entry := [⟨true,true,true⟩,⟨false,false,false⟩,⟨true,false,false⟩,
   ⟨true,true,false⟩,⟨true,true,false⟩]
 
 end Coder.System.Documentation

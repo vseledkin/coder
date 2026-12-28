@@ -5,7 +5,7 @@ open Sigil
 
 variable (c : Config)
 
-def goalMachine : Machine Goal.State Event where
+@[coder_level 2] def goalMachine : Machine Goal.State Event where
   init := fun g => g = (initial c).goal ∧ Admissible c
   valid := GoalValid c
   permitted := fun _ _ => True
@@ -37,7 +37,7 @@ def goalMachine : Machine Goal.State Event where
       · simp [Goal.settle,h] at active
     | _ => exact valid
 
-def ticketMachine : Machine Ledger Visit where
+@[coder_level 1] def ticketMachine : Machine Ledger Visit where
   init := fun l => l = ⟨c.limit, []⟩
   valid := Sigil.Valid c.limit
   permitted := fun l v => v ∉ l.used ∧ 0 < l.left
@@ -74,7 +74,7 @@ theorem ticket_spec (s : State) (l : Ledger) (h : ticket c s = some l) :
       obtain ⟨owner,allowed⟩ := (SigilGoal.routes ..).mp route
       exact ⟨⟨rfl,new,idle',.inr owner,allowed⟩,new,cost,((claim_iff ..).mp h).2.2.2⟩
 
-theorem sent {s t : State} {id : Visit} (h : step c s (.send id) = some t) :
+@[coder_level 1] theorem sent {s t : State} {id : Visit} (h : step c s (.send id) = some t) :
     id = fresh c s ∧ ∃ l, ticket c s = some l ∧ t = dispatched s l := by
   simp [step,Option.map_eq_some_iff] at h
   exact ⟨h.1, h.2.imp fun _ p => ⟨p.1,p.2.symm⟩⟩

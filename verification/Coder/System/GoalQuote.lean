@@ -7,18 +7,18 @@ ledger and its cap use nanodollars. A quote is not an additional charge. -/
 namespace Coder.System.GoalQuote
 open Session
 
-def config : Config := {fixture 100 with cap := some 40000000}
+@[coder_level 0] def config : Config := {fixture 100 with cap := some 40000000}
 
-def receipt (extended : Nat) (reported : Option Nat) (update : Goal.Update) : Receipt :=
+@[coder_level 1] def receipt (extended : Nat) (reported : Option Nat) (update : Goal.Update) : Receipt :=
   let counts : Pricing.Counts := ⟨100,80,5,extended⟩
   let priced := Pricing.call (some counts) 7 [100,10,200,400,300] reported
   { counts := some counts, output := some 7, charge := priced.charge, update,
     quote := reported.map (· * 1000) }
 
-def first (graph : Bool) (q : Nat) :=
+@[coder_level 2] def first (graph : Bool) (q : Nat) :=
   advance config graph {state := initial config} (receipt 2 (some q) .progress)
 
-theorem reachable (graph : Bool) (q : Nat) :
+@[coder_level 2] theorem reachable (graph : Bool) (q : Nat) :
     Reachable (machine config) (first graph q).state := by
   apply advance_reachable
   exact .start ⟨rfl,by simp [config,fixture,Admissible,Option.mem_def]⟩

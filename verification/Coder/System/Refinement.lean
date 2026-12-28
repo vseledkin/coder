@@ -8,7 +8,7 @@ namespace Coder.System
 variable {S E T F U G O : Type}
 
 /-- A finite execution with exactly the observed sequence, including repetitions. -/
-inductive Execution (m : Machine S E) (observe : E → List O) : S → List O → S → Prop
+@[coder_level 2] inductive Execution (m : Machine S E) (observe : E → List O) : S → List O → S → Prop
   | nil {s} : Execution m observe s [] s
   | cons {s e t xs u} : m.step s e t → Execution m observe t xs u →
       Execution m observe s (observe e ++ xs) u

@@ -1,6 +1,12 @@
 import Coder.System.Documentation
 import Coder.System.DeliveryReplay
 import Coder.System.TurnReplay
+import Coder.System.PendingReplay
+import Coder.System.ImageReplay
+import Coder.System.Reservation
+import Coder.System.LockReplay
+import Coder.System.Transfer
+import Coder.System.Challenges
 import Coder.System.RestartIsolation
 import Coder.System.GoalQuote
 import Coder.System.Interleave

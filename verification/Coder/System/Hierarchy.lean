@@ -5,16 +5,16 @@ The primary domain of a model can differ from the domains it interacts with.
 Rust roots are CLI modules (without src/) or whole workspace members. -/
 namespace Coder.System.Hierarchy
 
-inductive Area | product | execution | resources | interfaces | assurance
+@[coder_level 0] inductive Area | product | execution | resources | interfaces | assurance
   deriving DecidableEq, Repr
 
-structure Domain where
+@[coder_level 1] structure Domain where
   area : Area
   name : String
   models : String
   roots : String
 
-def domains : List Domain := [
+@[coder_level 1] def domains : List Domain := [
   ⟨.product, "lifecycle", "Product Design Launch Startup Invocation Interactive Preferences ConfigMigration",
     "main invocation config setup"⟩,
   ⟨.product, "sessions", "SessionFiles Journal Playback Selection Retention Imports Worktree",
@@ -41,13 +41,13 @@ def domains : List Domain := [
     "coderscope crates/coder-scope crates/coder-observe crates/scope-window"⟩,
   ⟨.interfaces, "voice", "SharedVoice Voice", "voice"⟩,
   ⟨.assurance, "operations", "BuildReuse ControlPool EvidencePool Pareto Release SchedulerRepair TaskRegistry Trajectory UsageRepair WorkPlanner", "receipts"⟩,
-  ⟨.assurance, "composition", "System System.Composition System.Refinement System.Delivery System.DeliveryReplay System.TurnReplay System.GoalQuote System.Documentation System.Levels System.Interleave System.Session System.Proofs System.Hierarchy System.GoalBatch System.GoalResume System.Handoff System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay", ""⟩]
+  ⟨.assurance, "composition", "System System.Composition System.Refinement System.Delivery System.DeliveryReplay System.ImageReplay System.LeaseReplay System.LockReplay System.PendingReplay System.TurnReplay System.GoalQuote System.Documentation System.Levels System.Interleave System.Session System.Proofs System.Hierarchy System.GoalBatch System.GoalResume System.Handoff System.PendingInputs System.PendingDraft System.Progress System.Attempts System.Slice System.Image System.Reservation System.Lease System.LockIdentity System.Transfer System.Challenges System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay", ""⟩]
 
 -- Each model has one reviewed default. A mixed module can narrow or raise
 -- individual claims with @[coder_level n]. Never infer scope from counts.
 -- Keep this roster out of Levels.lean: adding a model must not invalidate
 -- every leaf that imports the attribute definitions.
-def defaults : List (Levels.Level × String) := [
+@[coder_level 1] def defaults : List (Levels.Level × String) := [
   (.primitive,
     "CachePricing Choice Effort ImageBoundary Paste Pricing Sigil.Guards TraceDelta Vim"),
   (.component,
@@ -71,17 +71,17 @@ def defaults : List (Levels.Level × String) := [
     "Sigil.Hosts Sigil.Joint Sigil.Loopback Sigil.Manual Sigil.ManualSession Sigil.Provider " ++
     "Sigil.PublishCut Sigil.Replay Sigil.Spending Sigil.StandaloneGuard Sigil.Steered " ++
     "Sigil.TerminalGuard Sigil.WorkspaceGuard System.Composition System.Hierarchy " ++
-    "System.Refinement System.Delivery System.Interleave System.Proofs System.Session System.GoalBatch System.GoalResume System.Handoff System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay"),
+    "System.Refinement System.Delivery System.Interleave System.Proofs System.Session System.GoalBatch System.GoalResume System.Handoff System.PendingInputs System.PendingDraft System.Progress System.Attempts System.Slice System.Image System.Reservation System.Lease System.LockIdentity System.Transfer System.Challenges System.RestartIsolation System.Turns System.GoalMeter System.Recovery System.SummaryAttempts System.SummaryGoal System.Replay"),
   (.profile,
     "Product Interactive Sigil.Editor Sigil.Full Sigil.Session Sigil.Standalone " ++
-    "Sigil.TerminalAgent Sigil.Workspace System.DeliveryReplay System.TurnReplay System.GoalQuote System")]
+    "Sigil.TerminalAgent Sigil.Workspace System.DeliveryReplay System.ImageReplay System.LeaseReplay System.LockReplay System.PendingReplay System.TurnReplay System.GoalQuote System")]
 
-def words (s : String) := (s.splitOn " ").filter (!·.isEmpty)
+@[coder_level 0] def words (s : String) := (s.splitOn " ").filter (!·.isEmpty)
 
-def modelOwners := domains.flatMap fun d => (words d.models).map (fun m => ("Coder." ++ m,d.name))
-def rustOwners := domains.flatMap fun d => (words d.roots).map (fun r => (r,d.name))
+@[coder_level 0] def modelOwners := domains.flatMap fun d => (words d.models).map (fun m => ("Coder." ++ m,d.name))
+@[coder_level 0] def rustOwners := domains.flatMap fun d => (words d.roots).map (fun r => (r,d.name))
 
-def root (path : String) : String :=
+@[coder_level 1] def root (path : String) : String :=
   match path.splitOn "/" with
   | "src" :: name :: _ => (name.dropSuffix ".rs").toString
   | "crates" :: name :: "src" :: _ => "crates/" ++ name
@@ -90,7 +90,7 @@ def root (path : String) : String :=
 
 -- Text data changes independently of the module's olean cache key. Both
 -- gates run from verification/; read it once per invocation, not at compile time.
-def readInventory : IO (List (String × List String)) := do
+@[coder_level 1] def readInventory : IO (List (String × List String)) := do
   let text ← IO.FS.readFile "system-functions.txt"
   return (text.splitOn "\n").filterMap fun line =>
     match words line with

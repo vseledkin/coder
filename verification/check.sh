@@ -33,6 +33,8 @@ python3 -B verification/coverage/matrix.py --indexes "$dir" > "$dir/coverage.tsv
 python3 -B verification/coverage/probe.py --indexes "$dir" > "$dir/coverage-controls.log" ||
     { cat "$dir/coverage-controls.log"; exit 1; }
 head -1 "$dir/coverage-controls.log"
+python3 -B verification/coverage/check_profiles.py --probe
+python3 -B verification/coverage/boundaries.py --indexes "$dir"
 
 # Replay also audits all model declarations alongside the observed equalities.
 cmp "$dir/scenarios.txt" tests/product-scenarios.json || {
@@ -493,6 +495,28 @@ reject_changed_observation deliveryWindow 'consuming one final answer twice' 's/
 reject_changed_observation deliveryWindow 'delivering after an exhausted begin' 's/5,17,1,2,18,0/5,17,1,2,18,1/'
 reject_changed_observation deliveryWindow 'reusing the first send visit ID' 's/3,18,1,4,26,1/3,18,1,4,10,1/'
 reject_changed_observation deliveryWindow 'dropping the permitted continuation callback' 's/0,3,4,1,2,3,4,1/0,3,4,1,3,4,1/'
+reject_changed_observation pendingImage 'reusing an unrelated billing stamp' 's/1,1,1,100,80,5,7/1,1,0,100,80,5,7/'
+reject_changed_observation pendingImage 'losing the last output unit on recovery' 's/1,8,28,1,1,0,1,8/1,8,27,1,1,0,1,8/'
+reject_changed_observation pendingImage 'committing a recorded preview without its debit' 's/4,1,1,1,100,80,5,7,1,0,0,0,0,0,0,0,0,0,1,0,1,7,27,1/4,1,1,1,100,80,5,7,1,0,0,0,0,0,0,0,0,0,1,0,1,7,27,2/'
+reject_changed_observation pendingImage 'reapplying a debit on reopen' 's/1,7,27,2,1,0,1,7/2,14,54,2,1,0,1,7/'
+reject_changed_observation pendingImage 'duplicating usage after the second reopen' 's/1,8,28,1,1,0,1,8,1,0,1]/1,8,28,1,1,0,2,8,1,0,1]/'
+reject_changed_observation lockIdentity 'ignoring the replacement failure' 's/0,1,1,1,1,1,0,0,1,1,1,1,0,0,0,0,0,1,0,1,27,1,1,0/0,1,1,1,0,1,0,0,1,1,1,1,0,0,0,0,0,1,0,1,27,1,1,0/'
+reject_changed_observation lockIdentity 'treating lock replacement as ordinary contention' 's/0,1,1,1,1,1,0,0,1,1,1,1,0,0,0,0,0,1,0,1,27,1,1,0/0,1,1,1,1,1,1,0,1,1,1,1,0,0,0,0,0,1,0,1,27,1,1,0/'
+reject_changed_observation lockIdentity 'allowing a stale writer to change the journal' 's/1,1,1,1,1,1,0,0,1,1,1,1,0,0,0,0,0,1,0,1,27,1,1,1/1,1,1,1,1,1,0,0,1,1,0,1,0,0,0,0,0,1,0,1,27,1,1,1/'
+reject_changed_observation lockIdentity 'sending with a replaced lock' 's/0,1,1,1,1,1,0,0,1,1,1,1,0,0,0,0,0,1,0,1,27,1,1,0/0,1,1,1,1,1,0,0,1,1,1,1,0,0,1,0,0,1,0,1,27,1,1,0/'
+reject_changed_observation lockIdentity 'losing exclusion during a valid retry' 's/0,0,1,1,0,0,0,0,1,0,0,0,1,1,1,73,1,1,1,2,54,2,2,0/0,0,1,1,0,0,0,0,1,0,0,0,1,1,1,73,0,1,1,2,54,2,2,0/'
+reject_changed_observation lockIdentity 'dropping the second controller charge' 's/1,0,1,1,0,0,0,0,1,0,0,0,1,1,1,73,1,1,1,2,54,2,2,2/1,0,1,1,0,0,0,0,1,0,0,0,1,1,1,73,1,1,1,2,54,1,2,2/'
+reject_changed_observation leaseHandoff 'allowing the busy writer to alter the session' 's/0,0,0,1,27,1,1,0,73,2,1,1,1,1,1/0,0,0,1,27,1,1,0,73,2,1,1,1,0,1/'
+reject_changed_observation leaseHandoff 'losing the editable draft on contention' 's/0,0,0,1,27,1,1,0,73,2,1,1,1,1,1,1,0/0,0,0,1,27,1,1,0,73,2,1,1,1,1,1,0,0/'
+reject_changed_observation leaseHandoff 'retrying without explicit submission' 's/0,0,0,1,27,1,1,0,73,2,1,1,1,1,1,1,0,2/0,0,0,1,27,1,1,0,73,2,1,1,1,1,1,1,1,2/'
+reject_changed_observation leaseHandoff 'sending with a stale goal balance' 's/0,0,0,1,27,1,1,0,73,2,1,1,1,1,1,1,0,2,54,2,2,0,0,46,1/0,0,0,1,27,1,1,0,73,2,1,1,1,1,1,1,0,2,54,2,2,0,0,73,1/'
+reject_changed_observation leaseHandoff 'admitting work at the exact spending cap' 's/0,0,1,1,27,1,1,0,73,2,1,1,1,1,1,1,0,2,54,2,2,0,1,0/0,0,1,1,27,1,1,0,73,2,1,1,1,1,1,1,0,2,54,2,2,0,0,0/'
+reject_changed_observation leaseHandoff 'losing a posting across controllers' 's/0,1,0,1,27,1,1,0,73,2,1,1,1,1,1,1,0,2,54,2,2,1,0,46,1,3,3,81,3,3,1/0,1,0,1,27,1,1,0,73,2,1,1,1,1,1,1,0,2,54,2,2,1,0,46,1,3,3,81,3,2,1/'
+reject_changed_observation goalPending 'inventing a reply for an aborted request' 's/1,0,0,1,1,0,1,0,0/1,1,27,1,1,0,1,1,1/'
+reject_changed_observation goalPending 'dropping an interrupted reserved charge' 's/1,0,1,0,0,1,1,27/1,0,1,0,0,1,0,0/'
+reject_changed_observation goalPending 'charging the ordinary follow-up to the paused goal' 's/2,1,27,1,0,0,2,2,2/2,1,38,1,0,0,2,2,2/'
+reject_changed_observation goalPending 'sending the returned draft instead of restoring it' 's/1,0,1,1,1,1,1,27/1,0,1,1,0,2,1,27/'
+reject_changed_observation goalPending 'appending a reminder despite queued input' 's/27,1,0,0,2,2,2/27,1,0,1,2,2,2/'
 reject_changed_observation systemTurns 'reversing the two native reminders' 's/0,100,4,3,3,3,81,0,3,2,2,73,3,46/0,100,4,3,3,3,81,0,3,2,3,46,2,73/'
 reject_changed_observation systemTurns 'accepting completion at exact exhaustion' 's/1,81,4,3,3,3,81,1,3,2/1,81,4,3,3,3,81,0,3,2/'
 reject_changed_observation systemTurns 'posting another reminder at the turn limit' 's/0,100,2,0,2,2,54,2,2,1/0,100,2,0,2,2,54,2,2,2/'

@@ -66,6 +66,20 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::open", "-", "System.RestartIsolation.two_owners", "restartIsolation"),
   ("src/usage.rs::Meter::resume", "-", "System.RestartIsolation.preserved", "restartIsolation"),
   ("src/agent.rs::check_cost", "-", "System.RestartIsolation.capped_denial", "restartIsolation"),
+  ("src/control.rs::Control::goal_waiting", "-", "System.PendingInputs.no_reminder", "goalPending"),
+  ("src/agent.rs::continue_goal", "-", "System.PendingInputs.inhibited", "goalPending"),
+  ("src/session.rs::Session::stopped", "-", "System.PendingInputs.interrupted", "goalPending"),
+  ("src/goal.rs::Goal::stop", "-", "System.PendingInputs.interrupted", "goalPending"),
+  ("src/terminal/draft.rs::Screen::restore_queue", "-", "System.PendingInputs.retainedDraft", "goalPending"),
+  ("src/session.rs::Session::account", "-", "System.PendingInputs.settlement", "goalPending"),
+  ("src/session.rs::Session::pending", "-", "System.Image.sufficient", "pendingImage"),
+  ("src/session.rs::Session::open_locked", "-", "System.Image.recover", "pendingImage"),
+  ("src/session/billing.rs::Session::recover_receipt", "-", "System.Image.closed", "pendingImage"),
+  ("src/session/shared.rs::Session::reclaim", "-", "System.Lease.busy", "leaseHandoff"),
+  ("src/session/shared.rs::Session::idle", "-", "System.Lease.linearize", "leaseHandoff"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.Lease.serial", "leaseHandoff"),
+  ("src/session/shared.rs::Session::reclaim", "-", "System.LockIdentity.replaced", "lockIdentity"),
+  ("src/session/shared.rs::Session::idle", "-", "System.LockIdentity.after_idle", "lockIdentity"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

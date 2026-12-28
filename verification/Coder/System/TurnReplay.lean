@@ -5,7 +5,7 @@ and reviewed graph share the same objective and continuation budget. -/
 namespace Coder.System.Turns
 open Session
 
-@[coder_level 1] def note (g : Goal.State) (budget : Nat) := [g.turn + 1,budget - g.used]
+@[coder_level 0] def note (g : Goal.State) (budget : Nat) := [g.turn + 1,budget - g.used]
 
 -- A reminder is formed from the preceding settlement, not from the reply it
 -- will elicit. It must have strictly positive remaining room.
@@ -32,7 +32,7 @@ open Session
 
 -- Simulate the fixed response policy, not a requested number of sends.
 -- Denied advances do not append an offer, a reminder or a debit.
-def drive (c : Config) (graph : Bool) (completeAt budget : Nat)
+@[coder_level 3] def drive (c : Config) (graph : Bool) (completeAt budget : Nat)
     (acc : Trace × List Nat) (_ : Nat) : Trace × List Nat :=
   let s := acc.1.state
   let action := if s.bill.calls + 1 = completeAt then Goal.Update.complete else .progress

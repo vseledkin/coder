@@ -39,7 +39,7 @@ theorem blocked (s : State) (h : s.pending = true ∨ s.queued = true ∨ s.canc
     obtain ⟨_,_,idle,_,active,room,queue,cancel,allow⟩ := (ticket_spec c s l ht).1
     simp [idle,queue,cancel,active,room,allow,Nat.not_le_of_gt] at h
 
-theorem no_duplicate_post {s t : State} {id : Visit} {r : Receipt}
+@[coder_level 2] theorem no_duplicate_post {s t : State} {id : Visit} {r : Receipt}
     (post : step c s (.post id r) = some t) (other : Visit) (extra : Receipt) :
     step c t (.post other extra) = none := by
   simp [step] at post
@@ -54,7 +54,7 @@ theorem settle_after_cancel (s : State) (waiting : s.pending = true) (r : Receip
 
 -- The tool count and journal codes are observable, not internal visit IDs.
 -- 10 = user, 20 = usage, 30 = continuation, 40 = successful graph exit.
-structure Trace where
+@[coder_level 1] structure Trace where
   state : State
   offers : List Nat := []
   journal : List Nat := [10]
@@ -73,7 +73,7 @@ def advance (graph : Bool) (trace : Trace) (r : Receipt) : Trace :=
       ⟨done,trace.offers ++ [tools.length],trace.journal ++
         (if s.bill.calls = 0 then [] else [30]) ++ [20]⟩
 
-theorem advance_reachable (graph : Bool) (t : Trace) (r : Receipt)
+@[coder_level 2] theorem advance_reachable (graph : Bool) (t : Trace) (r : Receipt)
     (reach : Reachable (machine c) t.state) : Reachable (machine c) (advance c graph t r).state := by
   have eq : (if graph then ticket c t.state else nativeTicket c t.state) = ticket c t.state := by
     rw [native_agrees c reach]; simp
@@ -101,23 +101,23 @@ theorem advance_reachable (graph : Bool) (t : Trace) (r : Receipt)
     rw [List.foldl_cons,List.foldl_cons,same]
     exact ih _ (advance_reachable c false t r reach)
 
-def measured (u : Goal.Update) : Receipt :=
+@[coder_level 0] def measured (u : Goal.Update) : Receipt :=
   {counts := some ⟨100,80,5,0⟩, output := some 7, charge := none, update := u}
 
-def fixture (budget : Nat) : Config := ⟨17,42,8,some budget,64,none⟩
+@[coder_level 0] def fixture (budget : Nat) : Config := ⟨17,42,8,some budget,64,none⟩
 
 -- The owner and run are checked even when two sessions use the same serial.
-theorem foreign_post (s : State) (id : Visit) (r : Receipt)
+@[coder_level 1] theorem foreign_post (s : State) (id : Visit) (r : Receipt)
     (foreign : id.run ≠ c.run ∨ id.frame ≠ c.owner) : step c s (.post id r) = none := by
   have diff : id ≠ fresh c s := by intro h; simp [h,fresh,key] at foreign
   simp [step,diff]
 
-theorem protected_floor (s : State) (r : Receipt) :
+@[coder_level 2] theorem protected_floor (s : State) (r : Receipt) :
     s.bill.cost + s.bill.extra + max (r.charge.getD 0) (r.quote.getD 0) ≤
       (posted c s r).bill.cost + (posted c s r).bill.extra :=
   Accounting.quote_floor s.bill r.call
 
-theorem spending_preserved (s : State) (r : Receipt) :
+@[coder_level 2] theorem spending_preserved (s : State) (r : Receipt) :
     s.bill.cost + s.bill.extra + r.charge.getD 0 ≤
       (posted c s r).bill.cost + (posted c s r).bill.extra := by
   have floor := protected_floor c s r
@@ -147,7 +147,7 @@ theorem quote_blocks {s t : State} {id : Visit} {r : Receipt} {limit q : Nat}
 
 -- Witnesses for a real submission, two available continuations, and a
 -- refusal at exact token equality. Both are reachable, not fabricated gates.
-theorem witnesses :
+@[coder_level 4] theorem witnesses :
     (∃ s, Reachable (machine (fixture 100)) s ∧ s.bill.calls = 2 ∧
        s.goal.used = 54 ∧ (ticket (fixture 100) s).isSome = true) ∧
     (∃ s, Reachable (machine (fixture 54)) s ∧ s.bill.calls = 2 ∧
@@ -161,7 +161,7 @@ theorem witnesses :
     exact .start ⟨rfl,by simp [Admissible,fixture,Option.mem_def,h]⟩
   exact ⟨⟨_,live 100 (by decide),rfl,rfl,rfl⟩, ⟨_,live 54 (by decide),rfl,rfl,rfl⟩⟩
 
-def row (graph : Bool) (budget : Nat) : List Nat :=
+@[coder_level 4] def row (graph : Bool) (budget : Nat) : List Nat :=
   let cfg := fixture budget
   let t := [measured .progress, measured .progress, measured .complete].foldl
     (advance cfg graph) {state := initial cfg}
@@ -171,5 +171,5 @@ def row (graph : Bool) (budget : Nat) : List Nat :=
 
 end Coder.System.Session
 
-def Coder.systemGoalHistory := [false,true].flatMap fun graph =>
+@[coder_level 4] def Coder.systemGoalHistory := [false,true].flatMap fun graph =>
   [100,54,27].map (System.Session.row graph)

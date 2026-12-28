@@ -77,3 +77,11 @@ foreground	src/agent/admission.rs::decide	cap and spend inputs	/goal	decide admi
 foreground	src/usage.rs::Meter::known_cost	Session.meter	/goal	read known lifetime cost if available
 foreground	src/goal.rs::Goal::budget	Session.goal	/goal	format remaining budget
 foreground	src/session.rs::Session::reminder	Session	/goal	append reminder
+foreground	src/control.rs::Control::goal_waiting	Control.pending and terminal queue	/goal	inhibit continuation on queued input
+foreground	src/session.rs::Session::stopped	Session.journal	/goal	interrupt without synthetic response
+foreground	src/goal.rs::Goal::stop	Session.goal	/goal	park active interrupted goal
+foreground	src/terminal/draft.rs::Screen::restore_queue	Screen.input	/goal	restore interrupted text draft
+foreground	src/session.rs::Session::open_locked	Session and pending tail	/goal resume	recover usage before parking
+foreground	src/session/shared.rs::Session::reclaim	Session.lock	/goal resume	refuse busy goal writer
+foreground	src/session/shared.rs::Session::idle	Session.lock	/goal resume	release before explicit retry
+foreground	src/session/shared.rs::Session::refresh	Session.record and meter	/goal resume	load current ledger under lock

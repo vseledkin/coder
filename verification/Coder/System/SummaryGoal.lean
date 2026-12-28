@@ -7,7 +7,7 @@ before Goal.reopen parks an active objective. No tool tail or fork. -/
 namespace Coder.System.SummaryGoal
 open SummaryAttempts
 
-structure Saved where
+@[coder_level 1] structure Saved where
   disk : Disk
   goal : Goal.State
   estimated : Bool
@@ -17,14 +17,14 @@ def recover (x : Saved) : Saved :=
   let charged := if owed then Goal.settle x.goal none .progress else x.goal
   ⟨reopen x.disk, Goal.reopen charged, x.estimated || owed⟩
 
-theorem stable (x : Saved) : recover (recover x) = recover x := by
+@[coder_level 2] theorem stable (x : Saved) : recover (recover x) = recover x := by
   have hp := (closed x.disk).1
   have hd : reopen (reopen x.disk) = reopen x.disk := repeated x.disk 1
   have park (g : Goal.State) : Goal.reopen (Goal.reopen g) = Goal.reopen g := by
     exact ite_eq_right (Goal.no_unattended_restart g)
   simp [recover,hp,hd,park]
 
-theorem repeated_open (x : Saved) (n : Nat) :
+@[coder_level 2] theorem repeated_open (x : Saved) (n : Nat) :
     (List.range n).foldl (fun a _ => recover a) (recover x) = recover x := by
   induction n with
   | zero => rfl
@@ -50,15 +50,15 @@ theorem reconcile (m : Compaction.Meter) (s : Stamp) (g : Goal.State) (prior : B
         by_cases over : cap ≤ g.used <;> simp [recover,reserve,Goal.settle,Goal.reopen,a,b,over]
     · simp [recover,reserve,Goal.reopen,a,beq_iff_eq]
 
-@[coder_level 4] def snapshot (x : Saved) : List Nat :=
+@[coder_level 0] def snapshot (x : Saved) : List Nat :=
   let status := match x.goal.status with | .paused => 0 | .usageLimited => 1 | _ => 2
   [status,x.goal.used,x.estimated.toNat,x.disk.meter.calls,x.disk.meter.calls - initial.calls,
     x.disk.meter.known.toNat,x.disk.log.length]
 
-@[coder_level 4] def fixture (status : Goal.Status) (budget : Option Nat) : Saved :=
+@[coder_level 1] def fixture (status : Goal.Status) (budget : Option Nat) : Saved :=
   ⟨reserve initial sample,{objective := 18,status,budget,used := 13},false⟩
 
-@[coder_level 4] theorem witnesses :
+@[coder_level 3] theorem witnesses :
     (recover (fixture .active (some 40))).goal.status = .usageLimited ∧
     (recover (fixture .paused (some 40))).estimated = false ∧
     (recover (fixture .active none)).goal.status = .paused := by decide

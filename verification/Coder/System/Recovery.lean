@@ -9,14 +9,14 @@ a durable change of goal status. The session projection retains logical
 turns and tickets as proof history, not a new authority to execute. -/
 namespace Coder.System.Recovery
 
-structure Job where
+@[coder_level 1] structure Job where
   config : Session.Config
   source : Session.State
   receipt : Session.Receipt
   stamp : Nat
   base : Journal.Ledger
 
-structure Disk where
+@[coder_level 1] structure Disk where
   session : Session.State
   billing : Billing.Pending := {}
   transcript : Journal.Ledger
@@ -24,7 +24,7 @@ structure Disk where
   pending : Bool := true
   repairs : Nat := 0
 
-@[coder_level 2] inductive Cut | reserved | recorded | debited | logged | cleared | merged
+@[coder_level 0] inductive Cut | reserved | recorded | debited | logged | cleared | merged
   deriving DecidableEq
 
 variable (j : Job)
@@ -44,7 +44,7 @@ def commit (s : Disk) (live : Bool) : Disk :=
 
 @[coder_level 2] def repair (s : Disk) : Disk := {s with billing := Billing.clear s.billing}
 
-def tail (saved : Bool) := Journal.checkpoint j.base (if saved then [false] else [])
+@[coder_level 1] def tail (saved : Bool) := Journal.checkpoint j.base (if saved then [false] else [])
 
 def merge (s : Disk) : Disk :=
   {s with
@@ -75,7 +75,7 @@ def reopen (s : Disk) : Disk :=
     else fixed
   {next with pending := false, session := park next.session}
 
-@[coder_level 2] def committed : Cut → Bool
+@[coder_level 0] def committed : Cut → Bool
   | .reserved | .recorded => false
   | _ => true
 
@@ -91,16 +91,16 @@ def settled (cut : Cut) : Disk :=
     transcript := Journal.recover j.base (tail j saved)
     saved, pending := false, repairs := (cut != .merged).toNat }
 
-theorem normalize (cut : Cut) : reopen j (interrupt j cut) = settled j cut := by
+@[coder_level 2] theorem normalize (cut : Cut) : reopen j (interrupt j cut) = settled j cut := by
   cases cut <;> simp [reopen,interrupt,settled,commit,repair,merge,committed,
     Billing.debitCall,Billing.clear,Billing.append,tail,Journal.recovered_prefix] <;> decide
 
-theorem idempotent (cut : Cut) : reopen j (settled j cut) = settled j cut := by
+@[coder_level 2] theorem idempotent (cut : Cut) : reopen j (settled j cut) = settled j cut := by
   have stable (g : Goal.State) : Goal.reopen (Goal.reopen g) = Goal.reopen g := by
     exact ite_eq_right (Goal.no_unattended_restart g)
   simp [reopen,settled,repair,Billing.clear,Billing.append,park,stable]
 
-theorem repeated (cut : Cut) (n : Nat) :
+@[coder_level 2] theorem repeated (cut : Cut) (n : Nat) :
     (List.replicate (n+1) j).foldl (fun s job => reopen job s) (interrupt j cut) = settled j cut := by
   rw [List.replicate_succ,List.foldl_cons,normalize]
   induction n with
@@ -108,7 +108,7 @@ theorem repeated (cut : Cut) (n : Nat) :
   | succ n ih => rw [List.replicate_succ,List.foldl_cons,idempotent,ih]
 
 -- Interrupting recovery after receipt repair cannot change the outcome.
-theorem repair_cut :
+@[coder_level 2] theorem repair_cut :
     reopen j (repair (interrupt j .debited)) = reopen j (interrupt j .debited) := by
   change reopen j (interrupt j .cleared) = _
   rw [normalize,normalize]
@@ -205,7 +205,7 @@ def fixture : Job :=
   let s := initial c
   ⟨c,dispatched s ⟨63,[fresh c s]⟩,measured .complete,71,⟨9,{},0⟩⟩
 
-theorem witnesses :
+@[coder_level 4] theorem witnesses :
     Reachable (Session.machine fixture.config) fixture.source ∧ fixture.source.pending = true ∧
     (reopen fixture (interrupt fixture .recorded)).session.goal.status = .paused ∧
     (reopen fixture (interrupt fixture .debited)).session.goal.status = .complete := by
@@ -218,7 +218,7 @@ theorem witnesses :
     exact ⟨⟨63,[Session.fresh c s]⟩,rfl,rfl⟩
   exact ⟨.next start send,rfl,rfl,rfl⟩
 
-@[coder_level 4] def snapshot (s : Disk) : List Nat :=
+@[coder_level 0] def snapshot (s : Disk) : List Nat :=
   let status := match s.session.goal.status with
     | .active => 0 | .paused => 1 | .complete => 2 | _ => 3
   [s.session.bill.calls,s.session.goal.used,status,(s.billing.last == some j.stamp).toNat,

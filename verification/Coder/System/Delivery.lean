@@ -63,28 +63,28 @@ theorem available {s} (reach : Reachable (machine c) s) (idle : s.pending = fals
 
 -- Only the reviewed route can begin a live continuation. A separate
 -- lower-limit probe represents an exhausted BeginTurn that revokes delivery.
-inductive Phase | pending | ready | delivered | begun | stopped
+@[coder_level 0] inductive Phase | pending | ready | delivered | begun | stopped
   deriving DecidableEq
 
-inductive Action where
+@[coder_level 1] inductive Action where
   | finish (turn view : Nat)
   | deliver (owner : Nat)
   | exhaust | beginTurn | ask
   deriving DecidableEq
 
-inductive Result | sealed | reminder | revoked | began | sent | stale | limit | skipped
+@[coder_level 0] inductive Result | sealed | reminder | revoked | began | sent | stale | limit | skipped
   deriving DecidableEq
 
-structure Window where
+@[coder_level 1] structure Window where
   session : State
   view : Nat
 
 variable (w : Window)
 
-@[coder_invariant] def Settled : Prop :=
+@[coder_invariant, coder_level 2] def Settled : Prop :=
   Reachable (machine c) w.session ∧ w.session.pending = false ∧ 0 < w.session.bill.calls
 
-theorem from_post {s t id r} (reach : Reachable (machine c) s)
+@[coder_level 2] theorem from_post {s t id r} (reach : Reachable (machine c) s)
     (hit : step c s (.post id r) = some t) (view : Nat) : Settled c ⟨t,view⟩ := by
   refine ⟨.next reach (show (machine c).step s (.post id r) t from hit),?_⟩
   simp [step] at hit
@@ -94,7 +94,7 @@ theorem from_post {s t id r} (reach : Reachable (machine c) s)
 -- Runtime handles are distinct: turn number, view generation and session.
 -- End the window at the next send or at any denial. An exhausted begin can
 -- only be followed by a stale delivery attempt, never another callback.
-def applyAction (p : Phase) (a : Action) : Result × Phase :=
+@[coder_level 2] def applyAction (p : Phase) (a : Action) : Result × Phase :=
   match p,a with
   | .pending,.finish turn view =>
     if turn = w.session.bill.calls ∧ view = w.view then (.sealed,.ready) else (.stale,.stopped)
@@ -110,9 +110,9 @@ def applyAction (p : Phase) (a : Action) : Result × Phase :=
 
 -- Abstract protocol counts milestones still required before a request.
 -- Preserve action arguments and outcomes in the observable alphabet.
-abbrev Event := Action × Result
+@[coder_level 0] abbrev Event := Action × Result
 
-def remaining : Phase → Nat
+@[coder_level 0] def remaining : Phase → Nat
   | .pending => 4 | .ready => 3 | .delivered => 2 | .begun => 1 | .stopped => 0
 
 def authorized := Permit c w.session (.send (fresh c w.session)) ∧
@@ -179,9 +179,9 @@ def refines (h : Settled c w) : Refinement (host c w) (protocol c w) (fun e => [
 
 -- All attempts and results remain visible, even a failed step. No trace
 -- may append work after a stop, reuse one delivery, or jump directly to ask.
-def records (e : Event) := [e]
+@[coder_level 0] def records (e : Event) := [e]
 
-theorem bounds {n m xs} (run : Execution (protocol c w) records n xs m) :
+@[coder_level 2] theorem bounds {n m xs} (run : Execution (protocol c w) records n xs m) :
     xs.length + m ≤ n ∧
     (xs.map Prod.snd).count .reminder ≤ (decide (3 ≤ n)).toNat ∧
     ((.ask,.sent) ∈ xs → n ≤ 1 ∨ (.beginTurn,.began) ∈ xs) := by
@@ -192,7 +192,7 @@ theorem bounds {n m xs} (run : Execution (protocol c w) records n xs m) :
     cases op <;> cases result <;> simp [protocol] at hit <;>
       simp [records,Bool.toNat] at ih ⊢ <;> grind
 
-theorem ordered {xs q} (h : Settled c w) (run : Execution (host c w) records .pending xs q) :
+@[coder_level 2] theorem ordered {xs q} (h : Settled c w) (run : Execution (host c w) records .pending xs q) :
     xs.length + remaining q ≤ 4 ∧ (xs.map Prod.snd).count .reminder ≤ 1 ∧
       ((.ask,.sent) ∈ xs → (.beginTurn,.began) ∈ xs) := by
   have projected : Execution (protocol c w) records 4 xs (remaining q) :=
@@ -213,11 +213,11 @@ theorem send_authorized {p q} (h : Settled c w) (reach : Reachable (host c w) p)
 
 -- Membership alone would not prove ordering. Index the unique successful
 -- suffix by the protocol's remaining rank and rule out work after a send.
-def success : List Event :=
+@[coder_level 0] def success : List Event :=
   [(.finish w.session.bill.calls w.view,.sealed),(.deliver c.owner,.reminder),
    (.beginTurn,.began),(.ask,.sent)]
 
-theorem exact_suffix {n m xs} (run : Execution (protocol c w) records n xs m)
+@[coder_level 2] theorem exact_suffix {n m xs} (run : Execution (protocol c w) records n xs m)
     (send : (.ask,.sent) ∈ xs) : xs = (success c w).drop (4 - n) := by
   induction run with
   | nil => contradiction
@@ -229,21 +229,21 @@ theorem exact_suffix {n m xs} (run : Execution (protocol c w) records n xs m)
     cases op <;> cases result <;> simp [protocol] at hit <;>
       simp [records] at send ⊢ <;> simp_all [success]
 
-theorem ordered_send {xs q} (h : Settled c w) (run : Execution (host c w) records .pending xs q)
+@[coder_level 2] theorem ordered_send {xs q} (h : Settled c w) (run : Execution (host c w) records .pending xs q)
     (send : (.ask,.sent) ∈ xs) : xs = success c w := by
   have projected : Execution (protocol c w) records 4 xs (remaining q) :=
     (refines c w h).trace (.start rfl) run
   exact exact_suffix c w projected send
 
 -- Executable witnesses start at an actual session admission and settlement.
-@[coder_level 4] def config (limit : Nat) : Config := {fixture 100 with owner := 0, limit}
+@[coder_level 0] def config (limit : Nat) : Config := {fixture 100 with owner := 0, limit}
 
-@[coder_level 4] def answer (limit : Nat) (queued : Bool) : Window :=
+@[coder_level 2] def answer (limit : Nat) (queued : Bool) : Window :=
   let cfg := config limit
   let s := (advance cfg true {state := initial cfg} (measured .progress)).state
   ⟨{s with queued},1⟩
 
-private theorem prepend {cfg : Config} {a : Window} {p t q : Phase} {e : Event} {xs : List Event}
+@[coder_level 1] private theorem prepend {cfg : Config} {a : Window} {p t q : Phase} {e : Event} {xs : List Event}
     (hit : (host cfg a).step p e t) (tail : Execution (host cfg a) records t xs q) :
     Execution (host cfg a) records p (e :: xs) q := .cons hit tail
 

@@ -20,12 +20,12 @@ variable (c : Config)
     · exact ⟨_,_,start,hit⟩
     · exact ih (.next start hit) inside
 
-structure Round where
+@[coder_level 1] structure Round where
   view : Nat
   events : List Delivery.Event
   receipt : Receipt
 
-def Delivered (s : State) (r : Round) : Prop :=
+@[coder_level 2] def Delivered (s : State) (r : Round) : Prop :=
   Execution (Delivery.host c ⟨s,r.view⟩) Delivery.records .pending r.events .stopped ∧
   (.ask,.sent) ∈ r.events
 
@@ -48,9 +48,9 @@ theorem admitted (s : State) (r : Round) (settled : Delivery.Settled c ⟨s,r.vi
 
 -- Thread the actual state and the next generation through every window.
 -- The view generation advances independently of the run-local call count.
-def next (s : State) (r : Round) := (advance c true {state := s} r.receipt).state
+@[coder_level 2] def next (s : State) (r : Round) := (advance c true {state := s} r.receipt).state
 
-inductive Chain : State → Nat → List Round → Prop
+@[coder_invariant] inductive Chain : State → Nat → List Round → Prop
   | nil {s v} : Chain s v []
   | cons {s v r rs} : r.view = v → Delivered c s r →
       Chain (next c s r) (v+1) rs → Chain s v (r :: rs)
@@ -143,7 +143,7 @@ theorem replay (t : Trace) (v : Nat) (rs : List Round)
 
 -- A delivered prefix is itself a chain. The suffix cannot reuse an earlier
 -- window: both the required view generation and the call count advance.
-theorem split (s : State) (v : Nat) (xs ys : List Round) (run : Chain c s v (xs ++ ys)) :
+@[coder_level 2] theorem split (s : State) (v : Nat) (xs ys : List Round) (run : Chain c s v (xs ++ ys)) :
     Chain c s v xs ∧ Chain c (xs.foldl (next c) s) (v + xs.length) ys := by
   induction xs generalizing s v with
   | nil => exact ⟨.nil,run⟩

@@ -4,7 +4,7 @@ import Coder.System.Levels
 establish that precondition. Local safety does not imply compatibility. -/
 namespace Coder.System
 
-structure Machine (State Event : Type) where
+@[coder_level 1] structure Machine (State Event : Type) where
   init : State → Prop
   step : State → Event → State → Prop
   valid : State → Prop
@@ -12,20 +12,20 @@ structure Machine (State Event : Type) where
 
 variable {S E T F U G : Type}
 
-inductive Reachable (m : Machine S E) : S → Prop
+@[coder_level 2] inductive Reachable (m : Machine S E) : S → Prop
   | start {s} : m.init s → Reachable m s
   | next {s e t} : Reachable m s → m.step s e t → Reachable m t
 
-@[coder_invariant] structure Safe (m : Machine S E) : Prop where
+@[coder_level 2] structure Safe (m : Machine S E) : Prop where
   initial : ∀ s, m.init s → m.valid s
   transition : ∀ s e t, m.valid s → m.step s e t → m.permitted s e ∧ m.valid t
 
-theorem Safe.reachable {m : Machine S E} (safe : Safe m) {s} (h : Reachable m s) : m.valid s := by
+@[coder_level 2] theorem Safe.reachable {m : Machine S E} (safe : Safe m) {s} (h : Reachable m s) : m.valid s := by
   induction h with
   | start init => exact safe.initial _ init
   | next _ step ih => exact (safe.transition _ _ _ ih step).2
 
-theorem Safe.dispatch {m : Machine S E} (safe : Safe m) {s e t}
+@[coder_level 2] theorem Safe.dispatch {m : Machine S E} (safe : Safe m) {s e t}
     (h : Reachable m s) (step : m.step s e t) : m.permitted s e :=
   (safe.transition _ _ _ (safe.reachable h) step).1
 

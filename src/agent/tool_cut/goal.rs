@@ -45,6 +45,18 @@ fn exchange(
     capped: Option<bool>,
     priced_start: bool,
 ) -> bool {
+    exchange_output(root, server, graph, cut, capped, priced_start, 7)
+}
+
+fn exchange_output(
+    root: &Path,
+    server: &Server,
+    graph: bool,
+    cut: u8,
+    capped: Option<bool>,
+    priced_start: bool,
+    output_tokens: u64,
+) -> bool {
     let resume = cut == 0 || cut == Cut::ReceiptCleared as u8;
     let mut child = Process(
         Command::new(env::current_exe().unwrap())
@@ -100,7 +112,7 @@ fn exchange(
         assert_eq!(meta["session_id"], session.simple().to_string());
         let mut reply = json!({"status":"completed", "output":[{"type":"function_call", "name":"update_goal",
             "call_id":"finish", "arguments":json!({"status":"complete"}).to_string()}],
-            "usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7}});
+            "usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":output_tokens}});
         if capped.is_some() || priced_start {
             if capped.is_some() {
                 let calls = meta["model_calls"].as_u64().unwrap();
@@ -504,4 +516,239 @@ fn restart_isolation() {
         rows.push(row);
     }
     crate::receipts::observe("restartIsolation.json", &rows);
+}
+
+// The provider changes one count, never a file in the interrupted session.
+struct PendingImage {
+    root: tempfile::TempDir,
+    session: Value,
+    prefix: Value,
+    pending: Value,
+}
+
+impl PendingImage {
+    fn capture(server: &Server, graph: bool, cut: u8, output: u64) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        configure(root.path(), server, graph);
+        assert!(exchange_output(
+            root.path(),
+            server,
+            graph,
+            cut,
+            None,
+            false,
+            output
+        ));
+        let path = Host::NativePrint.directory(root.path());
+        let meta = read(&path.join(META));
+        let pending = read(&path.join(PENDING));
+        let session = meta["session_id"].clone();
+        assert!(session.as_str().is_some_and(|id| !id.is_empty()));
+        assert!(
+            pending["stamp"]["id"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty())
+        );
+        assert!(pending["stamp"]["ts"].is_number());
+        assert!(pending["generation"].as_u64().unwrap() > 0);
+        assert_eq!(pending["generation"], meta["generation"]);
+        assert_eq!(
+            pending["usage"],
+            json!({
+                "input_tokens":100, "output_tokens":output,
+                "input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5}
+            })
+        );
+        let billing = &pending["billing"];
+        assert_eq!(billing["provider"], crate::config::RESPONSES);
+        assert_eq!(billing["model"], "local");
+        assert_eq!(billing["auth"], "none");
+        assert_eq!(billing["fallback"], true);
+        assert_eq!(billing.get("pricing"), Some(&Value::Null));
+        assert_eq!(billing.get("window"), meta.get("context_window"));
+        assert_eq!(billing.get("input_limit"), meta.get("context_window"));
+        let tail = pending["tail"].as_array().unwrap();
+        assert_eq!(tail.len(), 2);
+        assert_eq!(tail[0]["name"], "update_goal");
+        assert_eq!(tail[0]["call_id"], "finish");
+        assert_eq!(tail[1]["call_id"], "finish");
+        assert_eq!(tail[1]["type"], "function_call_output");
+        assert_eq!(pending["bash_calls"], 0);
+        assert_eq!(pending["tool_calls"], u64::from(cut != Cut::Reserved as u8));
+        if cut == Cut::Reserved as u8 {
+            assert_eq!(tail[1]["output"], MISSING);
+        } else {
+            let preview: Value = serde_json::from_str(tail[1]["output"].as_str().unwrap()).unwrap();
+            assert_eq!(preview["status"], "complete");
+            assert_eq!(preview["tokens_used"], 20 + output);
+        }
+        let prefix = read(&path.join("transcript.json"))["items"].clone();
+        assert_eq!(prefix.as_array().unwrap().len(), 1);
+        assert_eq!(prefix[0]["role"], "user");
+        Self {
+            root,
+            session,
+            prefix,
+            pending,
+        }
+    }
+
+    fn snapshot(&self, cut: u8, reopened: bool) -> [u64; 11] {
+        let path = Host::NativePrint.directory(self.root.path());
+        let meta = read(&path.join(META));
+        let log = journal(&path);
+        let usage = events(&log, "usage");
+        let recoveries = events(&log, "recovery");
+        let goal = &meta["thread_goal"];
+        let stamp = &self.pending["stamp"];
+        let output = self.pending["usage"]["output_tokens"].as_u64().unwrap();
+        let debited = cut == Cut::Debited as u8;
+        let charged = reopened || debited;
+        let receipt = &meta["billing_receipt"];
+        let matched = meta["last_billing_id"] == stamp["id"];
+        let exists = path.join(PENDING).try_exists().unwrap();
+        let generation = meta["generation"].as_u64().unwrap();
+        let base = self.pending["generation"].as_u64().unwrap();
+        assert_eq!(generation, base + u64::from(reopened));
+        assert_eq!(exists, !reopened);
+        assert_eq!(meta["session_id"], self.session);
+        assert_eq!(meta["model_calls"], u64::from(charged));
+        assert_eq!(
+            meta["tool_calls"],
+            if charged {
+                self.pending["tool_calls"].as_u64().unwrap()
+            } else {
+                0
+            }
+        );
+        assert_eq!(meta["bash_calls"], 0);
+        assert_eq!(goal["objective"], "check the receipt");
+        assert_eq!(goal["token_budget"], 100);
+        assert_eq!(goal["tokens_used"], if charged { 20 + output } else { 0 });
+        assert_eq!(goal["estimated"], false);
+        let status = match goal["status"].as_str().unwrap() {
+            "active" => 0,
+            "paused" => 1,
+            "complete" => 2,
+            other => panic!("unexpected goal status: {other}"),
+        };
+        // A recorded preview alone does not commit the completion request.
+        assert_eq!(status, if debited { 2 } else { u64::from(reopened) });
+        assert_eq!(matched, charged);
+        assert_eq!(meta["last_billing_id"].is_null(), !charged);
+        assert_eq!(!receipt.is_null(), debited && !reopened);
+        assert_eq!(events(&log, "model_call").len(), 1);
+        assert_eq!(
+            events(&log, "tool_start").len(),
+            usize::from(cut != Cut::Reserved as u8)
+        );
+        assert_eq!(events(&log, "tool_end").len(), usize::from(debited));
+        assert_eq!(usage.len(), usize::from(reopened));
+        assert_eq!(recoveries.len(), usize::from(reopened));
+        let posting = usage.first().copied().unwrap_or(receipt);
+        self.check_charge(&meta, posting, charged);
+        if reopened {
+            let position = |kind: &str| log.iter().position(|e| e["type"] == kind).unwrap();
+            assert!(position("model_call") < position("usage"));
+            assert!(position("usage") < position("recovery"));
+            let transcript = read(&path.join("transcript.json"));
+            let items = transcript["items"].as_array().unwrap();
+            assert_eq!(items.len(), 3);
+            assert_eq!(items[0], self.prefix[0]);
+            assert_eq!(
+                &items[1..],
+                self.pending["tail"].as_array().unwrap().as_slice()
+            );
+        }
+        [
+            meta["model_calls"].as_u64().unwrap(),
+            meta["output_tokens"].as_u64().unwrap(),
+            goal["tokens_used"].as_u64().unwrap(),
+            status,
+            u64::from(matched),
+            u64::from(!receipt.is_null()),
+            usage.len() as u64,
+            usage
+                .first()
+                .map_or(0, |e| e["output_tokens"].as_u64().unwrap()),
+            recoveries.len() as u64,
+            u64::from(exists),
+            generation - base,
+        ]
+    }
+
+    fn check_charge(&self, meta: &Value, posting: &Value, charged: bool) {
+        let stamp = &self.pending["stamp"];
+        let output = self.pending["usage"]["output_tokens"].as_u64().unwrap();
+        for (key, count) in [
+            ("input_tokens", 100),
+            ("cached_tokens", 80),
+            ("cache_write_tokens", 5),
+            ("output_tokens", output),
+        ] {
+            assert_eq!(meta[key], if charged { count } else { 0 });
+            if charged {
+                assert_eq!(posting[key], count);
+            }
+        }
+        if charged {
+            assert_eq!(posting["billing_id"], stamp["id"]);
+            assert_eq!(posting["ts"], stamp["ts"]);
+            assert_eq!(posting["request_model"], self.pending["billing"]["model"]);
+            assert_eq!(posting["auth"], self.pending["billing"]["auth"]);
+            assert_eq!(posting["cache_measured"], true);
+            assert_eq!(posting["usage_complete"], true);
+            assert_eq!(posting["cost_known"], false);
+            assert_eq!(meta["cost_known"], false);
+        }
+    }
+}
+
+#[test]
+fn pending_image() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for cut in [Cut::Reserved, Cut::Recorded, Cut::Debited] {
+            let cut = cut as u8;
+            let server = Server::http("127.0.0.1:0").unwrap();
+            let [a, b] = [7, 8].map(|output| PendingImage::capture(&server, graph, cut, output));
+            assert_ne!(a.session, b.session);
+            assert_eq!(a.prefix, b.prefix);
+            let (left, right) = (&a.pending, &b.pending);
+            assert_ne!(left["stamp"]["id"], right["stamp"]["id"]);
+            assert_eq!(left["generation"], right["generation"]);
+            assert_eq!(left["billing"], right["billing"]);
+            assert_eq!(left["tail"][0], right["tail"][0]);
+            if cut == Cut::Reserved as u8 {
+                assert_eq!(left["tail"], right["tail"]);
+            }
+            for image in [&a, &b] {
+                let pending = &image.pending;
+                let usage = &pending["usage"];
+                let details = &usage["input_tokens_details"];
+                let mut row = vec![
+                    u64::from(graph),
+                    u64::from(cut),
+                    u64::from(left["generation"] == right["generation"]),
+                    u64::from(left["billing"] == right["billing"]),
+                    u64::from(left["stamp"]["id"] != right["stamp"]["id"]),
+                    usage["input_tokens"].as_u64().unwrap(),
+                    details["cached_tokens"].as_u64().unwrap(),
+                    details["cache_write_tokens"].as_u64().unwrap(),
+                    usage["output_tokens"].as_u64().unwrap(),
+                    pending["tool_calls"].as_u64().unwrap(),
+                ];
+                row.extend(image.snapshot(cut, false));
+                let path = Host::NativePrint.directory(image.root.path());
+                for _ in 0..2 {
+                    let before = journal(&path);
+                    run(image.root.path(), &server, graph, 0);
+                    assert!(journal(&path).starts_with(&before));
+                    row.extend(image.snapshot(cut, true));
+                }
+                rows.push(row);
+            }
+        }
+    }
+    crate::receipts::observe("pendingImage.json", &rows);
 }

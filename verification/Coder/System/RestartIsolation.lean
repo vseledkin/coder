@@ -19,7 +19,7 @@ structure Origin (i : Nat) where
   owed : job.source.pending = true
   matched : prior.length = job.source.bill.calls
 
-def Origin.saved {i : Nat} (o : Origin i) := recovered o.job o.cut o.prior o.model
+@[coder_level 1] def Origin.saved {i : Nat} (o : Origin i) := recovered o.job o.cut o.prior o.model
 
 -- Permission is required for an actual send, not for a denied attempt.
 def component {i : Nat} (o : Origin i) : Machine Saved Restart where
@@ -40,22 +40,22 @@ theorem component_safe {i : Nat} (o : Origin i) : Safe (component o) := by
       e.graph s e.model e.reply ok
     exact ⟨change.imp_right And.left,next⟩
 
-abbrev Profile := (i : Nat) → Origin i
-abbrev Store := Nat → Saved
-abbrev Attempt := Nat × Restart
+@[coder_level 0] abbrev Profile := (i : Nat) → Origin i
+@[coder_level 0] abbrev Store := Nat → Saved
+@[coder_level 0] abbrev Attempt := Nat × Restart
 
 variable (p : Profile)
 
 def product := interleave fun i => component (p i)
 
-theorem safe : Safe (product p) := interleave_safe _ fun i => component_safe (p i)
+@[coder_level 4] theorem safe : Safe (product p) := interleave_safe _ fun i => component_safe (p i)
 
-def start : Store := fun i => (p i).saved
+@[coder_level 1] def start : Store := fun i => (p i).saved
 
 def applyAt (s : Store) (a : Attempt) : Store := fun i =>
   if a.1 = i then restart (p i).job.config (s i) a.2 else s i
 
-theorem step_iff (s : Store) (a : Attempt) (t : Store) :
+@[coder_level 2] theorem step_iff (s : Store) (a : Attempt) (t : Store) :
     (product p).step s a t ↔ t = applyAt p s a := by
   constructor
   · rintro ⟨hit,frame⟩
@@ -67,7 +67,7 @@ theorem step_iff (s : Store) (a : Attempt) (t : Store) :
     exact ⟨by simp [component,applyAt],fun i ne => ite_eq_right (Ne.symm ne)⟩
 
 -- The executable schedules cover all reachable prefixes in both directions.
-theorem reachable_iff (t : Store) : Reachable (product p) t ↔
+@[coder_level 2] theorem reachable_iff (t : Store) : Reachable (product p) t ↔
     ∃ xs : List Attempt, t = xs.foldl (applyAt p) (start p) := by
   constructor
   · intro reach
@@ -85,7 +85,7 @@ theorem reachable_iff (t : Store) : Reachable (product p) t ↔
     exact run _ (.start fun _ => rfl)
 
 -- The projection keeps order and multiplicity, including denied attempts.
-def events (i : Nat) (xs : List Attempt) :=
+@[coder_level 0] def events (i : Nat) (xs : List Attempt) :=
   xs.filterMap (focus (fun j => component (p j)) i).event
 
 theorem project (i : Nat) (xs : List Attempt) (s : Store) :
@@ -169,14 +169,14 @@ theorem capped_denial {s : Store} (reach : Reachable (product p) s) (i : Nat)
 -- Owner 17 is Recovery.fixture. The peer shares its run number, visit
 -- serial and billing stamp, but has a priced receipt on its own storage.
 open Session in
-@[coder_level 4] def sampleJob (i : Nat) : Recovery.Job :=
+@[coder_level 3] def sampleJob (i : Nat) : Recovery.Job :=
   let c := {fixture 100 with owner := i}
   let s := initial c
   {Recovery.fixture with
     config := c, source := dispatched s ⟨63,[fresh c s]⟩
     receipt := if i = 17 then measured .complete else billed .pause 1}
 
-@[coder_level 4] def sample : Profile := fun i =>
+@[coder_level 3] def sample : Profile := fun i =>
   { job := sampleJob i
     cut := if i = 17 then .recorded else .debited
     prior := [], model := 0, owner := rfl, owed := rfl, matched := rfl
@@ -191,10 +191,10 @@ open Session in
       simp [Session.ticket,Sigil.claim,Sigil.ready,s,c,sampleJob,Session.fixture,Session.initial]
       rfl }
 
-@[coder_level 4] def capped (run : Nat) : Restart :=
+@[coder_level 0] def capped (run : Nat) : Restart :=
   ⟨true,1,run,some 1000000000,billed .pause 2⟩
 
-@[coder_level 4] def schedule : List Attempt :=
+@[coder_level 0] def schedule : List Attempt :=
   [(17,capped 43),(18,capped 43),
    (17,{capped 44 with graph := false, cap := none, model := 2}),
    (18,{capped 44 with model := 3}),(17,capped 45)]
@@ -221,7 +221,7 @@ namespace Coder.System.RestartIsolation
 
 -- The HTTP fixtures keep a single controller and model. Observe both owners
 -- after recovery and after every attempt, including every denied attempt.
-@[coder_level 4] def observed (graph : Bool) : List Attempt :=
+@[coder_level 0] def observed (graph : Bool) : List Attempt :=
   schedule.map fun (i,e) => (i,{e with graph, model := 0})
 
 @[coder_level 4] def row (graph : Bool) : List Nat :=

@@ -37,7 +37,7 @@ def perform (b : Batch) : Call → Batch
       else {b with rejected := b.rejected + 1}
   | .invalid => b
 
-def run (b : Batch) (calls : List Call) := calls.foldl (perform g amount grant) b
+@[coder_level 2] def run (b : Batch) (calls : List Call) := calls.foldl (perform g amount grant) b
 
 theorem dispatch_iff (b : Batch) (id : Nat) :
     (perform g amount grant b (.shell id)).launches = id :: b.launches ↔
@@ -147,7 +147,7 @@ theorem post_cut (c : Session.Config) (s : Session.State) (r : Session.Receipt)
 -- A reachable pending call really can run the first shell but not the
 -- second. Removing the grant must drop even the first launch.
 open Session in
-theorem witnesses :
+@[coder_level 4] theorem witnesses :
     let c := fixture 100
     let calls := [Call.shell 0,.update .complete,.shell 1]
     ∃ s, Reachable (machine c) s ∧ s.pending = true ∧

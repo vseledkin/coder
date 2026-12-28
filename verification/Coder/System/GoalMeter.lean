@@ -18,7 +18,7 @@ namespace Coder.System.Session
       intro bad
       simp [Pricing.invalid _ bad] at split
 
-theorem Receipt.balance (r : Receipt) :
+@[coder_level 1] theorem Receipt.balance (r : Receipt) :
     r.call.cached ≤ r.call.input ∧
     (r.call.counted = true → r.amount.getD 0 + r.call.cached = r.call.input + r.call.output) := by
   cases hs : r.sample with
@@ -72,7 +72,7 @@ theorem balanced (c : Config) {s : State} (h : Reachable (machine c) s) : Balanc
 
 -- No read count: use all input as the upper bound. Missing output is
 -- different: retain a good cache sample but don't settle a partial total.
-theorem Receipt.unknown_reads (x : Pricing.Counts) (out : Nat)
+@[coder_level 1] theorem Receipt.unknown_reads (x : Pricing.Counts) (out : Nat)
     (ok : Pricing.Valid {x with cached := 0}) (r : Receipt)
     (counts : r.counts = some x) (missing : r.readsMeasured = false) (output : r.output = some out) :
     r.amount = some (x.input + out) ∧ (r.cacheMeasured = true ↔ x.input = 0) := by
@@ -80,17 +80,17 @@ theorem Receipt.unknown_reads (x : Pricing.Counts) (out : Nat)
     simp [sample,counts,missing,Pricing.valid_split _ ok]
   simp [amount,cacheMeasured,hs,missing,output,Goal.cache_partition _ _ ok]
 
-theorem Receipt.rejected (x : Pricing.Counts) (bad : ¬ Pricing.Valid x) (r : Receipt)
+@[coder_level 1] theorem Receipt.rejected (x : Pricing.Counts) (bad : ¬ Pricing.Valid x) (r : Receipt)
     (counts : r.counts = some x) (measured : r.readsMeasured = true) :
     r.call.input = x.input ∧ r.call.cached = 0 ∧ r.amount = none ∧ r.cacheMeasured = false := by
   have hs : r.sample = none := by simp [sample,counts,measured,Pricing.invalid _ bad]
   simp [call,counts,hs,amount,cacheMeasured]
 
-theorem Receipt.missing_output (r : Receipt) (x : Pricing.Counts) (good : r.sample = some x)
+@[coder_level 1] theorem Receipt.missing_output (r : Receipt) (x : Pricing.Counts) (good : r.sample = some x)
     (missing : r.output = none) : r.amount = none ∧ r.call.cached = x.cached := by
   simp [amount,call,good,missing]
 
-theorem estimate_sticky (c : Config) {s t : State} {e : Event}
+@[coder_level 2] theorem estimate_sticky (c : Config) {s t : State} {e : Event}
     (hit : step c s e = some t) (prior : s.estimated = true) : t.estimated = true := by
   cases e with
   | send id => obtain ⟨_,_,_,rfl⟩ := sent c hit; exact prior
@@ -102,7 +102,7 @@ end Coder.System.Session
 namespace Coder.System.GoalMeter
 open Session
 
-@[coder_level 4] def samples : List Receipt :=
+@[coder_level 0] def samples : List Receipt :=
   let finish := fun (x : Option Pricing.Counts) (out : Option Nat) (reads : Bool) =>
     {counts := x, output := out, charge := none, update := .complete, readsMeasured := reads : Receipt}
   [finish (some ⟨10,0,0,0⟩) (some 7) true,
@@ -120,7 +120,7 @@ open Session
   let start := advance c graph {state := initial c} (measured .progress)
   (advance c graph start r).state
 
-@[coder_level 4] theorem reachable (graph : Bool) (r : Receipt) :
+@[coder_level 2] theorem reachable (graph : Bool) (r : Receipt) :
     Reachable (machine (fixture 44)) (finish graph r) := by
   apply advance_reachable
   apply advance_reachable
