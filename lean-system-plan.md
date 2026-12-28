@@ -70,6 +70,8 @@ Development evidence for 01.6 and 09.5 (base `1b6893b` plus working changes): 12
 - [x] **01.6** Attribute abstraction levels L0–L5 independently of domain, role and proof strength. Check [module defaults and individual annotations](verification/Coder/System/Levels.lean) against Lean's environment and expose the [searchable proof index](verification/ProofIndex.lean). L5 must never be inherited.
 - [ ] **01.7** Review mixed modules declaration by declaration. Tag remaining invariants and correct defaults where a local lemma, interaction theorem or fixture differs from its neighbors. Review each future L5 claim against 11.2–11.4, not just the attribute.
 
+**01.1 / 10.4 development evidence** (`8526155` plus reviewed coverage pins): [coverage-v1](verification/system.md#versioned-coverage-matrix) joins manifests, modules, lexical guards, scripts, state owners and replay obligations. `make coverage-matrix` checked 3,099 rows, including 2,374 declarations (429 test-only, 39 with 48 replay links, 1,906 remaining without links). All 17 controls failed as intended, including coordinated deletion from the inventory and index; the restored positive control passed. External anchors and effect attribution remain partial. The matrix does not resolve every build combination or establish the truth of a replay.
+
 **Exit:** every inventoried path is classified, including `unmodeled`. Missing coverage is visible and cannot disappear by removing a row.
 
 ## 02. Define the shared system contract — after 01

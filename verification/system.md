@@ -29,7 +29,20 @@ There are two different hierarchies. **Ownership** assigns one primary location 
 
 [The Rust test](../tests/cli/inventory.rs) parses the root and each explicit workspace member's `src/` with `syn`. Each [inventory row](system-functions.txt) is `relative/path.rs` followed by sorted function names, including repeated names, nested declarations, trait methods, inline tests and inactive `cfg` branches. **Default evidence for every such name is inventory only.**
 
-### Qualified Rust contracts
+### Versioned coverage matrix
+
+Run `make coverage-matrix` in a full checkout (Git and Python 3.11+). It builds the Lean indexes, then writes `target/verification/coverage.tsv` and challenges the inventory in temporary copies. The implementation gate does the same against **its own** indexes. The isolated model gate does not need Rust sources. Inspect a path with:
+
+```sh
+awk -F '\t' '$2=="function" && $4=="src/agent.rs::continue_goal" {print $10,$11,$12,$15}' target/verification/coverage.tsv
+```
+
+- `coverage-v1` identifies a Rust declaration by `(subject, guard)` and keeps the syn fingerprint. Count distinct keys, not rows: one function can have multiple replay links. `level` is the linked Lean declaration’s abstraction level, not an assessment of Rust proof strength. `replay-link` means the indexes agree about the owner, theorem, test and receipt, **not** that this run passed. Use the full gate for fresh AST and behavior checks.
+- [State owners](coverage/owners.tsv) name reviewed `/goal` and adapter boundaries. `source-note` is a source observation; `unmodeled` means no registered contract here. `unknown` records missing attribution, `-` an absent or inapplicable field. Domain and target alone are not state ownership or reachability. Tests, experiments and exclusions have separate scopes and reasons.
+- [The generator](coverage/matrix.py) follows the workspace’s literal manifests and conventional module layout. It captures inherited test edges, shared sources, feature declarations and single-line guard sites, not a compiler-resolved feature graph. The lexical scan may miss new syntax or match comments. Macro expansions, closures, dependency internals and remote services are not individually classified. Script detection uses Git entries, nonignored local files, executable modes and known paths or suffixes. The adapter list and effect annotations remain incomplete.
+- [Reviewed pins](coverage/pins.tsv) summarize ordered row groups, including unlinked declarations and raw script/module digests. For intentional changes generate a candidate with `python3 -B verification/coverage/matrix.py --summary > target/verification/candidate.tsv` **after** refreshing both indexes. Review the changed rows and source diff before replacing pins. Never regenerate the baseline inside a gate. [Controls](coverage/probe.py) reject missing rows, invalid proof links, removed exclusions, scripts and features, and coordinated deletion from all three declaration inputs.
+
+## Qualified Rust contracts
 
 [The lexical visitor](../tests/cli/inventory/qualified.rs) also records [qualified declarations](system-symbols.tsv): source path and lexical owners, local `cfg`/`cfg_attr`/`test` guards, and a SHA-256 fingerprint of the token-rendered declaration including its body. It distinguishes same-named methods and guarded variants. This is not compiler name resolution. Out-of-file parent attributes, changed callees, types, dependencies, macros, generated code, closures as separate functions, external tests, examples, benchmarks, scripts and CI need separate review. Guards are syntax, not evaluated feature profiles.
 
@@ -121,6 +134,14 @@ A missing read count for nonzero input gives a conservative upper bound and mark
 [Handoff](Coder/System/Handoff.lean) proves that recovery of one reserved update supplies the saved-state invariant required by `GoalResume.history`, given a reachable pending request and a matching earlier journal length. `capped_after_recovery` proves that a missing charge keeps total spending unknown after any finite sequence of explicit restarts. Even a later priced reply cannot authorize another capped request.
 
 `agent::tool_cut::goal::goal_handoff` interrupts both controllers at reservation and after saving the tool result. It reopens, attempts a capped resume, explicitly resumes without a cap for one two-cent reply, then tries the cap again. `goalHandoff.json` records controller and cut, followed by four snapshots of calls, goal units, journal entries, lifetime cost-known bit and subtotal in cents. The test checks the original stamp and timestamp locally. It does not establish recovery from torn writes, simultaneous writers or arbitrary provider retries.
+
+### Disjoint restart histories
+
+[RestartIsolation](Coder/System/RestartIsolation.lean) composes `GoalResume.handoff` with `interleave`. `project` retains the order and multiplicity of attempts for each session, including denials. Equal local starts and local attempt lists give equal local saved states regardless of peer traffic (`noninterference`). From any reachable prefix, `suffix` preserves journal prefixes, goal validity, token balance and nondecreasing protected spending. A changed peer state requires a permitted send whose logical key the first owner cannot post (`two_owners`). `capped_denial` proves that after an unpriced recovery a capped attempt leaves **all** owners unchanged. This is not blanket denial: the witness admits priced work for a separate peer with the same run and visit serial.
+
+[The local process test](../src/agent/tool_cut/goal.rs) exercises native and Sigil separately. A loses the process after recording a tool result but before posting an unpriced reply; B loses it after committing a one-cent pause but before journaling. Both reopen. Attempts are A capped, B capped, A uncapped, B capped, A capped. Admitted replies report two cents and pause. `restartIsolation.json` records the engine, then paired A/B snapshots after reopening and after every attempt, including unchanged snapshots. Each snapshot contains calls, goal units, usage records, lifetime price-known flag and subtotal in cents. Rust checks session headers, billing IDs, timestamps, no peer traffic and byte-identical peer metadata and journal. Raw identifiers stay local.
+
+Scope: separate roots and single writers, ordered attempts, atomic successful restart steps with matching replies. This does not prove a lock protocol, shared-provider isolation, same-root concurrency, replay protection in the network layer or safety of crashes inside those later attempts.
 
 ## Provider quotes and admission
 

@@ -44,6 +44,8 @@ other evidence. See [scope levels and examples](system.md#abstraction-levels)
 and [the quick feature workflow](../doc-for-agent/features.md).
 The sibling `contract-index.tsv` reports [qualified Rust declarations and replay links](system.md#qualified-rust-contracts), including unreviewed rows. See [the continuation proof and interpreter probe](system.md#one-finalized-answer-one-continuation) for the distinction between model refinement and Rust observations.
 
+Run `make coverage-matrix` in a full checkout for the [versioned inventory, exclusions and drift checks](system.md#versioned-coverage-matrix). Its `replay-link` rows identify test obligations, not proof of implementation refinement.
+
 ## Proof coverage and gaps
 
 See [the system hierarchy and contract matrix](system.md) for model ownership,
