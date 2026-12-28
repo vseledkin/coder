@@ -79,6 +79,7 @@ webbrowser = "1"
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 
 [dev-dependencies]
+quote = "1"
 syn = { version = "2", features = ["full", "visit"] }
 nix = { version = "0.31", features = ["resource"] }
 libtest-mimic = "0.8.2"

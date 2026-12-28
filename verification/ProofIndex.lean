@@ -18,6 +18,64 @@ private def role (env : Environment) (info : ConstantInfo) : CoreM String := do
   | .inductInfo _ => return if invariant info then "relation" else "type"
   | _ => return ""
 
+-- Read the live metadata, not a cached include_str. Every inventoried
+-- function has a row even when no reviewed contract is registered.
+private def contractIndex (env : Environment) (dest : System.FilePath)
+    (inventory : List (String × List String)) : CoreM Unit := do
+  let mut tests : Std.HashSet String := {}
+  for line in ← IO.FS.lines "rust-tests.txt" do tests := tests.insert line
+  let mut contracts : Std.HashMap String (String × String) := {}
+  for row in ← IO.FS.lines "system-contracts.tsv" do
+    if row.startsWith "#" then continue
+    let fields := row.splitOn "\t"
+    let [sym,guard,digest,entry,effect,proof,test,receipt,gap] := fields
+      | throwError "Malformed contract: {row}"
+    if fields.any (fun x => x.trimAscii.isEmpty) then throwError "Empty contract field: {sym}"
+    let key := sym ++ "\t" ++ guard
+    if contracts.contains key then throwError "Duplicate Rust contract: {key}"
+    let name := "Coder." ++ proof
+    let some (.thmInfo _) := env.find? name.toName | throwError "{sym}: not a theorem: {name}"
+    unless tests.contains s!"core {test} {receipt}" do throwError "{sym}: wrong receipt owner: {receipt}"
+    let some (.defnInfo _) := env.find? ("Coder." ++ receipt).toName
+      | throwError "{sym}: missing prediction: {receipt}"
+    let detail := String.intercalate "\t" ["replay",entry,effect,name,test,receipt,gap]
+    contracts := contracts.insert key (digest,detail)
+  if contracts.isEmpty then throwError "Empty Rust contract map"
+  let mut seen : Std.HashSet String := {}
+  let mut expected : Std.HashMap String Nat := {}
+  for (path, names) in inventory do
+    for name in names do
+      let k := path ++ "::" ++ name
+      expected := expected.insert k (expected.getD k 0 + 1)
+  let mut rows := #[]
+  let mut matched := 0
+  for row in ← IO.FS.lines "system-symbols.tsv" do
+    let [sym,guard,digest] := row.splitOn "\t" | throwError "Malformed Rust symbol: {row}"
+    let key := sym ++ "\t" ++ guard
+    if seen.contains key then throwError "Duplicate Rust symbol: {key}"
+    seen := seen.insert key
+    let path :: rest := sym.splitOn "::" | throwError "No Rust path: {sym}"
+    let some fn := rest.getLast? | throwError "No Rust function: {sym}"
+    let some owner := rustOwners.lookup (root path) | throwError "Unknown symbol owner: {path}"
+    unless !guard.isEmpty && digest.length == 64 && digest.toList.all (fun c => "0123456789abcdef".contains c) do
+      throwError "Invalid condition or fingerprint: {sym}"
+    let k := path ++ "::" ++ fn
+    let some count := expected[k]? | throwError "Unexpected Rust declaration: {sym}"
+    expected := if count == 1 then expected.erase k else expected.insert k (count - 1)
+    let detail ← match contracts[key]? with
+      | none => pure "missing\t-\t-\t-\t-\t-\tunreviewed"
+      | some (pin,detail) => do
+        unless digest == pin do throwError "Stale Rust contract fingerprint: {key}"
+        matched := matched + 1
+        pure detail
+    rows := rows.push (String.intercalate "\t" [owner,row,detail])
+  for (k,_) in expected do throwError "Missing Rust declaration: {k}"
+  for (k,_) in contracts do
+    unless seen.contains k do throwError "Orphan Rust contract: {k}"
+  let header := "domain\tsymbol\tguard\tbody-sha256\tevidence\tentry\teffect\ttheorem\ttest\treceipt\tgap\n"
+  IO.FS.writeFile (dest.withFileName "contract-index.tsv") (header ++ String.intercalate "\n" rows.toList ++ "\n")
+  IO.println s!"Rust contracts: {rows.size} symbols, {matched} replay links, {rows.size - matched} unreviewed."
+
 set_option maxHeartbeats 15000000 in
 run_cmd Lean.Elab.Command.liftCoreM do
   let env ← getEnv
@@ -87,5 +145,6 @@ run_cmd Lean.Elab.Command.liftCoreM do
   let header := "level\tdomain\trole\tdeclaration\tsource\tattribution\tfeatures\n"
   let index := header ++ String.intercalate "\n" (rows.qsort (· < ·)).toList ++ "\n"
   let some dest ← IO.getEnv "CODER_PROOF_INDEX" | throwError "Set CODER_PROOF_INDEX or run make proof-index"
+  contractIndex env dest inventory
   IO.FS.writeFile dest index
   IO.println s!"Indexed {rows.size} declarations, {explicitCount} explicit level overrides."

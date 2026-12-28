@@ -59,6 +59,11 @@ use `/goal resume`. A fork does not inherit an active run. A blocked run can
 be retried after the obstacle is removed. The model should report `blocked`
 only after the same obstacle persists through three consecutive goal turns.
 
+After an interruption, check `/goal` before resuming. A saved tool result
+can say “complete” even if Coder stopped before saving the goal status.
+In that case the goal can reopen paused, with that reply’s usage counted.
+Check the work already done before asking Coder to continue.
+
 The token budget counts new input, including cache writes, plus output.
 Reported cache reads are excluded. With unknown cache reads Coder counts
 all input and marks the estimate. Missing usage stops a budgeted run. The

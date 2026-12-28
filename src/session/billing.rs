@@ -73,6 +73,8 @@ impl Session {
         self.extra["last_billing_id"] = event["billing_id"].clone();
         self.extra["billing_receipt"] = event.clone();
         self.save_meta("running")?;
+        #[cfg(test)]
+        crate::agent::tool_cut::boundary(crate::agent::tool_cut::Debited);
         self.log(event)?;
         self.extra["billing_receipt"] = Value::Null;
         // Ordinary turns immediately save the merged transcript or error.
@@ -118,6 +120,8 @@ impl Session {
             self.extra["last_billing_id"] = event["billing_id"].clone();
             self.extra[key] = Value::Null;
             self.save_meta("idle")?;
+            #[cfg(test)]
+            crate::agent::tool_cut::boundary(crate::agent::tool_cut::ReceiptCleared);
         }
         Ok(())
     }

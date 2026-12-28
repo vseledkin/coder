@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod goal;
+
 use clap::Parser;
 use serde_json::{Value, json};
 use std::{
@@ -39,6 +41,8 @@ pub(crate) enum Cut {
     Ended,
     Posted,
     Merged,
+    Debited,
+    ReceiptCleared,
 }
 pub(crate) use Cut::*;
 

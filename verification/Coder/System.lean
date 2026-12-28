@@ -1,6 +1,6 @@
 import Coder.System.Documentation
 import Coder.System.Interleave
-import Coder.System.GoalBatch
+import Coder.System.Recovery
 import Coder.System.Hierarchy
 
 /-! Product boundary for independent foreground goals. A session key owns

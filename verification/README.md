@@ -1363,6 +1363,9 @@ The graph check compares the finalization and queue edges in `coder.sgl`.
 Lean input tables. The observations include HTTP payloads, saved usage, real
 PTY interrupts and [ordered shell markers](system.md#ordered-goal-batches). `pending_recovery_replays_only_unfinished_work`
 checks once-only goal charges across four interruption points and two reopens.
+[Goal recovery](system.md#durable-goal-recovery) checks `goalRecovery` against actual
+process exits on both sides of the billing commit, including a second exit
+during journal repair. A saved completion preview does not commit a status.
 Negative controls include a direct jump to `ask`, double-counted cache reads,
 a late shell action after completion and a spending reset after resume.
 

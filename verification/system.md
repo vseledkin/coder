@@ -17,7 +17,7 @@ There are two different hierarchies. **Ownership** assigns one primary location 
 | Execution | Tools | [Ordered goal batches](#ordered-goal-batches) with fixed Bash permission. Derive dispatch authority for Bash, hooks, MCP and external agents at each effect. |
 | Execution | Sigil | Joined for logical call admission, owner, visits and continuation. Prove actual interpreter frames refine those transitions. |
 | Execution | Sigil hosts | Local. Establish the reviewed program, host capability and profile at launch, across each host. |
-| Resources | Durability | Local. Break settlement into durable stages and handle uncertain external results. |
+| Resources | Durability | [Durable goal recovery](#durable-goal-recovery) joins one reserved update to billing, journal repair and transcript merge. General storage failures remain open. |
 | Resources | Accounting | Joined for normalized token counts, optional reported amounts, admission and posting. No tariff, float-conversion or provider truth guarantee. |
 | Resources | Context | Stable input prefix observed. Join summary, memory, projection, recovery and switching to goal identity. |
 | Interfaces | Wire | Local Responses fixture. Separate logical calls from physical attempts, streaming, retries and late receipts. |
@@ -60,6 +60,21 @@ To review inventory drift, compare `verification/system-functions.txt` with `sys
 - [The CLI test](../tests/cli/goal.rs) `goal::ordered_goal_batch` records `goalBatch.json` from ten terminal runs. Each row contains engine (0 native, 1 Sigil), saved status (0 complete, 1 paused, 2 blocked, 3 budget limited, 4 usage limited), model calls, used goal units, tool attempts, Bash executions, rejected goal operations and three file markers. The six calls are Bash, stop, Bash, read, conflicting update, Bash. Only the first marker may exist. Blocked uses two earlier progress replies. [Controls](check.sh) challenge both suppressed and permitted effects, limits and replacement of a blocker.
 
 This is a separate L3 interaction with L4 fixtures, not an expansion of the disjoint-session theorem to shared shell effects. It assumes successful reservation, valid normalized arguments and stable authority. It does not establish grant provenance, mid-batch revocation, crash recovery, successful completion of arbitrary commands or full Rust refinement.
+
+## Durable goal recovery
+
+[System.Recovery](Coder/System/Recovery.lean) covers one reserved `update_goal` with a stable billing stamp, a single writer and atomic metadata replacement. The stamp identifies the charge, **not** the session, visit or transcript generation. `Job.source` is a reachable logical session with one pending call. `Disk.session` is its proof projection: turn numbers, tickets and the view are history, not serialized permissions. `Disk.billing` counts only this stamp. Unknown input or an unknown billed amount stays optional; this model does not estimate prices.
+
+| Surviving prefix | Recovery behavior |
+|---|---|
+| `reserved` or `recorded` | [The pending tail](../src/session.rs) contains usage and a placeholder or saved output. [The requested update](../src/goal.rs) is volatile. Charge the reply once, then park an otherwise active goal. Never infer completion from output text. |
+| `debited` | [Metadata](../src/session/billing.rs) already includes goal status, usage, last billing ID and journal intent. Append the missing usage entry under its original ID and timestamp. |
+| `logged` or `cleared` | Find the existing journal entry or already cleared intent. The matching last ID prevents another debit, even if the transcript generation still matches. |
+| `merged` | The new generation makes the old pending tail stale. Discard it without another merge. |
+
+`normalize` and `repeated` give the same settled state after any positive number of successful reopens. `repair_cut` checks a second interruption during recovery. `durable` composes [session safety](Coder/System/Proofs.lean), [billing](Coder/Billing.lean), [journal recovery](Coder/Journal.lean) and [goal parking](Coder/Goal.lean). `completion_boundary` assumes room in the token budget; `usage_once` also covers missing telemetry. `witnesses` reaches both a parked preview and a committed completion. These are L3 claims. They do not cover arbitrary crash schedules, multiple writers, torn files, storage errors, forks, or external effects.
+
+[The L4 process test](../src/agent/tool_cut/goal.rs) runs native and reviewed Sigil sessions against local Responses. It exits at reservation (1), result checkpoint (4), metadata debit (8), journal append (6), or transcript merge (7). Case 8 exits again after receipt repair. Two clean `/goal` reopens must make no requests. `goalRecovery.json` rows contain engine, cut, the interrupted snapshot, an extra repaired snapshot for cut 8, then two reopened snapshots each followed by an interrupted-result bit. Snapshot fields: model calls, goal units, status (0 active, 1 paused, 2 complete), matching billing ID, outstanding receipt, usage entries, changed generation, pending file, recovery events. The test separately checks IDs, timestamps, saved output, cached input and unknown cost. [Negative controls](check.sh) challenge status, posting, stale merge and journal repair.
 
 ## Assumption register for the foreground profile
 

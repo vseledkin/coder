@@ -79,9 +79,14 @@ structure Pending where
   entries : Nat := 0
   merged : Nat := 0
 
-def debit (p : Pending) (id price : Nat) : Pending :=
+-- The pending ledger is scoped to one stamp. Neither the original input
+-- telemetry nor an already-billed amount is guaranteed to be available.
+def debitCall (p : Pending) (id : Nat) (amount input : Option Nat) : Pending :=
   if p.last = some id then p else
-    {p with last := some id, meter := Compaction.account p.meter (some price) (.main (some 50)), receipt := true}
+    {p with last := some id, meter := Compaction.account p.meter amount (.main input), receipt := true}
+
+def debit (p : Pending) (id price : Nat) : Pending :=
+  debitCall p id (some price) (some 50)
 
 def append (p : Pending) : Pending :=
   if p.receipt && p.entries = 0 then {p with entries := p.entries + 1} else p
@@ -93,7 +98,7 @@ def recover (p : Pending) (id price : Nat) : Pending :=
 
 theorem debit_once (p : Pending) (id cost : Nat) :
     debit (debit p id cost) id cost = debit p id cost := by
-  unfold debit; split <;> simp_all
+  unfold debit debitCall; split <;> simp_all
 
 theorem settled (p : Pending) (id cost : Nat) :
     recover (recover p id cost) id cost = recover p id cost := by
@@ -110,7 +115,7 @@ def interrupted (id cost : Nat) : Stage → Pending
 theorem pending_once (stage : Stage) (id cost : Nat) :
     let done := recover (interrupted id cost stage) id cost
     done.meter.calls = 1 ∧ done.meter.spent = some cost ∧ done.entries = 1 ∧ done.merged = 1 := by
-  cases stage <;> simp [recover, clear, append, debit, interrupted, Compaction.account, Compaction.Meter.spent]
+  cases stage <;> simp [recover, clear, append, debit, debitCall, interrupted, Compaction.account, Compaction.Meter.spent]
 
 def pendingRows :=
   ([.before,.charged,.logged,.cleared] : List Stage).zipIdx.flatMap fun (stage,i) =>

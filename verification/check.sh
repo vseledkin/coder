@@ -801,6 +801,12 @@ reject_changed_observation summaryReplay 'a second summary after overflow' \
     's/0,0,1,1,1,1,1,0/0,0,2,1,1,1,1,0/'
 reject_changed_observation summaryAdmission 'replaying a possible gateway charge' \
     's/3,1,0,0,0,0,0/3,1,0,0,0,0,1/'
+reject_changed_observation goalRecovery 'promoting a recorded preview to durable completion' 's/0,4,0,0,0,0,0,0,0,1,0,1,27,1/0,4,0,0,0,0,0,0,0,1,0,1,27,2/'
+reject_changed_observation goalRecovery 'dropping a committed goal when the journal lags' 's/1,8,1,27,2,1,1,0,0,1,0,1,27,2/1,8,1,27,2,1,1,0,0,1,0,1,27,1/'
+reject_changed_observation goalRecovery 'clearing a receipt without repairing its journal' 's/1,27,2,1,0,1,0,1,0/1,27,2,1,0,0,0,1,0/'
+reject_changed_observation goalRecovery 'posting a goal charge again on second reopen' 's/1,27,1,1,0,1,1,0,1,1,1,27,1/1,27,1,1,0,1,1,0,1,1,2,54,1/'
+reject_changed_observation goalRecovery 'merging a stale goal tail after transcript commit' 's/1,27,2,1,0,1,1,0,0,0/1,27,2,1,0,1,1,0,1,0/'
+reject_changed_observation goalRecovery 'resuming an active goal without user input' 's/1,27,1,1,0,1,1,0,1,0/1,27,0,1,0,1,1,0,1,0/'
 reject_changed_observation pendingBilling 'debiting an interrupted tool result twice' \
     's/2,1,1,12,1/2,2,1,24,1/'
 reject_changed_observation forkBilling 'billing an inherited receipt twice' \
