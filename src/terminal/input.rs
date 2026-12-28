@@ -192,6 +192,17 @@ impl Screen {
     fn prepare_submission(&self) -> anyhow::Result<Option<String>> {
         use anyhow::{Context, bail};
         let literal = self.pasted_message();
+        if self.status.antigravity.is_some() {
+            if self.busy.is_some() && !matches!(self.input.as_str(), "/quit" | "/exit") {
+                bail!("Wait for Antigravity to finish or press Esc to cancel");
+            }
+            if !self.drops.is_empty() || self.input.starts_with('!') {
+                bail!(
+                    "Antigravity accepts text only here, not attachments or local shell commands"
+                );
+            }
+            return Ok(literal.then(|| self.input.clone()));
+        }
         if !self.drops.outputs.is_empty()
             && self.drops.output_markers(&self.input).next().is_some()
             && (self.busy.is_some()
@@ -484,7 +495,7 @@ impl Screen {
                         .flat_map(|m| m.iter())
                         .filter(|(_, v)| command == "/login" || v["api_key_env"].is_string())
                         .map(|(id, _)| id.as_str());
-                    return ["chatgpt", "copilot", "codex"]
+                    return ["chatgpt", "copilot", "codex", "antigravity"]
                         .into_iter()
                         .chain(services)
                         .chain((command == "/login").then_some("gateway"))
@@ -534,6 +545,24 @@ impl Screen {
                         .map(String::as_str)
                         .filter(|key| !matches!(*key, "init" | "review")),
                 )
+                .filter(|s| {
+                    self.status.antigravity.is_none()
+                        || matches!(
+                            *s,
+                            "model"
+                                | "model-info"
+                                | "status"
+                                | "help"
+                                | "quit"
+                                | "copy"
+                                | "voice"
+                                | "new"
+                                | "login"
+                                | "logout"
+                                | "usage"
+                                | "compact"
+                        )
+                })
                 .filter(|s| s.contains(prefix))
                 .collect();
             names.sort_by_key(|name| (*name != prefix, !name.starts_with(prefix)));
@@ -1013,7 +1042,7 @@ impl Screen {
                     .model_menu
                     .pending
                     .take()
-                    .filter(|choice| self.input == format!("/model {}", choice.model));
+                    .filter(|choice| self.input == format!("/model {}", choice.model()));
                 let picking = self.picking_model();
                 let displayed = picking
                     .then(|| self.model_menu.choice(self.selected))
@@ -1031,7 +1060,7 @@ impl Screen {
                 if picking && let Some(row) = self.model_menu.choice(self.selected) {
                     // Selecting in the picker is explicit. A raw /model NAME must
                     // never silently change provider because of a substring match.
-                    if !row.target.current()
+                    if !row.current(self.status.antigravity.as_deref())
                         && self.prompt() != Some(Prompt::Model)
                         && !self.model_menu.navigated
                         && k.code != K::Tab

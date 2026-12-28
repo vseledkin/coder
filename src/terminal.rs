@@ -68,6 +68,7 @@ macro_rules! ui_eprint {($($a:tt)*)=>{{ $crate::terminal::output(format_args!($(
 
 #[derive(Default)]
 struct Status {
+    antigravity: Option<String>,
     shell_dir: Option<std::path::PathBuf>,
     live: Option<Box<crate::console::Live>>,
     image_limit: Option<u64>,
@@ -412,6 +413,30 @@ pub(crate) fn context_edit(session: &Session, event: &serde_json::Value) {
         ui_eprintln!("{note}");
     }
 }
+pub(crate) fn antigravity_status(s: &Session, r: &Route, store: &crate::auth::Store, model: &str) {
+    // The underlying route stays available to the normal picker, never to
+    // the agent. Do not show its cost, context meter or Bash grant here.
+    send(Update::Status(Status {
+        antigravity: Some(model.to_owned()),
+        model: clean(&format!("{model} · Antigravity")),
+        source: Some(Box::new(picker::Source::new(
+            store,
+            r,
+            &s.record.config["connection_id"],
+        ))),
+        ..Status::default()
+    }));
+}
+
+pub(crate) fn agent_session() {
+    send(Update::Session(
+        "antigravity".into(),
+        vec![],
+        vec![],
+        Default::default(),
+    ));
+}
+
 pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
     if !enabled() {
         return;
@@ -431,6 +456,7 @@ pub fn status(s: &Session, r: &Route, store: &crate::auth::Store) {
     let auth = crate::transport::credential_label(store, r);
     let prefix = if s.meter.plan_pricing() { "≈" } else { "" };
     send(Update::Status(Status {
+        antigravity: None,
         shell_dir: s.path().map(std::path::Path::to_owned),
         live: Some(Box::new(crate::console::Live::new(s))),
         image_limit: Some(crate::images::limit(&s.record.config)),

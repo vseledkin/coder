@@ -14,6 +14,8 @@ Use `/login` in chat or run `coder login` for direct ChatGPT sign-in. For a sepa
 | `coder login codex --new-account` | Create or replace Coder's private Codex login without switching the standalone account. |
 | `coder login --new-account` | Register another account and make it active. |
 | `coder login --no-browser --port 1455` | Print the browser link and listen on IPv4 loopback. A busy port falls back to an available one. |
+| `coder login antigravity` | Sign in with Google through the official `agy` CLI. Choose a model in `/model` or Alt+P. |
+| `coder logout antigravity` | Remove the picker link only. Sign out of Google in `agy` itself. |
 | `coder login openai` | Save an OpenAI key from hidden input or the first line of stdin. |
 | `coder login anthropic --default` | Save an Anthropic key and select Anthropic for new tasks. |
 | `coder login --key-env GATEWAY_KEY` | Save a key for a named environment variable. |
@@ -90,6 +92,24 @@ configured service key before sending a prompt to an Azure or Bedrock
 preset. Custom endpoints can still accept anonymous requests.
 Use `--model` and `--effort` to set the initial session preferences without
 changing your home defaults.
+
+## Google Antigravity
+
+Install the official [Antigravity CLI](https://antigravity.google/docs/cli/) and put
+`agy` on your PATH. In an interactive terminal, run `coder login antigravity`
+or use `/login antigravity` in Coder. Google handles the browser sign-in via
+`agy acp --login`. Choose the Google account with your AI Pro subscription.
+Google determines which models and quotas are available. This is different from
+`/login gemini` (API key) and `/login vertex` (Google Cloud).
+
+Coder asks [the ACP runtime](https://antigravity.google/docs/ide/extensions/acp/)
+for model IDs in an empty temporary folder. It stores only those IDs in
+`antigravity.json` under the Coder home, not OAuth tokens. Run the login command
+again to refresh the list after an account or model change. Signing in does not
+change your default provider. Select a model with `/model` or Alt+P and confirm
+before granting the agent access to the current folder. Only use a trusted folder:
+`agy` can run tools and hooks under its own settings. Coder defaults to **Deny**
+for ACP permission requests and offers only one-time approval.
 
 ## Google Vertex AI
 

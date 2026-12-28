@@ -183,13 +183,19 @@ pub(crate) fn key_in_use<'a>(store: &Store, route: &'a Route) -> Option<&'a str>
 }
 
 pub fn credential_label(store: &Store, route: &Route) -> String {
+    credential_description(store, route).1
+}
+
+/// A concise billing method for the picker and the detailed credential source.
+/// Resolve both from the same selection; a profile name is not an auth mode.
+pub(crate) fn credential_description(store: &Store, route: &Route) -> (&'static str, String) {
     if route.provider == "copilot" {
-        return if sdk::ready(store) {
+        let label = if sdk::ready(store) {
             "GitHub Copilot"
         } else {
             "Not signed in"
-        }
-        .to_owned();
+        };
+        return (label, label.to_owned());
     }
     let via = if route.own() {
         String::new()
@@ -205,7 +211,7 @@ pub fn credential_label(store: &Store, route: &Route) -> String {
             })
             .unwrap_or_default()
     };
-    let label = match select(store, route) {
+    let method = match select(store, route) {
         Ok(Credential::Key(_)) => {
             if let Some(k) = route.key.as_deref() {
                 let source = if std::env::var(k).is_ok_and(|s| !s.is_empty()) {
@@ -213,18 +219,17 @@ pub fn credential_label(store: &Store, route: &Route) -> String {
                 } else {
                     "saved"
                 };
-                format!("{k} {source}")
-            } else {
-                "API key".into()
+                return ("API key", format!("{k} {source}{via}"));
             }
+            "API key"
         }
-        Ok(Credential::Plan(_)) => "ChatGPT plan".into(),
-        Ok(Credential::Codex(_)) => "ChatGPT (codex)".into(),
-        Ok(Credential::Google) if sdk::google_ready().is_ok() => "Google Cloud".into(),
-        Ok(Credential::None) => "No API key".into(),
-        _ => "Not signed in".into(),
+        Ok(Credential::Plan(_)) => "ChatGPT plan",
+        Ok(Credential::Codex(_)) => "ChatGPT (codex)",
+        Ok(Credential::Google) if sdk::google_ready().is_ok() => "Google Cloud",
+        Ok(Credential::None) => "No API key",
+        _ => "Not signed in",
     };
-    format!("{label}{via}")
+    (method, format!("{method}{via}"))
 }
 
 pub(crate) fn check_credentials(store: &Store, route: &Route) -> Result<()> {

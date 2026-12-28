@@ -120,6 +120,7 @@ import Coder.Binding
 import Coder.Startup
 import Coder.SessionFiles
 import Coder.Discovery
+import Coder.AgentPicker
 import Coder.Catalog
 import Coder.Design
 import Coder.Effort
@@ -159,6 +160,7 @@ def folderTrust := Trust.runs
 def loginCallbacks := Login.runs
 def conversionPairs := Connection.conversionRuns
 def historyGuard := Connection.Continuity.runs
+def agentPicker := AgentPicker.runs
 def modelSwitch := Connection.Picker.runs
 def terminalSwitch := Connection.terminalRuns
 def switchPrices := SessionEconomics.migration

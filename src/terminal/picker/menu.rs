@@ -9,6 +9,8 @@ use std::sync::{Arc, mpsc};
 // Leave a slot for the current connection, whose list also validates typed IDs.
 const BACKGROUND_LISTS: usize = 3;
 
+type Listings = (Vec<Arc<Target>>, Vec<String>);
+
 struct Other {
     target: Arc<Target>,
     source: Source,
@@ -18,7 +20,8 @@ struct Other {
 #[derive(Default)]
 pub(in crate::terminal) struct Menu {
     scope: Option<(Scope, models::Revision)>,
-    resolving: Option<mpsc::Receiver<Vec<Arc<Target>>>>,
+    resolving: Option<mpsc::Receiver<Listings>>,
+    antigravity: Vec<String>,
     primary: Option<Arc<Target>>,
     others: Vec<Other>,
     query: String,
@@ -40,11 +43,12 @@ impl Menu {
         let mut changed = false;
         if let Some(rx) = &self.resolving {
             match rx.try_recv() {
-                Ok(targets) => {
+                Ok((targets, agy)) => {
                     self.resolving = None;
                     if let Some((scope, stamp)) = &self.scope
                         && *stamp == models::revision(&scope.home)
                     {
+                        self.antigravity = agy;
                         let store = Store(scope.home.clone());
                         let mut targets = targets.into_iter();
                         self.primary = targets.next();
@@ -87,14 +91,32 @@ impl Menu {
         Some(format!("{}: {hint}", other.target.label))
     }
 
-    pub(in crate::terminal) fn description(&self, index: usize, model: &str) -> String {
+    pub(in crate::terminal) fn description(
+        &self,
+        index: usize,
+        model: &str,
+        agent: Option<&str>,
+    ) -> String {
         let Some(row) = self.rows.get(index) else {
             return String::new();
         };
-        if row.target.current() && row.model == model {
-            format!("✓ {}", row.target.label)
+        // Only visible rows ask for a description. Put the login first for
+        // collisions so even a wide profile name cannot hide it.
+        let duplicate = self
+            .rows
+            .iter()
+            .enumerate()
+            .any(|(i, other)| i != index && row.model() == other.model());
+        let label = match row {
+            Choice::Native { target, .. } if duplicate => &target.login_label,
+            Choice::Antigravity { .. } if duplicate => "Google login · Antigravity",
+            Choice::Native { target, .. } => &target.label,
+            Choice::Antigravity { .. } => crate::antigravity::LABEL,
+        };
+        if row.current(agent) && row.model() == agent.unwrap_or(model) {
+            format!("✓ {label}")
         } else {
-            row.target.label.clone()
+            label.to_owned()
         }
     }
 
@@ -103,9 +125,7 @@ impl Menu {
     }
 
     pub(in crate::terminal) fn same_target(&self, index: usize, shown: &Choice) -> bool {
-        self.rows
-            .get(index)
-            .is_some_and(|row| Arc::ptr_eq(&row.target, &shown.target) && row.model == shown.model)
+        self.rows.get(index).is_some_and(|row| row.same(shown))
     }
 
     fn refresh(&mut self, source: &Source) {
@@ -122,13 +142,10 @@ impl Menu {
         let revision = scope.1.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(models::targets(
-                &store,
-                &route,
-                connection.as_deref(),
-                &revision,
-            ));
+            let targets = models::targets(&store, &route, connection.as_deref(), &revision);
+            let _ = tx.send((targets, crate::antigravity::models(&store)));
         });
+        self.antigravity.clear();
         self.resolving = Some(rx);
         self.primary = None;
         self.others.clear();
@@ -171,7 +188,8 @@ impl Menu {
             .iter()
             .map(|o| (&o.target, o.list.names.as_slice()));
         for (target, names) in primary.chain(others) {
-            let matches = target.label.to_lowercase().contains(&query);
+            let matches = target.label.to_lowercase().contains(&query)
+                || target.login_label.to_lowercase().contains(&query);
             for name in names {
                 if name.trim() != name
                     || name.is_empty()
@@ -179,24 +197,32 @@ impl Menu {
                 {
                     continue;
                 }
-                self.rows.push(Choice {
+                self.rows.push(Choice::Native {
                     target: target.clone(),
                     model: name.clone(),
                 });
             }
         }
+        if let Some((_, stamp)) = &self.scope {
+            for model in &self.antigravity {
+                if crate::antigravity::LABEL.to_lowercase().contains(&query)
+                    || model.to_lowercase().contains(&query)
+                {
+                    self.rows.push(Choice::Antigravity {
+                        revision: stamp.clone(),
+                        model: model.clone(),
+                    });
+                }
+            }
+        }
         self.query = query;
         // A late response can insert an entire group above the highlighted row.
         if let Some(old) = previous {
-            *selected = self
-                .rows
-                .iter()
-                .position(|row| Arc::ptr_eq(&row.target, &old.target) && row.model == old.model)
-                .unwrap_or(0);
+            *selected = self.rows.iter().position(|row| row.same(&old)).unwrap_or(0);
         }
         self.rows
             .iter()
-            .map(|row| format!("/model {}", row.model))
+            .map(|row| format!("/model {}", row.model()))
             .collect()
     }
 }

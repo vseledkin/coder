@@ -691,3 +691,6 @@ core terminal::voice::tests::voice_cursor_wraps_as_one_unit_and_restores_editing
 core terminal::voice::tests::voice_off_stays_local_even_with_a_stray_space voiceOff
 core terminal::voice::tests::voice_option_hint_is_dim_and_display_only voiceOptions
 core terminal::voice::tests::local_controls_keep_live_text_and_reject_late_submission voiceControls
+core antigravity::shared_model_routes_by_login_and_preserves_parked_history agentPicker
+core antigravity::failed_google_login_does_not_publish_credentials_or_models
+core antigravity::agent_only_rechecks_consent_and_never_falls_back_after_failure

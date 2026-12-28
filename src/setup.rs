@@ -67,6 +67,7 @@ fn choose(missing: bool) -> Option<String> {
             ("anthropic", "Paste an Anthropic API key"),
             ("other", "Another service"),
             ("copilot", "Continue with GitHub Copilot"),
+            ("antigravity", "Continue with Google (Antigravity)"),
         ]),
         false,
     )?;
@@ -139,6 +140,14 @@ pub(crate) fn sign_in(
         destination(store, route, next, settings, empty, message, None)
     };
     match service {
+        "antigravity" => {
+            crate::antigravity::command()?;
+            terminal::login(service, store)
+                .context("Google sign-in did not complete. Retry /login antigravity.")?;
+            return Ok(SignIn::notice(
+                "Google sign-in completed. Choose Antigravity in /model. Coder defaults are unchanged.",
+            ));
+        }
         "gateway" => {
             return Ok(SignIn::notice(format!(
                 "Set api_base and provider in {} or configure gateway for multiple APIs. Save an optional key with coder login --key-env NAME.",
@@ -331,6 +340,12 @@ pub(crate) fn sign_out(store: &Store, api: &OpenAi, route: &Route, service: &str
     let _questions = Questions;
     let data = store.load()?;
     let mut entries = Vec::new();
+    if crate::antigravity::linked(store) {
+        entries.push((
+            "antigravity".into(),
+            "Google Antigravity · unlink Coder only".into(),
+        ));
+    }
     if data.has_local_tokens() {
         entries.push(("chatgpt".to_owned(), "ChatGPT sign-in".to_owned()));
     }
@@ -354,7 +369,7 @@ pub(crate) fn sign_out(store: &Store, api: &OpenAi, route: &Route, service: &str
         ));
     }
     let id = match service {
-        "chatgpt" | "copilot" | "codex" => service.to_string(),
+        "chatgpt" | "copilot" | "codex" | "antigravity" => service.to_string(),
         "" => match entries.as_slice() {
             [] => {
                 ui_println!("No saved credentials to remove.");

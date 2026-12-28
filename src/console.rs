@@ -2,6 +2,7 @@
 
 // Rust guideline compliant 2026-08-12
 
+mod antigravity;
 mod bash;
 mod live;
 mod rewind;
@@ -38,6 +39,7 @@ struct Console<'a> {
     oauth: &'a OpenAi<'a>,
     control: Control,
     hints: crate::hints::Hints,
+    external: Option<antigravity::Active>,
     receipt: Option<&'static str>,
 }
 
@@ -187,7 +189,7 @@ pub fn run(
         if cli.allow_bash && !crate::setup::trust(store)? {
             return Ok(ExitCode::SUCCESS);
         }
-        if transport::preflight(store, &route).is_err() {
+        if transport::preflight(store, &route).is_err() && !crate::antigravity::linked(store) {
             setup_message = Some(match crate::setup::sign_in(store, &route, "", true) {
                 Ok(login) => {
                     if let Some((next, _)) = login.next {
@@ -252,6 +254,7 @@ pub fn run(
         oauth,
         control,
         hints: Default::default(),
+        external: None,
         receipt: None,
         cli,
     };
@@ -376,7 +379,11 @@ pub fn run(
         launch = false;
         let mut reload_required = false;
         loop {
-            crate::terminal::status(&session, &route, store);
+            if let Some(active) = &driver.external {
+                crate::terminal::antigravity_status(&session, &route, store, &active.model);
+            } else {
+                crate::terminal::status(&session, &route, store);
+            }
             let input = if let Some(text) = first.take() {
                 crate::terminal::delivered(&text);
                 crate::terminal::Input::from(text)
@@ -391,8 +398,11 @@ pub fn run(
                     if !crate::terminal::enabled() {
                         ui_eprint!("coder> ");
                     }
-                    let Some(input) = driver.control.line_with(|| driver.hints.poll(&mut session))
-                    else {
+                    let Some(input) = driver.control.line_with(|| {
+                        if driver.external.is_none() {
+                            driver.hints.poll(&mut session)
+                        }
+                    }) else {
                         break 'chat;
                     };
                     if matches!(input.local_text(), Some("/quit" | "/exit")) {
@@ -408,6 +418,7 @@ pub fn run(
                         }
                         Ok(false) => (),
                         Err(_) if crate::terminal::enabled() && !session.dir.0.try_exists()? => {
+                            driver.external = None;
                             session = driver.new_session(
                                 &session,
                                 &route,
@@ -447,7 +458,7 @@ pub fn run(
                     driver
                         .control
                         .configure(&driver.cli, &session.record.config)?;
-                    if crate::terminal::enabled() {
+                    if crate::terminal::enabled() && driver.external.is_none() {
                         crate::terminal::replay(
                             &session,
                             skills::menu(store, session.project_sources(store)?.as_ref())?,
@@ -461,6 +472,14 @@ pub fn run(
                 }
                 input
             };
+            match driver.external(&session, &route, &input) {
+                Ok(true) => continue,
+                Ok(false) => (),
+                Err(error) => {
+                    ui_eprintln!("Antigravity: {error}");
+                    continue;
+                }
+            }
             if let crate::terminal::Origin::Context(id) = input.origin {
                 if id == session.record.id
                     && driver.control.allow_bash
@@ -914,13 +933,18 @@ impl Console<'_> {
                     } else {
                         let mut next = route.clone();
                         let name = if let Some(choice) = &input.model_choice {
-                            ensure!(choice.model == args, "Model selection changed");
-                            choice.target.validate(self.store, route)?;
-                            if !choice.target.current() {
-                                let login = choice.switch(self.store, route, Self::fresh(s)?)?;
+                            let crate::setup::models::Choice::Native { target, model } = choice
+                            else {
+                                bail!("Select an Antigravity model again")
+                            };
+                            ensure!(model == args, "Model selection changed");
+                            target.validate(self.store, route)?;
+                            if !target.current() {
+                                let login =
+                                    target.switch(model, self.store, route, Self::fresh(s)?)?;
                                 return self.apply_connection(s, route, notice, login, false);
                             }
-                            choice.model.clone()
+                            model.clone()
                         } else if crate::terminal::enabled() {
                             let Some(name) = crate::terminal::dialog::model(args, &route.model)
                             else {

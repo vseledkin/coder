@@ -207,7 +207,10 @@ impl Screen {
             .min(n.saturating_sub(limit));
         let col = (values.iter().map(|s| s.width()).max().unwrap_or(0) + 3)
             .min(40)
-            .min(w.saturating_sub(4).max(1));
+            .min(
+                w.saturating_sub(if picking { (w / 2).min(32) } else { 4 })
+                    .max(1),
+            );
         for (i, label) in values.iter().enumerate().skip(start).take(limit) {
             let picked = i == self.selected;
             let desc = COMMANDS
@@ -228,12 +231,16 @@ impl Screen {
                 .unwrap_or(desc);
             let connection;
             let desc = if picking && let Some(source) = self.status.source.as_ref() {
-                connection = self.model_menu.description(i, &source.route.model);
+                connection = self.model_menu.description(
+                    i,
+                    &source.route.model,
+                    self.status.antigravity.as_deref(),
+                );
                 &connection
             } else {
                 desc
             };
-            let description = !desc.is_empty() && w >= col + 16;
+            let description = !desc.is_empty() && w >= col + if picking { 9 } else { 16 };
             let display;
             let label = if label.starts_with('@') && label.contains(['\n', '\t']) {
                 display = label.replace('\n', "\\n").replace('\t', "\\t");

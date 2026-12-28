@@ -14,11 +14,17 @@ use std::{fs, os::unix::fs::MetadataExt, path::Path, sync::Arc, time::SystemTime
 
 /// Invalidate the menu on atomic replacement as well as in-place edits.
 #[derive(Clone, PartialEq)]
-pub(crate) struct Revision([Option<(u64, SystemTime)>; 3]);
+pub(crate) struct Revision([Option<(u64, SystemTime)>; 4]);
 
 pub(crate) fn revision(home: &Path) -> Revision {
     Revision(
-        ["config.json", "auth.json", "copilot-status.json"].map(|file| {
+        [
+            "config.json",
+            "auth.json",
+            "copilot-status.json",
+            crate::antigravity::LINK,
+        ]
+        .map(|file| {
             let meta = fs::metadata(home.join(file)).ok()?;
             Some((meta.ino(), meta.modified().ok()?))
         }),
@@ -29,6 +35,7 @@ pub(crate) fn revision(home: &Path) -> Revision {
 pub(crate) struct Target {
     pub route: Route,
     pub label: String,
+    pub login_label: String,
     settings: Option<Value>,
     scope: String,
     revision: Revision,
@@ -58,25 +65,58 @@ impl Target {
 }
 
 #[derive(Clone)]
-pub(crate) struct Choice {
-    pub target: Arc<Target>,
-    pub model: String,
+pub(crate) enum Choice {
+    Native { target: Arc<Target>, model: String },
+    Antigravity { revision: Revision, model: String },
 }
 
 impl Choice {
-    pub fn switch(&self, store: &Store, current: &Route, empty: bool) -> Result<super::SignIn> {
+    pub fn model(&self) -> &str {
+        match self {
+            Self::Native { model, .. } | Self::Antigravity { model, .. } => model,
+        }
+    }
+
+    pub fn current(&self, agent: Option<&str>) -> bool {
+        match self {
+            Self::Native { target, .. } => agent.is_none() && target.current(),
+            Self::Antigravity { .. } => agent.is_some(),
+        }
+    }
+
+    pub fn same(&self, other: &Self) -> bool {
+        self.model() == other.model()
+            && match (self, other) {
+                (Self::Native { target: a, .. }, Self::Native { target: b, .. }) => {
+                    Arc::ptr_eq(a, b)
+                }
+                (Self::Antigravity { revision: a, .. }, Self::Antigravity { revision: b, .. }) => {
+                    a == b
+                }
+                _ => false,
+            }
+    }
+}
+
+impl Target {
+    pub fn switch(
+        &self,
+        model: &str,
+        store: &Store,
+        current: &Route,
+        empty: bool,
+    ) -> Result<super::SignIn> {
         let settings = self
-            .target
             .settings
             .as_ref()
             .expect("alternate model needs a destination");
         let cli = Cli {
-            model: Some(self.model.clone()),
+            model: Some(model.to_owned()),
             ..Cli::default()
         };
         let next = Route::new(&cli, settings)?;
         ensure!(
-            self.target.route.permits_refresh(&next),
+            self.route.permits_refresh(&next),
             "Model changed connection"
         );
         let _questions = terminal::dialog::Questions;
@@ -87,10 +127,10 @@ impl Choice {
             settings.clone(),
             empty,
             String::new(),
-            Some(&self.target.label),
+            Some(&self.label),
         )?;
         if result.next.is_some() {
-            self.target.validate(store, current)?;
+            self.validate(store, current)?;
         }
         Ok(result)
     }
@@ -153,15 +193,26 @@ pub(crate) fn targets(
             return;
         }
         seen.push((resolved, profile.map(str::to_owned)));
-        let method = transport::credential_label(store, &route);
-        let label = match method.as_str() {
-            "ChatGPT plan" | "ChatGPT (codex)" | "GitHub Copilot" => method,
-            _ if route.own() && route.key.is_some() && route.mode != "none" => {
-                format!("{name} · API key")
-            }
-            _ => format!("{name} · {method}"),
+        let (method, source) = transport::credential_description(store, &route);
+        let name = terminal::clean(&name).replace(['\n', '\t'], " ");
+        let detail = if method == "API key" && route.own() {
+            method
+        } else {
+            &source
+        };
+        let label = match detail {
+            "ChatGPT plan" | "ChatGPT (codex)" | "GitHub Copilot" => detail.to_owned(),
+            _ => format!("{name} · {detail}"),
+        };
+        let login_label = if name == method {
+            name
+        } else if !route.own() && detail != method {
+            format!("{method} · {name} · {detail}")
+        } else {
+            format!("{method} · {name}")
         };
         targets.push(Arc::new(Target {
+            login_label: terminal::clean(&login_label).replace(['\n', '\t'], " "),
             label: terminal::clean(&label).replace(['\n', '\t'], " "),
             scope: transport::model_scope(store, &route),
             route,

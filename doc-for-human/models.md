@@ -37,9 +37,10 @@ that appears in a price table may be unavailable to your account.
 
 Type `/model` and press Enter, or use Alt+P. Search by model or connection,
 move with ↑/↓ and press Enter to select. The check mark identifies the current
-model and connection. The same ID may appear more than once: check the
-connection label to distinguish, for example, a ChatGPT plan from an OpenAI
-API key. Esc cancels. Alt+P keeps your unsent draft.
+model and connection. When the same model ID appears on two connections,
+the description starts with the login method, for example `API key · Google Gemini`
+or `Google login · Antigravity`. You can also filter by login method. Esc cancels.
+Alt+P keeps your unsent draft.
 
 The picker asks the current connection and other configured connections for
 model lists in the background. It can also use a saved login or a recognized
@@ -48,7 +49,18 @@ a profile first for regional services or when one key name covers multiple
 hosts. Discovery sends no conversation history. One slow or failed service
 does not block the others. A listed model can still be restricted by the service.
 
-Selecting a different connection changes **this conversation only**. For an
+Selecting a [Google Antigravity](authentication.md#google-antigravity) row
+starts Google's agent in the same interface after confirmation. Coder checks the
+model against the live agent before using it. Changing Antigravity models keeps
+that agent session. Pick a Coder connection to close it and resume the parked
+Coder chat. Neither chat's history is sent to the other. Antigravity handles its
+own instructions, tools, usage and compaction; use its supported rules for
+customization. This integration accepts text, including `/usage` and `/compact`
+when advertised by `agy`. Esc interrupts and disconnects; reselect a model to
+start a new agent session. Coder cost limits, restricted sessions and Sigil
+programs cannot use this agent.
+
+Selecting a different native connection changes **this conversation only**. For an
 existing conversation, confirm [what history will be shared](sessions.md#switch-providers-without-starting-over).
 To enter an unlisted model on the current connection, type `/model NAME`
 directly rather than selecting another connection. `coder models` continues

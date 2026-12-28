@@ -272,6 +272,8 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Catalog.fresh_iff, ``Catalog.authoritative_first, ``Catalog.rejected_skipped, ``Catalog.never_stale_when_fresh,
   ``Discovery.switch_invariant, ``Discovery.no_implicit_key, ``Discovery.native_header_scope,
   ``Connection.Continuity.keeps_context, ``Connection.Continuity.no_missing_summary,
+  ``AgentPicker.distinct, ``AgentPicker.stale, ``AgentPicker.consent_required,
+  ``AgentPicker.reuse, ``AgentPicker.isolated, ``AgentPicker.requires_approval,
   ``Discovery.row_origin, ``Connection.Picker.stale, ``Connection.Picker.unchanged, ``Connection.Picker.exact_pair,
   ``Discovery.offered_by_active_login, ``Discovery.no_fallback,
   ``Design.preserves, ``Design.valid_history,

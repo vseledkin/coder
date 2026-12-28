@@ -7,6 +7,7 @@ mod terminal;
 mod acp;
 mod agent;
 mod anthropic;
+mod antigravity;
 mod auth;
 mod catalog;
 mod chat;
@@ -160,7 +161,7 @@ struct Cli {
 
 #[derive(Args, Default)]
 struct Login {
-    /// chatgpt, codex, openai, anthropic, copilot, or a service preset
+    /// chatgpt, codex, openai, anthropic, copilot, antigravity, or a service preset
     #[arg(default_value = "chatgpt")]
     service: String,
     #[arg(long)]
@@ -488,6 +489,25 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
     if let Some(Action::Program(inspect)) = &cli.command {
         return program::dispatch(&cli, Some(inspect));
     }
+    if let Some(Action::Login(args)) = &cli.command
+        && args.service == "antigravity"
+    {
+        ensure!(
+            args.key_env.is_none()
+                && !args.default
+                && !args.no_browser
+                && !args.new_account
+                && args.project.is_none()
+                && args.deployment.is_none()
+                && args.region.is_none()
+                && args.resource.is_none()
+                && !args.allow_plaintext
+                && args.port == 1455,
+            "Use coder login antigravity without provider options. Google manages this sign-in."
+        );
+        antigravity::login(&Store::new()?)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if matches!(cli.command, Some(Action::Coderscope)) {
         coderscope::open(None)?;
         return Ok(ExitCode::SUCCESS);
@@ -717,6 +737,9 @@ fn logout(store: &Store, api: &oauth::OpenAi, service: &str, key_env: Option<&st
         } else {
             ui_println!("No {name} key is saved.");
         }
+    } else if service == "antigravity" {
+        antigravity::unlink(store)?;
+        ui_println!("Antigravity removed from Coder. Google sign-in remains with agy.");
     } else if service == "codex" {
         auth::codex::unlink(store)?;
     } else if service == "codex-local" {
@@ -789,6 +812,9 @@ fn credentials(store: &Store, settings: &Value, route: &config::Route) -> Result
             marker(route.mode != "codex" && transport::uses_plan(store, route))
         ));
     }
+    if antigravity::linked(store) {
+        found.push(antigravity::LABEL.into());
+    }
     if data.codex_link().is_some() {
         found.push(format!("ChatGPT (codex){}", marker(route.mode == "codex")));
     }
@@ -842,6 +868,10 @@ fn status(store: &Store, settings: &Value) -> Result<bool> {
         ui_println!("Not signed in with ChatGPT (coder login).");
     }
     found |= auth::codex::status(store, &data);
+    if antigravity::linked(store) {
+        found = true;
+        ui_println!("Google Antigravity linked · agy verifies access on selection in /model");
+    }
     let sources = key_sources(&data, settings, None);
     let keys = !sources.is_empty();
     for (name, source) in sources {

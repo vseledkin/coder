@@ -4,6 +4,8 @@
 
 #[path = "cli/acp.rs"]
 mod acp;
+#[path = "cli/antigravity.rs"]
+mod antigravity;
 #[path = "cli/catalog.rs"]
 mod catalog;
 #[path = "cli/coderscope.rs"]

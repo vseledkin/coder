@@ -889,6 +889,10 @@ reject_changed_observation conversionPairs 'a result attached to the wrong tool 
     's/11,12,21,22/11,12,22,21/'
 reject_changed_observation historyGuard 'a switch losing the portable summary' \
     's/\[1,0,0,0,0,0,0,0\]/[1,1,0,0,0,0,0,0]/'
+reject_changed_observation agentPicker 'a duplicate model missing its Google login label' 's/\[2,1,1\]/[2,1,0]/'
+reject_changed_observation agentPicker 'a workspace opening without consent' 's/\[1,2,2,1\]/[2,2,2,1]/'
+reject_changed_observation agentPicker 'a denied permission becoming a grant' 's/\[1,2,2,1\]/[1,2,2,0]/'
+reject_changed_observation agentPicker 'agent messages entering the parked conversation' 's/\[0,1,1,0,1\]/[0,1,1,1,1]/'
 reject_changed_observation modelSwitch 'a duplicate ID routed to the wrong connection' \
     's/\[2,1,1,1,1\]/[2,0,1,1,1]/'
 reject_changed_observation modelSwitch 'a stale choice committing after rotation' \
