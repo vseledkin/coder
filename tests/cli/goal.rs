@@ -255,23 +255,29 @@ fn sigil_goal_cannot_acquire_shell_authority() {
     );
 }
 
+fn workspace(f: &Fixture, graph: bool) -> terminal::Terminal {
+    let cwd = f.home.path().canonicalize().unwrap();
+    let mut settings = f.read("config.json");
+    settings["projects"] = json!({(cwd.to_str().unwrap()):"trusted"});
+    settings["mid_turn_steering"] = false.into();
+    fs::write(cwd.join("config.json"), settings.to_string()).unwrap();
+    let args = if graph {
+        ["--terminal-program", GRAPH, "--allow-bash"]
+    } else {
+        ["--context-policy", "full", "--allow-bash"]
+    };
+    let mut t = terminal::Terminal::sized(f, &args, 32, 120);
+    t.wait("Bash enabled");
+    t
+}
+
 #[test]
 fn workspace_goal_rechecks_permissions_and_stops_after_completion() {
     let mut rows = vec![];
     for graph in [false, true] {
         let f = setup();
-        let cwd = f.home.path().canonicalize().unwrap();
-        let mut settings = f.read("config.json");
-        settings["projects"] = json!({(cwd.to_str().unwrap()):"trusted"});
-        settings["mid_turn_steering"] = false.into();
-        fs::write(cwd.join("config.json"), settings.to_string()).unwrap();
-        let args = if graph {
-            ["--terminal-program", GRAPH, "--allow-bash"]
-        } else {
-            ["--context-policy", "full", "--allow-bash"]
-        };
-        let mut t = terminal::Terminal::sized(&f, &args, 32, 120);
-        t.wait("Bash enabled");
+        let cwd = f.home.path();
+        let mut t = workspace(&f, graph);
         t.send("/goal --budget 100 check local proof\r");
         let mut first = f.request("/responses");
         let offer = body(&mut first)["tools"].clone();
@@ -425,4 +431,119 @@ fn system_goal_history() {
         }
     }
     design::observe("systemGoalHistory.json", &rows);
+}
+
+// Exercise one reserved batch. Journal records distinguish rejected calls
+// from absent calls; the files distinguish recorded attempts from effects.
+#[test]
+fn ordered_goal_batch() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for (status, expected) in [
+            ("complete", "complete"),
+            ("paused", "paused"),
+            ("blocked", "blocked"),
+            ("complete", "budget limited"),
+            ("complete", "usage limited"),
+        ] {
+            let f = setup();
+            let mut t = workspace(&f, graph);
+            let budget = if expected == "budget limited" {
+                27
+            } else {
+                100
+            };
+            t.send(&format!("/goal --budget {budget} inspect the batch\r"));
+            if status == "blocked" {
+                for _ in 0..2 {
+                    reply(
+                        f.request("/responses"),
+                        200,
+                        measured(text("still blocked")),
+                    );
+                }
+            }
+            let mut req = f.request("/responses");
+            assert_eq!(body(&mut req)["tools"][0]["name"], "bash");
+            let marker = |id: &str| {
+                let mut call = bash(&format!("printf ok > {id}"))["output"][0].clone();
+                call["call_id"] = json!(id);
+                call
+            };
+            let mut batch = update("stop", status);
+            let calls = batch["output"].as_array_mut().unwrap();
+            calls.insert(0, marker("before"));
+            calls.push(marker("late"));
+            calls.push(
+                json!({"type":"function_call","name":"get_goal","call_id":"read","arguments":"{}"}),
+            );
+            let other = if status == "complete" {
+                "paused"
+            } else {
+                "complete"
+            };
+            calls.push(update("replace", other)["output"][0].clone());
+            calls.push(marker("last"));
+            if expected == "usage limited" {
+                batch.as_object_mut().unwrap().remove("usage");
+            }
+            reply(req, 200, batch);
+            t.wait(&format!("Goal · {expected}"));
+            t.finish();
+            assert!(f.server.try_recv().unwrap().is_none());
+            let meta = metadata(&f);
+            let goal = &meta["thread_goal"];
+            assert_eq!(goal["status"], expected.replace(' ', "_"));
+            let journal = fs::read_to_string(session(&f).join("log/journal.jsonl")).unwrap();
+            let ends: Vec<Value> = journal
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|e| e["type"] == "tool_end")
+                .collect();
+            assert_eq!(
+                ends.iter()
+                    .map(|e| e["call_id"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                ["before", "stop", "late", "read", "replace", "last"]
+            );
+            let rejected = ends
+                .iter()
+                .filter(|e| {
+                    e["result"]
+                        .as_str()
+                        .unwrap()
+                        .contains("Goal work has stopped")
+                })
+                .count();
+            assert_eq!(rejected, 2);
+            let mut row = vec![
+                graph.into(),
+                // Encode the observed status, not the input scenario.
+                match goal["status"].as_str().unwrap() {
+                    "complete" => 0,
+                    "paused" => 1,
+                    "blocked" => 2,
+                    "budget_limited" => 3,
+                    "usage_limited" => 4,
+                    other => panic!("Unexpected goal status: {other}"),
+                },
+                meta["model_calls"].as_u64().unwrap(),
+                goal["tokens_used"].as_u64().unwrap(),
+                meta["tool_calls"].as_u64().unwrap(),
+                meta["bash_calls"].as_u64().unwrap(),
+                rejected as u64,
+            ];
+            for id in ["before", "late", "last"] {
+                let path = f.home.path().join(id);
+                let written = path.try_exists().unwrap();
+                if written {
+                    assert_eq!(fs::read_to_string(path).unwrap(), "ok");
+                }
+                assert_eq!(written, id == "before" && !expected.ends_with("limited"));
+                row.push(written.into());
+            }
+            rows.push(row);
+        }
+    }
+    design::observe("goalBatch.json", &rows);
 }

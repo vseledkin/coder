@@ -33,6 +33,12 @@ or a pause, you interrupt, or a limit is reached. The model is asked to verify
 the whole objective. A completion report is not independent proof of success.
 Review the results and file changes. A goal never enables Bash.
 
+If Bash is enabled, the order of calls in one reply matters. A command
+before an accepted stop can run. Later commands in that reply are skipped;
+stopping does not undo earlier changes. If the reply exhausts a goal token
+budget or lacks the usage needed to check it, Coder skips **all** Bash
+commands in that reply.
+
 | Command | Effect |
 |---|---|
 | `/goal` | Show the objective, status, active time and token usage locally, even during a full-screen reply. |

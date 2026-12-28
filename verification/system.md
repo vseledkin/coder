@@ -14,7 +14,7 @@ There are two different hierarchies. **Ownership** assigns one primary location 
 | Product | Sessions | Joined for disjoint foreground runs. Shared stores, resume, fork, writer contention and recovery remain local. |
 | Product | Identity | Local. Bind session identity to the authenticated connection and actual workspace across switches. |
 | Execution | Agent | Joined for a single active objective and its ordered calls. Connect edits, replacements, busy input and host completion policy. |
-| Execution | Tools | Goal tool offers observed. Derive dispatch authority for Bash, hooks, MCP and external agents at each effect. |
+| Execution | Tools | [Ordered goal batches](#ordered-goal-batches) with fixed Bash permission. Derive dispatch authority for Bash, hooks, MCP and external agents at each effect. |
 | Execution | Sigil | Joined for logical call admission, owner, visits and continuation. Prove actual interpreter frames refine those transitions. |
 | Execution | Sigil hosts | Local. Establish the reviewed program, host capability and profile at launch, across each host. |
 | Resources | Durability | Local. Break settlement into durable stages and handle uncertain external results. |
@@ -50,6 +50,16 @@ To review inventory drift, compare `verification/system-functions.txt` with `sys
 | [DeliverNext → BeginTurn](../benchmarks/sigil/coder.sgl) → [interpreter](../crates/sigil-runtime/src/text.rs) → `Session::reminder` and next request | `ticket_spec` uses the owner and a fresh activation. Site 0 and the session-indexed frame represent a logical request, not physical node IDs. Empty bindings abstract already prepared Full context. The mapping to real identifiers is still an assumption. |
 
 `systemGoalHistory` compares six runs (two engines × budgets 100, 54, 27). Columns are graph selector, token budget, observed wire count, persisted model calls, used units, completion and budget flags, one tool count per send, then the ordered journal projection. Codes: 10 user, 20 usage, 30 continuation, 40 successful graph exit. The tool names, objective, appended turn notes, input prefixes and lack of extra requests are checked at the Rust boundary. The graph exit is a fixture expectation, not a theorem about arbitrary interpreter exits. [Negative controls](check.sh) move a reminder before its receipt, insert a user prompt and double-post at a budget boundary. Existing `goalRuns`, `goalSpending`, `goalWorkspace` and `sigilGoalDenied` cover adjacent cases independently.
+
+## Ordered goal batches
+
+[GoalBatch](Coder/System/GoalBatch.lean) starts with a reserved, decoded reply for a live goal, one stable host grant and one usage sample. It models [agent::perform](../src/agent.rs), shared by native and [reviewed Sigil](../src/agent/loopback.rs). [Goal::tool](../src/goal.rs) previews settlement; it does not post a debit. A `tool_start` or `tool_end` can describe a rejection, not a process launch.
+
+- `dispatch_iff` requires both permission and an active preview. `limit_cut` excludes every Bash launch on budget exhaustion or missing budgeted usage, including calls *before* the update.
+- `ordered_cut` freezes the first accepted stop, successful reads and shell launches for any remaining calls. The loop can still record rejected results. `post_cut` projects the batch into a reachable pending session: one receipt advances the ledger once and neither engine admits another send. `witnesses` exercises the same order with and without a grant.
+- [The CLI test](../tests/cli/goal.rs) `goal::ordered_goal_batch` records `goalBatch.json` from ten terminal runs. Each row contains engine (0 native, 1 Sigil), saved status (0 complete, 1 paused, 2 blocked, 3 budget limited, 4 usage limited), model calls, used goal units, tool attempts, Bash executions, rejected goal operations and three file markers. The six calls are Bash, stop, Bash, read, conflicting update, Bash. Only the first marker may exist. Blocked uses two earlier progress replies. [Controls](check.sh) challenge both suppressed and permitted effects, limits and replacement of a blocker.
+
+This is a separate L3 interaction with L4 fixtures, not an expansion of the disjoint-session theorem to shared shell effects. It assumes successful reservation, valid normalized arguments and stable authority. It does not establish grant provenance, mid-batch revocation, crash recovery, successful completion of arbitrary commands or full Rust refinement.
 
 ## Assumption register for the foreground profile
 

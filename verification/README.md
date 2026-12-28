@@ -1358,10 +1358,10 @@ from the checked cache partition. [Sigil.Goal](Coder/Sigil/Goal.lean) joins
 that state to the finalized session ticket, queued input, cancellation, fresh
 activation, cumulative spending policy, and independent shell authority.
 The graph check compares the finalization and queue edges in `coder.sgl`.
-`goalRuns`, `goalControls`, `goalWorkspace`, `goalSpending` and
+`goalRuns`, `goalControls`, `goalWorkspace`, `goalBatch`, `goalSpending` and
 `sigilGoalDenied` come from [CLI tests](../tests/cli/goal.rs), not generated
 Lean input tables. The observations include HTTP payloads, saved usage, real
-PTY interrupts and a local shell marker. `pending_recovery_replays_only_unfinished_work`
+PTY interrupts and [ordered shell markers](system.md#ordered-goal-batches). `pending_recovery_replays_only_unfinished_work`
 checks once-only goal charges across four interruption points and two reopens.
 Negative controls include a direct jump to `ask`, double-counted cache reads,
 a late shell action after completion and a spending reset after resume.

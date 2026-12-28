@@ -143,6 +143,7 @@ core git_parity::worktree_removal_preserves_the_project_of_a_nested_checkout
 core goal::continuation_and_limits_use_the_real_session_ledger goalRuns
 core goal::goal_continuation_cannot_reset_session_spending goalSpending
 core goal::workspace_goal_rechecks_permissions_and_stops_after_completion goalWorkspace
+core goal::ordered_goal_batch goalBatch
 core goal::pause_edit_restart_resume_and_clear_are_local goalControls
 core goal::system_goal_history systemGoalHistory
 core goal::sigil_goal_cannot_acquire_shell_authority sigilGoalDenied
