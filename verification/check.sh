@@ -152,6 +152,8 @@ if printf '10000 9000 0 0 0 10 1 0 0 0 100000\n' | lake env lean --run VerifyUsa
     echo 'Expected Lean to reject a cache-blind journal price' >&2
     exit 1
 fi
+lake env python3 -B contract_probe.py > "$dir/contract-controls.log" ||
+    { cat "$dir/contract-controls.log"; exit 1; }
 python3 -B control_probe.py > "$dir/controlPool.json"
 echo controlPool >> "$dir/observations"
 cp Audit.lean "$dir/Replay.lean"
@@ -845,6 +847,8 @@ reject_changed_observation goalRule 'hiding an active goal on a narrow terminal'
     's/\[0,12,12,4,0\]/[0,12,12,0,0]/'
 reject_changed_observation goalRule 'dropping the objective from a wide terminal' \
     's/\[0,80,80,13,33\]/[0,80,80,13,0]/'
+reject_changed_observation goalRule 'showing an objective in place of a state that does not fit' \
+    's/\[3,24,24,4,0\]/[3,24,24,4,15]/'
 reject_changed_observation priceCompaction 'delayed Astra compaction at the lower input rate' \
     's/\[4,255617,1\]/[4,255617,0]/'
 reject_changed_observation compaction 'an unbilled refusal followed by another request' \

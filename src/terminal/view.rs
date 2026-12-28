@@ -439,11 +439,13 @@ impl Screen {
         };
         let room = w.saturating_sub(FRAME);
         let mut title = format!("Goal{SEPARATOR}{}", goal.status.label());
+        let mut left = room.saturating_sub(title.width() + SEPARATOR.width());
         if title.width() > room {
+            // An objective in place of the state would read as the state.
             title = "Goal".into();
+            left = 0;
         }
         let mut row = Row::from("── ".fg(color));
-        let left = room.saturating_sub(title.width() + SEPARATOR.width());
         row.push_span(title.fg(accent).bold());
         if left >= MIN_OBJECTIVE {
             // An objective can hold 4,000 characters over several lines.

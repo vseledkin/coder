@@ -59,6 +59,9 @@ fn goal_stays_above_the_input_at_every_width() {
                     .iter()
                     .find(|row| row.starts_with("── Goal"))
                     .unwrap_or_else(|| panic!("no goal at {width}: {frame:#?}"));
+                if !rule.contains(status.label()) {
+                    assert!(!rule.contains(" · "), "objective without state: {rule}");
+                }
                 if width >= 32 {
                     assert!(
                         rule.contains(&format!("Goal · {}", status.label())),

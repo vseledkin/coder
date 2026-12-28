@@ -219,7 +219,7 @@ prove: lean-verify-implementation-conform-to-model
 proof-index:
 	@mkdir -p target/verification
 	cd verification && lake build && CODER_PROOF_INDEX=../target/verification/proof-index.tsv lake env lean -DwarningAsError=true ProofIndex.lean
-	@echo 'See target/verification/proof-index.tsv'
+	@echo 'See target/verification/proof-index.tsv and target/verification/contract-index.tsv'
 
 .PHONY: check-guides
 check-docs: proof-index check-guides

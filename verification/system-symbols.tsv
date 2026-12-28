@@ -1798,7 +1798,7 @@ src/terminal/tests/attachments.rs::only_bound_clipboard_tokens_are_folded_and_re
 src/terminal/tests/attachments.rs::selecting_identical_history_text_does_not_submit_a_capture	test	0f8464271322f461a90889bfaeb3aac73319e58e52b75d1af7081410bed7e809
 src/terminal/tests/context.rs::discovered_windows	-	15683e45095b2304c61ad941986ec71ca32066e2a6d6a839b1ade1b31369719e
 src/terminal/tests/context.rs::ruler_window_matrix	test	774478b99395d7b57bd4f401173c4f1b729b9ca716465ff3c92182be66f07af5
-src/terminal/tests/goal.rs::goal_stays_above_the_input_at_every_width	test	3129f21ed9054afd6ebe4b53ad9164af7a2062e1477703878248aac6d0353e36
+src/terminal/tests/goal.rs::goal_stays_above_the_input_at_every_width	test	acfa9642b31e5a40ac3b478302ff634571b3d30b1f72377abc00155f4dcb63b4
 src/terminal/tests/goal.rs::observed	-	613bb0058d70d1a7b4a9f9e231baa3eca61a4784bbbbaa53eed0251f23311071
 src/terminal/tests/guides.rs::advertised	-	1f3934d60196ead89ce137a1e9f1fd3fdaa9b80060e5f53400500ee23304a703
 src/terminal/tests/guides.rs::advertised::commands	-	05e80a9de166eda8c2a5c75726c56dae9dfec30a39e206a094506dd5062289c9
@@ -1899,7 +1899,7 @@ src/terminal/view.rs::Screen::activity	-	d132df8dff413f6d586133ab02b4364a15647a3
 src/terminal/view.rs::Screen::composer	-	b6b4bd8e16a4691d136c5e14175b51fe54839c5c8c62d2a7776722b9fe976aa6
 src/terminal/view.rs::Screen::conversation	-	5249e30534d78b36852d870bc5cae641ebee3839c652ae99001916de1a143f4e
 src/terminal/view.rs::Screen::footer	-	d7cf08565e1d53adb1c8f10f1ff0fd1a5419978625035fd8d909b9543cfd7d05
-src/terminal/view.rs::Screen::input_rule	-	55958bdfbc69a11d3451c69cac6052a84a8fdd58b25a4f5d5cf482df1612de5c
+src/terminal/view.rs::Screen::input_rule	-	e3af52cfd1b30b84dd300d98cd7101349c69f2caa1ab39d362010ec2dbaf9eec
 src/terminal/view.rs::Screen::menu	-	f9e34785e3b93b27d34ab7dadaa8a6f8d948e6ac4556ef08b92142a3d26392dd
 src/terminal/view.rs::Screen::render	-	c2733bb457982b6e7ca9808f34cead9daf3db90c2d5ce105ecabafebffc9bf4f
 src/terminal/view.rs::ScrollAnchor::capture	-	f301479498199fe6172064f2c353b258827c140974277e194e5457382b22dbc9

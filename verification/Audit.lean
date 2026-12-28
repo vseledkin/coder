@@ -265,7 +265,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Compaction.feasible_budget, ``Compaction.default_fits,
   ``ContextUI.default_divider, ``ContextUI.reserve_before_divider, ``ContextUI.custom_divider,
   ``ContextUI.custom_reserve, ``ContextUI.countdown_fits, ``ContextUI.labels_disjoint,
-  ``ContextUI.goal_visible, ``ContextUI.goal_state_shown,
+  ``ContextUI.goal_visible, ``ContextUI.goal_state_shown, ``ContextUI.objective_needs_state,
   ``Compaction.protected_fields, ``Compaction.tools_fixed, ``Compaction.summary_fields, ``Compaction.accumulation,
   ``Compaction.main_turn, ``Compaction.split_crossing,
   ``Compaction.counts, ``Compaction.batch_counts, ``Compaction.failed_stable,

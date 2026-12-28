@@ -115,17 +115,17 @@ theorem labels_disjoint (w a b u z : Nat)
 
 /- The rule above the input names any current goal. Widths exclude the two
    leading strokes, the spaces around the text and one closing stroke. A
-   state that does not fit leaves the bare word. An objective needs at least
-   eight cells. Neither depends on the footer's price, model or menu. -/
+   state that does not fit leaves the bare word, without an objective that
+   could be mistaken for it. An objective needs at least eight cells. Neither depends on the footer's price, model or menu. -/
 structure GoalRule where
   title : Nat
   objective : Nat
 
 def goalRule (width state objective : Nat) : GoalRule :=
   let room := width - 5
-  let title := if 7 + state ≤ room then 7 + state else 4
-  let left := room - (title + 3)
-  ⟨title, if 8 ≤ left then 3 + min objective left else 0⟩
+  let left := room - (7 + state + 3)
+  ⟨if 7 + state ≤ room then 7 + state else 4,
+   if 8 ≤ left then 3 + min objective left else 0⟩
 
 -- The renderer draws no chat below twelve columns.
 theorem goal_visible (width state objective : Nat) (h : 12 ≤ width) :
@@ -138,6 +138,14 @@ theorem goal_state_shown (width state objective : Nat) (h : state + 12 ≤ width
     (goalRule width state objective).title = 7 + state := by
   have : 7 + state ≤ width - 5 := by omega
   simp [goalRule, this]
+
+theorem objective_needs_state (width state objective : Nat)
+    (h : (goalRule width state objective).objective ≠ 0) :
+    (goalRule width state objective).title = 7 + state := by
+  simp only [goalRule] at h ⊢
+  split at h
+  · split <;> omega
+  · contradiction
 
 -- Active, paused, blocked, usage limited, budget limited and complete, each
 -- with an empty draft and an open command menu. The objective has 30 cells.

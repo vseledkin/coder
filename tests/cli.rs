@@ -18,6 +18,8 @@ mod compaction;
 mod context_policy;
 #[path = "cli/copilot.rs"]
 mod copilot;
+#[path = "cli/delivery.rs"]
+mod delivery;
 #[path = "cli/design.rs"]
 mod design;
 #[path = "cli/docs.rs"]
