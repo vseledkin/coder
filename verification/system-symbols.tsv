@@ -382,8 +382,8 @@ crates/sigil-runtime/src/summary.rs::super :: Run < \'a , \'_ >::manual	-	543d78
 crates/sigil-runtime/src/summary.rs::supports	-	3154fa74373dd8f2d2460b25b33e390a7ae38845daadffd6bded1a68a79c09a0
 crates/sigil-runtime/src/tests.rs::adapter_notifications_bracket_dispatch_and_cannot_replace_its_error	test	f1ece31761d781439d1980cd2e8760d6ad04ab55d8b98eb20611edd4ca74ccff
 crates/sigil-runtime/src/tests.rs::adapter_notifications_bracket_dispatch_and_cannot_replace_its_error::<Host < \'_ > as Adapter>::perform	test	5fa59f65c39d9ce8ad53661a907dd208f2fefc90fad85d97434e4b3a4074ec82
-crates/sigil-runtime/src/tests.rs::endless_goal_stops_at_the_first_of_two_limits	test	8ce747449453338aaf97ee38225fa537201f08b011226f8ac0800a9f6ba775f5
-crates/sigil-runtime/src/tests.rs::endless_goal_stops_at_the_first_of_two_limits::<Host as Adapter>::perform	test	7edf0981ad9a78e3e24009ea71901364bce980c939060705214a89aaf7e7dc7d
+crates/sigil-runtime/src/tests.rs::endless_goal_reaches_the_largest_turn_bound	test	25d36062dc5652c5c78251929d44918517539f6f0d7bd7092a1a2aa63ae0da6d
+crates/sigil-runtime/src/tests.rs::endless_goal_reaches_the_largest_turn_bound::<Host as Adapter>::perform	test	7edf0981ad9a78e3e24009ea71901364bce980c939060705214a89aaf7e7dc7d
 crates/sigil-runtime/src/tests.rs::input	-	d96b25dea007e274807fbd3cf3e90c68930dee548312965addc64e34d158c6d7
 crates/sigil-runtime/src/tests.rs::nested_visits_close_inside_out_without_changing_scripted_reports	test	9826d49f1bb5b0c617dbb151191153e0f3399c58341bfc2051bb3d3e46952797
 crates/sigil-runtime/src/tests.rs::observer_panic_does_not_interrupt_scripted_execution	test	9a4f8ba6d154dc560a62b43edbac487c8f980d8553d976d777ba4e397d6217de
