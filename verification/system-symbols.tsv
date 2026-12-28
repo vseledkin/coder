@@ -804,7 +804,7 @@ src/console.rs::Console < \'_ >::fresh	-	443317963d5e97c5eb8e9bc5e73f2d3841ce75d
 src/console.rs::Console < \'_ >::login	-	7156da60e91e6b27a4685f6a59b3e891e2fc3ea31530a828e7bfe8810f7206bb
 src/console.rs::Console < \'_ >::new_session	-	18fa72ce9225e84bc8799749417f0ae60c7175dd374a41a16969b57e6d80a278
 src/console.rs::Console < \'_ >::slash	-	9c9c829e0490287a1c7f3324ab9fec8e06d6715c84bc81c8caa06cb961a06b88
-src/console.rs::Console < \'_ >::turn	-	6908c3fbef962bca155450bc4ee623ea8eccabff551301e95c85fbf0f858e5c2
+src/console.rs::Console < \'_ >::turn	-	331db3b62d7c6c1cf3e2fd8098feac98155b6c2216ab4d47b208f0016453b483
 src/console.rs::is_command	-	52cd2ca423b40f984f7b2c704f87b674cd9fab5fbbbe9c2427b03c439e799640
 src/console.rs::run	-	e8c65761badcc94d92936ec099fc3eb0d14cd06967c5911b6be63d8c64e94bfc
 src/console/antigravity.rs::Active::select	-	859d976eac76728d9a5731390ccea89f843c593eacd72e5ea9f6edbbbfa95530
