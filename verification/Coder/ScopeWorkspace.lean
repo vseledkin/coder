@@ -166,3 +166,30 @@ open Coder.ScopeWorkspace in
 def Coder.scopeSessions : List (List Nat) :=
   [sessionRow 0 false, sessionRow 0 true, sessionRow 1 false,
    sessionRow 1 true, sessionRow 1 false]
+
+
+namespace Coder.ScopeWorkspace
+
+-- Header distances are logical points; the Dock inset is measured in image
+-- pixels and already present in the ICNS, never added to the wordmark.
+def brandLeft : Option Nat → Nat
+  | none => 6
+  | some right => max 78 (right + 12)
+
+theorem clears_buttons (right : Nat) : right + 12 ≤ brandLeft (some right) := by
+  exact Nat.le_max_right _ _
+
+def iconTop (mac : Bool) (side : Nat) := if mac then side * 100 / 1024 else 0
+
+theorem dock_grid (scale : Nat) : iconTop true (512 * scale) = 50 * scale := by
+  simp [iconTop]; omega
+
+end Coder.ScopeWorkspace
+
+open Coder.ScopeWorkspace in
+def Coder.scopeHeader : List (List Nat) :=
+  let icons := [false, true].map fun mac =>
+    let side := if mac then 512 else 256
+    [mac.toNat, side, iconTop mac side]
+  let offsets := [none, some 58, some 82].map fun edge => [2, edge.getD 0, brandLeft edge]
+  icons ++ offsets ++ [880,1400].map fun width => [width,48 / 2,34]

@@ -183,10 +183,15 @@ impl<'a> Local<'a> {
         http: Transport<'a>,
         grant: ToolGrant,
     ) -> Self {
-        let tools = match grant {
-            ToolGrant::Denied => vec![],
-            ToolGrant::Fixture | ToolGrant::Workspace => vec![crate::shell::spec()],
+        let mut tools = match grant {
+            ToolGrant::Denied | ToolGrant::Goal => vec![],
+            ToolGrant::Fixture | ToolGrant::Workspace | ToolGrant::WorkspaceGoal => {
+                vec![crate::shell::spec()]
+            }
         };
+        if grant.has_goal() {
+            tools.extend(crate::goal::tools());
+        }
         Self {
             binding,
             settings,
@@ -217,6 +222,21 @@ impl<'a> Local<'a> {
         }
     }
 
+    // Check the existing session binding at each effect. A goal cannot
+    // change the shell grant seen by the workspace validator or Scope.
+    fn permissions(control: &Control, route: &Route, s: &Session) -> Result<ToolGrant> {
+        let grant = crate::program::check_session(control, route, s)?;
+        Ok(if s.goal.as_ref().is_some_and(crate::goal::Goal::active) {
+            ensure!(
+                control.interactive && control.acp.is_none(),
+                "Goals require a terminal session"
+            );
+            grant.with_goal()
+        } else {
+            grant
+        })
+    }
+
     fn open(&mut self, prompt: &str, manual: bool) -> Result<()> {
         ensure!(self.phase == Phase::Unopened, "Invalid task binding");
         let (path, settings) = match &mut self.binding {
@@ -238,14 +258,17 @@ impl<'a> Local<'a> {
                 ensure!(
                     !manual
                         && prompt.is_empty()
-                        && self.grant
-                            == crate::program::check_session(self.control, self.http.route, s)?,
+                        && self.grant == Self::permissions(self.control, self.http.route, s)?,
                     "Invalid native session binding"
                 );
                 self.http.configure_session(s)?;
                 super::prepare_context(s, self.control.context_policy);
-                self.http
-                    .configure_steering(&s.record.config["mid_turn_steering"]);
+                if self.grant.has_goal() {
+                    self.http.configure_steering(&Value::Bool(false));
+                } else {
+                    self.http
+                        .configure_steering(&s.record.config["mid_turn_steering"]);
+                }
                 self.progress = Progress::new(s);
                 self.phase = Phase::Idle;
                 return Ok(());
@@ -367,7 +390,7 @@ impl<'a> Local<'a> {
             ensure!(*grant == self.grant, "Unexpected Sigil tool grant");
             if native {
                 ensure!(
-                    *grant == crate::program::check_session(self.control, route, s)?,
+                    *grant == Self::permissions(self.control, route, s)?,
                     "Sigil session grant changed"
                 );
             }
@@ -606,7 +629,14 @@ impl<'a> Local<'a> {
                 let reply = self.received.take().context("No new response")?;
                 let (category, discarded) = reply.refusal_metadata();
                 let mut turn = match reply.decode(&s.items, &mut s.anthropic_ends) {
-                    Ok(t) if t.calls.is_empty() || !self.tools.is_empty() => {
+                    Ok(t)
+                        if t.calls.is_empty()
+                            || (!self.tools.is_empty()
+                                && (self.grant != ToolGrant::Goal
+                                    || t.calls.iter().all(|c| {
+                                        matches!(c.name.as_str(), "get_goal" | "update_goal")
+                                    }))) =>
+                    {
                         if t.calls.iter().any(|c| !self.seen.insert(c.id.clone())) {
                             let message = "Duplicate tool call ID";
                             self.invalid = Some(message);
@@ -725,7 +755,11 @@ impl<'a> Local<'a> {
                 self.control.check()?;
             }
             (Phase::Closed, Action::DeliverNext) if self.answer.is_some() => {
-                if self.control.queue().is_some()
+                if self.grant.has_goal() {
+                    if !super::continue_goal(s, route, self.control)? {
+                        return Ok(Observation::Skip);
+                    }
+                } else if self.control.queue().is_some()
                     || !super::deliver_queue(
                         self.control,
                         s,
@@ -760,7 +794,12 @@ impl<'a> Local<'a> {
             (Phase::Reserved, Action::Perform { grant }) => {
                 let dispatch = match grant {
                     ToolGrant::Fixture if !native => crate::shell::fixture,
-                    ToolGrant::Workspace if native => crate::shell::call,
+                    ToolGrant::Workspace | ToolGrant::WorkspaceGoal if native => crate::shell::call,
+                    ToolGrant::Goal if native => {
+                        |_: &str, _: &str, _: Option<&Path>, _: &Control, _: Option<&Path>| {
+                            crate::shell::Outcome::skipped("No workspace grant".into())
+                        }
+                    }
                     _ => bail!("No dispatcher for this Sigil tool grant"),
                 };
                 let token = self.reservation.take().context("No durable reservation")?;
@@ -805,6 +844,14 @@ impl<'a> Local<'a> {
                     && (!complete || visible);
                 s.finish_turn(route, turn.items, &usage, done)?;
                 self.finalization = finalize.then_some((end, done, usage));
+                if self.grant.has_goal()
+                    && !done
+                    && !s.goal.as_ref().is_some_and(crate::goal::Goal::active)
+                {
+                    self.phase = Phase::Closed;
+                    self.answer = Some(turn.text.clone());
+                    return Ok(Observation::GoalStopped(turn.text));
+                }
                 if done {
                     self.phase = Phase::Closed;
                     self.answer = Some(turn.text.clone());
@@ -923,6 +970,7 @@ pub(crate) fn run_session(
             grant,
         )
     });
+    let grant = Local::permissions(control, route, session)?;
     let mut local = Local::new(Binding::Borrowed(session), settings, control, http, grant);
     // OpenSession binds the existing transcript. No prompt data enters the graph.
     let report = match tap {

@@ -560,9 +560,9 @@ def runs : List (String × List String) :=
   , typed [.key 'q', .space 0, .space 10, .escape]
   , typed [.space 0, .space 10, .tick 311, .final "привет мир".toList] {submit := false} ]
 
-example : runs =
+theorem composer_runs : runs =
     [("", ["fixx привет мир"]), ("a  ", []), ("q", []), ("привет мир", [])] := by
-  native_decide
+  decide +kernel
 
 end Coder.Voice
 

@@ -26,3 +26,17 @@ def observations :=
 end Coder.BuildReuse
 
 def Coder.buildReuse := Coder.BuildReuse.observations
+
+namespace Coder.Install
+
+/-- Invocation counts in CLI, voice, Scope order. Make coalesces shared prerequisites. -/
+def counts (full voice scope : Bool) : List Nat :=
+  [full.toNat, (full || voice).toNat, (full || scope).toNat]
+
+theorem complete (voice scope : Bool) : counts true voice scope = [1,1,1] := rfl
+
+end Coder.Install
+
+open Coder.Install in
+def Coder.installPlan := [counts true false false, counts false true false,
+  counts false false true, counts true true true]

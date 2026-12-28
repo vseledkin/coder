@@ -18,6 +18,49 @@ execution, including when you invoke it during an answer. Repeating it
 reopens the window without restarting the feed. Native chats and `--scope off`
 open Sessions only. The command never sends a prompt or grants Bash access.
 
+## Work toward a goal
+
+Set one objective for the current conversation. For example, in a chat with
+Bash already enabled:
+
+```text
+/goal Reproduce the parser failure, fix it and run the parser tests.
+```
+
+This starts work immediately and **can make multiple paid requests**. Coder
+continues after a progress reply until the model reports completion, a blocker
+or a pause, you interrupt, or a limit is reached. The model is asked to verify
+the whole objective. A completion report is not independent proof of success.
+Review the results and file changes. A goal never enables Bash.
+
+| Command | Effect |
+|---|---|
+| `/goal` | Show the objective, status, active time and token usage locally, even during a full-screen reply. |
+| `/goal pause` | Pause the run. In full-screen chat, Esc or Ctrl+C also interrupts it. |
+| `/goal edit` | Edit the current objective. In plain mode use `/goal edit NEW OBJECTIVE`. Editing keeps usage; a paused goal stays paused. |
+| `/goal resume` | Explicitly continue a paused, blocked or usage-limited goal. |
+| `/goal clear` | Remove the current goal, not the chat history or file changes. |
+| `/goal --budget 20000 OBJECTIVE` | Start with a positive token budget. |
+
+Replacing an unfinished goal asks for confirmation in full-screen chat. In
+plain mode clear it first. Reopening a session never starts work by itself;
+use `/goal resume`. A fork does not inherit an active run. A blocked run can
+be retried after the obstacle is removed. The model should report `blocked`
+only after the same obstacle persists through three consecutive goal turns.
+
+The token budget counts new input, including cache writes, plus output.
+Reported cache reads are excluded. With unknown cache reads Coder counts
+all input and marks the estimate. Missing usage stops a budgeted run. The
+limit is checked **after each reply**, so one reply can exceed it. A goal
+that exhausted its budget needs a new goal. `--max-cost-usd` still applies
+to the whole session. `--max-turns` covers the run, not each continuation;
+the default goal run allows 64 model steps. Text waiting after a progress
+reply takes priority over automatic continuation.
+
+Use this command in native or [Sigil terminal chats](sigil.md#goals).
+It is not forwarded to Google Antigravity, and `-p` is not a slash-command
+interpreter.
+
 ## Read the screen
 
 Run `coder` in a terminal for the full-screen conversation. The header shows

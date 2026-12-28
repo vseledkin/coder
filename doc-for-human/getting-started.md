@@ -35,9 +35,10 @@ from the repository root:
 make install
 ```
 
-Cargo installs `coder` and `coder-voice` in `~/.cargo/bin/` by default.
+Cargo installs `coder`, `coder-voice` and `coder-scope` in `~/.cargo/bin/` by default.
 If Homebrew also provides `coder`, run `~/.cargo/bin/coder` to use this build.
-`make install-voice` installs just the [voice helper](voice.md).
+Use `make install-voice` for just the [voice helper](voice.md) or
+`make install-scope` for just the [desktop viewer](coder-scope.md).
 
 ## First launch
 

@@ -102,7 +102,7 @@ amount of detected speech before decoding a file once.
 
 ## Required local isolation
 
-`make install` builds both `coder` and `coder-voice`. The helper implements
+`make install` includes `coder-voice` alongside `coder` and `coder-scope`. The helper implements
 [Inworld Voice Isolator v1 realtime](https://github.com/inworld-ai/voice-isolator)
 in Rust. It shares the GGML primitives provided by `whisper-rs` with Whisper.
 There is no separate inference service or worker executable.

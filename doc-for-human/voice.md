@@ -198,7 +198,7 @@ Add a `voice` object to `~/.coder/config.json`. Every field is optional.
 ## Requirements and troubleshooting
 
 - Voice input needs the `coder-voice` helper next to `coder` or on your
-  `PATH`. From a checkout, `make install` installs both with Cargo. To add
+  `PATH`. From a checkout, `make install` includes the voice helper. To add
   just the helper, run `make install-voice`. Both enable Metal on macOS.
   Building needs CMake, plus pkg-config and `libasound2-dev` on Linux
   (`alsa-lib-devel` on Fedora). Check `~/.cargo/bin/coder-voice --version`.

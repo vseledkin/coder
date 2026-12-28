@@ -54,11 +54,11 @@ help:
 		'  make untrust        Skip project instructions in agent tasks' \
 		'  make logout-openai  Remove the saved OpenAI key' \
 		'  make logout         Sign out of ChatGPT' \
-		'  make install-scope Install the optional Coder Scope desktop viewer' \
+		'  make install-scope  Install just the Coder Scope desktop viewer' \
 		'  make scope-live     Watch two tool-free interpreter fixtures in Scope' \
 		'  make scope          Open the native offline Sigil viewer' \
 		'  make build          Build the CLI with MBX' \
-		'  make install        Install coder and coder-voice with Cargo' \
+		'  make install        Install coder, coder-voice and coder-scope with Cargo' \
 		'  make install-voice  Install just the speech helper (Metal on macOS)' \
 		'  make licenses       Check license policy and generate dependency notices' \
 		'  make dist           Build the native release archive with notices' \
@@ -107,7 +107,7 @@ install-voice:
 	@set -eu; key=$$(cksum < voice/native/whisper.cmake | cut -d' ' -f1); \
 	$(CARGO) install --path voice --target-dir "$${CARGO_TARGET_DIR:-target}/voice-$$key" --locked $(if $(filter Darwin,$(shell uname -s)),--features metal)
 
-install: install-voice
+install: install-voice install-scope
 	$(CARGO) install --path . --locked
 
 licenses:

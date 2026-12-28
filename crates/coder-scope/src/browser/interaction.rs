@@ -498,6 +498,10 @@ fn sessions_only_show_graphs_from_terminals() {
             .filter(|(_, label)| labels.contains(label))
             .collect();
         assert_eq!(shown.len(), 1, "{labels:?}");
+        assert_eq!(
+            labels.contains(&"Live graphs require a local Sigil program."),
+            shown[0].0 == 0
+        );
         assert_eq!(labels.contains(&"Program"), shown[0].0 == 2);
         assert_eq!(labels.contains(&"Activity"), shown[0].0 == 2);
         assert_eq!(

@@ -123,6 +123,10 @@ impl Console<'_> {
             terminal::status(s, route, self.store);
             return Ok(false);
         }
+        if line == "/coderscope" {
+            crate::coderscope::browse(self.store, "")?;
+            return Ok(true);
+        }
         if matches!(line, "/model-info" | "/status" | "/help") {
             ui_println!(
                 "{LABEL} · {}. /model changes the model; /usage and /compact require support from agy. Coder does not meter this session.",

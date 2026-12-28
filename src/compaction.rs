@@ -638,6 +638,10 @@ fn admit(
 ) -> Result<Request> {
     control.check()?;
     agent::check_cost(s, control)?;
+    ensure!(
+        !s.goal.as_ref().is_some_and(crate::goal::Goal::ended),
+        "Goal stopped before the next summary part"
+    );
     let input = [message(&http.route.provider, "user", prompt)];
     let mut cap = http.output_cap.unwrap_or(16384);
     if let Some(window) = window {

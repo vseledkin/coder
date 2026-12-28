@@ -331,8 +331,18 @@ impl Host<'_> {
                 if t != self.turns {
                     return Err("SG103");
                 }
+                // A goal status tool still follows Reserve → Perform → Finish.
+                // Only a host with an explicit goal grant can end the run here.
+                let mut r = r;
                 let answer = if let Some(host) = self.adapter.as_deref_mut() {
                     match (r, host.perform(Action::Finish)?) {
+                        (
+                            Reply::Tools | Reply::Cutoff | Reply::Empty,
+                            Observation::GoalStopped(text),
+                        ) if grants.tools.has_goal() => {
+                            r = Reply::Answer;
+                            Some(text)
+                        }
                         (Reply::Answer, Observation::Answer(text)) => Some(text),
                         (
                             Reply::Cutoff | Reply::Recall | Reply::Tools | Reply::Empty,

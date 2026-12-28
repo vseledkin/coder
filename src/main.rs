@@ -18,6 +18,7 @@ mod console;
 mod control;
 mod conversion;
 mod git;
+mod goal;
 mod hints;
 mod history;
 mod hooks;

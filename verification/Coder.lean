@@ -27,6 +27,7 @@ import Coder.ConfigMigration
 import Coder.Pareto
 import Coder.WorkPlanner
 import Coder.Sigil.Consistency
+import Coder.Sigil.Goal
 import Coder.Sigil.Compaction
 import Coder.Sigil.Replay
 import Coder.Sigil.Frames

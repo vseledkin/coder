@@ -10,7 +10,7 @@ make lean-verify-implementation-conform-to-model
 
 | Command | What a pass establishes |
 |---|---|
-| `make lean-verify-model` | Lean builds the design, evaluates the product scenarios and audits the listed theorems for unexpected axioms. This works without Cargo, tests or Rust sources. |
+| `make lean-verify-model` | Lean builds the design, evaluates the product scenarios and audits the imported model theorems for unexpected axioms. This works without Cargo, tests or Rust sources. |
 | `make lean-verify-implementation-conform-to-model` | The implementation passes the checked test plan. Lean checks the model proofs, the measured behavior, selected source files and the rejection of deliberate changes. This command works on its own. |
 
 The implementation gate requires [MBX](../doc-for-agent/build-acceleration.md), Python 3.11+ and OpenSSH with `ssh-keygen -Y`.
@@ -35,6 +35,29 @@ an unsigned native executable with the release flags and checks its Mach-O
 architecture. It rejects local symbols and private path markers. This check
 does not sign, upload or promote the CI build. The job summary reports whether
 Freehand was present and confirms rejection of a changed prediction. A standard checkout omits the optional reference tree.
+
+## Proof coverage and gaps
+
+[Audit.lean](Audit.lean) checks that every `.lean` file below `Coder/` is
+imported by the root model. It checks transitive axioms of all imported
+model theorems, including private and generated theorems, in addition to
+the explicit registration list. It rejects model axioms. This is a check
+on the **Lean inventory**, not a claim that every Rust function is modeled.
+The [component models](#component-models) and [replay boundary](#replay-and-trust-boundary)
+describe the assumptions. For example:
+
+| Boundary | Joined models | Not established by these proofs |
+|---|---|---|
+| CLI → interactive session → inference | `Product`, `Design`, `Agent`, `Transport`, `Interactive` | Every CLI combination, provider implementation or network schedule |
+| Goal → request → next visit | `Goal`, `Sigil.Goal`, `Sigil.Activation`, `Sigil.Queue`, `Spending` | Quality of a model's work, truthful completion or eventual progress |
+| Goal → tools → recovery | `Sigil.Goal`, `Sigil.Session`, `Sigil.TerminalAgent`, `Sigil.ToolCut`, `BashGrants` | Arbitrary process effects or crash-atomicity of the OS |
+| Usage → compaction → billing | `ProviderCache`, `CachePricing`, `Accounting`, `Billing`, `Sigil.Compaction` | Actual provider tariffs, cache availability or future dollar charges |
+| Credentials → connections → provider selection | `Login`, `Connection`, `Discovery`, `AgentPicker`, `Switch` | OAuth services or external ACP agent internals |
+| Terminal → editor, voice and Scope | `Draft`, `Terminal`, `Voice`, `ScopeAttach`, `ScopeDispatch`, `ScopeWorkspace` | All event interleavings, native window behavior or speech recognition |
+
+Source comparisons cover selected Rust files and graph fragments; integration
+receipts are finite observations. An imported module, a compiler-generated
+theorem, or a passing test alone is not a function-level correctness proof.
 
 ## Provider cache is part of every cost comparison
 
@@ -1315,6 +1338,27 @@ all 32 combinations; the negative control admits a missing link. The Rust
 adapter tests separately check the link-only worker file, malformed and
 private-only inputs and exact model selection. Live authentication and provider
 availability are external checks, not assumptions verified by the fixture.
+
+## Goal conformance
+
+[Goal](Coder/Goal.lean) defines status transitions and computes token units
+from the checked cache partition. [Sigil.Goal](Coder/Sigil/Goal.lean) joins
+that state to the finalized session ticket, queued input, cancellation, fresh
+activation, cumulative spending policy, and independent shell authority.
+The graph check compares the finalization and queue edges in `coder.sgl`.
+`goalRuns`, `goalControls`, `goalWorkspace`, `goalSpending` and
+`sigilGoalDenied` come from [CLI tests](../tests/cli/goal.rs), not generated
+Lean input tables. The observations include HTTP payloads, saved usage, real
+PTY interrupts and a local shell marker. `pending_recovery_replays_only_unfinished_work`
+checks once-only goal charges across four interruption points and two reopens.
+Negative controls include a direct jump to `ask`, double-counted cache reads,
+a late shell action after completion and a spending reset after resume.
+
+The model uses natural-number counters within the Rust counter range. It
+assumes one lock owner, validated provider usage and successful persistence
+except at modeled recovery cuts. The host checks the minimum turn count for
+`blocked`; only the model can assess whether the same obstacle persisted.
+A tool reports its status, not a proof of the requested objective.
 
 ## Sigil and Coder consistency
 

@@ -16,6 +16,10 @@ scope-window.workspace = true
 rustix = { version = "1", features = ["fs", "process"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+
 [dev-dependencies]
 sigil-runtime.workspace = true
 tempfile = "3"

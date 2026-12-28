@@ -7,7 +7,7 @@
 
 use crate::{Input, Profile, Program, Report, Script};
 
-/// Shell access supplied by the host and restricted by each agent.
+/// Tool access supplied by the host and restricted by each agent.
 ///
 /// Only agents declaring `workspace.shell?` retain their caller's grant.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,6 +19,26 @@ pub enum ToolGrant {
     Fixture,
     /// Allow the host's workspace shell dispatcher.
     Workspace,
+    /// Session goal operations only. No shell or fixture dispatch.
+    Goal,
+    /// Session goal operations plus an independently authorized workspace shell.
+    WorkspaceGoal,
+}
+
+impl ToolGrant {
+    /// Goal management never promotes a denied shell or an offline fixture.
+    pub fn with_goal(self) -> Self {
+        match self {
+            Self::Denied => Self::Goal,
+            Self::Workspace => Self::WorkspaceGoal,
+            other => other,
+        }
+    }
+
+    /// Whether a host may signal the end of a foreground goal run.
+    pub fn has_goal(self) -> bool {
+        matches!(self, Self::Goal | Self::WorkspaceGoal)
+    }
 }
 
 /// A single selected primitive at the host boundary.
@@ -96,7 +116,7 @@ pub enum Observation {
     Recall,
     Overflow,
     Skip,
-    /// Ordinary queued input was appended after the answer.
+    /// Queued input or a host goal reminder was appended after the answer.
     Delivered,
     /// The selected operation did not produce a usable result.
     Blocked,
@@ -109,6 +129,8 @@ pub enum Observation {
     Refusal,
     Unusable,
     Answer(String),
+    /// The host settled a goal status or budget at this reply boundary.
+    GoalStopped(String),
 }
 
 /// The dispatch state of an admitted graph visit.

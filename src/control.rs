@@ -351,6 +351,20 @@ impl Control {
                 .map(|note| Input::from(note.to_owned())),
         );
     }
+    /// Yield to queued user input before another autonomous continuation.
+    pub(crate) fn goal_waiting(&self) -> bool {
+        if let Some(q) = self.queue() {
+            return !q.lines().is_empty();
+        }
+        let mut pending = self.pending.borrow_mut();
+        if pending.is_empty()
+            && let Some(input) = self.input.as_ref().and_then(|rx| rx.try_recv().ok())
+        {
+            pending.push_back(input);
+        }
+        !pending.is_empty()
+    }
+
     pub fn can_steer(&self) -> bool {
         (self.fixture_steering
             || self.tty && self.interactive

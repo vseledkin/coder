@@ -459,6 +459,8 @@ impl Screen {
             "! shell · the model sees the output · !! keeps it private".into()
         } else if let Some(hint) = self.voice_hint() {
             hint.into()
+        } else if let Some(goal) = self.status.live.as_ref().and_then(|s| s.goal.as_ref()) {
+            format!("Goal · {} · /goal", goal.status.label())
         } else if self.busy.is_some() {
             "enter queues a message".into()
         } else {

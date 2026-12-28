@@ -130,6 +130,13 @@ fn shared_model_routes_by_login_and_preserves_parked_history() {
     t.send("\x1b[B\r");
     t.wait("Google manages this chat");
     t.wait("shortcuts");
+    let mut window = scope_window::Lease::acquire(f.home.path())
+        .unwrap()
+        .unwrap();
+    t.send("/coderscope\r");
+    t.wait("Live graphs require a local Sigil program");
+    t.wait("Requested Sessions refresh");
+    assert!(window.requested());
     t.send("/compact\r");
     t.wait("Command not offered");
     t.send("agent only\r");

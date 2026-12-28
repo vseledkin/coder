@@ -16,6 +16,7 @@ fn opens_sessions_locally_from_console_and_subcommand() {
     fs::write(home.join("config.json"), b"not a valid configuration").unwrap();
     let out = f.cmd(&["coderscope"]).env("PATH", home).output().unwrap();
     assert!(out.status.success());
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("no live graph"));
     assert!(window.requested());
     assert!(!home.join("sessions").exists());
     assert!(!home.join("unsafe").exists());
@@ -40,9 +41,59 @@ fn opens_sessions_locally_from_console_and_subcommand() {
         .spawn()
         .unwrap();
     writeln!(chat.stdin.take().unwrap(), "/coderscope\n/quit").unwrap();
-    let _ = success(chat);
+    let output = success(chat);
+    assert!(output.contains("Live graphs require a local Sigil program"));
     assert!(window.requested());
     assert!(f.server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn explains_sessions_only_after_hello_and_during_a_reply() {
+    let mut rows = vec![];
+    for busy in [false, true] {
+        let f = Fixture::new();
+        let home = f.home.path();
+        fs::set_permissions(home, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut window = scope_window::Lease::acquire(home).unwrap().unwrap();
+        let config = json!({"api_base": f.base, "auth":"none", "session_titles":"off"});
+        fs::write(home.join("config.json"), config.to_string()).unwrap();
+        let mut t = terminal::Terminal::sized(&f, &[], 28, 104);
+        t.wait("Ask anything");
+        t.send("hello\r");
+        let mut pending = Some(f.request("/responses"));
+        if !busy {
+            reply(pending.take().unwrap(), 200, text("hello back"));
+            t.wait("hello back");
+            t.wait("shortcuts");
+        }
+        t.send("/coderscope\r");
+        t.wait("Requested Sessions refresh");
+        let screen = t.visible();
+        let explained = screen.contains("no live graph")
+            && screen.contains("browse saved sessions")
+            && screen.contains("Live graphs require a local Sigil program");
+        let launch =
+            screen.contains("coder --session-program benchmarks/sigil/coder.sgl --scope on");
+        if let Some(request) = pending {
+            reply(request, 200, text("hello back"));
+            t.wait("hello back");
+            t.wait("shortcuts");
+        }
+        let output = t.finish();
+        let focused = window.requested();
+        let attached = output.contains("Live Scope relay attached");
+        let extra_request = f.server.try_recv().unwrap().is_some();
+        assert!(focused && explained && launch && !attached && !extra_request);
+        rows.push(vec![
+            busy.into(),
+            focused.into(),
+            explained.into(),
+            launch.into(),
+            attached.into(),
+            extra_request.into(),
+        ]);
+    }
+    super::design::observe("scopeGuidance.json", &rows);
 }
 
 #[test]

@@ -2,13 +2,41 @@ import Coder
 import Lean
 
 open Lean in
+private def checkTrust (n : Name) (report : Bool) : CoreM Unit := do
+  let axioms ← collectAxioms n
+  if report then IO.println s!"{n} depends on {axioms}"
+  for a in axioms do
+    unless [``propext, ``Quot.sound, ``Classical.choice].contains a do
+      throwError "{n} depends on unexpected axiom {a}"
+
+open Lean in
 def audit (names : List Name) : CoreM Unit := do
-  for n in names do
-    let axioms ← collectAxioms n
-    IO.println s!"{n} depends on {axioms}"
-    for a in axioms do
-      unless [``propext, ``Quot.sound, ``Classical.choice].contains a do
-        throwError "{n} depends on unexpected axiom {a}"
+  for n in names do checkTrust n true
+
+-- A curated list pins the names we depend on. Independently audit every
+-- imported model theorem, including private helpers and generated lemmas.
+-- Both gates run from verification/, including replay from an evidence dir.
+open Lean in
+set_option maxHeartbeats 5000000 in
+run_cmd Lean.Elab.Command.liftCoreM do
+  let env ← getEnv
+  for file in ← ("Coder" : System.FilePath).walkDir do
+    if file.extension == some "lean" then
+      let name := (file.withExtension "").components.foldl Name.str Name.anonymous
+      unless (env.getModuleIdx? name).isSome do
+        throwError "Model not imported by Coder: {name}"
+  let mut count := 0
+  let mut modules := 0
+  for name in env.header.moduleNames, data in env.header.moduleData do
+    if (`Coder).isPrefixOf name then
+      modules := modules + 1
+      for info in data.constants do
+        if let .thmInfo t := info then
+          count := count + 1
+          checkTrust t.name false
+        if let .axiomInfo ax := info then
+          throwError "Unexpected model axiom {ax.name} in {name}"
+  IO.println s!"Audited {count} theorem declarations in {modules} imported model modules."
 
 namespace SourceCheck
 open Lean Elab Tactic Meta
@@ -59,7 +87,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Trajectory.no_unregistered, ``Trajectory.pass_requires_grading, ``Trajectory.cleanup_safe,
   ``Trajectory.codex_requires_link, ``Trajectory.guard_required,
   ``TaskRegistry.validated_only, ``TaskRegistry.all_members,
-  ``BuildReuse.local_hits, ``BuildReuse.no_hit,
+  ``BuildReuse.local_hits, ``BuildReuse.no_hit, ``Install.complete,
   ``UsageRepair.missing, ``UsageRepair.exactly_once,
   ``SchedulerRepair.stale, ``SchedulerRepair.once, ``SchedulerRepair.retired,
   ``ConfigMigration.stable, ``ConfigMigration.idempotent, ``ConfigMigration.modern,
@@ -181,7 +209,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``ProviderCache.unknown_not_cold, ``ProviderCache.warm_guard, ``ProviderCache.output_delta,
   ``ProviderCache.flat_agrees, ``MarkedContext.token_break_even, ``MarkedContext.last_note_tokens,
   ``MarkedContext.cache_reversal, ``SemanticMemory.batching_reversal,
-  ``SemanticMemory.idempotent, ``SemanticMemory.superseded, ``SemanticMemory.invalidated,
+  ``SemanticMemory.listed, ``SemanticMemory.idempotent, ``SemanticMemory.superseded, ``SemanticMemory.invalidated,
   ``SemanticMemory.covered, ``SemanticMemory.gc_equivalent, ``SemanticMemory.close_safe,
   ``SemanticMemory.collector_consistent, ``SemanticMemory.pinned, ``SemanticMemory.preserved,
   ``SemanticMemory.query_consistent, ``SemanticMemory.replay_append, ``SemanticMemory.future_consistent,
@@ -250,7 +278,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Voice.slow_taps_type_two_spaces, ``Voice.editing_keeps_phase, ``Voice.open_single_space_types,
   ``Voice.double_tap_finishes_and_keeps_edits, ``Voice.revision_preserves_edits,
   ``Voice.cancel_keeps_draft, ``Voice.stale_final_ignored, ``Voice.final_sends_once,
-  ``Voice.insert_only_keeps_text, ``Voice.join_separates,
+  ``Voice.insert_only_keeps_text, ``Voice.join_separates, ``Voice.composer_runs,
   ``Launch.newest, ``Launch.fresh_iff, ``Launch.terminal_scope, ``Launch.print_equivalent,
   ``Launch.picker_first,
   ``Binding.private_name, ``Binding.invalid_needs_reconnect, ``Binding.ownership_survives,
@@ -300,6 +328,11 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``SigilToolCut.exactly_once, ``SigilToolCut.idempotent, ``SigilToolCut.never_relaunch,
   ``SigilToolCut.unconfirmed, ``SigilToolCut.boundaries,
   ``SigilHistory.prompt_once, ``SigilHistory.exhausted, ``SigilHistory.restore_or_strip,
+  ``Goal.cache_partition, ``Goal.unknown_reads_bound, ``Goal.budget_first, ``Goal.missing_stops,
+  ``Goal.stopped, ``Goal.model_cannot_rewrite, ``Goal.no_unattended_restart, ``Goal.fresh_audit,
+  ``SigilGoal.routes, ``SigilGoal.no_budget_reset, ``SigilGoal.fresh_visit,
+  ``SigilGoal.recovery, ``SigilGoal.terminal_batch_cut,
+  ``SigilGoal.native_agreement, ``SigilGoal.no_shell_escalation, ``SigilGoal.denied_batch,
   ``SigilSpending.blocked_across_restart, ``SigilSpending.retry_requires_room,
   ``SigilSpending.unpriced_no_retry, ``SigilSpending.restore_exactly,
   ``SigilHosts.tool_free, ``SigilHosts.cancellation_isolated, ``SigilHosts.no_fabrication,
@@ -329,6 +362,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``ScopeProducer.batch_bounds, ``ScopeProducer.snapshot_read, ``ScopeProducer.fanout_independent,
   ``ScopeProducer.noninterference,
   ``ScopeInspector.latest, ``ScopeInspector.independent, ``ScopeInspector.boundary, ``ScopeInspector.distinct,
+  ``ScopeWorkspace.clears_buttons, ``ScopeWorkspace.dock_grid,
   ``ScopeWorkspace.no_demo, ``ScopeWorkspace.graph_iff,
   ``ScopeWorkspace.layout_roundtrip, ``ScopeWorkspace.choose_independent,
   ``ScopeWorkspace.toggle_preserves, ``ScopeWorkspace.saved_offline, ``ScopeWorkspace.repair_iff,
@@ -339,6 +373,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``ScopeTelemetry.enter_iff, ``ScopeTelemetry.exit_iff, ``ScopeTelemetry.totals_iff, ``ScopeTelemetry.end_iff,
   ``ScopeTelemetry.rejected, ``ScopeTelemetry.after_end, ``ScopeTelemetry.preserves,
   ``ScopeTelemetry.stream_invariant, ``ScopeTelemetry.monotone, ``ScopeTelemetry.trace_checked,
+  ``ScopeAttach.sessions_only, ``ScopeAttach.guidance_only_in_chat,
   ``ScopeAttach.workspace_iff, ``ScopeAttach.fixture_never, ``ScopeAttach.toggle_preserves,
   ``ScopeAttach.admit_iff, ``ScopeAttach.rejected, ``ScopeAttach.after_end, ``ScopeAttach.end_iff,
   ``ScopeAttach.running_iff, ``ScopeAttach.terminal_iff, ``ScopeAttach.StackOK.weaken,

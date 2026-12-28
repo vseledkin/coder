@@ -68,6 +68,10 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
         "model, credentials, context and cost of this session",
     ),
     ("sessions", "list conversations"),
+    (
+        "goal",
+        "pursue an objective · /goal [edit|pause|resume|clear]",
+    ),
     ("coderscope", "watch this Sigil chat live or open Sessions"),
     ("rewind", "return to an earlier message"),
     ("quit", "leave (Ctrl-D also works)"),
@@ -551,6 +555,7 @@ impl Screen {
                             *s,
                             "model"
                                 | "model-info"
+                                | "coderscope"
                                 | "status"
                                 | "help"
                                 | "quit"
@@ -1160,6 +1165,21 @@ impl Screen {
                     let marks = std::mem::take(&mut self.edits.marks);
                     self.edits = Default::default();
                     let local = expanded.is_none();
+                    // Mutations go through the lock-owning driver, never the
+                    // screen snapshot or the queue of provider-facing messages.
+                    if local
+                        && self.busy.is_some()
+                        && matches!(text.trim_end(), "/goal pause" | "/goal clear")
+                        && self
+                            .status
+                            .live
+                            .as_ref()
+                            .and_then(|s| s.goal.as_ref())
+                            .is_some_and(crate::goal::Goal::active)
+                    {
+                        cancel.store(true, Ordering::Relaxed);
+                        return tx.send(text.into()).is_ok();
+                    }
                     if local && self.local(&text) {
                         return true;
                     }

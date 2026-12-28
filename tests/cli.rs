@@ -26,6 +26,8 @@ mod docs;
 mod gateway;
 #[path = "cli/git_parity.rs"]
 mod git_parity;
+#[path = "cli/goal.rs"]
+mod goal;
 #[path = "cli/history.rs"]
 mod history;
 #[path = "cli/hook_parity.rs"]

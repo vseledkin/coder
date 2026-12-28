@@ -214,6 +214,10 @@ fn pending_recovery_replays_only_unfinished_work() {
         let record = Record::new(&route, false, store.0.clone(), "").unwrap();
         let mut session = Session::open(&store, &json!({}), record, OpenMode::New, false).unwrap();
         let dir = Store(session.dir.0.clone());
+        let mut goal = crate::goal::Goal::new("Check the partial tool result", Some(100)).unwrap();
+        goal.start().unwrap();
+        session.goal = Some(goal);
+        session.save_meta("running").unwrap();
         let usage = json!({"input_tokens":50,"output_tokens":3,"cost_usd":0.12});
         let tail = [
             json!({"type":"function_call","call_id":"tool"}),
@@ -248,6 +252,9 @@ fn pending_recovery_replays_only_unfinished_work() {
             assert_eq!(charges.len(), 1);
             assert_eq!(charges[0]["billing_id"], stamp["id"]);
             assert_eq!(charges[0]["ts"], stamp["ts"]);
+            let parked = &s.meta("idle")["thread_goal"];
+            assert_eq!(parked["tokens_used"], 53);
+            assert_eq!(parked["status"], "paused");
             assert!(!dir.0.join(PENDING).exists());
             assert!(s.extra["billing_receipt"].is_null());
             rows.push(vec![

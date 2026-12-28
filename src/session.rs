@@ -132,6 +132,7 @@ pub struct Session {
     pub items: Vec<Value>,
     pub dir: Store,
     pub meter: Meter,
+    pub(crate) goal: Option<crate::goal::Goal>,
     pending_stamp: Option<billing::Stamp>,
     pub(crate) checkpoints: crate::snapshots::Checkpoints,
     lock: history::SessionLock,
@@ -746,6 +747,7 @@ impl Session {
             instructions,
             meter,
             pending_stamp: None,
+            goal: None,
             checkpoints: Default::default(),
             items: Vec::new(),
             hash: [0; 32],
@@ -767,6 +769,16 @@ impl Session {
         let mut recovered_switch = None;
         if resume {
             recovered_switch = s.load_shared(fork, task)?;
+            if let Some(value) = s
+                .extra
+                .as_object_mut()
+                .and_then(|m| m.remove("thread_goal"))
+                && !fork
+            {
+                let goal: crate::goal::Goal =
+                    serde_json::from_value(value).context("Invalid saved goal")?;
+                s.goal = Some(goal);
+            }
             // Older Coder releases used the local directory name. Freehand
             // and the provider session header both require a UUID.
             let id = s.extra["session_id"]
@@ -845,6 +857,14 @@ impl Session {
             } else if !fork {
                 fs::remove_file(s.dir.0.join(PENDING))?;
             }
+        }
+        // Settle any interrupted tool/summary charge against its original
+        // objective before parking it. No background run survives reopening.
+        if let Some(goal) = &mut s.goal
+            && goal.status == crate::goal::Status::Active
+        {
+            goal.stop(false);
+            s.save_meta("idle")?;
         }
         if let Some(before) = reopened {
             s.record_reopened_edit(before, "between turns", 0)?;
@@ -1548,6 +1568,9 @@ impl Session {
 
     pub(crate) fn meta(&self, status: &str) -> Value {
         let mut meta = self.extra.clone();
+        if let Some(goal) = &self.goal {
+            meta["thread_goal"] = json!(goal);
+        }
         if let (Some(map), Some(totals)) = (meta.as_object_mut(), self.meter.meta().as_object()) {
             map.extend(totals.clone());
         }
@@ -1657,11 +1680,19 @@ impl Session {
 
     /// Save a provider-native note without recording an extra user turn.
     pub(crate) fn progress_reminder(&mut self, route: &Route, count: u8) -> Result<()> {
-        note(&mut self.items, route, crate::progress::REMINDER);
+        self.reminder(
+            route,
+            crate::progress::REMINDER,
+            json!({"type":"progress_reminder","count":count}),
+        )
+    }
+
+    pub(crate) fn reminder(&mut self, route: &Route, text: &str, event: Value) -> Result<()> {
+        note(&mut self.items, route, text);
         if let Some(previous) = &mut self.rollback {
-            note(previous, route, crate::progress::REMINDER);
+            note(previous, route, text);
         }
-        self.log(json!({"type":"progress_reminder","count":count}))?;
+        self.log(event)?;
         self.save("running")
     }
 
@@ -1830,6 +1861,9 @@ impl Session {
             event["purpose"] = json!("compaction");
         } else if let Some(age) = self.extra["adaptive_age"].as_u64() {
             self.extra["adaptive_age"] = json!(age.saturating_add(1));
+        }
+        if let Some(goal) = &mut self.goal {
+            goal.account(usage);
         }
         self.commit_charge(event)
     }

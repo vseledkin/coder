@@ -47,7 +47,7 @@ Use the unmodified `coder.sgl` file with `openai-responses` and the `full`
 context policy. Each prompt allows up to 64 model turns. Set a smaller limit
 with `--max-turns N` (before `acp` for editors). A larger limit is rejected.
 
-This is **tool-free chat**, not an agent sandbox. Bash grants, `/tools`
+Ordinary chat has **no model tools**. This is not an agent sandbox. Bash grants, `/tools`
 enablement and editor-supplied MCP servers are not supported. A saved
 terminal shell grant is not inherited or revoked by graph selection alone;
 an explicit `--no-bash` still revokes it. Recovering a native tool turn
@@ -57,6 +57,21 @@ more tools. If a result is missing, check side effects before retrying.
 Your usual settings and hooks still apply. `/compact` summarizes older
 messages without sending a new chat prompt. A summary or retry can incur
 charges and counts toward your spending limit.
+
+## Goals
+
+In an interactive `--session-program` or `--terminal-program` chat, run
+[`/goal OBJECTIVE`](terminal.md#work-toward-a-goal). The host keeps the
+objective in the session and offers `get_goal` and `update_goal` only during
+that run. They do not grant workspace access. The `--session-program`
+profile rejects a batch containing a shell call, including one mixed with a
+goal update. A terminal agent keeps its separately authorized Bash policy.
+
+The reviewed graph finalizes each progress reply before `DeliverNext` can
+request a continuation. `queue.delivered` goes back through `BeginTurn`,
+context preparation and spending checks. There is no second controller or
+unmetered fallback. A finished or paused goal, a waiting message, or the
+turn limit stops automatic delivery. Use `/coderscope` to observe the graph.
 
 ## Standalone tasks
 

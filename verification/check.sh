@@ -20,6 +20,7 @@ cat "$dir/toolchain"
 if test "$phase" = model; then
     (cd verification && lake env lean -DwarningAsError=true Audit.lean) > "$dir/model.log" 2>&1 ||
         { cat "$dir/model.log"; exit 1; }
+    grep '^Audited .* theorem declarations' "$dir/model.log"
     echo "Lean audited $(grep -c '^Coder\.' "$dir/model.log") model declarations."
     exit 0
 fi
@@ -103,6 +104,8 @@ echo 'Lean rejected the missing Rust result as expected.'
 # receipt separate from the exact Rust inventory audited in Suite.lean.
 (cd .. && python3 verification/release_evidence.py) > "$dir/releaseGate.json"
 echo releaseGate >> "$dir/observations"
+python3 install_probe.py > "$dir/installPlan.json"
+echo installPlan >> "$dir/observations"
 # Finish builds and test-owned receipts before launching any direct binaries.
 # Keep package feature sets separate and preserve the minimal TLS CLI above.
 (cd .. && "$mbx_cargo" test --locked --example cache_replay)
@@ -122,7 +125,7 @@ cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
 echo scopeNavigation >> "$dir/observations"
 cp "$dir/viewer/scopeAttach.json" "$dir/scopeAttach.json"
 echo scopeAttach >> "$dir/observations"
-for check in scopeTelemetry scopeHub scopeAppearance scopeInspector scopeSessions scopeSelection scopeLayout scopeFooter scopeResume scopeActivity; do
+for check in scopeTelemetry scopeHub scopeAppearance scopeHeader scopeInspector scopeSessions scopeSelection scopeLayout scopeFooter scopeResume scopeActivity; do
     cp "$dir/viewer/$check.json" "$dir/$check.json"
     echo "$check" >> "$dir/observations"
 done
@@ -180,6 +183,7 @@ cp ../src/agent/admission.rs "$dir/admission.rs"
 cp ../src/terminal/origin.rs "$dir/origin.rs"
 # Check selected Sigil source fragments, not the semantics of the whole fixture.
 sed -n '/^[[:space:]]*overflow[.]/p; /^[[:space:]]*forced[.]/p; /^[[:space:]]*recover[.]/p' ../benchmarks/sigil/coder.sgl > "$dir/overflow.sgl"
+sed -n '/^[[:space:]]*finish[.]final/p; /^[[:space:]]*final[.]ready/p; /^[[:space:]]*queue[.]/p' ../benchmarks/sigil/coder.sgl > "$dir/goal.sgl"
 sed -n '/^[[:space:]]*finish[.]empty/p' ../benchmarks/sigil/coder.sgl > "$dir/empty.sgl"
 sed -n '/^[[:space:]]*finish[.]empty/p' ../benchmarks/sigil/retry.sgl > "$dir/retry-edges.sgl"
 cmp "$dir/empty.sgl" "$dir/retry-edges.sgl" || {
@@ -193,6 +197,11 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 theorem checkedSigilCompactionSource : (include_str "overflow.sgl") = Coder.SigilCompaction.source := by check_source
 run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSigilCompactionSource]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1200000 in
+theorem checkedSigilGoalSource : (include_str "goal.sgl") = Coder.SigilGoal.source := by check_source
+run_cmd Lean.Elab.Command.liftCoreM <| audit [``checkedSigilGoalSource]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
@@ -362,6 +371,7 @@ plan="$dir/controls.plan"
 reject_changed_source() {
     printf '%s\0' source "$1" "$2" "$3" "$4" "${5:-rs}" >> "$plan"
 }
+reject_changed_source SigilGoal goal 's/queue.delivered   -> turn/queue.delivered   -> ask/' 'bypassing BeginTurn on a goal continuation' sgl
 reject_changed_source SigilCompaction overflow 's/overflow.repeat   -> fail ContextFull/overflow.repeat   -> forced/' 'a second consecutive forced compaction in Sigil' sgl
 reject_changed_source SigilCoder empty 's/consecutive_empty < 3/consecutive_empty < 4/' 'a fourth empty reply in the Sigil graph' sgl
 reject_changed_source TraceDelta delta 's/keep <= len/keep >= len/' 'a prefix longer than the previous request'
@@ -442,6 +452,8 @@ reject_changed_observation scopeTelemetry "publishing unsettled usage" 's/\[3,0\
 reject_changed_observation scopeTelemetry "accepting regressed time" 's/\[14,0\]/[14,1]/'
 reject_changed_observation scopeTelemetry "accepting impossible cache evidence" 's/\[9,0\]/[9,1]/'
 reject_changed_observation scopeTelemetry "changing measured zero to rejection" 's/\[8,1\]/[8,0]/'
+reject_changed_observation scopeHeader "adding a second inset to the Dock icon" 's/1,512,50/1,512,100/'
+reject_changed_observation scopeHeader "overlapping the native window controls" 's/2,82,94/2,82,78/'
 reject_changed_observation scopeAppearance "overriding explicit light with the OS theme" 's/\[1,2,1\]/[1,2,2]/'
 reject_changed_observation scopeAppearance "leaving system light panels dark" 's/\[3,1,1\]/[3,1,2]/'
 reject_changed_observation scopeLayout "retaining pointer focus on a theme button" 's/\[2,1,0\]/[2,1,1]/'
@@ -461,6 +473,15 @@ reject_changed_observation scopeSelection "keeping stale session details" 's/\[7
 reject_changed_observation scopeHub "replacing an active session" 's/\[2,0\]/[2,1]/'
 reject_changed_observation scopeHub "displacing a full live panel" 's/\[5,0\]/[5,1]/'
 reject_changed_observation scopeHub "reconnecting into a different slot" 's/\[4,1\]/[4,2]/'
+reject_changed_observation goalRuns 'charging cached input twice on a Sigil goal' 's/1,0,2,54,/1,0,2,214,/'
+reject_changed_observation goalRuns 'continuing past a token budget' 's/1,1,1,27,/1,1,2,27,/'
+reject_changed_observation goalRuns 'overriding the budget with model completion' 's/1,3,2,54,0,1/1,3,2,54,1,0/'
+reject_changed_observation goalControls 'retaining a cleared objective' 's/1,1,1,0,0/1,1,1,1,0/'
+reject_changed_observation goalWorkspace 'running the next shell call after goal completion' 's/1,3,73,54,1,0,0/1,3,73,54,2,1,0/'
+reject_changed_observation goalSpending 'resetting the spending cap on goal resume' 's/1,1,27,1/1,2,27,0/'
+reject_changed_observation sigilGoalDenied 'giving a Sigil goal an ungranted shell' 's/2,0,0,0,27/3,1,2,1,27/'
+reject_changed_observation scopeGuidance "opening Sessions without explaining the missing graph" 's/0,1,1,1,0,0/0,1,0,1,0,0/'
+reject_changed_observation scopeGuidance "sending a busy Scope command to the model" 's/1,1,1,1,0,0/1,1,1,1,0,1/'
 reject_changed_observation scopeGrant "dropping an explicitly bound Bash feed" 's/1,1,2,1/1,1,2,0/'
 reject_changed_observation scopeGrant "transferring a Bash observation to a new chat" 's/1,0,2,0/1,0,2,1/'
 reject_changed_observation scopeGrant "losing observation when tools are disabled" 's/1,1,0,1/1,1,0,0/'
@@ -704,6 +725,7 @@ reject_changed_observation sigilGraph "a Sigil edge bypassing Ask" 's/3,1,4,0/3,
 reject_changed_observation sigilReplay "a fourth scripted call after three blanks" 's/1,3,1,2,3,4/1,4,1,2,3,4/'
 reject_changed_observation sigilReplay "Sigil reporting success after three blanks" 's/1,3,1,2,3,4/0,3,1,2,3,4/'
 reject_changed_observation workPlanner "omitting the paid merge from a four-worker wave" 's/4,1,188,15,300/4,1,160,15,300/'
+reject_changed_observation installPlan 'omitting Scope from make install' 's/\[\[1,1,1\]/[[1,1,0]/'
 reject_changed_observation buildReuse "claiming local reuse with zero hits" 's/1,0,0,0,0/1,0,0,0,1/'
 reject_changed_observation usageRepair "replaying the last settled payment twice" 's/524\],\[31/524],[38/'
 reject_changed_observation semanticReplay "losing the shipping deadline in the core view" 's/5,0,6,0,8,0,9,0/5,0,8,0,9,0/'

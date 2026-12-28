@@ -8,6 +8,7 @@ mod catalog;
 mod definition;
 mod diagram;
 mod footer;
+mod header;
 mod hud;
 mod inspector;
 pub mod live;
@@ -627,14 +628,16 @@ impl Desktop {
                 ui.ctx().request_repaint();
             }
             if actions.reconnect
-                && let Some(feed) = scope.as_deref_mut().and_then(|s| s.feed.as_mut())
+                && let Some(feed) = scope.and_then(|s| s.feed.as_mut())
             {
                 browser.reconnect();
                 feed.retry_since = Some(std::time::Instant::now());
                 ui.ctx().request_repaint();
             }
         }
-        if let Some(scope) = scope
+        // Keep the native title area clear, including in expanded graphs.
+        header::draw(ui, self, saved, expanded);
+        if let Some(scope) = self.runs.get_mut(self.current)
             && (scope.left.pane.expanded() || scope.right.expanded())
         {
             if self.inspector {
@@ -655,35 +658,6 @@ impl Desktop {
             }
             return;
         }
-        egui::Panel::top("workspace")
-            .frame(
-                egui::Frame::NONE
-                    .fill(Palette::of(ui).surface)
-                    .inner_margin(egui::Margin::symmetric(8, 4)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.heading(RichText::new("Coder Scope").color(Palette::of(ui).accent));
-                    if self.browser.is_none() && self.runs.len() > 1 {
-                        for i in 0..self.runs.len() {
-                            ui.selectable_value(&mut self.current, i, format!("Run {}", i + 1));
-                        }
-                        ui.weak("Independent feeds   ·   Return is not verification");
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        theme::switch(ui, self.browser.as_ref().map(browser::Browser::home));
-                        if !saved
-                            && let Some(scope) = self.runs.get_mut(self.current)
-                            && theme::pane_layout(ui, scope.stacked)
-                        {
-                            scope.stacked = !scope.stacked;
-                            scope.left.pane.reset();
-                            scope.right.reset();
-                            ui.ctx().request_repaint();
-                        }
-                    });
-                });
-            });
         if let Some(browser) = &mut self.browser {
             browser.draw(ui, &self.runs, &mut self.current);
             if browser.details(ui, !self.runs.is_empty()) {
@@ -700,7 +674,8 @@ impl Desktop {
                 ui.vertical_centered(|ui| {
                     ui.add_space((ui.available_height() * 0.42).max(0.));
                     ui.heading("No live session");
-                    ui.label("Type /coderscope in a local Sigil chat to watch it here.");
+                    ui.label("Live graphs require a local Sigil program.");
+                    ui.label("Type /coderscope in a Sigil chat before sending a prompt.");
                     ui.weak("Select a saved session in the sidebar to view its details.");
                 });
             });
@@ -742,9 +717,10 @@ pub fn standalone() -> Result<(), Box<dyn std::error::Error>> {
 
 fn window(desktop: Desktop) -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: header::viewport(cfg!(target_os = "macos"))
             .with_inner_size(vec2(1400., 820.))
             .with_min_inner_size(vec2(880., 540.)),
+        dithering: false,
         ..Default::default()
     };
     eframe::run_native(

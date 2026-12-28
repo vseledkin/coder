@@ -800,6 +800,23 @@ fn deliver_queue(
     Ok(sent)
 }
 
+// Both interpreters call this only after finalizing the previous view and
+// checking their remaining turn allowance. Never consume a queued prompt.
+fn continue_goal(session: &mut Session, route: &Route, control: &Control) -> Result<bool> {
+    if control.goal_waiting() || !session.goal.as_ref().is_some_and(crate::goal::Goal::active) {
+        return Ok(false);
+    }
+    control.check()?;
+    check_cost(session, control)?;
+    let note = session
+        .goal
+        .as_mut()
+        .context("Missing active goal")?
+        .continuation();
+    session.reminder(route, &note, json!({"type":"goal_continuation"}))?;
+    Ok(true)
+}
+
 fn prepare_context(session: &mut Session, policy: context::Policy) {
     context::start_task(session, policy);
     if !policy.host()
@@ -829,7 +846,9 @@ pub fn run(
     let policy = control.context_policy;
     prepare_context(session, policy);
     let projected = policy != context::Policy::Full;
-    if !projected {
+    let pursuing = session.goal.as_ref().is_some_and(crate::goal::Goal::active);
+    // Goal charges must settle before admitting the next provider request.
+    if !projected && !pursuing {
         http.configure_steering(&session.record.config["mid_turn_steering"]);
     } else {
         // Queued prompts must enter the journal before their projection is built.
@@ -837,11 +856,14 @@ pub fn run(
     }
     let mut recall = false;
     let mut recalled = false;
-    let tools = if session.record.agent {
+    let mut tools = if session.record.agent {
         vec![shell::spec()]
     } else {
         vec![]
     };
+    if pursuing {
+        tools.extend(crate::goal::tools());
+    }
     let mut seen = HashSet::new();
     let mut empty = 0;
     let mut compacted = false;
@@ -860,6 +882,9 @@ pub fn run(
         if !compacted && !policy.checkpoint() {
             crate::compaction::compact(&mut http, session, control, &tools, None)?;
             check_cost(session, control)?;
+        }
+        if pursuing && !session.goal.as_ref().is_some_and(crate::goal::Goal::active) {
+            return Ok(String::new());
         }
         if let Some(count) = progress.as_mut().and_then(|p| p.due(Instant::now())) {
             session.progress_reminder(route, count)?;
@@ -1070,6 +1095,14 @@ pub fn run(
             v.finish(session, end, note, done, &turn.usage)?;
         }
         control.check()?;
+        if pursuing {
+            if !session.goal.as_ref().is_some_and(crate::goal::Goal::active)
+                || (done && (step + 1 == limit || !continue_goal(session, route, control)?))
+            {
+                return Ok(turn.text);
+            }
+            continue;
+        }
         // The full-screen editor starts one new turn for everything still
         // waiting after a final answer. Tools and cutoffs stay in this run.
         if done
@@ -1145,6 +1178,19 @@ fn perform(
             shell::Outcome::skipped(
                 "The response was cut off before this call was complete. It was not run.".into(),
             )
+        } else if let Some(goal) = session.goal.as_mut().filter(|goal| goal.active())
+            && matches!(c.name.as_str(), "get_goal" | "update_goal")
+        {
+            let response = goal
+                .tool(&c.name, &args, &turn.usage)
+                .unwrap_or_else(|e| json!({"error":e.to_string()}).to_string());
+            shell::Outcome::skipped(response)
+        } else if session
+            .goal
+            .as_ref()
+            .is_some_and(|goal| goal.active() && goal.stopping(&turn.usage))
+        {
+            shell::Outcome::skipped("Goal ended. Nothing was run.".into())
         } else {
             dispatch(&c.name, &c.args, session.path(), control, Some(&log))
         };

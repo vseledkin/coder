@@ -7,9 +7,9 @@ Open **Sessions** with `coder coderscope` or type `/coderscope` in a chat.
 
 ## Install the viewer
 
-From a trusted Coder checkout, run `make install-scope`. The viewer is
-optional and is installed separately from the CLI. Use the same revision
-for both. You can launch the installed viewer with `coder-scope`.
+From a trusted Coder checkout, `make install` installs the CLI, voice helper
+and Coder Scope together. To install only the viewer, run `make install-scope`
+from the same revision as the CLI. Launch it with `coder-scope`.
 
 ## Appearance
 
@@ -32,7 +32,9 @@ Run `coder coderscope` from a shell, or type `/coderscope` inside Coder.
 Both request the same window for your `CODER_HOME` (default `~/.coder`).
 In an eligible Sigil terminal, **`/coderscope` also starts live observation**,
 even during an answer. It is a local command, not a prompt. The shell
-subcommand and ordinary native chats open **Sessions** only. Until a terminal
+subcommand and ordinary chats open **Sessions** only. In a chat without a live
+feed, Coder explains that graphs require a local Sigil program and shows a
+launch command. Opening Scope cannot replay a completed turn. Until a terminal
 connects, the viewer shows **No live session** and the footer reads **Not
 connected**. You can still browse saved sessions. The first terminal opens
 its graph automatically.

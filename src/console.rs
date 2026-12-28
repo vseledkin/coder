@@ -4,6 +4,7 @@
 
 mod antigravity;
 mod bash;
+mod goal;
 mod live;
 mod rewind;
 pub(crate) use live::{Live, supported as live_command};
@@ -361,6 +362,17 @@ pub fn run(
                 session.record.cwd.display()
             );
         }
+        if let Some(goal) = &session.goal {
+            ui_println!("{}", goal.summary());
+            if matches!(
+                goal.status,
+                crate::goal::Status::Paused
+                    | crate::goal::Status::Blocked
+                    | crate::goal::Status::UsageLimited
+            ) {
+                ui_println!("Use /goal resume to continue.");
+            }
+        }
         if let Some(message) = setup_message.take() {
             ui_println!("{message}");
         }
@@ -649,7 +661,10 @@ impl Console<'_> {
             .max_turns
             .map(|n| n.get())
             .or_else(|| s.record.turn_limit())
-            .unwrap_or(if self.control.interactive {
+            .unwrap_or(if s.goal.as_ref().is_some_and(crate::goal::Goal::active) {
+                // Bound autonomous work even if a provider ignores status tools.
+                64
+            } else if self.control.interactive {
                 u32::MAX
             } else {
                 1000
@@ -702,6 +717,7 @@ impl Console<'_> {
         self.receipt = Some(status);
         if crate::terminal::enabled()
             && self.control.cost_limit.is_none()
+            && !s.goal.as_ref().is_some_and(|g| g.active() || g.ended())
             && let (Some(input), Ok(answer)) = (input, &result)
         {
             self.hints
@@ -789,6 +805,10 @@ impl Console<'_> {
         let line = input.text.trim_end();
         let (cmd, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let args = args.trim();
+        if cmd == "/goal" {
+            self.goal(s, route, input, args)?;
+            return Ok(false);
+        }
         if cmd == "/model-info" && args.is_empty() {
             let client = Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
@@ -844,7 +864,7 @@ impl Console<'_> {
                 crate::setup::sign_out(self.store, self.oauth, route, args)?;
             }
             "/help" => ui_println!(
-                "/new /resume ID /fork /rewind [NUMBER] /sessions /coderscope /rename TITLE /export FILE /quit\n/model NAME /model-info /effort LEVEL /usage /status /context /compact\n/skills /mcp [SERVER] /init /review /git /diff [all] [PATH] /undo /worktree /theme [auto|dark|light]"
+                "/new /resume ID /fork /rewind [NUMBER] /sessions /coderscope /goal [OBJECTIVE|edit|pause|resume|clear] /rename TITLE /export FILE /quit\n/model NAME /model-info /effort LEVEL /usage /status /context /compact\n/skills /mcp [SERVER] /init /review /git /diff [all] [PATH] /undo /worktree /theme [auto|dark|light]"
             ),
             "/sessions" => history::list(self.store, true)?,
             "/resume" if args.is_empty() && crate::terminal::enabled() => {

@@ -232,7 +232,7 @@ fn toolbar_button(ui: &Ui, id: egui::Id, rect: egui::Rect, tip: &str) -> egui::R
 /// Show the current arrangement; the tooltip describes the opposite layout.
 pub(crate) fn pane_layout(ui: &mut Ui, stacked: bool) -> bool {
     let palette = Palette::of(ui);
-    let (rect, _) = ui.allocate_exact_size(vec2(32., 30.), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(34.), egui::Sense::hover());
     let tip = if stacked {
         "Show panes side by side"
     } else {
@@ -271,11 +271,23 @@ pub(crate) fn switch(ui: &mut Ui, home: Option<&Path>) {
     let current = ui.ctx().options(|o| o.theme_preference);
     let group = egui::Id::unique("scope-appearance");
     let mut choice = None;
-    let (rect, _) = ui.allocate_exact_size(vec2(108., 36.), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 9, palette.line);
+    let (rect, _) = ui.allocate_exact_size(vec2(108., 38.), egui::Sense::hover());
+    ui.painter().add(
+        egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 3,
+            spread: 0,
+            color: Color::from_black_alpha(if ui.visuals().dark_mode { 128 } else { 51 }),
+        }
+        .as_shape(rect, egui::CornerRadius::same(10)),
+    );
+    ui.painter().rect_filled(rect, 10, palette.raised);
+    ui.painter().rect_filled(rect.shrink(1.), 9, palette.line);
     for (i, (mode, label)) in MODES.into_iter().enumerate() {
-        let area =
-            egui::Rect::from_min_size(rect.min + vec2(3. + i as f32 * 35., 3.), vec2(32., 30.));
+        let area = egui::Rect::from_min_size(
+            rect.min + vec2(2. + i as f32 * 35., 2.),
+            egui::Vec2::splat(34.),
+        );
         let id = group.with(i);
         let response = toolbar_button(ui, id, area, &format!("{label} theme"));
         response.widget_info(|| {

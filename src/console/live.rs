@@ -18,6 +18,7 @@ pub(crate) fn supported(cmd: &str) -> bool {
             | "/usage"
             | "/model-info"
             | "/coderscope"
+            | "/goal"
             | "/status"
             | "/help"
     )
@@ -34,12 +35,14 @@ pub(crate) struct Live {
     tokens: String,
     usage: String,
     model_info: String,
+    pub(crate) goal: Option<crate::goal::Goal>,
 }
 
 impl Live {
     pub(crate) fn new(session: &Session) -> Self {
         Self {
             dir: Store(session.dir.0.clone()),
+            goal: session.goal.clone(),
             no_project: session.no_project(),
             project_instructions: session.record.config["project_instructions"] == true,
             calls: session.meter.calls(),
@@ -131,10 +134,9 @@ impl Live {
                 }
                 ui_println!("Coder efforts  {choices} ({})", options.label());
             }
-            "/coderscope" => {
-                ensure!(args.is_empty(), "Use /coderscope without arguments");
-                crate::coderscope::open(Some(&store.0))?;
-            }
+            "/goal" if matches!(args, "" | "status") => super::goal::show(self.goal.as_ref()),
+            "/goal" => bail!("Use /goal pause or Esc before changing the goal"),
+            "/coderscope" => crate::coderscope::browse(store, args)?,
             "/status" => {
                 let settings = crate::config::settings(store)?;
                 ui_println!(

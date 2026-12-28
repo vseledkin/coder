@@ -24,7 +24,7 @@ coder --version
 ```
 
 Use the full formula name. Homebrew's `coder` is a different application.
-To build from source and include the voice helper, follow the
+To build from source with the voice helper and Coder Scope, follow the
 [installation guide](doc-for-human/getting-started.md#install-from-a-checkout)
 and run `make install`.
 

@@ -40,6 +40,29 @@ theorem admit_iff (g : Guard) : admit g = true ↔
     g.hooksAbsent = true ∧ g.peerUidOk = true ∧ g.peerPidOk = true ∧ g.challengeOk = true := by
   simp [admit, and_assoc]
 
+-- An ordinary chat opens the same saved-session browser as the shell, but
+-- also explains why no execution graph is available. Busy chats use the
+-- same local command; neither path submits a model prompt.
+inductive OpenFrom | shell | chat (busy : Bool) | live
+
+def guidance : OpenFrom → Bool
+  | .chat _ => true
+  | _ => false
+
+def openRow (source : OpenFrom) (guard : Guard) : List Nat :=
+  let busy := match source with | .chat running => running | _ => false
+  let attached := match source with | .live => admit guard | _ => false
+  let browse := match source with | .live => false | _ => true
+  [busy.toNat, browse.toNat, (guidance source).toNat,
+   (browse && guidance source).toNat, attached.toNat, 0]
+
+theorem sessions_only (busy : Bool) (guard : Guard) :
+    openRow (.chat busy) guard = [busy.toNat,1,1,1,0,0] := by rfl
+
+theorem guidance_only_in_chat (source : OpenFrom) :
+    guidance source = true ↔ ∃ busy, source = .chat busy := by
+  cases source <;> simp [guidance]
+
 structure Visit where
   site : Nat
   id : Nat
@@ -181,3 +204,8 @@ def Coder.scopeGrant : List (List Nat) :=
   [false,true].flatMap fun launch => [false,true].flatMap fun bound =>
     ([ScopeAttach.Grant.denied, .fixture, .workspace].zipIdx.map fun (grant, i) =>
       [launch.toNat, bound.toNat, i, (ScopeAttach.allows launch bound grant).toNat])
+
+
+def Coder.scopeGuidance : List (List Nat) :=
+  [false,true].map fun busy => ScopeAttach.openRow (.chat busy)
+    ⟨true,false,true,true,true,false,false,false⟩

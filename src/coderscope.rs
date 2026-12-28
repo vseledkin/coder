@@ -121,6 +121,16 @@ fn executable() -> Result<(PathBuf, PathBuf)> {
     Ok((exe, account.dir))
 }
 
+// Only the chat fallback needs guidance. Shell launches and live relay
+// reconnects also call open(), but neither indicates a missing chat graph.
+pub(crate) fn browse(store: &crate::auth::Store, args: &str) -> Result<()> {
+    ensure!(args.is_empty(), "Use /coderscope without arguments");
+    ui_println!("This chat has no live graph. You can still browse saved sessions.");
+    ui_println!("Live graphs require a local Sigil program. From the Coder repository, run:");
+    ui_println!("  coder --session-program benchmarks/sigil/coder.sgl --scope on");
+    open(Some(&store.0))
+}
+
 pub(crate) fn open(root: Option<&Path>) -> Result<()> {
     let root = match root {
         Some(path) => path.to_owned(),
