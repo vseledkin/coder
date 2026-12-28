@@ -1,3 +1,5 @@
+import Coder.System.Levels
+
 /-! Ownership is a navigation aid and a drift check, not behavioral evidence.
 The primary domain of a model can differ from the domains it interacts with.
 Rust roots are CLI modules (without src/) or whole workspace members. -/
@@ -41,6 +43,39 @@ def domains : List Domain := [
   ⟨.assurance, "operations", "BuildReuse ControlPool EvidencePool Pareto Release SchedulerRepair TaskRegistry Trajectory UsageRepair WorkPlanner", "receipts"⟩,
   ⟨.assurance, "composition", "System System.Composition System.Documentation System.Levels System.Interleave System.Session System.Proofs System.Hierarchy System.Replay", ""⟩]
 
+-- Each model has one reviewed default. A mixed module can narrow or raise
+-- individual claims with @[coder_level n]. Never infer scope from counts.
+-- Keep this roster out of Levels.lean: adding a model must not invalidate
+-- every leaf that imports the attribute definitions.
+def defaults : List (Levels.Level × String) := [
+  (.primitive,
+    "CachePricing Choice Effort ImageBoundary Paste Pricing Sigil.Guards TraceDelta Vim"),
+  (.component,
+    "Accounting Attachments Binding BuildReuse Catalog ConfigMigration ControlPool Draft " ++
+    "EvidencePool Faults Framing Hooks Invocation Launch Manual Pagination Pairs Pareto " ++
+    "Preferences Progress PromptReload Rendering Retention Retry Selection SessionFiles " ++
+    "SharedVoice Spending Steering Summary TaskRegistry ToolResult Trust UsageRepair Worktree " ++
+    "Sigil Sigil.Activation Sigil.Frames Sigil.Intent Sigil.Queue Sigil.Wire ScopeActivity " ++
+    "ScopeCatalog ScopeNavigation ScopeTelemetry System.Levels System.Documentation"),
+  (.subsystem,
+    "Adaptive Agent AgentPicker BashGrants Billing CacheReplay CheckpointRisk Compaction " ++
+    "Connection ContextPolicies ContextState ContextUI Continuation CoreContext Discovery " ++
+    "Followup Goal Imports Journal Login MarkedContext MemoryTrial Playback ProviderCache Release " ++
+    "SchedulerRepair Scope ScopeAttach ScopeDispatch ScopeHub ScopeInspector ScopeProducer " ++
+    "ScopeStream ScopeWorkspace SemanticMemory SessionEconomics Startup Switch Terminal " ++
+    "Transcript Transport Voice WorkPlanner Sigil.Authority Sigil.Checkpoint Sigil.Disconnect " ++
+    "Sigil.History Sigil.Lease Sigil.Overhead Sigil.Persistence Sigil.Progress Sigil.Projection " ++
+    "Sigil.Protocol Sigil.Recovery Sigil.Repair Sigil.Storage Sigil.ToolCut Sigil.Tools"),
+  (.interaction,
+    "Design SigilCoder Trajectory Sigil.Compaction Sigil.Consistency Sigil.EditorGuard Sigil.Goal " ++
+    "Sigil.Hosts Sigil.Joint Sigil.Loopback Sigil.Manual Sigil.ManualSession Sigil.Provider " ++
+    "Sigil.PublishCut Sigil.Replay Sigil.Spending Sigil.StandaloneGuard Sigil.Steered " ++
+    "Sigil.TerminalGuard Sigil.WorkspaceGuard System.Composition System.Hierarchy " ++
+    "System.Interleave System.Proofs System.Session System.Replay"),
+  (.profile,
+    "Product Interactive Sigil.Editor Sigil.Full Sigil.Session Sigil.Standalone " ++
+    "Sigil.TerminalAgent Sigil.Workspace System")]
+
 def words (s : String) := (s.splitOn " ").filter (!·.isEmpty)
 
 def modelOwners := domains.flatMap fun d => (words d.models).map (fun m => ("Coder." ++ m,d.name))
@@ -53,9 +88,11 @@ def root (path : String) : String :=
   | "voice" :: "src" :: _ => "voice"
   | _ => ""
 
-def inventory := (wordsByLine (include_str "../../system-functions.txt"))
-where
-  wordsByLine (s : String) := (s.splitOn "\n").filterMap fun line =>
+-- Text data changes independently of the module's olean cache key. Both
+-- gates run from verification/; read it once per invocation, not at compile time.
+def readInventory : IO (List (String × List String)) := do
+  let text ← IO.FS.readFile "system-functions.txt"
+  return (text.splitOn "\n").filterMap fun line =>
     match words line with
     | [] => none
     | file :: funcs => some (file,funcs)

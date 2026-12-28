@@ -44,6 +44,7 @@ open Lean Coder.System.Hierarchy in
 run_cmd Lean.Elab.Command.liftCoreM do
   let env ← getEnv
   let actual := env.header.moduleNames.toList.filter fun n => (`Coder).isPrefixOf n && n != `Coder
+  let inventory ← readInventory
   let expected := modelOwners.map Prod.fst
   let roots := rustOwners.map Prod.fst
   for keys in [expected,roots,domains.map (·.name),inventory.map Prod.fst] do

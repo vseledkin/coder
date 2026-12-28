@@ -52,6 +52,11 @@ Development run on `aa29271` plus the working changes, not a clean release attes
 | 02.6 | `combine`, `commute`, `foreground_safe` | Separate synchronized local trial with six isolated processes agreed with `systemGoalHistory`. Isolated proof mutations for pending admission, owner and duplicate debit failed. | Disjoint resources; the synchronized trial and proof mutations are additional development probes, not permanent gates. |
 | 03.5 | `Session.engines_agree`, `Session.witnesses` | `goal::system_goal_history` → `systemGoalHistoryAgrees`; wrong order, extra prompt and duplicate debit rejected in the gate | Normalized final responses, no retries or shared shell effects |
 
+### Proof and guide navigation
+
+- `make proof-index` → `target/verification/proof-index.tsv`: [level, domain, role, declaration, source, attribution and feature links](verification/system.md#abstraction-levels). Filter by claim, for example `rg -F 'Coder.System.Session.Joined' target/verification/proof-index.tsv`.
+- `make -j2 check-docs` → run the [agent checklist](doc-for-agent/features.md) before the full gate. [Guide ownership](verification/features.tsv) is checked separately from formal coverage. `gap` is visible debt, not permission to skip documentation.
+
 ## 01. Establish the coverage inventory and trust boundary — after 00
 
 - [ ] **01.1** Create a versioned coverage matrix. Enumerate every workspace binary, library, production module and function, feature-gated path, external adapter and operational script. Map each to an entry point, state owner, effects, Lean contract, evidence level and gap. Separate tests, generated code and experiments from shipped behavior; record exclusions with reasons. Start with the call path in **03**.
@@ -59,6 +64,8 @@ Development run on `aa29271` plus the working changes, not a clean release attes
 - [ ] **01.3** Draw the producer–consumer graph. For each shared resource list who creates, reads, changes, invalidates and recovers it. Record the consumer's assumptions, producer's guarantee and a witness that both can hold together. Identify cycles that require joint induction rather than circular assumptions.
 - [ ] **01.4** Extend the [foreground assumption register](verification/system.md#assumption-register-for-the-foreground-profile) to all profiles. Register trusted boundaries: Lean kernel and allowed axioms, Rust compiler and libraries, evidence capture, OS locks and durability, clocks, process control, network, provider reports, model judgment and external services. Specify what is assumed, observed and enforced for each. Link each assumption to the claims it affects.
 - [x] **01.5** Establish source-level ownership for the first inventory: [all imported model modules and workspace source roots](verification/Coder/System/Hierarchy.lean), [explicit declaration baseline](verification/system-functions.txt), [AST drift test](tests/cli/inventory.rs) and [residual gaps](verification/system.md). This is not the qualified function-to-effect matrix in 01.1.
+- [ ] **01.6** Attribute abstraction levels L0–L5 independently of domain, role and proof strength. Check [module defaults and individual annotations](verification/Coder/System/Levels.lean) against Lean's environment and expose the [searchable proof index](verification/ProofIndex.lean). L5 must never be inherited.
+- [ ] **01.7** Review mixed modules declaration by declaration. Tag remaining invariants and correct defaults where a local lemma, interaction theorem or fixture differs from its neighbors. Review each future L5 claim against 11.2–11.4, not just the attribute.
 
 **Exit:** every inventoried path is classified, including `unmodeled`. Missing coverage is visible and cannot disappear by removing a row.
 
@@ -125,6 +132,8 @@ Start with one session, Full context, a local Responses fixture, no shell, one p
 - [ ] **09.2** Prove Scope is read-only with respect to execution. Compare traces with observation on/off, late attach, reconnect, dropped packets, saved sessions and selection changes. Display uncertainty or missing events instead of inventing successful work. Keep native rendering and accessibility checks separate.
 - [ ] **09.3** Specify contracts for provider APIs, OAuth, SDKs, MCP servers, external ACP agents, voice helpers and OS services. Check malformed data, identity changes, unavailable services and denied permissions with local fixtures. Do not treat a fixture as proof of third-party internals.
 - [ ] **09.4** Cover startup, configuration precedence, installation, updates, release policy, benchmark workers and offline planners. Prove test, cache, candidate and release isolation. Check installed artifact selection and failures in disposable roots. Keep signing and publication under separate explicit approval.
+- [ ] **09.5** Check the advertised command surface against [human guide sections, Rust owners, proof links or explicit gaps and visual decisions](verification/features.tsv). Require [the documentation policy](verification/Coder/System/Documentation.lean), [real Markdown and CLI checks](src/terminal/tests/guides.rs), negative controls and a [short agent workflow](doc-for-agent/features.md).
+- [ ] **09.6** Extend automated coverage to keyboard-only features, nested command flags, settings and desktop controls. Review screenshots for accuracy, accessibility and privacy. Replace each `gap` with a specific reviewed contract and evidence, never a merely adjacent theorem.
 
 ## 10. Rust correspondence and continuous coverage — start with 01; close after 09
 

@@ -9,7 +9,7 @@
 # Do not export the adapter as CARGO: MBX needs to resolve the actual toolchain.
 MBX_CARGO := ./scripts/mbx-cargo
 CODER = $(MBX_CARGO) run --quiet --locked --
-DEV_GOALS = scope scope-live benchmark-scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check check-lint check-docs mbx-benchmark parity parity-neovim parity-neovim-coder \
+DEV_GOALS = scope scope-live benchmark-scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check check-lint check-docs check-guides mbx-benchmark parity parity-neovim parity-neovim-coder \
 	check-voice check-voice-metal check-voice-cuda check-voice-vulkan \
 	parity-copilot parity-runtime parity-terminal parity-cli parity-acp parity-harbor \
 	test-harbor-adapter prove-harbor-native prove-harbor login status models logout trust \
@@ -224,8 +224,7 @@ proof-index:
 .PHONY: check-guides
 check-docs: proof-index check-guides
 check-guides:
-	$(MBX_CARGO) test --locked --bin coder terminal::tests::guides::
-	$(MBX_CARGO) test --locked --test cli docs::
+	$(MBX_CARGO) test --locked --bin coder --test cli -- terminal::tests::guides:: docs::
 
 lean-verify-model:
 	sh verification/check.sh model

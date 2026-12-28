@@ -36,6 +36,13 @@ architecture. It rejects local symbols and private path markers. This check
 does not sign, upload or promote the CI build. The job summary reports whether
 Freehand was present and confirms rejection of a changed prediction. A standard checkout omits the optional reference tree.
 
+## Find a theorem or invariant
+
+`make proof-index` writes `target/verification/proof-index.tsv` from Lean's
+elaborated environment. Both gates also write their own copy alongside the
+other evidence. See [scope levels and examples](system.md#abstraction-levels)
+and [the quick feature workflow](../doc-for-agent/features.md).
+
 ## Proof coverage and gaps
 
 See [the system hierarchy and contract matrix](system.md) for model ownership,

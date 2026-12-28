@@ -1,0 +1,39 @@
+# Change a feature
+
+[Agent guides](README.md) · [Feature map](../verification/features.tsv) · [Proof levels](../verification/system.md#abstraction-levels) · [Human guides](../doc-for-human/README.md)
+
+## Find the contract
+
+From the repository root, with [the project tools](build-acceleration.md):
+
+```sh
+rg -F '/goal' verification/features.tsv
+make proof-index
+rg -F 'Coder.System.Session.engines_agree' target/verification/proof-index.tsv
+```
+
+The map gives the human section, Rust file, related theorem and visual decision.
+`terminal#work-toward-a-goal` means [this exact section](../doc-for-human/terminal.md#work-toward-a-goal).
+`gap` means no related proof is claimed. A nearby theorem is not evidence for
+an unrelated behavior. Read the statement and its assumptions before editing.
+
+## Change checklist
+
+1. **Human:** describe the task, command, expected result and how to stop or recover. Mention costs and permissions before the first risky step. Link new pages from the [guide index](../doc-for-human/README.md) and back.
+2. **Visual:** for a stable UI, embed a local PNG with meaningful alt text in that section. Use a disposable home and synthetic data. Capture only the relevant state. Remove paths, credentials, real prompts and session IDs. Label re-rendered or illustrative output. Check that the text also works without the image.
+3. **Agent:** update the tab-separated [map](../verification/features.tsv). Group exact command spellings with `;` only when they share the same guide, owner and proof boundary. Use `image` for a required screenshot, `cli` for text-only commands, `private` for sensitive views or `variable` for host-dependent output. Prefer a sanitized example to a waiver.
+4. **Lean:** check the module level and use `@[coder_level 3]` for an interaction claim, for example. Tag a state predicate with `@[coder_invariant]`. Register important proofs in [Audit](../verification/Audit.lean), capture independent observations and reject a realistic mutation. Map a real theorem without the `Coder.` prefix; record `gap` instead of inventing a guarantee.
+5. **Verify:** `make -j2 check-docs` runs the index and focused Rust tests in parallel. For a changed function inventory, review the new row against [the baseline](../verification/system-functions.txt). Run `make -j2 check-system` for the full gates before handoff. Do not run both targets at once.
+
+## What the checks see
+
+The command test reads the terminal menu, three built-in aliases, Clap's
+public subcommand tree and root long options including aliases. It checks
+exact spellings inside the assigned Markdown section, not a repository-wide
+substring. Required images need a readable local image header and alt text.
+The Lean index verifies the Rust owner and resolves each named theorem.
+Only the implementation gate reads live guides and images.
+
+Keyboard-only actions, nested option flags, desktop controls, custom commands
+and translation quality still need manual review. A passing check cannot tell
+whether a screenshot is current, prose is true or a theorem is relevant.

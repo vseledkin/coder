@@ -5,7 +5,14 @@ of Coder’s subsystems, prove their invariants, and establish consistency
 across subsystem boundaries. When intended behavior changes, update the
 affected models and proofs accordingly.
 
-Use nagative control to prove Lean code able to detect implementation issues.
+Use negative controls to show that the proofs detect implementation errors.
+
+For user-facing changes, follow the [feature checklist](doc-for-agent/features.md).
+Update the human guide and [feature map](verification/features.tsv) together.
+Include a sanitized screen for visual tasks when possible. Assign the smallest
+applicable [Lean level](verification/system.md#abstraction-levels); mark state
+invariants explicitly. Use `make -j2 check-docs` for fast feedback and
+`make -j2 check-system` for both gates plus lint without duplicate replay.
 
 Verify that the Rust implementation conforms to the models by comparing
 independently observed behavior with Lean’s predictions. Cover subsystem

@@ -40,6 +40,7 @@ run_cmd Lean.Elab.Command.liftCoreM do
       throwError "{name}: expected {label expected}"
   unless invariantAttr.hasTag env ``Coder.System.Session.Joined do
     throwError "Session.Joined must be an invariant"
+  let inventory ← readInventory
   let mut mapped : Std.HashMap String (List String) := {}
   let mut features : Std.HashSet String := {}
   let mut gaps := 0

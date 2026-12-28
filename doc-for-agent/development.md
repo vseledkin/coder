@@ -140,8 +140,10 @@ implementation details, design proposals, verification, benchmarks and release
 instructions in the [agent guides](README.md). Link each new page from its
 own index and back to it. Use relative links and show how to verify the result.
 
-Run `./scripts/mbx-cargo test --locked --test cli docs::` to check guide navigation,
-local links, headings and fenced JSON examples.
+For a user-facing change, follow the [feature checklist](features.md). Run
+`make -j2 check-docs` for navigation, examples, command coverage, images and
+proof references. `make proof-index` alone needs only Lean and the model
+checkout. Before handoff, run `make -j2 check-system` once.
 
 ## Package a release
 

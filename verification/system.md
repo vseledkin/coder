@@ -76,3 +76,54 @@ mise exec -- make -j2 check-system
 ```
 
 Read the two fresh paths printed by the command. The model directory has `model.log`. The implementation directory has `system-functions.txt`, `systemGoalHistory.json`, `all.log`, `Replay.lean`, `replay.log`, `controls.plan`, `revision` and `changes`. A dirty run is development evidence, not certification of the recorded HEAD alone.
+
+## Abstraction levels
+
+**Level describes the boundary of the statement, not confidence in it.**
+A kernel-checked arithmetic lemma can be L0. A product proof can be L4 and
+still assume a provider and storage model. Choose the narrowest level that
+expresses the result. Domain (who owns it), role (what it is), and evidence
+(how it was checked) are separate.
+
+| Level | Boundary | Example |
+|---|---|---|
+| L0 primitive | One operation, encoding or calculation | `Goal.cache_partition` |
+| L1 component | One local rule or state machine | `System.Session.ticket_safe` |
+| L2 subsystem | A subsystem contract across its own transitions | `Agent.Valid` |
+| L3 interaction | A relation between independently modeled subsystems | `System.Session.Joined` |
+| L4 product-profile | End-to-end behavior for a named profile | `System.foreground_safe` |
+| L5 whole-system | All supported profiles and effects in the reviewed inventory | Reserved. No current claim. |
+
+[Levels](Coder/System/Levels.lean) defines the attributes. Register one default
+and one primary owner per module in [Hierarchy](Coder/System/Hierarchy.lean).
+Use an explicit
+attribute when a declaration differs from its module. A mixed module such as
+[Proofs](Coder/System/Proofs.lean) has L1, L2 and L3 claims. Use
+`@[coder_invariant, coder_level 3]` for a cross-state invariant and annotate
+the preservation theorem separately. Import `Coder.System.Levels` before
+using the attributes. Do not import the system root into a leaf model.
+
+[ProofIndex](ProofIndex.lean) checks missing, duplicate and stale defaults,
+invalid invariant types and stale feature references. L5 needs an explicit
+annotation, not a default. The annotation is a reviewed classification, not
+a mechanical proof that a statement covers every profile. An untagged
+Prop-valued definition is a predicate, not automatically an invariant.
+Lean stores theorem and helper lemma proofs as theorem declarations.
+The index includes compiler-generated theorems; `generated` marks entries
+without a source range. Generated helpers can also share a parent location.
+Do not count rows as independently authored application guarantees.
+
+```sh
+make proof-index
+# Cross-state invariants and their locations, without dumping the index.
+awk -F '\t' '$1 ~ /^L3 / && $3 == "invariant" {print $4, $5}' target/verification/proof-index.tsv
+# Find the behavior proof referenced from a human command.
+rg -F '/goal →' target/verification/proof-index.tsv
+```
+
+See [the feature checklist](../doc-for-agent/features.md) for guide coverage,
+visual requirements and limits. [Documentation](Coder/System/Documentation.lean)
+proves the structural coverage policy for an arbitrary advertised list. The
+[Rust test](../src/terminal/tests/guides.rs) extracts and checks the actual
+command set. `documentationChecks` compares a real goal section and four
+broken inputs with the policy. This does not verify prose or image pixels.

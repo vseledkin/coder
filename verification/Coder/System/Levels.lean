@@ -18,15 +18,6 @@ def label : Level → String
   | .profile => "L4 product-profile"
   | .system => "L5 whole-system"
 
--- Each model has one reviewed default. A mixed module can narrow or raise
--- individual claims with @[coder_level n]. Never infer scope from counts.
-def defaults : List (Level × String) := [
-  (.primitive, "CachePricing Choice Effort ImageBoundary Paste Pricing Sigil.Guards TraceDelta Vim"),
-  (.component, "Accounting Attachments Binding BuildReuse Catalog ConfigMigration ControlPool Draft EvidencePool Faults Framing Hooks Invocation Launch Manual Pagination Pairs Pareto Preferences Progress PromptReload Rendering Retention Retry Selection SessionFiles SharedVoice Spending Steering Summary TaskRegistry ToolResult Trust UsageRepair Worktree Sigil Sigil.Activation Sigil.Frames Sigil.Intent Sigil.Queue Sigil.Wire ScopeActivity ScopeCatalog ScopeNavigation ScopeTelemetry System.Levels System.Documentation"),
-  (.subsystem, "Adaptive Agent AgentPicker BashGrants Billing CacheReplay CheckpointRisk Compaction Connection ContextPolicies ContextState ContextUI Continuation CoreContext Discovery Followup Goal Imports Journal Login MarkedContext MemoryTrial Playback ProviderCache Release SchedulerRepair Scope ScopeAttach ScopeDispatch ScopeHub ScopeInspector ScopeProducer ScopeStream ScopeWorkspace SemanticMemory SessionEconomics Startup Switch Terminal Transcript Transport Voice WorkPlanner Sigil.Authority Sigil.Checkpoint Sigil.Disconnect Sigil.History Sigil.Lease Sigil.Overhead Sigil.Persistence Sigil.Progress Sigil.Projection Sigil.Protocol Sigil.Recovery Sigil.Repair Sigil.Storage Sigil.ToolCut Sigil.Tools"),
-  (.interaction, "Design SigilCoder Trajectory Sigil.Compaction Sigil.Consistency Sigil.EditorGuard Sigil.Goal Sigil.Hosts Sigil.Joint Sigil.Loopback Sigil.Manual Sigil.ManualSession Sigil.Provider Sigil.PublishCut Sigil.Replay Sigil.Spending Sigil.StandaloneGuard Sigil.Steered Sigil.TerminalGuard Sigil.WorkspaceGuard System.Composition System.Hierarchy System.Interleave System.Proofs System.Session System.Replay"),
-  (.profile, "Product Interactive Sigil.Editor Sigil.Full Sigil.Session Sigil.Standalone Sigil.TerminalAgent Sigil.Workspace System")]
-
 def resolve (base : Level) (attr : Option Level) := attr.getD base
 
 theorem whole_requires_explicit (base : Level) (attr : Option Level) (localOnly : base ≠ .system) :
