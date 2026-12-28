@@ -661,10 +661,9 @@ impl Console<'_> {
             .max_turns
             .map(|n| n.get())
             .or_else(|| s.record.turn_limit())
-            .unwrap_or(if s.goal.as_ref().is_some_and(crate::goal::Goal::active) {
-                // Bound autonomous work even if a provider ignores status tools.
-                64
-            } else if self.control.interactive {
+            .unwrap_or(if self.control.interactive {
+                // Includes goal runs. Users bound those with --budget,
+                // --max-cost-usd or --max-turns.
                 u32::MAX
             } else {
                 1000

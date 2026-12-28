@@ -132,6 +132,38 @@ fn continuation_and_limits_use_the_real_session_ledger() {
     design::observe("goalRuns.json", &rows);
 }
 
+/// Native goals have no default step limit. The reviewed graph stays at 64.
+#[test]
+fn default_step_limit_applies_only_to_sigil_goals() {
+    for graph in [false, true] {
+        let f = setup();
+        let args: &[&str] = if graph {
+            &["--session-program", GRAPH]
+        } else {
+            &[]
+        };
+        let child = plain(&f, args, "/goal verify the widget");
+        for _ in 0..64 {
+            reply(
+                f.request("/responses"),
+                200,
+                measured(text("still checking")),
+            );
+        }
+        if !graph {
+            reply(f.request("/responses"), 200, update("done", "complete"));
+        }
+        success(child);
+        assert!(f.server.try_recv().unwrap().is_none());
+        let meta = metadata(&f);
+        assert_eq!(meta["model_calls"], if graph { 64 } else { 65 });
+        assert_eq!(
+            meta["thread_goal"]["status"],
+            if graph { "paused" } else { "complete" }
+        );
+    }
+}
+
 #[test]
 fn pause_edit_restart_resume_and_clear_are_local() {
     let f = setup();
