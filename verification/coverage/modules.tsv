@@ -1,0 +1,198 @@
+module	state-boundary	entry-surface	potential-effects
+crates/coder-observe/src/lib.rs	Observation envelope and stream cursor	observer API	encode and validate session, sequence, replay and loss markers
+crates/coder-observe/src/producer.rs	Producer history and subscriber cursor	observation producer	publish, retain or evict frames and flush bytes
+crates/coder-observe/src/stream.rs	Observation envelope and stream cursor	observer API	encode and validate session, sequence, replay and loss markers
+crates/coder-scope/src/browser.rs	Scope program selection	Scope browser	load, navigate and present catalog and graph definitions
+crates/coder-scope/src/camera.rs	Scope viewport and graph layout	Scope diagram	lay out and draw nodes, control viewport and styling
+crates/coder-scope/src/catalog.rs	Scope program selection	Scope browser	load, navigate and present catalog and graph definitions
+crates/coder-scope/src/definition.rs	Scope program selection	Scope browser	load, navigate and present catalog and graph definitions
+crates/coder-scope/src/diagram.rs	Scope viewport and graph layout	Scope diagram	lay out and draw nodes, control viewport and styling
+crates/coder-scope/src/footer.rs	Scope panels and selection	Scope UI	present observation details and accept viewer navigation
+crates/coder-scope/src/header.rs	Scope panels and selection	Scope UI	present observation details and accept viewer navigation
+crates/coder-scope/src/hud.rs	Scope panels and selection	Scope UI	present observation details and accept viewer navigation
+crates/coder-scope/src/inspector.rs	Scope panels and selection	Scope UI	present observation details and accept viewer navigation
+crates/coder-scope/src/lib.rs	Scope application and window	coder-scope	initialize viewer, dispatch commands and draw the desktop application
+crates/coder-scope/src/live.rs	Scope live connection	Scope attach	connect or relay live observations and terminal events
+crates/coder-scope/src/live/relay.rs	Scope live connection	Scope attach	connect or relay live observations and terminal events
+crates/coder-scope/src/live/terminal.rs	Scope live connection	Scope attach	connect or relay live observations and terminal events
+crates/coder-scope/src/main.rs	Scope application and window	coder-scope	initialize viewer, dispatch commands and draw the desktop application
+crates/coder-scope/src/theme.rs	Scope viewport and graph layout	Scope diagram	lay out and draw nodes, control viewport and styling
+crates/scope-window/src/dispatch.rs	Scope window ownership and requests	window API	acquire or focus window and dispatch validated requests
+crates/scope-window/src/hub.rs	Scope IPC listener and peer credentials	window pairing	check peer identity, accept connections and route messages
+crates/scope-window/src/lib.rs	Scope window ownership and requests	window API	acquire or focus window and dispatch validated requests
+crates/scope-window/src/packet.rs	Scope IPC framing	window packet API	encode and validate records and sequence fields
+crates/scope-window/src/pair.rs	Scope IPC listener and peer credentials	window pairing	check peer identity, accept connections and route messages
+crates/sigil-lang/src/lib.rs	Sigil syntax tree and source spans	Sigil loader	scan declarations and expressions, construct a program or report errors
+crates/sigil-lang/src/parse.rs	Sigil syntax tree and source spans	Sigil loader	scan declarations and expressions, construct a program or report errors
+crates/sigil-lang/src/validate.rs	Sigil static contract	Sigil checker	check types, bindings, topology, guard coverage and host requirements
+crates/sigil-runtime/src/full.rs	Sigil session agent and grants	Sigil execution	request model and tool steps, gate execution and report outcomes
+crates/sigil-runtime/src/lib.rs	Graph frame, activation and host	Sigil interpreter	route visits, invoke host callbacks and advance or terminate frames
+crates/sigil-runtime/src/summary.rs	Sigil summary run	Sigil compaction	apply summary gates and emit compaction observations
+crates/sigil-runtime/src/text.rs	Sigil session agent and grants	Sigil execution	request model and tool steps, gate execution and report outcomes
+src/acp.rs	ACP server, chat and event sink	editor ACP	load session, handle prompts and exchange content and tool notifications
+src/acp/content.rs	ACP server, chat and event sink	editor ACP	load session, handle prompts and exchange content and tool notifications
+src/agent.rs	Foreground controller and model attempt	agent loop	admit requests, execute tools, reserve usage and settle replies
+src/agent/admission.rs	Agent admission and option policy	agent entry checks	choose eligible route, request or controller options
+src/agent/context.rs	Agent context, recall and file evidence	request preparation	checkpoint, project and recall history and file results
+src/agent/context/core.rs	Agent context, recall and file evidence	request preparation	checkpoint, project and recall history and file results
+src/agent/context/core/cache.rs	Prefix cache and context budget	context controller	compare estimated prices, pressure and protected prefix choices
+src/agent/context/core/cache/controller.rs	Prefix cache and context budget	context controller	compare estimated prices, pressure and protected prefix choices
+src/agent/loopback.rs	Local Sigil host and session	Sigil session	bind host calls, grant tools, account pending work and drain continuations
+src/agent/options.rs	Agent admission and option policy	agent entry checks	choose eligible route, request or controller options
+src/agent/planner.rs	Agent planning ledger	planner	compare quotations and debit or replay planned work
+src/anthropic.rs	Messages request and cache blocks	Messages adapter	translate messages, images and cache hints between formats
+src/antigravity.rs	External agent session and child channel	Antigravity	launch external client, select agent, exchange prompts and handle events
+src/antigravity/wire.rs	External agent session and child channel	Antigravity	launch external client, select agent, exchange prompts and handle events
+src/auth.rs	Provider credential store and login	authentication	read, lock, save or remove local credentials and select keys
+src/auth/codex.rs	Codex homes and linked authorization	Codex login	resolve, acquire, install and forget local or linked grants
+src/auth/codex/file.rs	Codex homes and linked authorization	Codex login	resolve, acquire, install and forget local or linked grants
+src/auth/codex/homes.rs	Codex homes and linked authorization	Codex login	resolve, acquire, install and forget local or linked grants
+src/catalog.rs	Provider model catalog and trust	model selection	combine discovery, capabilities, model limits, rates and cache policy
+src/catalog/capabilities.rs	Provider model catalog and trust	model selection	combine discovery, capabilities, model limits, rates and cache policy
+src/catalog/discovery.rs	Catalog discovery response	model listing	extract and normalize provider model lists
+src/catalog/effort.rs	Reasoning effort selection	model settings	derive valid effort alternatives, defaults and labels
+src/catalog/metadata.rs	Provider model catalog and trust	model selection	combine discovery, capabilities, model limits, rates and cache policy
+src/catalog/trust.rs	Provider model catalog and trust	model selection	combine discovery, capabilities, model limits, rates and cache policy
+src/chat.rs	Chat messages and choices	Chat adapter	normalize message history, images, tool identifiers and response choices
+src/chat/choice.rs	Chat messages and choices	Chat adapter	normalize message history, images, tool identifiers and response choices
+src/coderscope.rs	Scope launch, grant and observer channel	Scope command	verify viewer, prepare session binding, relay terminal observations and close
+src/coderscope/terminal.rs	Scope launch, grant and observer channel	Scope command	verify viewer, prepare session binding, relay terminal observations and close
+src/coderscope/terminal/link.rs	Scope launch, grant and observer channel	Scope command	verify viewer, prepare session binding, relay terminal observations and close
+src/compaction.rs	Summary admission, digest and history	automatic or manual compaction	validate input and limits, decide eligibility and replace or retain context
+src/compaction/boundary.rs	Summary admission, digest and history	automatic or manual compaction	validate input and limits, decide eligibility and replace or retain context
+src/compaction/fingerprint.rs	Summary admission, digest and history	automatic or manual compaction	validate input and limits, decide eligibility and replace or retain context
+src/compaction/graph.rs	Summary graph host	Sigil compaction	perform summary callbacks and apply compaction result
+src/config.rs	Settings, connection and preset	settings API	read or initialize configuration, compare connections and resolve options
+src/console.rs	Interactive selection, session and command loop	chat	select, reclaim and refresh session, dispatch slash commands or turns
+src/console/antigravity.rs	Interactive delegated session	agent picker	select or communicate with external agent
+src/console/bash.rs	Interactive tool grant	shell permission commands	bind tool consent to identity and derive offered tools
+src/console/goal.rs	Saved session goal	/goal	inspect, replace or save user goal and initiate pursuit
+src/console/live.rs	Live conversation channel	live chat	select and run live conversation mode
+src/console/rewind.rs	Interactive rewind and undo selection	history commands	choose and apply rewind or undo with overwrite checks
+src/control.rs	Run control, queue and retry counters	foreground control	sample cancellation, steer or queue input, publish progress and configure retries
+src/control/retries.rs	Run control, queue and retry counters	foreground control	sample cancellation, steer or queue input, publish progress and configure retries
+src/conversion.rs	Portable transcript and protocol	provider conversion	translate calls and results between protocols and preserve continuity metadata
+src/conversion/continuity.rs	Portable transcript and protocol	provider conversion	translate calls and results between protocols and preserve continuity metadata
+src/git.rs	Git repository, worktree and registration	Git and worktree operations	inspect, isolate or update worktrees and check overlap and registration
+src/git/overlap.rs	Git repository, worktree and registration	Git and worktree operations	inspect, isolate or update worktrees and check overlap and registration
+src/git/registration.rs	Git repository, worktree and registration	Git and worktree operations	inspect, isolate or update worktrees and check overlap and registration
+src/goal.rs	Goal status, budget and usage	goal state machine	start, edit, count tokens, test stopping and generate continuation text
+src/hints.rs	Prompt and title suggestions	background hints	request, filter, poll and dismiss suggested text
+src/history.rs	Session directory and selection	session history	enumerate, validate and select sessions, lock or update saved files
+src/history/files.rs	Session directory and selection	session history	enumerate, validate and select sessions, lock or update saved files
+src/history/playback.rs	Saved history projection	history replay	reconstruct user, assistant and tool events for display
+src/history/selection.rs	Session directory and selection	session history	enumerate, validate and select sessions, lock or update saved files
+src/history/timeline.rs	Saved history projection	history replay	reconstruct user, assistant and tool events for display
+src/hooks.rs	Lifecycle hook plan and child	hook dispatch	validate hooks, invoke configured programs and propagate refusals
+src/hooks/plan.rs	Lifecycle hook plan and child	hook dispatch	validate hooks, invoke configured programs and propagate refusals
+src/html.rs	Exported history	HTML export	render transcript, events, images and markdown as HTML
+src/images.rs	Image captures, labels and attachments	image input	read clipboard or files, encode and store images, retain references
+src/images/boundary.rs	Image captures, labels and attachments	image input	read clipboard or files, encode and store images, retain references
+src/images/captures.rs	Image captures, labels and attachments	image input	read clipboard or files, encode and store images, retain references
+src/images/storage.rs	Image captures, labels and attachments	image input	read clipboard or files, encode and store images, retain references
+src/invocation.rs	Process options and invocation	coder	parse arguments, reject incompatible modes and dispatch commands
+src/main.rs	Process options and invocation	coder	parse arguments, reject incompatible modes and dispatch commands
+src/maintenance.rs	Installation and retained sessions	maintenance commands	diagnose environment, select garbage, clean up or update installation
+src/maintenance/retention.rs	Installation and retained sessions	maintenance commands	diagnose environment, select garbage, clean up or update installation
+src/mcp.rs	MCP client, tool pages and response	tool server	open server, list tools, pass requests and validate returned content
+src/mcp/editor.rs	Editor broker binding and worker	editor MCP	validate registration, bind or reserve tool names and route editor requests
+src/mcp/editor/binding.rs	Editor broker binding and worker	editor MCP	validate registration, bind or reserve tool names and route editor requests
+src/mcp/input.rs	MCP client, tool pages and response	tool server	open server, list tools, pass requests and validate returned content
+src/mcp/outcome.rs	MCP client, tool pages and response	tool server	open server, list tools, pass requests and validate returned content
+src/mcp/pagination.rs	MCP client, tool pages and response	tool server	open server, list tools, pass requests and validate returned content
+src/mcp/persistent.rs	Persistent broker and framed connection	persistent MCP	connect or release endpoint, bind clients and exchange framed requests
+src/mcp/persistent/framing.rs	Persistent broker and framed connection	persistent MCP	connect or release endpoint, bind clients and exchange framed requests
+src/oauth.rs	OAuth flow and tokens	provider authorization	start callback, exchange credentials, refresh and revoke grants
+src/program.rs	Selected Sigil program and policy	program admission	check declarations, host compatibility, editor binding and route restrictions
+src/progress.rs	Progress update and reminder policy	agent progress	track reminder due state and visible progress
+src/progress/reminder.rs	Progress update and reminder policy	agent progress	track reminder due state and visible progress
+src/project.rs	Canonical project, trust and instructions	workspace setup	resolve project, read instructions and persist explicit trust decisions
+src/project/trust.rs	Canonical project, trust and instructions	workspace setup	resolve project, read instructions and persist explicit trust decisions
+src/reasoning.rs	Reasoning presentation	response rendering	segment and format reasoning text and summaries
+src/sdk.rs	Provider SDK worker and request	SDK adapter	start helper, perform authentication or requests, handle timeout and teardown
+src/sdk/bridge.rs	Provider SDK worker and request	SDK adapter	start helper, perform authentication or requests, handle timeout and teardown
+src/sdk/google.rs	Vertex credentials and token	Google adapter	resolve ADC and readiness, acquire token or reject unavailable route
+src/session.rs	Session record, lock and durable history	session API	open, convert, edit, account, checkpoint and save session state
+src/session/attachments.rs	Session attachment metadata	history attachment projection	collect references and annotate attachment paths and sizes
+src/session/billing.rs	Durable billing receipt and summary intent	charge settlement	persist, commit, reject or recover billing and pending summary state
+src/session/edits.rs	Transcript edits and dimensions	prepare edited transcript	detect changed content, validate edits and derive edit events
+src/session/pairs.rs	Session recovery and tool pairing	reopen	select recovery state and repair missing results
+src/session/recovery.rs	Session recovery and tool pairing	reopen	select recovery state and repair missing results
+src/session/rewind.rs	Saved rewind points	session rewind	check targets and update saved history
+src/session/shared.rs	Retained descriptor, revision and session cache	interactive handoff	unlock, validate identity, refresh state or conditionally rename
+src/session/task.rs	Standalone session and log	run-session	append prompt, execute standalone task and record outcome
+src/setup.rs	Selected provider, model and credentials	interactive setup and switch	ask for choices, check trust and change authentication or destination
+src/setup/models.rs	Selected provider, model and credentials	interactive setup and switch	ask for choices, check trust and change authentication or destination
+src/shell.rs	Bash execution and live preview	model or manual shell	check permission, dispatch or skip process and publish output
+src/shell/policy.rs	Bash execution and live preview	model or manual shell	check permission, dispatch or skip process and publish output
+src/skills.rs	Skill registry and prompt expansion	skills	discover project and user skills, parse definitions and expand invocations
+src/snapshots.rs	Workspace snapshots and restore plan	checkpoint and undo	acquire snapshot, validate overlap, diff and restore files or undo
+src/snapshots/diff.rs	Workspace snapshots and restore plan	checkpoint and undo	acquire snapshot, validate overlap, diff and restore files or undo
+src/snapshots/guard.rs	Workspace snapshots and restore plan	checkpoint and undo	acquire snapshot, validate overlap, diff and restore files or undo
+src/snapshots/restore.rs	Workspace snapshots and restore plan	checkpoint and undo	acquire snapshot, validate overlap, diff and restore files or undo
+src/stats.rs	Usage statistics and duplicate records	stats	read logs, deduplicate, aggregate and report activity
+src/stats/duplicates.rs	Usage statistics and duplicate records	stats	read logs, deduplicate, aggregate and report activity
+src/stream.rs	Incremental reply and summary buffers	stream decoder	process deltas, assemble calls, publish or finish summaries
+src/terminal.rs	Terminal screen, command origin and event channel	interactive terminal	accept input, track activity, show dialogs, route output and notify user
+src/terminal/activity.rs	Terminal screen, command origin and event channel	interactive terminal	accept input, track activity, show dialogs, route output and notify user
+src/terminal/copy.rs	Selected text and clipboard	terminal selection	select and copy content to clipboard
+src/terminal/dialog.rs	Terminal screen, command origin and event channel	interactive terminal	accept input, track activity, show dialogs, route output and notify user
+src/terminal/draft.rs	Draft, paste and external editor	composer	edit input, resolve paste labels and exchange text with external editor
+src/terminal/editing.rs	Draft, paste and external editor	composer	edit input, resolve paste labels and exchange text with external editor
+src/terminal/editor.rs	Draft, paste and external editor	composer	edit input, resolve paste labels and exchange text with external editor
+src/terminal/input.rs	Terminal screen, command origin and event channel	interactive terminal	accept input, track activity, show dialogs, route output and notify user
+src/terminal/manual.rs	Terminal screen, command origin and event channel	interactive terminal	accept input, track activity, show dialogs, route output and notify user
+src/terminal/markdown.rs	Screen layout, theme and viewport	terminal renderer	layout, style and display visible content
+src/terminal/notify.rs	Terminal screen, command origin and event channel	interactive terminal	accept input, track activity, show dialogs, route output and notify user
+src/terminal/origin.rs	Terminal screen, command origin and event channel	interactive terminal	accept input, track activity, show dialogs, route output and notify user
+src/terminal/output.rs	Terminal screen, command origin and event channel	interactive terminal	accept input, track activity, show dialogs, route output and notify user
+src/terminal/paste.rs	Draft, paste and external editor	composer	edit input, resolve paste labels and exchange text with external editor
+src/terminal/paste_labels.rs	Draft, paste and external editor	composer	edit input, resolve paste labels and exchange text with external editor
+src/terminal/picker.rs	Picker items and current selection	interactive picker	filter menu, display options and select items
+src/terminal/picker/menu.rs	Picker items and current selection	interactive picker	filter menu, display options and select items
+src/terminal/ruler.rs	Screen layout, theme and viewport	terminal renderer	layout, style and display visible content
+src/terminal/selection.rs	Selected text and clipboard	terminal selection	select and copy content to clipboard
+src/terminal/theme.rs	Screen layout, theme and viewport	terminal renderer	layout, style and display visible content
+src/terminal/transcript.rs	Transcript buffer and pending output	terminal history	render message, command and stream updates
+src/terminal/transcript/commands.rs	Transcript buffer and pending output	terminal history	render message, command and stream updates
+src/terminal/transcript/stream.rs	Transcript buffer and pending output	terminal history	render message, command and stream updates
+src/terminal/vi.rs	Modal editor state	vi input	apply counts, motions and edits to draft
+src/terminal/vi/count.rs	Modal editor state	vi input	apply counts, motions and edits to draft
+src/terminal/vi/motion.rs	Modal editor state	vi input	apply counts, motions and edits to draft
+src/terminal/view.rs	Screen layout, theme and viewport	terminal renderer	layout, style and display visible content
+src/terminal/voice.rs	Voice helper and live composition	voice input	configure helper, start capture and apply incoming edits
+src/terminal/voice/live.rs	Voice helper and live composition	voice input	configure helper, start capture and apply incoming edits
+src/terminal/voice/setup.rs	Voice helper and live composition	voice input	configure helper, start capture and apply incoming edits
+src/terminal/vt.rs	Virtual terminal state and report policy	terminal output	parse control sequences and handle terminal reports
+src/terminal/vt/reports.rs	Virtual terminal state and report policy	terminal output	parse control sequences and handle terminal reports
+src/terminal/vt/reports/policy.rs	Virtual terminal state and report policy	terminal output	parse control sequences and handle terminal reports
+src/trace.rs	Trace store, packets and deltas	trace capture and replay	serialize and persist events, reconstruct requests and display saved traces
+src/trace/delta.rs	Trace store, packets and deltas	trace capture and replay	serialize and persist events, reconstruct requests and display saved traces
+src/trace/shared.rs	Trace store, packets and deltas	trace capture and replay	serialize and persist events, reconstruct requests and display saved traces
+src/trace/wire.rs	Trace store, packets and deltas	trace capture and replay	serialize and persist events, reconstruct requests and display saved traces
+src/transport.rs	Provider connection and physical attempt	request transport	configure and exchange requests, collect evidence and decide retry
+src/transport/failure.rs	Transport failure classification	failed request	interpret status and payload, classify failures and eligibility for retry
+src/transport/faults.rs	Transport failure classification	failed request	interpret status and payload, classify failures and eligibility for retry
+src/transport/live.rs	Live transport chain and pending input	live request	exchange frames, acknowledge requests and settle continuations
+src/transport/proxy.rs	Proxy and connection endpoint	client setup	select proxy policy and connect HTTP client
+src/transport/retry.rs	Retry budget and timer	transport recovery	select fallback, delay or stop subsequent network attempts
+src/transport/retry/plan.rs	Retry budget and timer	transport recovery	select fallback, delay or stop subsequent network attempts
+src/usage.rs	Usage meter, cache partition, price and totals	accounting	derive usage and quotes, persist economics, check evidence and report charges
+src/usage/checkpoint.rs	Usage meter, cache partition, price and totals	accounting	derive usage and quotes, persist economics, check evidence and report charges
+src/usage/economics.rs	Usage meter, cache partition, price and totals	accounting	derive usage and quotes, persist economics, check evidence and report charges
+src/usage/evidence.rs	Usage meter, cache partition, price and totals	accounting	derive usage and quotes, persist economics, check evidence and report charges
+src/usage/partition.rs	Usage meter, cache partition, price and totals	accounting	derive usage and quotes, persist economics, check evidence and report charges
+src/usage/pricing.rs	Usage meter, cache partition, price and totals	accounting	derive usage and quotes, persist economics, check evidence and report charges
+src/usage/report.rs	Usage meter, cache partition, price and totals	accounting	derive usage and quotes, persist economics, check evidence and report charges
+voice/src/audio.rs	Microphone and audio buffer	voice capture	open microphone or WAV file and convert audio
+voice/src/commands.rs	Dictation text and command vocabulary	speech processing	normalize and join speech text, detect commands or separators
+voice/src/dictation.rs	Recognition model and dictation state	speech recognition	load engine, transcribe samples and finalize revisions
+voice/src/download.rs	Managed voice assets	voice model setup	fetch files and check model digests
+voice/src/engine.rs	Recognition model and dictation state	speech recognition	load engine, transcribe samples and finalize revisions
+voice/src/isolation.rs	Audio isolation weights and inference buffers	voice isolation	load weights and transform audio through isolation network
+voice/src/isolation/graph.rs	Audio isolation weights and inference buffers	voice isolation	load weights and transform audio through isolation network
+voice/src/isolation/weights.rs	Audio isolation weights and inference buffers	voice isolation	load weights and transform audio through isolation network
+voice/src/main.rs	Voice helper process and protocol	coder-voice	parse commands, control capture and emit structured events
+voice/src/protocol.rs	Voice helper process and protocol	coder-voice	parse commands, control capture and emit structured events
+voice/src/spacing.rs	Dictation text and command vocabulary	speech processing	normalize and join speech text, detect commands or separators
+voice/src/text.rs	Dictation text and command vocabulary	speech processing	normalize and join speech text, detect commands or separators

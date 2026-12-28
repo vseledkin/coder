@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tomllib
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -352,12 +352,51 @@ def other(rows, tracked, sources):
         rows.append(Row('exclusion', 'excluded', subject, evidence='excluded', gap=gap))
 
 
+MODULES = ['module', 'state-boundary', 'entry-surface', 'potential-effects']
+
+
+def attribute(rows, path):
+    """Report the reviewed outer boundary, not inferred per-function behavior."""
+    boundaries = {}
+    for module, owner, entry, effect in table(path, 4, MODULES):
+        require(module not in boundaries, f'duplicate module authority: {module}')
+        require(all(v == v.strip() and v not in ('-', 'unknown') for v in (owner, entry, effect)),
+                f'incomplete module authority: {module}')
+        boundaries[module] = owner, entry, effect
+    shipped = {r.subject for r in rows if r.kind == 'module' and r.scope == 'workspace'}
+    require(shipped == boundaries.keys(), 'module authority mismatch')
+    for r in rows:
+        if r.scope != 'workspace' or r.evidence != 'unmodeled':
+            yield r
+            continue
+        if r.kind in ('package', 'feature', 'dependency'):
+            package = r.subject.split(':')[0]
+            effect = {'package': 'define workspace targets and dependencies',
+                      'feature': r.effect, 'dependency': 'select external platform dependency'}[r.kind]
+            yield replace(r, owner=package + ' build manifest', effect=effect,
+                          gap='manifest selection only; runtime behavior not linked')
+        elif r.kind == 'graph':
+            yield replace(r, owner='Sigil program data', effect='supply graph to loader or viewer')
+        elif r.kind in ('bin', 'lib', 'cfg', 'module', 'function'):
+            module = r.subject.partition(':')[0]
+            owner, entry, effect = boundaries[module]
+            if r.kind == 'function' and r.owner != 'unknown':
+                yield r  # A reviewed source note is more specific than a module.
+                continue
+            yield replace(r, owner='module: ' + owner, effect='module scope: ' + effect,
+                          entry=r.entry if r.kind in ('bin', 'lib') else entry,
+                          gap='module context only; individual effects and contract not established')
+        else:
+            raise ValueError(f'unclassified workspace row: {r.kind}')
+
+
 def generate(args):
     rows = []
     tracked = files()
     roots, sources = workspace(tracked, rows)
     rust(rows, roots, sources, args)
     other(rows, tracked, sources)
+    rows = list(attribute(rows, args.modules))
     require(len(set(rows)) == len(rows), 'duplicate matrix row')
     return sorted(rows)
 
@@ -379,6 +418,7 @@ def main():
     parser.add_argument('--verification', type=Path, default=Path('verification'))
     parser.add_argument('--indexes', type=Path, default=Path('target/verification'))
     parser.add_argument('--owners', type=Path, default=HERE/'owners.tsv')
+    parser.add_argument('--modules', type=Path, default=HERE/'modules.tsv')
     parser.add_argument('--summary', action='store_true', help='emit compact per-group review pins')
     parser.add_argument('--check', type=Path, help='verify an existing matrix (or --summary pins)')
     args = parser.parse_args()

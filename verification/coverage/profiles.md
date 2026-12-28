@@ -9,9 +9,9 @@ python3 -B "$d/check_profiles.py" --probe
 awk -F '\t' '$2=="unreviewed" {print $1, $9}' "$d/profiles.tsv"
 ```
 
-148 records: 68 **supported** (a positive path at the named boundary, including
+148 records: 71 **supported** (a positive path at the named boundary, including
 specified fallback behavior), 72 **rejected** (the named operation is refused
-by a guard, parser or package constraint), 8 **unreviewed** (context only).
+by a guard, parser or package constraint), 5 **unreviewed** (context only).
 These are not disjoint user sessions. Do not multiply rows, infer that omitted
 combinations are forbidden, or treat a denied tool, attachment or operation as
 a rejected process. Unspecified inputs must pass their separate prerequisites.
@@ -52,3 +52,9 @@ intended diagnostic, then rechecks the original. Review source moves, policy
 changes and new IDs explicitly before revising pins. Uncited callees and new
 entry points can change without detection. This is not exhaustive coverage,
 a Lean proof, or a replacement for launch and rejection tests.
+
+### Limits of the positive selections
+
+`native.context-mix` names the local recovery and projection path, not a new replay. A valid matching-generation pending batch can be repaired without rerunning tools. Adaptive Copilot then retains the current items instead of applying a rewrite designed for another provider. It can still fail the input-size check. Copilot's chat-shaped results do not select OpenAI Chat. There is no combined crash/reopen/SDK history here.
+
+`voice.cuda` and `voice.vulkan` name **separate** locked Clippy targets with the corresponding SDK assumed. These do not establish that the builds succeeded, devices ran, or mixed backends work. External permission enforcement, deployment compatibility, concurrent Scope reconnects and native Windows installation are also unresolved.

@@ -85,3 +85,9 @@ foreground	src/session.rs::Session::open_locked	Session and pending tail	/goal r
 foreground	src/session/shared.rs::Session::reclaim	Session.lock	/goal resume	refuse busy goal writer
 foreground	src/session/shared.rs::Session::idle	Session.lock	/goal resume	release before explicit retry
 foreground	src/session/shared.rs::Session::refresh	Session.record and meter	/goal resume	load current ledger under lock
+adapter	src/sdk/bridge.rs::Bridge::call	SDK worker	Copilot inference	check worker identity and issue SDK request
+adapter	src/antigravity.rs::permission	external request options	delegated permission	answer one-shot request without persistent consent
+adapter	src/coderscope/terminal/link.rs::forward	observer link	Scope attach	forward frames and attempt reconnect
+adapter	src/config.rs::gateway_target	gateway route	model selection	select protocol and endpoint for deployment
+adapter	voice/src/engine.rs::Whisper::load	engine model	voice recognition	load recognizer with requested device parameters
+foreground	src/config.rs::Route::permits_refresh	direct service identity	/goal resume	refuse a changed endpoint before restart

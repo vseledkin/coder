@@ -1759,3 +1759,289 @@ fn lock_identity() {
     }
     design::observe("lockIdentity.json", &rows);
 }
+
+// A supported reconnect rotates the provider session, even on the same base.
+// Unlike lease_post, bind each resumed request to the peer's saved identity.
+fn refresh_post(f: &Fixture, path: &str, peer: &Value, prior: &[Value]) -> (Request, u64) {
+    let mut req = f.request(path);
+    assert_eq!(req.method(), &tiny_http::Method::Post);
+    let id = uuid::Uuid::parse_str(header(&req, "session_id").unwrap()).unwrap();
+    let packet = body(&mut req);
+    assert!(peer["session_id"] == id.simple().to_string());
+    assert!(packet["prompt_cache_key"] == peer["session_id"]);
+    assert_eq!(packet["model"], "peer-local");
+    assert_eq!(packet["stream"], false);
+    assert_eq!(packet["tools"][1]["name"], "update_goal");
+    let input = packet["input"].as_array().unwrap();
+    let Some([prompt]) = input.strip_prefix(prior) else {
+        panic!("expected saved peer history followed by one resume");
+    };
+    assert_eq!(prompt["role"], "user");
+    let text = prompt["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("lease proof"));
+    let room = text
+        .rsplit_once("remaining: ")
+        .unwrap()
+        .1
+        .strip_suffix('.')
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert_eq!(
+        room,
+        100 - peer["thread_goal"]["tokens_used"].as_u64().unwrap()
+    );
+    (req, room)
+}
+
+fn refresh_identity_case(graph: bool, redirect: bool) -> Vec<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let f = setup();
+    let mut first = lease_terminal(&f, graph, None, "1.00");
+    first.send("/goal --budget 100 lease proof\r");
+    let (seed, _) = lease_post(&f, &mut Vec::new());
+    let dir = session(&f);
+    let read = |name: &str| -> Value {
+        serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap()
+    };
+    let lock_path = dir.join(".state/session.lock");
+    let lock = fs::File::open(&lock_path).unwrap();
+    let held = || {
+        let orig = lock.metadata().unwrap();
+        let now = fs::symlink_metadata(&lock_path).unwrap();
+        assert!(now.is_file() && (orig.dev(), orig.ino()) == (now.dev(), now.ino()));
+        lease_held(&lock)
+    };
+    assert!(held());
+    lease_settle(&mut first, seed, "seed", "paused");
+    assert!(!held());
+    lease_ledger(&f, &[graph]);
+    let initial = metadata(&f);
+    let info = read("session.json");
+    let old = read("config.json");
+    // Two components of shared::revision; a change in either rules out Current.
+    let revision = || {
+        ["config.json", ".state/meta.json"].map(|name| {
+            let m = fs::symlink_metadata(dir.join(name)).unwrap();
+            (m.ino(), m.len(), m.mtime(), m.mtime_nsec())
+        })
+    };
+    let original_revision = revision();
+    let seed_log = pending_goal_log(&f);
+    // Keep A in the original editor throughout B's reconnect and turn.
+    first.send("/goal res");
+    first.wait("› /goal res");
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let base = if redirect {
+        format!("{}/peer", f.base)
+    } else {
+        f.base.clone()
+    };
+    let mut args = vec![
+        "--resume",
+        id,
+        "--switch-provider",
+        "--api-base",
+        base.as_str(),
+        "--auth",
+        "none",
+        "--model",
+        "peer-local",
+        "--max-cost-usd",
+        "1.00",
+    ];
+    if graph {
+        args.extend(["--session-program", GRAPH]);
+    } else {
+        args.extend(["--context-policy", "full"]);
+    }
+    let mut second = terminal::Terminal::sized(&f, &args, 36, 128);
+    second.wait("Ask anything");
+    second.wait("Goal · paused · lease proof");
+    let config = read("config.json");
+    assert!(config["api_base"] == base && old["api_base"] == f.base);
+    let changed = config["api_base"] != old["api_base"];
+    assert_eq!(changed, redirect);
+    for field in ["provider", "auth", "api_key_env", "gateway"] {
+        assert!(config[field] == old[field]);
+    }
+    assert_eq!(old["model"], "local");
+    assert_eq!(config["model"], "peer-local");
+    let switched = metadata(&f);
+    let rotated = switched["session_id"] != initial["session_id"];
+    assert!(rotated);
+    assert_eq!(switched["thread_goal"]["tokens_used"], 27);
+    let converted = read("transcript.json");
+    let history = converted["items"].as_array().unwrap();
+    assert_eq!(history.len(), 3 + usize::from(changed));
+    assert_eq!(history[1]["call_id"], "seed");
+    assert_eq!(history[2]["call_id"], "seed");
+    if changed {
+        assert_eq!(history[3]["role"], "developer");
+        assert!(history[3].to_string().contains("The user switched"));
+    }
+    second.send("/goal resume\r");
+    let path = if changed {
+        "/peer/responses"
+    } else {
+        "/responses"
+    };
+    let (req, room) = refresh_post(&f, path, &switched, history);
+    assert_eq!(room, 73);
+    assert!(held());
+    lease_settle(&mut second, req, "owner", "paused");
+    assert!(!held());
+    second.finish();
+    assert!(revision() != original_revision);
+    let peer_ledger = lease_ledger(&f, &[graph, graph]);
+    let peer = metadata(&f);
+    assert!(peer["session_id"] == switched["session_id"]);
+    assert_eq!(peer["thread_goal"]["status"], "paused");
+    let peer_messages = read("messages.json");
+    let committed = pending_goal_log(&f);
+    let switches = committed
+        .strip_prefix(seed_log.as_slice())
+        .unwrap()
+        .iter()
+        .filter(|event| event["type"] == "api_switch")
+        .count();
+    assert_eq!(switches, usize::from(changed));
+    let transcript = read("transcript.json");
+    let prior = transcript["items"].as_array().unwrap();
+    assert!(prior.starts_with(history));
+    let [_, call, result] = &prior[history.len()..] else {
+        panic!("peer turn missing")
+    };
+    assert_eq!(call["name"], "update_goal");
+    assert_eq!(call["call_id"], "owner");
+    assert_eq!(result["type"], "function_call_output");
+    assert_eq!(result["call_id"], "owner");
+    let files = || {
+        [
+            "config.json",
+            "session.json",
+            "prompt.md",
+            "task.md",
+            ".state/meta.json",
+            "log/journal.jsonl",
+            "messages.json",
+            "transcript.json",
+            ".state/transcript.last_good.json",
+        ]
+        .map(|name| {
+            let path = dir.join(name);
+            let m = fs::symlink_metadata(&path).unwrap();
+            assert!(m.is_file());
+            (
+                m.dev(),
+                m.ino(),
+                m.modified().unwrap(),
+                fs::read(path).unwrap(),
+            )
+        })
+    };
+    assert!(read("config.json") == config);
+    let before = files();
+    first.send("ume");
+    first.wait("› /goal resume");
+    assert!(!held() && files() == before && f.server.try_recv().unwrap().is_none());
+    first.send("\r");
+    let mut posts = 0_u64;
+    let mut remaining = 0;
+    if !redirect {
+        let (req, room) = refresh_post(&f, "/responses", &peer, prior);
+        posts += 1;
+        remaining = room;
+        assert_eq!(room, 46);
+        assert!(held());
+        lease_settle(&mut first, req, "finish", "complete");
+        first.send("/quit\r");
+    }
+    // No /quit on the error branch. Silence or retained input is not denial.
+    let (status, raw) = first.wait_exit();
+    let code = status.code().expect("expected normal process exit");
+    let (_, tail) = raw
+        .rsplit_once("\x1b[?1049l")
+        .expect("terminal not restored");
+    let rejected = tail
+        .contains("The session connection changed. Reopen the session to use its new settings.");
+    assert_eq!(code, i32::from(redirect));
+    assert_eq!(rejected, redirect);
+    for other in [
+        "Session already in use",
+        "Session lock was replaced",
+        "Session identity changed",
+        "Cannot reload session:",
+        "previous session was removed",
+    ] {
+        assert!(!raw.contains(other));
+    }
+    assert!(!held() && f.server.try_recv().unwrap().is_none());
+    assert_eq!(
+        fs::read_dir(f.home.path().join("sessions"))
+            .unwrap()
+            .count(),
+        1
+    );
+    assert!(session(&f) == dir);
+    assert!(
+        read("messages.json")
+            .as_array()
+            .unwrap()
+            .starts_with(peer_messages.as_array().unwrap())
+    );
+    let final_info = read("session.json");
+    assert!(final_info["id"] == info["id"] && final_info["cwd"] == info["cwd"]);
+    assert!(read("config.json") == config);
+    let meta = metadata(&f);
+    assert!(meta["session_id"] == peer["session_id"]);
+    let same = files() == before;
+    let log = pending_goal_log(&f);
+    let added = log.strip_prefix(committed.as_slice()).unwrap();
+    let count = |kind: &str| added.iter().filter(|e| e["type"] == kind).count() as u64;
+    assert_eq!(count("user"), posts);
+    assert_eq!(count("model_call"), posts);
+    assert_eq!(count("usage"), posts);
+    assert_eq!(same, redirect);
+    assert!(!dir.join(".state/checkpoint.json").try_exists().unwrap());
+    let ledger = if redirect {
+        assert!(added.is_empty());
+        let ledger = lease_ledger(&f, &[graph, graph]);
+        assert_eq!(ledger, peer_ledger);
+        ledger
+    } else {
+        assert_eq!(meta["thread_goal"]["status"], "complete");
+        assert!(
+            read("transcript.json")["items"]
+                .as_array()
+                .unwrap()
+                .starts_with(prior)
+        );
+        lease_ledger(&f, &[graph, graph, graph])
+    };
+    vec![
+        graph.into(),
+        changed.into(),
+        rotated.into(),
+        switches as u64,
+        code as u64,
+        rejected.into(),
+        same.into(),
+        count("user"),
+        count("model_call"),
+        posts,
+        remaining,
+        ledger[1],
+    ]
+}
+
+#[test]
+fn refresh_identity() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for redirect in [false, true] {
+            rows.push(refresh_identity_case(graph, redirect));
+        }
+    }
+    design::observe("refreshIdentity.json", &rows);
+}

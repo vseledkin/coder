@@ -80,6 +80,9 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session/shared.rs::Session::refresh", "-", "System.Lease.serial", "leaseHandoff"),
   ("src/session/shared.rs::Session::reclaim", "-", "System.LockIdentity.replaced", "lockIdentity"),
   ("src/session/shared.rs::Session::idle", "-", "System.LockIdentity.after_idle", "lockIdentity"),
+  ("src/session.rs::Session::select_model", "-", "System.Refresh.rotation", "refreshIdentity"),
+  ("src/config.rs::Route::permits_refresh", "-", "System.Refresh.redirected", "refreshIdentity"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.Refresh.retained_route", "refreshIdentity"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

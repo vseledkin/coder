@@ -24,6 +24,14 @@ def check(ok, label):
 def verify(text):
     rows = list(csv.DictReader(io.StringIO(text), delimiter='\t', quoting=csv.QUOTE_NONE))
     check(rows and all(r['schema'] == 'coverage-v1' and r['gap'] for r in rows), 'schema / gaps')
+    for row in rows:
+        if row['scope'] in ('workspace', 'operations'):
+            check(all(row[key] not in ('unknown', '-') for key in ('entry', 'state-owner', 'effect')),
+                  'missing source context: ' + row['subject'])
+    check(all(r['state-owner'].startswith('module: ') for r in rows
+              if r['kind'] == 'cfg' and r['scope'] == 'workspace'), 'unattributed guard')
+    check(any(r['subject'] == RUN and r['kind'] == 'function' and
+              r['state-owner'] == 'Session / Control' for r in rows), 'module masked a reviewed owner')
     functions = [r for r in rows if r['kind'] == 'function']
     keys = {(r['subject'], r['guard'], r['sha256']) for r in functions}
     baseline = Path('verification/system-symbols.tsv').read_text().splitlines()
@@ -69,8 +77,9 @@ def exercise(directory, indexes):
     for name in ('contract-index.tsv', 'proof-index.tsv'):
         shutil.copyfile(indexes/name, directory/name)
     shutil.copyfile(HERE/'owners.tsv', directory/'owners.tsv')
+    shutil.copyfile(HERE/'modules.tsv', directory/'modules.tsv')
     command = [sys.executable, '-B', HERE/'matrix.py', '--indexes', directory,
-               '--verification', directory, '--owners', directory/'owners.tsv']
+               '--verification', directory, '--owners', directory/'owners.tsv', '--modules', directory/'modules.tsv']
 
     def run(*options, error=None):
         result = subprocess.run([*command, *options], text=True, capture_output=True, timeout=20)
@@ -115,6 +124,14 @@ def exercise(directory, indexes):
         return '\t'.join(fields) + '\n'
 
     index = 'contract-index.tsv'
+    module = lambda line: line.startswith('src/agent.rs\t')
+    mutate('missing module authority', 'modules.tsv', module, drop, 'module authority mismatch')
+    mutate('duplicate module authority', 'modules.tsv', module, lambda s: s+s,
+           'duplicate module authority: src/agent.rs')
+    mutate('incomplete module authority', 'modules.tsv', module,
+           lambda s: s.replace('agent loop', 'unknown'), 'incomplete module authority: src/agent.rs')
+    mutate('redirected module owner', 'modules.tsv', module,
+           lambda s: s.replace('Foreground controller', 'Observer'), 'summary drift', *locked)
     mutate('missing symbol', 'system-symbols.tsv', lambda s: s.startswith(RUN+'\t'), drop,
            'declaration multiplicity mismatch: src/agent.rs')
     mutate('duplicate symbol', 'system-symbols.tsv', lambda s: s.startswith(RUN+'\t'), lambda s: s+s,

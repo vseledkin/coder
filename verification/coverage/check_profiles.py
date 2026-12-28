@@ -13,8 +13,8 @@ HEADER = 'id status platform host controller provider features permission select
 # Required IDs independently of the input TSV; supports deletion and promotion controls.
 # Per family: supported, explicitly rejected, unreviewed.
 REQUIRED = {
-    'native': ('tui plain grant pipe revoke trust print print-agent resume task task-agent task-zero goal context',
-               'locked plain-tools blank conflict fork auth busy cap hook', 'context-mix'),
+    'native': ('tui plain grant pipe revoke trust print print-agent resume task task-agent task-zero goal context context-mix',
+               'locked plain-tools blank conflict fork auth busy cap hook', ''),
     'sigil': ('tui plain print gateway goal task task-chat task-messages task-cap workspace terminal terminal-switch terminal-goal',
               'revision policy cli-limit route shell tools goal-mixed assertion task-google task-mismatch task-bash task-zero workspace-resume terminal-plain terminal-pipe moved', ''),
     'editor': ('native agent inactive chat sigil mcp', 'no-optin chat-mcp flag chat-bash sse replaced busy lease capacity', ''),
@@ -22,7 +22,7 @@ REQUIRED = {
               'codex-key vertex-off vertex-base vertex-protocol vertex-list copilot-base copilot-options other changed', 'catalog'),
     'external': ('agy', 'restricted input login', 'permissions'),
     'scope': ('saved chat agent', 'trust display local flags native', 'reconnect'),
-    'voice': ('composer custom restore cpu metal', 'plain warmup checksum commands', 'cuda vulkan multi'),
+    'voice': ('composer custom restore cpu metal cuda vulkan', 'plain warmup checksum commands', 'multi'),
     'offline': ('inspect script loop compact', 'stdin invalid mixed directory command entry steering', ''),
     'bench': ('offline history rehearsal live harbor', 'planned live-guard harbor-reuse', ''),
     'install': ('checkout mac linux', 'glibc intel', 'windows'),
@@ -38,13 +38,13 @@ PINS = {
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
     'external': '1c4154dc9f53d61c25e2702ebf41ff0129b08173cecad67ad28abcaaba063044',
     'install': 'b11b72636c0819be297473237774c23644e6a83d5298e3c45f68b0b1508491ac',
-    'native': 'a26522ca24d9429b81e48b3471e1b5297376722550b402be936b524e4cc5f8c0',
+    'native': 'e2fc1bb09633dd922f7ac52faca888dd1373a0309f94f5dacea89e29ddfe4b8d',
     'offline': '33909a28de07453787305a9a2b6aeea0e461d4864f52ac8ee0da882362eaf0a5',
     'release': '08deb134b7693c5fc559e06970cbcf4dc5d330627ec94889538e30fdf1e1bcc9',
     'route': 'cff1a12b31cb7574c4e07f2876c0650379b36437708889ede4414507c7926ef8',
     'scope': '326d0ac057c37fffbfb4fd779845d8ef90c6df158cfa1b05dcb4afb0b05d685b',
     'sigil': '8a277cd63c3d57a9ee30300b693a4f2f64eb2a0546d269ea95e9fdeb1258371d',
-    'voice': '41723b9b97ae034da3bb298d9bf08136247abf574b0d42d015ce190e688f3e99',
+    'voice': '253011ab99c2a8aa1a6fcf5e2102b17ac3779f105965f621b31beb8cebf0acb2',
 }
 
 
@@ -117,6 +117,9 @@ def probes(lines):
         ('voice.cuda', 'drop', '', 'missing IDs: voice.cuda'),
         ('editor.mcp', 'duplicate', '', 'duplicate ID: editor.mcp'),
         ('scope.chat', 'status', 'rejected', 'wrong classification: scope.chat'),
+        ('native.context-mix', 'status', 'unreviewed', 'wrong classification: native.context-mix'),
+        ('voice.cuda', 'status', 'unreviewed', 'wrong classification: voice.cuda'),
+        ('voice.vulkan', 'status', 'unreviewed', 'wrong classification: voice.vulkan'),
         ('voice.multi', 'status', 'supported', 'wrong classification: voice.multi'),
         ('release.draft', 'status', 'supported', 'wrong classification: release.draft'),
         ('sigil.task-chat', 'permission', 'bash', 'standalone grant: sigil.task-chat'),
