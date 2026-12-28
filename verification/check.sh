@@ -35,7 +35,7 @@ python3 -B verification/coverage/probe.py --indexes "$dir" > "$dir/coverage-cont
 head -1 "$dir/coverage-controls.log"
 python3 -B verification/coverage/check_profiles.py --probe
 python3 -B verification/coverage/boundaries.py --indexes "$dir"
-
+python3 -B verification/coverage/check_supplement.py --matrix "$dir/coverage.tsv" --probe
 # Replay also audits all model declarations alongside the observed equalities.
 cmp "$dir/scenarios.txt" tests/product-scenarios.json || {
     echo "Review the Lean journey in $dir/scenarios.txt and update tests/product-scenarios.json." >&2
@@ -136,7 +136,7 @@ cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
 echo scopeNavigation >> "$dir/observations"
 cp "$dir/viewer/scopeAttach.json" "$dir/scopeAttach.json"
 echo scopeAttach >> "$dir/observations"
-for check in scopeTelemetry scopeHub scopeAppearance scopeHeader scopeInspector scopeSessions scopeSelection scopeLayout scopeFooter scopeResume scopeActivity; do
+for check in scopeTelemetry scopeHub scopeAppearance scopeHeader scopeInspector scopeSessions scopeSelection scopeBackground scopeLayout scopeFooter scopeResume scopeActivity; do
     cp "$dir/viewer/$check.json" "$dir/$check.json"
     echo "$check" >> "$dir/observations"
 done
@@ -481,6 +481,15 @@ reject_changed_observation scopeInspector "showing another node source line" 's/
 reject_changed_observation scopeSessions "displaying a replay before attachment" 's/\[0,0,0\]/[0,0,1]/'
 reject_changed_observation scopeSessions "inserting an example among terminal rows" 's/\[2,1,0\]/[2,2,0]/'
 reject_changed_observation scopeSessions "losing the live row while browsing details" 's/\[1,1,0\]/[1,0,0]/'
+reject_changed_observation scopeBackground 'losing background progress' 's/\[3,1,1\]/[1,1,1]/'
+reject_changed_observation scopeBackground 'inventing an active dispatch after disconnect' 's/\[3,1,2\]/[3,1,1]/'
+reject_changed_observation scopeBackground 'replacing saved details during reconnect' 's/\[1,1,0\]/[1,0,0]/'
+reject_changed_observation scopeBackground 'double counting overlapping dispatches' 's/\[1,2,0\],\[1,0,1\],\[4,1,3\]/[1,2,0],[1,0,1],[7,1,3]/'
+reject_changed_observation scopeBackground 'hiding a failed dispatch behind a connected link' 's/\[2,0,0\],\[1,0,1\],\[4,1,3\]/[2,0,0],[1,0,1],[4,1,1]/'
+reject_changed_observation scopeBackground 'confusing local cursor with lifetime dispatch position' 's/\[1,1,5\]/[7,1,5]/'
+reject_changed_observation scopeBackground 'inventing inspectable history after a gap' 's/\[2,0,1\]/[2,0,0]/'
+reject_changed_observation scopeBackground 'ignoring peer termination behind the selected graph' 's/\[2,0,4\]/[2,0,1]/'
+reject_changed_observation scopeBackground 'forgetting incomplete history on stream end' 's/\[2,0,1\],\[2,0,4\],\[2,1,6\]/[2,0,1],[2,0,4],[2,1,4]/'
 reject_changed_observation scopeSelection "ignoring a second saved row click" 's/\[3,1,2\]/[3,1,1]/'
 reject_changed_observation scopeSelection "leaving details over a live graph" 's/\[4,2,0\]/[4,2,2]/'
 reject_changed_observation scopeSelection "keeping stale session details" 's/\[7,2,0\]/[7,2,1]/'

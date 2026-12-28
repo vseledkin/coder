@@ -228,6 +228,7 @@ coverage-matrix: proof-index
 	python3 -B verification/coverage/check_profiles.py --probe
 	python3 -B verification/coverage/boundaries.py
 	python3 -B verification/coverage/external.py --probe
+	python3 -B verification/coverage/check_supplement.py --matrix target/verification/coverage.tsv --probe
 
 .PHONY: check-guides
 check-docs: proof-index check-guides

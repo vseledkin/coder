@@ -2179,6 +2179,8 @@ Five mutations challenge explicit and automatic appearance, saved ID changes,
 return to a live graph and stale details. These checks do not establish
 pixel-perfect rendering, OS delivery of theme changes or access to a live feed.
 
+The separate [background selection replay](system.md#desktop-selection-and-missing-history) checks two live feeds, saved metadata, overlapping reconnects and expired history using headless widgets. It does not require a native window.
+
 [ScopeCatalog](Coder/ScopeCatalog.lean) specifies a metadata-only projection,
 ordering by descending update time and ID, top-100 retention and the three
 window activation results. The model sorts a full eligible list recursively;

@@ -49,7 +49,7 @@ COMMON += sorted({'verification/Coder/'+o[3]+'.lean' for o in OWNERS.values()})
 # Review-only hashes; --summary never updates them.
 PINS = {
     "Cargo.toml": "8d38f8aac0bf53bc1762c2e58d4a7a28fede84c516a07b41fa29eb18347b20c7",
-    "Makefile": "4aa41b05b2e971630fc8f958a2a25512a2e7caf14ebf7483a50c3b88e399c10d",
+    "Makefile": "6234bbed3ae84ad4e7d73567f832c443e7af0e07dc5c9fbc0f9e061bdf5dc728",
     "benchmarks/fixture_pool.rs": "a9b3b740fce332e309738ab1d9ac8f7e943eb6de49c5b601a03269fd424ff1a2",
     "benchmarks/sigil/bounded-loop.sgl": "0b94a48ceca0c1771a49cbf349dafe0d8ccb34c980f0e012b97d59a0f8489dd6",
     "benchmarks/sigil/cases.json": "c0ce31d794e968a820c941fed96b3fa461a05b0bab6be87d330d11926c2499a2",
@@ -99,7 +99,7 @@ PINS = {
     "verification/Coder/Sigil/Tools.lean": "497d458084a4cdd4dbe691522b56a9ee2b49d5ccb1390785266e8f66e453bad7",
     "verification/Coder/TaskRegistry.lean": "6922ea5356316ce6d23047c34043f94a1b98aaf64e6aec05ab69b3bfb99ea4c0",
     "verification/Coder/Trajectory.lean": "2f08c5911f25fe28a2433a2c204df2ed3d6b13ca18f130dadff1a0a7cc051a43",
-    "verification/check.sh": "c1b04a6c61a17e4a310c73e3fc7e3733f1ebc5199db6dd11a4c52a29d4bee3dd",
+    "verification/check.sh": "f91482efb74a72d74262d8f2e5a50f90bd85562d33d3a1390a0a32aef09bb236",
     "verification/evidence.py": "1499c2a3672b48e0791568ac7a82eaeb31ed466daa14f4814a408927393ca4f2",
     "verification/install_probe.py": "fcaec79b87fdbdd7afac3b52cb28424a1e15ccdf58ac4b9afd0874b737cbc905",
     "verification/release_evidence.py": "13453b22d8c8c880958bb6716a90bea5884bbca9d8c6eed6adcd1dc265099659"

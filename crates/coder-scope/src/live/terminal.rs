@@ -351,3 +351,29 @@ fn reconnect_skips_replayed_visits_without_resetting_the_desktop() {
         serde_json::to_writer(file, &rows).unwrap();
     }
 }
+
+// Deliver already paired sockets to the normal desktop inbox without opening a hub.
+#[cfg(test)]
+impl Inbox {
+    pub(crate) fn selection_pairs() -> (Self, impl Fn(u64, u64) -> std::os::unix::net::UnixStream) {
+        use std::os::unix::net::UnixStream;
+        let (tx, rx) = mpsc::channel();
+        let inbox = Self {
+            rx,
+            stop: Arc::default(),
+        };
+        (inbox, move |alias, base| {
+            let (stream, writer) = UnixStream::pair().unwrap();
+            writer
+                .set_write_timeout(Some(std::time::Duration::from_secs(3)))
+                .unwrap();
+            tx.send(Incoming {
+                stream,
+                alias,
+                base,
+            })
+            .unwrap();
+            writer
+        })
+    }
+}

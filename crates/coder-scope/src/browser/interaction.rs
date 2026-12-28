@@ -547,3 +547,305 @@ fn sessions_only_show_graphs_from_terminals() {
     );
     receipt("scopeSessions.json", &rows);
 }
+
+#[test]
+fn live_selection_during_replay() {
+    let rows = background_selection();
+    assert_eq!(rows.len(), 39);
+    receipt("scopeBackground.json", &rows);
+}
+
+fn background_selection() -> Vec<[usize; 3]> {
+    use coder_observe::stream::State;
+    use scope_window::{
+        dispatch::{Phase, Visit},
+        packet::{Packet, Totals},
+    };
+    use std::{io::Write, time::Instant};
+
+    fn feed(d: &Desktop, i: usize) -> &live::Feed {
+        d.runs[i].feed.as_ref().unwrap()
+    }
+    fn update(site: u32, id: u64, phase: Phase, time: u64) -> [u8; 64] {
+        Packet::Visit(
+            Visit {
+                site,
+                id,
+                frame: 0,
+                phase,
+            },
+            time,
+        )
+        .encode()
+        .unwrap()
+    }
+    fn snapshot(f: &live::Feed) -> [usize; 3] {
+        assert!(f.visits.values().all(|v| v.phase != State::Verified));
+        let last = f.visits.values().next_back().unwrap();
+        let state = if f.disconnected {
+            assert!(f.ended && f.active().is_none());
+            assert!(matches!(f.status(), "Reconnecting…" | "Disconnected"));
+            2
+        } else if f.ended {
+            assert!(f.active().is_none() && last.phase == State::Failed);
+            assert_eq!(f.status(), "Closed");
+            if f.incomplete { 6 } else { 4 }
+        } else if f.active().is_some() {
+            assert_eq!(f.active(), Some(last));
+            assert_eq!(f.status(), "Running");
+            if f.incomplete { 5 } else { 1 }
+        } else {
+            assert_eq!(last.phase, State::Failed);
+            assert_eq!(f.status(), "Dispatch failed");
+            3
+        };
+        [f.cursor() as usize, f.iterations as usize, state]
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    fs::set_permissions(home, fs::Permissions::from_mode(0o700)).unwrap();
+    let ids = ["20261220-131028-000001", "20261220-131028-000002"];
+    let files = ids.map(|id| home.join("sessions").join(id).join("session.json"));
+    for (i, path) in files.iter().enumerate() {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let record = serde_json::json!({"id":ids[i],"updated":i+1,"interactive":i==0,"agent":i==1});
+        fs::write(path, record.to_string()).unwrap();
+    }
+    let saved_files = || {
+        files.each_ref().map(|path| {
+            use std::os::unix::fs::MetadataExt;
+            let m = fs::symlink_metadata(path).unwrap();
+            assert!(m.is_file());
+            (
+                m.dev(),
+                m.ino(),
+                m.modified().unwrap(),
+                fs::read(path).unwrap(),
+            )
+        })
+    };
+    let original = saved_files();
+    let entries = catalog::scan(home).unwrap();
+    assert_eq!(entries.len(), 2);
+    let (inbox, attach) = live::Inbox::selection_pairs();
+    let mut browser = Browser::at(home.into(), false).unwrap().unwrap();
+    browser.entries = entries.clone();
+    browser.inbox = Some(inbox);
+    let mut d = Desktop::new(vec![]);
+    d.browser = Some(browser);
+    let ctx = Context::default();
+    theme::install(&ctx, None);
+    let terminal = |i: usize| Id::unique(("scope-terminal", i));
+    let saved = |i: usize| Id::unique(("scope-saved", ids[i]));
+    let wait = |d: &mut Desktop, slot: usize, cursor: u64, lost: bool, ended: bool| {
+        let limit = Instant::now() + Duration::from_secs(5);
+        loop {
+            paint(&ctx, d, vec![], None);
+            if d.runs.len() > slot {
+                let f = feed(d, slot);
+                if (f.cursor(), f.disconnected, f.ended) == (cursor, lost, ended) {
+                    break;
+                }
+            }
+            assert!(Instant::now() < limit, "missing desktop feed transition");
+        }
+    };
+    // Navigation alone cannot advance or rewrite either feed. Do not compare
+    // wall-clock retry labels: the same transport loss can outlast its grace period.
+    let committed = |f: &live::Feed| {
+        let visits = f
+            .visits
+            .values()
+            .map(|v| (*v, f.duration(v.id), f.incoming(v.id)))
+            .collect::<Vec<_>>();
+        (
+            f.alias,
+            f.cursor(),
+            f.iterations,
+            f.totals,
+            visits,
+            f.paused,
+            f.disconnected,
+            f.ended,
+            f.incomplete,
+        )
+    };
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Delivery {
+        Neither,
+        OnlyA,
+        OnlyB,
+    }
+    let mut prior = None;
+    let mut rows = Vec::new();
+    let mut observe =
+        |d: &mut Desktop, current: usize, card: usize, b_visit: u64, change: Delivery| {
+            // Read the settled frame, not the click frame (footer draws before the sidebar).
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280., 800.),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| d.draw(ui));
+            out.textures_delta.clear();
+            let has = |label: &str| {
+                out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label))
+            };
+            assert_eq!(d.runs.len(), 2);
+            let browser = d.browser.as_ref().unwrap();
+            assert!(browser.entries == entries && original == saved_files());
+            let selected = browser
+                .selected()
+                .map_or(0, |e| ids.iter().position(|id| *id == e.id).unwrap() + 1);
+            assert_eq!((d.current, selected), (current, card));
+            assert_eq!(has("Saved session · Offline"), card != 0);
+            assert_eq!(has("No recorded activity graph"), card != 0);
+            assert_eq!(has("Activity"), card == 0);
+            assert!(!has("Verified"));
+            if card != 0 {
+                assert!(has(&format!("coder --resume {}", ids[card - 1])));
+            }
+            let a = feed(d, 0);
+            let b = feed(d, 1);
+            assert!(a.alias == Some(41) && b.alias == Some(52));
+            assert_eq!((a.iterations, b.iterations), (0, 1));
+            let now = [committed(a), committed(b)];
+            if let Some(old) = prior.replace(now) {
+                let new = prior.as_ref().unwrap();
+                assert_eq!(old[0] != new[0], change == Delivery::OnlyA);
+                assert_eq!(old[1] != new[1], change == Delivery::OnlyB);
+            }
+            for (i, id, site) in [(0, 1, 1), (1, b_visit, if b_visit == 1 { 3 } else { 12 })] {
+                let run = &d.runs[i];
+                assert_eq!(run.stacked, i == 1);
+                assert_eq!(run.visit, Some(id));
+                assert_eq!(run.selected, feed(d, i).name(site));
+                assert!(run.replay.is_none());
+            }
+            let expired = has("Visit no longer in retained history.");
+            assert_eq!(expired, card == 0 && current == 1 && b.incomplete);
+            assert_eq!(has("History incomplete"), expired);
+            if expired {
+                assert!(!has("Input artifacts"));
+            }
+            if card == 0 && current == 1 && b.status() == "Dispatch failed" {
+                // A connected socket is not a successful dispatch.
+                assert!(has("Connected") && has("Failed"));
+            }
+            assert_eq!(a.visits.len(), 1);
+            assert_eq!(a.visits[&1].site, 1);
+            assert!(a.totals.is_none() && !a.incomplete);
+            assert_eq!(b.visits.len(), if b.cursor() >= 3 { 2 } else { 1 });
+            if b.incomplete {
+                assert!(b.visits.contains_key(&4) && b.incoming(4).is_none());
+                assert!(b.totals.is_none() && b.duration(2).is_none());
+                assert_eq!(b.visits[&4].site, 3);
+            } else if b.cursor() >= 3 {
+                assert_eq!(b.visits[&1].phase, State::Returned);
+                assert_eq!(b.duration(1), Some(10));
+                assert_eq!(b.visits[&2].site, 12);
+                assert_eq!(
+                    b.visits[&2].phase,
+                    if b.cursor() == 3 {
+                        State::Running
+                    } else {
+                        State::Failed
+                    }
+                );
+            }
+            rows.push([d.current + 1, selected, usize::from(expired)]);
+            rows.push(snapshot(a));
+            rows.push(snapshot(b));
+        };
+
+    let mut a = attach(41, 0);
+    a.write_all(&update(1, 1, Phase::Running, 1)).unwrap();
+    wait(&mut d, 0, 1, false, false);
+    let name = feed(&d, 0).name(1).to_owned();
+    d.runs[0].locate(name, 1);
+    let mut b = attach(52, 0);
+    let first = update(3, 1, Phase::Running, 10);
+    b.write_all(&first).unwrap();
+    wait(&mut d, 1, 1, false, false);
+    let name = feed(&d, 1).name(3).to_owned();
+    d.runs[1].locate(name, 1);
+    paint(&ctx, &mut d, vec![], None);
+    click(&ctx, &mut d, Id::unique("scope-pane-layout"));
+    observe(&mut d, 1, 0, 1, Delivery::Neither);
+    click(&ctx, &mut d, terminal(0));
+    let totals = Totals {
+        calls: 1,
+        input: Some(40),
+        output: Some(2),
+        ..Default::default()
+    };
+    let progress = [
+        update(3, 1, Phase::Returned, 20),
+        Packet::Totals(totals).encode().unwrap(),
+        update(12, 2, Phase::Running, 30),
+    ]
+    .concat();
+    b.write_all(&progress).unwrap();
+    wait(&mut d, 1, 3, false, false);
+    assert_eq!(feed(&d, 1).totals, Some(totals));
+    observe(&mut d, 0, 0, 1, Delivery::OnlyB);
+    click(&ctx, &mut d, terminal(1));
+    let name = feed(&d, 1).name(12).to_owned();
+    d.runs[1].locate(name, 2);
+    observe(&mut d, 1, 0, 2, Delivery::Neither);
+    click(&ctx, &mut d, terminal(0));
+    drop(b);
+    wait(&mut d, 1, 3, true, true);
+    assert_eq!(feed(&d, 1).visits[&2].phase, State::Running);
+    assert_eq!(feed(&d, 1).duration(2), None);
+    observe(&mut d, 0, 0, 2, Delivery::OnlyB);
+
+    // Exact overlap while inspecting saved metadata: only the failed close is new.
+    click(&ctx, &mut d, saved(0));
+    let mut b = attach(52, 0);
+    b.write_all(&first).unwrap();
+    b.write_all(&progress).unwrap();
+    b.write_all(&update(12, 2, Phase::Failed, 47)).unwrap();
+    wait(&mut d, 1, 4, false, false);
+    assert_eq!(feed(&d, 1).duration(2), Some(17));
+    assert_eq!(feed(&d, 1).totals, Some(totals));
+    observe(&mut d, 0, 1, 2, Delivery::OnlyB);
+    click(&ctx, &mut d, saved(1));
+    observe(&mut d, 0, 2, 2, Delivery::Neither);
+    click(&ctx, &mut d, terminal(1));
+    observe(&mut d, 1, 0, 2, Delivery::Neither);
+    click(&ctx, &mut d, terminal(0));
+    drop(b);
+    wait(&mut d, 1, 4, true, true);
+    assert_eq!(feed(&d, 1).visits[&2].phase, State::Failed);
+    observe(&mut d, 0, 0, 2, Delivery::OnlyB);
+
+    // The relay omitted a complete group: 2*base > 4. The new cursor is local.
+    let mut b = attach(52, 3);
+    b.write_all(&update(3, 4, Phase::Running, 80)).unwrap();
+    wait(&mut d, 1, 1, false, false);
+    assert!(feed(&d, 1).incomplete);
+    observe(&mut d, 0, 0, 2, Delivery::OnlyB);
+    click(&ctx, &mut d, terminal(1));
+    observe(&mut d, 1, 0, 2, Delivery::Neither);
+    a.write_all(&update(1, 1, Phase::Failed, 90)).unwrap();
+    a.write_all(&Packet::End.encode().unwrap()).unwrap();
+    wait(&mut d, 0, 2, false, true);
+    observe(&mut d, 1, 0, 2, Delivery::OnlyA);
+    click(&ctx, &mut d, terminal(0));
+    b.write_all(&update(3, 4, Phase::Failed, 95)).unwrap();
+    b.write_all(&Packet::End.encode().unwrap()).unwrap();
+    wait(&mut d, 1, 2, false, true);
+    observe(&mut d, 0, 0, 2, Delivery::OnlyB);
+    click(&ctx, &mut d, terminal(1));
+    observe(&mut d, 1, 0, 2, Delivery::Neither);
+    assert_eq!(feed(&d, 0).duration(1), Some(89));
+    assert_eq!(feed(&d, 1).duration(4), Some(15));
+    assert!(original == saved_files());
+    rows
+}

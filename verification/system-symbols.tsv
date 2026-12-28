@@ -73,9 +73,14 @@ crates/coder-scope/src/browser.rs::splitter	-	31620f4126bf7af28141006e561d8070c8
 crates/coder-scope/src/browser.rs::tests::catalog_and_activation_receipt	cfg (test);test	ffd7f86de3afcd4639dd8d953754dd2082e81261dbb4d238a901665e898aa46b
 crates/coder-scope/src/browser.rs::timestamp	-	b6ce8b9759b1a558d04d9e931d1e551b4d2ee991c933ed4480ad5b28b901fc9c
 crates/coder-scope/src/browser/interaction.rs::appearance_switch_controls_both_styles_and_survives_restart	test	303432af20b0129e73c59fb4d308b95eef1ac5c24f9888ec02b5bc8ad0ef002c
+crates/coder-scope/src/browser/interaction.rs::background_selection	-	d3b72e54bdca0739f9fb9b602adfeebc167e237ae1bd5b4a003e69bf6aa96277
+crates/coder-scope/src/browser/interaction.rs::background_selection::feed	-	f571465e118840518c6dc310c967c01b1496074220be2dbb384c7b2d150ef7a6
+crates/coder-scope/src/browser/interaction.rs::background_selection::snapshot	-	4f00a0f169422ea3d224225863ce1545e83a68896e82e0e0397cac7e8c1ad4db
+crates/coder-scope/src/browser/interaction.rs::background_selection::update	-	cbe62820fe72b19bf05daa31fd6aa9b7eb49053ffe475e74a89b9ae3c9a45df3
 crates/coder-scope/src/browser/interaction.rs::click	-	89f3382a6e5d5f71db50999200a2cf61718705f042310a6dde1c997970179d04
 crates/coder-scope/src/browser/interaction.rs::footer_controls_the_sidebar_and_reports_only_the_visible_feed	test	c2182207e35b85f41df7001fe8ca4648460414b7c05ab327d8f586c2b036d5c0
 crates/coder-scope/src/browser/interaction.rs::layout_button_switches_the_visible_panes_independently_of_theme	test	809b9d20e343a01b6509d4237c0a99f529a283a517eb88195d8a2f9085a379d2
+crates/coder-scope/src/browser/interaction.rs::live_selection_during_replay	test	e6485bcfa13eb1608edd7940c0397e37f1167bc26862ae9e9623b2e905cf0c23
 crates/coder-scope/src/browser/interaction.rs::paint	-	4d2b78c1d21a708cafb01d1a4a3a28a6abe95f73a29cf11ab6b215500d1e4502
 crates/coder-scope/src/browser/interaction.rs::receipt	-	8c8bc81624e0282bdc72c9db3ceb378ba6103586e02067537b14c15f01a4f11d
 crates/coder-scope/src/browser/interaction.rs::reconnect_button_rebinds_a_lost_listener_and_keeps_the_graph	test	67684dc8147286ef93ca0ee0c4fa79490c8e2e490199f113cf5490dde738bdd5
@@ -239,6 +244,7 @@ crates/coder-scope/src/live/relay.rs::run_from	-	5ab211d12f49120b530936555a81f4a
 crates/coder-scope/src/live/relay.rs::send	-	2533b5189c7d32657b9e7ead4a1f7866cd2ddea2d5a8038c9c23e72d39ee7bbd
 crates/coder-scope/src/live/relay.rs::tests::a_replay_discards_whole_nested_groups_and_preserves_absolute_ids	cfg (test);test	f905eecef9df95156bc7fe492400558332d6ac18f482b9a75181dcfd233e9090
 crates/coder-scope/src/live/terminal.rs::<Inbox as Drop>::drop	-	185fade49730bed5150f7baf1680aa41228f3dc56aa8f058fbb410e4f3f8df58
+crates/coder-scope/src/live/terminal.rs::Inbox::selection_pairs	cfg (test)	05b268b197f7acc6f448c7a02da0c537c7a723dadfdde44b9245d0834dc5d553
 crates/coder-scope/src/live/terminal.rs::Incoming::resume	-	3eee023cf0fcd69932125f58e30cf76fd04b1e4d056f6e7fb0d797e659580ccb
 crates/coder-scope/src/live/terminal.rs::Incoming::start	-	460c578106054e4b617f946ea14f1398dcdfa02e2339f80357a25fb1448040f4
 crates/coder-scope/src/live/terminal.rs::listen	-	bfcc3f16eb169d9c544387c8bedf151de389864b89dcf6e2b81a3e95e1b845d2

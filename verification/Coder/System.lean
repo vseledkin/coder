@@ -7,6 +7,8 @@ import Coder.System.Reservation
 import Coder.System.LockReplay
 import Coder.System.Reconnect
 import Coder.System.ReadOnly
+import Coder.System.DeskReplay
+import Coder.System.Selection
 import Coder.System.Revoke
 import Coder.System.Challenges
 import Coder.System.RestartIsolation
