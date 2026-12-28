@@ -14,6 +14,7 @@ git rev-parse HEAD > "$dir/revision" 2>/dev/null || echo unknown > "$dir/revisio
 git status --porcelain > "$dir/changes" 2>/dev/null || :
 (cd verification && lake build && lake env lean --version > "$dir/toolchain")
 cat "$dir/toolchain"
+(cd verification && CODER_PROOF_INDEX="$dir/proof-index.tsv" lake env lean -DwarningAsError=true ProofIndex.lean)
 (cd verification && lake env lean -DwarningAsError=true --run CheckCatalog.lean "$dir")
 (cd verification && lake env lean -DwarningAsError=true --run Scenarios.lean > "$dir/scenarios.txt")
 (cd verification && lake env lean -DwarningAsError=true --run Scenarios.lean terminal > "$dir/terminal.txt")
@@ -474,6 +475,8 @@ reject_changed_observation scopeSelection "keeping stale session details" 's/\[7
 reject_changed_observation scopeHub "replacing an active session" 's/\[2,0\]/[2,1]/'
 reject_changed_observation scopeHub "displacing a full live panel" 's/\[5,0\]/[5,1]/'
 reject_changed_observation scopeHub "reconnecting into a different slot" 's/\[4,1\]/[4,2]/'
+reject_changed_observation documentationChecks 'accepting an absent guide section' 's/0,0,0,0/0,0,0,1/'
+reject_changed_observation documentationChecks 'accepting an image without alt text' 's/1,1,0,0/1,1,0,1/'
 reject_changed_observation systemGoalHistory 'delivering a continuation before settlement' 's/10,20,30,20,30,20,40/10,30,20,20,30,20,40/'
 reject_changed_observation systemGoalHistory 'creating another user prompt on the native loop' 's/10,20,30,20,30,20]/10,20,30,20,10,30,20]/'
 reject_changed_observation systemGoalHistory 'posting a duplicate charge at the Sigil budget boundary' 's/1,54,2,2,54,/1,54,2,3,81,/'

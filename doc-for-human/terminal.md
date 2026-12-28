@@ -42,6 +42,11 @@ Review the results and file changes. A goal never enables Bash.
 | `/goal clear` | Remove the current goal, not the chat history or file changes. |
 | `/goal --budget 20000 OBJECTIVE` | Start with a positive token budget. |
 
+Type `/goal` to check progress. In this example the model reported completion
+and used 27 of 100 tokens. Check the test output before trusting that report.
+
+![Example terminal output for /goal: complete, objective Check the parser tests, 27 of 100 tokens used](screenshots/goal.png)
+
 Replacing an unfinished goal asks for confirmation in full-screen chat. In
 plain mode clear it first. Reopening a session never starts work by itself;
 use `/goal resume`. A fork does not inherit an active run. A blocked run can

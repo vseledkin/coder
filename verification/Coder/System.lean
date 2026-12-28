@@ -1,3 +1,4 @@
+import Coder.System.Documentation
 import Coder.System.Interleave
 import Coder.System.Replay
 import Coder.System.Hierarchy

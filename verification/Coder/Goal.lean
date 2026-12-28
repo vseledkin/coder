@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Spending
 
 /-! One foreground objective per interactive session. Token limits are not
@@ -23,7 +24,7 @@ def units (c : Pricing.Counts) (out : Nat) : Option Nat := do
   let [plain, _, short, extended] ← Pricing.split c | none
   return plain + short + extended + out
 
-theorem cache_partition (c : Pricing.Counts) (out : Nat) (valid : Pricing.Valid c) :
+@[coder_level 0] theorem cache_partition (c : Pricing.Counts) (out : Nat) (valid : Pricing.Valid c) :
     units c out = some (c.input - c.cached + out) := by
   simp [units, Pricing.valid_split c valid]
   unfold Pricing.Valid at valid
@@ -60,7 +61,7 @@ theorem stopped (g : State) (h : g.status ≠ .active) (events : List (Option Na
   | nil => rfl
   | cons e es ih => simpa [settle, h] using ih
 
-theorem model_cannot_rewrite (g : State) (n : Option Nat) (u : Update) :
+@[coder_level 1] theorem model_cannot_rewrite (g : State) (n : Option Nat) (u : Update) :
     (settle g n u).objective = g.objective ∧ (settle g n u).budget = g.budget ∧
     g.used ≤ (settle g n u).used := by
   unfold settle; split <;> simp

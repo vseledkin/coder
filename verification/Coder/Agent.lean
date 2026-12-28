@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /- One prompt with a fixed Bash permission, one tool at most per reply,
    no steering, compaction or queued prompts. Count replies, not HTTP retries. -/
 namespace Coder.Agent
@@ -30,7 +31,7 @@ def step (limit : Nat) (allow : Bool) (t : Turn) (r : Reply) : Turn :=
       runs := if allow ∧ r = .bash then t.runs + 1 else t.runs
       blanks }
 
-def Valid (limit : Nat) (allow : Bool) (t : Turn) : Prop :=
+@[coder_invariant] def Valid (limit : Nat) (allow : Bool) (t : Turn) : Prop :=
   t.calls ≤ limit ∧ t.tools ≤ t.calls ∧ t.runs ≤ t.tools ∧
   (allow = false → t.runs = 0) ∧ (t.status = .running → t.blanks < 3)
 

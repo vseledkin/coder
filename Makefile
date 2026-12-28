@@ -1,5 +1,5 @@
 .PHONY: help build install licenses dist login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
-.PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove check-serial check-system check-lint
+.PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove check-serial check-system check-lint proof-index check-docs
 .PHONY: benchmark benchmark-sigil-full benchmark-sigil-overhead lean-verify-model lean-verify-implementation-conform-to-model
 
 .PHONY: mbx-doctor mbx-stats mbx-benchmark
@@ -9,7 +9,7 @@
 # Do not export the adapter as CARGO: MBX needs to resolve the actual toolchain.
 MBX_CARGO := ./scripts/mbx-cargo
 CODER = $(MBX_CARGO) run --quiet --locked --
-DEV_GOALS = scope scope-live benchmark-scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check check-lint mbx-benchmark parity parity-neovim parity-neovim-coder \
+DEV_GOALS = scope scope-live benchmark-scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check check-lint check-docs mbx-benchmark parity parity-neovim parity-neovim-coder \
 	check-voice check-voice-metal check-voice-cuda check-voice-vulkan \
 	parity-copilot parity-runtime parity-terminal parity-cli parity-acp parity-harbor \
 	test-harbor-adapter prove-harbor-native prove-harbor login status models logout trust \
@@ -74,6 +74,8 @@ help:
 		'  make lean-verify-implementation-conform-to-model  Compare Coder with the Lean model' \
 		'  make prove          Run the full Lean verification including conformance' \
 		'  make check          Run formatting, Clippy, tests and Lean verification' \
+		'  make proof-index    Index Lean declarations by scope and source' \
+		'  make -j2 check-docs  Check guide coverage, proof links and screenshots' \
 		'  make -j2 check-system  Run Lean and Rust lint in parallel before conformance' \
 		'  make check-serial   Serialize evidence producers and mutations' \
 		'  make check-voice    Lint voice on CPU and, on macOS, Metal' \
@@ -213,6 +215,17 @@ check-serial: export CODER_VERIFY_JOBS := 1
 check-serial: check
 
 prove: lean-verify-implementation-conform-to-model
+
+proof-index:
+	@mkdir -p target/verification
+	cd verification && lake build && CODER_PROOF_INDEX=../target/verification/proof-index.tsv lake env lean -DwarningAsError=true ProofIndex.lean
+	@echo 'See target/verification/proof-index.tsv'
+
+.PHONY: check-guides
+check-docs: proof-index check-guides
+check-guides:
+	$(MBX_CARGO) test --locked --bin coder terminal::tests::guides::
+	$(MBX_CARGO) test --locked --test cli docs::
 
 lean-verify-model:
 	sh verification/check.sh model

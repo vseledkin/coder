@@ -101,7 +101,8 @@ end SourceCheck
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
-  ``System.Levels.whole_requires_explicit,
+  ``System.Levels.whole_requires_explicit, ``System.Documentation.human_required,
+  ``System.Documentation.screen_required, ``System.Documentation.every_feature,
   ``System.Safe.reachable, ``System.Safe.dispatch, ``System.Projection.reachable,
   ``System.combine, ``System.interleave_safe, ``System.commute,
   ``System.Session.goal_safe, ``System.Session.ticket_safe, ``System.Session.ticket_spec,

@@ -2240,6 +2240,7 @@ fn reasoning_picker_shows_on_only_for_a_toggle() {
 
 mod attachments;
 mod context;
+mod guides;
 mod wrapping;
 
 #[test]

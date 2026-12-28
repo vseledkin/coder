@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil
 
 /-! One bounded run. The host assigns a fresh visit key before resolving
@@ -90,7 +91,7 @@ theorem no_replay (l next : Ledger) (s later : Snapshot) (a b : Activation)
 def poll (l : Ledger) (event : Snapshot × Activation) : Ledger :=
   (claim l event.1 event.2).getD l
 
-def Valid (limit : Nat) (l : Ledger) : Prop :=
+@[coder_invariant] def Valid (limit : Nat) (l : Ledger) : Prop :=
   l.used.Nodup ∧ l.left + l.used.length = limit
 
 theorem preserves (limit : Nat) (l : Ledger) (e : Snapshot × Activation)
@@ -105,7 +106,7 @@ theorem preserves (limit : Nat) (l : Ledger) (e : Snapshot × Activation)
     rw [added, List.nodup_cons, List.length_cons]
     exact ⟨⟨fresh, h.1⟩, by omega⟩
 
-theorem bounded_history (limit : Nat) (events : List (Snapshot × Activation)) :
+@[coder_level 2] theorem bounded_history (limit : Nat) (events : List (Snapshot × Activation)) :
     Valid limit (events.foldl poll ⟨limit, []⟩) := by
   suffices ∀ l, Valid limit l → Valid limit (events.foldl poll l) from
     this _ (by simp [Valid])

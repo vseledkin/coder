@@ -6,6 +6,7 @@ Use `/skills` to inspect available instructions and `/mcp` to inspect tools. Rev
 
 ## Discover personal and project skills
 
+Use `/skills` in chat to list available skills. In a shell,
 `coder skills` discovers `$CODER_HOME/skills/NAME/SKILL.md`. Trusted projects
 also supply `.agents/skills` and `.coder/skills` at the repository root and
 current directory. When the list is empty, `coder skills` shows where it

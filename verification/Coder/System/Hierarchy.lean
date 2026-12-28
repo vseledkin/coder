@@ -39,7 +39,7 @@ def domains : List Domain := [
     "coderscope crates/coder-scope crates/coder-observe crates/scope-window"⟩,
   ⟨.interfaces, "voice", "SharedVoice Voice", "voice"⟩,
   ⟨.assurance, "operations", "BuildReuse ControlPool EvidencePool Pareto Release SchedulerRepair TaskRegistry Trajectory UsageRepair WorkPlanner", "receipts"⟩,
-  ⟨.assurance, "composition", "System System.Composition System.Levels System.Interleave System.Session System.Proofs System.Hierarchy System.Replay", ""⟩]
+  ⟨.assurance, "composition", "System System.Composition System.Documentation System.Levels System.Interleave System.Session System.Proofs System.Hierarchy System.Replay", ""⟩]
 
 def words (s : String) := (s.splitOn " ").filter (!·.isEmpty)
 

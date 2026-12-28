@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Agent
 import Coder.Journal
 import Coder.Transport
@@ -43,7 +44,7 @@ theorem failure_preserves_calls (limit : Nat) (allow : Bool) (s : State) (reject
   unfold step
   split <;> rfl
 
-def Valid (limit : Nat) (allow : Bool) (s : State) :=
+@[coder_invariant] def Valid (limit : Nat) (allow : Bool) (s : State) :=
   Ready s.connection ∧ Agent.Valid limit allow s.turn
 
 theorem preserves (limit : Nat) (allow : Bool) (s : State) (e : Exchange)
@@ -58,7 +59,7 @@ theorem preserves (limit : Nat) (allow : Bool) (s : State) (e : Exchange)
     | none => simp [Agent.Valid] at prior ⊢; exact ⟨prior.1, prior.2.1, prior.2.2.1, prior.2.2.2.1⟩
 
 -- Covers arbitrary histories, including a failed exchange between replies.
-theorem valid_history (limit : Nat) (allow live : Bool) (events : List Exchange) :
+@[coder_level 3] theorem valid_history (limit : Nat) (allow live : Bool) (events : List Exchange) :
     Valid limit allow (events.foldl (step limit allow) (start live)) := by
   have init : Valid limit allow (start live) := by
     simp [Valid, Ready, Agent.Valid, start, Transport.start]
