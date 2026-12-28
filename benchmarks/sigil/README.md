@@ -538,7 +538,7 @@ mise exec -- ./scripts/mbx-cargo run --locked --example sigil_replay -- "$bin"
 values. Alternatively `-p` binds one `Text` field. `--script FILE` accepts
 only `profile` (`core` by default, or `full` for scripted coding turns),
 `grants` (empty or `["model"]`), `replies` (synthetic labels only),
-`turn_limit` (default 0), `activation_limit` (default 100; maximum 10,000)
+`turn_limit` (default 0), `activation_limit` (default 100; maximum 8,388,608)
 and an optional `summary` probe described below.
 Use `-` for at most one JSON document. Without a script there are no grants or
 replies. `calls` counts consumed replies, not real requests, tokens or prices.

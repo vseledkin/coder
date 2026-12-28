@@ -85,8 +85,8 @@ structure Event where
 abbrev Controller := List Agent.Reply → Agent.Turn
 
 def engine : Mode → Controller
-  | .native => Agent.run 64 true
-  | .graph => fun rs => rs.foldl (SigilCoder.advance 64 true) {}
+  | .native => Agent.run 65536 true
+  | .graph => fun rs => rs.foldl (SigilCoder.advance 65536 true) {}
 
 -- A step returns the input of its one decoded provider response, if any.
 -- Launch and completion are separate: other chats can run in between.
@@ -159,7 +159,7 @@ def run (mode : Mode) (key : Nat) (es : List Event) : Trace :=
 
 theorem native_agreement (key : Nat) (es : List Event) :
     run .graph key es = run .native key es := by
-  have same : engine .graph = engine .native := funext (SigilCoder.history_agrees 64 true)
+  have same : engine .graph = engine .native := funext (SigilCoder.history_agrees 65536 true)
   rw [run, run, same]
 
 -- Only the addressed chat is changed, even if another shell is running.

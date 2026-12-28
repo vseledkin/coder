@@ -15,7 +15,7 @@ structure Selection where
 
 -- A CLI limit is validated, not truncated. In the absence of an override,
 -- task defaults, unlimited settings and larger saved limits share a ceiling.
-def effective (s : Selection) := min 64 s.taskLimit
+def effective (s : Selection) := min 65536 s.taskLimit
 
 inductive Stage | arguments | configuration | run deriving DecidableEq
 
@@ -26,10 +26,10 @@ def stage (s : Selection) :=
 
 theorem valid (s : Selection) (h : stage s = .run) :
     s.cli.reviewed ∧ ¬s.cli.bash ∧ s.cli.oneHost ∧ s.responses ∧ s.full ∧
-    0 < effective s ∧ effective s ≤ 64 := by
+    0 < effective s ∧ effective s ≤ 65536 := by
   simp [stage] at h
   have := SigilSession.restricted s.cli (by grind)
-  have := Nat.min_le_left 64 s.taskLimit
+  have := Nat.min_le_left 65536 s.taskLimit
   unfold effective at *
   grind
 
@@ -37,7 +37,7 @@ theorem valid (s : Selection) (h : stage s = .run) :
 def bad : List Selection := [
   {cli := {reviewed := false}}, {cli := {bash := true}}, {cli := {bash := true}},
   {cli := {oneHost := false}}, {cli := {oneHost := false}}, {cli := {full := false}},
-  {cli := {limit := 65}}, {responses := false}, {full := false}, {taskLimit := 0}]
+  {cli := {limit := 65537}}, {responses := false}, {full := false}, {taskLimit := 0}]
 
 theorem denied : ∀ s ∈ bad, stage s ≠ .run := by decide
 

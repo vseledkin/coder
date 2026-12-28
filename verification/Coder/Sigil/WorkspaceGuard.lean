@@ -14,7 +14,7 @@ def invalid : List Print := [
   {valid with bash := false}, {valid with printTask := false}, {valid with reviewed := false},
   {valid with continueChat := true}, {valid with resume := true}, {valid with fork := true},
   {valid with worktree := true}, {valid with oneHost := false}, {valid with oneHost := false},
-  {valid with subcommand := true}, {valid with full := false}, {valid with limit := 65},
+  {valid with subcommand := true}, {valid with full := false}, {valid with limit := 65537},
   {valid with responses := false}]
 
 theorem denied : ∀ r ∈ invalid, grant (.agent r) = .none := by decide

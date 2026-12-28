@@ -26,6 +26,11 @@ use std::{
     rc::Rc,
 };
 
+// Every visit stays in memory for the report, so this bounds a run's trace:
+// about 512 MiB of 64-byte records on 64-bit hosts, before vector growth.
+// Records are allocated as visits happen. `text::MAX_TURNS` depends on it.
+const MAX_VISITS: usize = 8 * 1024 * 1024;
+
 /// Entry data cannot deserialize a host handle.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
@@ -629,7 +634,7 @@ impl<'a> Run<'a, '_> {
             return Err("SG302");
         }
         // Bound trace size independently of user-supplied fuel.
-        if script.activation_limit > 10_000 {
+        if script.activation_limit > MAX_VISITS {
             return Err("SG102");
         }
         let arguments = inputs(a, input)?;

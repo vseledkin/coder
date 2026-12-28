@@ -24,7 +24,7 @@ def grant : Host → Grant
   | .loopback enabled => if enabled then .fixture else .none
   | .agent r =>
     if r.reviewed && r.bash && !r.editorTools && r.full && r.responses && r.oneHost &&
-        (0 < r.limit && r.limit ≤ 64) && r.printTask && !r.resume && !r.continueChat &&
+        (0 < r.limit && r.limit ≤ 65536) && r.printTask && !r.resume && !r.continueChat &&
         !r.worktree && !r.subcommand && !r.fork then .workspace else .none
 
 -- A frame may omit workspace.shell?; even a declaring child then has no shell.
@@ -34,7 +34,7 @@ def attenuate (parent : Grant) (declared : Bool) : Grant :=
 theorem workspace_iff (h : Host) (declared : Bool) :
     attenuate (grant h) declared = .workspace ↔ declared = true ∧ ∃ r, h = .agent r ∧
       r.reviewed ∧ r.bash ∧ ¬r.editorTools ∧ r.full ∧ r.responses ∧ r.oneHost ∧
-      0 < r.limit ∧ r.limit ≤ 64 ∧ r.printTask ∧ ¬r.resume ∧ ¬r.continueChat ∧
+      0 < r.limit ∧ r.limit ≤ 65536 ∧ r.printTask ∧ ¬r.resume ∧ ¬r.continueChat ∧
       ¬r.worktree ∧ ¬r.subcommand ∧ ¬r.fork := by
   cases h with
   | session => cases declared <;> simp [grant, attenuate]
@@ -157,7 +157,7 @@ structure Trace where
 -- A batch is one outer reply for turn control only. Physical effects come
 -- from the ordered slots above, not from Agent.Turn's single-tool counters.
 def first (graph : Bool) (key : Nat) (oneTurn : Bool) (cs : List Call) : Trace :=
-  let limit := if oneTurn then 1 else 64
+  let limit := if oneTurn then 1 else 65536
   let offered := if graph then attenuate (grant (.agent {bash := true, limit})) true
     else if BashGrants.enabled (fun _ => none) ⟨key,key,false,.allow⟩ then .workspace else .none
   let outs := ordered (dispatch offered offered) false cs

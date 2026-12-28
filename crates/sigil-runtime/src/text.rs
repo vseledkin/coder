@@ -5,7 +5,17 @@
 
 // Rust guideline compliant 2026-08-12
 
-use crate::{Input, Profile, Program, Report, Script};
+use crate::{Input, MAX_VISITS, Profile, Program, Report, Script};
+
+// Allowance for one outer turn, including ordered, multi-part summaries.
+const VISITS_PER_TURN: usize = 128;
+
+/// Largest turn bound a host may select for one text run.
+///
+/// Every admitted turn keeps its full visit allowance:
+/// 65,536 turns × 128 visits = `MAX_VISITS`. Change both limits together.
+pub const MAX_TURNS: u32 = 64 * 1024;
+const _: () = assert!(MAX_TURNS as usize * VISITS_PER_TURN == MAX_VISITS);
 
 /// Tool access supplied by the host and restricted by each agent.
 ///
@@ -200,8 +210,9 @@ fn turn_script(turns: u32) -> Script {
         profile: Profile::Full,
         grants: vec!["model".into()],
         turn_limit: turns.into(),
-        // Include child activations for ordered, multi-part summaries.
-        activation_limit: (turns as usize).saturating_mul(128).min(10_000),
+        activation_limit: (turns as usize)
+            .saturating_mul(VISITS_PER_TURN)
+            .min(MAX_VISITS),
         ..Script::default()
     }
 }
@@ -212,7 +223,7 @@ pub fn compact<'a>(program: &'a Program, adapter: &mut dyn Adapter) -> Report<'a
     let script = Script {
         profile: Profile::Full,
         grants: vec!["model".into()],
-        activation_limit: 10_000,
+        activation_limit: MAX_VISITS,
         ..Default::default()
     };
     crate::with_host(program, script, Some(adapter), None, |run| run.manual())

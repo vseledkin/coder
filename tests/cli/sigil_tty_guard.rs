@@ -50,7 +50,7 @@ fn admission() {
         &["--no-bash"],
         &["acp"],
         &["--context-policy", "rolling"],
-        &["--max-turns", "65"],
+        &["--max-turns", "65537"],
         &["--provider", "anthropic"],
     ];
     let cases = rejected

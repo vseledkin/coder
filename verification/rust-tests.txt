@@ -147,7 +147,7 @@ core goal::ordered_goal_batch goalBatch
 core goal::pause_edit_restart_resume_and_clear_are_local goalControls
 core goal::system_goal_history systemGoalHistory
 core goal::sigil_goal_cannot_acquire_shell_authority sigilGoalDenied
-core goal::default_step_limit_applies_only_to_sigil_goals
+core goal::default_goal_runs_continue_past_64_steps
 core goal::tool_permissions_and_blocked_audit_restart_on_resume
 core history::an_idle_process_never_sends_a_draft_to_a_changed_connection
 core history::empty_sessions_do_not_displace_conversations_and_untitled_rows_can_resume

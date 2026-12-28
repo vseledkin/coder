@@ -42,7 +42,10 @@ fn selection() {
             [&["--context-policy", "rolling"][..], &selected].concat(),
             json!({}),
         ),
-        ([&["--max-turns", "65"][..], &selected].concat(), json!({})),
+        (
+            [&["--max-turns", "65537"][..], &selected].concat(),
+            json!({}),
+        ),
         (selected.clone(), json!({"provider":"anthropic"})),
         (selected.clone(), json!({"context_policy":"rolling"})),
         (selected, json!({"max_turns":" 0 "})),

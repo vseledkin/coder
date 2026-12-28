@@ -99,8 +99,8 @@ theorem private_shell (t : Trace) (id : Nat) :
 
 def engine (m : Mode) (allow : Bool) (rs : List Agent.Reply) : Agent.Turn :=
   match m with
-  | .native => Agent.run 64 allow rs
-  | .graph => rs.foldl (SigilCoder.advance 64 allow) {}
+  | .native => Agent.run 65536 allow rs
+  | .graph => rs.foldl (SigilCoder.advance 65536 allow) {}
 
 -- Every request here has one decoded envelope, including the Bash call
 -- whose shell will be interrupted. Posting ordinals span the restart.

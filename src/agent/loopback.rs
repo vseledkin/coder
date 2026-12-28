@@ -957,7 +957,11 @@ pub(crate) fn run_session(
     );
     let grant = crate::program::check_session(control, route, session)?;
     // Match the bounded Coder graph's turn range in program.rs.
-    ensure!((1..=64).contains(&limit), "Expected 1 to 64 Coder turns");
+    ensure!(
+        (1..=text::MAX_TURNS).contains(&limit),
+        "Expected 1 to {} Coder turns",
+        text::MAX_TURNS
+    );
     let http = Transport::new(store, route, oauth, Some(control))?;
     let tap = control.scope.as_ref().filter(|tap| {
         tap.permits(

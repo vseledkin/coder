@@ -80,7 +80,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 struct Cli {
     #[command(flatten)]
     offline: program::Offline,
-    /// Use the reviewed Sigil Full graph with ordinary Responses sessions (no tools, at most 64 turns)
+    /// Use the reviewed Sigil Full graph with ordinary Responses sessions (no tools, at most 65536 turns)
     #[arg(long, group="scope_source", value_name="FILE", value_parser=program::session_file(), conflicts_with_all=["program","allow_bash"])]
     session_program: Option<program::SessionProgram>,
     /// Watch a reviewed Sigil chat or terminal agent in the shared read-only Scope window
@@ -204,7 +204,7 @@ enum Action {
         /// Submit a new turn in this directory instead of continuing the saved task
         #[arg(long, allow_hyphen_values = true)]
         message: Option<String>,
-        /// Use the reviewed Sigil Full graph for this task (no tools, at most 64 turns)
+        /// Use the reviewed Sigil Full graph for this task (no tools, at most 65536 turns)
         #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with="allow_bash")]
         program: Option<program::SessionProgram>,
         /// Require this direct task protocol instead of Responses; does not change routing
@@ -219,7 +219,7 @@ enum Action {
     },
     /// Serve the Agent Client Protocol over standard input and output
     Acp {
-        /// Use the reviewed Sigil Full graph for Responses chats (no tools, at most 64 turns)
+        /// Use the reviewed Sigil Full graph for Responses chats (no tools, at most 65536 turns)
         #[arg(long, value_name="FILE", value_parser=program::session_file(), conflicts_with="allow_bash")]
         program: Option<program::SessionProgram>,
         /// Use the reviewed Sigil Full graph with unsandboxed editor Bash
@@ -471,8 +471,10 @@ fn dispatch(mut cli: Cli) -> Result<ExitCode> {
             "Sigil shell grant mismatch"
         );
         ensure!(
-            cli.max_turns.is_none_or(|n| n.get() <= 64),
-            "Sigil sessions allow at most 64 turns"
+            cli.max_turns
+                .is_none_or(|n| n.get() <= sigil_runtime::text::MAX_TURNS),
+            "Sigil sessions allow at most {} turns",
+            sigil_runtime::text::MAX_TURNS
         );
         ensure!(
             cli.context_policy

@@ -17,12 +17,12 @@ structure Request extends SigilSession.Request where
 
 def select (r : Request) : Grant :=
   attenuate (if r.agent && r.reviewed && r.oneHost && r.full && r.responses &&
-    (0 < r.limit && r.limit ≤ 64) && r.bash && !r.denyBash &&
+    (0 < r.limit && r.limit ≤ 65536) && r.bash && !r.denyBash &&
     (!r.editorTools || (r.mcp && r.validNames)) then .workspace else .none) r.declared
 
 theorem consent (r : Request) : select r = .workspace ↔
     r.declared ∧ r.agent ∧ r.reviewed ∧ r.oneHost ∧ r.full ∧ r.responses ∧
-    0 < r.limit ∧ r.limit ≤ 64 ∧ r.bash ∧ ¬r.denyBash ∧
+    0 < r.limit ∧ r.limit ≤ 65536 ∧ r.bash ∧ ¬r.denyBash ∧
     (¬r.editorTools ∨ (r.mcp ∧ r.validNames)) := by
   unfold select attenuate
   cases h : r.editorTools <;> split <;> simp_all [and_assoc]
@@ -33,7 +33,7 @@ def registered : Request := {agent with mcp := true, editorTools := true}
 def denied : List Request := [
   {}, {mcp := true}, {agent with agent := false, mcp := true}, {agent := false, mcp := true},
   {agent with reviewed := false}, {agent with oneHost := false}, {agent with denyBash := true},
-  {agent with full := false}, {agent with limit := 65}, {agent with editorTools := true},
+  {agent with full := false}, {agent with limit := 65537}, {agent with editorTools := true},
   {registered with validNames := false}]
 
 theorem denied_all : ∀ r ∈ denied, select r = .none := by decide

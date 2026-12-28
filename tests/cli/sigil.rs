@@ -38,7 +38,7 @@ fn session_admission() {
             "--context-policy",
             "rolling",
         ],
-        &["--session-program", "graph.sgl", "--max-turns", "65"],
+        &["--session-program", "graph.sgl", "--max-turns", "65537"],
         &["acp", "--program", "other.sgl"],
         &["acp", "--program", "graph.sgl", "--allow-bash"],
         &["--allow-bash", "acp", "--program", "graph.sgl"],

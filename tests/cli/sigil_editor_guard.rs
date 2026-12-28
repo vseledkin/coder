@@ -56,7 +56,7 @@ fn selection() {
         [AGENT, &["--program", PROGRAM]].concat(),
         [&["--no-bash"][..], AGENT].concat(),
         [&["--context-policy", "rolling"][..], AGENT].concat(),
-        [&["--max-turns", "65"][..], AGENT].concat(),
+        [&["--max-turns", "65537"][..], AGENT].concat(),
     ];
     for (i, args) in cases.iter().enumerate() {
         let out = f.cmd(args).output().unwrap();

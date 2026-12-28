@@ -2,7 +2,7 @@
 src/agent.rs::run	-	a7614195db0ffa9376c1c2b54344557806ea31a95538b63527e78072e24f014d	/goal	provider request	System.Session.engines_agree	goal::system_goal_history	systemGoalHistory	normalized final replies only
 src/agent.rs::continue_goal	-	feeebaebfeaf160e9aef2ea97b9b69ff5491dbb9844f398093946155973b130f	/goal	append reminder	System.Session.engines_agree	goal::system_goal_history	systemGoalHistory	normalized final replies only
 src/goal.rs::Goal::continuation	-	9dbeec34b73d2bdc26bd42fa7d8ed597ded1a8ee028aea8ef06e88cae8c18973	/goal	advance turn	System.Session.engines_agree	goal::system_goal_history	systemGoalHistory	normalized final replies only
-src/agent/loopback.rs::run_session	-	6756cca19a8d52892c6cba41300fc24910f6ae0b7b6a281b059c10ec8ac8790c	/goal	invoke reviewed graph	System.Session.engines_agree	goal::system_goal_history	systemGoalHistory	normalized final replies only
+src/agent/loopback.rs::run_session	-	e48c02ead70356e3e5f1d4b020075da9f2e0c9de1ee8ca13a48e39c7909ec8df	/goal	invoke reviewed graph	System.Session.engines_agree	goal::system_goal_history	systemGoalHistory	normalized final replies only
 src/agent.rs::perform	-	c80cf24c6c5bca4d1a558fe82a8cecf7d92f57d144bea39fb48cc665fd84101d	/goal	ordered tool dispatch	System.GoalBatch.ordered_cut	goal::ordered_goal_batch	goalBatch	fixed grant and successful persistence
 src/goal.rs::Goal::tool	-	680926503271f711d454565105591054aa2767338272a12032a041266a4bab1a	/goal	request stop	System.GoalBatch.stop_closes	goal::ordered_goal_batch	goalBatch	fixed grant and successful persistence
 src/goal.rs::Goal::stopping	-	b5a7113e1f44dcc46e710453bcbfe8bdbdc009ef92b3a7bf9b36115d081bf830	/goal	preview budget	System.GoalBatch.limit_cut	goal::ordered_goal_batch	goalBatch	fixed grant and successful persistence

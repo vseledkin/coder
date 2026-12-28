@@ -45,7 +45,7 @@ fn agent_admission() {
         &["--program", PROGRAM],
         &["acp"],
         &["--context-policy", "rolling"],
-        &["--max-turns", "65"],
+        &["--max-turns", "65537"],
         &["--provider", "anthropic"],
     ];
     let full = ["--agent-program", PROGRAM, "--allow-bash", "-p", "test"];

@@ -141,7 +141,7 @@ def workspace (graph : Bool) : List Nat :=
 def spending (graph : Bool) : List Nat :=
   let g := settle {objective := 1} sample .progress
   let ledger := Spending.submit (some 2) ⟨some 0, []⟩ ⟨1, some 2⟩
-  let gate : Gate := {owner := 1, finalized := some 1, calls := 1, limit := 64, cap := some 2, spent := ledger.spent}
+  let gate : Gate := {owner := 1, finalized := some 1, calls := 1, limit := 65536, cap := some 2, spent := ledger.spent}
   let allowedNow := if graph then signal g gate else allowed g gate
   let restart := Spending.submit (some 2) ledger ⟨2, some 1⟩
   [graph.toNat, restart.prompts.length + allowedNow.toNat, g.used, (!allowedNow).toNat]
@@ -150,8 +150,8 @@ end Coder.SigilGoal
 
 open Coder.SigilGoal in
 def Coder.goalRuns := [false,true].flatMap fun graph =>
-  [row graph 0 100 64 sample, row graph 1 27 64 sample, row graph 2 100 64 none,
-   row graph 3 54 64 sample, row graph 4 100 1 sample]
+  [row graph 0 100 65536 sample, row graph 1 27 65536 sample, row graph 2 100 65536 none,
+   row graph 3 54 65536 sample, row graph 4 100 1 sample]
 
 def Coder.sigilGoalDenied := [SigilGoal.deniedRow]
 

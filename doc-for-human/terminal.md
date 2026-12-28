@@ -72,8 +72,8 @@ that exhausted its budget needs a new goal. `--max-cost-usd` still applies
 to the whole session. A native goal run has **no default step limit**: it can
 keep spending until the goal ends or you stop it. Set `--budget`,
 `--max-cost-usd` or `--max-turns` before leaving it unattended. `--max-turns`
-covers the run, not each continuation. Sigil chats stop after at most 64
-steps. A run that reaches its step limit pauses; `/goal resume` continues it
+covers the run, not each continuation. Sigil chats have a
+[separate limit](sigil.md). A run that reaches its step limit pauses; `/goal resume` continues it
 with a fresh allowance. Text waiting after a progress reply takes priority
 over automatic continuation.
 

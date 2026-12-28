@@ -474,7 +474,7 @@ pub(crate) fn run_turn(
             route,
             oauth,
             session,
-            limit.min(64),
+            limit.min(sigil_runtime::text::MAX_TURNS),
             control,
         ),
     }

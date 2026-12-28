@@ -129,3 +129,36 @@ fn adapter_notifications_bracket_dispatch_and_cannot_replace_its_error() {
         assert_eq!(events.into_inner(), expected);
     }
 }
+
+/// A goal that always continues can use every admitted turn. The last one
+/// returns its answer instead of failing at the visit ceiling.
+#[test]
+fn endless_goal_reaches_the_largest_turn_bound() {
+    struct Host(u32);
+    impl Adapter for Host {
+        fn perform(&mut self, action: Action<'_>) -> Result<Observation, &'static str> {
+            Ok(match action {
+                Action::Begin => {
+                    self.0 += 1;
+                    Observation::Ready
+                }
+                Action::AutomaticGate => Observation::Skip,
+                Action::Decode => Observation::Final,
+                Action::Finish => Observation::Answer("progress".into()),
+                Action::DeliverNext => Observation::Delivered,
+                _ => Observation::Ready,
+            })
+        }
+    }
+
+    let program = sigil_lang::load(include_str!("../../../benchmarks/sigil/coder.sgl")).unwrap();
+    // One opening visit, then 16 per continuation.
+    for (turns, visits) in [(512, 8_193), (text::MAX_TURNS, 1_048_577)] {
+        let mut host = Host(0);
+        let report = text::execute(&program, "Coder", "task".into(), turns, &mut host);
+        assert_eq!(
+            (report.exit(), host.0, report.visits.len()),
+            ("success", turns, visits)
+        );
+    }
+}

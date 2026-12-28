@@ -14,11 +14,11 @@ structure Request extends SigilSession.Request where
 
 def admit (r : Request) :=
   r.tty && !r.plain && r.fresh && !r.locked && r.oneHost && !r.editorTools &&
-    r.reviewed && r.declared && r.bash && r.full && r.responses && (0 < r.limit && r.limit ≤ 64)
+    r.reviewed && r.declared && r.bash && r.full && r.responses && (0 < r.limit && r.limit ≤ 65536)
 
 theorem explicit (r : Request) (ok : admit r) :
     r.tty ∧ ¬r.plain ∧ r.fresh ∧ ¬r.locked ∧ r.oneHost ∧ ¬r.editorTools ∧
-    r.reviewed ∧ r.declared ∧ r.bash ∧ r.full ∧ r.responses ∧ 0 < r.limit ∧ r.limit ≤ 64 := by
+    r.reviewed ∧ r.declared ∧ r.bash ∧ r.full ∧ r.responses ∧ 0 < r.limit ∧ r.limit ≤ 65536 := by
   simpa [admit, and_assoc] using ok
 
 def valid : Request := {bash := true}
@@ -31,7 +31,7 @@ def invalid : List Request := [
   {valid with fresh := false}, {valid with fresh := false},
   {valid with oneHost := false}, {valid with oneHost := false}, {valid with oneHost := false},
   {valid with locked := true}, {valid with oneHost := false}, {valid with full := false},
-  {valid with limit := 65}, {valid with responses := false}, {}, {valid with reviewed := false}]
+  {valid with limit := 65537}, {valid with responses := false}, {}, {valid with reviewed := false}]
 
 theorem denied : ∀ r ∈ invalid, admit r = false := by decide
 

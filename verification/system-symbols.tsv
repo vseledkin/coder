@@ -368,7 +368,7 @@ crates/sigil-runtime/src/lib.rs::Report < \'_ >::exit	-	e254a1c64e9996b6b573c81b
 crates/sigil-runtime/src/lib.rs::Report < \'_ >::succeeded	-	4fdff60b29c4d8d666a4e766829631e684cd6f2f0267da2eb0ad4ce4eba4be79
 crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::invoke	-	1d483fe7f83531d7de5a020b062826b49f009eb35013744446b8bcb987632849
 crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::observe	-	ab027dd99a52473df574609016ed965f886dee29bfda5567346d17b09cada3f3
-crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::start	-	37898e79f1ff69f6a3a3e2a1a49a627dfa6fc48508d02a0c208c2556757f8694
+crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::start	-	dbe9cda45cac218bf8b6bf717ecf907875b748be851336fc0df4eb888902830d
 crates/sigil-runtime/src/lib.rs::Value::nat	-	ba0ddd81d5b9460b0a3b0ea3438cebd73f78f7a55df7cdaedb3e3063c4d0a84f
 crates/sigil-runtime/src/lib.rs::execute	-	2b59bb999f30012ba2e4bc65295de9a98ca91b5dafa3e27bb0d2986e94110987
 crates/sigil-runtime/src/lib.rs::execute_observed	-	4c2d6a6d454d470c8a26ec72a29f65b1a0b84c89d5824fb6af255afc557956c9
@@ -382,18 +382,20 @@ crates/sigil-runtime/src/summary.rs::super :: Run < \'a , \'_ >::manual	-	543d78
 crates/sigil-runtime/src/summary.rs::supports	-	3154fa74373dd8f2d2460b25b33e390a7ae38845daadffd6bded1a68a79c09a0
 crates/sigil-runtime/src/tests.rs::adapter_notifications_bracket_dispatch_and_cannot_replace_its_error	test	f1ece31761d781439d1980cd2e8760d6ad04ab55d8b98eb20611edd4ca74ccff
 crates/sigil-runtime/src/tests.rs::adapter_notifications_bracket_dispatch_and_cannot_replace_its_error::<Host < \'_ > as Adapter>::perform	test	5fa59f65c39d9ce8ad53661a907dd208f2fefc90fad85d97434e4b3a4074ec82
+crates/sigil-runtime/src/tests.rs::endless_goal_stops_at_the_first_of_two_limits	test	8ce747449453338aaf97ee38225fa537201f08b011226f8ac0800a9f6ba775f5
+crates/sigil-runtime/src/tests.rs::endless_goal_stops_at_the_first_of_two_limits::<Host as Adapter>::perform	test	7edf0981ad9a78e3e24009ea71901364bce980c939060705214a89aaf7e7dc7d
 crates/sigil-runtime/src/tests.rs::input	-	d96b25dea007e274807fbd3cf3e90c68930dee548312965addc64e34d158c6d7
 crates/sigil-runtime/src/tests.rs::nested_visits_close_inside_out_without_changing_scripted_reports	test	9826d49f1bb5b0c617dbb151191153e0f3399c58341bfc2051bb3d3e46952797
 crates/sigil-runtime/src/tests.rs::observer_panic_does_not_interrupt_scripted_execution	test	9a4f8ba6d154dc560a62b43edbac487c8f980d8553d976d777ba4e397d6217de
 crates/sigil-runtime/src/tests.rs::script	-	28753903a63fd71dd3d4116ca60d80e7b894ccfb24258fcebee3aa33397969ca
 crates/sigil-runtime/src/text.rs::ToolGrant::has_goal	-	c647c2722b1cf76fd7c1472944f48a0c05cf1310431178014b5e7a85103a33f0
 crates/sigil-runtime/src/text.rs::ToolGrant::with_goal	-	81dd1888c9ad9b7b29979ef8d7f37ac38f443d7c5d9fa9a98f489e75fef99bd5
-crates/sigil-runtime/src/text.rs::compact	-	7f5ae56f4b3826ff5882c74a8b118a92b21c6ab352dba163a21ba9cad0d7d1b4
+crates/sigil-runtime/src/text.rs::compact	-	7d6186a32dd40c7ff89b02c20e2dc753b219b31de6cf01ac7a34592f36c4d133
 crates/sigil-runtime/src/text.rs::execute	-	4c90fee32ab54352032559ffdd61a8dfbfefc488ce23372cf7c38a05f9596adc
 crates/sigil-runtime/src/text.rs::execute_observed	-	7cad04f9a8b24985ca045b642854150b789af7f4feb4cfef8dcfa95187f43924
 crates/sigil-runtime/src/text.rs::trait Adapter::perform	-	90e7d2ac89baa32707098fe735bc2868f0e94e2bc310160ff5d89a37bbcbeb57
 crates/sigil-runtime/src/text.rs::trait Adapter::tool_grant	-	7087110c90fa699e70a21cbc531290cc519288a64a29ce11f8cda72d9c649fa3
-crates/sigil-runtime/src/text.rs::turn_script	-	1c6fa6794d87d0aab6fad264a64674bb096159868607c0c679b8fe26cf86524c
+crates/sigil-runtime/src/text.rs::turn_script	-	754bc97564ff07b1a42923d5356eeaf37d12c2849729002e938bf43113a9b4bb
 src/acp.rs::Server::dispatch	-	d3abb6b119f894f15c313332c518c1e1c109293544639b8d94b493953bfa5f6a
 src/acp.rs::Server::open	-	506ad61feb2d88c236d105a5b2b4b3223a587bb87eb3bcc577cd1e1cf13d0942
 src/acp.rs::Server::prompt	-	3ef60cbb1e9246b9baff9cb54df798557b8ff9ca777570e81d7573d5614a28f1
@@ -524,7 +526,7 @@ src/agent/loopback.rs::compact_session	-	c1e07f896af2efecf06f13c6917e0ff61a98720
 src/agent/loopback.rs::directory	-	ce167fb133f145d4508717daf64a6b153c78cac164f15ee296b399d8c376c0d7
 src/agent/loopback.rs::progress_clock	test	d0b08aaf531e9c9c84b091fbc32331f8c9fe05620f73a951914062d28d9a9d40
 src/agent/loopback.rs::run	-	117452dcd9961ae22d29b2c1d865e4534891a4b4a60ee50105d976e266a4a850
-src/agent/loopback.rs::run_session	-	6756cca19a8d52892c6cba41300fc24910f6ae0b7b6a281b059c10ec8ac8790c
+src/agent/loopback.rs::run_session	-	e48c02ead70356e3e5f1d4b020075da9f2e0c9de1ee8ca13a48e39c7909ec8df
 src/agent/options.rs::allowed	-	057741f543c5995da25220e01d2992551f09ad08624e9ddbd64d59cade193ae2
 src/agent/planner.rs::Limits::choose	-	3fda8aacae3e65c8379a32bdfca6455d650593f32daafb7c783c00f055a9fadf
 src/agent/planner.rs::Limits::deduct	-	67ec29c4e387e6dd56ef01414035d3bb72214fa9ee8f2ac7554c42a1b6c9043d
@@ -1064,7 +1066,7 @@ src/images/storage.rs::save	-	9f913e2911467ac5af70b7e89a86da087da73b45a24c52d2ea
 src/invocation.rs::decide	-	916908372f5194ded8633fcd34a23b5cf8a4ebc20d04a8443a518d791db97ec7
 src/main.rs::app_env	-	f484dc968d0f73e8e20f5f9eac86fc11d034b9f0a6a2fce36b83f013a1372b91
 src/main.rs::credentials	-	81a67ec98a356460c3b432a58186063841869524735410ff55121c1c4b54ad95
-src/main.rs::dispatch	-	2e595666c4d5c889a4e4d0cfc79c1d676f5cd924ad8479985db86bea65281ef0
+src/main.rs::dispatch	-	5a2253aeef5c1d92f2aa43a2d892155392bdfd13e7ecf166a34d8c94cc70255b
 src/main.rs::identity	-	30b0b926c03dbdda88f9d819798975dd781f76936c17942389ac8f9add816629
 src/main.rs::json_argument_failure	-	fe33f34750cd9979d125f0abf14c3834f703b011fdd058b824fd147799a8318d
 src/main.rs::key_sources	-	b660979dfa8868ebd8a0ac85f04d64c5e00d9f6b5f119d4c0dfdf84aa28bb58c
@@ -1177,7 +1179,7 @@ src/program.rs::dispatch	-	092cd5e7f72db8762043ef69429842a656d6c8342ee96cbeeb922
 src/program.rs::identity	-	eb25fb954fbdc84bb463439ee89ab9352204622a36630beb16a53a251fd6ad18
 src/program.rs::json	-	206d25174afc2eea7660bac56f0c57475922fb2b97cd02eec09b719103f6b2a6
 src/program.rs::read	-	efbc28b4e601eae36ced90a1429bf309bff6cef9ee37d13e06214770a1f313e2
-src/program.rs::run_turn	-	153c2ad13656bb5fa6f47d2d891f6c0cacadae6262d20fb951532060d1ddc08f
+src/program.rs::run_turn	-	c2e5ed791d767d7fb92b101efbf507d0d51c88fecc5106371795d7134b350c3c
 src/program.rs::session_file	-	e9212089beba2187ad8dbc6578af4abb92b17099f6e94fe4a832b756c8ffb186
 src/progress.rs::tests::long_tools_count_but_only_after_a_silent_response	cfg (test);test	fb5c3d9afa847fa7ebce168ffe9cc40e25ec96c015e86ad2102d92e74f7b5982
 src/progress.rs::tests::three_reminders_at_most_until_a_visible_update	cfg (test);test	ee69f376380538c5173c214a960507b4ac550a51498282d64e2eb41102b2d9da

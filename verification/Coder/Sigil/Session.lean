@@ -11,18 +11,29 @@ structure Request where
   bash : Bool := false
   editorTools : Bool := false
   full : Bool := true
-  limit : Nat := 64
+  limit : Nat := 65536
   oneHost : Bool := true
   responses : Bool := true
 
 def admit (r : Request) : Bool :=
-  r.reviewed && !r.bash && !r.editorTools && r.full && (0 < r.limit && r.limit ≤ 64) && r.oneHost && r.responses
+  r.reviewed && !r.bash && !r.editorTools && r.full && (0 < r.limit && r.limit ≤ 65536) && r.oneHost && r.responses
 
 theorem restricted (r : Request) (h : admit r = true) :
-    r.reviewed = true ∧ r.bash = false ∧ r.editorTools = false ∧ r.full = true ∧ 0 < r.limit ∧ r.limit ≤ 64 ∧
+    r.reviewed = true ∧ r.bash = false ∧ r.editorTools = false ∧ r.full = true ∧ 0 < r.limit ∧ r.limit ≤ 65536 ∧
     r.oneHost = true ∧ r.responses = true := by
   simp [admit] at h
   grind
+
+-- Matches turn_script in sigil-runtime: 128 visits per turn, 8,388,608 per run.
+def allowance (turns : Nat) := min (turns * 128) 8388608
+
+-- No admitted turn shares another's allowance.
+theorem full_allowance (r : Request) (h : admit r = true) : allowance r.limit = r.limit * 128 := by
+  have := restricted r h
+  unfold allowance
+  omega
+
+theorem allowance_tight : allowance 65537 < 65537 * 128 := by decide
 
 def select (r : Request) := SigilFull.select true (admit r)
 
@@ -36,7 +47,7 @@ def admission (r : Request) : List Nat :=
 
 -- Console then ACP, both placements of a shell grant, mixed selectors.
 def invalid : List Request := [
-  {reviewed := false}, {bash := true}, {full := false}, {limit := 65},
+  {reviewed := false}, {bash := true}, {full := false}, {limit := 65537},
   {reviewed := false}, {bash := true}, {bash := true}, {oneHost := false}, {oneHost := false},
   -- Configured non-Full and non-Responses (console and editor), then editor MCP.
   {full := false}, {full := false}, {responses := false}, {responses := false}, {editorTools := true}]

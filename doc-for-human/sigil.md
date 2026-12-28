@@ -72,8 +72,10 @@ Repeat the program flag every time you resume the chat or start an editor.
 For an editor, put `--program` **after** `acp`.
 
 Use the unmodified `coder.sgl` file with `openai-responses` and the `full`
-context policy. Each prompt allows up to 64 model turns. Set a smaller limit
+context policy. Each prompt allows up to 65,536 model turns. Set a smaller limit
 with `--max-turns N` (before `acp` for editors). A larger limit is rejected.
+Set a turn or [spending limit](scripting.md#limit-turns-and-spending) before
+leaving a long run unattended.
 
 Ordinary chat has **no model tools**. This is not an agent sandbox. Bash grants, `/tools`
 enablement and editor-supplied MCP servers are not supported. A saved
@@ -122,7 +124,7 @@ nor extends the terminal, editor or print grants. Only the
 subcommand accepts this selector. Top-level `--program FILE run-session ...`
 is rejected. Do not combine it with `--session-program` or `--allow-bash`.
 Pass `--max-turns N` before `run-session` to override the task limit with
-1–64 turns. Otherwise the graph caps the configured limit at 64, including
+1–65,536 turns. Otherwise the graph caps the configured limit at 65,536, including
 an absent or unlimited setting. A configured zero is a setup error for
 Sigil; native tasks still support zero. An invalid selection never switches
 to native execution.
@@ -147,7 +149,7 @@ coder --agent-program benchmarks/sigil/coder.sgl --allow-bash -p 'Explain the bu
 ```
 
 The top-level `--agent-program` requires `--allow-bash`, `-p`, the reviewed graph and
-Full Responses. It has the same 64-turn ceiling as `--session-program`.
+Full Responses. It has the same 65,536-turn ceiling as `--session-program`.
 Use an absolute graph path if running from another project. It rejects
 resume, continue, fork, worktree creation, provider switching, subcommands
 and other program selectors.
@@ -174,7 +176,7 @@ coder --terminal-program /absolute/path/to/benchmarks/sigil/coder.sgl --allow-ba
 ```
 
 The terminal selector requires the exact reviewed graph, Full Responses,
-up to 64 outer turns per prompt and an interactive terminal on all three
+up to 65,536 outer turns per prompt and an interactive terminal on all three
 standard streams. It rejects plain mode, `-p`, piped input, launch-time
 resume, fork, worktree creation, provider switching and other selectors.
 Use the separate print or editor profile for those hosts.
@@ -200,7 +202,7 @@ Use the separate print or editor profile for those hosts.
 
 For a trusted [ACP client](acp.md), choose **one** launch profile. Use an
 absolute path to the reviewed graph. As in print mode, use Full Responses,
-with at most 64 outer turns per prompt. These are real sessions using your
+with at most 65,536 outer turns per prompt. These are real sessions using your
 settings, credentials and hooks. Provider charges can apply.
 
 ```sh
