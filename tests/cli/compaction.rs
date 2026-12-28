@@ -1187,3 +1187,104 @@ fn unresolved_summary_stops_automatic_replay_across_overflow_and_restart() {
     }
     observe("summaryReplay.json", &rows);
 }
+
+// A 429 may open a second wire attempt, not a new logical submission.
+// Compare only identity equality: do not export UUIDs, timestamps or prompts.
+#[test]
+fn summary_attempt_identity() {
+    let mut rows = Vec::new();
+    for case in 0..4 {
+        let f = Fixture::new();
+        let original = seed(&f, "openai-responses", Outcome::Accepted);
+        let mut config = f.read("task/config.json");
+        // Leave room for another transport attempt so that a 503 must be
+        // stopped by charge uncertainty, not retry exhaustion.
+        config["request_max_retries"] = json!(2);
+        fs::write(f.home.path().join("task/config.json"), config.to_string()).unwrap();
+        let mut child = resume(&f);
+        let mut first = f.request("/responses");
+        let prompt = body(&mut first);
+        assert!(prompt.to_string().contains("<conversation>"));
+        let stamp = f.read("task/.state/meta.json")["summary_submission"].clone();
+        assert!(stamp["id"].as_str().is_some_and(|id| !id.is_empty()));
+        assert!(stamp["ts"].is_number() && stamp["prompt_hash"].is_string());
+        reply(first, 429, json!({"error":{"code":"rate_limit_exceeded"}}));
+        let mut second = f.request("/responses");
+        assert_eq!(body(&mut second), prompt);
+        let retry = f.read("task/.state/meta.json");
+        assert_eq!(retry["summary_submission"], stamp);
+        assert_eq!(retry["model_calls"], 1);
+        let mut row = vec![
+            case,
+            (retry["summary_submission"] == stamp).into(),
+            retry["model_calls"].as_u64().unwrap(),
+        ];
+        match case {
+            0 => reply(
+                second,
+                400,
+                json!({"error":{"message":"failed"},"usage":{"input_tokens":18,"output_tokens":2,"cost_usd":0.02,"input_tokens_details":{"cached_tokens":7}}}),
+            ),
+            1 => reply(second, 503, json!({"error":{"message":"gateway timeout"}})),
+            2 => {
+                child.kill().unwrap();
+                drop(second);
+            }
+            _ => reply(
+                second,
+                200,
+                answer("openai-responses", Outcome::Accepted, false),
+            ),
+        }
+        let _ = child.wait_with_output().unwrap();
+        for launch in 0..3 {
+            if launch != 0 {
+                let _ = resume(&f).wait_with_output().unwrap();
+            }
+            assert!(
+                f.server.try_recv().unwrap().is_none(),
+                "unexpected request for {case}/{launch}"
+            );
+            let meta = f.read("task/.state/meta.json");
+            let journal = fs::read_to_string(f.home.path().join("task/log/journal.jsonl")).unwrap();
+            let entries: Vec<Value> = journal
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|event| event["type"] == "usage")
+                .collect();
+            let pending = case == 2 && launch == 0;
+            if pending {
+                assert_eq!(meta["summary_submission"], stamp);
+                assert!(entries.is_empty());
+            } else {
+                assert!(meta["summary_submission"].is_null());
+                assert_eq!(entries.len(), 1);
+                assert_eq!(entries[0]["purpose"], "compaction");
+                assert_eq!(entries[0]["billing_id"], stamp["id"]);
+                assert_eq!(entries[0]["ts"], stamp["ts"]);
+                assert_eq!(entries[0]["request_model"], stamp["model"]);
+            }
+            assert!(meta["billing_receipt"].is_null());
+            let marker = &meta["uncertain_summaries"][stamp["prompt_hash"].as_str().unwrap()];
+            assert!(marker.is_null() || *marker == stamp["id"]);
+            if case != 3 {
+                assert_eq!(f.read("task/transcript.json"), original);
+            }
+            row.extend([
+                (!meta["summary_submission"].is_null()).into(),
+                (meta["last_billing_id"] == stamp["id"]).into(),
+                entries.len() as u64,
+                meta["model_calls"].as_u64().unwrap(),
+                meta["economics"]["summary_calls"]
+                    .as_u64()
+                    .unwrap_or_default(),
+                (meta["cost_known"] == true).into(),
+                (meta["cost_usd"].as_f64().unwrap() * 100.).round() as u64,
+                (*marker == stamp["id"]).into(),
+                meta["cached_tokens"].as_u64().unwrap_or_default(),
+            ]);
+        }
+        rows.push(row);
+    }
+    observe("summaryAttempts.json", &rows);
+}

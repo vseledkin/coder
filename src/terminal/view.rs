@@ -530,11 +530,17 @@ impl Screen {
         }
         let reserved = if cost.is_empty() { 0 } else { cost.width() + 3 };
         let mut spare = budget.saturating_sub(reserved);
-        let bash = self.status.shell_dir.as_ref().and_then(|_| {
-            ["bash on", "bash"]
-                .into_iter()
-                .find(|label| label.width() <= spare)
-        });
+        // Show both states: a missing label would be a poor way to say "off".
+        // A bare "bash" always means on. Before the first status the state is
+        // unknown, and an external agent does not use this permission.
+        let (labels, color): (&[&str], _) = if self.status.shell_dir.is_some() {
+            (&["bash on", "bash"], p.ok)
+        } else if self.status.model.is_empty() || self.status.antigravity.is_some() {
+            (&[], p.dim)
+        } else {
+            (&["bash off"], p.dim)
+        };
+        let bash = labels.iter().find(|label| label.width() <= spare);
         if let Some(label) = bash {
             spare = spare.saturating_sub(label.width() + 3);
         }
@@ -559,7 +565,7 @@ impl Screen {
             if !right.spans.is_empty() {
                 right.push_span("   ");
             }
-            right.push_span(label.fg(p.ok));
+            right.push_span((*label).fg(color));
         }
         let gap = if right.spans.is_empty() { 0 } else { 3 };
         let available = budget.saturating_sub(right.width() + gap);

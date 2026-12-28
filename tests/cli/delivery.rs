@@ -117,8 +117,9 @@ fn interpreter_delivery_window() {
             host.deliveries,
         ];
         assert!(!visits.is_empty());
-        assert_eq!(visits.len() % 2, 0);
-        for (index, pair) in visits.chunks_exact(2).enumerate() {
+        let (pairs, incomplete) = visits.as_chunks::<2>();
+        assert!(incomplete.is_empty(), "incomplete visit notification pair");
+        for (index, pair) in pairs.iter().enumerate() {
             let (agent, site, id, frame, phase) = &pair[0];
             assert_eq!(
                 (agent.as_str(), *id, *frame, *phase),

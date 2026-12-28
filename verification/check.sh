@@ -830,6 +830,8 @@ reject_changed_observation economicRecovery 'losing the recorded reduction on re
     's/2,1,1,11000,1,31000000000/2,1,1,0,1,31000000000/'
 reject_changed_observation sessionEconomics 'counting a summary charge twice' \
     's/520000,130000000000/520000,260000000000/'
+reject_changed_observation sessionEconomics 'omitting the Bash state when it is off' \
+    's/\[21,19,1,1,1\]/[21,19,1,1,0]/'
 reject_changed_observation priceRuler 'the divider at the start of the green reserve' \
     's/\[0,88,255616,23,23,21,23,88,46\]/[0,88,255616,21,23,21,23,88,42]/'
 reject_changed_observation priceRuler 'a custom reserve stranded at the end of the physical window' \

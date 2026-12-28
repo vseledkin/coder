@@ -57,13 +57,15 @@ fn welcome_and_shortcuts_fit_each_terminal_width() {
             assert!(start[0].starts_with("  Coder  v"));
             assert_eq!(start[20], "› Ask anything · / commands · @");
             assert_eq!(start[21], "  files");
-            assert_eq!(start[23], "  gpt-6.3-astra · high");
+            // The permission takes priority over the end of a long model label.
+            assert_eq!(start[23], "  gpt-6.3-astra · h…  bash off");
         } else {
             assert!(start[0].starts_with("  Coder  v"));
             assert_eq!(start[21], "› Ask anything · / commands · @ files");
-            let hint = "  gpt-6.3-astra · high   ? for shortcuts";
-            let room = usize::from(width) - 2 - "voice off".len();
-            assert_eq!(start[23], format!("{hint:<room$}voice off"));
+            let left = "  gpt-6.3-astra · high   ? for shortcuts";
+            let right = "voice off   bash off";
+            let room = usize::from(width) - 2 - right.len();
+            assert_eq!(start[23], format!("{left:<room$}{right}"));
         }
         press(&mut s, K::Char('?'), M::NONE);
         let help = lines(&draw(&mut s, width, 24));
@@ -2556,7 +2558,16 @@ fn voice_status_precedes_bash_and_tracks_the_session() {
             row.extend(word.chars().map(u32::from));
             rows.push(row);
             s.status.shell_dir = None;
-            assert!(lines(&draw(&mut s, 100, 24))[23].contains(label));
+            let buf = draw(&mut s, 100, 24);
+            let line = &lines(&buf)[23];
+            assert!(line.ends_with(&format!("{label}   bash off   $0.95")));
+            let at = line.chars().count() - "bash off   $0.95".len();
+            let bash = &buf.content[23 * 100 + at..][.."bash off".len()];
+            assert!(bash.iter().all(|cell| cell.fg == s.theme.dim));
+            // Another agent's permission is not ours to report.
+            s.status.antigravity = Some("model".into());
+            assert!(!lines(&draw(&mut s, 100, 24))[23].contains("bash"));
+            s.status.antigravity = None;
             s.status.shell_dir = Some("/tmp".into());
         }
     }
@@ -2686,10 +2697,14 @@ fn session_economics_show_cache_and_recorded_costs() {
     screen.status.model = "model · high".into();
     for bash in [false, true] {
         screen.status.shell_dir = bash.then(|| home.path().into());
-        for width in [12, 40, 49, 50, 100] {
+        for width in [12, 40, 60, 61, 100] {
             let footer = &lines(&draw(&mut screen, width, 24))[23];
             assert!(footer.ends_with("$0.95"));
-            assert_eq!(footer.contains("bash"), bash);
+            assert_eq!(
+                footer.contains("bash on") || footer.starts_with("bash "),
+                bash
+            );
+            assert_eq!(footer.contains("bash off"), !bash && width > 12);
             assert!(!footer.contains("Est. "));
             rows.push(notice(footer));
         }
@@ -2698,7 +2713,7 @@ fn session_economics_show_cache_and_recorded_costs() {
     screen.status.shell_dir = Some(home.path().into());
     screen.status.cost = Some("≈$0.95".into());
     screen.status.budget = Some(astra_budget(970_000));
-    for width in [12, 16, 17, 19, 20, 28, 31, 44, 92] {
+    for width in [12, 16, 17, 19, 20, 21, 28, 31, 44, 92] {
         let buf = draw(&mut screen, width, 10);
         let frame = lines(&buf);
         let footer = &frame[9];
@@ -2710,11 +2725,16 @@ fn session_economics_show_cache_and_recorded_costs() {
         assert_eq!(end, (width - 2).max(11));
         assert!(footer.contains("bash"), "{width}: {footer}");
         assert!(footer.ends_with("≈$0.95"), "{width}: {footer}");
+        let shell = screen.status.shell_dir.take();
+        let off = lines(&draw(&mut screen, width, 10)).remove(9);
+        assert!(off.ends_with("≈$0.95") && !off.contains("bash on"), "{off}");
+        screen.status.shell_dir = shell;
         rows.push(vec![
             width.into(),
             end.into(),
             u64::from(footer.contains("bash")),
             u64::from(footer.contains("bash on")),
+            u64::from(off.contains("bash off")),
         ]);
     }
     crate::receipts::observe("sessionEconomics.json", &rows);

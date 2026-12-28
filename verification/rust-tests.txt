@@ -605,6 +605,7 @@ core terminal::compaction_cost_and_cache_ratio_survive_exit_before_the_next_step
 core usage::economics::tests::summary_evidence_recovery_and_route_changes economicRecovery
 core usage::economics::tests::legacy_ledger_keeps_cache_and_charges_only legacyLedger
 core usage::economics::tests::unpublished_cache_rates_leave_cost_unknown
+core compaction::summary_attempt_identity summaryAttempts
 core compaction::interrupted_summary_reconciles_submission_and_journal_once summaryRecovery
 core pairs::pending_usage_keeps_its_original_model_and_rates
 core session::billing::blocked_intent_cannot_be_revived_by_a_later_save sigilIntent

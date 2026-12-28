@@ -185,7 +185,7 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``Billing.seen_stays, ``Billing.fork_once, ``Billing.old_expense,
   ``Compaction.interrupted_blocks, ``SessionEconomics.installation_preserves_billing,
   ``SessionEconomics.legacy_billing, ``SessionEconomics.upgrade_history,
-  ``SessionEconomics.bash_visible, ``SessionEconomics.recovery_idempotent, ``SessionEconomics.lost_reply, ``SessionEconomics.replay_once,
+  ``SessionEconomics.bash_visible, ``SessionEconomics.bash_state_visible, ``SessionEconomics.recovery_idempotent, ``SessionEconomics.lost_reply, ``SessionEconomics.replay_once,
   ``SessionEconomics.destination_only, ``SessionEconomics.commutes, ``SessionEconomics.associates, ``SessionEconomics.preserves,
   ``SessionEconomics.measured, ``SessionEconomics.separate, ``SessionEconomics.bounded,
   ``SessionEconomics.lower_bound, ``SessionEconomics.nearest, ``SessionEconomics.no_overhead_credit,

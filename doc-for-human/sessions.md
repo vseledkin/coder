@@ -105,7 +105,7 @@ An interactive terminal chat remembers this choice just like `--allow-bash`
 or `--no-bash`. If you open a print-mode session in the full-screen UI, the
 menu changes access only while that session is open.
 `-c`, `--resume ID`, the picker and `/resume` restore it. Look for a green **bash
-on** in the footer. Shell commands run as you, without a sandbox.
+on** in the footer; `bash off` means the model has no shell access. Shell commands run as you, without a sandbox.
 
 ```sh
 coder --resume ID --allow-bash  # enable and remember for this chat

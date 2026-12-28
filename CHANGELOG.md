@@ -16,8 +16,8 @@
 - The line above the input now names the goal's state and objective at every
   terminal width, including while a menu is open. It used to be a footer hint
   that disappeared next to a long model name, Bash or cost.
-- Footer labels are shorter: `bash on`, in the same green as `voice on`, and
-  `cache: 93%`. The ratio is hidden when it does not fit.
+- The footer always says `bash on`, in the same green as `voice on`, or
+  `bash off`. The cache label is now `cache: 93%` and hides when it does not fit.
 
 ### Read earlier messages while Coder works
 

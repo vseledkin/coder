@@ -253,7 +253,7 @@ def display : List (List Nat) :=
   let failed := call (beginAttempt s) 5000 0 0 0 true
   let second := call (beginAttempt failed) 4000 2000 1000 100 true
   let last := call (beginAttempt (call {} 10000 10000 0 0)) 10000 0 0 1 true
-  let label := "voice off   cache: " ++ percent s.counts ++ " · $0.95"
+  let label := "voice off   bash off   cache: " ++ percent s.counts ++ " · $0.95"
   let left := "  fixture   ? for shortcuts"
   let gap := String.ofList (List.replicate (100 - 2 - left.length - label.length) ' ')
   [notice first, notice second, notice last, (left ++ gap ++ label).toList.map Char.toNat]
@@ -268,13 +268,14 @@ def footerSamples : List (List Nat) :=
   let full := "cache: " ++ ratio ++ " · " ++ cost
   let voice := "voice off   "
   let bash := "bash on   "
+  let off := "bash off   "
   let row := fun (width : Nat) (model right : String) =>
     let gap := String.ofList (List.replicate (width - 4 - model.length - right.length) ' ')
     "  " ++ model ++ gap ++ right
-  [row 12 "…" cost, row 40 left (voice ++ cost), row 49 left (voice ++ cost),
-   row 50 left (voice ++ full),
-   row 100 hint (voice ++ full), "bash " ++ cost, row 40 left (bash ++ cost),
-   row 49 left (voice ++ bash ++ cost), row 50 left (voice ++ bash ++ cost),
+  [row 12 "…" cost, row 40 left (off ++ cost), row 60 left (voice ++ off ++ cost),
+   row 61 left (voice ++ off ++ full),
+   row 100 hint (voice ++ off ++ full), "bash " ++ cost, row 40 left (bash ++ cost),
+   row 60 left (voice ++ bash ++ full), row 61 left (voice ++ bash ++ full),
    row 100 hint (voice ++ bash ++ full)].map (·.toList.map Char.toNat)
 
 -- Trade the three-column separator and outer padding for a short label.
@@ -289,10 +290,19 @@ theorem bash_visible (w cost : Nat) (room : cost + 5 ≤ w) :
     4 ≤ bashWidth w cost := by
   unfold bashWidth; split <;> first | omega | split <;> omega
 
-def compactFooter := [12,16,17,19,20,28,31,44,92].map fun width =>
+-- Without permission the word "off" is never shortened: a bare "bash" means on.
+def bashOffWidth (width cost : Nat) : Nat := if cost + 15 ≤ width then 8 else 0
+
+theorem bash_state_visible (w cost : Nat) (room : cost + 15 ≤ w) :
+    bashWidth w cost = 7 ∧ bashOffWidth w cost = 8 := by
+  have : cost + 14 ≤ w := by omega
+  simp [bashWidth, bashOffWidth, this, room]
+
+def compactFooter := [12,16,17,19,20,21,28,31,44,92].map fun width =>
   let cost := "≈$0.95".length
   let bash := bashWidth width cost
-  [width, max (width - 2) (cost + bash + 1), (decide (4 ≤ bash)).toNat, (bash == 7).toNat]
+  [width, max (width - 2) (cost + bash + 1), (decide (4 ≤ bash)).toNat, (bash == 7).toNat,
+    (bashOffWidth width cost == 8).toNat]
 
 def evidence (s : Session) :=
   [s.attempts, s.summaries, s.completed, s.removed,

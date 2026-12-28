@@ -1108,7 +1108,7 @@ compaction history before and after a JSON round trip, and checks rendered
 notices for the old savings, extra-cost and break-even variants. `compactionTotals`
 compares the PTY footer metrics after a split summary, restart and continuation,
 then the saved charges and token counts before and after a model change.
-`sessionEconomics` also compares complete footer rows at 12, 40, 49, 50 and 100
+`sessionEconomics` also compares complete footer rows at 12, 40, 60, 61 and 100
 columns with Bash off and on. These samples do not prove every terminal layout.
 
 The recovery proofs assume stable unique billing IDs, atomic metadata
