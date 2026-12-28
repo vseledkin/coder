@@ -1,0 +1,78 @@
+# How the Coder system proofs fit together
+
+[Plan](../lean-system-plan.md) · [Verification gates](README.md) · [Root proof](Coder/System.lean) · [Source inventory](system-functions.txt)
+
+There are two different hierarchies. **Ownership** assigns one primary location to each imported model and workspace source root. **Behavior** connects components by projections and proves their assumptions where they meet. A node in the first hierarchy does not imply a proof in the second.
+
+## Ownership and evidence levels
+
+[Hierarchy](Coder/System/Hierarchy.lean) groups the product into five areas and sixteen domains. [Audit](Audit.lean) compares the declared model names with the modules actually imported, in both directions, and rejects duplicate owners or unassigned source roots. The root `Coder` aggregates them. In the table, *local* means the existing component models apply only to their stated boundaries; *joined* names the part in the first composition. Neither label means every function is implemented correctly.
+
+| Area | Domain | First composition and remaining work |
+|---|---|---|
+| Product | Lifecycle | Local. The composition starts **after** user submission. Prove launch and command parsing supply a valid initial session. |
+| Product | Sessions | Joined for disjoint foreground runs. Shared stores, resume, fork, writer contention and recovery remain local. |
+| Product | Identity | Local. Bind session identity to the authenticated connection and actual workspace across switches. |
+| Execution | Agent | Joined for a single active objective and its ordered calls. Connect edits, replacements, busy input and host completion policy. |
+| Execution | Tools | Goal tool offers observed. Derive dispatch authority for Bash, hooks, MCP and external agents at each effect. |
+| Execution | Sigil | Joined for logical call admission, owner, visits and continuation. Prove actual interpreter frames refine those transitions. |
+| Execution | Sigil hosts | Local. Establish the reviewed program, host capability and profile at launch, across each host. |
+| Resources | Durability | Local. Break settlement into durable stages and handle uncertain external results. |
+| Resources | Accounting | Joined for normalized token counts, optional reported amounts, admission and posting. No tariff, float-conversion or provider truth guarantee. |
+| Resources | Context | Stable input prefix observed. Join summary, memory, projection, recovery and switching to goal identity. |
+| Interfaces | Wire | Local Responses fixture. Separate logical calls from physical attempts, streaming, retries and late receipts. |
+| Interfaces | Terminal | Real plain-mode command exercised. Join asynchronous edits, cancellation and draft ownership. |
+| Interfaces | Scope | Local. Prove attaching, publishing and reconnecting do not change execution. |
+| Interfaces | Voice | Local. Bind callbacks to the originating composer and session. |
+| Assurance | Operations | Local build, release and offline models. Join effect isolation and evidence provenance. |
+| Assurance | Composition | Generic machines, refinement, disjoint interleaving and one concrete session profile. Extend at each boundary above. |
+
+[The Rust test](../tests/cli/inventory.rs) parses the root and each explicit workspace member's `src/` with `syn`. Each [inventory row](system-functions.txt) is `relative/path.rs` followed by sorted function names, including repeated names, nested declarations, trait methods, inline tests and inactive `cfg` branches. **Default evidence for every such name is inventory only.** It is not a call graph, unique symbol ID, or body-change detector. Macro expansion, closures, generated code, external tests, examples, benchmarks, scripts and CI are not enumerated. Qualified identities, active feature profiles, effect owners and function-level links remain open under 01.1 and 10.2.
+
+To review inventory drift, compare `verification/system-functions.txt` with `system-functions.txt` in the fresh implementation evidence directory. Review additions and removals, classify new roots, update contracts and receipts, then update the baseline deliberately. The test never rewrites its expectation. The model-only gate reads the checked-in text; it does not require Cargo or live Rust sources.
+
+## Behavioral hierarchy
+
+1. **Primitives:** [cache split](Coder/CachePricing.lean), [goal settlement](Coder/Goal.lean), [accounting](Coder/Accounting.lean), [spending policy](Coder/Spending.lean), [delivery](Coder/Sigil/Queue.lean), [visit claims](Coder/Sigil/Activation.lean) and [Sigil routing](Coder/Sigil/Goal.lean).
+2. **Components:** [Composition](Coder/System/Composition.lean) defines `Machine`, `Safe`, `Reachable` and `Projection`. A hidden event must leave the projected state unchanged. Projections compose. `combine` lifts two local invariants only with a separate proof of the cross-state relation and pre-effect permission. The local proofs alone cannot establish either.
+3. **Session:** [Session](Coder/System/Session.lean) joins goal, call tickets, accounting, queued input, cancellation and a final-view owner. [Proofs](Coder/System/Proofs.lean) supplies both projections and `bridge`. At every prefix, issued tickets equal settled calls plus the pending bit; the goal turn matches that count. Only the outstanding key can settle. An active budgeted goal has strictly positive remaining room.
+4. **Product:** [Interleave](Coder/System/Interleave.lean) proves that disjoint session steps can be swapped without changing the final state. [System](Coder/System.lean) specializes it and projects product → session → goal. Prefix safety, bounded admission and objective stability hold for any interleaving of these modeled sessions, not for arbitrary effects on a shared filesystem.
+5. **Implementation observations:** [Replay](Coder/System/Replay.lean) proves native and graph admission agree on reachable states and on arbitrary lists of final responses in this profile. A denied offer is not sent. [The CLI tests](../tests/cli/goal.rs) separately exercise real local HTTP, stored state and journal events. Finite observations are not a proof that Rust simulates every modeled transition.
+
+### First profile: producer → consumer contracts
+
+| Producer → consumer | State, assumption and check |
+|---|---|
+| [Console::goal](../src/console/goal.rs) → [agent::run](../src/agent.rs) or [run_session](../src/agent/loopback.rs) | Start after one submitted objective, positive optional token budget, fresh usage and no earlier pending work. `initial` is not a restart. |
+| [Control::goal_waiting](../src/control.rs), `check_cost` → `continue_goal` | Queue and cancellation block new admissions. No new prompt is consumed. The model latches these inputs until this run ends; it does not model subsequent delivery. |
+| `Session::account`, [Goal::account](../src/goal.rs) → [commit_charge](../src/session/billing.rs) | One logical pending call accepts one post. `Receipt` supplies normalized counts and optional already-billed amounts. `Accounting.record` preserves the protected subtotal. Missing prices stay unknown. An in-flight call can exceed an admission cap. |
+| [Session::finish_turn](../src/session.rs) → [Local::apply](../src/agent/loopback.rs) | A successful final reply provides the current owner. `posted` abstracts accounting and finalization together, not their crash points. A post after cancellation may settle but cannot reactivate. |
+| [DeliverNext → BeginTurn](../benchmarks/sigil/coder.sgl) → [interpreter](../crates/sigil-runtime/src/text.rs) → `Session::reminder` and next request | `ticket_spec` uses the owner and a fresh activation. Site 0 and the session-indexed frame represent a logical request, not physical node IDs. Empty bindings abstract already prepared Full context. The mapping to real identifiers is still an assumption. |
+
+`systemGoalHistory` compares six runs (two engines × budgets 100, 54, 27). Columns are graph selector, token budget, observed wire count, persisted model calls, used units, completion and budget flags, one tool count per send, then the ordered journal projection. Codes: 10 user, 20 usage, 30 continuation, 40 successful graph exit. The tool names, objective, appended turn notes, input prefixes and lack of extra requests are checked at the Rust boundary. The graph exit is a fixture expectation, not a theorem about arbitrary interpreter exits. [Negative controls](check.sh) move a reminder before its receipt, insert a user prompt and double-post at a budget boundary. Existing `goalRuns`, `goalSpending`, `goalWorkspace` and `sigilGoalDenied` cover adjacent cases independently.
+
+## Assumption register for the foreground profile
+
+These are the boundaries of the claim, not extra axioms added to Lean. Each row names what must replace or justify the assumption before extending the proof.
+
+| ID | What the proof or observation relies on | Enforcement today → remaining obligation |
+|---|---|---|
+| A1 | Pinned Lean kernel and approved logical foundations | [Audit](Audit.lean) checks transitive dependencies. Recheck toolchain and generated evidence at every candidate revision. |
+| A2 | The compiler, linked libraries, test harness and capture points reflect the running Rust code | [Suite](Suite.lean) checks test ownership and missing results; negative controls challenge observations. Prove the concrete-to-abstract simulation in 10.1–10.3. |
+| A3 | One live submitted run per session; stable identity and authority | `Permit`, `Joined` and `foreign_post` check logical keys. Establish the mapping to actual host, workspace, grant epoch and visit keys in 02.1 and 04.1. |
+| A4 | Independent resources and single-writer storage; an accepted post includes finalization | `commute` requires the frame condition. Prove that condition for actual storage, locks and callbacks, or introduce a coordinator. Split post into failure stages in 06.1–06.3. |
+| A5 | Normalized final responses and already-billed amounts; no malformed stream or ambiguous retry in this profile | `Goal.units`, `Accounting.record` and `Spending.policy` process supplied observations. Prove wire normalization, retry ownership, cache and tariff conversions in 05 and 08.2. |
+| A6 | No fairness, clock or service availability assumption for safety; those are needed for eventual progress | A call can stay pending. Only bounded admission is claimed. Model deadlines, subprocess termination and scheduler progress in 08.3. |
+| A7 | A reported completion is a status update, not acceptance of the work | `Goal.settle` and the CLI tests check status precedence. Independent task evidence and semantic blocker recognition remain outside this proof (07.2). |
+
+## Reproducing the first checks
+
+From the repository root with the pinned tools available under mise:
+
+```sh
+export MISE_AUTO_INSTALL=0 MISE_EXEC_AUTO_INSTALL=0
+export CARGO_BUILD_JOBS=10 RUST_TEST_THREADS=10 LEAN_NUM_THREADS=10
+mise exec -- make -j2 check-system
+```
+
+Read the two fresh paths printed by the command. The model directory has `model.log`. The implementation directory has `system-functions.txt`, `systemGoalHistory.json`, `all.log`, `Replay.lean`, `replay.log`, `controls.plan`, `revision` and `changes`. A dirty run is development evidence, not certification of the recorded HEAD alone.

@@ -25,6 +25,34 @@ without credentials, network access or model calls:
 coder program check benchmarks/sigil/coder.sgl
 ```
 
+## Inspect or replay a graph offline
+
+To inspect a graph without running it, use `coder program check FILE` for
+validation or `coder program graph FILE` for the checked graph as JSON.
+From a Coder checkout, try:
+
+```sh
+coder program graph benchmarks/sigil/coder.sgl > graph.json
+```
+
+For a simulation, `coder --program FILE` runs the offline interpreter.
+Use `--entry NAME` to choose an agent, `--input FILE` for scalar inputs
+and `--script FILE` for synthetic replies, grants and limits. These are
+not sign-in options. For a numerical comparison of plans instead, pipe
+[scenario data](../benchmarks/planner/README.md) to `coder plan-work`.
+It reports choices, not completed work, and never dispatches workers.
+
+### Test a local provider
+
+Only use a test server you control. `--loopback-port PORT` sends fixture
+requests to that port on `127.0.0.1`. Use `--loopback-turns N` to bound
+the run and `--loopback-policy FILE` to set fixture limits. The optional
+`--loopback-tools` and `--loopback-steering` exercise fixed tools and
+messages, not arbitrary shell commands. `--loopback-task DIRECTORY` uses
+a dedicated fixture session; `--loopback-compact` runs a single authorized
+compaction batch there. Do not point these at ordinary session files.
+See [fixture examples](../benchmarks/sigil/README.md) for valid combinations.
+
 ## Persistent sessions
 
 **These commands can make paid requests.** Unlike top-level `--program`,

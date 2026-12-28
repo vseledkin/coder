@@ -1,0 +1,69 @@
+\section{Related Work}
+\label{sec:related-work}
+
+\subsection{Reference Monitors and Runtime Enforcement}
+\label{sec:rw:rm}
+
+\sys's reference monitor architecture mediates every action that an untrusted component attempts on a protected resource~\cite{rm, saltzer1975protection}. 
+This paradigm has been extensively studied in the systems security domain. \textit{Security automata} characterize the safety properties that can be enforced by execution monitoring~\cite{schneider2000enforceable}, and \textit{inline reference monitors} enforce these properties by rewriting application binaries such that checks run inline with the monitored code~\cite{erlingsson2004inlined, erlingsson2000irm}. \sys inlines its monitor similarly, but instruments the agent's tool invocation boundary rather than an application binary or the kernel. The primitive predicates used by policies describe agent events, such as LLM calls, messages between agents, and tool dispatches, rather than machine instructions and system calls as mediated by classic monitoring schemes. 
+
+
+\subsection{Logic-Based Authorization}
+\label{sec:rw:logic-auth}
+
+Datalog with stratified negation has long served as a foundation for techniques rooted in logic-based authorization. Systems such as Cassandra~\cite{becker2004cassandra}, Binder~\cite{binder}, SecPAL~\cite{secpal}, DKAL~\cite{gurevich2008dkal}, and Soutei~\cite{pimlott2006soutei} adapt the language to different access control settings while preserving Datalog's decidability and polynomial data complexity. \sys builds on this literature by using Datalog with stratified negation as its policy language. 
+More broadly, \sys and these other systems are part of a growing use of logic-based access control in services and APIs. Google Zanzibar~\cite{zanzibar} formalizes relation-based access control, Open Policy Agent (OPA)~\cite{opa} provides a policy engine through the Rego language, Amazon Cedar~\cite{cedar} gives a formally verified evaluation algorithm, and AuthZED SpiceDB~\cite{authzed} packages relation-based access control for general use. These systems target stateless or weakly-stateful resources where authorization decisions depend on identity, group membership, and resource attributes. \sys differs because authorization also depends on execution provenance: which LLM call produced a message, which exchange between agents initiated an action, and which approvals appear in the dependency graph reachable from the action under review.
+
+\subsection{Provenance and Execution Tracking}
+\label{sec:rw:provenance}
+
+Provenance-based systems such as PASS~\cite{muniswamy2006provenance}, HiFi~\cite{pohly2012hi}, CamFlow~\cite{pasquier2017practical}, and SPADE~\cite{gehani2012spade} track causal dependencies across processes and persistent storage, while dynamic taint tracking systems such as Pin~\cite{luk2005pin} and Dytan~\cite{clause2007dytan} record finer grained dependencies within a process. \sys's dependency graph (over events such as tool calls, messages, etc.) is conceptually aligned with this work, since events are nodes and causal dependencies are edges, but it is specialized to message flows in multi-agent systems. 
+The Datalog policy engine consumes this graph and guarantees that each policy query is evaluated against a state that includes the action's full backward slice of provenance-related events.
+
+\begin{table*}[t]
+\centering
+\caption{Comparison of runtime policy enforcement approaches for LLM-based agentic systems.}
+\label{tab:comparison}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Approach} & \textbf{\shortstack{Expressive\\Policy Language}} & \textbf{\shortstack{Recursive\\Queries}} & \textbf{\shortstack{Causal\\Dependencies}} & \textbf{\shortstack{Multi Agent\\Support}} & \textbf{\shortstack{Deterministic\\Enforcement}} \\
+\midrule
+Progent~\cite{progent} & \cmark & \xmark & \xmark & \xmark & \cmark \\
+NeMo Guardrails~\cite{nemo-guardrails} & \cmark & \xmark & \xmark & \xmark & \cmark \\
+Invariant Guardrails~\cite{invariant} & \cmark & \xmark & \xmark & \xmark & \cmark \\
+AgentSpec~\cite{wang2025agentspec} & \cmark & \xmark & \xmark & \xmark & \cmark \\
+ShieldAgent~\cite{shieldagent} & \cmark & \xmark & \xmark & \xmark & \cmark \\
+GuardAgent~\cite{xiang2024guardagent} & \cmark & \xmark & \xmark & \xmark & \xmark \\
+\midrule
+\textbf{\sys (Our work)} & \cmark & \cmark & \cmark & \cmark & \cmark \\
+\bottomrule
+\end{tabular}
+\vspace{0.5em}
+\\
+\raggedright
+\textbf{Expressive Policy Language}: supports complex conditions beyond simple allow/deny lists.
+\textbf{Recursive Queries}: supports transitive closure over dependencies, including provenance tracking and ReBAC patterns.
+\textbf{Causal Dependencies}: policies reason about information flow and causal history.
+\textbf{Multi Agent Support}: tracks dependencies across agent boundaries.
+\textbf{Deterministic Enforcement}: guarantees cannot be bypassed by adversarial inputs.
+\end{table*}
+
+\subsection{Model-Level and Architecture-Level Defenses}
+\label{sec:rw:llm-defenses}
+
+Model-level defenses against agent misaligned behavior fall into several categories that attempt to robustify the LLM agent directly. TrustAgent~\cite{hua2024trustagent} and Policy-as-Prompt~\cite{kholkar2025policyaspromptturningaigovernance} place policy specifications in prompts, but enforcement is best-effort, and this approach cannot guarantee that the model will necessarily adhere to the policy. Indirect prompt injection attacks, including those studied by Greshake et al.~\cite{greshake2023not} and the InjecAgent benchmark~\cite{zhan2024injecagent}, exploit the architectural mixing of instructions and data and can induce agents to violate policies that were specified correctly. Such attacks are considered the most significant risk of using LLM applications~\cite{owasp-llm}, and have motivated various defense mechanisms that have recently been put forth. %
+For example, \textit{detection-based defenses} such as Llama Guard~\cite{llamaguard} and DataSentinel~\cite{datasentinel}, as well as \textit{training-time defenses} such as StruQ~\cite{chen2025struq}, the Instruction Hierarchy~\cite{wallace2024instruction}, and SecAlign~\cite{secalign} can be bypassed by adaptive attackers~\cite{jia2025critical, nasr2025attacker, dataflip}. 
+\textit{Architecture-level defenses} provide agentic systems designed to bound the effectiveness of prompt injections. These include CaMeL~\cite{camel}, which separates control and data flow via a plan-then-execute process, FIDES~\cite{costa2025securing}, which integrates information-flow enforcement into a planner with selective hiding and revealing of tool results, and IsolateGPT~\cite{isolategpt}, which routes information flow across services through a central hub.
+These defenses harden the agent's reasoning or restrict its architecture, while \sys mediates at the action boundary and provides deterministic enforcement \textit{independent} of the agentic system's architecture or the underlying model behavior.
+
+\subsection{Runtime Policy Enforcement for Agents}
+\label{sec:rw:agent-enforcement}
+
+A growing body of work provides explicit policy languages and runtime enforcement for LLM agents. Progent~\cite{progent}, NeMo Guardrails~\cite{nemo-guardrails}, Invariant Guardrails~\cite{invariant}, and AgentSpec~\cite{wang2025agentspec} support per-call privilege control, conversational guardrails, and constraints over traces. ShieldAgent~\cite{shieldagent} derives logical rules from policy documents evaluated against deterministic and LLM-backed predicates on the agent's linear history, while GuardAgent~\cite{xiang2024guardagent} uses a separate guard LLM to evaluate actions.
+
+Similar to these systems, \sys also focuses on enforcement at the action boundary. However, \sys differs from these competing approaches in policy expressiveness, dependency tracking, multi-agent support, and deterministic enforcement. To our knowledge, \sys is the first to combine all five properties in a single design.
+Furthermore, \sys's formal language applies to more expressive policies compared to prior runtime guardrails. Specifically, \sys allows the user to express policies with recursive relations, including transitive closure over the provenance of events. 
+Finally, as far as we are aware, \sys is the first framework to provide runtime verification for \textit{multi-agent systems}, where policy decisions can be affected by dependencies that cross agent boundaries.
+Table~\ref{tab:comparison} summarizes this.
+

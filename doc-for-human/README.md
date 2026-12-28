@@ -24,6 +24,7 @@ request used. `/usage` shows totals for the whole session.
 
 | I want to… | Read |
 | --- | --- |
+| Start, pause or check an objective | [Work toward a goal](terminal.md#work-toward-a-goal) |
 | Edit a draft, copy code or find a command | [Keyboard shortcuts and slash commands](shortcuts.md) |
 | Drop a screenshot or paste a long message | [Images and pastes](images.md) |
 | Dictate a message with your voice | [Voice input](voice.md) |

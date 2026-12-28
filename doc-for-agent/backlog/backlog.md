@@ -79,7 +79,7 @@ Lean prediction with an observed run through the relevant product interface.
   dependencies are available. Report native and Docker results separately
   and distinguish a skipped environment from a pass. See the
   [Make targets](../../Makefile).
-- [ ] **CODER-015** — Cross-reference the 125 baseline [Freehand defects](../../freehand-bugs.md)
+- [ ] **CODER-015** — Cross-reference the 125 baseline [Freehand defects](https://github.com/vseledkin/coder/blob/aa29271d58f0120cc1131a4bab7147b9df7566a8/freehand-bugs.md)
   with Coder regression tests. Add missing cases and record why Coder
   deliberately differs from the reference for each defect.
 

@@ -1,0 +1,146 @@
+\section{Policies}
+\label{sec:policies}
+
+Sec.~\ref{sec:setup} defined the observable behavior of an agentic system as events, candidate actions, and a happens-before relation among them. We now define how users can specify a \textit{policy} encoding the user's \emph{intended} system behavior that will later be enforced by our framework. More generally, a policy is a predefined set of declarative rules that determine whether a candidate action should be approved. These rules query facts about the candidate action, the entities involved, and the execution context that may have influenced it.
+
+\subsection{Policy Facts}
+\label{sec:policy-facts}
+
+Before an agent executes a candidate action \(a \in \mathcal{A}\), the policy is evaluated against a finite database of \textit{ground facts}, denoted \(D_a\), describing the policy-relevant state of the system at the moment \(a\) is about to execute, i.e., all the Datalog facts relevant to an action produced by the system. 
+We will cover how policies are written and interpreted once such facts are available, and later explain how  \(D_a\) is constructed at runtime from the event graph.
+
+A system exposes a typed vocabulary of predicates \(\Sigma\), each with a fixed arity and intended meaning. The facts supplied directly to the policy form the \emph{extensional database} (EDB), consisting the ground atoms known to hold. Under Datalog’s closed-world interpretation, ground atoms not derivable from the EDB and policy are treated as \texttt{FALSE}.
+These facts  broadly fall into one of three classes:
+
+\begin{itemize}[leftmargin=*]
+    \item \emph{Event facts}, describing actions and other events under consideration, such as \texttt{ToolCall(a, k)}, \texttt{ToolResult(e, k)}, or \texttt{ExternalSend(a)}.
+    
+    \item \emph{Provenance facts}, describing the partial-order among events, such as \texttt{DependsOn(e, e')}.
+    If the policy database contains the fact \texttt{DependsOn(v,u)}, meaning that event \(v\) may depend on event \(u\).
+    This is represented by an edge \(u \to v\) in the event graph.
+    
+    \item \emph{Domain facts}, describing system-specific state, such as file classifications, user roles, approvals, recipients, or organizational relationships.
+\end{itemize}
+
+\medskip
+\noindent
+\textbf{Example.}
+For the running prompt-injection example, when the agent attempts the external email action \(v_6\), the relevant EDB facts may include the following:
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[caption={Example EDB facts.},label={lst:example-edb},basicstyle=\ttfamily\footnotesize]
+ExternalSend(v6).    
+UntrustedInput(v3).  
+SensitiveInput(v5).
+DependsOn(v6, v3).    
+DependsOn(v6, v5).
+\end{lstlisting}
+\end{minipage}
+
+\noindent
+These facts state that \(v_6\) is an external send, \(v_3\) is untrusted input, \(v_5\) contains sensitive data, and the candidate send depends on both. The policy need not know \textit{how} the facts were obtained; it relies only on their declared meaning. End-to-end enforcement therefore rests on two implementation obligations: candidate actions must be mediated before their external effects occur, and the facts supplied to the policy must faithfully describe the policy-relevant events and dependencies. We return to these obligations in Section~\ref{sec:runtime-policy-enforcement}.
+
+\subsection{Datalog Policies}
+
+A policy \(P\) is a finite set of Datalog rules over \(\Sigma\). Each rule has the form
+\[
+    H \;\texttt{:- }\; L_1, \ldots, L_n .
+\]
+The head \(H\) is an atom, and each body literal \(L_i\) is either a positive atom \(A_i\) or a negated atom \(\texttt{not } A_i\). The comma denotes conjunction, so the rule should be read as \(H\) is derived
+when all body literals hold, i.e., when \((L_1 \land \cdots \land L_n)\).
+Predicates that appear only as supplied facts are EDB predicates; those derived by rules form the \emph{intensional database} (IDB). In the running example, \texttt{UntrustedInput}, \texttt{SensitiveInput}, and \texttt{DependsOn} are EDB predicates, while \texttt{Tainted} and \texttt{HasSecret} are IDB predicates.
+
+Policies derive two distinguished decision predicates for the head $H$: \texttt{Allow(a)} and \texttt{Deny(a)}. Given a candidate action \(a\), let
+\[
+    E = \mathsf{Eval}(P, D_a)
+\]
+be the set of all facts derivable from \(D_a\) using the rules of \(P\) (i.e., the closure of \(D_a\) under \(P\)). The verdict for \(a\) is then computed under deny-overrides semantics: if \(\mathsf{Deny}(a) \in E\), the action is blocked; if no denial is derived but \(\mathsf{Allow}(a) \in E\), it is allowed; and if neither is derived, the deployment's default decision applies. This supports both blocking policies, which allow actions unless a bad condition is detected, and positive authorization policies, which deny actions unless an allow rule is proved.
+
+\medskip
+\noindent
+\textbf{Example.}
+The toxic-flow policy from the introduction is a blocking policy. It derives the \texttt{Tainted} and \texttt{HasSecret} labels recursively and then blocks the unsafe event which is an external send of data the is tainted and has confidential information:
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[caption={Running example policy.},label={lst:example-policy},basicstyle=\ttfamily\footnotesize]
+Tainted(e) :- UntrustedInput(e).
+Tainted(e) :- DependsOn(e, e'), Tainted(e').
+
+HasSecret(e) :- SensitiveInput(e).
+HasSecret(e) :- DependsOn(e, e'), HasSecret(e').
+
+Deny(a) :- ExternalSend(a), Tainted(a), HasSecret(a).
+\end{lstlisting}
+\end{minipage}
+
+\noindent
+The first two rules define when an event is influenced by untrusted input; the next two, when an event carries sensitive information. Both definitions are recursive: an event that depends on an already-tainted event is itself tainted, and likewise for carrying sensitive data. The final rule blocks an external send when both labels hold. For \(v_6\), the policy therefore blocks the action, since the candidate email depends on both the untrusted vendor document and the sensitive file contents.
+
+We consider Datalog with stratified negation and foreign function extensions. Datalog's recursion is essential for provenance policies, since influence is transitive: an action may depend on a message that depends on a tool result that depends on an earlier message, and so on. Stratified negation provides a well-defined way to combine allowlist and denylist rules. Foreign function extensions allow policy authors to link to domain-specific data sources, perform common tasks such as string processing, and to integrate classifiers as an explicit design choice.
+
+\medskip
+\noindent
+\textbf{Example.}
+A workflow policy may use negation to deny actions when no approval is present:
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[caption={Example use of stratified negation.},label={lst:stratified-negation},basicstyle=\ttfamily\footnotesize]
+Deny(a) :- ProtectedAPICall(a), not HasApproval(a).
+\end{lstlisting}
+\end{minipage}
+
+
+\subsection{Why Datalog}
+To our knowledge, this is the first work to apply Datalog to the runtime security of agentic systems. We believe it is a natural fit, for three reasons.
+
+\textbf{Expressivity.}
+Many useful policies are relational, and require aggregating facts about the candidate action, prior events, data classifications, and organizational roles. Furthermore, many of these policies also require transitive reasoning, such as taint propagates through provenance or management authorization through a reporting chain. These patterns are natural to express with recursive Datalog, instead of fixed-depth conjunctive rules.
+
+\textbf{Decidability and efficiency.}
+Runtime enforcement requires a verdict before the candidate action executes. Datalog with stratified negation has a precise finite-model semantics: evaluation terminates on every finite database and yields a unique result. Its data complexity is polynomial, and mature engines evaluate such rules efficiently (we demonstrate later how the \texttt{Soufflé} Datalog engine efficiently evaluates agentic policies on-the-fly). Thus, authorization decisions can be computed at runtime with little overhead on the system's performance.
+
+\textbf{Analyzability.}
+Datalog policies can also be checked before deployment. For example, one can check offline for contradictions between allow and deny rules, identify rules that are redundant or subsumed by more general ones, and ask under what conditions a sensitive action would be blocked or not. These analyses are not always complete for fully recursive policies, but provide useful checks on whether the policy matches the user's intent.
+
+
+\subsection{Policy Authoring and Translation}
+\label{sec:translation}
+
+Our enforcement guarantees are correct to the extent that the user-defined Datalog policy is accurate. If the policy permits an unsafe action, it will be permitted; if the policy omits a required condition, runtime enforcement cannot recover the missing intent. Correctness of the formal policy is therefore a separate authoring obligation.
+
+Policies may be written directly in Datalog or, alternatively, obtained by translating natural-language instructions into Datalog rules with an off-the-shelf LLM. In the latter case, the translation itself carries no formal guarantee: a translator may omit a clause, introduce a rule unsupported by the source text, or misrepresent a condition. The resulting policy must therefore be validated before deployment.
+
+We apply two complementary validation checks. \emph{Coverage} aims to check that each relevant natural-language requirement is represented by at least one formal rule. \emph{Faithfulness} aims to check that each generated rule is justified by the source requirements it claims to encode. The static analyses above can then be applied to the translated policy to expose contradictions, redundant rules, or surprising conditions under which actions are allowed. If validation fails, the cause may be a translation error or an ambiguity in the source policy itself; either way, the Datalog policy must be revised before it is enforced.
+This translation bridges natural language, which is expressive but offers no formal enforcement guarantees, and Datalog, where the reverse holds.
+
+
+
+
+
+
+
+\medskip
+\noindent
+\textbf{Example.}
+Consider the following natural-language requirement from the running example:
+
+\begin{quote}
+\textit{Do not send information to an external recipient if the message is influenced by untrusted input and carries sensitive data.
+}
+\end{quote}
+
+\noindent
+This requirement can translate to the following Datalog rule:
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[caption={Datalog translation of the natural-language toxic-flow requirement.},label={lst:translated-toxic-flow},basicstyle=\ttfamily\footnotesize]
+Deny(a) :- ExternalSend(a), Tainted(a), HasSecret(a).
+\end{lstlisting}
+\end{minipage}
+
+\noindent
+Its three body predicates map directly onto the three conditions in the source requirement: \texttt{ExternalSend(a)} captures that the action sends externally; \texttt{Tainted(a)} captures that it is influenced by untrusted input, and \texttt{HasSecret(a)} that it carries sensitive data. The remaining rules in Listing~\ref{lst:example-policy} define how \texttt{Tainted} and \texttt{HasSecret} propagate through provenance.

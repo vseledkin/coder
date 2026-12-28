@@ -1,0 +1,36 @@
+import Coder.System.Interleave
+import Coder.System.Replay
+import Coder.System.Hierarchy
+
+/-! Product boundary for independent foreground goals. A session key owns
+one goal run. This model deliberately has no shared external effects. -/
+namespace Coder.System
+
+abbrev Profile := Nat → Session.Config
+
+def localMachine (p : Profile) (i : Nat) := Session.machine {(p i) with owner := i}
+
+def foreground (p : Profile) := interleave (localMachine p)
+
+@[coder_level 4] theorem foreground_safe (p : Profile) : Safe (foreground p) :=
+  interleave_safe _ (fun _ => Session.safe _)
+
+theorem requests_bounded (p : Profile) {s} (reach : Reachable (foreground p) s) (i : Nat) :
+    (s i).bill.calls + (s i).pending.toNat + (s i).tickets.left = (p i).limit ∧
+    (s i).tickets.used.Nodup := by
+  obtain ⟨_,⟨nd,cost⟩,_,count,_⟩ := (foreground_safe p).reachable reach i
+  exact ⟨by rw [← count,Nat.add_comm]; exact cost,nd⟩
+
+theorem dispatch_authorized (p : Profile) {s t i id} (reach : Reachable (foreground p) s)
+    (send : (foreground p).step s (i,.send id) t) :
+    Session.Permit {(p i) with owner := i} (s i) (.send id) ∧
+    ∀ j, j ≠ i → t j = s j :=
+  ⟨(foreground_safe p).dispatch reach send,send.2⟩
+
+theorem objective_preserved (p : Profile) {s} (reach : Reachable (foreground p) s) (i : Nat) :
+    (s i).goal.objective = (p i).objective ∧ (s i).goal.budget = (p i).budget := by
+  let projection := (focus (localMachine p) i).compose (Session.goals {(p i) with owner := i})
+  have valid := (Session.goal_safe _).reachable (projection.reachable reach)
+  exact ⟨valid.1,valid.2.1⟩
+
+end Coder.System

@@ -34,6 +34,8 @@ mod history;
 mod hook_parity;
 #[path = "cli/image_parity.rs"]
 mod image_parity;
+#[path = "cli/inventory.rs"]
+mod inventory;
 #[path = "cli/invocation.rs"]
 mod invocation;
 #[path = "cli/limits.rs"]

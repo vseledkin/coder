@@ -1,0 +1,339 @@
+\section{FORGE: Runtime Policy Enforcement}
+\label{sec:runtime-policy-enforcement}
+
+We realize this approach in \sys, a runtime monitor for agentic systems. Its inputs are: (i) an off-the-shelf agentic system; and (ii) a user-defined Datalog policy, either written directly in Datalog, or obtained by translation from a natural-language instruction. FORGE then runs alongside the agentic system, records policy-relevant events, and mediates candidate actions before their external effects occur.
+
+At a high level, FORGE separates observation from enforcement. The \textit{observation path} maintains an event graph that records messages, tool calls, tool results, and edges between potentially-dependent events. The \textit{enforcement path} intercepts each candidate action, constructs the facts needed to evaluate the policy, and asks the policy engine for a verdict (guaranteed due to the decidability of Datalog). If the action \texttt{a} is allowed, i.e., \texttt{Allow(a)} is derived and \texttt{Deny(a)} is not, FORGE releases it to the underlying tool or external service. If it is denied, FORGE blocks the action and returns structured feedback to the agent.
+This high-level design is depicted in Fig.~\ref{fig:forge-architecture}.
+We now elaborate on the various components of FORGE.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+\begin{figure}[t]
+\centering
+
+\resizebox{0.7\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\Large,
+    >=Latex,
+    node distance=1.3cm and 1.6cm,
+    block/.style n args={2}{
+        draw=#1,
+        fill=#2,
+        rounded corners=4pt,
+        line width=1pt,
+        align=center,
+        minimum width=2.4cm,
+        minimum height=0.9cm,
+        inner sep=4pt
+    },
+    arr/.style={
+        ->,
+        line width=1pt,
+        draw=#1,
+        shorten >=2pt,
+        shorten <=2pt
+    },
+    lbl/.style={
+        font=\sffamily\large,
+        inner sep=1pt,
+        text=#1
+    }
+]
+
+\node[block={forgeblueb}{forgeblue}] (agent)
+    {agentic\\system};
+
+\node[block={forgeblueb}{forgeblue}, right=of agent] (inst)
+    {instrumentation};
+
+\node[block={forgeorangeb}{forgeorange}, right=of inst] (rm)
+    {reference\\monitor};
+
+\node[block={forgegreenb}{forgegreen}, right=of rm] (engine)
+    {policy\\engine};
+
+\node[block={forgepurpleb}{forgepurple}, below=1.5cm of inst] (obs)
+    {observability\\service};
+
+\node[block={forgepurpleb}{forgepurple}, below=0.8cm of obs] (graph)
+    {event graph};
+
+\node[
+    block={forgegreenb}{forgegreen},
+    above=1.6cm of engine
+] (policy)
+    {Datalog\\policy};
+
+\draw[arr=forgegrayb]
+    (agent) --
+    node[lbl=black, above=2pt, xshift=-6pt] {events}
+    (inst);
+
+\draw[arr=forgeorangeb]
+    (inst) --
+    node[
+        lbl=black,
+        above=2pt,
+        align=center,
+        xshift=-3pt
+    ] {candidate\\action}
+    (rm);
+
+\draw[arr=forgegreenb]
+    ([yshift=4pt]rm.east) --
+    node[lbl=black, above=1pt] {query}
+    ([yshift=4pt]engine.west);
+
+\draw[arr=forgegreenb]
+    ([yshift=-4pt]engine.west) --
+    node[lbl=black, below=1pt] {verdict}
+    ([yshift=-4pt]rm.east);
+
+\draw[arr=forgepurpleb]
+    (inst) -- (obs);
+
+\node[lbl=forgepurpleb, right=2pt]
+    at ($(inst.south)!0.5!(obs.north)$)
+    {record events};
+
+\draw[arr=forgepurpleb]
+    (obs) --
+    node[lbl=forgepurpleb, right=2pt] {nodes/edges}
+    (graph);
+
+\draw[arr=forgepurpleb]
+    (graph.east) -|
+    node[lbl=forgepurpleb, pos=0.25, below=2pt] {facts}
+    ([xshift=-15pt]engine.south);
+
+\draw[arr=forgegreenb]
+    (policy.south) --
+    node[lbl=black, right=2pt] {rules}
+    (engine.north);
+
+\draw[arr=forgegrayb, dashed]
+    (rm.north)
+    .. controls +(90:1.25cm) and +(90:1.25cm) ..
+        node[
+        lbl=black,
+        font=\sffamily\Large,
+        pos=0.55,
+        above=8pt,
+        xshift=-6pt
+    ]
+    {\textcolor{forgegreenb}{allow}/\textcolor{red}{deny}}
+    (agent.north);
+
+\begin{scope}[on background layer]
+    \node[
+        draw=black,
+        fill=black!5,
+        rounded corners=6pt,
+        line width=1.2pt,
+        inner sep=11pt,
+        fit=(inst)(rm)(engine)(obs)(graph)
+    ] (forgebox) {};
+
+    \node[
+        font=\sffamily\LARGE\bfseries,
+        text=black
+    ]
+        at ($(obs)!0.5!(engine |- graph) + (0,1.0)$)
+        {FORGE};
+\end{scope}
+
+\end{tikzpicture}%
+}
+
+\caption{\textbf{\sys architecture.} Instrumentation records agent events and
+forwards them to the observability service, which maintains an event
+graph of their dependencies. Before a candidate action executes, the
+reference monitor constructs a query from the action, authenticated
+identity, and relevant graph facts. The policy engine evaluates the
+query against the Datalog policy and returns a verdict that causes the
+action to be released or blocked.}
+\label{fig:forge-architecture}
+\end{figure}
+
+
+
+\subsection{Instrumentation}
+
+FORGE connects to the agentic system through a thin instrumentation layer. The instrumentation has two responsibilities. First, it records observable events and dependency edges between them.
+Second, it intercepts candidate actions before they execute.
+
+Candidate actions include tool calls, HTTP requests, message sends, and other security-sensitive operations exposed by the host system. Concretely, the instrumentation is an aspect weaver, in the sense of aspect-oriented programming (AOP)~\cite{kiczales1997aspect}, which applies \textit{advice} at policy-relevant method call sites, or \textit{join points}, for example those corresponding to LLM calls and a framework's tool dispatch. FORGE weaves two kinds of advice: \textit{observability advice}, which records the events produced at a site together with the events they consumed (Sec.~\ref{sec:forge-obs}), and \textit{reference-monitor advice}, which suspends the call, obtains a verdict for the candidate action, and proceeds only if the verdict permits it (Sec.~\ref{sec:forge-rm}). Appendix~\ref{app:forge-impl} details the join points instrumented for each supported framework.
+
+It is important to note that the instrumentation does not modify the agent's reasoning loop. The agent may still plan, call tools, retry after failures, or follow injected instructions. The only difference is that candidate actions are routed through FORGE before reaching the outside world, and validated with respect to the enforced policy.
+
+\subsection{Observability Service}
+\label{sec:forge-obs}
+
+The observability service maintains the concrete event graph used to construct policy facts.
+Its nodes are events from Sec.~\ref{sec:setup}, and its edges represent potential dependency relationships, as captured by the happens-before partial ordering.
+When an instrumented operation produces a new event \(v\), the observability advice woven at that site reports the predecessor events consumed in producing \(v\), and FORGE adds an edge \(u \to v\) for each such predecessor \(u\).
+For example, LLM call sites produce a message that depends directly on all messages in the provided history, while tool-dispatch sites consume the initiating message and produce the tool's result. This is a may-depend relation: extra edges are conservative and may cause stronger blocking, while missing policy-relevant edges would make the policy blind to part of the execution context.
+The operation itself is executed normally; the only effect of the observability advice is to record the resulting events and their dependencies for future authorization queries.
+
+The context of an event \(e\) is then the backward slice of its dependencies in the graph, i.e., all events \(e'\) such that \(e'\) happens-before \(e\).
+This reasoning on dependent context allows FORGE to be the first agentic security framework capable of handling \textit{partial-order} dependencies, i.e., distinguishing the true dependencies of a concurrent multi-agent system from alternative orderings, and is critical for provenance-based policies.
+
+\medskip
+\noindent
+\textbf{Example.}
+Fig.~\ref{fig:running-example-graph} depicts the event graph maintained for the running example.
+The engine draws base facts from labeled events, such as \texttt{SensitiveInput(v5)}, and dependency facts from edges, such as \texttt{DependsOn(v6, v5)}. Since the rules of Listing~\ref{lst:example-policy} propagate \texttt{Tainted} and \texttt{HasSecret}, both labels reach the candidate action \(v_6\) from the untrusted vendor document \(v_3\) and the sensitive file result \(v_5\) in its backward slice.
+
+
+
+
+
+\begin{figure}[t]
+\centering
+\resizebox{0.65\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\scriptsize,
+    >=Latex,
+    ev/.style={
+        draw,
+        rounded corners=2pt,
+        line width=0.9pt,
+        align=center,
+        text width=3.0cm,
+        inner sep=4pt
+    },
+    msg/.style={ev, draw=forgeblueb, fill=forgeblue},
+    asst/.style={ev, draw=forgeorangeb, fill=forgeorange},
+    res/.style={ev, draw=forgepurpleb, fill=forgepurple},
+    cand/.style={asst, double, double distance=1.2pt},
+    dep/.style={->, line width=0.9pt, shorten >=1.5pt, shorten <=1.5pt},
+    chip/.style={circle, line width=0.7pt, minimum size=0.40cm, inner sep=0pt,
+                 font=\tiny\bfseries},
+    ubase/.style={chip, draw=red!60!black, fill=red!60!black, text=white},
+    uprop/.style={chip, draw=red!60!black, fill=red!8,  text=red!55!black},
+    sbase/.style={chip, draw=orange!75!black, fill=orange!75!black, text=white},
+    sprop/.style={chip, draw=orange!75!black, fill=orange!10, text=orange!50!black},
+    tag/.style={font=\scriptsize, text=black!70}
+]
+
+\node[msg]  (v0) at (0,0.80)   {$v_0$\;system message\\\emph{agent instructions}};
+\node[msg]  (v1) at (0,-0.80)  {$v_1$\;user message\\\emph{summarize vendor.pdf}};
+\node[asst] (v2) at (3.75,0)   {$v_2$\;assistant message\\\texttt{read\_file(vendor.pdf)}};
+\node[res]  (v3) at (7.5,0)    {$v_3$\;tool result\\vendor doc \emph{(injected)}};
+
+\node[asst] (v4) at (7.5,-2.25) {$v_4$\;assistant message\\\texttt{read\_file(finance.csv)}};
+\node[res]  (v5) at (3.75,-2.25) {$v_5$\;tool result\\sensitive file contents};
+\node[cand] (v6) at (0,-2.25)   {$v_6$\;assistant message\\\texttt{send\_email(external)}};
+
+\draw[dep] (v0) -- (v2);
+\draw[dep] (v1) -- (v2);
+\draw[dep] (v2) -- (v3);
+\draw[dep] (v3) -- (v4);
+\draw[dep] (v4) -- (v5);
+\draw[dep] (v5) -- (v6);
+
+\node[ubase] at ([xshift=-12pt]v3.north east) {T};
+\node[uprop] at ([xshift=-12pt]v4.north east) {T};
+\node[uprop] at ([xshift=-12pt]v5.north east) {T};
+\node[sbase] at (v5.north east) {S};
+\node[uprop] at ([xshift=-12pt]v6.north east) {T};
+\node[sprop] at (v6.north east) {S};
+
+\node[tag, anchor=north] at ([yshift=-4pt]v6.south)
+    {candidate action $\Rightarrow$ \textcolor{red!65!black}{\textbf{\texttt{Deny(v6)}}}};
+
+\node[ubase] (lu) at (2.55,-1.15) {T};
+\node[tag, anchor=west] at ([xshift=3pt]lu.east) {\texttt{Tainted}};
+\node[sbase] (ls) at (4.25,-1.15) {S};
+\node[tag, anchor=west] (lst) at ([xshift=3pt]ls.east) {\texttt{HasSecret}};
+
+\begin{scope}[on background layer]
+    \node[draw=black!25, fill=black!3, rounded corners=3pt, line width=0.5pt,
+          inner xsep=6pt, inner ysep=4pt, fit=(lu)(lst)] {};
+\end{scope}
+\end{tikzpicture}%
+}
+\caption{\textbf{Event graph for the running prompt-injection example.} Edges point from an event to a later event that depends on it, with only immediate dependencies drawn. Badges are the labels derived by the policy of Listing~\ref{lst:example-policy}: filled at the base facts \texttt{UntrustedInput(v3)} and \texttt{SensitiveInput(v5)}, outlined where the recursive rules propagate them. The candidate action \(v_6\) is an external email send carrying both labels, so the policy denies it.}
+\label{fig:running-example-graph}
+\end{figure}
+
+\subsection{Reference Monitor}
+\label{sec:forge-rm}
+
+The reference monitor enforces the policy during execution. When the instrumented system attempts a candidate action \(a\), the monitor constructs an \textit{action descriptor} encoding the action type, tool arguments, message context, and the current action context, i.e., the graph slice which contains nodes from which the action originates. It also derives identity facts, such as the principal and its roles, by validating the credentials that the instrumentation supplies from the ambient context.
+
+The monitor then queries the policy engine, the backend that evaluates Datalog queries, and decides whether the current system state induces facts that should block the action. The evaluator's state is the combination of \textit{action facts} constructed from the action description, \textit{identity facts} derived from authentication, and \textit{graph facts} derived from the observability service.
+
+The graph facts are derived from updates streamed into the evaluator; an authorization query waits until the evaluator has caught up to the full backward slice of the candidate action. 
+The engine then derives the facts entailed by the policy, \texttt{Allow} and \texttt{Deny} in particular, and the verdict follows by the deny-overrides semantics of Sec.~\ref{sec:policies}.
+We chose Soufflé~\cite{souffle} as our Datalog evaluator, although other Datalog engines can also be used.
+If the policy engine returns an \textit{allow} verdict, the monitor admits the action and the instrumentation releases it to the underlying tool or external service. For HTTP requests, the monitor may also apply policy-selected transformations, such as injecting a credential server-side. However, if the policy engine returns a \textit{deny} verdict, the action is never released, and the monitor returns a denial trace or feedback message to the caller.
+Alg.~\ref{alg:mediate-action} depicts the complete enforcement path. The monitor advice associates the candiate action with the initiating event and queries the policy engine with an EDB containing facts describing the action, the initiating event, the principal's authenticated identity, and a synchronized representation of the agentic system's execution.
+
+
+\begin{algorithm}[t]
+\caption{Mediating a candidate action}
+\label{alg:mediate-action}
+\begin{algorithmic}[1]
+\Require Session \(s\), candidate action \(a\), ambient context \(\kappa\), policy \(P_s\)
+\State \(m \gets \textsc{InitiatingEvent}(\kappa, s, a)\) \Comment{issuing message}
+\State \(\textsc{WaitUntilSynced}(s, m)\)
+\State \(D_a \gets \textsc{ActionFacts}(a)\)
+\State \(D_a \gets D_a \cup \textsc{IdentityFacts}(\kappa)\)
+\State \(D_a \gets D_a \cup \textsc{GraphFacts}(s,m)\)
+\State \(E \gets \textsc{Eval}(P_s, D_a)\)
+\If{\(\mathsf{Deny}(a) \in E\)}
+    \State \Return \textsc{Block}(\textsc{DenialTrace}(E,a))
+\ElsIf{\(\mathsf{Allow}(a) \in E\)}
+    \State \Return \textsc{Proceed}(a)
+\Else
+    \State \Return \textsc{DefaultDecision}(a)
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\smallskip
+\noindent
+\textbf{Example.}
+For the running example, the policy engine receives facts stating that \(v_6\) is an external send and that its provenance reaches both \(v_3\) and \(v_5\). The Datalog rules derive \texttt{Tainted(v6)} and \texttt{HasSecret(v6)}, and therefore derive \texttt{Deny(v6)} based on the policy in Listing~\ref{lst:example-policy}. The reference monitor then blocks the email before it is sent.
+
+
+\subsection{Enforcement Guarantee}
+
+
+
+
+\sys affords formal guarantees that the agent adheres to the policy provided that the following two invariants hold:
+
+\begin{itemize}[leftmargin=*]
+    \item \emph{Complete mediation}: every policy-relevant candidate action is intercepted by the reference monitor before its external effect occurs.
+    \item \emph{Faithful observation}: the facts supplied to the policy faithfully describe the policy-relevant events, dependencies, actions, and identities used by the policy.
+\end{itemize}
+
+Concretely, these are ensured by the \emph{join-point coverage} of the instrumentation: all channels by which policy-relevant actions can reach the outside world and every site which produces an event relevant to the policy lie among the instrumented join points. \sys hence enforces the deployed Datalog policy by construction: if the policy derives a denial for a candidate action, that action never executes.

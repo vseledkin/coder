@@ -6,6 +6,11 @@ Use `coder -p` for one task, `-p -` to read from stdin, and `--json` for newline
 
 ## Run a task or manage saved conversations
 
+`--print` (also `-p` or `--prompt`) runs one task instead of opening chat.
+Use `--print -` to read the task from standard input. This can make paid
+requests. To find a saved conversation without contacting a provider, run
+`coder sessions list`.
+
 Replace the sample ID with one from `coder sessions`. Run the examples individually. The removal command moves the selected conversation to trash.
 
 ```sh

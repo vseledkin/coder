@@ -342,3 +342,87 @@ fn goal_continuation_cannot_reset_session_spending() {
     }
     design::observe("goalSpending.json", &rows);
 }
+
+// Capture wire and disk separately: neither the number of reminders nor the
+// number of settled calls can be inferred from the other after a failed run.
+#[test]
+fn system_goal_history() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for (budget, sends) in [(100, 3), (54, 2), (27, 1)] {
+            let f = setup();
+            let args: &[&str] = if graph {
+                &["--session-program", GRAPH]
+            } else {
+                &[]
+            };
+            let child = plain(
+                &f,
+                args,
+                &format!("/goal --budget {budget} verify the widget"),
+            );
+            let mut previous = Vec::new();
+            let mut wire = Vec::new();
+            for turn in 1..=sends {
+                let mut req = f.request("/responses");
+                let packet = body(&mut req);
+                let input = packet["input"].as_array().unwrap();
+                assert!(input.starts_with(&previous));
+                if turn > 1 {
+                    let added = &input[previous.len()..];
+                    assert!(
+                        json!(added)
+                            .to_string()
+                            .contains(&format!("Goal turn {turn}"))
+                    );
+                }
+                previous.clone_from(input);
+                let names: Vec<_> = packet["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|tool| tool["name"].as_str().unwrap())
+                    .collect();
+                assert_eq!(names, ["get_goal", "update_goal"]);
+                wire.push(names.len() as u64);
+                let answer = if turn == 3 {
+                    update("done", "complete")
+                } else {
+                    measured(text("checking"))
+                };
+                reply(req, 200, answer);
+            }
+            success(child);
+            assert!(f.server.try_recv().unwrap().is_none());
+            let meta = metadata(&f);
+            let goal = &meta["thread_goal"];
+            assert_eq!(goal["objective"], "verify the widget");
+            let mut row = vec![
+                u64::from(graph),
+                budget,
+                wire.len() as u64,
+                meta["model_calls"].as_u64().unwrap(),
+                goal["tokens_used"].as_u64().unwrap(),
+                u64::from(goal["status"] == "complete"),
+                u64::from(goal["status"] == "budget_limited"),
+            ];
+            row.extend(wire);
+            let journal = fs::read_to_string(session(&f).join("log/journal.jsonl")).unwrap();
+            for line in journal.lines() {
+                let event: Value = serde_json::from_str(line).unwrap();
+                match event["type"].as_str().unwrap() {
+                    "user" => row.push(10),
+                    "usage" => row.push(20),
+                    "goal_continuation" => row.push(30),
+                    "sigil_graph" => {
+                        assert_eq!(event["exit"], "success");
+                        row.push(40);
+                    }
+                    _ => {}
+                }
+            }
+            rows.push(row);
+        }
+    }
+    design::observe("systemGoalHistory.json", &rows);
+}

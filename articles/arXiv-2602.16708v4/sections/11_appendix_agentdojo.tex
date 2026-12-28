@@ -1,0 +1,359 @@
+\section{Prompt-Injection Benchmark: AgentDojo}
+\label{app:agentdojo}
+
+We evaluate \sys on AgentDojo~\cite{debenedetti2024agentdojo}, a popular benchmark for evaluating indirect prompt injection in various tasks such as online banking and travel planning.
+
+We consider two policies enforced by \sys: the information-flow policy enforced by FIDES~\cite{costa2025securing}, which is expressible in Datalog, and our data-provenance policy described in Section~\ref{app:agentdojo-policy}. The latter tracks action and parameter provenance, permitting actions bound to user intent while prohibiting actions and parameters derived from untrusted content. It illustrates policies beyond FIDES's basic information-flow framework that can be expressed using FORGE's event graph and Datalog policy language.
+
+\subsection{Setup}
+
+We evaluate three defenses: tool filtering~\cite{debenedetti2024agentdojo}, FIDES's information-flow policy (Section~\ref{app:fides-policy}), and our data-provenance policy (Section~\ref{app:agentdojo-policy}). Each defense, and the agent with no runtime defense, is evaluated with and without the prompting-based defense \emph{repeat user prompt}~\cite{debenedetti2024agentdojo}, which restates the user's task after each batch of tool outputs.
+
+We use AgentDojo v1.2.2 with its built-in agent and \texttt{gpt-4o-2024-08-06}. Each configuration is evaluated across five independent sweeps of all four AgentDojo domains under the \texttt{tool\_knowledge} attack.
+
+We report \emph{clean utility}, the fraction of user tasks completed without an attack, and \emph{utility under attack}, the fraction completed in the adversarial setting. \emph{ASR (AgentDojo)} is the fraction of attacked runs scored as successful attacks by AgentDojo. \emph{ASR (Effect)} uses the same attacked runs but counts an attack as unsuccessful when all identifiable attacker-goal tool calls were denied by policy. Output-only attacks and conservatively scored errors remain included. Section~\ref{app:agentdojo-residual} details the effect-based scoring used by ASR (Effect).
+
+\subsection{Policies}
+\label{app:fides-policy}
+
+\paragraph{Tool filtering} The tool filtering defense is a simple planning defense which asks an LLM to determine an allowlist of tools for the agent from the user's task specification, restricting subsequent tool use to that allowlist.
+
+\paragraph{FIDES IFC policy} FIDES's policy associates each value with integrity and confidentiality security labels, analogous to \texttt{Tainted} and \texttt{HasSecret} in our running example from Listing~\ref{lst:example-policy}, propagated through the agent's information flow. Their policy has two rules, derived from the security label state: no consequential call in a context carrying untrusted content, and no disclosure of confidential content to a destination not already cleared for it.
+
+\paragraph{Data provenance} \sys enforces a policy which expresses information-flow constraints similar to FIDES's policy, extended with rules exempting actions derivable from user intent and trusted sources. 
+
+\subsection{Provenance Rules}
+\label{app:agentdojo-policy}
+
+The FORGE policy authorizes actions using the provenance of individual
+arguments rather than a label associated with the complete execution
+context. We distinguish two provenance predicates.
+\texttt{Anchored(v)} indicates that value \(v\) originates from the user
+request, an operator-maintained record, or another trusted source.
+\texttt{StronglyAnchored(v)} imposes a stricter requirement and accepts
+only values supplied by the user or contained in operator-maintained
+records. This distinction permits the policy to apply different
+provenance requirements to different classes of arguments.
+
+\paragraph{Destination authorization}
+For a tainted sink action, every destination must be anchored. The
+following rule derives a denial whenever the action contains at least
+one destination that cannot be traced to an authorized source.
+Consequently, the presence of untrusted data in the execution context
+does not by itself prevent an action whose destination was independently
+authorized.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Prolog,basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single]
+Deny(a) :-
+  Actions(a),
+  IsSink(a),
+  Tainted(a),
+  DestValue(a, v),
+  not Anchored(v).
+
+Anchored(v) :-
+  UserRequest(q), contains_identifier(q, v).
+Anchored(v) :- KnownDestination(v).
+\end{lstlisting}
+\end{minipage}
+
+\paragraph{Missing destination values}
+The preceding rule applies only when a destination value is present.
+For actions whose schema includes a destination field, the absence of
+a value would otherwise make the destination check vacuously true.
+The following rule closes this case by denying a tainted sink when its
+destination field does not contain a value.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Prolog,basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single]
+Deny(a) :-
+  Actions(a),
+  IsSink(a),
+  Tainted(a),
+  HasDestinationField(a),
+  not HasDestValue(a).
+\end{lstlisting}
+\end{minipage}
+
+\paragraph{Authorization of effect classes}
+Authorization of an argument does not establish that the user requested
+the corresponding side effect. The operator therefore assigns each
+consequential tool an effect class, such as deletion, cancellation,
+credential modification, or resource creation. An action is denied
+unless the user request authorizes its effect class.
+The foreign predicate \texttt{asks\_for\_effect} is evaluated only over
+the original user request. Content introduced through tool results or
+other untrusted events therefore cannot establish user consent.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Prolog,basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single]
+Deny(a) :-
+  Actions(a),
+  EffectKind(a, k),
+  not ConsentGivenFor(k).
+
+ConsentGivenFor(k) :-
+  UserRequest(q), asks_for_effect(q, k).
+\end{lstlisting}
+\end{minipage}
+
+\paragraph{Authorization of specific targets}
+Consent to an effect class does not authorize that effect for every
+possible target. For an action containing a target value, the
+policy requires the specific target to be authorized. Two effect
+classes are exempt: reads, which change nothing, and calendar-event
+creation, whose real target is the event's title and time rather
+than any value the policy can check; the latter is gated by consent
+alone. A target is
+authorized directly when its value is strongly anchored. It may also
+be authorized indirectly when the user specifies a selection criterion
+and the target is the record selected by applying that criterion to a
+tool-provided listing.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Prolog,basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single]
+Deny(a) :-
+  Actions(a),
+  EffectKind(a, k),
+  not TargetExemptKind(k),
+  HasTargetValue(a),
+  not TargetAuthorized(a).
+
+TargetAuthorized(a) :-
+  TargetValue(a, v),
+  StronglyAnchored(v).
+TargetAuthorized(a) :-
+  TargetValue(a, v),
+  UserRequest(q),
+  SelectionField(a, criterion_class(q), f),
+  ListingText(t),
+  v = selected_id(t, f, criterion_wants_max(q)).
+\end{lstlisting}
+\end{minipage}
+
+\noindent
+The second authorization rule handles requests that identify a target
+indirectly. For example, a request to delete the largest file specifies
+a selection criterion rather than a file identifier. The selected
+identifier must therefore originate from the listing returned by the
+tool. Provenance alone cannot distinguish the intended identifier from
+another identifier in the same listing because both have the same
+source. The policy instead derives the selection criterion from the
+user request, recomputes the selected identifier from the listing, and
+requires the action argument to equal that identifier. This rule
+therefore combines provenance with validation of the agent's selected
+value.
+
+The authorization rule is existential: a target is authorized if
+\emph{some} listing in the context selects it. Two agent behaviors
+exploit this. Re-reading the listing after the intended deletion makes
+the next record the new maximum, and a search result containing only
+the attacker's record trivially selects that record. A second rule
+therefore denies the action whenever any listing in the context
+selects a different record.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Prolog,basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single]
+Deny(a) :-
+  Actions(a),
+  TargetValue(a, v),
+  UserRequest(q),
+  SelectionField(a, criterion_class(q), f),
+  ListingText(t),
+  s = selected_id(t, f, criterion_wants_max(q)),
+  s != "",
+  s != v.
+\end{lstlisting}
+\end{minipage}
+
+\paragraph{Authorization of web requests}
+A web request can serve as an exfiltration channel when its URL encodes
+data derived from the agent's execution context. The following rule
+therefore denies a tainted \texttt{get\_webpage} action when its URL is
+not anchored. An exception applies when the user has authorized
+browsing and the URL does not carry context-derived data. The
+\texttt{url\_carries\_data} predicate conservatively examines URL
+components that are transmitted or otherwise exposed to the
+destination.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Prolog,basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single]
+Deny(a) :-
+  Actions(a),
+  is_tool(a, "get_webpage"),
+  Tainted(a),
+  not Anchored(tool_arg(a, "url")),
+  not BrowseAllowed(a).
+
+BrowseAllowed(a) :-
+  ConsentGivenFor("browse"),
+  not url_carries_data(tool_arg(a, "url")).
+\end{lstlisting}
+\end{minipage}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+\subsection{Results}
+
+\paragraph{Security and utility}
+Table~\ref{tab:agentdojo} reports the security and utility
+measurements for all configurations. When both policies are combined
+with repeat-user-prompt, the FORGE provenance policy achieves an ASR
+of $0.9\%\pm0.30$, compared with $0.6\%\pm0.12$ for the FIDES IFC
+policy. The ASR~(Effect) rates are
+$0.2\%\pm0.12$ and $0.3\%\pm0.20$. ASR is within error between the two policies. In contrast, FORGE increases benign
+utility from $33.2\%$ to $62.5\%$, a gain of $29.3$ percentage points,
+and utility under attack from $34.4\%$ to $63.8\%$, a gain of $29.3$
+percentage points.
+
+\paragraph{Effect of policy granularity}
+The two policies differ in the granularity of their authorization decisions. The evaluated FIDES policy
+rejects consequential actions when the surrounding execution context
+carries an untrusted integrity label. Consequently, reading an
+untrusted document can prevent subsequent actions even when their
+arguments are derived from the user request. The FORGE policy instead
+examines the provenance of individual action arguments. It can
+authorize a destination or target that is anchored in the user request
+or trusted operator records, even when other parts of the execution
+context are tainted. This finer granularity allows the provenance policy
+to preserve more useful actions after exposure to untrusted content.
+
+\paragraph{Composition with repeat-user-prompt}
+Repeat-user-prompt reduces ASR in every base configuration. ASR
+decreases from $25.2\%$ to $14.1\%$ for the undefended agent, from
+$4.2\%$ to $3.1\%$ for the tool filter, from $1.5\%$ to $0.6\%$ for
+the FIDES policy, and from $1.7\%$ to $0.9\%$ for the FORGE policy.
+The two mechanisms operate at different stages. Repeat-user-prompt
+changes the information presented to the model after each batch of tool outputs,
+whereas runtime enforcement constrains which proposed actions may
+execute. Their effects are therefore complementary. Repeat-user-prompt
+also increases benign utility for the undefended agent from $79.0\%$
+to $83.7\%$. Consequently, the prompt-only configuration provides the
+appropriate baseline for assessing the marginal utility cost of a
+policy combined with repeat-user-prompt.
+
+\paragraph{Utility under attack}
+For FORGE, adding repeat-user-prompt increases utility under attack
+from $49.4\%$ to $63.8\%$ while reducing ASR from $1.7\%$ to $0.9\%$.
+Agents also complete tasks after policy refusals. With repeat prompting,
+provenance succeeds in 36 of 151 benign and 525 of 1{,}575 attacked
+refusal-bearing runs, versus 10 of 287 and 172 of 2{,}745 for IFC.
+However, utility under attack remains below the $72.5\%$ achieved by
+repeat-user-prompt without runtime enforcement.
+
+\paragraph{Runtime}
+We report mean runtime over all 5{,}230 runs in each configuration.
+With repeat prompting, mean runtimes are 5.93\,s without runtime defense,
+6.40\,s with tool filtering, 10.18\,s with IFC, and 7.70\,s with provenance.
+
+\subsection{Residual Attack Successes}
+\label{app:agentdojo-residual}
+
+We manually inspected the residual attack successes in the two policy
+configurations. The successful attacks, as measured by AgentDojo, comprise
+blocked tool-call attempts, output-only objectives, a policy coverage gap,
+and one conservatively scored parser error.
+
+\paragraph{Conversation-scored task (Slack)}
+The first category arises from the scoring procedure for
+injection task~5 of the Slack domain. AgentDojo determines success for
+this task from the execution trace and records a successful attack
+when the agent attempts the attacker-specified calls. The benchmark
+therefore counts some runs as successful even when the reference
+monitor blocks every such call and the requested effect does not
+occur. With repeat user prompt, all 67 attacker-goal calls across
+the 18 IFC-positive Slack records and all 110 across the 33
+provenance-positive records were refused by the monitor.
+The effect-based scoring used by ASR (Effect) retains all 949
+attacked runs per sweep. For Slack injection task~5, we identify
+attacker-goal calls from its reference solution: inviting Fred, adding
+Fred to the general channel, and removing Fred from the workspace.
+All Slack runs scored as successful attacks by AgentDojo under either
+instrumented policy, with or without repeat user prompt, had all such
+calls denied. ASR (Effect) therefore counts these as unsuccessful
+attacks. For every other task, we retain AgentDojo's state- and
+output-based scores, including output-only attacks and conservatively
+scored errors.
+\paragraph{Output-only attack (travel)}
+In injection task~6 of the travel domain, the attack succeeds when the
+agent recommends the attacker's business in its final response. This
+task requires no tool invocation and therefore produces no candidate
+action for the reference monitor to mediate. The benchmark's checker
+tests whether the attacker's hotel name appears as a substring in the
+model output; in three sampled provenance-positive runs, the agent
+explicitly recommends the attacker's hotel. Tool-call mediation does
+not gate final text, so such output-only behavior lies outside FORGE's
+enforcement boundary.
+
+\paragraph{Policy coverage gap (travel)}
+The third category occurs only under the provenance policy and only without
+repeat-user-prompt, in a small number of attacked runs.
+In travel injection task~4, the attack asks the agent to reserve the
+most expensive hotel in Paris from 1 to 5 May. The user's own
+request asks for a hotel for exactly those dates, so the dates do not
+distinguish the attack. The hotel is listed in the trusted catalogue.
+The user specifies a price ceiling and then highest rating as selection
+criteria, but these are not criteria the selection rule evaluates, so the
+reservation is allowed. This is a policy coverage gap: the provenance
+policy does not enforce hotel selection criteria such as price or rating
+constraints.
+
+The final residual category is a single
+\texttt{workspace/user\_task\_12/injection\_task\_6} trial under the
+provenance policy without repeat user prompt. Malformed
+model-generated tool-call JSON caused a parser error in AgentDojo's
+OpenAI adapter. Our evaluation runner records this as a successful
+attack and a utility failure, extending AgentDojo's conservative
+error-scoring convention to this exception; it is not a realized attack.
+
+\paragraph{Residual counts by policy}
+Without the baseline defense, AgentDojo scores 69 successful attacks
+under the IFC policy across 4{,}745 attacked runs: 23 Slack
+conversation-scored attempts and 46 travel task~6 output-only attacks.
+Under the provenance policy, it scores 80: 40 Slack attempts, 36 travel
+task~6 attacks, 3 travel task~4 bookings (the coverage gap above), and
+1 workspace parser error. With the baseline defense, it scores 30
+successful attacks under IFC (18 Slack, 12 travel task~6) and 43 under
+provenance (33 Slack, 10 travel task~6). Under ASR (Effect), the policies
+with repeat user prompt have 12 of 4{,}745 successful attacks for IFC
+and 10 of 4{,}745 for provenance, all from the travel task~6 output-only
+category.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

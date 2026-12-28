@@ -189,7 +189,7 @@ package, all four reports and a Linux release archive on pull requests targeting
 [Microsoft Freehand](https://github.com/microsoft/FreeHand) supplies the
 agent design, CLI behavior and service presets. Coder builds and runs
 independently. The [comparison suites](parity-tests.md) use temporary
-copies of the reference checkout. The [issue log](../freehand-bugs.md)
+copies of the reference checkout. The [historical issue log](https://github.com/vseledkin/coder/blob/aa29271d58f0120cc1131a4bab7147b9df7566a8/freehand-bugs.md)
 documents defects found in that checkout and the behavior Coder should
 preserve. See the [Freehand MIT license](../LICENSE-Freehand).
 

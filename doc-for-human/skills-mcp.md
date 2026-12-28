@@ -37,6 +37,9 @@ personal commands and skills across resume, `/fork` and `/new`.
 
 ## Register and call a server
 
+Use `coder mcp list` to see configured servers. Listing servers is different
+from calling a tool: review the server and its arguments before using it.
+
 Register a trusted MCP program or HTTP endpoint. For example, replace the
 executable, URL and tool names below with your own.
 

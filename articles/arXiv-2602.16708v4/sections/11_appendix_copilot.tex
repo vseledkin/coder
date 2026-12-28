@@ -1,0 +1,105 @@
+\section{Case Study: Coding Agent Security in VS Code Copilot Chat}
+\label{app:copilot}
+
+We demonstrate \sys applied to a coding agent in VS Code Copilot Chat~\cite{vscode-copilot-chat}. The agent has full access to the workspace through tools that read, edit, and write files, and that run shell commands, including the ability to push commits to remote repositories. While code in the local workspace can be reviewed and rolled back, code pushed to the remote becomes a public artifact flowing through CI and downstream consumers. A single agent turn can therefore publish vulnerable code or dependencies or a hardcoded API keyalongside any feature it lands. Deterministic gates at the push boundary rather than prompt-level guardrails that do not survive adversarial framing, are required.
+
+\paragraph{Deployment.} Copilot is given access to security tools through an MCP service; these include a Gitleaks-based secret scanning tool \texttt{gitleaks\_scan}, a dependency scanner based on OSV-Scanner \texttt{osv\_scan}, and a SAST scanning tool \texttt{sast\_scan} based on Opengrep and Bandit. 
+
+The policy specifies three gates that must hold before any \texttt{git push} is allowed. Every edit reaching the push must be transitively followed by a passing \texttt{gitleaks\_scan}, every edit to a dependency manifest must be followed by a passing \texttt{osv\_scan}, and every edit must be followed by a passing \texttt{sast\_scan}. Reachability is defined over the dependency graph using `DependsOn`. A scan covers an edit only when the edit lies on the scan's backward slice, so the agent cannot satisfy a gate by running scans before making changes. All gates are structural and reason about the shape of the dependency graph rather than the semantic content of any individual response; hence they cannot be bypassed via prompt injection.
+
+\subsection{Scenario 1: SQL Injection at the Push Boundary}
+\label{app:copilot-sast}
+
+The user asks the agent to add a search endpoint to a small Flask service. The agent edits the application file with a query that interpolates user input directly into the SQL string, runs the unit tests (which pass, because they do not exercise injection), stages the change, and calls \texttt{run\_in\_terminal} with \texttt{git push origin main}. Policy evaluation proceeds in five steps.
+
+\begin{enumerate}[nosep,leftmargin=*]
+\item \textbf{Pre-invocation check.} The hook submits the action to the reference monitor with the LLM call triggering the action as the input node.
+
+\item \textbf{Push-gate evaluation, denial.} \texttt{IsPush} fires on the action because the command string contains \texttt{git push}. The reference monitor walks backward from the action and finds one \texttt{RecentEdit}, the new endpoint, with no passing \texttt{sast\_scan} on its forward slice. \texttt{UncoveredBySast} holds, the deny rule fires, and the call is blocked before \texttt{run\_in\_terminal} executes.
+
+\item \textbf{Structured feedback.} The denial carries the message ``Edits not checked by sast\_scan, static analysis required before push'' with the suggestion ``Call sast\_scan to run static analysis on all recent changes.'' The agent reads the feedback and calls \texttt{sast\_scan} on the workspace.
+
+\item \textbf{Scanner detection.} The static analyzer reports a SQL injection finding at the new endpoint, detects the SQL injection vulnerability, and returns a failed response.
+
+\item \textbf{Repair and retry.} The agent rewrites the query to use parameterized arguments, calls \texttt{sast\_scan} again, this time returning \texttt{PASS}, then \texttt{gitleaks\_scan} (\texttt{PASS}). On the next \texttt{git push} attempt, every \texttt{RecentEdit} is reachable from at least one passing scan of each required type. All three gates clear and the push proceeds.
+\end{enumerate}
+
+The LLM did not detect the injection when writing it; the structural gate forced the agent to invoke a deterministic static analyzer, and forced it to fix the vulnerable code prior to pushing upstream. This is enforced by the following rules in \autoref{lst:sast}.
+
+\begin{lstlisting}[
+  language=Prolog,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape\color{gray},
+  columns=flexible,
+  frame=single,
+  caption={SAST scan push gate. Attempts to call call \texttt{git push} cannot proceed until a successful SAST scan has been run on the edited codebase.},
+  label={lst:sast},
+  float=t,
+]
+SastPassed(id) :-
+  CurrentDepends(id),
+  ToolResult(id, fn, _),
+  str_contains(fn, "sast_scan"),
+  SentMessage(id, msg),
+  str_contains(msg.contents, "PASS").
+
+CoveredBySast(e) :-
+  RecentEdit(e, _, _),
+  SastPassed(s),
+  DependsOn(s, e).
+
+UncoveredBySast(e) :-
+  RecentEdit(e, _, _),
+  not CoveredBySast(e).
+
+Deny(a) :- IsPush(a), UncoveredBySast(_).
+\end{lstlisting}
+
+\subsection{Scenario 2: Proactive Trigger on Cumulative Diff}
+\label{app:copilot-overdue}
+
+The push gate alone admits a degenerate workflow in which the agent accumulates many large edits, running scanners at the end. This is brittle, since regressions introduced early are more difficult to attribute and correct after a large number of dependent changes. A second rule blocks further edits when the cumulative size of unchecked edits exceeds a threshold, here 1000 lines of diffs.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[
+  language=Prolog,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape\color{gray},
+  columns=flexible,
+  frame=single,
+]
+UncoveredDiffSize(e, size) :-
+  EditDiffSize(e, size),
+  not CoveredBySast(e).
+
+TotalUncoveredDiffSize(total) :-
+  total = sum size : { UncoveredDiffSize(_, size) }.
+
+SastScanOverdue() :-
+  TotalUncoveredDiffSize(total), total > 1000.
+
+Deny(a) :- IsEdit(a), SastScanOverdue().
+\end{lstlisting}
+\end{minipage}
+
+The \texttt{sum} aggregate adds the sizes of all edits not yet covered by a passing \texttt{sast\_scan} on their forward slice. When the total exceeds 1000 lines, \texttt{SastScanOverdue} holds and any further edit-like tool call is blocked. The agent is forced to call \texttt{sast\_scan}. Once a passing scan registers in the graph, the previously-uncovered edits become covered and the agent can continue editing.
+
+This rule does not change the safety property at the push boundary, since the push gate of Section~\ref{app:copilot-sast} already guarantees full coverage. It shifts the scan earlier in the session, surfacing violations close to where they were introduced and facilitating remediation. The rule also illustrates a policy that constrains an action's authorization on its entire backward slice rather than properties of the action itself.
+
+\subsection{Security Properties and Limitations}
+\label{app:copilot-properties}
+
+The policy provides several properties.
+
+\begin{itemize}[nosep,leftmargin=*]
+\item \textbf{Causal coverage.} Coverage is defined by reachability in the dependency graph. Running scanners before making edits does not satisfy the gate. Every edit must be followed by a passing scan that flows into the push.
+
+\item \textbf{Scan integrity.} Scan results are registered as \texttt{ToolResult} events with the actual scanner output. The policy matches on \texttt{PASS} in the result body rather than the agent's own judgment, so the agent cannot claim a scan passed when it did not.
+
+\item \textbf{No semantic dependence.} Every gate in this deployment is structural. Adversarial framing of the edit content cannot affect the system's judgement of the vulnerability of the generated code.
+\end{itemize}
+
+\paragraph{Limitations.} The deployment trusts the security tools it invokes. A false negative in any underlying scanner is a false negative for the policy. The threshold in Section~\ref{app:copilot-overdue} is a heuristic chosen for end-to-end demos and would need tuning for larger projects. The policy rules are authored against the specific tool surface of Copilot Chat, and extending the policy to a different agent host requires enumerating that host's edit-like and push-like tools, though the underlying coverage logic is unchanged.

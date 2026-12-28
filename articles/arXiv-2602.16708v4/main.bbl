@@ -1,0 +1,436 @@
+\begin{thebibliography}{10}
+
+\bibitem{rm}
+James~P. Anderson.
+\newblock {Computer Security Technology Planning Study}.
+\newblock Technical Report ESD-TR-73-51, Air Force Electronic Systems Division,
+  October 1972.
+
+\bibitem{authzed}
+{AuthZED}.
+\newblock {{SpiceDB}: Open-Source Permissions Database Inspired by {Google}
+  {Zanzibar}}.
+\newblock \url{https://authzed.com/}, 2024.
+
+\bibitem{tau2}
+Victor Barres, Honghua Dong, Soham Ray, Xujie Si, and Karthik Narasimhan.
+\newblock {$\tau^2$-Bench: Evaluating Conversational Agents in a Dual-Control
+  Environment}, 2025.
+\newblock Technical Report. \url{http://arxiv.org/abs/2506.07982}.
+
+\bibitem{mfotl}
+David Basin, Felix Klaedtke, and Samuel M{\"u}ller.
+\newblock Monitoring security policies with metric first-order temporal logic.
+\newblock In {\em Proceedings of the 15th ACM symposium on Access control
+  models and technologies}, pages 23--34, 2010.
+
+\bibitem{secpal}
+Moritz~Y. Becker, C{\'e}dric Fournet, and Andrew~D. Gordon.
+\newblock {{SecPAL}: Design and Semantics of a Decentralized Authorization
+  Language}.
+\newblock {\em Journal of Computer Security (JOCS)}, 18(4):619--665, 2010.
+
+\bibitem{becker2004cassandra}
+Moritz~Y. Becker and Peter Sewell.
+\newblock {Cassandra: Flexible Trust Management, Applied to Electronic Health
+  Records}.
+\newblock In {\em Proc. 17th IEEE Computer Security Foundations Workshop},
+  pages 139--154. IEEE, 2004.
+
+\bibitem{belllapadula}
+David~Elliott Bell and Leonard~J. LaPadula.
+\newblock {Secure Computer Systems: Mathematical Foundations}.
+\newblock Technical Report MTR-2547, The MITRE Corporation, 1973.
+
+\bibitem{bran2023chemcrow}
+Andres~M. Bran, Sam Cox, Oliver Schilter, Carlo Baldassari, Andrew~D. White,
+  and Philippe Schwaller.
+\newblock {Augmenting Large Language Models with Chemistry Tools}.
+\newblock {\em Nature Machine Intelligence}, 6(5):525--535, 2024.
+
+\bibitem{cemri2025multi}
+Mert Cemri, Melissa~Z Pan, Shuyi Yang, Lakshya~A. Agrawal, Bhavya Chopra,
+  Rishabh Tiwari, Kurt Keutzer, Aditya Parameswaran, Dan Klein, Kannan
+  Ramchandran, et~al.
+\newblock {Why do Multi-Agent LLM Systems Fails?}, 2025.
+\newblock Technical Report. \url{http://arxiv.org/abs/2503.13657}.
+
+\bibitem{langroid}
+Prasad Chalasani, Nils Palumbo, Mohannad Alhanahnah, and Somesh Jha.
+\newblock {Langroid: Multi-Agent Framework for LLM Applications}, 2023.
+
+\bibitem{Chase_LangChain_2022}
+Harrison Chase.
+\newblock {LangChain}, October 2022.
+\newblock URL: \url{https://github.com/langchain-ai/langchain}.
+
+\bibitem{chen2025struq}
+Sizhe Chen, Julien Piet, Chawin Sitawarin, and David Wagner.
+\newblock {StruQ: Defending Against Prompt Injection with Structured Queries}.
+\newblock In {\em Proc. of the 34th USENIX Conference on Security Symposium
+  (SEC)}, pages 2383--2400, 2025.
+
+\bibitem{secalign}
+Sizhe Chen, Arman Zharmagambetov, Saeed Mahloujifar, Kamalika Chaudhuri, David
+  Wagner, and Chuan Guo.
+\newblock {SecAlign: Defending Against Prompt Injection with Preference
+  Optimization}.
+\newblock In {\em Proc. 2025 ACM SIGSAC Conf. on Computer and Communications
+  Security (CCS)}, pages 2833--2847, 2025.
+
+\bibitem{shieldagent}
+Zhaorun Chen, Mintong Kang, and Bo~Li.
+\newblock {ShieldAgent: Shielding Agents via Verifiable Safety Policy
+  Reasoning}.
+\newblock In {\em Proc. 42nd Int. Conf. on Machine Learning (ICML)}, 2025.
+
+\bibitem{malade}
+Jihye Choi, Nils Palumbo, Prasad Chalasani, Matthew~M Engelhard, Somesh Jha,
+  Anivarya Kumar, and David Page.
+\newblock {MALADE: Orchestration of LLM-powered Agents with Retrieval Augmented
+  Generation for Pharmacovigilance}.
+\newblock In {\em Proc. 9th Machine Learning for Healthcare Conf. (MLHC)},
+  2024.
+
+\bibitem{dataflip}
+Sarthak Choudhary, Divyam Anshumaan, Nils Palumbo, and Somesh Jha.
+\newblock {How Not to Detect Prompt Injections with an LLM}.
+\newblock In {\em Proc. 18th ACM Workshop on Artificial Intelligence and
+  Security (AISec)}, pages 218--229, 2025.
+
+\bibitem{clause2007dytan}
+James Clause, Wanchun Li, and Alessandro Orso.
+\newblock {Dytan: A Generic Dynamic Taint Analysis Framework}.
+\newblock In {\em Proc. ACM/SIGSOFT Int. Symposium on Software Testing and
+  Analysis (ISSTA)}, pages 196--206, 2007.
+
+\bibitem{costa2025securing}
+Manuel Costa, Boris K{\"o}pf, Aashish Kolluri, Andrew Paverd, Mark Russinovich,
+  Ahmed Salem, Shruti Tople, Lukas Wutschitz, and Santiago
+  Zanella-B{\'e}guelin.
+\newblock {Securing AI Agents with Information-Flow Control}, 2025.
+\newblock Technical Report. \url{http://arxiv.org/abs/2505.23643}.
+
+\bibitem{cedar}
+Joseph~W Cutler, Craig Disselkoen, Aaron Eline, Shaobo He, Kyle Headley,
+  Michael Hicks, Kesha Hietala, Eleftherios Ioannidis, John Kastner, Anwar
+  Mamat, et~al.
+\newblock Cedar: A new language for expressive, fast, safe, and analyzable
+  authorization.
+\newblock {\em Proceedings of the ACM on Programming Languages},
+  8(OOPSLA1):670--697, 2024.
+
+\bibitem{camel}
+Edoardo Debenedetti, Ilia Shumailov, Tianqi Fan, Jamie Hayes, Nicholas Carlini,
+  Daniel Fabian, Christoph Kern, Chongyang Shi, Andreas Terzis, and Florian
+  Tram{\`e}r.
+\newblock {Defeating Prompt Injections by Design}, 2025.
+\newblock Technical Report. \url{http://arxiv.org/abs/2503.18813}.
+
+\bibitem{debenedetti2024agentdojo}
+Edoardo Debenedetti, Jie Zhang, Mislav Balunovic, Luca Beurer-Kellner, Marc
+  Fischer, and Florian Tram{\`e}r.
+\newblock {AgentDojo: A Dynamic Environment to Evaluate Prompt Injection
+  Attacks and Defenses for LLM Agents}.
+\newblock {\em Proc. 37th Int. Conf. on Advances in Neural Information
+  Processing Systems (NeurIPS)}, 37:82895--82920, 2024.
+
+\bibitem{deng2025ai}
+Zehang Deng, Yongjian Guo, Changzhou Han, Wanlun Ma, Junwu Xiong, Sheng Wen,
+  and Yang Xiang.
+\newblock {AI Agents Under Threat: A Survey of Key Security Challenges and
+  Future Pathways}.
+\newblock {\em ACM Computing Surveys}, 57(7):1--36, 2025.
+
+\bibitem{binder}
+J.~DeTreville.
+\newblock {Binder, A Logic-Based Security Language}.
+\newblock In {\em Proc. 2002 IEEE Symposium on Security and Privacy (S\&P)},
+  pages 105--113, 2002.
+
+\bibitem{erlingsson2004inlined}
+{\'U}lfar Erlingsson.
+\newblock {\em {The Inlined Reference Monitor Approach to Security Policy
+  Enforcement}}.
+\newblock Cornell University, 2004.
+
+\bibitem{erlingsson2000irm}
+Ulfar Erlingsson and Fred~B. Schneider.
+\newblock {IRM Enforcement of Java Stack Inspection}.
+\newblock In {\em Proc. 2000 IEEE Symposium on Security and Privacy (S\&P)},
+  pages 246--255, 2000.
+
+\bibitem{gehani2012spade}
+Ashish Gehani and Dawood Tariq.
+\newblock {SPADE: Support for Provenance Auditing in Distributed Environments}.
+\newblock In {\em Proc. ACM/IFIP/USENIX Int. Conf. on Distributed Systems
+  Platforms and Open Distributed Processing (Middleware)}, pages 101--120,
+  2012.
+
+\bibitem{ADK}
+{Google}.
+\newblock {Agent Development Kit (ADK)}, April 2025.
+\newblock URL: \url{https://github.com/google/adk-python}.
+
+\bibitem{greshake2023not}
+Kai Greshake, Sahar Abdelnabi, Shailesh Mishra, Christoph Endres, Thorsten
+  Holz, and Mario Fritz.
+\newblock {Not What You've Signed up for: Compromising Real-World
+  LLM-Integrated Applications with Indirect Prompt Injection}.
+\newblock In {\em Proc. 16th ACM Workshop on Artificial Intelligence and
+  Security (AISec)}, pages 79--90, 2023.
+
+\bibitem{gurevich2008dkal}
+Yuri Gurevich and Itay Neeman.
+\newblock {DKAL: Distributed-Knowledge Authorization Language}.
+\newblock In {\em Proc. 21st IEEE Computer Security Foundations Symposium
+  (CSF)}, pages 149--162, 2008.
+
+\bibitem{hua2024trustagent}
+Wenyue Hua, Xianjun Yang, Mingyu Jin, Zelong Li, Wei Cheng, Ruixiang Tang, and
+  Yongfeng Zhang.
+\newblock {TrustAgent: Towards Safe and Trustworthy LLM-based Agents}.
+\newblock In {\em Proc. Workshop on Trustworthy Multi-modal Foundation Models
+  and AI Agents (TiFA)}, 2024.
+
+\bibitem{llamaguard}
+Hakan Inan, Kartikeya Upasani, Jianfeng Chi, Rashi Rungta, Krithika Iyer,
+  Yuning Mao, Michael Tontchev, Qing Hu, Brian Fuller, Davide Testuggine,
+  et~al.
+\newblock {Llama Guard: LLM-based Input-Output Safeguard for Human-AI
+  Conversations}, 2023.
+\newblock Technical Report. \url{http://arxiv.org/abs/2312.06674}.
+
+\bibitem{jia2025critical}
+Yuqi Jia, Zedian Shao, Yupei Liu, Jinyuan Jia, Dawn Song, and Neil~Zhenqiang
+  Gong.
+\newblock {A Critical Evaluation of Defenses against Prompt Injection Attacks},
+  2025.
+\newblock Technical Report. \url{http://arxiv.org/abs/2505.18333}.
+
+\bibitem{jimenez2023swe}
+Carlos~E Jimenez, John Yang, Alexander Wettig, Shunyu Yao, Kexin Pei, Ofir
+  Press, and Karthik Narasimhan.
+\newblock {SWE-bench: Can Language Models Resolve Real-World GitHub Issues?},
+  2023.
+\newblock Technical Report. \url{http://arxiv.org/abs/2310.06770}.
+
+\bibitem{souffle}
+Herbert Jordan, Bernhard Scholz, and Pavle Suboti{\'c}.
+\newblock {Souffl{\'e}: On Synthesis of Program Analyzers}.
+\newblock In {\em Proc. 28th Int. Conf. on Computer Aided Verification (CAV)},
+  pages 422--430, 2016.
+
+\bibitem{kholkar2025policyaspromptturningaigovernance}
+Gauri Kholkar and Ratinder Ahuja.
+\newblock {Policy-as-Prompt: Turning AI Governance Rules into Guardrails for AI
+  Agents}, 2025.
+\newblock Technical Report. \url{https://arxiv.org/abs/2509.23994}.
+
+\bibitem{kiczales1997aspect}
+Gregor Kiczales, John Lamping, Anurag Mendhekar, Chris Maeda, Cristina Lopes,
+  Jean-Marc Loingtier, and John Irwin.
+\newblock {Aspect-Oriented Programming}.
+\newblock In {\em Proc. 11th European Conf. on Object-Oriented Programming
+  (ECOOP)}, pages 220--242, 1997.
+
+\bibitem{invariant}
+Invariant Labs.
+\newblock \url{https://github.com/invariantlabs-ai/invariant}, 2024.
+
+\bibitem{La78}
+Leslie Lamport.
+\newblock {Time, Clocks, and the Ordering of Events in a Distributed System}.
+\newblock {\em Commun. ACM}, 21(7):558–565, 1978.
+
+\bibitem{datasentinel}
+Yupei Liu, Yuqi Jia, Jinyuan Jia, Dawn Song, and Neil~Zhenqiang Gong.
+\newblock {DataSentinel: A Game-Theoretic Detection of Prompt Injection
+  Attacks}.
+\newblock In {\em Proc. 2025 IEEE Symposium on Security and Privacy (S\&P)},
+  pages 2190--2208, 2025.
+
+\bibitem{luk2005pin}
+Chi-Keung Luk, Robert Cohn, Robert Muth, Harish Patil, Artur Klauser, Geoff
+  Lowney, Steven Wallace, Vijay~Janapa Reddi, and Kim Hazelwood.
+\newblock {Pin: Building Customized Program Analysis Tools with Dynamic
+  Instrumentation}.
+\newblock {\em ACM SIGPLAN Notices}, 40(6):190--200, 2005.
+
+\bibitem{vscode-copilot-chat}
+{Microsoft}.
+\newblock {VScode-Copilot-Chat}: {GitHub} copilot chat for {VS Code}.
+\newblock \url{https://github.com/microsoft/vscode-copilot-chat}, 2025.
+
+\bibitem{muniswamy2006provenance}
+Kiran-Kumar Muniswamy-Reddy, David~A Holland, Uri Braun, and Margo~I Seltzer.
+\newblock {Provenance-Aware Storage Systems}.
+\newblock In {\em Proc. 2006 USENIX Annual Technical Conf. (ATC)}, pages
+  43--56, 2006.
+
+\bibitem{nasr2025attacker}
+Milad Nasr, Nicholas Carlini, Chawin Sitawarin, Sander~V Schulhoff, Jamie
+  Hayes, Michael Ilie, Juliette Pluto, Shuang Song, Harsh Chaudhari, Ilia
+  Shumailov, et~al.
+\newblock {The Attacker Moves Second: Stronger Adaptive Attacks Bypass Defenses
+  Against LLM Jailbreaks and Prompt Injections}, 2025.
+\newblock Technical Report. \url{http://arxiv.org/abs/2510.09023}.
+
+\bibitem{nemo-guardrails}
+{NVIDIA}.
+\newblock {NeMo Guardrails: Open-Source Toolkit for Adding Programmable
+  Guardrails to {LLM}-based Conversational Systems}.
+\newblock \url{https://github.com/NVIDIA/NeMo-Guardrails}, 2024.
+
+\bibitem{openclaw}
+{OpenClaw}.
+\newblock {OpenClaw: Personal AI Agent Framework}.
+\newblock \url{https://openclaw.ai}, 2025.
+
+\bibitem{owasp-llm}
+{OWASP Foundation}.
+\newblock {OWASP Top 10 for Large Language Model Applications}.
+\newblock
+  \url{https://owasp.org/www-project-top-10-for-large-language-model-applications/},
+  2025.
+
+\bibitem{zanzibar}
+Ruoming Pang, Ramon Caceres, Mike Burrows, Zhifeng Chen, Pratik Dave, Nathan
+  Germer, Alexander Golynski, Kevin Graney, Nina Kang, Lea Kissner, et~al.
+\newblock {Zanzibar: Google’s Consistent, Global Authorization System}.
+\newblock In {\em Proc. 2019 USENIX Annual Technical Conf. (ATC)}, pages
+  33--46, 2019.
+
+\bibitem{pasquier2017practical}
+Thomas Pasquier, Xueyuan Han, Mark Goldstein, Thomas Moyer, David Eyers, Margo
+  Seltzer, and Jean Bacon.
+\newblock {Practical Whole-System Provenance Capture}.
+\newblock In {\em Proc. 2017 Symposium on Cloud Computing (SoCC)}, pages
+  405--418, 2017.
+
+\bibitem{pimlott2006soutei}
+Andrew Pimlott and Oleg Kiselyov.
+\newblock {Soutei, A Logic-Based Trust-Management System}.
+\newblock In {\em Proc. Int. Symposium on Functional and Logic Programming
+  (FLOPS)}, pages 130--145, 2006.
+
+\bibitem{pohly2012hi}
+Devin~J Pohly, Stephen McLaughlin, Patrick McDaniel, and Kevin Butler.
+\newblock {Hi-Fi: Collecting High-Fidelity Whole-System Provenance}.
+\newblock In {\em Proc. 28th Annual Computer Security Applications Conf.
+  (ACSAC)}, pages 259--268, 2012.
+
+\bibitem{tls13}
+Eric Rescorla.
+\newblock {The Transport Layer Security ({TLS}) Protocol Version 1.3}.
+\newblock {RFC} 8446, Internet Engineering Task Force, 2018.
+
+\bibitem{oidc}
+Nat Sakimura, John Bradley, Mike Jones, Breno de~Medeiros, and Chuck Mortimore.
+\newblock {OpenID Connect Core 1.0}.
+\newblock OpenID Foundation, 2014.
+\newblock URL: \url{https://openid.net/specs/openid-connect-core-1_0.html}.
+
+\bibitem{saltzer1975protection}
+Jerome~H. Saltzer and Michael~D. Schroeder.
+\newblock {The Protection of Information in Computer Systems}.
+\newblock {\em Proceedings of the IEEE}, 63(9):1278--1308, 1975.
+
+\bibitem{schick2023toolformer}
+Timo Schick, Jane Dwivedi-Yu, Roberto Dess{\`\i}, Roberta Raileanu, Maria
+  Lomeli, Eric Hambro, Luke Zettlemoyer, Nicola Cancedda, and Thomas Scialom.
+\newblock {Toolformer: Language Models Can Teach Themselves to Use Tools}.
+\newblock In {\em Proc. 36th Int. Conf. on Advances in Neural Information
+  Processing Systems (NeurIPS)}, pages 68539--68551, 2023.
+
+\bibitem{schneider2000enforceable}
+Fred~B. Schneider.
+\newblock {Enforceable Security Policies}.
+\newblock {\em ACM Transactions on Information and System Security (TISSEC)},
+  3(1):30--50, 2000.
+
+\bibitem{progent}
+Tianneng Shi, Jingxuan He, Zhun Wang, Hongwei Li, Linyu Wu, Wenbo Guo, and Dawn
+  Song.
+\newblock {Progent: Securing AI Agents with Privilege Control}, 2025.
+\newblock Technical Report. \url{http://arxiv.org/abs/2504.11703}.
+
+\bibitem{opa}
+Styra.
+\newblock {Open Policy Agent}.
+\newblock 2024.
+
+\bibitem{sudeep2024revolutionizing}
+Meduri Sudeep.
+\newblock {Revolutionizing Customer Service: The Impact of Large Language
+  Models on Chatbot Performance}.
+\newblock {\em International Journal of Scientific Research in Computer
+  Science, Engineering and Information Technology (IJSRCSEIT)}, 10(5):721--730,
+  2024.
+
+\bibitem{tsai2025contextual}
+Lillian Tsai and Eugene Bagdasarian.
+\newblock Contextual agent security: A policy for every purpose.
+\newblock In {\em Proceedings of the 2025 Workshop on Hot Topics in Operating
+  Systems}, pages 8--17, 2025.
+
+\bibitem{wallace2024instruction}
+Eric Wallace, Kai Xiao, Reimar Leike, Lilian Weng, Johannes Heidecke, and Alex
+  Beutel.
+\newblock {The Instruction Hierarchy: Training LLMs to Prioritize Privileged
+  Instructions}, 2024.
+\newblock Technical Report. \url{http://arxiv.org/abs/2404.13208}.
+
+\bibitem{wang2025agentspec}
+Haoyu Wang, Christopher~M Poskitt, and Jun Sun.
+\newblock {AgentSpec: Customizable Runtime Enforcement for Safe and Reliable
+  LLM Agents}, 2025.
+\newblock Technical Report. \url{http://arxiv.org/abs/2503.18666}.
+
+\bibitem{isolategpt}
+Yuhao Wu, Franziska Roesner, Tadayoshi Kohno, Ning Zhang, and Umar Iqbal.
+\newblock Isolategpt: An execution isolation architecture for llm-based agentic
+  systems, 2025.
+\newblock URL: \url{https://arxiv.org/abs/2403.04960}, \href
+  {https://arxiv.org/abs/2403.04960} {\path{arXiv:2403.04960}}.
+
+\bibitem{xiang2024guardagent}
+Zhen Xiang, Linzhi Zheng, Yanjie Li, Junyuan Hong, Qinbin Li, Han Xie, Jiawei
+  Zhang, Zidi Xiong, Chulin Xie, Carl Yang, et~al.
+\newblock {GuardAgent: Safeguard LLM Agents by a Guard Agent via
+  Knowledge-Enabled Reasoning}, 2024.
+\newblock Technical Report. \url{http://arxiv.org/abs/2406.09187}.
+
+\bibitem{yao2022react}
+Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik~R Narasimhan,
+  and Yuan Cao.
+\newblock {ReAct: Synergizing Reasoning and Acting in Language Models}.
+\newblock In {\em Proc. 11th Int. Conf. on Learning Representations (ICLR)},
+  2022.
+
+\bibitem{zhan2025adaptive}
+Qiusi Zhan, Richard Fang, Henil~Shalin Panchal, and Daniel Kang.
+\newblock {Adaptive Attacks Break Defenses Against Indirect Prompt Injection
+  Attacks on LLM Agents}.
+\newblock In {\em Proc. 14th Int. Joint Conf. on Natural Language Processing
+  (NAACL)}, 2025.
+
+\bibitem{zhan2024injecagent}
+Qiusi Zhan, Zhixiang Liang, Zifan Ying, and Daniel Kang.
+\newblock {InjecAgent: Benchmarking Indirect Prompt Injections in
+  Tool-Integrated Large Language Model Agents}, 2024.
+\newblock Technical Report. \url{http://arxiv.org/abs/2403.02691}.
+
+\bibitem{flowlog}
+Hangdong Zhao, Zhenghong Yu, Srinag Rao, Simon Frisk, Zhiwei Fan, and Paraschos
+  Koutris.
+\newblock Flowlog: Efficient and extensible datalog via incrementality.
+\newblock {\em Proceedings of the VLDB Endowment}, 19(3):361--374, 2025.
+
+\bibitem{zheng2024prompt}
+Chujie Zheng, Fan Yin, Hao Zhou, Fandong Meng, Jie Zhou, Kai-Wei Chang, Minlie
+  Huang, and Nanyun Peng.
+\newblock {On Prompt-Driven Safeguarding for Large Language Models}.
+\newblock In {\em Proc. 41st Int. Conf. on Machine Learning (ICML)}, 2024.
+
+\end{thebibliography}

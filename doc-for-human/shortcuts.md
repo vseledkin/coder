@@ -19,6 +19,10 @@ Press `?` on an empty draft for the built-in key map. Use `/help` for commands. 
 | Configure the screen | `/theme auto`, `/theme light`, `/theme dark`, `/thinking titles`, `/thinking full`, `/thinking off`, `/mouse off`, `/vim on` |
 | Copy a reply or select a code block | `/copy`, `/copy 2`, `/copy code`, `/copy code 2` |
 
+`/init` asks the model to create or improve project instructions. `/review`
+asks it to review uncommitted changes. Both submit prompts, unlike `/help`.
+Check what the model can access before sending either request.
+
 ## Copy replies and code
 
 Reply numbers count back from the latest reply. If a reply contains several

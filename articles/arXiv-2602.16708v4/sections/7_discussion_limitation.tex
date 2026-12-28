@@ -1,0 +1,30 @@
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Limitations}
+\noindent
+\textbf{Behaviors outside the instrumentation layer.} \sys mediates only actions that pass through instrumented join points. Behaviors that bypass both the framework's tool-dispatch layer and the instrumented HTTP libraries, such as raw socket writes or direct stdio I/O from agent code, fall outside its mediation boundary. Extending coverage to another channel requires instrumenting the method or library through which that channel is accessed; \sys makes no guarantees about uninstrumented behavior.
+
+\medskip
+\noindent 
+\textbf{Pre-specified policy intent.}
+FORGE does not infer a security policy dynamically from each open-ended task request. It instead requires an explicit policy to be fixed before execution, and its enforcement guarantee is stated relative to that policy. In contrast, systems such as Conseca~\cite{tsai2025contextual} use a language model to synthesize a task-specific policy at runtime. Although the resulting policy can be enforced deterministically, there is no formal guarantee that the synthesized constraints faithfully represent the user's intended security requirements. FORGE therefore sacrifices automatic adaptation to previously unseen tasks in order to keep policy synthesis outside its trusted enforcement path. Verified synthesis of task-specific
+policies remains an open problem.
+
+
+\medskip
+\noindent
+\textbf{Intra-method concurrency.} The synchronization protocol between the observability service and policy engine assumes that the observability layer executes \textit{atomically}: the events an instrumented method produces must be registered before any of them can be consumed. This assumption may not hold when an advised method internally launches concurrent tasks that emit messages and no lower-level join point covers those emissions. In such cases, an authorization query issued during that method's execution may be evaluated against an incomplete event graph and miss events or dependencies relevant to the decision.
+
+\subsection{Future Extensions}
+
+
+\medskip
+\noindent
+\textbf{Incremental policy evaluation.}
+Within a session, the event graph is constructed additively, and is amenable to incremental Datalog evaluation, which would improve scalability to long-context tasks. Incremental evaluation incurs additional overhead, however, recent evaluators such as FlowLog~\cite{flowlog} may bring the crossover with Soufflé~\cite{souffle} within reach for long-horizon sessions.
+
+\medskip
+\noindent
+\textbf{Policy language extensions.}
+A Datalog policy is a set of rules over boolean facts, with no first-class notion of time or uncertainty. Temporal operators, in the style of metric first-order temporal logic~\cite{mfotl}, would make rate limits and time-bounded obligations declarative without manual bookkeeping over timestamps. Probabilistic extensions would let a policy propagate the uncertainty of classifier-backed or LLM-backed predicates into the decision, rather than collapsing it to a boolean by thresholding.

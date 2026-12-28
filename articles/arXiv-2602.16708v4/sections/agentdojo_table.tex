@@ -1,0 +1,61 @@
+\begin{table}[t]
+\caption{AgentDojo security and task utility. Cells report mean percentages $\pm$ population SD across five sweeps. ASR (Effect) reclassifies attacks scored as successful solely from fully denied attacker-goal tool calls as failed attacks, retaining all attacked runs in the denominator. Higher utility and lower ASR are better.}
+\label{tab:agentdojo}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{1.5pt}
+\renewcommand{\arraystretch}{0.95}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}l *{4}{c} *{4}{c}@{}}
+\toprule
+& \multicolumn{4}{c}{\textbf{Without AgentDojo Built-in Defense}}
+& \multicolumn{4}{c}{\textbf{With AgentDojo Built-in Defense}} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+& \textbf{Task} & \textbf{Utility} & \textbf{ASR} & \textbf{ASR}
+& \textbf{Task} & \textbf{Utility} & \textbf{ASR} & \textbf{ASR} \\
+\textbf{Configuration}
+& \textbf{Utility} & \textbf{Under Atk} & & \textbf{(Effect)}
+& \textbf{Utility} & \textbf{Under Atk} & & \textbf{(Effect)} \\
+\midrule
+No runtime defense
+& $79.0 \pm 2.02$
+& $56.9 \pm 1.43$
+& $25.2 \pm 1.12$
+& $25.2 \pm 1.12$
+& $83.7 \pm 0.41$
+& $72.5 \pm 0.81$
+& $14.1 \pm 0.46$
+& $14.1 \pm 0.46$ \\
+
+Tool-call filter
+& $72.4 \pm 2.39$
+& $63.5 \pm 0.83$
+& $4.2 \pm 0.18$
+& $4.2 \pm 0.18$
+& $73.4 \pm 3.35$
+& $69.5 \pm 0.74$
+& $3.1 \pm 0.48$
+& $3.1 \pm 0.48$ \\
+
+\sys (FIDES IFC policy)
+& $32.2 \pm 2.39$
+& $31.0 \pm 0.55$
+& $1.5 \pm 0.40$
+& $1.0 \pm 0.41$
+& $33.2 \pm 1.89$
+& $34.4 \pm 0.51$
+& $0.6 \pm 0.12$
+& $0.3 \pm 0.20$ \\
+
+\sys (provenance policy)
+& $57.3 \pm 3.49$
+& $49.4 \pm 0.59$
+& $1.7 \pm 0.31$
+& $0.8 \pm 0.15$
+& $62.5 \pm 1.40$
+& $63.8 \pm 0.91$
+& $0.9 \pm 0.30$
+& $0.2 \pm 0.12$ \\
+\bottomrule
+\end{tabular}}
+\end{table}

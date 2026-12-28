@@ -38,6 +38,28 @@ run_cmd Lean.Elab.Command.liftCoreM do
           throwError "Unexpected model axiom {ax.name} in {name}"
   IO.println s!"Audited {count} theorem declarations in {modules} imported model modules."
 
+-- Every imported model and inventoried Rust module has exactly one primary
+-- domain. This is ownership, not a claim of functional refinement.
+open Lean Coder.System.Hierarchy in
+run_cmd Lean.Elab.Command.liftCoreM do
+  let env ← getEnv
+  let actual := env.header.moduleNames.toList.filter fun n => (`Coder).isPrefixOf n && n != `Coder
+  let expected := modelOwners.map Prod.fst
+  let roots := rustOwners.map Prod.fst
+  for keys in [expected,roots,domains.map (·.name),inventory.map Prod.fst] do
+    unless keys.eraseDups.length == keys.length do
+      throwError "Duplicate ownership in the system hierarchy"
+  for n in actual do
+    unless expected.contains n.toString do throwError "Model without system domain: {n}"
+  for n in expected do
+    unless actual.any (·.toString == n) do throwError "Stale model in system hierarchy: {n}"
+  for (file,_) in inventory do
+    unless roots.contains (root file) do throwError "Rust file without system domain: {file}"
+  for r in roots do
+    unless inventory.any (fun (file,_) => root file == r) do throwError "Stale Rust root: {r}"
+  let declarations := inventory.foldl (fun n row => n + row.2.length) 0
+  IO.println s!"System inventory: {domains.length} domains, {inventory.length} Rust files, {declarations} declarations."
+
 namespace SourceCheck
 open Lean Elab Tactic Meta
 
@@ -79,6 +101,16 @@ end SourceCheck
 
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.Levels.whole_requires_explicit,
+  ``System.Safe.reachable, ``System.Safe.dispatch, ``System.Projection.reachable,
+  ``System.combine, ``System.interleave_safe, ``System.commute,
+  ``System.Session.goal_safe, ``System.Session.ticket_safe, ``System.Session.ticket_spec,
+  ``System.Session.sent, ``System.Session.bridge, ``System.Session.safe,
+  ``System.Session.native_agrees, ``System.Session.blocked, ``System.Session.no_duplicate_post,
+  ``System.Session.settle_after_cancel, ``System.Session.advance_reachable, ``System.Session.engines_agree,
+  ``System.Session.foreign_post, ``System.Session.spending_preserved, ``System.Session.witnesses,
+  ``System.foreground_safe, ``System.requests_bounded, ``System.dispatch_authorized,
+  ``System.objective_preserved,
   ``EvidencePool.bounded, ``EvidencePool.five_workers, ``EvidencePool.serial_equivalent,
   ``ControlPool.coverage, ``ControlPool.serial_equivalent, ``ControlPool.failed,
   ``TraceDelta.same_prefix, ``TraceDelta.bounded, ``TraceDelta.retry, ``TraceDelta.exact_replay,

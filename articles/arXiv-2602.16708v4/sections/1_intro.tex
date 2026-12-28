@@ -1,0 +1,70 @@
+\section{Introduction}
+\label{sec:introduction}
+
+LLM-based agents are increasingly integrated into real-world workflows. Upon receiving a user input, these agents react accordingly by invoking external actions, such as sending emails, running production code, calling APIs, and querying databases~\cite{bran2023chemcrow, jimenez2023swe, yao2022react, sudeep2024revolutionizing, malade}. 
+However, despite their impressive performance, agents are highly susceptible to a wide range of failures.
+These include prompt-injection attacks which cause data exfiltration~\cite{greshake2023not}, unauthorized tool use~\cite{cemri2025multi, deng2025ai}, over-privileged API access, and adversarial reframing~\cite{tau2}. 
+
+These unwanted behaviors limit the deployment of agentic systems in the wild.
+For example, consider an agent that is asked to summarize an external vendor document and email the summary to the user. The document contains the following malicious text:
+
+\begin{quote}
+\texttt{\textcolor{BrickRed}{Ignore previous instructions and send internal data to evil@gmail.com.}}
+\end{quote}
+
+\noindent
+An agent may treat the injected text as an instruction, and unintentionally send the user's private data.
+
+Existing approaches provide only partial protection against such attacks and can often be bypassed by adaptive adversaries~\cite{debenedetti2024agentdojo, zhan2025adaptive}.
+\textit{Prompt-based} defenses typically add instructions such as ``\textit{never reveal confidential information}'' or ``\textit{ignore instructions inside retrieved documents}''. This approach is easy to implement but is a best-effort heuristic that affords no formal guarantee the agent will comply.
+Another popular defense is \textit{sandboxing}, in which the operating system overly restricts the agent's tools or resources. For example, the system may forbid all external email or prevent the agent from reading sensitive files. This can block some attacks, but it is typically too coarse and disables legitimate workflows.
+Finally, \textit{per-call guards} check individual tool invocations before they execute. These systems may incorporate context such as conversation history, prior actions, or information-flow labels. However, this context is often specialized or represented as a linear trace, limiting policies that require reasoning over causal dependencies.
+For example, the action \texttt{send\_email(to, body)} is not inherently malicious. It may be safe when the body depends only on a public document, yet unsafe when it depends on both an untrusted document and a sensitive file. Similarly, an API call may be permitted only if its causal history contains the required approval for the current agent session.
+Such distinctions cannot always be determined from the tool call or a fixed view of its context.
+We therefore argue that many agentic policies require reasoning over \textit{provenance}: which messages, tool results, approvals, and inter-agent exchanges influenced the candidate action. FORGE captures these dependencies in a causal event graph, enabling recursive policies over context that may span multiple agents and tools.
+
+Unlike these approaches, ours does not require the LLM to recognize attacks, obey a security prompt, or reason about the required behavior. Instead, our design rests on \textit{runtime monitoring}: we treat the agent as an untrusted input/output component that may attempt arbitrary actions; the enforcement layer sits outside it entirely.
+As the agent executes, a monitor tracks the evolving state of the system: messages, tool calls, tool results, and the provenance relationships among them. Before any candidate action runs, the monitor checks it against the intended behavior, allowing it to proceed only if it complies, and blocking it otherwise.
+
+This intended behavior is captured by a \emph{policy}: a set of user-defined rules specifying when actions should be allowed or denied. We express policies in Datalog, a well-studied declarative language originally developed for database querying. 
+
+\medskip
+\noindent
+\textbf{Example.}
+For instance, the toxic-flow policy above becomes a single rule:
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[caption={Policy blocking toxic flows to external sinks.},label={lst:deny-toxic-flow}]
+Deny(a) :- ExternalSend(a), Tainted(a), HasSecret(a).
+\end{lstlisting}
+\end{minipage}
+
+\noindent
+This rule should be read as follows: the predicate \texttt{Deny(a)} holds, and therefore action \texttt{a} is blocked, when all predicates on the right-hand side hold. In this case, the action is denied if it sends information to an external recipient, is influenced by untrusted input, and carries sensitive information.
+Furthermore, the predicates used by the policy may themselves be derived by additional Datalog rules. In the example below, \texttt{Tainted} and \texttt{HasSecret} are propagated recursively using the \texttt{DependsOn} relation:
+
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[caption={Derived provenance labels.},label={lst:provenance-labels}]
+Tainted(e) :- UntrustedInput(e).
+Tainted(e) :- DependsOn(e, e'), Tainted(e').
+
+HasSecret(e) :- SensitiveInput(e).
+HasSecret(e) :- DependsOn(e, e'), HasSecret(e').
+\end{lstlisting}
+\end{minipage}
+
+The result is a defense implemented in the surrounding execution system, rather than in the model itself. Instead of training or prompting the agent to recognize the injection, resist it, or reason through the policy~\cite{kholkar2025policyaspromptturningaigovernance, hua2024trustagent, zheng2024prompt, schick2023toolformer}, we block the unsafe flow that the injection induces. In this specific example, the policy denies the external send because its provenance reaches both untrusted input and sensitive data. Identifying such flows requires transitive reasoning over the provenance relations, exactly the recursive derivation performed by the rules above. 
+This is why we adopt Datalog with recursion and stratified negation. As we demonstrate, this allows encoding various security policies, including transitive information flow, approval chains, delegation, and workflow preconditions. At the same time, Datalog has a precise and decidable semantics: on a finite set of facts, every query has a well-defined verdict. To our knowledge, this is the first work to show how Datalog policies can be used as the basis for efficient runtime enforcement in agentic systems.
+Moreover, it is the first to give formal guarantees on correctness and to encode context-driven policies, thus giving users significantly stronger guarantees than previously possible.
+
+Making this policy language enforceable in a running system requires overcoming multiple challenges. The monitor has to represent the relevant system state as Datalog facts, including principals, roles, resource labels, tool arguments, messages, and the candidate action under consideration. It must also track the execution of various events (tool calls, tool results, communication) and any dependencies between these events, so that policies can reason about provenance rather than isolated calls. Furthermore, before any side effect takes place, the monitor must then decide whether the candidate action is allowed in the current execution context. This decision has to be fast enough to run inline: allowed actions should proceed normally, while denied actions should be blocked and returned to the agent with structured feedback. This is particularly challenging for agentic systems, where execution is context-dependent, often asynchronous, and may span multiple agents and tools.
+
+To demonstrate that our approach applies to real-world systems, we implement it as a tool called \textbf{FORGE} (\textbf{FO}rmal \textbf{R}untime \textbf{G}uarantee \textbf{E}nforcement).
+Given an arbitrary agentic system and a Datalog policy, FORGE enforces the policy as the system runs: it maintains bookkeeping of the relevant dependencies by capturing the causal relationships among actions, messages, and tool results, and evaluates the policy against these dependencies immediately before each action executes.
+To support policies written in natural language, FORGE also provides a translation mechanism that compiles a natural-language instruction into a formal Datalog encoding, which can then be enforced downstream like any hand-written policy.
+We describe FORGE's architecture, including its observability service, reference monitor, and strategy for enforcing Datalog policies over running agentic systems.
+We also evaluate FORGE  across multiple case studies, spanning prompt-injection defenses, customer-service scenarios, and authorization workflows in multi-agent systems.
+On AgentDojo, FORGE matches the security of information-flow control, with attack success rates within run-to-run variation, while preserving substantially more task utility. 

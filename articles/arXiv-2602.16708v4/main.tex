@@ -1,0 +1,206 @@
+\documentclass[letterpaper,10pt]{article}
+\usepackage[T1]{fontenc}
+\PassOptionsToPackage{table,dvipsnames,svgnames,x11names}{xcolor}
+\usepackage[margin=1in]{geometry}
+\usepackage{preprint}
+
+\usepackage{tikz}
+\usepackage{amsmath}
+
+\usepackage{amsthm}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+\usetikzlibrary{calc} 
+\usepackage{graphicx}
+\usepackage{inconsolata}
+\usepackage{hyperref}
+   \newcommand{\definitionautorefname}{Definition}
+   \renewcommand{\sectionautorefname}{Section}
+   \renewcommand{\subsectionautorefname}{Section}
+   \renewcommand{\subsubsectionautorefname}{Section}
+   \hypersetup{colorlinks,breaklinks,allcolors=Blue3}
+\usepackage{breakurl}
+\usepackage{url}
+   \urlstyle{sf}
+   \def\UrlBreaks{\do\-\do\.\do\@\do\\\do\!\do\-\do\|\do\;\do\>\do\]%
+\do\)\do\,\do\?\do\'\do+\do\=\do\#}
+   \def\UrlBigBreaks{\do\:\do\/}
+\usepackage{xspace}
+\usepackage{booktabs}
+\usepackage{subcaption}
+\usepackage{multirow}
+\usepackage{threeparttable}
+\usepackage{wasysym}
+\usepackage{enumitem}%
+\newcommand{\sarthak}[1]{\textcolor{blue}{Sarthak: #1}}
+\newcommand{\nils}[1]{\textcolor{red}{Nils: #1}}
+\newcommand{\jihye}[1]{\textcolor{orange}{Jihye: #1}}
+
+\DeclareMathAlphabet{\mathcal}{OMS}{cmsy}{m}{n}
+
+\let\AngstromSymbol\AA
+\renewcommand{\AA}{\mathcal{A}}   %
+\let\GermanSS\SS
+\renewcommand{\SS}{\mathcal{S}}   %
+\newcommand{\MM}{\mathcal{M}}     %
+\newcommand{\PP}{\mathcal{P}}     %
+\newcommand{\CC}{\mathcal{C}}     %
+\newcommand{\HH}{\mathcal{H}}     %
+\newcommand{\GG}{\mathcal{G}}     %
+\newcommand{\N}{\mathbb{N}}
+
+\usepackage{amssymb}  %
+\usepackage{xcolor}
+\usepackage{wasysym} %
+\usepackage{booktabs} %
+\usepackage{threeparttable}
+\usepackage{multirow}
+\usepackage{float} %
+\usepackage{subcaption} %
+
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+\usepackage{listings}
+
+\definecolor{codegreen}{rgb}{0.25,0.5,0.35}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{codeblue}{rgb}{0.13,0.13,0.67}
+\definecolor{backcolour}{rgb}{0.97,0.97,0.97}
+
+\lstset{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{codeblue}\bfseries,
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    breakatwhitespace=true,
+    breakautoindent=true,
+    breakindent=0pt,
+    columns=fullflexible,
+    postbreak=\mbox{\textcolor{codegray}{$\hookrightarrow$}\space},
+    captionpos=b,
+    keepspaces=true,
+    numbers=none,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2,
+    frame=single,
+    framerule=0.5pt,
+    rulecolor=\color{codegray},
+    xleftmargin=3.5pt,
+    xrightmargin=3.5pt,
+    aboveskip=8pt,
+    belowskip=4pt,
+}
+
+\lstdefinelanguage{Prolog}{
+    morekeywords={not, var, true, false},
+    morecomment=[l]{//},
+    morecomment=[l]{\%},
+    morestring=[b]",
+    sensitive=true,
+    literate={:-}{{\textcolor{codeblue}{\textbf{:-}}}}2
+             {==}{{\textcolor{codeblue}{==}}}2
+             {>=}{{\textcolor{codeblue}{>=}}}2
+             {<=}{{\textcolor{codeblue}{<=}}}2
+             {!=}{{\textcolor{codeblue}{!=}}}2
+}
+
+
+
+\usepackage{tikz}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, backgrounds}
+\usepackage{booktabs}
+\usepackage{pifont}
+\usepackage{tcolorbox}
+\usepackage{tabularx}
+\newcommand{\cmark}{\ding{51}}
+\newcommand{\xmark}{\ding{55}}
+
+\tcbuselibrary{listings}
+\usepackage{todonotes}
+   \setuptodonotes{size=\footnotesize}
+\usepackage[authormarkup=superscript,commandnameprefix=ifneeded]{changes}
+\definechangesauthor[name={Prasad}, color=orange]{PC}
+\definechangesauthor[name={Mihai}, color=blue]{MH}
+\newcommand{\pcadd}[1]{\added[id=PC]{#1}}
+\newcommand{\pcdel}[1]{\deleted[id=PC]{#1}}
+\newcommand{\pcrepl}[2]{\replaced[id=PC]{#1}{#2}}
+\makeatletter
+\@ifpackagewith{changes}{final}{%
+  \newcommand{\pc}[1]{}%
+  \newcommand{\mihai}[1]{}%
+}{%
+  \newcommand{\pc}[1]{\textcolor{orange}{[\textbf{PC:} #1]}}%
+  \newcommand{\mihai}[1]{\textcolor{blue}{\fcolorbox{blue}{blue}{\textcolor{white}{Mihai says:}} #1}}%
+}
+\makeatother
+\newcommand{\sys}{FORGE\xspace}
+
+\definecolor{forgeblue}{HTML}{DCEEFF}
+\definecolor{forgeblueb}{HTML}{2D6FB7}
+\definecolor{forgepurple}{HTML}{F0E8FF}
+\definecolor{forgepurpleb}{HTML}{6F3FB5}
+\definecolor{forgeorange}{HTML}{FFF0DC}
+\definecolor{forgeorangeb}{HTML}{E87522}
+\definecolor{forgegreen}{HTML}{EAF7E8}
+\definecolor{forgegreenb}{HTML}{2D8A3E}
+\definecolor{forgegray}{HTML}{F3F3F3}
+\definecolor{forgegrayb}{HTML}{777777}
+
+
+\newcommand{\guy}[1]{\marginpar{\textcolor{blue}{Guy: #1}}}
+\date{}
+
+\begin{document}
+\title{Formal Policy Enforcement for Agentic Systems}
+
+\author{
+Nils Palumbo$^{*\,1}$\quad Sarthak Choudhary$^{*\,1}$\quad Jihye Choi$^{\dagger\,2}$\\
+Guy Amir$^{3}$\quad Prasad Chalasani$^{4}$\quad Isil Dillig$^{3}$\quad Somesh Jha$^{1}$\\[0.5em]
+{\normalsize $^{1}$University of Wisconsin--Madison\quad $^{2}$NVIDIA\quad $^{3}$The University of Texas at Austin\quad $^{4}$Langroid}
+}
+\maketitle
+\renewcommand{\thefootnote}{\fnsymbol{footnote}}
+\footnotetext[1]{Equal contribution.}
+\footnotetext[2]{Work done while at the University of Wisconsin--Madison.}
+\renewcommand{\thefootnote}{\arabic{footnote}}
+
+\input{sections/0_abstract}
+\input{sections/1_intro}
+\input{sections/2_setup}
+\input{sections/3_policies}
+\input{sections/4_forge}
+\input{sections/5_evaluation}
+\input{sections/6_related_work}
+\input{sections/7_discussion_limitation}
+\input{sections/8_conclusion}
+
+\bibliographystyle{plainurl}
+\bibliography{references}
+
+\cleardoublepage
+\appendix
+\input{sections/11_appendix_forge_impl}
+\input{sections/11_appendix_openclaw}
+\input{sections/11_appendix_copilot}
+\input{sections/11_appendix_inf_flow_detail}
+\input{sections/11_appendix_tau_detail}
+\input{sections/11_appendix_malade_details}
+\input{sections/11_appendix_agentdojo}
+\input{sections/11_appendix_translation}
+
+\end{document}

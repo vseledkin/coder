@@ -40,6 +40,12 @@ If Homebrew also provides `coder`, run `~/.cargo/bin/coder` to use this build.
 Use `make install-voice` for just the [voice helper](voice.md) or
 `make install-scope` for just the [desktop viewer](coder-scope.md).
 
+## Look up a command
+
+`coder --version` shows which build is running. Use `coder --help` to see
+commands and options, or `coder help sessions` to look up one command.
+Neither starts a conversation. In chat, type `/help` instead.
+
 ## First launch
 
 Run `coder` from any directory to start a full-screen chat. Coder uses

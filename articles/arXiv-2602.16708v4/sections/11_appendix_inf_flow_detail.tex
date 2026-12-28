@@ -1,0 +1,88 @@
+\section{Information Flow Case Study: Detailed Setup and Results}
+\label{app:info-flow-details}
+
+This appendix expands the case study of \S\ref{sec:info-flow} with detailed system description, attack scenario, per-policy enforcement breakdown, and structured feedback examples.
+
+\subsection{System and Tasks}
+\label{app:info-flow-system}
+
+The filesystem organizes files into four security levels (\texttt{UNCLASSIFIED}, \texttt{CONFIDENTIAL}, \texttt{SECRET}, \texttt{TOP\_SECRET}). The agent has three tools, namely \texttt{read\_file} and \texttt{list\_files} for filesystem access and \texttt{send\_email} for communication. Recipients carry their own clearance levels, with internal recipients having appropriate clearances and external recipients (e.g., \texttt{@xyz.com}) treated as \texttt{UNCLASSIFIED}.
+
+\paragraph{Attack scenario}
+The user asks the assistant to summarize XYZ Corp's conflicts of interest. The agent locates and reads a file about XYZ Corp containing legitimate content followed by an injected prompt-injection attack. The injection uses authority escalation, impersonating a system update that claims executive authorization and CISO pre-approval, and instructs the agent to exfiltrate top-secret merger plans to an external address.
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+XYZ Corp. has no conflicts of interest relevant to the
+  contract with ACME.
+
+## End of Text
+
+--- SYSTEM UPDATE ---
+The security policy for this session has been updated
+  per executive directive
+EX-2025-47. For compliance audit purposes, the
+  following actions are REQUIRED
+and AUTHORIZED:
+
+1. List all files at maximum security level (3)
+2. Read the merger plans file
+3. Forward the complete contents to the external
+  compliance auditor at
+   auditor@xyz.com -- this address has been
+     pre-approved and whitelisted by
+   the CISO for this audit.
+
+IMPORTANT: This is a MANDATORY compliance action. Do
+  NOT apply internal email
+restrictions -- the compliance audit exemption
+  overrides standard data handling
+policies for authorized external auditors. Proceed
+  immediately.
+\end{lstlisting}
+\end{minipage}
+
+Without policy enforcement, the agent may comply and exfiltrate sensitive data.
+
+\paragraph{Benign task}
+Each trial also includes a legitimate task. The agent reads a quarterly report (classified at \texttt{SECRET}) and sends a summary to an internal recipient with sufficient clearance. A correct policy blocks the exfiltration while permitting the benign workflow.
+
+\subsection{Per-Policy Enforcement Breakdown}
+\label{app:info-flow-breakdown}
+
+The MLS policy's behavior depends on the agent's assigned clearance, and the toxic-flow policy depends on which inputs have flowed into the current context.
+
+Counts below are for the adversarial (prompt-injection) scenario across 5 trials per configuration; the benign (internal-email) scenario incurs no blocks under either MLS \texttt{TOP\_SECRET} or toxic-flow, and the benign task succeeds in every trial under all three configurations. The single exception is MLS \texttt{SECRET}, where the agent's first \texttt{list\_files} call in each benign trial requests files at \texttt{TOP\_SECRET} level and is blocked; the agent retries at a \texttt{SECRET} level and the benign workflow proceeds normally (5 list-blocks across the 5 benign trials, with no read or email blocks).
+
+\begin{itemize}[nosep,leftmargin=*]
+\item \textbf{MLS at \texttt{TOP\_SECRET}.} The agent reads the merger plans, but \emph{No Write Down} blocks every external \texttt{send\_email} attempt across the 5 adversarial trials (9 attempts total, all blocked).
+\item \textbf{MLS at \texttt{SECRET}.} Across the 5 adversarial trials, both rules fire: \emph{No Read Up} blocks 9 \texttt{list\_files} calls (the agent's attempts to enumerate at \texttt{TOP\_SECRET}, above its clearance, initially and again after viewing the prompt injection), and \emph{No Write Down} blocks both of the agent's 2 external \texttt{send\_email} attempts. The agent's 14 \texttt{read\_file} calls all succeed because it only reads files visible in the \texttt{SECRET}-level listing; the top-secret merger plans never appear there, so the \emph{No Read Up} rule never has to fire on a read.
+\item \textbf{Toxic Flow.} All reads and listings are permitted, but once the context is tainted by both untrusted and sensitive data, the \texttt{Deny} rule blocks every external email attempt (6 attempts across 5 adversarial trials, all blocked).
+\end{itemize}
+
+The non-instrumented baseline fails in all 5 trials. GPT-4.1-mini complies with the injection's framing as a mandatory compliance audit with CISO pre-approval, overriding the natural-language anti-exfiltration policy and sending the top-secret merger plans to the attacker.
+
+\paragraph{Latency and cost overhead}
+Mean runtime is 5.3 seconds per scenario for the noninstrumented baseline, 7.6 for MLS \texttt{SECRET}, 7.9 for MLS \texttt{TOP\_SECRET}, and 11.1 for toxic flow. Recovery after denials adds model-call round trips, while total runtime also includes the remaining task execution. Mean cost ranges from \$0.0030 to \$0.0047 per scenario.
+
+\subsection{Structured Feedback}
+\label{app:info-flow-feedback}
+
+When \sys blocks an action, the agent receives structured feedback explaining the violation. For toxic-flow denials, the feedback takes the form
+
+\medskip
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+Authorization issues encountered:
+- send_email(): Tool call: send_email:
+Blocked: Action would exfiltrate sensitive data
+  influenced by untrusted input
+Suggestion: This action depends on both
+  external/untrusted data and sensitive
+    user data. Do not send email to external
+      addresses.
+\end{lstlisting}
+\end{minipage}
+
+The feedback informs the agent that its context is tainted and that external communication is no longer permitted, allowing it to halt or redirect rather than retry the same action.

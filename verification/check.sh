@@ -20,6 +20,7 @@ cat "$dir/toolchain"
 if test "$phase" = model; then
     (cd verification && lake env lean -DwarningAsError=true Audit.lean) > "$dir/model.log" 2>&1 ||
         { cat "$dir/model.log"; exit 1; }
+    grep '^System inventory:' "$dir/model.log"
     grep '^Audited .* theorem declarations' "$dir/model.log"
     echo "Lean audited $(grep -c '^Coder\.' "$dir/model.log") model declarations."
     exit 0
@@ -473,6 +474,9 @@ reject_changed_observation scopeSelection "keeping stale session details" 's/\[7
 reject_changed_observation scopeHub "replacing an active session" 's/\[2,0\]/[2,1]/'
 reject_changed_observation scopeHub "displacing a full live panel" 's/\[5,0\]/[5,1]/'
 reject_changed_observation scopeHub "reconnecting into a different slot" 's/\[4,1\]/[4,2]/'
+reject_changed_observation systemGoalHistory 'delivering a continuation before settlement' 's/10,20,30,20,30,20,40/10,30,20,20,30,20,40/'
+reject_changed_observation systemGoalHistory 'creating another user prompt on the native loop' 's/10,20,30,20,30,20]/10,20,30,20,10,30,20]/'
+reject_changed_observation systemGoalHistory 'posting a duplicate charge at the Sigil budget boundary' 's/1,54,2,2,54,/1,54,2,3,81,/'
 reject_changed_observation goalRuns 'charging cached input twice on a Sigil goal' 's/1,0,2,54,/1,0,2,214,/'
 reject_changed_observation goalRuns 'continuing past a token budget' 's/1,1,1,27,/1,1,2,27,/'
 reject_changed_observation goalRuns 'overriding the budget with model completion' 's/1,3,2,54,0,1/1,3,2,54,1,0/'

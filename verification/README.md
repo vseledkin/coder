@@ -38,6 +38,11 @@ Freehand was present and confirms rejection of a changed prediction. A standard 
 
 ## Proof coverage and gaps
 
+See [the system hierarchy and contract matrix](system.md) for model ownership,
+Rust declaration drift checks, and the first multi-session composition proof.
+Use `make -j2 check-system` to run the independent model audit and Rust lint
+in parallel, then run the same implementation gate as `make check` once.
+
 [Audit.lean](Audit.lean) checks that every `.lean` file below `Coder/` is
 imported by the root model. It checks transitive axioms of all imported
 model theorems, including private and generated theorems, in addition to

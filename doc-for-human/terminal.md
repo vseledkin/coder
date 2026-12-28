@@ -71,6 +71,8 @@ model, reasoning effort, context usage and estimated cost when space allows. Use
 `coder --plain` for a line prompt. Redirecting a standard stream or
 setting `TERM=dumb` also selects plain mode.
 
+![Terminal chat with the message area above the draft and status bar](screenshots/terminal.png)
+
 Scroll up with the mouse wheel or PgUp to read earlier lines. New output
 keeps the first visible line in place. Press End or scroll back to the
 bottom to follow the live reply again.
@@ -140,6 +142,9 @@ Pipes receive the original reply, and parsed JSON preserves its contents.
 On exit, the full-screen UI writes up to 5,000 rendered lines to terminal
 scrollback. This can include command output. Unknown slash commands return
 to the draft for correction when the input is empty.
+
+`/exit` is another spelling of `/quit`. Both leave the chat. To start an
+empty chat without exiting, use `/new` instead.
 
 ## Control automatic titles and suggestions
 

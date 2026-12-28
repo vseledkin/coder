@@ -1,5 +1,5 @@
 .PHONY: help build install licenses dist login login-openai status models logout logout-openai hello run run-openai agent trust untrust test check
-.PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove check-serial
+.PHONY: chat chat-agent continue continue-agent resume resume-agent sessions stats skills mcp worktrees parity prove check-serial check-system check-lint
 .PHONY: benchmark benchmark-sigil-full benchmark-sigil-overhead lean-verify-model lean-verify-implementation-conform-to-model
 
 .PHONY: mbx-doctor mbx-stats mbx-benchmark
@@ -9,7 +9,7 @@
 # Do not export the adapter as CARGO: MBX needs to resolve the actual toolchain.
 MBX_CARGO := ./scripts/mbx-cargo
 CODER = $(MBX_CARGO) run --quiet --locked --
-DEV_GOALS = scope scope-live benchmark-scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check mbx-benchmark parity parity-neovim parity-neovim-coder \
+DEV_GOALS = scope scope-live benchmark-scope build test benchmark benchmark-sigil-full benchmark-sigil-overhead check check-lint mbx-benchmark parity parity-neovim parity-neovim-coder \
 	check-voice check-voice-metal check-voice-cuda check-voice-vulkan \
 	parity-copilot parity-runtime parity-terminal parity-cli parity-acp parity-harbor \
 	test-harbor-adapter prove-harbor-native prove-harbor login status models logout trust \
@@ -74,6 +74,7 @@ help:
 		'  make lean-verify-implementation-conform-to-model  Compare Coder with the Lean model' \
 		'  make prove          Run the full Lean verification including conformance' \
 		'  make check          Run formatting, Clippy, tests and Lean verification' \
+		'  make -j2 check-system  Run Lean and Rust lint in parallel before conformance' \
 		'  make check-serial   Serialize evidence producers and mutations' \
 		'  make check-voice    Lint voice on CPU and, on macOS, Metal' \
 		'  make check-voice-{metal,cuda,vulkan}  Lint one GPU backend with its SDK' \
@@ -196,10 +197,15 @@ endif
 check-voice-metal check-voice-cuda check-voice-vulkan:
 	$(VOICE_CLIPPY) --features $(@:check-voice-%=%) -- -D warnings
 
-check:
+check-lint:
 	$(MBX_CARGO) fmt --all --check
 	$(MBX_CARGO) clippy --workspace --exclude coder-voice --locked --all-targets --all-features -- -D warnings
 	$(MAKE) check-voice
+
+# Only the lint and model phases are independent. Never overlap writers
+# to the Lake build tree or replay before collecting fresh observations.
+check-system: lean-verify-model
+check check-system: check-lint
 	$(MAKE) prove
 
 check-serial: export CODER_EVIDENCE_SERIAL := 1
