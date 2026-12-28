@@ -808,6 +808,24 @@ reject_changed_observation switchPrices 'old provider rates bypassing the cap' \
     's/1001000000000,0/2000000000,1/'
 reject_changed_observation summaryReplay 'a second summary after overflow' \
     's/0,0,1,1,1,1,1,0/0,0,2,1,1,1,1,0/'
+reject_changed_observation summaryAttempts 'changing billing identity between physical attempts' \
+    's/0,1,1,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7/0,0,1,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7/'
+reject_changed_observation summaryAttempts 'losing reported cost on an error reply' \
+    's/0,1,1,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7/0,1,1,0,1,1,2,1,1,0,0,7,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7/'
+reject_changed_observation summaryAttempts 'discarding reported summary cache reads' \
+    's/0,1,1,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7/0,1,1,0,1,1,2,1,1,2,0,0,0,1,1,2,1,1,2,0,7,0,1,1,2,1,1,2,0,7/'
+reject_changed_observation summaryAttempts 'treating an ambiguous summary charge as known' \
+    's/1,1,1,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0/1,1,1,0,1,1,2,1,1,0,1,0,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0/'
+reject_changed_observation summaryAttempts 'dropping suppression after a possible gateway charge' \
+    's/1,1,1,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0/1,1,1,0,1,1,2,1,0,0,0,0,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0/'
+reject_changed_observation summaryAttempts 'deleting outstanding intent before the first restart' \
+    's/2,1,1,1,0,0,1,0,1,0,0,0,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0/2,1,1,0,0,0,1,0,1,0,0,0,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0/'
+reject_changed_observation summaryAttempts 'skipping journal repair on a killed retry' \
+    's/2,1,1,1,0,0,1,0,1,0,0,0,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0/2,1,1,1,0,0,1,0,1,0,0,0,0,1,0,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0/'
+reject_changed_observation summaryAttempts 'debiting the interrupted retry on both restarts' \
+    's/2,1,1,1,0,0,1,0,1,0,0,0,0,1,1,2,1,0,0,1,0,0,1,1,2,1,0,0,1,0/2,1,1,1,0,0,1,0,1,0,0,0,0,1,1,2,1,0,0,1,0,0,1,1,3,1,0,0,1,0/'
+reject_changed_observation summaryAttempts 'journalizing both physical attempts as successful calls' \
+    's/3,1,1,0,1,1,2,1,1,2,0,0,0,1,1,2,1,1,2,0,0,0,1,1,2,1,1,2,0,0/3,1,1,0,1,2,2,1,1,2,0,0,0,1,1,2,1,1,2,0,0,0,1,1,2,1,1,2,0,0/'
 reject_changed_observation summaryAdmission 'replaying a possible gateway charge' \
     's/3,1,0,0,0,0,0/3,1,0,0,0,0,1/'
 reject_changed_observation goalRecovery 'promoting a recorded preview to durable completion' 's/0,4,0,0,0,0,0,0,0,1,0,1,27,1/0,4,0,0,0,0,0,0,0,1,0,1,27,2/'

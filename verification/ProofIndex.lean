@@ -38,7 +38,13 @@ private def requiredBindings : List (String × String × String × String) := [
   ("crates/sigil-runtime/src/lib.rs::Host < \\'_ >::primitive", "-", "System.Delivery.ordered_send", "deliveryWindow"),
   ("crates/sigil-runtime/src/full.rs::Host < \\'_ >::full_step", "-", "System.Delivery.ordered", "deliveryWindow"),
   ("crates/sigil-runtime/src/lib.rs::Run < \\'a , \\'_ >::invoke", "-", "System.Delivery.ordered_send", "deliveryWindow"),
-  ("crates/sigil-runtime/src/text.rs::execute_observed", "-", "System.Delivery.witnesses", "deliveryWindow")]
+  ("crates/sigil-runtime/src/text.rs::execute_observed", "-", "System.Delivery.witnesses", "deliveryWindow"),
+  ("src/agent.rs::SummaryAttempt::send", "-", "System.SummaryAttempts.ordered", "summaryAttempts"),
+  ("src/agent.rs::SummaryAttempt::settle", "-", "System.SummaryAttempts.once", "summaryAttempts"),
+  ("src/transport.rs::Transport < \\'a >::with_retries", "-", "System.SummaryAttempts.first_billable", "summaryAttempts"),
+  ("src/session/billing.rs::Session::submit_summary", "-", "System.SummaryAttempts.normalize", "summaryAttempts"),
+  ("src/session/billing.rs::Session::uncertain_summary", "-", "System.SummaryAttempts.suppress", "summaryAttempts"),
+  ("src/session/billing.rs::Session::recover_billing", "-", "System.SummaryAttempts.repeated", "summaryAttempts")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
 -- function has a row even when no reviewed contract is registered.
