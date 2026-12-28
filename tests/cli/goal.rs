@@ -296,7 +296,7 @@ fn workspace(f: &Fixture, graph: bool) -> terminal::Terminal {
         ["--context-policy", "full", "--allow-bash"]
     };
     let mut t = terminal::Terminal::sized(f, &args, 32, 120);
-    t.wait("Bash enabled");
+    t.wait("bash on");
     t
 }
 

@@ -84,7 +84,7 @@ fn chat(f: &Fixture, graph: bool) -> (Vec<Value>, bool, bool) {
     };
     let mut t = Terminal::sized(f, &args, 32, 120);
     t.wait("Ask anything");
-    t.wait("Bash enabled");
+    t.wait("bash on");
     assert_eq!(saved(), !graph);
     t.send("/compact\r");
     t.wait("No older messages");
@@ -131,7 +131,7 @@ fn chat(f: &Fixture, graph: bool) -> (Vec<Value>, bool, bool) {
     respond(req, text("proof accepted"), 0);
     t.wait("proof accepted");
     t.wait_for("? for shortcuts", "esc to interrupt");
-    t.wait("Bash enabled");
+    t.wait("bash on");
     let mut requests = vec![first, followup];
     for (enable, prompt, answer) in [
         (false, "without tools", "disabled response"),
@@ -141,11 +141,11 @@ fn chat(f: &Fixture, graph: bool) -> (Vec<Value>, bool, bool) {
         if enable {
             t.wait("Tools · Bash is off");
             t.send("\x1b[B\r");
-            t.wait("Bash enabled");
+            t.wait("bash on");
         } else {
             t.wait("Tools · Bash is on");
             t.send("\x1b[A\r");
-            t.wait_for("Bash is off for this chat", "Bash enabled");
+            t.wait_for("Bash is off for this chat", "bash on");
         }
         assert_eq!(saved(), enable && !graph);
         t.send(&format!("{prompt}\r"));
@@ -162,7 +162,7 @@ fn chat(f: &Fixture, graph: bool) -> (Vec<Value>, bool, bool) {
         respond(req, text(answer), 0);
         t.wait(answer);
         t.wait_for("? for shortcuts", "esc to interrupt");
-        assert_eq!(t.visible().contains("Bash enabled"), enable);
+        assert_eq!(t.visible().contains("bash on"), enable);
     }
     t.finish();
     assert!(f.server.try_recv().unwrap().is_none());

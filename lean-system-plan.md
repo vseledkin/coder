@@ -2,7 +2,7 @@
 
 **Goal:** prove that Coder's subsystems preserve each other's invariants when they run together. A valid local transition must not leave another subsystem in an invalid state, authorize an unintended effect, or make an execution impossible to account for.
 
-**In progress:** the [system hierarchy](verification/system.md) and [first foreground proof](verification/Coder/System.lean) cover a restricted profile, not all of Coder. **Next in parallel:** qualify declarations and effects (**01.1**, **10.2**); connect actual session/visit keys and stale delivery (**02.1**, **03.4**); extend [single-update recovery](verification/system.md#durable-goal-recovery) to retries, summaries and failed storage operations (**05.1**, **06.1**–**06.4**). The final target is **12**, not a theorem count or a passing example.
+**In progress:** the [system hierarchy](verification/system.md) and [first foreground proof](verification/Coder/System.lean) cover a restricted profile, not all of Coder. **Next in parallel:** extend [qualified Rust evidence](verification/system.md#qualified-rust-contracts) to effects (**01.1**, **10.2**); connect actual session/visit keys and stale delivery (**02.1**, **03.4**); extend [single-update recovery](verification/system.md#durable-goal-recovery) to retries, summaries and failed storage operations (**05.1**, **06.1**–**06.4**). The final target is **12**, not a theorem count or a passing example.
 
 [Existing guarantees and gaps](verification/README.md#proof-coverage-and-gaps) · [Verification rules](AGENTS.md) · [Sigil implementation plan](doc-for-agent/implementation-plan.md) · [Reviewed graph](benchmarks/sigil/coder.sgl)
 
@@ -55,6 +55,7 @@ Development run on `aa29271` plus the working changes, not a clean release attes
 ### Proof and guide navigation
 
 - `make proof-index` → `target/verification/proof-index.tsv`: [level, domain, role, declaration, source, attribution and feature links](verification/system.md#abstraction-levels). Filter by claim, for example `rg -F 'Coder.System.Session.Joined' target/verification/proof-index.tsv`.
+- `make proof-index` also writes `target/verification/contract-index.tsv`. Filter column 5 for `missing`; [check the evidence boundaries](verification/system.md#qualified-rust-contracts) before relying on any `replay` row.
 - `make -j2 check-docs` → run the [agent checklist](doc-for-agent/features.md) before the full gate. [Guide ownership](verification/features.tsv) is checked separately from formal coverage. `gap` is visible debt, not permission to skip documentation.
 
 Development evidence for 01.6 and 09.5 (base `1b6893b` plus working changes): 122 registered command keys, 30 without a related theorem. Invalid L6, a predicate in a theorem slot and an unowned warm-cache inventory change were rejected in isolated probes. `documentationChecks` matched the real `/goal` section and four negative inputs; the full gate checked 695 Rust results. After the inventory reader fix the same observations passed all 31 source checks, 282 behavior comparisons and 471 mutations again. No L5 result is claimed.
@@ -91,6 +92,8 @@ Start with one session, Full context, a local Responses fixture, no shell, one p
 - [ ] **03.3** Prove a continuation preserves the objective, remaining turn allowance, session spending, permission scope and queued user input. It is not a new user prompt. A stop prevents new goal effects; settling a previously issued request remains possible.
 - [ ] **03.4** Replay both engines with completion, budget equality, missing usage, cancellation, queued input, a stale session and exhausted visits. Check actual request count, tool offers, prompt prefix, journal order, goal status and use of the same ledger. Mutate the owner, duplicate a finalization and skip `BeginTurn`; reject each independently.
 - [x] **03.5** Join normalized final replies, ledger admission and owner-bound continuation for a fresh tool-free run. Check [reachable positive and denied witnesses and native agreement](verification/Coder/System/Replay.lean), [the six real histories](tests/cli/goal.rs) and [mutations](verification/check.sh). See [the producer–consumer matrix](verification/system.md#first-profile-producer--consumer-contracts) for what is abstracted. This does not close 03.4.
+
+**03.2 development evidence:** [Delivery](verification/system.md#one-finalized-answer-one-continuation) joins a settled session to the reviewed Full delivery window. The independently observed [runtime probe](tests/cli/delivery.rs) covers one successful continuation, two normal stops and six invalid routes. This does not link physical visit IDs to all Rust session keys or close 03.4.
 
 **First acceptance trace:** 100 input tokens, 80 reported reads, 5 writes included in input and 7 output consume 27 goal units. At a 27-unit budget there is no second send. With room, two such replies consume 54 units, not two user prompts. Repeat with a spending cap that independently blocks the second send. These numbers are token units, not a price.
 

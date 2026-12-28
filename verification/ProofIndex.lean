@@ -34,7 +34,11 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session/billing.rs::Session::commit_charge", "-", "System.Recovery.completion_boundary", "goalRecovery"),
   ("src/session/billing.rs::Session::recover_receipt", "-", "System.Recovery.repair_cut", "goalRecovery"),
   ("src/session.rs::Session::merge_turn", "-", "System.Recovery.normalize", "goalRecovery"),
-  ("src/session.rs::Session::open", "-", "System.Recovery.durable", "goalRecovery")]
+  ("src/session.rs::Session::open", "-", "System.Recovery.durable", "goalRecovery"),
+  ("crates/sigil-runtime/src/lib.rs::Host < \\'_ >::primitive", "-", "System.Delivery.ordered_send", "deliveryWindow"),
+  ("crates/sigil-runtime/src/full.rs::Host < \\'_ >::full_step", "-", "System.Delivery.ordered", "deliveryWindow"),
+  ("crates/sigil-runtime/src/lib.rs::Run < \\'a , \\'_ >::invoke", "-", "System.Delivery.ordered_send", "deliveryWindow"),
+  ("crates/sigil-runtime/src/text.rs::execute_observed", "-", "System.Delivery.witnesses", "deliveryWindow")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
 -- function has a row even when no reviewed contract is registered.

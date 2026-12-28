@@ -137,7 +137,7 @@ fn live_opt_in_refuses_unsafe_terminals_before_launch() {
 
         terminal.wait("Ask anything");
         if context == "bash" {
-            terminal.wait("Bash enabled");
+            terminal.wait("bash on");
         }
         if matches!(context, "off" | "bash") {
             terminal.send("/coderscope live\r");

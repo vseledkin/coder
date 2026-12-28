@@ -2634,7 +2634,7 @@ fn check_chat(f: &Fixture, args: &[&str], expected: bool) -> Vec<u64> {
     t.send("check permission\r");
     let offered = offered_bash(f);
     t.wait("shortcuts");
-    let shown = t.visible().contains("Bash enabled");
+    let shown = t.visible().contains("bash on");
     assert_eq!((offered, shown), (expected, expected), "{args:?}");
     t.finish();
     vec![offered.into(), shown.into()]
@@ -2701,7 +2701,7 @@ fn tools_changes_bash_for_the_selected_chat() {
         });
         reply(req, 200, text("checked"));
         t.wait("shortcuts");
-        let shown = t.visible().contains("Bash enabled");
+        let shown = t.visible().contains("bash on");
         let ran = f.home.path().join(marker).exists();
         let saved = grants.is_dir() && fs::read_dir(&grants).unwrap().next().is_some();
         assert_eq!([offered, shown, ran], [enabled; 3]);
@@ -2722,7 +2722,7 @@ fn tools_changes_bash_for_the_selected_chat() {
     t.send("/tools\r");
     t.wait("Tools · Bash is off");
     t.send("\x1b[B\r");
-    t.wait("Bash enabled");
+    t.wait("bash on");
     check(&mut t, true);
     t.send("/tools\r");
     t.wait("❯ Enable Bash");
@@ -2731,12 +2731,12 @@ fn tools_changes_bash_for_the_selected_chat() {
     check(&mut t, true);
     t.finish();
     let mut t = Terminal::open(&f, &["-c"]);
-    t.wait("Bash enabled");
+    t.wait("bash on");
     check(&mut t, true);
     t.send("/tools\r");
     t.wait("Tools · Bash is on");
     t.send("\x1b[A\r");
-    t.wait_for("Bash is off for this chat", "Bash enabled");
+    t.wait_for("Bash is off for this chat", "bash on");
     check(&mut t, false);
     t.finish();
     let mut t = Terminal::open(&f, &["-c"]);
@@ -2780,13 +2780,13 @@ fn tools_does_not_grant_from_text_or_failed_storage() {
     t.send("/tools\r");
     t.wait("Enable Bash");
     t.send("\x1b[B\r");
-    t.wait("Bash enabled");
+    t.wait("bash on");
     fs::rename(&grants, f.home.path().join("saved-grants")).unwrap();
     fs::write(&grants, "not a directory").unwrap();
     t.send("/tools\r");
     t.wait("Disable Bash");
     t.send("\x1b[A\r");
-    t.wait_for("saved grant could not be removed", "Bash enabled");
+    t.wait_for("saved grant could not be removed", "bash on");
     fs::remove_file(&grants).unwrap();
     fs::rename(f.home.path().join("saved-grants"), &grants).unwrap();
     let mut rows = Vec::new();
@@ -2899,18 +2899,18 @@ fn bash_grants_restore_manual_shell_and_switch_with_the_picker() {
     let mut t = Terminal::open(&f, &["--resume"]);
     t.wait("check permission");
     t.send("\r");
-    t.wait("Bash enabled");
+    t.wait("bash on");
     t.send("!!printf 'shell-%s' restored\r");
     t.wait("shell-restored");
     t.send("/new\r");
-    t.wait_for("New session", "Bash enabled");
+    t.wait_for("New session", "bash on");
     t.send("!!echo blocked > should-not-run\r");
     t.wait("Start with --allow-bash");
     assert!(!f.home.path().join("should-not-run").exists());
     t.send("/resume\r");
     t.wait("check permission");
     t.send("\r");
-    t.wait("Bash enabled");
+    t.wait("bash on");
     t.send("again\r");
     assert!(offered_bash(&f));
     t.wait("shortcuts");
@@ -2938,7 +2938,7 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     let metrics = |t: &Terminal| {
         let screen = t.visible();
         let footer = screen.lines().last().unwrap();
-        footer[footer.find("Cache hit:").unwrap()..]
+        footer[footer.find("cache:").unwrap()..]
             .chars()
             .map(u64::from)
             .collect::<Vec<_>>()
@@ -2951,14 +2951,14 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
         200,
         answer(&"old content ".repeat(4200), 20000, 10000),
     );
-    t.wait("Cache hit: 50% · $0.15");
+    t.wait("cache: 50% · $0.15");
     t.send("second question\r");
     reply(
         f.request("/responses"),
         200,
         answer("recent answer", 30000, 0),
     );
-    t.wait("Cache hit: 20% · $0.48");
+    t.wait("cache: 20% · $0.48");
     t.send("/compact\r");
     let mut summary = f.request("/responses");
     assert!(body(&mut summary).to_string().contains("old content"));
@@ -2967,13 +2967,13 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     assert!(body(&mut split).to_string().contains("second question"));
     reply(split, 200, answer("second summary", 1000, 0));
     t.wait("Compaction cost $0.170");
-    t.wait("Cache hit: 16.4% · $0.65");
+    t.wait("cache: 16.4% · $0.65");
     assert!(!t.visible().contains("Est. "));
     let mut rows = vec![metrics(&t)];
     t.finish();
     let mut t = Terminal::sized(&f, &["-c"], 32, 140);
     t.wait("Compaction cost $0.170");
-    t.wait("Cache hit: 16.4% · $0.65");
+    t.wait("cache: 16.4% · $0.65");
     assert!(!t.visible().contains("Est. "));
     rows.push(metrics(&t));
     t.send("/usage\r");
@@ -2984,7 +2984,7 @@ fn compaction_cost_and_cache_ratio_survive_exit_before_the_next_step() {
     let mut req = f.request("/responses");
     assert!(body(&mut req).to_string().contains("old summary"));
     reply(req, 200, answer("continued", 5000, 0));
-    t.wait("Cache hit: 15.2% · $0.73");
+    t.wait("cache: 15.2% · $0.73");
     assert!(!t.visible().contains("Est. "));
     rows.push(metrics(&t));
     t.finish();

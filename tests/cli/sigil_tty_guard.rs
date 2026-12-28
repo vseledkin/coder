@@ -94,7 +94,7 @@ fn ask(t: &mut Terminal, f: &Fixture, answer: &str, cached: usize) -> usize {
     t.wait(answer);
     t.wait_for("shortcuts", "esc to interrupt");
     let tools = request["tools"].as_array().unwrap().len();
-    assert_eq!(t.visible().contains("Bash enabled"), tools == 1);
+    assert_eq!(t.visible().contains("bash on"), tools == 1);
     tools
 }
 
@@ -104,7 +104,7 @@ fn switch() {
     for (case, cmd) in ["/new", "/fork", "/resume"].into_iter().enumerate() {
         let f = setup();
         let mut native = Terminal::sized(&f, &["--allow-bash"], 30, 120);
-        native.wait("Bash enabled");
+        native.wait("bash on");
         let prior = ask(&mut native, &f, "saved native", 8);
         native.finish();
         let dir = session(&f);
@@ -122,12 +122,12 @@ fn switch() {
         let saved = snapshots();
         assert_eq!(saved.len(), 1);
         let mut t = Terminal::sized(&f, AGENT, 30, 120);
-        t.wait("Bash enabled");
+        t.wait("bash on");
         let initial = ask(&mut t, &f, "agent answer", 8);
         assert_eq!(saved, snapshots());
         if cmd == "/resume" {
             t.send(&format!("/resume {sid}\r"));
-            t.wait_for("saved native", "Bash enabled");
+            t.wait_for("saved native", "bash on");
         } else {
             t.send(&format!("{cmd}\r"));
             t.wait_for(
@@ -136,7 +136,7 @@ fn switch() {
                 } else {
                     "Forked into"
                 },
-                "Bash enabled",
+                "bash on",
             );
         }
         t.send("/tools\r");
@@ -155,7 +155,7 @@ fn switch() {
         let preserved = snapshots() == saved;
         assert!(preserved);
         let mut reopened = Terminal::sized(&f, &["--resume", sid], 30, 120);
-        reopened.wait("Bash enabled");
+        reopened.wait("bash on");
         let restored = ask(&mut reopened, &f, "native restored", 0);
         reopened.finish();
         assert_eq!([prior, initial, next, restored], [1, 1, 0, 1]);
@@ -182,7 +182,7 @@ fn moved() {
         let cwd = root.join("project");
         let moved = root.join("moved");
         let mut t = Terminal::run(f.cmd(AGENT).current_dir(&cwd), 32, 120);
-        t.wait("Bash enabled");
+        t.wait("bash on");
         t.send("check workspace\r");
         let mut req = f.request("/responses");
         let offered = body(&mut req)["tools"].as_array().unwrap().len();
@@ -256,7 +256,7 @@ fn compact() {
             32,
             140,
         );
-        t.wait("Bash enabled");
+        t.wait("bash on");
         let mut key = None;
         let mut exchange = |summary: bool, needle: &str, response: &str, cached| {
             let mut req = f.request("/responses");
@@ -290,7 +290,7 @@ fn compact() {
             &format!("{}\nold answer", "earlier text ".repeat(1200)),
             8,
         );
-        t.wait("Cache hit: 20%");
+        t.wait("cache: 20%");
         t.wait_for("shortcuts", "esc to interrupt");
         t.send("second question\r");
         let next = exchange(false, "second question", "recent answer", 0);

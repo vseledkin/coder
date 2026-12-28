@@ -1031,7 +1031,7 @@ fn login_moves_live_history_only_after_confirmation() {
             (config["provider"] == "anthropic").into(),
             (config["request_extra"]["origin_flag"] == true).into(),
             (meta["session_id"] != first).into(),
-            screen.contains("Bash enabled").into(),
+            screen.contains("bash on").into(),
             screen.contains("pending draft").into(),
             history.contains("initial question").into(),
             history.contains("visible answer").into(),
@@ -1047,7 +1047,7 @@ fn login_moves_live_history_only_after_confirmation() {
     t.send("/login anthropic\rsecond-private-key\r");
     t.wait("Switch and keep history");
     t.send("\x1b[B\r");
-    t.wait_for("This session now uses", "Bash enabled");
+    t.wait_for("This session now uses", "bash on");
     record(&t);
     success(f.cmd(&["logout", "anthropic"]).spawn().unwrap());
     t.send("pending draft\r");

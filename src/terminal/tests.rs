@@ -2543,11 +2543,15 @@ fn voice_status_precedes_bash_and_tracks_the_session() {
             let buf = draw(&mut s, 60, 24);
             let line = &lines(&buf)[23];
             let (before, status) = line.split_once("voice ").unwrap();
-            let (word, _) = status.split_once("   Bash enabled   $0.95").unwrap();
+            let (word, _) = status.split_once("   bash on   $0.95").unwrap();
             let start = before.chars().count();
             let cells = &buf.content[23 * 60 + start..][..label.len()];
             assert!(line.starts_with("  model · high"));
-            assert!(line.ends_with(&format!("{label}   Bash enabled   $0.95")));
+            assert!(line.ends_with(&format!("{label}   bash on   $0.95")));
+            // An active permission has the same color as active voice.
+            let at = line.chars().count() - "bash on   $0.95".len();
+            let bash = &buf.content[23 * 60 + at..][.."bash on".len()];
+            assert!(bash.iter().all(|cell| cell.fg == s.theme.ok));
             let mut row = vec![u32::from(cells.iter().all(|cell| cell.fg == color))];
             row.extend(word.chars().map(u32::from));
             rows.push(row);
@@ -2615,7 +2619,7 @@ fn session_economics_show_cache_and_recorded_costs() {
         assert_eq!(line.width(), usize::from(width) - 2);
         if width >= 90 {
             assert!(line.starts_with("  fixture   ? for shortcuts"));
-            assert!(line.ends_with("Cache hit: 53.3% · $0.95"));
+            assert!(line.ends_with("cache: 53.3% · $0.95"));
         }
     }
     // First attempt was billed but failed. Only the second installed a summary.
@@ -2682,10 +2686,10 @@ fn session_economics_show_cache_and_recorded_costs() {
     screen.status.model = "model · high".into();
     for bash in [false, true] {
         screen.status.shell_dir = bash.then(|| home.path().into());
-        for width in [12, 40, 48, 54, 100] {
+        for width in [12, 40, 49, 50, 100] {
             let footer = &lines(&draw(&mut screen, width, 24))[23];
             assert!(footer.ends_with("$0.95"));
-            assert_eq!(footer.contains("Bash"), bash);
+            assert_eq!(footer.contains("bash"), bash);
             assert!(!footer.contains("Est. "));
             rows.push(notice(footer));
         }
@@ -2694,7 +2698,7 @@ fn session_economics_show_cache_and_recorded_costs() {
     screen.status.shell_dir = Some(home.path().into());
     screen.status.cost = Some("≈$0.95".into());
     screen.status.budget = Some(astra_budget(970_000));
-    for width in [12, 16, 17, 24, 25, 28, 31, 44, 92] {
+    for width in [12, 16, 17, 19, 20, 28, 31, 44, 92] {
         let buf = draw(&mut screen, width, 10);
         let frame = lines(&buf);
         let footer = &frame[9];
@@ -2704,13 +2708,13 @@ fn session_economics_show_cache_and_recorded_costs() {
             .unwrap()
             + 1;
         assert_eq!(end, (width - 2).max(11));
-        assert!(footer.contains("Bash"), "{width}: {footer}");
+        assert!(footer.contains("bash"), "{width}: {footer}");
         assert!(footer.ends_with("≈$0.95"), "{width}: {footer}");
         rows.push(vec![
             width.into(),
             end.into(),
-            u64::from(footer.contains("Bash")),
-            u64::from(footer.contains("Bash enabled")),
+            u64::from(footer.contains("bash")),
+            u64::from(footer.contains("bash on")),
         ]);
     }
     crate::receipts::observe("sessionEconomics.json", &rows);

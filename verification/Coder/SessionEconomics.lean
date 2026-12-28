@@ -253,34 +253,33 @@ def display : List (List Nat) :=
   let failed := call (beginAttempt s) 5000 0 0 0 true
   let second := call (beginAttempt failed) 4000 2000 1000 100 true
   let last := call (beginAttempt (call {} 10000 10000 0 0)) 10000 0 0 1 true
-  let label := "voice off   Cache hit: " ++ percent s.counts ++ " · $0.95"
+  let label := "voice off   cache: " ++ percent s.counts ++ " · $0.95"
   let left := "  fixture   ? for shortcuts"
   let gap := String.ofList (List.replicate (100 - 2 - left.length - label.length) ' ')
   [notice first, notice second, notice last, (left ++ gap ++ label).toList.map Char.toNat]
 
 -- Whole settled rows, not just label presence. Model and effort stay
--- together when there is room, then the ratio expands and the hint returns.
+-- together when there is room, then the ratio appears and the hint returns.
 def footerSamples : List (List Nat) :=
   let left := "model · high"
   let hint := left ++ "   ? for shortcuts"
   let ratio := percent ⟨150000,80000,0⟩
   let cost := "$0.95"
-  let short := "Hit: " ++ ratio ++ " · " ++ cost
-  let full := "Cache hit: " ++ ratio ++ " · " ++ cost
+  let full := "cache: " ++ ratio ++ " · " ++ cost
   let voice := "voice off   "
-  let bash := "Bash enabled   "
+  let bash := "bash on   "
   let row := fun (width : Nat) (model right : String) =>
     let gap := String.ofList (List.replicate (width - 4 - model.length - right.length) ' ')
     "  " ++ model ++ gap ++ right
-  [row 12 "…" cost, row 40 left (voice ++ cost), row 48 left (voice ++ short),
-   row 54 left (voice ++ full),
-   row 100 hint (voice ++ full), "Bash " ++ cost, row 40 left (bash ++ cost),
-   row 48 left (bash ++ cost), row 54 left (voice ++ bash ++ cost),
+  [row 12 "…" cost, row 40 left (voice ++ cost), row 49 left (voice ++ cost),
+   row 50 left (voice ++ full),
+   row 100 hint (voice ++ full), "bash " ++ cost, row 40 left (bash ++ cost),
+   row 49 left (voice ++ bash ++ cost), row 50 left (voice ++ bash ++ cost),
    row 100 hint (voice ++ bash ++ full)].map (·.toList.map Char.toNat)
 
 -- Trade the three-column separator and outer padding for a short label.
 def bashWidth (width cost : Nat) : Nat :=
-  if cost + 19 ≤ width then 12 else if cost + 5 ≤ width then 4 else 1
+  if cost + 14 ≤ width then 7 else if cost + 5 ≤ width then 4 else 1
 
 theorem price_priority (w cost : Nat) (room : cost + 4 ≤ w) :
     cost + bashWidth w cost + 1 ≤ w := by
@@ -290,10 +289,10 @@ theorem bash_visible (w cost : Nat) (room : cost + 5 ≤ w) :
     4 ≤ bashWidth w cost := by
   unfold bashWidth; split <;> first | omega | split <;> omega
 
-def compactFooter := [12,16,17,24,25,28,31,44,92].map fun width =>
+def compactFooter := [12,16,17,19,20,28,31,44,92].map fun width =>
   let cost := "≈$0.95".length
   let bash := bashWidth width cost
-  [width, max (width - 2) (cost + bash + 1), (decide (4 ≤ bash)).toNat, (bash == 12).toNat]
+  [width, max (width - 2) (cost + bash + 1), (decide (4 ≤ bash)).toNat, (bash == 7).toNat]
 
 def evidence (s : Session) :=
   [s.attempts, s.summaries, s.completed, s.removed,
@@ -321,7 +320,7 @@ def compactionTotals :=
   let continued := call resumed 5000 0 0 1000
   let metrics := fun (s : Session) =>
     let cents := s.spent.getD 0 / 10000000000
-    ("Cache hit: " ++ percent s.counts ++ " · $0." ++ toString cents).toList.map Char.toNat
+    ("cache: " ++ percent s.counts ++ " · $0." ++ toString cents).toList.map Char.toNat
   let billing := fun (s : Session) =>
     [s.counts.input, s.counts.read, s.spent.getD 0 / 1000000, s.summaryCost.getD 0]
   [metrics compacted, metrics resumed, metrics continued, billing continued,

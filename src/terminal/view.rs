@@ -508,7 +508,7 @@ impl Screen {
             "? for shortcuts".into()
         };
         // Reserve the price before optional indicators, including when the
-        // ruler collapses. Use a short Bash marker instead of clipping it.
+        // ruler collapses. Use a shorter Bash marker instead of clipping it.
         let mut right = Row::default();
         let model = &self.status.model;
         let budget = w.saturating_sub(4);
@@ -520,10 +520,10 @@ impl Screen {
             .unwrap_or_default();
         // On the smallest screens spend padding before hiding permission.
         if self.status.shell_dir.is_some() && !cost.is_empty() && w < cost.width() + 11 {
-            let label = if w >= cost.width() + 5 { "Bash" } else { "!" };
+            let label = if w >= cost.width() + 5 { "bash" } else { "!" };
             let free = w - label.width() - cost.width();
             let margin = (free - 1).min(2);
-            let mut row = Row::from(label.fg(p.accent));
+            let mut row = Row::from(label.fg(p.ok));
             row.push_span(" ".repeat(free - margin));
             row.push_span(cost.to_owned().fg(p.dim));
             return row;
@@ -531,7 +531,7 @@ impl Screen {
         let reserved = if cost.is_empty() { 0 } else { cost.width() + 3 };
         let mut spare = budget.saturating_sub(reserved);
         let bash = self.status.shell_dir.as_ref().and_then(|_| {
-            ["Bash enabled", "Bash"]
+            ["bash on", "bash"]
                 .into_iter()
                 .find(|label| label.width() <= spare)
         });
@@ -559,19 +559,16 @@ impl Screen {
             if !right.spans.is_empty() {
                 right.push_span("   ");
             }
-            right.push_span(label.fg(p.accent));
+            right.push_span(label.fg(p.ok));
         }
         let gap = if right.spans.is_empty() { 0 } else { 3 };
         let available = budget.saturating_sub(right.width() + gap);
         let mut metrics = cost.to_owned();
         if let Some(ratio) = &self.status.ratio {
             let separator = if cost.is_empty() { "" } else { " · " };
-            for label in ["Cache hit: ", "Hit: "] {
-                let text = format!("{label}{ratio}{separator}{cost}");
-                if text.width() + model.width() + 2 <= available {
-                    metrics = text;
-                    break;
-                }
+            let text = format!("cache: {ratio}{separator}{cost}");
+            if text.width() + model.width() + 2 <= available {
+                metrics = text;
             }
         }
         if !metrics.is_empty() {
