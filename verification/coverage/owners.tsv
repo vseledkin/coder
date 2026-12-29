@@ -1,7 +1,7 @@
 # kind	symbol	state owner	entry	effect (source review only)
-foreground	src/console/goal.rs::Console < \'_ >::goal	Console / Session.goal	/goal	parse intent, start or stop goal and persist status
+foreground	src/console/goal.rs::Console < \'_ >::goal	Console / Session.goal	/goal	Parse intent and update objective; avoid parking on an unsafe returned writer
 foreground	src/console/goal.rs::save	Session.goal	/goal	save metadata or restore prior goal
-foreground	src/console.rs::Console < \'_ >::turn	Console / Session	/goal	submit turn and invoke controller
+foreground	src/console.rs::Console < \'_ >::turn	Console / Session	/goal	Submit turn and invoke controller; require recovery before saving error or interruption state
 foreground	src/program.rs::check_session	SessionProgram	/goal	check host and session grant; bound hosts may pin workspace state
 foreground	src/program.rs::run_turn	Control.session_program	/goal	choose native or Sigil execution
 foreground	src/agent.rs::run	Session / Control	/goal	native admission and turn loop
@@ -79,10 +79,10 @@ foreground	src/usage.rs::Meter::known_cost	Session.meter	/goal	read known lifeti
 foreground	src/goal.rs::Goal::budget	Session.goal	/goal	format remaining budget
 foreground	src/session.rs::Session::reminder	Session	/goal	append reminder
 foreground	src/control.rs::Control::goal_waiting	Control.pending and terminal queue	/goal	inhibit continuation on queued input
-foreground	src/session.rs::Session::stopped	Session.journal	/goal	interrupt without synthetic response
+foreground	src/session.rs::Session::stopped	Session.journal	/goal	End stream; skip recovery writes on a failed one-shot task or deferred reservation; otherwise record partial text or interruption as needed
 foreground	src/goal.rs::Goal::stop	Session.goal	/goal	park active interrupted goal
 foreground	src/terminal/draft.rs::Screen::restore_queue	Screen.input	/goal	restore interrupted text draft
-foreground	src/session.rs::Session::open_locked	Session and pending tail	/goal resume	recover usage before parking
+foreground	src/session.rs::Session::open_locked	Session and pending tail	/goal resume	Distinguish task stores from reusable chats; recover usage before parking
 foreground	src/session/shared.rs::Session::reclaim	Session.lock	/goal resume	refuse busy goal writer
 foreground	src/session/shared.rs::Session::idle	Session.lock	/goal resume	release before explicit retry
 foreground	src/session/shared.rs::Session::refresh	Session.record and meter	/goal resume	load current ledger under lock
@@ -272,7 +272,7 @@ foreground	src/agent/context/core/cache/controller.rs::raw	Canonical item copy a
 foreground	src/agent/context/core/cache/controller.rs::tails	Additional-call sample vector	Checkpoint cost horizon	Seed seven future calls; Adaptive also uses completed lengths exceeding current age, subtracting age and current call and capping each at 31
 foreground	src/agent/loopback.rs::<Local < \'_ > as Adapter>::tool_grant	Local.grant	Sigil Adapter grant query	Return the stored grant unchanged; action-time permission rechecks belong to the phase handler
 foreground	src/agent/loopback.rs::Binding < \'_ >::session	Loopback binding borrow	Local action session lookup	Expose mutable owned, borrowed or manual session; an unopened fixture has no session to borrow
-foreground	src/agent/loopback.rs::Local < \'a >::account_pending	Local usage slot and durable reservation	Graph exit or unusable reply	Drain continued batches first, leave reserved usage to settlement or recovery, otherwise take outstanding usage before accounting and saving running metadata
+foreground	src/agent/loopback.rs::Local < \'a >::account_pending	Local usage slot and durable reservation	Graph exit or unusable reply	Drain continued batches; check held reservations before charging borrowed goal replies or deferring interactive non-goal replies; take other outstanding usage before posting
 foreground	src/agent/loopback.rs::Local < \'a >::drain_continuations	Transport continued batches and bound session	Steered reply drain	Take released batches, optionally omit reasoning, journal and settle prior replies before submitting steered inputs, reset progress and transfer borrowed-session timing
 foreground	src/agent/loopback.rs::Local < \'a >::new	Local phase, tools and transient slots	Graph host construction	Initialize unopened binding with empty reply and reservation state; build shell and goal schemas from supplied grant without executing them
 foreground	src/agent/loopback.rs::Local < \'a >::open	Local binding, transport and phase	Graph Open or OpenManual	Validate unopened binding; enter manual compaction, prepare borrowed context with goal steering disabled, or open marked fixture task and resume manual work or check cost and append prompt
@@ -717,12 +717,13 @@ adapter	src/session.rs::Session::apply_run_options	Run overrides	After shared re
 adapter	src/session.rs::Session::change_connection	Session selection	Authorized connection switch	Delegate destination settings and mutable route to connection selection, not a standalone transport handshake
 adapter	src/session.rs::Session::change_effort	Saved effort and active route	Effort preference	Reread saved config object and replace reasoning effort on disk first, then clear run effort and update live config and route
 adapter	src/session.rs::Session::change_model	Session selection	Model preference	Delegate mutable route with preference mode rather than temporary run override
-adapter	src/session.rs::Session::checkpoint	Session generation and state files	Full save	Advance hash, generation and byte count in memory before writing checkpoint; for migration save record then offsets, replace transcript, last-good and metadata in sequence, remove checkpoint last
+adapter	src/session.rs::Session::checkpoint	Session generation and state files	Full save	Refuse a previous checkpoint failure; fence this writer on any publication error
+adapter	src/session.rs::Session::publish_checkpoint	Session generation and state files	Full save	Stage generation, hash and ledger before transcript installation. Write task metadata before last-good, chat metadata after; unlink checkpoint last
 adapter	src/session.rs::Session::discard_rejected_reasoning	Active and rollback histories	Rejected reasoning	If active removal occurred, strip rollback too, log removal count and checkpoint running; otherwise return false without saving
 adapter	src/session.rs::Session::discard_rejected_reasoning::strip	Message vector	Provider reasoning filter	Remove Responses reasoning items with nonnull encrypted content or Anthropic assistant thinking and redacted-thinking blocks, returning count; other providers unchanged
 adapter	src/session.rs::Session::edit	Editable transcript and rollback	Between or during turns	Compare file digest, return notices for absent or invalid edits, install valid changed items in memory, trace best effort, retain first rollback, update estimates and edits, repair pairs and log before caller save
 adapter	src/session.rs::Session::fork	Branch session store	Fork under parent lock	Use saved route and config for new session, retain branch provider ID while copying extra and meter, copy images and selected files, rewrite prompt paths, fork snapshots, log origin and parent and checkpoint idle; not atomic tree copy
-adapter	src/session.rs::Session::load_shared	Session recovery state	Resume or fork	Read metadata and raw transcript, replay committed compatible checkpoint with migration and file completion outside fork, else parse or recover last-good, resume meter and edit state and handle missing initial task transcript
+adapter	src/session.rs::Session::load_shared	Session recovery state	Resume or fork	Read metadata and raw transcript, replay committed compatible checkpoint with migration and file completion outside fork, else parse or recover last-good, resume meter and edit state and handle missing initial task transcript; with a missing transcript and matching pending turn verify the reconstructed prefix before reuse at the saved generation; refuse conflicting raw bytes before discarding a committed checkpoint with a pending reply
 adapter	src/session.rs::Session::log	Session journal	Event publication	Fill timestamps, missing turn and normalized kind and tool fields, append journal first, then optionally print nonreasoning JSON; no metadata checkpoint or directory sync
 adapter	src/session.rs::Session::meta	Session metadata value	Snapshot assembly	Clone extra, include goal and meter totals, default null last context to zero, set generation, hash, status and edit state, include rollback footprint only when pending; no write
 adapter	src/session.rs::Session::no_project	Record project field	Project scope check	Return true only for explicit JSON null project, not absent legacy field
@@ -740,9 +741,9 @@ adapter	src/session.rs::Session::remove_images::strip	Content parts	Image sanita
 adapter	src/session.rs::Session::reopened_edit	Prior edit footprint	Open-time mismatch	Require rollback and saved digest string differing from current digest, return prior footprint when decodable else derive from rollback items
 adapter	src/session.rs::Session::replace_history	Compacted session	Candidate installation	Check live file digest, archive previous items, swap history and best-effort trace, preserve first rollback, clear provider anchors, set estimate and increment reduction ledger before running checkpoint; save failure need not undo mutations
 adapter	src/session.rs::Session::restore	Rollback context	Edited transcript rejection	Take rollback or return false, replace active history, clear context estimate, add rejection note, journal revert and checkpoint running without refunding usage
-adapter	src/session.rs::Session::result	Task result and status	Result publication	End context task, map interactive done or interrupted and any replied to idle, update finish summary, write result markdown only when noninteractive then save status metadata separately
+adapter	src/session.rs::Session::result	Task result and status	Result publication	On failed checkpoints or unsettled tasks allow failure reporting without saving. Otherwise finalize context, summary and status metadata
 adapter	src/session.rs::Session::save	Transcript checkpoint	Ordinary session save	Invoke full checkpoint with supplied status and no migration, not metadata-only save
-adapter	src/session.rs::Session::save_meta	Session metadata file	Status or billing publication	Serialize current meta snapshot and replace .state/meta.json through Store only, without advancing transcript generation or appending journal
+adapter	src/session.rs::Session::save_meta	Session metadata file	Status or billing publication	Refuse after a checkpoint error; serialize current meta snapshot and replace .state/meta.json through Store only, without advancing transcript generation or appending journal
 adapter	src/session.rs::Session::set_bash	Agent prompt state	Tool mode toggle	On mode change rebuild instructions, set context-needed flag and agent mode in memory; no authority decision or persistence here
 adapter	src/session.rs::Session::shell_context	Shared shell output	Shell sharing	Prepare edits, add provider user message to active and any rollback, log context-only input, checkpoint idle and print next-message notice; no immediate provider request
 adapter	src/session.rs::Session::submit	Direct turn input	Supplied image bytes	Wrap borrowed image data and delegate ordinary turn to record_input without parsing local filenames
@@ -1940,3 +1941,12 @@ adapter	src/stream.rs::Decoder::push	Provider stream decoder	Incoming response e
 adapter	src/stream.rs::Decoder::summary_delta	Decoder live summary	Reasoning chunk	Only with control append delta and forward to configured JSON and ACP outputs and terminal thought display
 adapter	src/stream.rs::append	JSON string accumulator	Fragment assembly	Append to string value or replace nonstring with new fragment
 adapter	src/stream.rs::refused	Responses refusal classifier	Output item inspection	Require nonuser message item with at least one refusal content part
+adapter	src/console.rs::<RecoveryRequired as std :: fmt :: Display>::fmt	Stop diagnostic	Failed recovery	Explain the need to reopen before further work
+adapter	src/session.rs::<UnverifiedPrefix as std :: fmt :: Display>::fmt	Transcript diagnostic	Failed prefix check	Request restoration of the original transcript
+adapter	src/session/shared.rs::Session::check_lock	Session descriptor	Reclaim or pending reply	Compare held device and inode to the lock path without following a replacement symlink
+adapter	src/session/returned.rs::owner	Session directories	First pending publication or custody check	Sample device and inode of the session and state directories and reject non-directories
+adapter	src/session/returned.rs::Session::publish_pending	Pending witness	Tool reservation or successive slot	Record exact successful write and preserve initial owner and saved metadata through subsequent slot writes
+adapter	src/session/returned.rs::Session::check_pending_owner	Pending witness	Returned reservation	Check directories, held lock, saved batch, original metadata and unposted stamp before settlement
+adapter	src/session/returned.rs::Session::defer_unperformed	Held interactive reservation	Sigil exit	Require a published reservation and no active goal before deferring an undispatched slot
+adapter	src/session/returned.rs::Session::requires_reopen	Unfinished writer	Console exit guard	Reject failed checkpoint or a published reply without explicit deferral
+adapter	src/session/returned.rs::Session::recover_returned	Pending reply and writer	Console error before stop	Check original ownership, config and route, then force reload and confirm closure unless explicitly deferred

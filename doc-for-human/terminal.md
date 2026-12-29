@@ -89,6 +89,15 @@ checkpoint makes it reload the session before accepting new work. If reload
 fails, resolve the reported problem and reopen the chat. A missing tool
 result does not mean a command had no effect.
 
+If a tool fails, Coder tries to recover the saved reply before it records an
+interruption or pauses the goal. If Coder asks you to reopen, fix the storage
+problem and use `coder --resume ID` with the session ID. If the transcript is
+missing, Coder can restore a matching backup. If it cannot verify the backup,
+restore the original transcript rather than starting the command again.
+If you edited the transcript during an interrupted save and Coder cannot
+verify it, keep a separate copy of your edit. Restore the exact original
+before reopening. Do not delete the pending reply or checkpoint.
+
 The token budget counts new input, including cache writes, plus output.
 Reported cache reads are excluded. With unknown cache reads Coder counts
 all input and marks the estimate. Missing usage stops a budgeted run. The

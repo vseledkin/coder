@@ -4,6 +4,7 @@
 
 mod checkpoint;
 mod dirty;
+mod missing;
 pub(super) mod mixed;
 
 use super::{CUT, Cut, Host, META, MISSING, PENDING, Process, events, journal, read};

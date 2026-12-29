@@ -9,6 +9,7 @@ mod pairs;
 #[cfg(test)]
 mod publication;
 mod recovery;
+mod returned;
 mod rewind;
 mod shared;
 pub(crate) use shared::Refresh;
@@ -73,6 +74,17 @@ impl Migration {
 }
 
 #[derive(Debug)]
+pub(crate) struct UnverifiedPrefix;
+
+impl std::fmt::Display for UnverifiedPrefix {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Cannot verify the last good transcript for the pending turn. Restore the original transcript before reopening.")
+    }
+}
+
+impl std::error::Error for UnverifiedPrefix {}
+
+#[derive(Debug)]
 pub(crate) struct SwitchFailed;
 
 impl std::fmt::Display for SwitchFailed {
@@ -134,6 +146,9 @@ pub struct Session {
     pub meter: Meter,
     pub(crate) goal: Option<crate::goal::Goal>,
     pending_stamp: Option<billing::Stamp>,
+    published: Option<returned::Published>,
+    checkpoint_failed: bool,
+    task_store: bool,
     pub(crate) checkpoints: crate::snapshots::Checkpoints,
     lock: history::SessionLock,
     generation: u64,
@@ -549,6 +564,16 @@ impl Session {
         let partial = control.partial();
         crate::terminal::finish_thought(false);
         control.reset_stream();
+        // A one-shot task can report failure and exit without reusing the
+        // writer. Do not save partial text over its recovery image.
+        if self.task_store && self.requires_reopen() && matches!(status, "error" | "interrupted") {
+            return Ok(());
+        }
+        // Only an explicitly deferred reservation can return to the console.
+        if self.published.is_some() {
+            ensure!(!self.requires_reopen(), "Unsettled tool reply");
+            return Ok(());
+        }
         let text = partial.trim();
         if !text.is_empty() {
             let item = if route.provider == RESPONSES {
@@ -747,6 +772,9 @@ impl Session {
             instructions,
             meter,
             pending_stamp: None,
+            published: None,
+            checkpoint_failed: false,
+            task_store: task,
             goal: None,
             checkpoints: Default::default(),
             items: Vec::new(),
@@ -1272,15 +1300,13 @@ impl Session {
 
     pub fn pending(&mut self, tail: &[Value], usage: &Value) -> Result<()> {
         let stamp = self.pending_stamp.get_or_insert_with(billing::Stamp::new);
-        self.dir.write(
-            PENDING,
-            &serde_json::to_vec(&json!({
-                "generation":self.generation, "tail":tail, "usage":usage,
-                "billing":self.meter.billing_basis(), "stamp":stamp,
-                "tool_calls":self.extra["tool_calls"].as_u64().unwrap_or_default(),
-                "bash_calls":self.extra["bash_calls"].as_u64().unwrap_or_default(),
-            }))?,
-        )
+        let bytes = serde_json::to_vec(&json!({
+            "generation":self.generation, "tail":tail, "usage":usage,
+            "billing":self.meter.billing_basis(), "stamp":stamp,
+            "tool_calls":self.extra["tool_calls"].as_u64().unwrap_or_default(),
+            "bash_calls":self.extra["bash_calls"].as_u64().unwrap_or_default(),
+        }))?;
+        self.publish_pending(&bytes)
     }
 
     fn write_prompt(&mut self) -> Result<()> {
@@ -1317,7 +1343,7 @@ impl Session {
         self.saved_bytes = raw.as_ref().map_or(0, Vec::len);
         let hash = raw.as_deref().map(|r| <[u8; 32]>::from(Sha256::digest(r)));
         // The extra transaction is present only during an interrupted write or on older Rust sessions.
-        if self.dir.0.join(STATE).exists() {
+        if self.dir.0.join(STATE).try_exists()? {
             let state: Checkpoint = read(&self.dir, STATE)?;
             // Config replacement commits a switch. Before that point both the
             // transcript and message offsets are still on the original route.
@@ -1349,6 +1375,12 @@ impl Session {
                 fs::remove_file(self.dir.0.join(STATE))?;
                 return Ok(None);
             }
+            // Neither saved hash matches. Metadata may already name the new
+            // generation while the rollback copy still lacks the paid tail.
+            // Keep both recovery records and the user's conflicting bytes.
+            if committed && self.dir.0.join(PENDING).try_exists()? {
+                return Err(UnverifiedPrefix.into());
+            }
             if !fork {
                 fs::remove_file(self.dir.0.join(STATE))?;
             }
@@ -1368,6 +1400,39 @@ impl Session {
             );
             Ok(saved.items)
         };
+        // Initializing an absent transcript via save() would advance the
+        // generation and make a still-owed tool batch look stale. Restore
+        // only the committed prefix, not an unverified rollback image.
+        let mut raw = raw;
+        let mut hash = hash;
+        if raw.is_none() && self.dir.0.join(PENDING).try_exists()? {
+            let pending: Pending = read(&self.dir, PENDING)?;
+            let generation = meta["generation"]
+                .as_u64()
+                .context("Cannot verify pending turn without a saved generation")?;
+            if pending.generation == generation {
+                let items = good().context("Cannot recover pending turn without its transcript")?;
+                let mut bytes = serde_json::to_vec_pretty(&Snapshot { items: &items })?;
+                let digest: [u8; 32] = Sha256::new()
+                    .chain_update(&bytes)
+                    .chain_update(b"\n")
+                    .finalize()
+                    .into();
+                if meta["transcript_sha"] != hex(&digest)
+                    || meta["transcript_bytes"] != bytes.len() + 1
+                    || meta["transcript_edit_pending"] != false
+                {
+                    return Err(UnverifiedPrefix.into());
+                }
+                if !fork {
+                    self.dir.write(TRANSCRIPT, &bytes)?;
+                }
+                bytes.push(b'\n');
+                self.saved_bytes = bytes.len();
+                hash = Some(digest);
+                raw = Some(bytes);
+            }
+        }
         let parsed = raw
             .as_ref()
             .and_then(|r| serde_json::from_slice::<Edit>(r).ok());
@@ -1488,6 +1553,16 @@ impl Session {
     pub fn result(&mut self, status: &str, summary: &str, interactive: bool) -> Result<()> {
         #[cfg(test)]
         publication::before_result();
+        // A failed checkpoint leaves a speculative live generation. Report
+        // the original task error to the caller and journal, without trying
+        // to publish a result over the recovery image or masking the cause.
+        if self.checkpoint_failed || (self.task_store && self.requires_reopen()) {
+            ensure!(
+                status == "error" || (self.task_store && status == "interrupted"),
+                "Reopen the session after a failed checkpoint"
+            );
+            return Ok(());
+        }
         crate::agent::context::end_task(self, status);
         let status =
             if (interactive && matches!(status, "done" | "interrupted")) || status == "replied" {
@@ -1521,6 +1596,18 @@ impl Session {
     }
 
     fn checkpoint(&mut self, status: &str, migration: Option<Migration>) -> Result<()> {
+        // The transaction updates the live generation before its first write.
+        // On any failure only a fresh reader may decide which image won.
+        ensure!(
+            !self.checkpoint_failed,
+            "Reopen the session after a failed checkpoint"
+        );
+        let result = self.publish_checkpoint(status, migration);
+        self.checkpoint_failed = result.is_err();
+        result
+    }
+
+    fn publish_checkpoint(&mut self, status: &str, migration: Option<Migration>) -> Result<()> {
         let raw = serde_json::to_vec_pretty(&Snapshot { items: &self.items })?;
         let previous_hash = self.hash;
         self.hash = Sha256::new()
@@ -1556,8 +1643,17 @@ impl Session {
             migration.save_offsets(&self.dir)?;
         }
         self.dir.write(TRANSCRIPT, &raw)?;
-        self.write_good()?;
-        self.save_meta(status)?;
+        // Task runners report the installed transcript's economics even if
+        // refreshing the rollback copy fails. Publish that ledger inside
+        // this transaction, never from a later error handler. Keep STATE
+        // until both files are durable so a fresh opener can still repair.
+        if self.task_store {
+            self.save_meta(status)?;
+            self.write_good()?;
+        } else {
+            self.write_good()?;
+            self.save_meta(status)?;
+        }
         fs::remove_file(self.dir.0.join(STATE))?;
         Ok(())
     }
@@ -1599,6 +1695,10 @@ impl Session {
     }
 
     pub fn save_meta(&self, status: &str) -> Result<()> {
+        ensure!(
+            !self.checkpoint_failed,
+            "Reopen the session after a failed checkpoint"
+        );
         self.dir.write(
             ".state/meta.json",
             &serde_json::to_vec_pretty(&self.meta(status))?,
@@ -1954,11 +2054,12 @@ impl Session {
             ui_eprintln!("{line}");
         }
         self.save(if done { "done" } else { "running" })?;
-        if self.dir.0.join(PENDING).exists() {
+        if self.dir.0.join(PENDING).try_exists()? {
             #[cfg(test)]
             crate::agent::tool_cut::boundary(crate::agent::tool_cut::Merged);
             fs::remove_file(self.dir.0.join(PENDING))?;
         }
+        self.published = None;
         Ok(())
     }
 }

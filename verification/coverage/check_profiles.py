@@ -87,13 +87,13 @@ PINS = {
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
     'external': 'dbe57ac5199cbb488719471808b94684736976542f62ac6e0faa0ea25f634b60',
     'install': '3c9cdf92d905114b683f1266a5c15ec42535758e092b2c0c6f6c7117d5fdaa20',
-    'native': 'dad8ce4f02386428b49d808ac5e7ecabac3055ce612b914d67c2db276ffc9d22',
-    'offline': '314bb5893d618126bfa9ef5daf5fe5ff9b98ebe3e9cc4c2d71418210997cf235',
+    'native': '63e20b4aa02d97f4fe4fa327b20e6a2e11319aec169272159e50f593cdc55457',
+    'offline': '9df964c68afc953e7400306e06bb5525ad133f7df892d14725c30a4ee37bf0a5',
     'release': '69dc01261dc86f6d9acf167a5685e6fcc2728d263e727905801976bbd51b4ce3',
-    'route': '2ba3063e94938cd4bf8f2201f274e353740834c4715a6bcab051c815864fb08e',
-    'scope': '6fb45f03e5a39c3c4a195302aa41590829ee84f19e75d527456a867a30bcf51f',
-    'sigil': '6b92624a5d61fae0586d9bdac5abe5fc6384752b89419e02fc9a61e6433ae506',
-    'voice': 'bc35a5354d85a78406f0ed991d21b08341a2a36e78a0d97fc578016ec6b3c606',
+    'route': '8f9ee012f4ddbd41a7cb74f23964f47b370a52ae916f02a3847b5baffab4feea',
+    'scope': '5b5fc0190488cc5c1fb38244b140d82116a4ca9dbcf61593b210d89e3b807435',
+    'sigil': '45359032a3e4b69fa649377d47d26b441e857f300634abf1c78c27a8b0a2026a',
+    'voice': '2054c46b6191c5bc134079988c264d1aae3dbc7ea5ee3fab7de3cc6e8c8a738b',
 }
 
 
@@ -316,7 +316,7 @@ def probes(lines):
         ('voice.multi-map', 'outcome', 'Combined backend linked', 'review drift: voice'),
         ('voice.split', 'features', 'gpu-mix', 'review drift: voice'),
         ('native.goal-stopped', 'marker', 'Shell granted after stop', 'missing primary marker: native.goal-stopped'),
-        ('sigil.terminal-mixed', 'anchors', 'src/agent/loopback.rs:807-820', 'review drift: sigil'),
+        ('sigil.terminal-mixed', 'anchors', 'src/agent/loopback.rs:814-827', 'review drift: sigil'),
         ('external.queue-full', 'anchors', 'src/antigravity/wire.rs:84-96;src/antigravity/wire.rs:0-1',
          'external.queue-full: invalid anchor span'),
     ]
@@ -346,7 +346,7 @@ def probes(lines):
         ('benchmarks/sigil_full.rs', 93, 'scripted_batch', 'overhead_observations', 'review drift: bench'),
         ('src/images.rs', 427, 'continue;', 'break;', 'review drift: native'),
         ('src/images.rs', 389, '== 0', '!= 0', 'review drift: native'),
-        ('src/console.rs', 899, 'if s.items', 'if !s.items', 'review drift: native,scope,sigil'),
+        ('src/console.rs', 934, 'if s.items', 'if !s.items', 'review drift: native,scope,sigil'),
         ('src/coderscope.rs', 118, ' || ', ' && ', 'review drift: scope'),
         ('src/agent/planner.rs', 245, 'Self::Stopped', 'Self::Passed', 'review drift: offline'),
         ('src/maintenance.rs', 331, 'bin ==', 'bin !=', 'review drift: install'),
@@ -361,8 +361,8 @@ def probes(lines):
         ('crates/coder-scope/src/live.rs', 267, '< 4', '<= 4', 'review drift: scope'),
         ('voice/src/engine.rs', 24, '= gpu;', '= !gpu;', 'review drift: voice'),
         ('src/antigravity.rs', 269, 'end_turn', 'early_stop', 'review drift: external'),
-        ('src/agent.rs', 1240, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
-        ('src/agent/loopback.rs', 650, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
+        ('src/agent.rs', 1244, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
+        ('src/agent/loopback.rs', 657, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
         ('src/antigravity/wire.rs', 45, 'sync_channel::<Vec<u8>>(8)', 'sync_channel::<Vec<u8>>(1)',
          'review drift: external'),
     ]
@@ -397,8 +397,8 @@ def guide_block(lines, label):
 SPLIT_HEADER = 'profile cut precondition axes partition anchors'.split()
 SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
-    'route.catalog': 'd6f59d62e23e0fdfc35316d53b90b993bd65182d918d2a5496bf3591d60d9552',
-    'scope.reconnect': '430e0e5aed532c6a818b619e8d96e6eeadd8da54f0d8988cccde422d2f5db4ec',
+    'route.catalog': '05a7d2a2c244b031d1f1a00e8565d99902935b910d1dbb1007ece4096b4d03de',
+    'scope.reconnect': '9f67549066f027ac2f95e6ee20c7b8a50bdb67a8784fb70a7d7436061687e97d',
     'voice.multi': '07d2ce70d9bb054504a1727e8ce7014bf575c4ad15768f924caabaab6403010d',
 }
 
@@ -592,7 +592,7 @@ EDGE_RULES = {
               'equal:get-shared>same>cache-ok>list changed:get-shared>different>skip-cache>list '
               'error:get-shared>same>cache-error>warn>list'),
     'deployment': ('route.catalog', 'route.gateway-post', 'model,base,accounts,deployment,header',
-                   'src/config.rs:623-638', 'src/agent.rs:564-590',
+                   'src/config.rs:623-638', 'src/agent.rs:568-594',
                    'empty:messages>raw>api-header>post-messages absent:messages>alias>api-header>post-messages '
                    'placeholder:shared>reject-address>no-get'),
     'identity': ('route.catalog', 'route.gateway-stream', 'chat-call,credential,options,pin,recovery',
@@ -606,7 +606,7 @@ EDGE_RULES = {
                  'fresh-recovery>keep-pin-a>select-a>post-a>retry-503>same-recovery>select-a>post-a '
                  'later:new-chat>empty-pin>latched>strip>fresh-recovery>select-b>pin-b>post-b'),
     'image': ('route.catalog', 'route.gateway-image-limit', 'stream,options,image,status,step,credential,pin,recovery',
-              'src/transport.rs:925-947', 'src/agent.rs:1035-1047',
+              'src/transport.rs:925-947', 'src/agent.rs:1039-1051',
               'default:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
               'select-a>post-image>image-422>remove>save>discard>turn-limit '
               'changed:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
@@ -691,19 +691,19 @@ EDGE_PINS = {
     'phase': '35aeb2a73b190e94fa6bcb6ae61b9352af8aa03b30d94c4f5d01caf205758ad5',
     'pressure': '7072e42661fcd9239fb06f329195b5c37609834d2eee20bd55a58e7e3111e6a1',
     'discovery': '8f772df49cfdecd16f2a7fd14859729fd6bfd5a4602674e237ac5444e408870b',
-    'deployment': '6713c518323ab117f6d2de93a1a0b4ae523436b9f66a3ea16c5db424fec417aa',
-    'identity': '44fbc5d4dc3eaaa4ff63527331f17364a1c18464d0c72c2c61f7cc231e85ceda',
-    'image': '5d108408d1fa9d96ea8933f94be22aba544dffd9453a18fe96efc45c6475b902',
-    'acp-open': 'c152a75f754d6c792bdc94c50827c845c5224104051f88e883a8cc7702b888d4',
-    'acp-refresh': '7d39c5872009ccdaa5d77b0dfd87444b9e73f8e8c36ea12e6bee5d1a8d9184c4',
-    'return': '5d6f44ab960cdf8a64807a8ac8925c2ba8b4e5d432b07c21ed9e71d68d3bf4f2',
+    'deployment': '4fea75114bcf30951ce3b2df67a12a3cadd0a82085a97ec14cea1ce06fc4ecfc',
+    'identity': '9bbcd789e2c657783eb058dc26d058207fa278e40a874e308cffd1a966ae13dd',
+    'image': 'a39690c5b012e8400b0c3615d67273c5e9affa2d367dc5402e35864d32bec508',
+    'acp-open': '686a5d4ed4082566f3c0c1c91a8fc917259a9fe3699442d1682b29c953b81f84',
+    'acp-refresh': '41d12077ea968b9c1b78c51a74b0e4098492b98aaf2cba1d0ac318525d223c49',
+    'return': '278ed1b3e2905cfc2cb1628166ffeb7f446b0e899e0102243b79934a735b0b04',
     'run-mode': 'ae7acbc522bbd61342169c937d79d28a13ac55a8ac57930a890a23b1bc20c847',
     'run-isolation': '61619e8c44952b0523544ce9a24adf3c8da7b17e2596f5a1fd69225a5715cc8c',
     'run-match': 'f4b56b06d757dd154eb0dc149aa0abf773b8a0c13ad7f1ea41171f3a92131970',
-    'scope-handoff': 'c2700f8cc0d44aa7b858757005f01567c16349043ff90e0e37ea136f54382bbf',
+    'scope-handoff': '54c753868e48b4d78166ecb7d95231384cbad3b5d9d1164f0f67825d47e5820a',
     'scope-overlap': '409256d8feb73f190d701d65e3d43be609d501cb53470ac96a3f50dde290d03d',
-    'scope-order': '6fbab347563491b03774ec17c7dc28d745add229fb38107dc488f23899c20116',
-    'scope-restart': 'a60fd80e8942e7a478fb12bfe5d4fff95f74547a14f79b94301fd2617e4a96ad',
+    'scope-order': '34a58e07a0d24e1730125517340d7207efbb3e972bcc7aee1dff6294e0e5be82',
+    'scope-restart': '8599f071f7acea5cfebf4de4ba5a39e947c893112ae8e07e7a5af2e61fa0aa6a',
 }
 
 
@@ -756,7 +756,7 @@ def edge_probes(lines, profiles):
         ('pressure', 'external.queue-full', 'external.inactive', 'wrong edge link'),
         ('phase', 'session,phase,id,option', 'session,id,option', 'wrong edge fields'),
         ('phase', 'src/antigravity.rs:305-319', 'src/antigravity.rs:305-318', 'wrong edge endpoints'),
-        ('deployment', 'src/agent.rs:564-590', 'src/agent.rs:261-290', 'wrong edge endpoints'),
+        ('deployment', 'src/agent.rs:568-594', 'src/agent.rs:261-294', 'wrong edge endpoints'),
         ('phase', ' foreign:prompt>cancel>enqueue', '', 'wrong ordered paths'),
         ('consent', 'open>stale>no-install', 'stale>open>no-install', 'wrong ordered paths'),
         ('phase', 'ask>deny>enqueue', 'ask>allow>enqueue', 'wrong ordered paths'),
@@ -823,7 +823,7 @@ def edge_probes(lines, profiles):
         trial[i] = trial[i].replace(old, new)
         reject(trial, reason + ': ' + edge)
     changes = [('phase', 'src/antigravity.rs', 246, 'false', 'true'),
-               ('image', 'src/agent.rs', 1040, '== 400', '!= 400'),
+               ('image', 'src/agent.rs', 1044, '== 400', '!= 400'),
                ('acp-open', 'src/acp.rs', 155, '!p.accepts_editor_mcp()', 'p.accepts_editor_mcp()'),
                ('acp-open', 'src/sdk/google.rs', 62, 'cfg!(feature = "vertex")', 'true'),
                ('acp-refresh', 'src/config.rs', 594, 'expected.select_model(&next.model);', ''),
@@ -876,7 +876,7 @@ TASK_SITES = {
              'crates/sigil-runtime/src/text.rs:16-18',
     'grant': 'src/program.rs:395-406 src/program.rs:435-457 src/control.rs:157-161 '
              'src/control.rs:168-185 src/control.rs:196-205 src/session/task.rs:111-125 '
-             'src/session/task.rs:172-190 src/agent/loopback.rs:228-241 src/agent/loopback.rs:958-993 '
+             'src/session/task.rs:172-190 src/agent/loopback.rs:228-241 src/agent/loopback.rs:965-1000 '
              'crates/sigil-runtime/src/text.rs:24-36',
 }
 TASK_PINS = {
@@ -885,7 +885,7 @@ TASK_PINS = {
     'route': '4d32e33537947dc8bef1fd3c1bd259561e041320e452031c89b84b0a135540fd',
     'policy': '080a37412dc33ee2b0d6321887e53f2f5cd4761a99b070fb993dc9fb03cc2e79',
     'limit': 'ff25c5ad374619be7dc14d68d1a83edee960e5934dacf543bf22cc68bede8bde',
-    'grant': 'c9c1300bce298c144f6317ad0c3f690f29c0701a98fb9796f144b1827a007a4c',
+    'grant': '9d5c555781e631cb6417a84bca305807f5f01f56157d05e89f241a9053638faa',
 }
 
 

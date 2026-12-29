@@ -3,6 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 mod goal;
+pub(crate) mod returned;
 
 use clap::Parser;
 use serde_json::{Value, json};
@@ -56,6 +57,7 @@ pub(crate) fn boundary(point: Cut) {
         process::exit(80 + i32::from(point));
     }
     goal::mixed::after_boundary(point);
+    returned::boundary(point);
     super::loopback::foreground::billing_cut(point);
 }
 

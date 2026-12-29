@@ -7260,6 +7260,14 @@ Coder.System.RestartIsolation.step_iff	L2	theorem	first	Gives equivalent operati
 Coder.System.RestartIsolation.suffix	L4	theorem	confirmed	Extends any reachable multi-owner prefix through a schedule with per-owner restart and ledger preservation.
 Coder.System.RestartIsolation.two_owners	L4	theorem	confirmed	Links peer framing, both saved histories, send permission and cross-owner post exclusion in the restart product.
 Coder.System.RestartIsolation.witnesses	L4	theorem	confirmed	Exhibits diverging model histories, costs and next admission decisions after actual two-owner recovery and restarts.
+Coder.System.RestorePrefix.Replay.job	L1	definition	integration	Supply a measured goal receipt at a fixed submission generation.
+Coder.System.RestorePrefix.Replay.row	L3	definition	integration	Project transcript, backup, exact result and charge identities at a damage or recovery cut.
+Coder.System.RestorePrefix.Replay.rows	L3	definition	integration	Compose prefix damage with optional prior usage and two successive opens.
+Coder.System.RestorePrefix.exact_copy	L2	theorem	integration	Characterize success and refusal of the checked prefix selection.
+Coder.System.RestorePrefix.joins	L3	theorem	integration	Join checked history restoration with durable one-time goal recovery and another passive open.
+Coder.System.RestorePrefix.restore	L1	definition	integration	Select an exact matching prefix without advancing the submission generation.
+Coder.System.RestorePrefix.resume	L2	definition	integration	Use the reconstructed prefix only on successful validation before normal recovery.
+Coder.System.RestorePrefix.same_payment	L3	theorem	integration	Exhibit equal debits and generations that still lose one saved result.
 Coder.System.RetireReady.guard	L2	theorem	integration	Characterize exactly the state cut permitting retirement.
 Coder.System.RetireReady.park	L3	definition	integration	Apply the lifecycle stop only after discharging the retired local reservation.
 Coder.System.RetireReady.release	L1	definition	integration	Clear the local pending bit for a terminal segment, not a new start.
@@ -8075,6 +8083,21 @@ Coder.System.StaleWindow.incompatible	L3	theorem	integration	Connects failed rec
 Coder.System.StaleWindow.retained	L3	theorem	integration	Carries a past mismatched sample through arbitrary host steps and writer updates.
 Coder.System.StaleWindow.witness	L4	theorem	integration	Separates stale session detection from grant rotation at an unchanged record stamp on a reachable continuation.
 Coder.System.State	L3	type	integration	Combines selected writer coordinates, accounted goal, answer journal and one outstanding question in the system namespace.
+Coder.System.StopGuard.Pin	L1	type	integration	Distinguish directory identities, session and connection from the exact published image.
+Coder.System.StopGuard.Readback	L1	type	integration	Separate the sampled lock, saved generation, receipt ownership and checkpoint health from refresh checks.
+Coder.System.StopGuard.accepts	L2	definition	integration	Test the original unposted identity before attempting a reload.
+Coder.System.StopGuard.custody	L3	theorem	integration	Extract the original descriptor and batch checks from successful recovery.
+Coder.System.StopGuard.possible	L3	theorem	integration	Construct an accepted guarded recovery for each cancellation choice under intact evidence.
+Coder.System.StopGuard.recover	L2	definition	integration	Only a successful forced refresh can enable publication of the stop suffix.
+Coder.System.StopGuard.settled_once	L3	theorem	integration	Connect refresh compatibility and the once-only debit to the actual interruption suffix.
+Coder.System.StopOrder.Replay.items	L1	definition	integration	Encode the actual transcript ordering separately from the usage journal.
+Coder.System.StopOrder.Replay.row	L3	definition	integration	Project cancellation, identity, goal debit, journal sequence and repeated recovery into console observations.
+Coder.System.StopOrder.Replay.rows	L3	definition	integration	Compose the stopped console and two further opens for one native error schedule.
+Coder.System.StopOrder.after	L3	theorem	integration	A normalized turn remains balanced and singly charged after stop publication and another passive reopen.
+Coder.System.StopOrder.before	L3	theorem	integration	Contrast goal undercount and stale pending removal when cleanup runs first.
+Coder.System.StopOrder.finish	L2	definition	integration	Combine stop publication with parking the session goal.
+Coder.System.StopOrder.note	L2	definition	integration	Advance the transcript only for the modeled interruption note.
+Coder.System.StopOrder.parked	L2	theorem	integration	Parking the same session twice has no additional effect.
 Coder.System.SubjectTrail.Authorized	L2	predicate	integration	Pairs a unique pending registration with a later allowed publication and the entire remaining selected suffix.
 Coder.System.SubjectTrail.Live	L2	invariant	integration	Requires selection across the whole suffix without overlooking replacement by an equal subject.
 Coder.System.SubjectTrail.boundary	L2	theorem	integration	Classifies the last edit by its actual publication outcome, not by equality of selection labels.
@@ -8279,6 +8302,50 @@ Coder.System.SummarySequence.posted	L3	theorem	mixed	Maps summary settlement int
 Coder.System.SummarySequence.replay	L3	theorem	mixed	Uses retirement in the mixed history to exclude new window work and billing for an old key.
 Coder.System.SummarySequence.split	L2	theorem	mixed	Splits recursive sequence legality at the intermediate folded state without a new cross-system claim.
 Coder.System.SummarySequence.unknown	L3	theorem	mixed	An uncertain summary keeps the joint ledger unknown and closes future capped admission.
+Coder.System.TaskCommit.Compatible	L1	predicate	integration	Tests the possible local transcript identities against staged old and new images.
+Coder.System.TaskCommit.Cut	L0	type	integration	Partitions attempts at encoding, staging, installation, both data files, unlink and completion.
+Coder.System.TaskCommit.Disk	L1	type	integration	Separates transcript, backup, published metadata and staged transaction identities.
+Coder.System.TaskCommit.Recoverable	L2	invariant	integration	Maintains one recovery target through compatible staging or a clean installed image.
+Coder.System.TaskCommit.Request	L1	type	integration	Distinguishes result and stopped paths, metadata, transaction retry and independent diagnostic requests.
+Coder.System.TaskCommit.Status	L0	type	integration	Separates errors and interruptions from other result statuses.
+Coder.System.TaskCommit.Store	L0	type	integration	Selects the ordinary chat or task publication schedule.
+Coder.System.TaskCommit.Version	L1	type	integration	Pairs the checkpoint image with supplied accounting, cache economics and an optional rollback sequence.
+Coder.System.TaskCommit.Version.good	L0	definition	integration	Chooses rollback bytes when present, otherwise installed contents.
+Coder.System.TaskCommit.Write	L0	type	integration	Names the durable effect categories exposed by a result suffix.
+Coder.System.TaskCommit.clean	L1	definition	integration	Encodes a complete local version or an empty task with no transaction.
+Coder.System.TaskCommit.complete	L2	theorem	integration	Normalizes every recoverable state to its entire clean winning image.
+Coder.System.TaskCommit.diagnostics	L2	theorem	integration	States the error and interruption split and checkpoint and metadata denial under every returned failure.
+Coder.System.TaskCommit.economics	L3	theorem	integration	Uses the shared compaction attempt operation to distinguish economic versions even with equal bills.
+Coder.System.TaskCommit.framed	L3	theorem	integration	Combines diagnostic isolation with repeated checkpoint recovery to frame every protected file.
+Coder.System.TaskCommit.gate	L3	theorem	integration	Proves distinct failed task and chat views, their common repaired projection and prepare and reload stability.
+Coder.System.TaskCommit.good_failure	L3	theorem	integration	Pins both task ledger projections at failed backup refresh and contrasts the old chat metadata.
+Coder.System.TaskCommit.healthy	L2	theorem	integration	Preserves normal interactive and noninteractive publication order without a checkpoint failure.
+Coder.System.TaskCommit.no_authority	L3	theorem	integration	Projects the winning bill into a parked reader without ticket creation or new graph or native send authority.
+Coder.System.TaskCommit.no_checkpoint	L3	theorem	integration	Distinguishes the sticky bit from a staged-file probe after initial checkpoint failure.
+Coder.System.TaskCommit.only_diagnostics	L2	theorem	integration	Excludes metadata, result-file and transaction writes in arbitrary failed-writer suffixes.
+Coder.System.TaskCommit.ordering	L2	theorem	integration	Gives the independent four-file projection for every mode and cut.
+Coder.System.TaskCommit.plan	L2	definition	integration	Separates acknowledgement, refusal, normal result publication and external diagnostic writes.
+Coder.System.TaskCommit.premature	L2	theorem	integration	Exposes a stranded stale backup if the task transaction is removed as soon as metadata lands.
+Coder.System.TaskCommit.preserve	L2	theorem	integration	Preserves the target when any fresh repair attempt is cut short or completes.
+Coder.System.TaskCommit.project	L1	definition	integration	Forgets ledger detail and presents a CheckpointGate view in the ordinary append profile.
+Coder.System.TaskCommit.publish	L2	definition	integration	Runs the initial checkpoint up to its returned failure or successful completion.
+Coder.System.TaskCommit.recoverable	L2	theorem	integration	Establishes the recovery invariant for every initial write prefix.
+Coder.System.TaskCommit.refresh	L2	definition	integration	Adds the returned checkpoint failure bit to the ordinary chat dirty-cache guard.
+Coder.System.TaskCommit.reload	L2	definition	integration	Uses good-copy before metadata for a fresh local repair, independently of the original writer mode.
+Coder.System.TaskCommit.repeated	L2	theorem	integration	Shows convergence after arbitrary finite partial retries and stability under arbitrary further reloads.
+Coder.System.TaskCommit.replay_order	L2	theorem	integration	Identifies every intermediate file image during compatible staged replay.
+Coder.System.TaskCommit.reuse	L3	theorem	integration	Characterizes current-cache eligibility jointly with the existing dirty refresh rule.
+Coder.System.TaskCommit.speculative	L2	theorem	integration	Shows how an error-handler metadata write after a failed stage would invent an unbacked generation.
+Coder.System.TaskCommit.suffix	L2	definition	integration	Retains the staged record through both replacements and removes it only on successful completion.
+Coder.System.TaskCommit.trace	L2	definition	integration	Allows every committed prefix of each requested write list, including diagnostic I/O failure.
+Coder.System.TaskCommit.visible	L2	theorem	integration	Preserves installed transcript and task metadata across retries following good-copy failure.
+Coder.System.TaskCommit.winner	L1	definition	integration	Identifies the replay target by publication of the staged transaction, not the metadata position.
+Coder.System.TaskLedger.conflict	L3	theorem	integration	Hold an installed ledger and a mismatched rollback copy through repeated refusals. Restoring compatible bytes permits complete local repair despite interrupted retries.
+Coder.System.TaskLedger.install	L2	definition	integration	Install a supplied summary debit and counters on a replacement transcript without deriving its price or retriggering the provider.
+Coder.System.TaskLedger.retained	L3	theorem	integration	Carry the debit, protected quote floor, completed and removed counts through any failed repairs, a successful reopen and an economic snapshot route change. Reject the old summary ticket.
+Coder.System.TaskLedger.selectImage	L2	definition	integration	Choose committed checkpoint repair or edit handling before a pending file can be discarded. Supplied byte identities and pending presence.
+Coder.System.TaskLedger.selection	L2	theorem	integration	Separate exact recoverability from refusal on a conflicting pending image and ordinary edit handling without pending work.
+Coder.System.TaskLedger.stale_snapshot	L3	theorem	integration	Compare two snapshots of the same summary charge. Accounting agrees while the pre-installation completed count differs from the visible value after repair attempts.
 Coder.System.TerminalRecheck.Check	L1	type	integration	Distinguishes the action grant, in-memory binding, path sample and ghost epoch at one host action.
 Coder.System.TerminalRecheck.Controls.binding	L3	theorem	integration	Tests action mismatch, agent disagreement, independent live and saved route and connection changes and final workspace checks.
 Coder.System.TerminalRecheck.Controls.boundaries	L4	theorem	integration	Contrasts cancellation polling order, valid posting after interruption, skipped shell counts, goal limit and missing permission.
@@ -9229,6 +9296,7 @@ Coder.codexLogin	L1	definition	uniform	Classifies each supplied account attempt 
 Coder.compaction	L3	definition	uniform	Threads summary effects into spending authorization, replacement and conditional main call accounting.
 Coder.compactionTotals	L2	definition	uniform	Tracks costs and cache totals through ordinary calls, summary work, resume and continued use.
 Coder.configMigration	L2	definition	uniform	Exports the layered migration cases without adding a separate runtime contract.
+Coder.consoleReturned	L3	definition	integration	Compare four returned tool error schedules including completed visible text and concurrent cancellation.
 Coder.contextGutter	L1	definition	uniform	Applies the wrapping and first-line gutter policy for a fixed context notice at several widths.
 Coder.continuationReplay	L3	definition	uniform	Exports the cohort-sensitive price and action predictions, not an executed provider history.
 Coder.controlPool	L1	definition	uniform	Checks ordered control reports for omissions, duplication, failure and the empty case.
@@ -9327,6 +9395,7 @@ Coder.manual	L1	definition	uniform	Computes permission and manual delivery with 
 Coder.markedProjection	L1	definition	uniform	Tests note acceptance on individual user exchanges with a supplied character-based estimate.
 Coder.milestoneBudget	L0	definition	uniform	Tabulates division for example totals and prompt counts.
 Coder.milestoneGrades	L1	definition	uniform	Exports the local grading examples without modeling coordinator execution.
+Coder.missingTranscript	L3	definition	integration	Compare twelve saved-prefix schedules across untouched, malformed and missing transcripts.
 Coder.mixedRecovery	L4	definition	mixed	Enumerates the staged mixed recovery profile for both controller labels and three loss cuts.
 Coder.mixedRestart	L4	definition	integration	Compare explicit restart outcomes for each real controller and cut.
 Coder.mixedRuntime	L2	definition	integration	Project runtime callbacks for each interpreter allowance and a large-limit control.

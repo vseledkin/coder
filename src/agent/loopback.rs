@@ -371,7 +371,14 @@ impl<'a> Local<'a> {
                 let turn = self.turn.take().context("Missing reserved turn")?;
                 let usage = self.usage.take().context("Missing reserved receipt")?;
                 self.reservation = None;
+                s.check_pending_owner()?;
                 s.finish_turn(self.http.route, turn.items, &usage, false)?;
+            } else if self.control.interactive
+                && self.control.acp.is_none()
+                && let Binding::Borrowed(s) = &mut self.binding
+            {
+                s.check_pending_owner()?;
+                s.defer_unperformed()?;
             }
             // Non-goal reservations retain the existing recovery path.
             return Ok(());

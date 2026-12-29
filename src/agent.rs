@@ -271,6 +271,10 @@ fn request(
         RESPONSES => {
             let plan = crate::transport::uses_plan(http.store, r);
             let body = responses_body(http, history, instructions, tools, plan);
+            #[cfg(test)]
+            if let Some(data) = tool_cut::returned::reply(http, &body) {
+                return Ok(ProviderReply::Responses(data));
+            }
             let header = http.cache_key.then(|| http.session_id.to_string());
             http.request("/responses", Some(&body), header.as_deref())
                 .map(ProviderReply::Responses)

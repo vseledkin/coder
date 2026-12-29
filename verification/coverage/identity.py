@@ -14,7 +14,7 @@ HEADER = ('axis owner scope generation reuse fork invalidation preservation rust
 AXES = ('workspace session revision goal_version grant_epoch turn sigil_visit logical_request '
         'physical_attempt tool_slot billing_receipt').split()
 # Independently pin the reviewed manifest: replacing a row and its digest is not approval.
-REVIEW = '0ce13a1185218e0066287660abd684e69acd414e7ef31096df2ef687f6596f72'
+REVIEW = '524c2bc1b309b85b6f1327e278c976726d42c9410f6fed2e2664744a41d31612'
 PATH = re.compile(r'(?:src|crates/sigil-runtime/src)/(?:[a-z_][a-z_0-9]*/)*[a-z_][a-z_0-9]*\.rs')
 NUMBER = r'[1-9][0-9]{0,8}'
 SPAN = re.compile(rf'({NUMBER})(?:-({NUMBER}))?')
@@ -170,10 +170,10 @@ def probe(data, lean):
                          ('review drift', '58')]:
         reject(reason + ': workspace', edit(8, 'src/console.rs:' + span + ';' + fields[8].split(';', 1)[1]))
     # Challenge a distinct body line per axis; preserve names, declarations and all other files.
-    cuts = [('src/console.rs', 58), ('src/session.rs', 734), ('src/session/shared.rs', 31),
-            ('src/goal.rs', 91), ('src/console/bash.rs', 155), ('src/agent.rs', 838),
-            ('crates/sigil-runtime/src/lib.rs', 586), ('src/agent.rs', 962),
-            ('src/transport.rs', 844), ('src/agent.rs', 1276), ('src/session/billing.rs', 73)]
+    cuts = [('src/console.rs', 58), ('src/session.rs', 759), ('src/session/shared.rs', 31),
+            ('src/goal.rs', 91), ('src/console/bash.rs', 155), ('src/agent.rs', 842),
+            ('crates/sigil-runtime/src/lib.rs', 586), ('src/agent.rs', 966),
+            ('src/transport.rs', 844), ('src/agent.rs', 1280), ('src/session/billing.rs', 73)]
     for axis, (name, n) in zip(AXES, cuts, strict=True):
         changed = source(name).copy()
         need(n <= len(changed), 'invalid probe cut: ' + axis)

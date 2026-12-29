@@ -78,14 +78,19 @@ impl Session {
             Err(fs::TryLockError::Error(e)) => return Err(e.into()),
             Ok(()) => (),
         }
-        let path = fs::metadata(self.dir.0.join(".state/session.lock"))
+        self.check_lock()?;
+        Ok(true)
+    }
+
+    pub(super) fn check_lock(&self) -> Result<()> {
+        let path = fs::symlink_metadata(self.dir.0.join(".state/session.lock"))
             .context("This session was removed while the prompt was open")?;
         let held = self.lock.file().metadata()?;
         ensure!(
             (path.dev(), path.ino()) == (held.dev(), held.ino()),
             "Session lock was replaced"
         );
-        Ok(true)
+        Ok(())
     }
 
     /// Load completed turns, pending tool results and usage as a single unit.
@@ -115,6 +120,8 @@ impl Session {
             // transcript before another input advances the generation or a
             // summary replaces the last billing ID.
             && !before.recovery_required
+            && !self.checkpoint_failed
+            && self.published.is_none()
             // Equal-length edits can share an mtime. Compare against the last
             // load or write, not a snapshot taken after the previous turn.
             && super::stored_prompt(&self.dir)?.as_deref().map(super::prompt_hash) == self.prompt_hash

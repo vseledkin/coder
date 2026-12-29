@@ -479,7 +479,7 @@ src/agent.rs::perform	-	c80cf24c6c5bca4d1a558fe82a8cecf7d92f57d144bea39fb48cc665
 src/agent.rs::prepare_context	-	634003a65c92b288e69f4a99198fc486ce759a90ad6bf48f625b5d00177c58ef
 src/agent.rs::preview	-	b122b65cc19987f53368ab898126d6bb154a27daa934dbac3ba983c51e7f6662
 src/agent.rs::reply_text	-	e601ed5f40f313f3bb619d309bfe7e4c838c6986b0e45103f70364c3cb6ffd6f
-src/agent.rs::request	-	2e3be58e7f30fca520c4f01ab632479cd7d8392eadc27213550ed57a97f94282
+src/agent.rs::request	-	311dcb9f45c1e3306e7e85a93c912ed59b7eb7e26239b5c2f37ae81eee48fd59
 src/agent.rs::reserve	-	1327d35fb2d56f5f046219c62e6c1a5677492acaf29c3b538368c7b7143a0940
 src/agent.rs::responses_body	-	91dfcb2375f832d437a65cda523e6eb5b362e99aacac9f8d8941edde39ce4c49
 src/agent.rs::run	-	bafd9ba3d4e169cda36b728f231566830f19a74ef4613bc704659365adfc3e68
@@ -540,7 +540,7 @@ src/agent/context/core/tests.rs::pair	-	ecd7354c6b308279b687617516e66418536bdcb8
 src/agent/loopback.rs::<Local < \'_ > as Adapter>::perform	-	fac04f05ad496fdd51718e1147b51c619237759d83ebd8bf30298aa7e4b74253
 src/agent/loopback.rs::<Local < \'_ > as Adapter>::tool_grant	-	d77a0c1aebc169be355a60bf018470e2647151c380b3e6893629edfe0bc1aa36
 src/agent/loopback.rs::Binding < \'_ >::session	-	52b65cd9c408fc510a3f4f6fa4f0a5aad5cccdc899ca634d84ba146100b73508
-src/agent/loopback.rs::Local < \'a >::account_pending	-	629aaeff61a67c7598a69349e6229965e97db6bf54a0bf9b44c6f56d1526a52f
+src/agent/loopback.rs::Local < \'a >::account_pending	-	95e72b51c1468ec9c1d9811dd793802b5ac4d55dacf33e1a192bd39dd14419a8
 src/agent/loopback.rs::Local < \'a >::apply	-	cb9b680289d82fe320a182af37c1319d2bbac8c0db58ec500c7aead6ca909bda
 src/agent/loopback.rs::Local < \'a >::drain_continuations	-	369b1f51dadf7cd8cbbdab61f225a04873e83a9f7925ccc3a640d53d4aa8dc49
 src/agent/loopback.rs::Local < \'a >::new	-	8b65b97375b90b50160f560188e3ff13b7f8e766158783e8ff4336b88dca30d1
@@ -633,7 +633,7 @@ src/agent/planner.rs::run	-	e7b189c175529a5836d524ea969f7a915d003f6fc4ce79c5b197
 src/agent/tool_cut.rs::<Process as Drop>::drop	-	acd55ffc5170893e6142e6dfc426aff1d6e272a415048ff7d7b1dc57de979aee
 src/agent/tool_cut.rs::Host::directory	-	77ceba93af23ea9586dec5d8d16a1944209683ebbef266275e7ba06d0baec9a2
 src/agent/tool_cut.rs::Host::print	-	bbcfb12e0175ee2e3e32bd07f400dd47b8b583b3815595f9113bf1221a3413a5
-src/agent/tool_cut.rs::boundary	-	294a98f0d52d750071821d876176ddd56f7c3a49a54c994df4b3adcea015d37b
+src/agent/tool_cut.rs::boundary	-	345517aaca81ac4fadc3ed21423cb321afda8b27652e5a9e35d530cd7e7fc0ad
 src/agent/tool_cut.rs::call	-	49276a68ee5f680896afbe4a61a08331036ebb06df80c3db363ad2345c3e47e8
 src/agent/tool_cut.rs::dispatch	-	a598dac1d0c0b610d262f5690006ddb6714c0031a29ddc2b4f9ae966cabf0eba
 src/agent/tool_cut.rs::effects	-	b16a355d388f34f86dfe9e5cbd6fd8cf388e86ea6c2859e69b0b5d28664fd08f
@@ -697,6 +697,18 @@ src/agent/tool_cut/goal/dirty.rs::dirty_refresh	test	258eac63edfb0d98cc146423260
 src/agent/tool_cut/goal/dirty.rs::exercise	-	1e01cc133d5214d4f35a7e0cf8b0c424476b0421d331a2f72ab8fc05534423a2
 src/agent/tool_cut/goal/dirty.rs::first	-	29dd91f0f0ca3cfc1d9e0376d1238769d830b408fee33875ea120add018982ca
 src/agent/tool_cut/goal/dirty.rs::number	-	184bd5bdfa24a0a1b6c52ad3e82a667c679b698e8c6fc974983d7406ceb5361f
+src/agent/tool_cut/goal/missing.rs::Trace::id	-	b01e8490875fdbeebc9f2651dc67036ec63ab7df08fc4c94b265ac7b9b381746
+src/agent/tool_cut/goal/missing.rs::Trace::items	-	22ca7b872d7f9142fcb71f137c7f829935d6f44843a15c124053f3decb30b433
+src/agent/tool_cut/goal/missing.rs::Trace::sample	-	ead5bd20474b6f061cb4864c06202d16f4e4d69cde8d0d1dccf495d78fead686
+src/agent/tool_cut/goal/missing.rs::digit	-	67b1532b0a7ca3ad578ad210ceefa25c2f35b6d303fb6da562cd85e6d5ee60c7
+src/agent/tool_cut/goal/missing.rs::exercise	-	7ea35d3bd2577685a74765a904fbb9be61f27bff19346c8e0d8c7638dc5ddfb8
+src/agent/tool_cut/goal/missing.rs::image	-	1ceeb4f9aa18d0e48f3580668af9428be99057e06ae5d2733466097fa6f25bac
+src/agent/tool_cut/goal/missing.rs::interrupt_append	-	eef11b22994606c4ea073e7b302c401935b56f5ea59e2834602189beae63ca4f
+src/agent/tool_cut/goal/missing.rs::missing_transcript	test	6c3bc4042d3d16adb964ca9646d4bb61c28db15f295232f37ae1498511dd41f1
+src/agent/tool_cut/goal/missing.rs::number	-	184bd5bdfa24a0a1b6c52ad3e82a667c679b698e8c6fc974983d7406ceb5361f
+src/agent/tool_cut/goal/missing.rs::resume	-	923c5468ddf9eeea4e97ea99ad35ac6d4642f908841463d3a6ee7369633dc9d7
+src/agent/tool_cut/goal/missing.rs::seed	-	d54b374dad96a1cc6853a3129002a10e3ca955be856f3ec1016d8bf2b6a40871
+src/agent/tool_cut/goal/missing.rs::unverifiable	-	4b96626c190e38caea62e28f0b6772a70817af64960c39983ce24f1f26ad95f8
 src/agent/tool_cut/goal/mixed.rs::History::dispatch	-	948a6e1824a4c59bcf4f5828587ad98b6aac690a859f47b2c2e9f2f479971edc
 src/agent/tool_cut/goal/mixed.rs::History::sample	-	f2c6411ad652522738f3168ac4be6b089022a0a20a6804b5953630004350aa69
 src/agent/tool_cut/goal/mixed.rs::Image::billing	-	3478622e01dea4ff7d3df861528e2a95982a08f25e6a50f810ec08b8c5beac6e
@@ -720,6 +732,36 @@ src/agent/tool_cut/goal/mixed.rs::restart_attempt	-	2657178887ff97df38b24569bfa5
 src/agent/tool_cut/goal/mixed.rs::restart_post	-	d791dd7610851b4e5fc4f4b6cef65674df44d3fa42cb261ad44a0213a694ab60
 src/agent/tool_cut/goal/mixed.rs::update	-	fc5d2f1f9520280b69442eed4f93f466d093931bfc012b489a5d8d551a33bf8d
 src/agent/tool_cut/goal/mixed.rs::usage	-	9209712f397faeeafb120b05760e7a42dffc3148a91eb570e2798dd8c491a54f
+src/agent/tool_cut/returned.rs::Arm::hold	-	8bcc3d05c3c73bf403ebb6ee4254c49eebcc57149686b6b4c693bd1c38f959c0
+src/agent/tool_cut/returned.rs::Block::check	-	a52c12e174453b7e40aafd674ad0f34887903d50b02a7de32c575b16262aa231
+src/agent/tool_cut/returned.rs::Block::install	-	feed880d9ac6a3b4641e405cafa6a5682d58119060b8015c04b304612ca918b6
+src/agent/tool_cut/returned.rs::Block::restore	-	364e5578f9f032cc7a1fa4224be2684537f953fc3cfe978b846e16e30c62c68d
+src/agent/tool_cut/returned.rs::Console::open	-	587c87b24499c3335766f5e0434e63809f10ca415b360ce7d56ba2e6b7d2af3e
+src/agent/tool_cut/returned.rs::Console::quit	-	2aafde74493b67b4444e4c752837b03f9c3a8058839b904b647d5eac680d48bc
+src/agent/tool_cut/returned.rs::Console::send	-	9c70f3e4e828ae64012e1589893b930487f9de01510b64bf221f3137b14f51a0
+src/agent/tool_cut/returned.rs::Console::until	-	bbebbc8b177aca37ed875236636b2bca289f90c80332684dd41a1806442bea0a
+src/agent/tool_cut/returned.rs::Record::freeze	-	fcd914048513261f17a7e068ccd7227657d2b0ab4c41e0c32013ff339820a843
+src/agent/tool_cut/returned.rs::Record::lock_code	-	5c1889c6d10058af2f857c7cc864ed202f756989f2a328539870650ab93b7517
+src/agent/tool_cut/returned.rs::Record::pin	-	69605b33f1fd1450cfb52e119cf67b3865e3b4e89e6164131235baaf3d6655a9
+src/agent/tool_cut/returned.rs::Record::sample	-	8503f060b7768882c441e906121065a917dc0a95ee372f37a62107b5c593bbe3
+src/agent/tool_cut/returned.rs::before_stop	-	67dda28d3c5645777ebadeba7b415e1c9943bfa25b916dfa174eae40cbfdfd29
+src/agent/tool_cut/returned.rs::boundary	-	e754dea1b190c9bd9f90a0139feadd45de4459581f3d7106671b9560dd843a30
+src/agent/tool_cut/returned.rs::call	-	e1e42a05eaffc03abd560197da64c2478af7561ad1f50e5d3e4b0ed688cd5470
+src/agent/tool_cut/returned.rs::code	-	c81e1122b4c575fcc63a678f24a316075203e3334624b2711ee2c6afd4f593cb
+src/agent/tool_cut/returned.rs::console_returned	test	01bf3bae14b7973fce5c2a60157a05433f633602a055704b9a13a10721ecd2a0
+src/agent/tool_cut/returned.rs::digit	-	db58783f2f52feb144f063d506f9db7440efeee446d6914deafd893a4d2ab4ef
+src/agent/tool_cut/returned.rs::empty	-	1fb0c6d9bc96ff165c8219bea7912825de936d038aa49195f147a16cef377e28
+src/agent/tool_cut/returned.rs::error_text	-	5c66ab801539f35ad05cce8b3c0805bcf14d404c9566e1a6d91826c8ec4485ad
+src/agent/tool_cut/returned.rs::exercise	-	90231c99b67628fcc49cddf6e50c681b942c3a96960f2181d1b1ddcf6ea98bb3
+src/agent/tool_cut/returned.rs::folder	-	3ed0c68346fd23286360f55552c8c9baa9fc4af5a95b5067e34ee0f3ffbb3e88
+src/agent/tool_cut/returned.rs::identity	-	8abc0484408cb221e39309a49e1dcf5c5c314cc01ae67965a7b585669bfd740d
+src/agent/tool_cut/returned.rs::message	-	d11e728927242415e2a8f39191fdcbdbfffeebe185254ce647c80a37168b9747
+src/agent/tool_cut/returned.rs::missing	-	9a6e53302c75bbf385155f6d29b74afa755b119074f3b1b45e2c0bd7039077ee
+src/agent/tool_cut/returned.rs::n	-	3a5871b647680a70d512275b13b0449fc74e44a5c59d90122074bcd8d3547730
+src/agent/tool_cut/returned.rs::reply	-	9388592b832270165da73d73b139e63a0418e886926d0fece599634e5f3dfdef
+src/agent/tool_cut/returned.rs::split	-	321e7c101dc7193b3543b107f059ca499ae5e00a3df9da2b74b039af792e246a
+src/agent/tool_cut/returned.rs::usage	-	e4c3e3b4dba7c138926bb530bd2d1ec33b75bf93cdde3cfb9b03d1c6d800902b
+src/agent/tool_cut/returned.rs::worker	-	4d785dd9eced4f6f830e8d3650e3e2ff575ec2641a8ae17cbda632120fef5679
 src/anthropic.rs::cache	-	5d734c18c6371398c8dd0b3f2b5ac34afa439d280d32492bf5545aaa60344bf1
 src/anthropic.rs::foreign_image	-	2006e7808ef9bd7c2c37c29c8dd99c6787db66089b0202a6845e9606b4c57dbe
 src/anthropic.rs::inline_source	-	8c6ae3263ef9c17234f3f4858cf6d2f27e5687c09ab23e407ec9dd1f630493e4
@@ -977,21 +1019,22 @@ src/config.rs::settings_for_update	-	ed0ea3e866cbbc389511637f3e9d90afc47de9e9d56
 src/config.rs::switch	-	44305f62482f9e9e9a36c021f09f20aabab2339cd18a58720abaac3683c74be8
 src/config.rs::switch_profile	-	5ec3278f86139dbdd19bfa651c2cbcfe27033ffe626bdb61c518c1ce6634e5f4
 src/config.rs::valid_place	-	ba8ca37c9413543f9a1c3beef6af4ed8c4dfa2f0213830f03ecc09b427a3cb7a
+src/console.rs::<RecoveryRequired as std :: fmt :: Display>::fmt	-	6cc69af6193a19fcff32d749f37012da993cba39c766e4fba17fc3ac7f15b0dc
 src/console.rs::Console < \'_ >::apply_connection	-	dbb5c5cd7f3d086307aef2bff8131f7592712df9d4494c627a45bb44bdbf5f7a
 src/console.rs::Console < \'_ >::fresh	-	443317963d5e97c5eb8e9bc5e73f2d3841ce75dcca049f7ce03c6f295e80219f
 src/console.rs::Console < \'_ >::login	-	7156da60e91e6b27a4685f6a59b3e891e2fc3ea31530a828e7bfe8810f7206bb
 src/console.rs::Console < \'_ >::new_session	-	18fa72ce9225e84bc8799749417f0ae60c7175dd374a41a16969b57e6d80a278
 src/console.rs::Console < \'_ >::slash	-	9c9c829e0490287a1c7f3324ab9fec8e06d6715c84bc81c8caa06cb961a06b88
-src/console.rs::Console < \'_ >::turn	-	0ea563faf9dddd37da21be9a7cfc8b9246cd7a6375d37e94c18a93c78799f44e
+src/console.rs::Console < \'_ >::turn	-	c3610961c30949ee6a5edfa29af50b8053916b0979485b83ceecf4faec5f486a
 src/console.rs::is_command	-	52cd2ca423b40f984f7b2c704f87b674cd9fab5fbbbe9c2427b03c439e799640
-src/console.rs::run	-	b04ef49cb75c4791482d6592d9876eb94ea1a73078f70c05f89b3b9e3c5ec4c9
+src/console.rs::run	-	dddb85b5eec49cf3640367ff8fcee20b989f34acfd489ae0d03e76b84e54fe38
 src/console/antigravity.rs::Active::select	-	859d976eac76728d9a5731390ccea89f843c593eacd72e5ea9f6edbbbfa95530
 src/console/antigravity.rs::Console < \'_ >::external	-	e0c50ea40852c599bc95fc2762dd0673a7b557e837875ca3ce4105a33177ff4a
 src/console/bash.rs::fingerprint	-	3d5ce71cad495986217469f2fd83ec27501345a19a167a3dde17c436bde1b1c9
 src/console/bash.rs::grant	-	fb8a25f4d1bae38eb75bcd81874d874d48c3ed04590dcdcc09ac8aeca80be1d8
 src/console/bash.rs::resolve	-	4f58d51b8afced2e4a7c56c68f37368e3685d166be0a78813e4d5041d6d9f42f
 src/console/bash.rs::tools	-	8d1ff6ae404814bac9cf4c910c98d7a53bf4eac75571de9cc259b33821d878d3
-src/console/goal.rs::Console < \'_ >::goal	-	ed5fe0c52eff05aa0608b90e7a19996bc54a302ebefec140e0d5c61cc8dd6afd
+src/console/goal.rs::Console < \'_ >::goal	-	f9d3120fd356d9c5b75fb20cd5f29ecf283262dbb13fcc3f022f6d527923115b
 src/console/goal.rs::replace	-	3635ba8725386aa391c0b57ceea7c881daf413847027ecba4d0b5c3b04a671f3
 src/console/goal.rs::save	-	bf94a1d666e095b864837d40636adf91a581848ef2c630b23f25a3406160364c
 src/console/goal.rs::show	-	57d89a24fcdecf2b7ae6ad5e4b4a44e7aae253830e562c144b311adb4578fec4
@@ -1414,31 +1457,33 @@ src/sdk/google.rs::google_ready	-	904966800345fdf9e40d2d5823ae52cf6aceedb30b61bc
 src/sdk/google.rs::named_file	-	0c9af1a7ac29ec88c5862aa2aec78f0fa344615b1a816e74ba2efb353c1efa52
 src/sdk/google.rs::vertex	-	cd6a14d20e72d9183e30aac180f579612c5d7153c7c265564cc7e91427d3e131
 src/session.rs::<SwitchFailed as std :: fmt :: Display>::fmt	-	e17b6ce65415c08b784980a18eff14bbe8050e76e5c0598c124588e39848f007
+src/session.rs::<UnverifiedPrefix as std :: fmt :: Display>::fmt	-	6cbc2112abbdfee8bd8123ca1e997247bc7b50d107d0bc6a8aa17744fcca49c8
 src/session.rs::Migration::save_offsets	-	9adfdb173d98c0b7c18cb759ef2a958afa407eda69d201f40ae4fe3c4fda3b0b
 src/session.rs::Session::account	-	1715e709a9831fcaf126fcdfec4c5b3e88f65b3d92f047cf3b1643913dfbd33e
 src/session.rs::Session::apply_run_options	-	db31806ac117d762141b52cce7d64262b61a1d303d136fbd9788d8591bd208a7
 src/session.rs::Session::change_connection	-	7e85040339be5fa1bd255931367835bf7310f5ece24c76f9c6f093618965ed35
 src/session.rs::Session::change_effort	-	75440fabe6766f80488569cf2fe66262de279ddd975c6ddab6b368eae6443531
 src/session.rs::Session::change_model	-	fd9992de43a805a457a258b4ff50969f49838442b114493d3a6b5960a217611f
-src/session.rs::Session::checkpoint	-	7e24faad915fc0c1a6c22a8d63530379afad9502b9a40c6d20f4e678c25be1df
+src/session.rs::Session::checkpoint	-	42ee833d1aa5cf3285431558a7a91090597465f5b405728ce37d3f4b37526111
 src/session.rs::Session::discard_rejected_reasoning	-	ca9e192b7f54a2a47eb6872230dba095ed77ac980022047ae872d31b29d0e0c8
 src/session.rs::Session::discard_rejected_reasoning::strip	-	95d0ec64f2e105809c6e30afce4d630d74d0c4e24afeb48ac1384197730368be
 src/session.rs::Session::edit	-	7f50073a717e9a821d1d892f8e67751231e351964cc162b65e357ae22d75ae0d
 src/session.rs::Session::finish_turn	-	3d7795d5ebefddd5758c5130670862625f3ef0dbd7cb3cf2729db9bc5a1ab944
 src/session.rs::Session::fork	-	9872f5c67779132dfa9c0d971f81f5dad6893b1e0543436e8eebee9eb65b72b8
-src/session.rs::Session::load_shared	-	f6d34c95f18010eea9e67bbbf9595bc6f4db5ce20225e4e66a672639c63acf41
+src/session.rs::Session::load_shared	-	3e49de5ce3b7468e160f03aa2aeeef340fc7fac7138114c787df01376877661f
 src/session.rs::Session::log	-	4953919d9e002d4de26e303ff5c81ceb3dc1d07b97c738059f4213225460435a
-src/session.rs::Session::merge_turn	-	82717b337b07d80c0838c2a79bfe192a29492171824a0613c5542f7e873ef89c
+src/session.rs::Session::merge_turn	-	31725989115fb879779d1eff9a7e74d3dd44414c8b924ee6726d24fb13e81d5b
 src/session.rs::Session::meta	-	e7c7a956afe6cd88c5d64ca8dd25d5164a77c78254d5b21a8f1a0ac043f4d17d
 src/session.rs::Session::no_project	-	6537d6880d0013bb22fcbe215a1e827131be477ecd4ce6520b2dabe7ed08c928
 src/session.rs::Session::open	-	a72ddf97fe1f31f283ffbd982e0f7231dc1f4186e0614c0862ac3cbce8c8ed5d
-src/session.rs::Session::open_locked	-	86e4556a3386a0ad64c0695f6df8fcbe2970dadd1297eed00f8c03a488582c69
+src/session.rs::Session::open_locked	-	f0eb00ca917ed7b24c9451d90b46738af88b0462f1db18ff78d9f4902bc2f5c0
 src/session.rs::Session::path	-	09f959a84fb78a44ebb5e1b4fe282b35f350ea2f8b51dd8916e179c43173b8a0
-src/session.rs::Session::pending	-	8a8ca1fa692bf044a2e419a23be728d6c71f120705daddcbf6163cc51d4bc445
+src/session.rs::Session::pending	-	d07248b45b1d5dafca5f364bc2dae720f1dcc39ba44ffb1a756fa2f64c23aa57
 src/session.rs::Session::prepare	-	c034b3a7e86c5e86c784b65bc15fd17fd204bc63f6d7adf85170c7301a68de69
 src/session.rs::Session::prepare_edit	-	310e42c4e686096f8f3403725731d146d97976d48347ee277eaa1a2beda6b1de
 src/session.rs::Session::progress_reminder	-	9c297d4923dcb6bbcfd403cc8530fe73cbe5e4d13db43f8ddb74cbed421b4e5b
 src/session.rs::Session::project_sources	-	6ce17a7d34e68f51ab4b399a948f07c184823fff591df89c811d5e6868f1ea55
+src/session.rs::Session::publish_checkpoint	-	3e46b975ac2fb6630fdc401b17f8248c5f01f4c661b8251788dc65a7754987fd
 src/session.rs::Session::record_input	-	786d52a043e6c529ece7ce9ca77dba130ee0c7bf28455e2d427bc6bed9594c8a
 src/session.rs::Session::record_reopened_edit	-	cf192c0c08e0d2c0cad726a68db852a01d299153563cfd36054229fada1f1e2d
 src/session.rs::Session::record_summaries	-	92912256fe7a22d024f1a7256ace74ee5b01bb14ff20c4079eacacccf729b89d
@@ -1449,13 +1494,13 @@ src/session.rs::Session::remove_images::strip	-	17562af159afd57b4dbe76f7eb3ef5b7
 src/session.rs::Session::reopened_edit	-	b75f72ffad95691cb76a0d40e0712cba19a1b478db8c2cc3a2398255b7a94a8e
 src/session.rs::Session::replace_history	-	a40964ee5e9bccfaccc4efeae8a8e7fbf0811015ab5727513efee0101c6f18bf
 src/session.rs::Session::restore	-	caca97ef21800db9ae112bd82c3604f1188247c3b3e6c357c850965aaeb82a5b
-src/session.rs::Session::result	-	4649cff49c3067352dd09d31ffe0d7db8ceb769becba3f07466424b767cb4eaf
+src/session.rs::Session::result	-	d3e17cbfde1de22ea0f02e0f0493e18ff1c388760dbeff5962095b0f2100877f
 src/session.rs::Session::save	-	cd501d05b3dbb1ba91f40a68737d03dbae88785dfbb7fa1163f227819548c25b
-src/session.rs::Session::save_meta	-	fde54c7a189f64efdae75813ea9c96af059b99017bf5257cc75988d0f0f61fc7
+src/session.rs::Session::save_meta	-	41f44d939e4a4e81aa98943f0f99e97eaf68d3febd9c8dbb725225e245d02538
 src/session.rs::Session::select_model	-	3a58b9ba15b3d44531c4f55710ec63ecc5de1f27f6acaa1122cd544a02dd8a3c
 src/session.rs::Session::set_bash	-	5318038d2ca2351f675009ca20f7ecab504ca43b8d14734faebd0e59aa5c0458
 src/session.rs::Session::shell_context	-	cfd4d9e3affcd7c90a31cd76bc2db3d86059f3f654de7b99ad083250db010269
-src/session.rs::Session::stopped	-	54708db7bb6e2206d71930c67c4076c5f1e031facaf698a487466df6b72e91d2
+src/session.rs::Session::stopped	-	305c9cefe816923eae802502e8944abf10cd3a22d9dd8a39e9a03df7214055f3
 src/session.rs::Session::submit	-	6b23191a7f4c7e05bd5b00338cc55334d1c8497828faa3f23638e5e667d1e34e
 src/session.rs::Session::submit_queued	-	e89c232c4cb80b66c6c744162ac9df31cd601632e0bd01c0c31e25afff562871
 src/session.rs::Session::trace	-	c12aa54c50e01f49c923aece64cd8af4dd871a5487eac33924635fe5a9cc72b3
@@ -1520,13 +1565,40 @@ src/session/publication.rs::receipt	-	ec77d27554ef62a043306cb982c4c5e67da6a55c56
 src/session/publication.rs::submit	-	30b38efb0d5f5a713bc7087ebf2f00f08239fee11c0bbe783630504ab09319fe
 src/session/publication.rs::totals	-	27b83b03c6213b2ea8757da83ffa2192f9dd89ff47ae2888b021feb6bdf81066
 src/session/recovery.rs::select	-	87d3da0244b481bbe7b11ff7d5563de51d8aacb03a8f0fe60ee1c5605b3e1189
+src/session/returned.rs::Session::check_pending_owner	-	903c8f3fc4baac96255a4d61fb75f20f58206c9aff62d35131ae405319030839
+src/session/returned.rs::Session::defer_unperformed	-	7c9725478029938a3861bc14dc2777e6f07662556b6bd74ba80342c128303d76
+src/session/returned.rs::Session::publish_pending	-	5e61fc1119caf75535473d0e61573376167816951fe11eba4f3b332b434cc703
+src/session/returned.rs::Session::recover_returned	-	8bb40721f2893214257c1c72bc62d9658a4d28abd92392ea7283c549a66796d9
+src/session/returned.rs::Session::requires_reopen	-	d2ce2974401fa7cddd5c016012236572835e9408685bb78516b6a853fea15556
+src/session/returned.rs::owner	-	67e7c3c36a4a1f2e437ec16d1a359b1c3e747e70a3c809e9d2a4054d7d382b18
+src/session/returned.rs::task_checkpoint::fault	cfg (test)	a6cc94091fb4dee2d199b9bc7035531fac04d10961c7c958a6da1d49bdf6e979
+src/session/returned.rs::task_checkpoint::journal	cfg (test)	f85c50190c9ef495cef37f29791510f3dcd01ec022b3a35922a5c0fead078959
+src/session/returned.rs::task_checkpoint::ledger	cfg (test)	a0c95175e56415227cf405edff90cd0bb072a1103ab5cb775ff3bc540de4d8d4
+src/session/returned.rs::task_checkpoint::open	cfg (test)	d40d6abec0d2f66eca3240d85f68f2ddf2bc4c9e0d9531b3d156607f7eb668ef
+src/session/returned.rs::task_checkpoint::task_after_raw_install	cfg (test);test	2b1b188811df03b1fbe7f22ae3f39245dfa35144d7327fe0715888e8b7f58d98
+src/session/returned.rs::task_checkpoint::task_before_raw_install	cfg (test);test	ea2dcbbb9b8f82e1fe05f21dda530c8462157ff1ea41c49886cfde87671a8629
+src/session/returned.rs::task_checkpoint::task_conflicting_transcript	cfg (test);test	b7f0a4ec9d9cc14c9d572e719df14ff2106ca45cb09d6a04816e0dfa37cdfba1
+src/session/returned.rs::tests::direct_checkpoint_failure	cfg (test);test	f34ad0fa23d3167200a1d6ee41e102604678e80138e615b8e354a0ffcd9f64b1
+src/session/returned.rs::tests::fixture	cfg (test)	2cc3038b29c92d7c77a36093b41893d4cc5b3d75f4e8026fa5342220825df7dc
+src/session/returned.rs::tests::held	cfg (test)	975a6051dd418896767e3b4fd2fba94048a9a4711bee476879afb9931ad473ab
+src/session/returned.rs::tests::image	cfg (test)	4223f19ac29674d5d34ec82a550b7c01430221838963cd09f991703b6e2a1790
+src/session/returned.rs::tests::partial_account_requires_fresh_owner	cfg (test);test	8b3128b5e6a46291467e0542e1ae32eb478899ed22ab20d2fcedd25f6e673674
+src/session/returned.rs::tests::postings	cfg (test)	546ecf36038318bcf5c8fac08738404702652f10edb5bba8b38311bdade40dcd
+src/session/returned.rs::tests::publish	cfg (test)	f203a3897d498f8471086bf3a999bfc70f4e6f282b2783759c35987816932570
+src/session/returned.rs::tests::read	cfg (test)	46ff224c900034ac9efedac32719103c28f685d1aa29641dde91591e5a2e6459
+src/session/returned.rs::tests::refuse	cfg (test)	22922371c3239b9db4d01ae49b5375804c3d915706c79be1072fcb0284eb573d
+src/session/returned.rs::tests::refuse_changed_evidence	cfg (test);test	9c6153ef62282145cb70bc9caf7e9b2c12d5a4e94e0efe96e5284c93fbdd02ac
+src/session/returned.rs::tests::reload_published_prefix	cfg (test);test	9ce8817f842bba51843153e19650c3ab782a08c965decc03d244134f75637009
+src/session/returned.rs::tests::settings_before_reservation	cfg (test);test	516e71d6c16f161e995b4e830edb8a1d0d1184ebbad99fd9fce8d662881979a3
+src/session/returned.rs::tests::settled	cfg (test)	9de20098a25575caf05a9bf0a2f6cf2d5b663db1fa9ae02544d1128ea263ec94
 src/session/rewind.rs::Session::check_rewind	-	90f11f68eacf4ce06258246fd3da48ea672e053572b6183b43808b362cc09ad2
 src/session/rewind.rs::Session::rewind	-	31129157bc0c4d26fa253f16f60466179433c64cc2cbbc3e1eef26745a36a531
 src/session/rewind.rs::Session::rewind_points	-	d0dcd31a7fa41ffbf38eba99e463ebecb4f220613b61368aa2d0597577bc6ba3
 src/session/rewind.rs::Session::rewind_target	-	b4556f6fe180e71c6a50d45c84f7ff84b6eeffb5ac062387aa2b3d53b58f4566
+src/session/shared.rs::Session::check_lock	-	b6057245ac0f19d295c5bf8cd6fbde1ea938da1fc11d769689a71f89a2612622
 src/session/shared.rs::Session::idle	-	4462f70e0f5b5ce6d748ed3b33a5b03dc8ce9b28afb6315c4af8b465cd78139e
-src/session/shared.rs::Session::reclaim	-	1ece92a02c84be9ce3d46d1339917d652db93d8875909a1706d045f45f644b15
-src/session/shared.rs::Session::refresh	-	ba8e52303fe5c471a4b6b273e9d377ae28d5d5e312478ed0a606f43ae30918d8
+src/session/shared.rs::Session::reclaim	-	a4a684ce85398f049fb0d61c3a4cee17a2a037c8cddd0e3cbe8a0eee1c0820cb
+src/session/shared.rs::Session::refresh	-	ff2babb33e6ca7732659a0667a4867ffa916e0cf1933a93322354abe3a34da49
 src/session/shared.rs::Session::suggest_title	-	404c1f113800a7c8bbed4d97fab68bd492d23a927933ccedea94894a08b200e5
 src/session/shared.rs::revision	-	3eb8e4e64adb6957545fcca005ccfe3c221f04b72879e5c25c9b2f5d4bba3203
 src/session/shared.rs::saved_config	-	255a5c87f18b99b915505bde8fa986b8476338d061dabe3a38c0803e621a0a41

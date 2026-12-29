@@ -30,6 +30,15 @@ run `dirty_refresh` and `checkpoint_refresh`. Keep the same revision across
 unlock and reclaim. Inspect the first gate, not just the final reopen. Compare
 raw usage IDs in order. Use `goal_refusal` for a route-only change.
 
+For [a tool error before cleanup](../verification/system.md#what-if-a-tool-fails-before-console-cleanup),
+run `console_returned`, `missing_transcript` and `session::returned`.
+Check the exact saved result, not just totals. Compare the first prompt after
+failure with two reopens. Never infer that an interrupted tool had no effects.
+For task checkpoints, also run `sigil_full`: compare completed compactions
+as well as charges. Reporting an error must not retry the failed save.
+`task_conflicting_transcript` checks that a conflicting edit cannot cause
+recovery to discard a paid result behind unchanged totals.
+
 For [Chat retries](../verification/system.md#credential-changes-during-chat-retries),
 keep one credential selection per `chat_request`, not per body. Check both
 `gateway::retry_identity` and `System.ChatAttempts.bridge`. A local trace slot

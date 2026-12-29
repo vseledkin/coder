@@ -1059,6 +1059,93 @@ console error handlers, a failed first checkpoint write with no recovery
 file, migration, or another I/O fault during recovery. The terminal fixture
 uses local peers and successful writes. None proves provider-side billing.
 
+### What if a tool fails before console cleanup?
+
+**Recover the published reply before changing the goal or saving an
+interruption note.** A returned error is not a process crash. The console
+still has a writer, and ordinary error handling can change the saved state.
+[StopOrder.before](Coder/System/StopOrder.lean) shows two distinct failures:
+parking first can leave goal usage at zero despite a lifetime charge; saving
+a note first can advance the transcript generation past the pending reply.
+`after` proves that settling first preserves the posting, the merged result
+and the original goal debit at all six modeled cuts, with or without the note.
+
+[The writer](../src/session/returned.rs) remembers the last *successful*
+pending write, not the latest in-memory tool result. It checks the held lock,
+chat and directory identities, generation, saved metadata, pending bytes and
+unposted billing ID. Automatic reload also checks the route and console
+settings. A failed checkpoint fences that writer even if no checkpoint file
+was installed. A refused interactive Sigil reservation without a goal can
+remain pending instead: no note may replace its generation. An unsafe
+recovery returns an error rather than authorizing more console work.
+
+[StopGuard.custody and settled_once](Coder/System/StopGuard.lean) link
+successful guarded reload to the stop operation and another passive open.
+The proof uses equality tokens for the sampled images and assumes an intact
+interrupted job. It does not derive the checks from Rust, prove hash
+integrity or cover substitution between probes. A refusal does not establish
+that a partially completed reload left disk unchanged.
+
+**Reporting a failed task is not a second save.** A one-shot task can
+report an error or interruption to its caller and journal without writing
+partial text, a result file or fresh metadata over a failed checkpoint or
+unsettled tool reply. This does not make that writer reusable. After the
+transcript replacement, task saves publish the matching metadata **before**
+refreshing the rollback copy. Ordinary chat saves still write that copy
+first. Both keep the checkpoint until both files are in place. On reload,
+the staged image takes precedence when the transcript is absent or matches
+either expected image.
+
+[TaskCommit.framed](Coder/System/TaskCommit.lean) separates diagnostic
+writes from the four recovery files. It allows any finite sequence of
+interrupted local repairs before a successful one. `gate` compares the two
+orders for one appended item; `no_authority` rules out a send from the
+parked projection. [TaskLedger.retained](Coder/System/TaskLedger.lean)
+composes installation with summary accounting and a route change. Equal
+charges alone cannot detect an old completion count (`stale_snapshot`).
+This slice assumes atomic file replacement, isolated diagnostic writes and
+supplied accounting snapshots. It excludes pending batches, migration,
+external edits and competing writers. The separate `sigil_full` cases
+exercise a failed rollback refresh and a failed tool-prefix write in Rust.
+The [task checkpoint tests](../src/session/returned.rs) obstruct transcript
+or rollback replacement, with and without a pending tool reply. They check
+both error and interruption handling against the bytes left by each failure,
+then reopen twice and require one usage event, one copy of the tail and
+no outstanding checkpoint. These eight schedules are Rust tests, not a
+proof about arbitrary pending batches.
+
+**A charge can survive the loss of the tool result.** In a separate
+`task_conflicting_transcript` regression, a failed rollback refresh leaves
+the new ledger and an older backup. If the transcript then changes, taking
+the backup and deleting the supposedly stale pending file loses the paid
+tail. `load_shared` now refuses the conflicting open before removing either
+record. The test tries both malformed JSON and a valid edit twice, checks
+byte preservation and restores the installed transcript before two reopens.
+`TaskLedger.conflict` proves the selection and repair rule for a committed
+checkpoint with pending work, using exact image identities. It does not
+parse edits, authenticate hashes or merge the pending file.
+
+**A missing transcript is not a new chat.** For a matching pending turn,
+[load_shared](../src/session.rs) reconstructs the last-good prefix and checks
+its serialized length, saved digest and absence of a pending edit before
+using it at the original generation. A fork must not rewrite the parent.
+[RestorePrefix.joins](Coder/System/RestorePrefix.lean) connects exact prefix
+selection to one-time recovery. `same_payment` shows why the check must also
+compare the result: the generation, spending and journal counts can agree
+while one recovery silently lost the saved tool output.
+
+| Independent Rust test | Inspect before and after two passive opens |
+| --- | --- |
+| [console_returned](../src/agent/tool_cut/returned.rs) → `consoleReturned`, 4 × 8 × 52 | A native plain console hits a real output-path error after `get_goal` starts, with or without completed text and cancellation. Check the original error, one 27-unit charge at equality, the interrupted slot, and whether the note follows recovery. |
+| [missing_transcript](../src/agent/tool_cut/goal/missing.rs) → `missingTranscript`, 12 × 4 × 32 | Intact, malformed or absent transcript, with optional earlier history and optional prior debit. Compare the exact returned result, backup, generation, original usage IDs and live transcript. |
+
+The pre-fix runs matched separate failure forecasts. The corrected runs match
+[StopReplay](Coder/System/StopReplay.lean) and [PrefixDamage](Coder/System/PrefixDamage.lean).
+The direct custody tests also change the saved objective or chat identity,
+change a cost limit before reservation, fail a later slot write and interrupt
+a checkpoint. These are local checks, not provider billing, arbitrary
+storage failure, migration or concurrent-writer proofs.
+
 ### Which request paid for this entry?
 
 **A request number is local to its trace.** A child can issue request 1 after inheriting usage for request 1. The [two-controller test](../src/agent/tool_cut/goal.rs) makes the child send a new prompt, holds the request while checking its owner and input, then returns HTTP 400. It observes the parent's files, the child journal, request trace, metadata and `coder stats`. The denied request is on turn 2. It creates a call start, but no usage, new stamp or tool invocation.

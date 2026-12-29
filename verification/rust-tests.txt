@@ -675,6 +675,16 @@ core agent::tool_cut::goal::pending_fork pendingFork
 core agent::tool_cut::goal::fork_ordinal forkOrdinal
 core agent::tool_cut::goal::dirty::dirty_refresh dirtyRefresh
 core agent::tool_cut::goal::checkpoint::checkpoint_refresh checkpointRefresh
+core agent::tool_cut::goal::missing::missing_transcript missingTranscript
+core agent::tool_cut::returned::console_returned consoleReturned
+core session::returned::tests::reload_published_prefix
+core session::returned::tests::settings_before_reservation
+core session::returned::tests::refuse_changed_evidence
+core session::returned::tests::partial_account_requires_fresh_owner
+core session::returned::tests::direct_checkpoint_failure
+core session::returned::task_checkpoint::task_before_raw_install
+core session::returned::task_checkpoint::task_conflicting_transcript
+core session::returned::task_checkpoint::task_after_raw_install
 core agent::tool_cut::goal::save_return saveReturn
 core agent::tool_cut::interrupted_tool sigilToolCut
 core sigil_manual::explicit_retry sigilManualSession

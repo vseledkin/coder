@@ -50,7 +50,9 @@ src/agent/tool_cut.rs boundary call directory dispatch drop effects events exerc
 src/agent/tool_cut/goal.rs capture capture check_charge configure exchange exchange_output files fork_case fork_driver fork_open fork_ordinal fork_run fork_start fork_wait goal_handoff goal_recovery handoff_snapshot interrupt invoke json observe ordinal ordinal_stats pending_fork pending_image restart restart_isolation run sample save_return snapshot snapshot
 src/agent/tool_cut/goal/checkpoint.rs checkpoint_refresh delta digest edit exercise items number sample submit versions
 src/agent/tool_cut/goal/dirty.rs digit dirty_refresh exercise first id number sample sequence state
+src/agent/tool_cut/goal/missing.rs digit exercise id image interrupt_append items missing_transcript number resume sample seed unverifiable
 src/agent/tool_cut/goal/mixed.rs after_boundary billing capture charge check_checkpoint check_journal check_transport child count dispatch generation goal mixed_recovery mixed_restart pair progress request restart_attempt restart_post sample update usage wire_items
+src/agent/tool_cut/returned.rs before_stop boundary call check code console_returned digit empty error_text exercise folder freeze hold identity install lock_code message missing n open pin quit reply restore sample send split until usage worker
 src/anthropic.rs cache edited_tool_images_are_repaired_without_changing_arguments_or_history foreign_image inline_source legacy local_image messages model_name prepare_blocks repairs_edited_blocks_joins_tool_results_and_preserves_the_original respects_existing_cache_breakpoints_and_skips_final_and_thinking_blocks results_only takes_system valid_source
 src/antigravity.rs call command event linked login models new open options permission prepare prompt remove_listing select supports unlink update valid
 src/antigravity/wire.rs drop next open pending send
@@ -76,7 +78,7 @@ src/compaction/boundary.rs eligible
 src/compaction/fingerprint.rs array digest scalar value
 src/compaction/graph.rs apply close forced manual new perform
 src/config.rs check_address check_copilot_settings checks_saved_deployment connection_label defaults deployment discovery gateway_config gateway_target identity initialize_settings matches_connection names new own permits_refresh preset read_line regional_service resolve_preset same_connection save_preference select_model service settings settings_for_update switch switch_profile uses_model_settings valid_place
-src/console.rs apply_connection fresh is_command login new_session run slash turn
+src/console.rs apply_connection fmt fresh is_command login new_session run slash turn
 src/console/antigravity.rs external select
 src/console/bash.rs fingerprint grant resolve tools
 src/console/goal.rs goal replace save show
@@ -126,15 +128,16 @@ src/receipts.rs observe write
 src/sdk.rs invoke login logout ready
 src/sdk/bridge.rs call drop fmt identity idle_timer invoke new request start
 src/sdk/google.rs adc_path cloud_config credentials google_ready named_file start token token vertex
-src/session.rs account apply_model apply_run_options change_connection change_effort change_model checked_meter checkpoint discard_rejected_reasoning edit finish_turn fmt fork hex instructions load_shared log merge_turn message meta model_defaults no_project note open open_locked path pending prepare prepare_edit progress_reminder project_sources prompt_hash read record_input record_reopened_edit record_summaries refresh_profile rejection_reason reminder remove_images reopened_edit replace_history restore result save save_meta save_offsets select_model set_bash shell_context stopped stored_prompt strip strip submit submit_queued trace transcript_edits user write_good write_prompt write_transcript
+src/session.rs account apply_model apply_run_options change_connection change_effort change_model checked_meter checkpoint discard_rejected_reasoning edit finish_turn fmt fmt fork hex instructions load_shared log merge_turn message meta model_defaults no_project note open open_locked path pending prepare prepare_edit progress_reminder project_sources prompt_hash publish_checkpoint read record_input record_reopened_edit record_summaries refresh_profile rejection_reason reminder remove_images reopened_edit replace_history restore result save save_meta save_offsets select_model set_bash shell_context stopped stored_prompt strip strip submit submit_queued trace transcript_edits user write_good write_prompt write_transcript
 src/session/attachments.rs annotate collect from short_path size_text
 src/session/billing.rs blocked_intent_cannot_be_revived_by_a_later_save changed_transcript_without_rollback_preserves_expenses commit_charge legacy new pending_recovery_replays_only_unfinished_work recover_billing recover_receipt reject_summary submit_summary summary_pending turn_commit_does_not_publish_a_result uncertain_summary
 src/session/edits.rs array_size change dimensions event image read read screenshot_insertion_is_distinct_from_rewriting_history size viewed visit
 src/session/pairs.rs missing repair_pairs
 src/session/publication.rs before_result dispatch drop events exercise history interrupted_before_result journal published read receipt submit totals
 src/session/recovery.rs select
+src/session/returned.rs check_pending_owner defer_unperformed direct_checkpoint_failure fault fixture held image journal ledger open owner partial_account_requires_fresh_owner postings publish publish_pending read recover_returned refuse refuse_changed_evidence reload_published_prefix requires_reopen settings_before_reservation settled task_after_raw_install task_before_raw_install task_conflicting_transcript
 src/session/rewind.rs check_rewind rewind rewind_points rewind_target
-src/session/shared.rs idle reclaim refresh revision saved_config suggest_title validate_progress
+src/session/shared.rs check_lock idle reclaim refresh revision saved_config suggest_title validate_progress
 src/session/task.rs append_prompt execute log run start
 src/setup.rs choose destination notice options provider sign_in sign_out trust
 src/setup/models.rs connection current current effective model revision same saved_keys_without_profiles_keep_distinct_billing_and_skip_ambiguous_hosts switch targets validate

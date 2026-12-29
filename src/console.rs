@@ -535,7 +535,13 @@ pub fn run(
                 if is_command(line) {
                     match driver.slash(&mut session, &mut route, &input, &mut setup_message) {
                         Ok(true) => break,
-                        Err(e) if e.is::<crate::session::SwitchFailed>() => return Err(e),
+                        Err(e)
+                            if session.requires_reopen()
+                                || e.is::<RecoveryRequired>()
+                                || e.is::<crate::session::SwitchFailed>() =>
+                        {
+                            return Err(e);
+                        }
                         Ok(false) => continue,
                         Err(e) => {
                             let cmd = line.split_whitespace().next().unwrap_or("");
@@ -565,6 +571,9 @@ pub fn run(
                 .turn(&mut session, &route, line, Some(&input))
                 .and_then(|turn| turn.answer)
             {
+                if session.requires_reopen() || error.is::<RecoveryRequired>() {
+                    return Err(error);
+                }
                 // The TUI receipt already displays a bare interruption. Keep
                 // any additional diagnostics, and never hide plain-mode errors.
                 let message = format!("{error:#}");
@@ -595,6 +604,17 @@ pub(crate) fn is_command(line: &str) -> bool {
                     c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_')
                 })
         })
+}
+
+#[derive(Debug)]
+struct RecoveryRequired;
+
+impl std::fmt::Display for RecoveryRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "Could not safely finish this turn. Reopen the session to recover before continuing.",
+        )
+    }
 }
 
 // Once logged, a failed model call already has its final JSON result.
@@ -705,6 +725,9 @@ impl Console<'_> {
         if let Err(e) = s.checkpoints.end(&s.dir, position) {
             ui_eprintln!("Could not save file changes: {e:#}");
         }
+        if result.is_ok() && s.requires_reopen() {
+            bail!("The turn did not finish saving. Reopen the session to recover.");
+        }
         let (status, summary) = match &result {
             Ok(text) if !self.control.interactive && s.resumed => ("replied", text.clone()),
             Ok(text) => ("done", text.clone()),
@@ -714,6 +737,18 @@ impl Console<'_> {
                 } else {
                     agent::stop_status(e)
                 };
+                #[cfg(test)]
+                agent::tool_cut::returned::before_stop(e, &self.control, status);
+                // Stopping can save an interruption note. Merge a published
+                // reply before that save or any change to its owning goal.
+                if let Err(recovery) = s.recover_returned(self.store, &self.settings) {
+                    crate::terminal::finish_thought(false);
+                    self.control.reset_stream();
+                    return Err(result
+                        .expect_err("failed turn")
+                        .context(recovery)
+                        .context(RecoveryRequired));
+                }
                 s.stopped(route, &self.control, status)?;
                 (status, e.to_string())
             }

@@ -398,6 +398,16 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session/shared.rs::Session::refresh", "-", "System.CheckpointGate.guarded", "checkpointRefresh"),
   ("src/session.rs::Session::load_shared", "-", "System.CheckpointGate.external_edit", "checkpointRefresh"),
   ("src/session.rs::Session::prepare_edit", "-", "System.CheckpointGate.stable", "checkpointRefresh"),
+  ("src/session/returned.rs::Session::publish_pending", "-", "System.StopGuard.custody", "consoleReturned"),
+  ("src/session/returned.rs::Session::check_pending_owner", "-", "System.StopGuard.custody", "consoleReturned"),
+  ("src/session/returned.rs::Session::recover_returned", "-", "System.StopGuard.settled_once", "consoleReturned"),
+  ("src/console.rs::Console < \\'_ >::turn", "-", "System.StopOrder.after", "consoleReturned"),
+  ("src/session.rs::Session::stopped", "-", "System.StopOrder.before", "consoleReturned"),
+  ("src/console/goal.rs::Console < \\'_ >::goal", "-", "System.StopOrder.parked", "consoleReturned"),
+  ("src/session.rs::Session::load_shared", "-", "System.RestorePrefix.exact_copy", "missingTranscript"),
+  ("src/session.rs::Session::open_locked", "-", "System.RestorePrefix.joins", "missingTranscript"),
+  ("src/session.rs::Session::merge_turn", "-", "System.RestorePrefix.same_payment", "missingTranscript"),
+  ("src/session/billing.rs::Session::recover_receipt", "-", "System.RestorePrefix.joins", "missingTranscript"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

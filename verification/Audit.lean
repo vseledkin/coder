@@ -104,6 +104,44 @@ end SourceCheck
 -- module-wide trust check above also covers all unlisted theorems.
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.TaskCommit.ordering,
+  ``System.TaskCommit.good_failure,
+  ``System.TaskCommit.recoverable,
+  ``System.TaskCommit.preserve,
+  ``System.TaskCommit.complete,
+  ``System.TaskCommit.repeated,
+  ``System.TaskCommit.replay_order,
+  ``System.TaskCommit.visible,
+  ``System.TaskCommit.gate,
+  ``System.TaskCommit.reuse,
+  ``System.TaskCommit.no_checkpoint,
+  ``System.TaskCommit.diagnostics,
+  ``System.TaskCommit.healthy,
+  ``System.TaskCommit.only_diagnostics,
+  ``System.TaskCommit.framed,
+  ``System.TaskCommit.no_authority,
+  ``System.TaskCommit.economics,
+  ``System.TaskCommit.speculative,
+  ``System.TaskCommit.premature,
+  ``System.TaskLedger.retained,
+  ``System.TaskLedger.stale_snapshot,
+  ``System.TaskLedger.selection,
+  ``System.TaskLedger.conflict]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.StopOrder.before,
+  ``System.StopOrder.parked,
+  ``System.StopOrder.after,
+  ``System.StopGuard.custody,
+  ``System.StopGuard.settled_once,
+  ``System.StopGuard.possible,
+  ``System.RestorePrefix.exact_copy,
+  ``System.RestorePrefix.joins,
+  ``System.RestorePrefix.same_payment]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.Authority.BoundRequest.cleanup_iff,
   ``System.Authority.BoundRequest.rejected_debt,
   ``System.Authority.BoundRequest.coarse,

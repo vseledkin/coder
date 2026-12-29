@@ -147,6 +147,13 @@ impl Console<'_> {
         let result = self
             .turn(s, route, &prompt, Some(input))
             .and_then(|t| t.answer);
+        if s.requires_reopen()
+            || result
+                .as_ref()
+                .is_err_and(|e| e.is::<super::RecoveryRequired>())
+        {
+            return result.map(|_| ());
+        }
         let limited = result.as_ref().is_err_and(|e| {
             matches!(
                 crate::agent::stop_status(e),

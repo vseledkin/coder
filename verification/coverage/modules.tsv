@@ -118,6 +118,7 @@ src/session/billing.rs	Durable billing receipt and summary intent	charge settlem
 src/session/edits.rs	Transcript edits and dimensions	prepare edited transcript	detect changed content, validate edits and derive edit events
 src/session/pairs.rs	Session recovery and tool pairing	reopen	select recovery state and repair missing results
 src/session/recovery.rs	Session recovery and tool pairing	reopen	select recovery state and repair missing results
+src/session/returned.rs	Published reply and persistence fence	console error	verify original custody and force recovery before stop publication
 src/session/rewind.rs	Saved rewind points	session rewind	check targets and update saved history
 src/session/shared.rs	Retained descriptor, revision and session cache	interactive handoff	unlock, validate identity, refresh state or conditionally rename
 src/session/task.rs	Standalone session and log	run-session	append prompt, execute standalone task and record outcome
