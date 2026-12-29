@@ -1,3 +1,9 @@
+import Coder.System.ResponseInputs
+import Coder.System.DrawOrder
+import Coder.System.DrawJoin
+import Coder.System.DrawDemo
+import Coder.System.DrawFresh
+import Coder.System.DrawReplay
 import Coder.System.VisitBook
 import Coder.System.ResponsesPort
 import Coder.System.ResponsesBook

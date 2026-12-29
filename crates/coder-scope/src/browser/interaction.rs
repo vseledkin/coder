@@ -849,3 +849,172 @@ fn background_selection() -> Vec<[usize; 3]> {
     assert!(original == saved_files());
     rows
 }
+
+#[test]
+fn desktop_attach_order() {
+    use scope_window::{hub::Address, packet::Packet};
+    use std::{
+        io::{Read, Write},
+        time::Instant,
+    };
+
+    const A: u64 = 41;
+    const B: u64 = 52;
+    let mut rows = Vec::new();
+    // 1,2: old A and selected B. 3,4: fresh desktop, A/B and B/A.
+    for case in 1..=4 {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let mut browser = Browser::at(tmp.path().into(), false).unwrap().unwrap();
+        let hub = live::listen(tmp.path(), &browser.lease).unwrap();
+        let (gate, attach) = hub.staged(Address::new(tmp.path()).unwrap());
+        browser.inbox = Some(gate);
+        let mut d = Desktop::new(vec![]);
+        d.browser = Some(browser);
+        let ctx = Context::default();
+        theme::install(&ctx, None);
+        let draw = |d: &mut Desktop| paint(&ctx, d, vec![], None);
+        let alias = |s: &Scope| s.feed.as_ref().unwrap().alias.unwrap();
+        let selected = |d: &Desktop| d.runs.get(d.current).map_or(0, alias) as usize;
+        let slot = |d: &Desktop| d.slot(A).map_or(0, |i| i + 1);
+        let open = |d: &mut Desktop, id| {
+            let (writer, _) = attach(id);
+            draw(d);
+            assert_eq!(selected(d), id as usize);
+            writer
+        };
+        let old = (case <= 2).then(|| open(&mut d, A));
+        let mut b = (case != 3).then(|| open(&mut d, B));
+        if let Some(old) = old {
+            d.runs[0].feed.as_ref().unwrap().wait_for_idle_loss(old);
+            assert_eq!(slot(&d), 0);
+            if case == 2 {
+                draw(&mut d);
+            }
+        }
+        let prior = [case, selected(&d), slot(&d)];
+        assert_eq!(
+            prior,
+            [[1, 52, 0], [2, 52, 1], [3, 0, 1], [4, 52, 2]][case - 1]
+        );
+        let (mut writer, mut witness) = attach(A);
+        // Darwin can reject timeout changes once the last writer closes.
+        witness
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let end = Packet::End.encode().unwrap();
+        writer.write_all(&end).unwrap();
+        drop(writer);
+        let a = usize::from(case == 4);
+        let limit = Instant::now() + Duration::from_secs(5);
+        loop {
+            draw(&mut d);
+            let feed = d.runs[a].feed.as_ref().unwrap();
+            assert_eq!(feed.alias, Some(A));
+            if feed.ended {
+                break;
+            }
+            assert!(Instant::now() < limit, "missing terminal exit");
+        }
+        let inbox = d.browser.as_ref().unwrap().inbox.as_ref().unwrap();
+        assert!(matches!(inbox.rx.try_recv(), Err(TryRecvError::Empty)));
+        // The duplicate descriptor shares the receive queue. Only inspect it
+        // after the old feed reported loss or the actual worker delivered End.
+        let mut unread = Vec::new();
+        witness.read_to_end(&mut unread).unwrap();
+        if case == 1 {
+            assert_eq!(unread, end);
+        } else {
+            assert!(unread.is_empty());
+        }
+        let exit = [selected(&d), slot(&d), unread.len()];
+        assert_eq!(
+            exit,
+            [[52, 1, 64], [52, 0, 0], [41, 0, 0], [41, 0, 0]][case - 1]
+        );
+        if b.is_none() {
+            b = Some(open(&mut d, B));
+        }
+        assert_eq!(d.runs.len(), 2);
+        let order = [
+            alias(&d.runs[0]) as usize,
+            alias(&d.runs[1]) as usize,
+            d.current + 1,
+        ];
+        assert_eq!(order, if a == 0 { [41, 52, 2] } else { [52, 41, 2] });
+        let feed = d.runs[a].feed.as_ref().unwrap();
+        let other = d.runs[1 - a].feed.as_ref().unwrap();
+        assert!(feed.ended && !feed.incomplete && !feed.pending());
+        assert_eq!(feed.disconnected, case == 1);
+        assert_eq!(feed.retry_since.is_some(), feed.disconnected);
+        assert!(!other.ended && !other.disconnected && other.pending());
+        assert_eq!(other.published_visits(), 0);
+        let progress = [
+            feed.published_visits() as usize,
+            feed.cursor() as usize,
+            other.cursor() as usize,
+        ];
+        assert_eq!(progress, [0, 0, 0]);
+
+        // Reconnecting and disconnected are the same loss either side of
+        // the UI grace period. Never wait for or infer the age of a label.
+        let visible = |d: &mut Desktop| {
+            draw(d);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280., 800.),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| d.draw(ui));
+            out.textures_delta.clear();
+            let has = |label: &str| {
+                out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label))
+            };
+            assert!(has("coder.sgl  /  TERMINAL") && has("through 0"));
+            assert!(has("Live 00000034  ·  Connected"));
+            let lost =
+                has("Live 00000029  ·  Reconnecting…") || has("Live 00000029  ·  Disconnected");
+            let closed = has("Live 00000029  ·  Closed");
+            assert_eq!((lost, closed), (case == 1, case != 1));
+            let footer = |label: &str| {
+                out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.pos.y >= 768. && t.galley.text() == label))
+            };
+            let shown = match (footer("Live 00000029"), footer("Live 00000034")) {
+                (true, false) => 41,
+                (false, true) => 52,
+                _ => panic!("ambiguous terminal footer"),
+            };
+            assert_eq!(shown, selected(d));
+            let status = match (
+                footer("Connected"),
+                footer("Reconnecting…") || footer("Disconnected"),
+                footer("Feed closed"),
+            ) {
+                (true, false, false) => 1,
+                (false, true, false) => 2,
+                (false, false, true) => 3,
+                _ => panic!("ambiguous feed status"),
+            };
+            [shown, status, usize::from(closed)]
+        };
+        let initial = visible(&mut d);
+        assert_eq!(
+            initial,
+            [[52, 1, 0], [52, 1, 1], [52, 1, 1], [41, 3, 1]][case - 1]
+        );
+        click(&ctx, &mut d, Id::unique(("scope-terminal", a)));
+        let picked = visible(&mut d);
+        assert_eq!(picked, if case == 1 { [41, 2, 0] } else { [41, 3, 1] });
+        rows.extend([prior, exit, order, progress, initial, picked]);
+        d.runs[1 - a]
+            .feed
+            .as_ref()
+            .unwrap()
+            .wait_for_idle_loss(b.unwrap());
+    }
+    receipt("scopeAttachOrder.json", &rows);
+}

@@ -232,7 +232,7 @@ cp "$dir/viewer/scopeNavigation.json" "$dir/scopeNavigation.json"
 echo scopeNavigation >> "$dir/observations"
 cp "$dir/viewer/scopeAttach.json" "$dir/scopeAttach.json"
 echo scopeAttach >> "$dir/observations"
-for check in scopeTelemetry scopeHub scopeAppearance scopeHeader scopeInspector scopeSessions scopeSelection scopeBackground scopeLayout scopeFooter scopeResume scopeActivity; do
+for check in scopeTelemetry scopeHub scopeAppearance scopeHeader scopeInspector scopeSessions scopeSelection scopeBackground scopeLayout scopeFooter scopeResume scopeActivity scopeAttachOrder; do
     cp "$dir/viewer/$check.json" "$dir/$check.json"
     echo "$check" >> "$dir/observations"
 done
@@ -1829,6 +1829,18 @@ reject_changed_observation goalRequestRetry 'duplicating settlement after a retr
 reject_changed_observation goalRequestRetry 'booking usage after exhaustion' 's/\[0,1,2,2,1,1,1,0,0,0,503,0,0,0,0,1,1,1,0,0,0,0,/[0,1,2,2,1,1,1,0,0,0,503,0,0,0,0,1,1,1,0,0,0,1,/'
 reject_changed_observation goalRequestRetry 'charging goal units for the failed attempt' 's/\[1,0,3,3,2,0,2,1,27,1,0,3,2,2,10001,1,1,2,1,2,1,2,54,/[1,0,3,3,2,0,2,1,27,1,0,3,2,2,10001,1,1,2,1,2,1,2,81,/'
 reject_changed_observation goalRequestRetry 'missing the equality veto' 's/\[0,0,3,3,2,0,2,1,27,1,0,3,2,2,10001,1,1,2,1,2,0,2,54,1\]/[0,0,3,3,2,0,2,1,27,1,0,3,2,2,10001,1,1,2,1,2,0,2,54,0]/'
+reject_changed_observation scopeAttachOrder 'replacing an occupied alias before polling' 's/\[1,52,0\]/[1,52,1]/'
+reject_changed_observation scopeAttachOrder 'reading End on the refused socket' 's/\[52,1,64\]/[52,1,0]/'
+reject_changed_observation scopeAttachOrder 'misreporting lost as closed' 's/\[41,2,0\]/[41,3,0]/'
+reject_changed_observation scopeAttachOrder 'missing a sampled interruption' 's/\[2,52,1\]/[2,52,0]/'
+reject_changed_observation scopeAttachOrder 'not draining a resumed stream' 's/\[52,0,0\]/[52,0,64]/'
+reject_changed_observation scopeAttachOrder 'focusing the resumed background session' 's/\[52,0,0\],\[41,52,2\]/[52,0,0],[41,52,1]/'
+reject_changed_observation scopeAttachOrder 'replaying phantom visits on resume' 's/\[52,0,0\],\[41,52,2\],\[0,0,0\]/[52,0,0],[41,52,2],[1,0,0]/'
+reject_changed_observation scopeAttachOrder 'showing a disconnected row for normal End' 's/\[52,0,0\],\[41,52,2\],\[0,0,0\],\[52,1,1\]/[52,0,0],[41,52,2],[0,0,0],[52,1,0]/'
+reject_changed_observation scopeAttachOrder 'retaining the first tab after fresh arrival' 's/\[41,0,0\],\[41,52,2\],\[0,0,0\],\[52,1,1\]/[41,0,0],[41,52,2],[0,0,0],[41,1,1]/'
+reject_changed_observation scopeAttachOrder 'duplicating the second fresh alias' 's/\[52,41,2\]/[41,41,2]/'
+reject_changed_observation scopeAttachOrder 'moving the peer cursor on attach' 's/\[52,41,2\],\[0,0,0\]/[52,41,2],[0,0,1]/'
+reject_changed_observation scopeAttachOrder 'showing the wrong active footer' 's/\[0,0,0\],\[41,3,1\]/[0,0,0],[41,1,1]/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

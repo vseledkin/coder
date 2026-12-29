@@ -3301,6 +3301,47 @@ Coder.System.Documentation.every_feature	L1	theorem	confirmed	Inverts the all-en
 Coder.System.Documentation.examples	L0	definition	second	Literal Boolean records for the five inputs, not the result of checking a guide.
 Coder.System.Documentation.human_required	L1	theorem	confirmed	Every accepted guide entry must satisfy the local section and mention checks regardless of image policy.
 Coder.System.Documentation.screen_required	L1	theorem	confirmed	The image-required branch of acceptance forces the supplied image bit.
+Coder.System.DrawOrder.Cut	L1	type	integration	Distinguish stream arrival, a buffered write, desktop admission, worker delivery and the polled exit.
+Coder.System.DrawOrder.Demo.close	L3	theorem	integration	Propagate desktop reachability across a checked two-session trace.
+Coder.System.DrawOrder.Demo.desk	L3	definition	integration	Drive two real example session observers through separate lane creation and initial snapshots.
+Coder.System.DrawOrder.Demo.initial	L4	theorem	integration	Reach two live slots from new sessions without changing their ledgers.
+Coder.System.DrawOrder.Demo.lane	L1	definition	integration	Encode setup, schedule and terminal classification for idle streams.
+Coder.System.DrawOrder.Demo.orders	L4	theorem	integration	Realize both poll orders on that desktop and keep the other session's visible screen identical.
+Coder.System.DrawOrder.Demo.outcome	L1	definition	integration	Encode setup, schedule and terminal classification for idle streams.
+Coder.System.DrawOrder.Demo.script	L1	definition	integration	Encode setup, schedule and terminal classification for idle streams.
+Coder.System.DrawOrder.Event	L1	type	integration	Distinguish stream arrival, a buffered write, desktop admission, worker delivery and the polled exit.
+Coder.System.DrawOrder.Flow	L2	relation	integration	Preserve the ordered mapping of individual authorized schedule events to control actions.
+Coder.System.DrawOrder.Fresh.Bound	L2	invariant	integration	Maintain unique aliases, roster length and desktop alignment together.
+Coder.System.DrawOrder.Fresh.Registry	L1	type	integration	Associate the one-based selected graph with its full admitted alias.
+Coder.System.DrawOrder.Fresh.connect	L3	definition	integration	Gate a fresh alias by the observer link and the desktop edit decision.
+Coder.System.DrawOrder.Fresh.current	L1	definition	integration	Associate the one-based selected graph with its full admitted alias.
+Coder.System.DrawOrder.Fresh.history	L3	theorem	integration	Thread authenticated arrival order through slot selection while retaining cameras and registry validity.
+Coder.System.DrawOrder.Fresh.opened	L3	theorem	integration	Thread authenticated arrival order through slot selection while retaining cameras and registry validity.
+Coder.System.DrawOrder.Fresh.pair	L1	definition	integration	Project the example's live taps for allocation.
+Coder.System.DrawOrder.Fresh.two	L4	theorem	integration	Witness both distinct-alias orders from the empty registry with the reachable demo desk.
+Coder.System.DrawOrder.Joined	L3	invariant	integration	Bind authenticated slot range, live observer mode and all host invariants to the physical scheduling cut.
+Coder.System.DrawOrder.Permit	L2	predicate	integration	Restrict replacement, receipt and terminal exit using the previous cut and event.
+Coder.System.DrawOrder.Replay.complete	L4	theorem	integration	Exercise both replacement timings and both first-arrival orders, with six observations per schedule.
+Coder.System.DrawOrder.Replay.footer	L2	definition	integration	Translate selected alias and local stream state through the existing workspace status report.
+Coder.System.DrawOrder.Replay.rows	L3	definition	integration	Combine registry, feed scheduling, cursor observations and selection into ordered observations.
+Coder.System.DrawOrder.Replay.scenarios	L4	definition	integration	Exercise both replacement timings and both first-arrival orders, with six observations per schedule.
+Coder.System.DrawOrder.Replay.slot	L1	definition	integration	Read admissible position from alias membership and sampled loss.
+Coder.System.DrawOrder.Sound	L2	invariant	integration	Maintain exclusion between an admitted channel and a sampled old disconnect.
+Coder.System.DrawOrder.Stage	L1	type	integration	Distinguish stream arrival, a buffered write, desktop admission, worker delivery and the polled exit.
+Coder.System.DrawOrder.action	L1	definition	integration	Keep only the reader actions of one desktop slot.
+Coder.System.DrawOrder.candidate	L1	definition	integration	Classify the alias from the desktop's previous disconnect sample, not socket lifetime.
+Coder.System.DrawOrder.change	L2	theorem	integration	Check which local reader changes each scheduling command may cause.
+Coder.System.DrawOrder.command	L1	definition	integration	Project the observed interruption and reconnect to a logical feed command and mode.
+Coder.System.DrawOrder.frame	L2	theorem	integration	Preserve arbitrary host projections, other lanes and desktop settings across a lane update.
+Coder.System.DrawOrder.history	L3	theorem	integration	Lift any accepted draw path through desktop execution, preserving hosts and unrelated feeds.
+Coder.System.DrawOrder.mode	L1	definition	integration	Project the observed interruption and reconnect to a logical feed command and mode.
+Coder.System.DrawOrder.newChannel	L1	predicate	integration	Classify the three post-admission channel stages.
+Coder.System.DrawOrder.policy	L2	theorem	integration	Prove alias admission and terminal authorization across the scheduling transition.
+Coder.System.DrawOrder.preserve	L3	theorem	integration	Simulate the draw transition through the interleaved observer machine and retain mode agreement.
+Coder.System.DrawOrder.race	L2	theorem	integration	Separate a dropped stream from consumed End by poll order with identical peer operations.
+Coder.System.DrawOrder.run	L2	definition	integration	Order the peer, worker and UI steps without assuming enqueue means consumption.
+Coder.System.DrawOrder.step	L2	definition	integration	Order the peer, worker and UI steps without assuming enqueue means consumption.
+Coder.System.DrawOrder.update	L2	definition	integration	Apply the projected control to the designated tap without stepping the host.
 Coder.System.ExchangeAudit.blocked	L3	theorem	uniform	Joins physical exchange debits and final update to the actual lifecycle launch and blocking evidence.
 Coder.System.Exchanges.Legal	L3	predicate	integration	Hypothesis on a proposed future packet list and its admission checks, not guaranteed by a reached window.
 Coder.System.Exchanges.Open	L3	predicate	mixed	Dispatch guard combines active goal and spending permission, not a persistent fact.
@@ -5206,6 +5247,61 @@ Coder.System.Reservation.system	L3	definition	writer	Combines foreground actions
 Coder.System.Reservation.underlying	L1	definition	writer	Translates one monitored action to a Slice proposal or stutter. It establishes no step correspondence and is not the refinement observation.
 Coder.System.Reservation.view	L1	definition	writer	Phase projection to a Slice phase and optional binding drops pending data. Its correctness on executions is asserted by simulate, not this function.
 Coder.System.Reservation.witnesses	L4	theorem	writer	Concrete foreground reservation journeys checking successful or rejected steps and their persisted origins.
+Coder.System.ResponseInputs.Allowed	L3	predicate	integration	Requires both projected permissions and independent pre-state launch authority.
+Coder.System.ResponseInputs.Armed	L3	invariant	integration	Maintains the link between an arm, its issued key and the uncancelled live session.
+Coder.System.ResponseInputs.Compatible	L2	predicate	integration	Specifies sufficient replay agreement relative to a particular suffix, not an invariant.
+Coder.System.ResponseInputs.Event	L1	type	integration	Distinguishes sampling, positive checks and unchanged port events.
+Coder.System.ResponseInputs.Outputs	L1	predicate	integration	Names equality of the written fields for each event family.
+Coder.System.ResponseInputs.PermissionReads	L1	predicate	integration	Declares independent pre-effect permission support, including the live cancellation latch.
+Coder.System.ResponseInputs.Reads	L1	predicate	integration	Declares operational read agreement at the parent resource boundary.
+Coder.System.ResponseInputs.State	L1	type	integration	One ResponsesPort resource, the ordered sampled inputs and a one-shot launch arm.
+Coder.System.ResponseInputs.Step	L3	relation	integration	Synchronizes input and grant effects with the existing physical operation relation.
+Coder.System.ResponseInputs.Trace	L2	predicate	integration	Specializes unfiltered execution to the parent alphabet.
+Coder.System.ResponseInputs.Valid	L3	invariant	integration	Maintains child validity, actual Session reachability and grant consistency.
+Coder.System.ResponseInputs.add	L1	definition	integration	Appends a sample and clears launch capability on cancellation.
+Coder.System.ResponseInputs.append	L2	theorem	integration	Concatenates parent executions at the actual residual state.
+Coder.System.ResponseInputs.cancellation	L3	theorem	integration	Locates the cancelling step, frames the port and rules out suffix launches.
+Coder.System.ResponseInputs.channel	L2	definition	integration	Composes the channel projection rather than introducing a second port.
+Coder.System.ResponseInputs.checked	L0	definition	integration	Decorates a physical launch with its explicit poll.
+Coder.System.ResponseInputs.child	L2	definition	integration	Projects the ordered operation steps into the unchanged ResponsesPort child.
+Coder.System.ResponseInputs.compare	L3	theorem	integration	Constructs the before and after launch comparison for every admissible retry prefix.
+Coder.System.ResponseInputs.contest	L3	theorem	integration	Separates child permission from sampled cancellation while queue-only launch remains possible.
+Coder.System.ResponseInputs.custody	L3	theorem	integration	Classifies every finite suffix as retaining a payable envelope or consuming exactly it.
+Coder.System.ResponseInputs.erase	L1	theorem	integration	Erases the decoration without changing the child word or inventing inputs.
+Coder.System.ResponseInputs.frame	L2	theorem	integration	Proves every field outside the write set is unchanged.
+Coder.System.ResponseInputs.front	L1	definition	integration	Selects the actual Session input or child post label.
+Coder.System.ResponseInputs.gate	L1	predicate	integration	Checks issue and launch locally without guarding return processing.
+Coder.System.ResponseInputs.held	L3	theorem	integration	Excludes every competing effective step while the measured envelope is queued.
+Coder.System.ResponseInputs.insert	L3	theorem	integration	Characterizes exactly which samples can be inserted before the same suffix.
+Coder.System.ResponseInputs.latch	L1	theorem	integration	Checks a single latch extension against Session.step.
+Coder.System.ResponseInputs.launch	L3	theorem	integration	Derives the actual poll, ordinal and pending authority from a synchronized launch.
+Coder.System.ResponseInputs.lift	L3	theorem	integration	Realizes arbitrary valid child traces under explicit checks in the input-free parent.
+Coder.System.ResponseInputs.live	L1	definition	integration	Derives the single visible session by applying pending latches to the child view.
+Coder.System.ResponseInputs.needs	L0	definition	integration	Marks grant-sensitive events in a global word.
+Coder.System.ResponseInputs.no_launch	L3	theorem	integration	Excludes all subsequent physical launches while preserving cancellation.
+Coder.System.ResponseInputs.origin	L2	theorem	integration	Recovers poll provenance or an incoming arm with only queue samples intervening.
+Coder.System.ResponseInputs.paid	L3	theorem	integration	Binds consumption to the exact mailbox, live post permission and one logical settlement.
+Coder.System.ResponseInputs.payable	L3	theorem	integration	Constructs the matching discharge from actual queue custody without a launch guard.
+Coder.System.ResponseInputs.permission	L3	theorem	integration	Proves permission equivalence on arbitrary states agreeing on those resources.
+Coder.System.ResponseInputs.prefixes	L3	theorem	integration	Balances both port segments and joins ticket, local calls and input custody at each cut.
+Coder.System.ResponseInputs.project	L3	theorem	integration	Recovers both transport traces, exact ordered observations and live Session steps.
+Coder.System.ResponseInputs.quiet	L3	theorem	integration	Eliminates every grant-sensitive event from a cancelled suffix.
+Coder.System.ResponseInputs.reads	L3	theorem	integration	Replays each step with equal outputs under only the declared operational reads.
+Coder.System.ResponseInputs.replay	L3	theorem	integration	Replays full labels with identical transport results from compatible input cuts.
+Coder.System.ResponseInputs.retired	L3	theorem	integration	Shows only rejected proposals can follow settlement inside this pending window.
+Coder.System.ResponseInputs.returnWord	L0	definition	integration	Encodes the three existing return labels for one measured answer.
+Coder.System.ResponseInputs.safe	L3	theorem	integration	Proves pre-effect permission and invariant preservation for the join.
+Coder.System.ResponseInputs.samples	L2	theorem	integration	Constructs ordered input prefixes while the visit is pending.
+Coder.System.ResponseInputs.signal	L0	definition	integration	Extracts samples without dropping repeats.
+Coder.System.ResponseInputs.simulate	L3	theorem	integration	Derives the actual live session move, including posts through both latches.
+Coder.System.ResponseInputs.splice	L3	theorem	integration	Derives matching receipt, ledger, ticket and subsequent delivery denial in both histories.
+Coder.System.ResponseInputs.split	L2	theorem	integration	Recovers the state at any unfiltered event cut.
+Coder.System.ResponseInputs.start	L1	definition	integration	Starts the pending window with no input or grant recorded.
+Coder.System.ResponseInputs.stopped	L3	theorem	integration	Forbids parent permission, launch, issue and successful polls under sampled cancellation.
+Coder.System.ResponseInputs.system	L3	definition	integration	Hosts the pending operation and its cross-component safety contract.
+Coder.System.ResponseInputs.transport	L0	definition	integration	Erases only parent input and poll events from the transport word.
+Coder.System.ResponseInputs.waiting	L3	theorem	integration	Binds a pending cut to the original logical send and the actual input word.
+Coder.System.ResponseInputs.witness	L4	theorem	integration	Checks the Responses retry profile with an otherwise enabled continuation and separate inhibitors.
 Coder.System.ResponsesBook.Block	L1	type	integration	Associate one logical dispatch with its unabridged attempt history.
 Coder.System.ResponsesBook.Run	L3	relation	integration	Require dispatch and retry transitions to thread the same session across consecutive operations.
 Coder.System.ResponsesBook.at_post	L3	theorem	integration	Join any paid cut to the visit serial, the global physical position and the last observed launch through all earlier blocks.
@@ -7026,6 +7122,7 @@ Coder.schedulerRepair	L2	definition	uniform	Exports the sequential scheduler exa
 Coder.scopeActivity	L1	definition	uniform	Exercises the local manual camera rule and display encoding in two expansion modes.
 Coder.scopeAppearance	L1	definition	uniform	Enumerates independent preference and system inputs for the local appearance rule.
 Coder.scopeAttach	L2	definition	uniform	Concatenates separate guard probes and a visit stream history without coupling admission to stream origin.
+Coder.scopeAttachOrder	L4	definition	integration	Exercise both replacement timings and both first-arrival orders, with six observations per schedule.
 Coder.scopeBackground	L4	definition	mixed	Runs all batches of the two-lane selection, loss and reconnect profile from the empty screen.
 Coder.scopeCatalog	L2	definition	uniform	Collects activation decisions and bounded catalog results on synthetic inputs without coupling to filesystem acquisition.
 Coder.scopeDispatch	L2	definition	uniform	Combines the two scripted notification runs without modeling payloads, spending or retry authority.

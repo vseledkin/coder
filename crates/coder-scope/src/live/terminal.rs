@@ -377,3 +377,49 @@ impl Inbox {
         })
     }
 }
+
+#[cfg(test)]
+use std::os::unix::net::UnixStream;
+
+// Stage the actual hub's queued Incoming, not a fabricated alias or Update.
+// A ready handshake alone does not guarantee the listener's try_send succeeded.
+#[cfg(test)]
+impl Inbox {
+    pub(crate) fn staged(
+        self,
+        address: Address,
+    ) -> (Self, impl Fn(u64) -> (UnixStream, UnixStream)) {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let gate = Self {
+            rx,
+            stop: Arc::default(),
+        };
+        (gate, move |alias| {
+            let timeout = std::time::Duration::from_secs(5);
+            let writer = address.send_to(REVIEWED, alias, 0).unwrap();
+            let incoming = self.rx.recv_timeout(timeout).unwrap();
+            assert_eq!((incoming.alias, incoming.base), (alias, 0));
+            let witness = incoming.stream.try_clone().unwrap();
+            assert!(tx.try_send(incoming).is_ok());
+            (writer, witness)
+        })
+    }
+}
+
+#[cfg(test)]
+impl Feed {
+    // Wait for the only worker sender to vanish, without polling the feed.
+    pub(crate) fn wait_for_idle_loss(&self, writer: UnixStream) {
+        assert!(matches!(self.rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        drop(writer);
+        assert!(matches!(
+            self.rx.recv_timeout(std::time::Duration::from_secs(5)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+        assert!(!self.ended && !self.disconnected && self.retry_since.is_none());
+    }
+
+    pub(crate) fn published_visits(&self) -> u64 {
+        self.source.through()
+    }
+}

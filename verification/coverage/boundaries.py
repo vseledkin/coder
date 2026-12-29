@@ -54,7 +54,8 @@ class Evidence:
             for row in csv.DictReader(stream, delimiter='\t', quoting=csv.QUOTE_NONE):
                 self.owners[row['symbol']].append(row)
         self.receipts = {'mixedRuntime': 'tests::mixed_runtime',
-                         'privateHandles': 'tests::handles::private_handles'}
+                         'privateHandles': 'tests::handles::private_handles',
+                         'scopeAttachOrder': 'browser::interaction::desktop_attach_order'}
         self.registry = Path('verification/rust-tests.txt').read_bytes().splitlines()
         self.positions = {}
         for index, raw in enumerate(self.registry):

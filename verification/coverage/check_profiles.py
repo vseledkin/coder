@@ -399,7 +399,7 @@ SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
     'route.catalog': 'd6f59d62e23e0fdfc35316d53b90b993bd65182d918d2a5496bf3591d60d9552',
     'scope.reconnect': '6cba50e9605a88112642a7935600da6a2a05652cd7f4f36dbc20f48c3d527f7b',
-    'voice.multi': '71c1fb340fc66172b1d0d5a86fcf1a69476af9cfa70ed04817c0e313aa111dbd',
+    'voice.multi': '07d2ce70d9bb054504a1727e8ce7014bf575c4ad15768f924caabaab6403010d',
 }
 
 
@@ -476,9 +476,18 @@ def resolve(index, profile, cut, *facts):
 
 def split_probes(lines, index):
     checks = [
+        ('voice.multi', 'all-features', 'packages=default', 'root-only'),
+        ('voice.multi', 'all-features', 'packages=workspace', 'request-mcv'),
+        ('voice.multi', 'all-features', 'packages=excluded', 'omit-helper'),
         ('voice.multi', 'features', 'mix=mcv', 'request-mcv'),
+        ('voice.multi', 'hook', 'entry=absent', 'no-hook-decision'),
+        ('voice.multi', 'hook', 'entry=first cmake=older', 'stop-minimum'),
+        ('voice.multi', 'hook', 'cmake=meets', 'unknown'),
         ('voice.multi', 'source', 'whisper=checked metal=?', 'unknown'),
         ('voice.multi', 'source', 'whisper=changed', 'stop-whisper-review'),
+        ('voice.multi', 'source', 'whisper=checked metal=absent', 'select-whisper-only'),
+        ('voice.multi', 'allocation', 'meta=ok buffer=fail', 'fatal-buffer'),
+        ('voice.multi', 'allocation', 'scratch=ok', 'unknown'),
         ('scope.reconnect', 'switch', 'link=open stack=yes', 'no-end-then-close'),
         ('scope.reconnect', 'wait', 'next=timeout closed=?', 'unknown'),
         ('scope.reconnect', 'current', 'closed=yes output=present packet=end', 'attempt-write-then-return'),
@@ -534,6 +543,10 @@ def split_probes(lines, index):
         require(resolve(index, profile, cut, *facts.split()) == action, 'wrong split: ' + cut)
     mutations = [
         ('mc:request-mc', 'mc:request-mv', 'local split drift: voice.multi'),
+        ('excluded:omit-helper', 'excluded:request-mcv', 'local split drift: voice.multi'),
+        ('first,older:stop-minimum', 'first,older:defer-source-check', 'local split drift: voice.multi'),
+        ('checked,absent:select-whisper-only', 'checked,absent:stop-metal-review', 'local split drift: voice.multi'),
+        ('ok,ok,fail:fatal-scratch', 'ok,ok,fail:graph-allocated', 'local split drift: voice.multi'),
         ('a,b:refuse-changed', 'a,b:pin-b-attempt', 'local split drift: route.catalog'),
         ('item:slot-before-poll', 'item:poll-before-slot', 'local split drift: scope.reconnect'),
         ('positive,totals:ignore-keep-skip', 'positive,totals:decrement-only', 'local split drift: scope.reconnect'),

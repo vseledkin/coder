@@ -78,6 +78,7 @@ crates/coder-scope/src/browser/interaction.rs::background_selection::feed	-	f571
 crates/coder-scope/src/browser/interaction.rs::background_selection::snapshot	-	4f00a0f169422ea3d224225863ce1545e83a68896e82e0e0397cac7e8c1ad4db
 crates/coder-scope/src/browser/interaction.rs::background_selection::update	-	cbe62820fe72b19bf05daa31fd6aa9b7eb49053ffe475e74a89b9ae3c9a45df3
 crates/coder-scope/src/browser/interaction.rs::click	-	89f3382a6e5d5f71db50999200a2cf61718705f042310a6dde1c997970179d04
+crates/coder-scope/src/browser/interaction.rs::desktop_attach_order	test	eaf4da604626707c8861249b64eda9e623a77a1d81af519e6c9c63299904b389
 crates/coder-scope/src/browser/interaction.rs::footer_controls_the_sidebar_and_reports_only_the_visible_feed	test	c2182207e35b85f41df7001fe8ca4648460414b7c05ab327d8f586c2b036d5c0
 crates/coder-scope/src/browser/interaction.rs::layout_button_switches_the_visible_panes_independently_of_theme	test	809b9d20e343a01b6509d4237c0a99f529a283a517eb88195d8a2f9085a379d2
 crates/coder-scope/src/browser/interaction.rs::live_selection_during_replay	test	e6485bcfa13eb1608edd7940c0397e37f1167bc26862ae9e9623b2e905cf0c23
@@ -244,7 +245,10 @@ crates/coder-scope/src/live/relay.rs::run_from	-	5ab211d12f49120b530936555a81f4a
 crates/coder-scope/src/live/relay.rs::send	-	2533b5189c7d32657b9e7ead4a1f7866cd2ddea2d5a8038c9c23e72d39ee7bbd
 crates/coder-scope/src/live/relay.rs::tests::a_replay_discards_whole_nested_groups_and_preserves_absolute_ids	cfg (test);test	f905eecef9df95156bc7fe492400558332d6ac18f482b9a75181dcfd233e9090
 crates/coder-scope/src/live/terminal.rs::<Inbox as Drop>::drop	-	185fade49730bed5150f7baf1680aa41228f3dc56aa8f058fbb410e4f3f8df58
+crates/coder-scope/src/live/terminal.rs::Feed::published_visits	cfg (test)	bbdaedd46d495667f0a291d6ec05ec9e792f620977f23cedf34c500f4522e08d
+crates/coder-scope/src/live/terminal.rs::Feed::wait_for_idle_loss	cfg (test)	263a10339c11869b98e288d5ea32c022235596b970755033413417a690de72f0
 crates/coder-scope/src/live/terminal.rs::Inbox::selection_pairs	cfg (test)	05b268b197f7acc6f448c7a02da0c537c7a723dadfdde44b9245d0834dc5d553
+crates/coder-scope/src/live/terminal.rs::Inbox::staged	cfg (test)	98b654f3687e3c057700cf8277f437d28c19eb86507167c385be7e4c5ba01a31
 crates/coder-scope/src/live/terminal.rs::Incoming::resume	-	3eee023cf0fcd69932125f58e30cf76fd04b1e4d056f6e7fb0d797e659580ccb
 crates/coder-scope/src/live/terminal.rs::Incoming::start	-	460c578106054e4b617f946ea14f1398dcdfa02e2339f80357a25fb1448040f4
 crates/coder-scope/src/live/terminal.rs::listen	-	bfcc3f16eb169d9c544387c8bedf151de389864b89dcf6e2b81a3e95e1b845d2

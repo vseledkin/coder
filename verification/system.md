@@ -742,6 +742,44 @@ replacement, races during acquisition, polling fairness or successful reads.
 
 [The headless desktop test](../crates/coder-scope/src/browser/interaction.rs) supplies already paired Unix streams to the production inbox and clicks actual egui rows. `scopeBackground` has thirteen checkpoints, each three triples: current slot / saved suffix (zero if none) / expired target shown; then local cursor / edit iterations / status for each lane. Status codes are running (1), disconnected (2), failed (3), closed (4), running with a gap (5), closed with a gap (6). A connected socket does not imply successful execution. The test also compares the untouched feed, checks saved metadata bytes, identity and modification time, and rejects invented verified work. Nine controls challenge these observations. This fixture does not run the execution engine or prove general viewer restart during concurrent switching.
 
+### End before the disconnect poll
+
+A successful `ready`, inbox enqueue and socket write **do not mean the
+viewer consumed End**. [DrawOrder](Coder/System/DrawOrder.lean) separates
+peer writes, admission, worker receipt and UI polling. In this cut the old
+sender is gone and its queue has drained. Taking the matching replacement
+before polling still finds the alias occupied. Polling first permits reuse
+of the interrupted slot. Both paths report an ended feed, but only the first
+leaves it disconnected.
+
+[DrawJoin.history](Coder/System/DrawJoin.lean) maps every accepted schedule
+to observer commands and a `Selection` execution. Each step preserves the
+desktop, all hosts and every other lane. The reader mode tracks logical
+resynchronization, not a literal Rust status or acknowledgment. The
+[reachable example](Coder/System/DrawDemo.lean) keeps the other session's
+screen unchanged. By contrast, on an empty desktop each distinct fresh
+arrival selects its own slot. [Fresh.history](Coder/System/DrawFresh.lean)
+retains roster order and cameras; the final selection depends on arrival
+order, not the numerical alias.
+
+[The viewer test](../crates/coder-scope/src/browser/interaction.rs) stages a
+real local hub connection through a one-item test inbox. It observes a
+second descriptor only after settlement, checks the selected footer and
+clicks A. [scopeAttachOrder](Coder/System/DrawReplay.lean) compares four
+schedules: replacement before or after polling, then fresh A/B or B/A.
+Each has six triples: case / selected alias / available A slot; selection at
+exit / available A slot / unread bytes; roster / selected slot; published A
+visits / A cursor / B cursor; then selected alias / visible status / normal
+A close, before and after clicking A. Zero means no alias or slot; status
+1 is connected, 2 reconnecting or disconnected, 3 closed. Twelve controls
+challenge admission, drain, cursor, order, selection and visible status.
+
+Scope: two distinct authenticated aliases, idle base-zero feeds, successful
+worker startup and one full 64-byte End. No proof of alias uniqueness,
+relay or session-switch timing, partial writes, queue saturation, process
+restart, arbitrary packet order or eventual delivery. This fixture does not
+run a host or establish nonblocking behavior in the implementation.
+
 ## Assumption register for the foreground profile
 
 For all listed profiles see the [trust register](coverage/assumptions.md), [producer–consumer graph](coverage/resources.md) and [profile table](coverage/profiles.md). `make coverage-matrix` checks their cross-links. Source anchors and named observations are not proofs of every edge.
@@ -1630,3 +1668,25 @@ The exhaustion proof stops before Rust parks the goal; only the local debit
 projection agrees with an empty paid history. The test checks the error and
 pause separately. No server invoice, effective sleep, cancellation race,
 stream, tool call, persistence failure or credential change is inferred.
+
+### Cancellation between physical attempts
+
+[ResponseInputs](Coder/System/ResponseInputs.lean) distinguishes observed
+input from events not yet sampled. A positive check arms one issued attempt.
+Every port operation uses up that check. Sampled cancellation revokes it;
+a queued input alone does not. `launch` recovers the actual check and
+intervening samples. `simulate` and `prefixes` retain the real session
+projection, not just the child transport that erases samples. `frame`,
+`reads` and `permission` distinguish the operational read set from the
+preconditions for authority, treating the port as one resource.
+
+`insert` characterizes when the same remaining events can run after extra
+samples: cancellation excludes every later issue, positive check or launch.
+`custody` shows that a measured reply already in the local queue remains
+payable under its original key or is consumed once. `splice` preserves the
+bill and denies continuation after nonempty input. `witness` contrasts a
+clean second attempt, cancellation before and after launch, and enqueue
+alone. These are model results. The clean transport receipt does not test
+those sampled orders. Cancellation may abandon a socket before the client
+obtains a normalized reply. There is no atomic check and write, remote
+billing guarantee, eventual completion or restart theorem here.

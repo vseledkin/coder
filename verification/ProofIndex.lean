@@ -251,6 +251,11 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/trace/shared.rs::Trace::account", "-", "System.ResponsesBook.at_post", "goalRequestRetry"),
   ("src/session.rs::Session::account", "-", "System.ResponsesBook.history", "goalRequestRetry"),
   ("src/agent.rs::continue_goal", "-", "System.ResponsesReplay.cap", "goalRequestRetry"),
+  ("crates/coder-scope/src/lib.rs::Desktop::slot", "-", "System.DrawOrder.policy", "scopeAttachOrder"),
+  ("crates/coder-scope/src/lib.rs::Desktop::connect", "-", "System.DrawOrder.Fresh.history", "scopeAttachOrder"),
+  ("crates/coder-scope/src/lib.rs::Desktop::draw", "-", "System.DrawOrder.Demo.orders", "scopeAttachOrder"),
+  ("crates/coder-scope/src/live.rs::Feed::poll", "-", "System.DrawOrder.race", "scopeAttachOrder"),
+  ("crates/coder-scope/src/live/terminal.rs::Incoming::resume", "-", "System.DrawOrder.history", "scopeAttachOrder"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
@@ -273,7 +278,8 @@ private def contractIndex (env : Environment) (dest : System.FilePath)
     let name := "Coder." ++ proof
     let some (.thmInfo _) := env.find? name.toName | throwError "{sym}: not a theorem: {name}"
     let library := [("tests::mixed_runtime", "mixedRuntime"),
-                    ("tests::handles::private_handles", "privateHandles")]
+                    ("tests::handles::private_handles", "privateHandles"),
+                    ("browser::interaction::desktop_attach_order", "scopeAttachOrder")]
     let owned := if library.any (·.2 == receipt) then library.contains (test, receipt)
                  else tests.contains s!"core {test} {receipt}"
     unless owned do throwError "{sym}: wrong receipt owner: {receipt}"

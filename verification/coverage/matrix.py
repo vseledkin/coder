@@ -190,7 +190,8 @@ def contracts(verification, indexes, sources):
     for path, counts in names.items():
         require(not any(counts.values()), f'declaration multiplicity mismatch: {path}')
 
-    library = {'mixedRuntime': 'tests::mixed_runtime', 'privateHandles': 'tests::handles::private_handles'}
+    library = {'mixedRuntime': 'tests::mixed_runtime', 'privateHandles': 'tests::handles::private_handles',
+               'scopeAttachOrder': 'browser::interaction::desktop_attach_order'}
     tests = set((verification / 'rust-tests.txt').read_text().splitlines())
     expected = defaultdict(dict)
     for symbol, guard, sha, entry, effect, proof, test, receipt, gap in table(
