@@ -15,32 +15,32 @@ open Reservation (Phase)
 
 @[coder_level 0] inductive Mode | live | held | down | stopped deriving DecidableEq
 
-@[coder_level 1] def mode : Phase → Mode
+@[coder_level 0] def mode : Phase → Mode
   | .live _ => .live
   | .held .. => .held
   | .down .. => .down
   | .stopped .. => .stopped
 
-@[coder_level 1] def state : Phase → State
+@[coder_level 0] def state : Phase → State
   | .live s | .held s .. => s
   | .down _ _ d _ | .stopped _ _ d _ => d.session
 
-@[coder_level 1] def disk : Phase → Option Disk
+@[coder_level 0] def disk : Phase → Option Disk
   | .down _ _ d _ | .stopped _ _ d _ => some d
   | _ => none
 
-@[coder_level 1] def origin : Phase → Option (Job × Cut)
+@[coder_level 0] def origin : Phase → Option (Job × Cut)
   | .down j k .. | .stopped j k .. => some (j,k)
   | _ => none
 
-@[coder_level 1] def image : Phase → Option Image.Pending
+@[coder_level 0] def image : Phase → Option Image.Pending
   | .live _ => none
   | .held _ _ p | .down _ _ _ p | .stopped _ _ _ p => some p
 
-@[coder_level 1] def config (c : Config) (p : Phase) := ((origin p).map (·.1.config)).getD c
+@[coder_level 0] def config (c : Config) (p : Phase) := ((origin p).map (·.1.config)).getD c
 
 /-- Session fields always project the current session, not the archived source. -/
-@[coder_level 2] def Same (c : Config) (p q : Phase) : Field → Prop
+@[coder_level 1] def Same (c : Config) (p q : Phase) : Field → Prop
   | .config => config c q = config c p
   | .mode => mode q = mode p
   | .slot => (Reservation.view q).2 = (Reservation.view p).2
@@ -136,7 +136,7 @@ variable (c : Config) (u : Supply)
 
 /-- Independent participant equations; skipped fields are subject to `Frame`.
 In particular a session rejection and a policy refusal have no local writes. -/
-@[coder_level 2] def Effect (p : Phase) (a : Action) (q : Phase) : Prop :=
+@[coder_level 3] def Effect (p : Phase) (a : Action) (q : Phase) : Prop :=
   let s := state p
   match a with
   | .accept (.send id) => id = fresh c s ∧ ∃ l, ticket c s = some l ∧
@@ -227,17 +227,17 @@ In particular a session rejection and a policy refusal have no local writes. -/
       cases a <;> simp [writes,debit] <;> split <;> simp)
     unfold Bound; rw [keep,ih.1]; exact ⟨rfl,rfl⟩
 
-@[coder_level 2] def Agree (p q : Phase) : List Field → Prop
+@[coder_level 1] def Agree (p q : Phase) : List Field → Prop
   | [] => True
   | f :: fs => Same c p q f ∧ Agree p q fs
 
-@[coder_level 2] theorem agree_iff (p q : Phase) (fs : List Field) :
+@[coder_level 1] theorem agree_iff (p q : Phase) (fs : List Field) :
     Agree c p q fs ↔ ∀ f ∈ fs, Same c p q f := by
   induction fs with
   | nil => simp [Agree]
   | cons _ _ ih => simp [Agree,ih]
 
-@[coder_level 2] theorem same_state {p q} (h : Agree c p q sessionFields) : state q = state p := by
+@[coder_level 1] theorem same_state {p q} (h : Agree c p q sessionFields) : state q = state p := by
   simp only [Agree,sessionFields,Same] at h
   generalize state p = s at *; generalize state q = t at *
   cases s; cases t; simp_all
@@ -262,7 +262,7 @@ In particular a session rejection and a policy refusal have no local writes. -/
   all_goals simp_all
 
 /-- Same ticket decision even if the estimate flag differs. -/
-@[coder_level 2] theorem ticket_read {s t : State}
+@[coder_level 1] theorem ticket_read {s t : State}
     (h : Agree c (.live s) (.live t) (reads (.accept (.send (fresh c s))))) :
     ticket c t = ticket c s ∧ fresh c t = fresh c s ∧ t.goal = s.goal := by
   simp only [reads,Agree,Same,state] at h

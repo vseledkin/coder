@@ -13,25 +13,25 @@ def drain (turn : Nat) (pending : List Nat) : List Nat × List Nat :=
 
 theorem first_turn_guard (pending : List Nat) : drain 1 pending = ([], pending) := rfl
 
-def notes := ["fixture note A", "fixture note B", "fixture note A"]
+@[coder_level 0] def notes := ["fixture note A", "fixture note B", "fixture note A"]
 def initial := drain 1 (List.range notes.length)
 def events : List Steering.Event := initial.2.map (fun _ => .send) ++
   [.ack true, .ack false, .ack true, .next]
 
-def steered := Steering.consumed (Steering.run events) true
-def deferred := Steering.returned (Steering.run events) true
+@[coder_level 2] def steered := Steering.consumed (Steering.run events) true
+@[coder_level 2] def deferred := Steering.returned (Steering.run events) true
 
-theorem position_identity : steered = [0,2] ∧ deferred = [1] ∧
+@[coder_level 2] theorem position_identity : steered = [0,2] ∧ deferred = [1] ∧
     steered.filterMap (fun i => notes[i]?) = ["fixture note A", "fixture note A"] ∧
     deferred.filterMap (fun i => notes[i]?) = ["fixture note B"] ∧
     steered.Nodup ∧ ∀ i ∈ deferred, i ∉ steered := by
   refine ⟨by decide, by decide, by decide, by decide, Steering.once events true, ?_⟩
   exact fun i hi => ((Steering.partition events true i).mp hi).2
 
-inductive Reply | completed (text : String) | cutoff
+@[coder_level 0] inductive Reply | completed (text : String) | cutoff
   deriving DecidableEq
 
-inductive Visit
+@[coder_level 0] inductive Visit
   | drainReady (ids : List Nat)
   | request
   | settled (reply : Reply) (accepted : List Nat)
@@ -46,7 +46,7 @@ structure Trace where
 
 -- DeliverNext runs only after a final answer. A cutoff instead takes the
 -- tail edge to BeginTurn; only the next drain can submit the deferred batch.
-def finish (limit : Nat) (reply : Reply) (pending : List Nat) : Trace :=
+@[coder_level 2] def finish (limit : Nat) (reply : Reply) (pending : List Nat) : Trace :=
   let next := fun (queue : List Nat) =>
     let (sent, rest) := drain 2 queue
     Trace.mk [.drainReady sent, .request, .settled (.completed "answer") []] rest (some "answer")
@@ -58,7 +58,7 @@ def finish (limit : Nat) (reply : Reply) (pending : List Nat) : Trace :=
     else ⟨[], pending, some text⟩
   | .cutoff => if 1 < limit then next pending else ⟨[], pending, none⟩
 
-theorem deferred_delivery (limit : Nat) (room : 1 < limit) (text : String)
+@[coder_level 2] theorem deferred_delivery (limit : Nat) (room : 1 < limit) (text : String)
     (pending : List Nat) (nonempty : pending ≠ []) :
     finish limit (.completed text) pending =
       ⟨[.queueDelivered pending, .drainReady [], .request, .settled (.completed "answer") []],
@@ -78,7 +78,7 @@ theorem cap (text : String) (pending : List Nat) :
     {t with visits := [.drainReady initial.1, .request, .settled (.completed "first reply") steered,
       .settled reply []] ++ t.visits}
 
-theorem outer_bound (limit : Nat) (reply : Reply) :
+@[coder_level 2] theorem outer_bound (limit : Nat) (reply : Reply) :
     (trace limit reply).visits.count .request ≤ limit := by
   match limit with
   | 0 => exact Nat.le_refl 0
@@ -87,14 +87,14 @@ theorem outer_bound (limit : Nat) (reply : Reply) :
 
 -- A final view authorizes at most one delivery. Even an exhausted BeginTurn
 -- consumes this authority: it cannot carry a previous, larger budget forward.
-inductive Step | finalized (session : Nat) | beginTurn | deliver (session : Nat)
+@[coder_level 0] inductive Step | finalized (session : Nat) | beginTurn | deliver (session : Nat)
 
 def delivery : Option Nat × Nat → Step → Option Nat × Nat
   | (_, n), .finalized id => (some id, n)
   | (_, n), .beginTurn => (none, n)
   | (token, n), .deliver id => (none, n + (token == some id).toNat)
 
-theorem no_stale_delivery (state : Option Nat × Nat) (id next : Nat) :
+@[coder_level 2] theorem no_stale_delivery (state : Option Nat × Nat) (id next : Nat) :
     let first := delivery state (.deliver id)
     (delivery (delivery state .beginTurn) (.deliver id)).2 = state.2 ∧
     (delivery first (.deliver next)).2 = first.2 := by
@@ -102,7 +102,7 @@ theorem no_stale_delivery (state : Option Nat × Nat) (id next : Nat) :
 
 -- Outer connections, durable usage events, steered and ordinary users,
 -- queue.delivered visits and drain.ready visits, respectively.
-def counts (vs : List Visit) : List Nat :=
+@[coder_level 0] def counts (vs : List Visit) : List Nat :=
   let batches := vs.filterMap fun | .settled _ ids => some ids | _ => none
   let delivered := vs.filterMap fun | .queueDelivered ids => some ids | _ => none
   let drained := vs.filterMap fun | .drainReady ids => some ids | _ => none
@@ -111,11 +111,11 @@ def counts (vs : List Visit) : List Nat :=
 
 @[coder_level 0] def noteCode (i : Nat) := if i == 1 then 4 else 3
 
-def row (limit : Nat) (reply : Reply) : List Nat :=
+@[coder_level 3] def row (limit : Nat) (reply : Reply) : List Nat :=
   let t := trace limit reply
   counts t.visits ++ t.pending.map noteCode
 
 end Coder.SigilQueue
 
-def Coder.sigilQueue := [SigilQueue.row 2 (.completed "middle reply"), SigilQueue.row 2 .cutoff,
+@[coder_level 3] def Coder.sigilQueue := [SigilQueue.row 2 (.completed "middle reply"), SigilQueue.row 2 .cutoff,
   SigilQueue.row 1 (.completed "middle reply")]

@@ -4,7 +4,7 @@ import Coder.Pricing
 -- Session charges are in integer picodollars.
 namespace Coder.SessionEconomics
 
-structure Counts where
+@[coder_level 0] structure Counts where
   input : Nat := 0
   read : Nat := 0
   missing : Nat := 0
@@ -77,7 +77,7 @@ structure Counts where
     (old + overhead) - (new + overhead) = old - new := by omega
 
 -- Only submitted requests with billing evidence contribute known charges.
-structure Session where
+@[coder_level 1] structure Session where
   counts : Counts := {}
   spent : Option Nat := some 0
   attempts : Nat := 0
@@ -88,14 +88,14 @@ structure Session where
   estimated : Bool := false
   batch : Option Nat := none
 
-def beginAttempt (s : Session) : Session := {s with attempts := s.attempts + 1, batch := some 0}
+@[coder_level 1] def beginAttempt (s : Session) : Session := {s with attempts := s.attempts + 1, batch := some 0}
 
 @[coder_level 0] def ticket (s : Session) := (s.attempts, s.summaries)
 
-def request (s : Session) (c : Counts) (charge : Option Nat) : Session :=
+@[coder_level 1] def request (s : Session) (c : Counts) (charge : Option Nat) : Session :=
   {s with counts := merge s.counts c, spent := accumulate s.spent charge}
 
-def accept (s : Session) (id : Nat × Nat) (counts : Counts) (cost : Option Nat) : Session :=
+@[coder_level 1] def accept (s : Session) (id : Nat × Nat) (counts : Counts) (cost : Option Nat) : Session :=
   if id = ticket s then
     { request s counts cost with
       summaries := s.summaries + 1,
@@ -111,68 +111,68 @@ theorem old_attempt_ignored (s : Session) (c : Counts) (price : Option Nat) :
     accept (beginAttempt s) (ticket s) c price = beginAttempt s := by
   simp [accept, ticket, beginAttempt]
 
-theorem charge_without_reads (s : Session) (c : Counts) (price : Nat) :
+@[coder_level 1] theorem charge_without_reads (s : Session) (c : Counts) (price : Nat) :
     let next := accept s (ticket s) c (some price)
     next.spent = accumulate s.spent (some price) ∧
     next.summaryCost = accumulate s.summaryCost (some price) := by
   simp [accept, request]
 
-theorem unknown_blocks (s : Session) (c : Counts) :
+@[coder_level 1] theorem unknown_blocks (s : Session) (c : Counts) :
     (accept s (ticket s) c none).summaryCost = none ∧
     (accept s (ticket s) c none).spent = none := by
   simp [accept, request, (unpriced _).2]
 
-def finish (s : Session) (before after : Nat) : Session :=
+@[coder_level 1] def finish (s : Session) (before after : Nat) : Session :=
   {s with completed := s.completed + 1, removed := s.removed + (before - after)}
 
-theorem installation_preserves_billing (s : Session) (before after : Nat) :
+@[coder_level 1] theorem installation_preserves_billing (s : Session) (before after : Nat) :
     let next := finish s before after
     next.spent = s.spent ∧ next.summaryCost = s.summaryCost ∧ next.counts = s.counts := by
   exact ⟨rfl, rfl, rfl⟩
 
 -- Abstract a checked snapshot seal. The runtime comparison tests the actual
 -- encoding and digest, including invalid fields and route changes.
-structure Saved where
+@[coder_level 1] structure Saved where
   version : Nat
   scope : Nat
   payload : Session
   valid : Bool
 
-def save (s : Session) (scope : Nat) : Saved := ⟨2, scope, s, true⟩
+@[coder_level 1] def save (s : Session) (scope : Nat) : Saved := ⟨2, scope, s, true⟩
 
 -- Model the persistent fields; the per-attempt batch is transient.
-def load (v : Saved) (_scope : Nat) : Session :=
+@[coder_level 1] def load (v : Saved) (_scope : Nat) : Session :=
   if v.valid && (v.version = 1 || v.version = 2) then {v.payload with batch := none}
   else {}
 
 theorem roundtrip (s : Session) (route : Nat) :
     load (save s route) route = {s with batch := none} := rfl
 
-theorem changed_model (s : Session) (old new : Nat) :
+@[coder_level 1] theorem changed_model (s : Session) (old new : Nat) :
     load (save s old) new = load (save s old) old := rfl
 
-theorem legacy_billing (s : Session) (old new : Nat) :
+@[coder_level 1] theorem legacy_billing (s : Session) (old new : Nat) :
     load ⟨1, old, s, true⟩ new = load (save s old) new := rfl
 
-theorem corrupt_snapshot (v : Saved) (scope : Nat)
+@[coder_level 1] theorem corrupt_snapshot (v : Saved) (scope : Nat)
     (bad : v.valid = false ∨ (v.version ≠ 1 ∧ v.version ≠ 2)) :
     (load v scope).summaries = 0 ∧ (load v scope).removed = 0 := by
   rcases bad with h | ⟨h, h'⟩ <;> simp_all [load]
 
 -- The reference scenario uses two price tiers in picodollars, with separate
 -- input, cache-read, cache-write and output rates.
-def price (input read write output : Nat) :=
+@[coder_level 1] def price (input read write output : Nat) :=
   let rates := if input > 100000 then [20,4,24,48,40] else [10,2,12,24,30]
   (ProviderCache.quote input read write 0 output rates).map (· * 1000000)
 
-inductive Event where
+@[coder_level 1] inductive Event where
   | start
   | summary (id : Nat × Nat) (c : Counts) (charge : Option Nat)
   | install (before after : Nat)
   | ordinary (counts : Counts) (cost : Option Nat)
   | resume (old new : Nat)
 
-def step (s : Session) : Event → Session
+@[coder_level 1] def step (s : Session) : Event → Session
   | .start => beginAttempt s
   | .summary id c cost => accept s id c cost
   | .install before after => finish s before after
@@ -189,7 +189,7 @@ theorem unknown_persists (s : Session) (events : List Event) (h : s.summaryCost 
     all_goals split <;> simp [h]
 
 -- A restart discards the live batch, never the durable charges or counts.
-def durable (s : Session) := {s with batch := none}
+@[coder_level 0] def durable (s : Session) := {s with batch := none}
 
 theorem history_resume (s : Session) (xs ys : List Event) (scope : Nat) :
     durable ((xs ++ ys).foldl step s) =
@@ -216,12 +216,12 @@ theorem upgrade_history (s : Session) (old current next : Nat) (events : List Ev
     durable (events.foldl step (load upgraded next)) = durable (events.foldl step s) := by
   exact (history_resume s [] events current).symm
 
-def call (s : Session) (input read write output : Nat) (summary := false) : Session :=
+@[coder_level 1] def call (s : Session) (input read write output : Nat) (summary := false) : Session :=
   let cost := price input read write output
   let c := Counts.mk input read 0
   if summary then step s (.summary (ticket s) c cost) else step s (.ordinary c cost)
 
-def snapshot (s : Session) :=
+@[coder_level 0] def snapshot (s : Session) :=
   [s.counts.input, s.counts.read, s.removed, s.spent.getD 0 / 1000000,
    s.summaryCost.getD 0] ++ (percent s.counts).toList.map Char.toNat
 
@@ -238,12 +238,12 @@ def trace : List (List Nat) :=
   let j := call i 10000 10000 0 0
   [a,b,c,d,e,f,g,h,i,j].map snapshot
 
-def ratios := ([⟨0,0,0⟩, ⟨20,0,0⟩, ⟨20,20,0⟩, ⟨10000,1,0⟩, ⟨10000,9999,0⟩,
+@[coder_level 0] def ratios := ([⟨0,0,0⟩, ⟨20,0,0⟩, ⟨20,20,0⟩, ⟨10000,1,0⟩, ⟨10000,9999,0⟩,
     ⟨2000,1,0⟩, ⟨3,2,1⟩, ⟨10,0,10⟩, ⟨10000,1,9999⟩] : List Counts).map fun c =>
   (percent c).toList.map Char.toNat
 
 -- Compare complete rendered notices and the footer, including spacing.
-def notice (s : Session) :=
+@[coder_level 0] def notice (s : Session) :=
   let mills := (s.batch.getD 0 + 500000000) / 1000000000
   let digits := toString (1000 + mills % 1000)
   ("Compaction cost $" ++ toString (mills / 1000) ++ "." ++ (digits.drop 1).toString).toList.map Char.toNat
@@ -261,7 +261,7 @@ def display : List (List Nat) :=
 
 -- Whole settled rows, not just label presence. Model and effort stay
 -- together when there is room, then the ratio appears and the hint returns.
-def footerSamples : List (List Nat) :=
+@[coder_level 0] def footerSamples : List (List Nat) :=
   let left := "model · high"
   let hint := left ++ "   ? for shortcuts"
   let ratio := percent ⟨150000,80000,0⟩
@@ -299,13 +299,13 @@ def footerSamples : List (List Nat) :=
   have : cost + 14 ≤ w := by omega
   simp [bashWidth, bashOffWidth, this, room]
 
-def compactFooter := [12,16,17,19,20,21,28,31,44,92].map fun width =>
+@[coder_level 0] def compactFooter := [12,16,17,19,20,21,28,31,44,92].map fun width =>
   let cost := "≈$0.95".length
   let bash := bashWidth width cost
   [width, max (width - 2) (cost + bash + 1), (decide (4 ≤ bash)).toNat, (bash == 7).toNat,
     (bashOffWidth width cost == 8).toNat]
 
-def evidence (s : Session) :=
+@[coder_level 0] def evidence (s : Session) :=
   [s.attempts, s.summaries, s.completed, s.removed,
    s.summaryCost.isSome.toNat, s.summaryCost.getD 0, s.estimated.toNat]
 
@@ -369,17 +369,17 @@ def recovery :=
 
 -- Durable state of one unique submission. A committed receipt contains
 -- the already debited meter; replay only finishes its journal append.
-inductive Durable where
+@[coder_level 1] inductive Durable where
   | submitted (s : Session)
   | committed (s : Session) (journaled : Bool)
   | settled (s : Session) (entries : Nat)
 
-def recover : Durable → Durable
+@[coder_level 1] def recover : Durable → Durable
   | .submitted s => .settled (accept s (ticket s) {} none) 1
   | .committed s journaled => .settled s (journaled.toNat + (!journaled).toNat)
   | .settled s n => .settled s n
 
-theorem replay_once (s : Session) (journaled : Bool) :
+@[coder_level 1] theorem replay_once (s : Session) (journaled : Bool) :
     recover (.committed s journaled) = .settled s 1 := by
   cases journaled <;> rfl
 
@@ -391,7 +391,7 @@ theorem lost_reply (s : Session) :
     recover (.submitted s) = .settled resumed 1 ∧ resumed.summaryCost = none ∧ resumed.spent = none :=
   ⟨rfl, unknown_blocks s {}⟩
 
-def recoveryRow (stage : Nat) : Durable → List Nat
+@[coder_level 0] def recoveryRow (stage : Nat) : Durable → List Nat
   | .settled s entries => [stage,entries,1 + s.summaries,s.summaries,s.summaryCost.isSome.toNat,
       s.summaryCost.getD 0 / 10000000000]
   | _ => []
@@ -404,13 +404,13 @@ def summaryRecovery :=
 
 -- Flat input-only tariffs, in picodollars per token. Route replacement is
 -- distinct from debiting: it cannot reprice previous calls, including unknowns.
-structure Tariff where
+@[coder_level 1] structure Tariff where
   spent : Option Nat
   rate : Option Nat
 
-def move (s : Tariff) (destination : Option Nat) := {s with rate := destination}
+@[coder_level 1] def move (s : Tariff) (destination : Option Nat) := {s with rate := destination}
 
-def chargeInput (s : Tariff) (tokens hits : Nat) : Tariff :=
+@[coder_level 1] def chargeInput (s : Tariff) (tokens hits : Nat) : Tariff :=
   {s with spent := do
     let past ← s.spent
     let price ← s.rate
@@ -423,7 +423,7 @@ theorem destination_only (s : Tariff) (rate tokens hits : Nat) (ok : hits ≤ to
   cases s with
   | mk past old => cases past <;> simp [move, chargeInput, ProviderCache.flat_agrees _ _ _ ok]
 
-def migration :=
+@[coder_level 3] def migration :=
   let a := chargeInput ⟨some 0, some 1000000⟩ 1000 0
   let b := chargeInput (move a (some 1000000000)) 1000 0
   [[a.spent.getD 0, b.spent.getD 0, (Spending.policy (some 100000000000) b.spent == .allow).toNat]]

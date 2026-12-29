@@ -91,7 +91,7 @@ def advance (graph : Bool) (trace : Trace) (r : Receipt) : Trace :=
     · rename_i done post
       exact .next (.next reach sent) (show (machine c).step _ (.post (fresh c t.state) r) done from post)
 
-@[coder_level 4] theorem engines_agree (t : Trace) (rs : List Receipt) (reach : Reachable (machine c) t.state) :
+@[coder_level 3] theorem engines_agree (t : Trace) (rs : List Receipt) (reach : Reachable (machine c) t.state) :
     rs.foldl (advance c true) t = rs.foldl (advance c false) t := by
   induction rs generalizing t with
   | nil => rfl

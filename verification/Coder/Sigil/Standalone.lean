@@ -11,7 +11,7 @@ are fresh. A kill releases the OS lease but does not undo the input save. -/
 namespace Coder.SigilStandalone
 open SigilLease (History)
 
-structure Launch where
+@[coder_level 0] structure Launch where
   pid : Nat
   graph : Bool
   message : Option Nat
@@ -23,15 +23,15 @@ structure Launch where
   if l.graph then SigilWorkspace.grant .session != .none
   else BashGrants.enabled (fun _ => none) ⟨0,0,false,.inheritGrant⟩
 
-structure Request where
+@[coder_level 0] structure Request where
   input : History
   tools : Bool
   deriving DecidableEq
 
-inductive Meta | fresh | running | idle | done deriving DecidableEq
-inductive Status | replied | done deriving DecidableEq
+@[coder_level 0] inductive Meta | fresh | running | idle | done deriving DecidableEq
+@[coder_level 0] inductive Status | replied | done deriving DecidableEq
 
-structure State where
+@[coder_level 1] structure State where
   file : Option Nat := none  -- task.md
   saved : History := []
   metadata : Meta := .fresh
@@ -47,7 +47,7 @@ structure State where
   | some p => some (s.saved ++ [.user p])
   | none => if s.saved.isEmpty then s.file.map (fun p => [.user p]) else some s.saved
 
-def start (s : State) (l : Launch) : Startup.Result × State :=
+@[coder_level 3] def start (s : State) (l : Launch) : Startup.Result × State :=
   match Startup.openTask s.live.isSome true with
   | .accepted =>
     match input s l.message with
@@ -65,7 +65,7 @@ def start (s : State) (l : Launch) : Startup.Result × State :=
 
 -- Only a decoded response posts usage. A message replies on stdout, but
 -- only a non-message completion publishes a new standalone result file.
-def finish (s : State) (pid answer : Nat) : State :=
+@[coder_level 3] def finish (s : State) (pid answer : Nat) : State :=
   match s.live with
   | none => s
   | some l =>
@@ -129,7 +129,7 @@ theorem lifecycle_order (graph : Bool) :
     states.map (·.markers) = [graph.toNat,2 * graph.toNat,2 * graph.toNat] := by
   cases graph <;> exact ⟨rfl,rfl,rfl,rfl⟩
 
-structure Contest where
+@[coder_level 1] structure Contest where
   owner : State
   code : Startup.Result
   held : State
@@ -167,14 +167,14 @@ theorem native_agreement (prompt loser answer : Nat) :
 
 -- Posting ordinals, not sends or process starts, select measured reads
 -- (eight, then measured zero) in the shared 40-input, 2-output fixture.
-def row (s : State) (i : Nat) : List Nat :=
+@[coder_level 3] def row (s : State) (i : Nat) : List Nat :=
   let r := s.wire.getLast?.getD ⟨[],false⟩
   let usage := SigilWorkspace.ledger s.postings
   [i,s.wire.length,r.input.count (.user 10),r.input.count (.user 20),r.input.count (.user 30),
    r.tools.toNat,s.markers,usage.calls,usage.cached,(s.json == some .replied).toNat,
    (s.metadata == .idle).toNat,(s.result == some 11).toNat]
 
-def leaseRow (t : Contest) : List Nat :=
+@[coder_level 3] def leaseRow (t : Contest) : List Nat :=
   let s := t.done
   let r := s.wire.getLast?.getD ⟨[],false⟩
   let usage := SigilWorkspace.ledger s.postings

@@ -8,7 +8,7 @@ namespace Coder.System.SummaryGuard
 open AccountedGoal (Joint)
 open MultiWindow
 
-@[coder_level 1] structure Decision where
+@[coder_level 0] structure Decision where
   prepared : Bool
   changed : Bool
   dispatched : Bool

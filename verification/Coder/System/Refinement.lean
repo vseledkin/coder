@@ -13,7 +13,7 @@ variable {S E T F U G O : Type}
   | cons {s e t xs u} : m.step s e t → Execution m observe t xs u →
       Execution m observe s (observe e ++ xs) u
 
-@[coder_level 2] theorem Execution.reachable {m : Machine S E} {obs : E → List O}
+@[coder_level 1] theorem Execution.reachable {m : Machine S E} {obs : E → List O}
     {s xs t} (run : Execution m obs s xs t) (start : Reachable m s) : Reachable m t := by
   induction run with
   | nil => exact start

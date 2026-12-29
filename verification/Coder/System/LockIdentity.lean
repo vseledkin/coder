@@ -31,7 +31,7 @@ open GoalResume
   deriving DecidableEq
 
 -- Only the projection coalesces failed identity checks into Lease.invalid.
-def Result.coarse : Result → Lease.Verdict
+@[coder_level 0] def Result.coarse : Result → Lease.Verdict
   | .lease v => v
   | _ => .invalid
 
@@ -43,7 +43,7 @@ variable (fd : Identity) (c : Session.Config)
 
 -- Specify validation by equality of the whole sample. The concrete
 -- evaluator below instead compares the two Unix metadata fields.
-def project : Action → Lease.Action
+@[coder_level 1] def project : Action → Lease.Action
   | .reclaim i obs => .acquire i (decide (obs = .path fd))
   | .idle key => .abandon key
   | .commit key e => .commit key e
@@ -67,7 +67,7 @@ def apply (s : State) : Action → Result × State
   | .idle key => finish c s (.abandon key)
   | .commit key e => finish c s (.commit key e)
 
-def next (s : State) (a : Action) := (apply fd c s a).2
+@[coder_level 1] def next (s : State) (a : Action) := (apply fd c s a).2
 
 theorem agrees (s : State) (a : Action) :
     ((apply fd c s a).1.coarse,(next fd c s a).core) = Lease.apply c s.core (project fd a) := by
@@ -98,7 +98,7 @@ def Allowed (s : State) (a : Action) : Prop :=
 
 variable (seed : Saved)
 
-@[coder_level 1] abbrev Event := Action × Result
+@[coder_level 0] abbrev Event := Action × Result
 
 def system : Machine State Event where
   init := fun s => s = ⟨{disk := seed},none⟩ ∧ Consistent c seed
@@ -118,28 +118,28 @@ def projection : Projection (system fd c seed) (Lease.system c seed) where
     rw [hit] at eq
     exact congrArg Prod.snd eq.symm
 
-theorem stable (s : State) (idle : s.core.held = none) (i : Nat) :
+@[coder_level 1] theorem stable (s : State) (idle : s.core.held = none) (i : Nat) :
     let key := Lease.Key.mk i (s.core.epoch + 1)
     apply fd c s (.reclaim i (.path fd)) =
       (.lease (.acquired key),⟨{s.core with epoch := key.epoch,held := some ⟨key,s.core.disk⟩},
         some (key,fd)⟩) := by
   simp [apply,idle,Lease.next,Lease.apply]
 
-theorem busy (s : State) (held : s.core.held ≠ none) (i : Nat) (obs : Sample) :
+@[coder_level 1] theorem busy (s : State) (held : s.core.held ≠ none) (i : Nat) (obs : Sample) :
     apply fd c s (.reclaim i obs) = (.lease .busy,s) := by simp [apply,held]
 
-theorem replaced (s : State) (idle : s.core.held = none) (i : Nat) (path : Identity)
+@[coder_level 1] theorem replaced (s : State) (idle : s.core.held = none) (i : Nat) (path : Identity)
     (changed : path.dev ≠ fd.dev ∨ path.ino ≠ fd.ino) :
     apply fd c s (.reclaim i (.path path)) = (.replaced,s) := by
   have diff : ¬ (path.dev = fd.dev ∧ path.ino = fd.ino) := by grind
   simp [apply,idle,diff]
 
-theorem missing (s : State) (idle : s.core.held = none) (i : Nat) :
+@[coder_level 1] theorem missing (s : State) (idle : s.core.held = none) (i : Nat) :
     apply fd c s (.reclaim i .missing) = (.missing,s) ∧
     apply fd c s (.reclaim i .pathError) = (.pathError,s) ∧
     apply fd c s (.reclaim i .descriptorError) = (.descriptorError,s) := by simp [apply,idle]
 
-theorem denied (s : State) (i : Nat) {obs : Sample} (bad : obs ≠ .path fd) :
+@[coder_level 1] theorem denied (s : State) (i : Nat) {obs : Sample} (bad : obs ≠ .path fd) :
     next fd c s (.reclaim i obs) = s := by
   unfold next
   by_cases idle : s.core.held = none
@@ -153,7 +153,7 @@ theorem denied (s : State) (i : Nat) {obs : Sample} (bad : obs ≠ .path fd) :
     | _ => simp [apply,idle]
   · rw [busy fd c s idle]
 
-theorem acquired_iff (s : State) (i : Nat) (obs : Sample) (key : Lease.Key) :
+@[coder_level 1] theorem acquired_iff (s : State) (i : Nat) (obs : Sample) (key : Lease.Key) :
     (apply fd c s (.reclaim i obs)).1 = .lease (.acquired key) ↔
     s.core.held = none ∧ obs = .path fd ∧ key = ⟨i,s.core.epoch + 1⟩ := by
   by_cases idle : s.core.held = none
@@ -167,7 +167,7 @@ theorem acquired_iff (s : State) (i : Nat) (obs : Sample) (key : Lease.Key) :
     | _ => simp [apply,idle]
   · rw [busy fd c s idle]; simp [idle]
 
-theorem stale (s : State) (key : Lease.Key) (e : Restart)
+@[coder_level 1] theorem stale (s : State) (key : Lease.Key) (e : Restart)
     (wrong : s.core.held.map Lease.Writer.key ≠ some key) :
     apply fd c s (.commit key e) = (.lease .stale,s) := by
   cases lock : s.core.held with
@@ -222,7 +222,7 @@ theorem safe : Safe (system fd c seed) := by
     rw [next,hit] at h
     exact h
 
-abbrev Trace := Execution (system fd c seed) (fun e => [e])
+@[coder_level 1] abbrev Trace := Execution (system fd c seed) (fun e => [e])
 
 theorem prefixes {s t xs ys} (reach : Reachable (system fd c seed) s)
     (run : Trace fd c seed s (xs ++ ys) t) :
@@ -243,7 +243,7 @@ theorem prefixes {s t xs ys} (reach : Reachable (system fd c seed) s)
       obtain ⟨u,head,rest⟩ := ih (.next reach hit) tail
       exact ⟨u,.cons hit head,rest⟩
 
-def labels (xs : List Event) := xs.map fun e => project fd e.1
+@[coder_level 1] def labels (xs : List Event) := xs.map fun e => project fd e.1
 
 theorem forward {s t xs} (run : Trace fd c seed s xs t) :
     t.core = (labels fd xs).foldl (Lease.next c) s.core := by
@@ -262,7 +262,7 @@ theorem serial {s t xs} (valid : Valid fd c s) (run : Trace fd c seed s xs t) :
   have h := Lease.serial c valid.1 (labels fd xs)
   exact ⟨h.1,h.2.1⟩
 
-theorem no_late {s t xs} (valid : Valid fd c s) (idle : s.core.held = none)
+@[coder_level 2] theorem no_late {s t xs} (valid : Valid fd c s) (idle : s.core.held = none)
     (key : Lease.Key) (past : key.epoch ≤ s.core.epoch)
     (run : Trace fd c seed s xs t) (e : Restart) :
     apply fd c t (.commit key e) = (.lease .stale,t) := by
@@ -271,7 +271,7 @@ theorem no_late {s t xs} (valid : Valid fd c s) (idle : s.core.held = none)
     exact Lease.no_late c valid.1 idle key past (labels fd xs) e
   simp [apply,finish,h]
 
-theorem after_idle {s : State} (valid : Valid fd c s) (w : Lease.Writer)
+@[coder_level 2] theorem after_idle {s : State} (valid : Valid fd c s) (w : Lease.Writer)
     (held : s.core.held = some w) :
     let u := next fd c s (.idle w.key)
     apply fd c s (.idle w.key) = (.lease .abandoned,u) ∧
@@ -286,7 +286,7 @@ theorem after_idle {s : State} (valid : Valid fd c s) (w : Lease.Writer)
     no_late fd c seed (preserve fd c valid (.idle w.key)).2 idle w.key past run⟩
   all_goals simp [u,next,apply,finish,Lease.apply,held]
 
-theorem record {s t a v xs} (hit : (apply fd c s a).1 = v)
+@[coder_level 1] theorem record {s t a v xs} (hit : (apply fd c s a).1 = v)
     (tail : Trace fd c seed (next fd c s a) xs t) : Trace fd c seed s ((a,v)::xs) t := by
   subst v
   exact .cons (e := (a,(apply fd c s a).1)) (t := next fd c s a) rfl tail

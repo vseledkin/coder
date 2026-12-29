@@ -6,7 +6,7 @@ usage remains owed until settlement, even on an early graph exit. The
 numbers below count observations, not dollars or inferred prices. -/
 namespace Coder.SigilLoopback
 
-structure Ledger where
+@[coder_level 1] structure Ledger where
   received : Nat := 0
   settled : Nat := 0
   pending : Bool := false
@@ -49,18 +49,18 @@ structure Ledger where
 
 -- Exit, observed HTTP requests, accounted calls, input lengths and final
 -- transcript length. A second process resumes case 0 with one more prompt.
-def row (limit : Nat) (rs : List Agent.Reply) :=
+@[coder_level 2] def row (limit : Nat) (rs : List Agent.Reply) :=
   let t := Agent.run limit false rs
   [SigilReplay.status t.status, t.calls, t.calls] ++ history 1 (rs.take t.calls)
 
 -- A rejected envelope delivers no ProviderReply. Refusal, malformed content,
 -- unexpected tools and an early graph exit all retain one receipt.
-def stopped (code : Nat) (completed : Bool) :=
+@[coder_level 2] def stopped (code : Nat) (completed : Bool) :=
   let ledger := if completed then (receive {}).getD {} else {}
   [code, 1, (settle ledger).settled, 1, 1]
 
 end Coder.SigilLoopback
 
-def Coder.sigilLoopback := (SigilFull.scenarios.map fun (limit,rs) => SigilLoopback.row limit rs) ++
+@[coder_level 2] def Coder.sigilLoopback := (SigilFull.scenarios.map fun (limit,rs) => SigilLoopback.row limit rs) ++
   [[0,1,2,3,4], SigilLoopback.stopped 3 true, SigilLoopback.stopped 4 true,
     SigilLoopback.stopped 4 true, SigilLoopback.stopped 5 false, SigilLoopback.stopped 4 true]

@@ -1,10 +1,11 @@
+import Coder.System.Levels
 /-! Scope's local, on-demand session index. File validation and the result of
 trying the singleton lock are inputs, not claims about filesystem operations.
 The activation channel carries no session identifier or other session data. -/
 namespace Coder.ScopeCatalog
 
-inductive Lock | free | held | invalid deriving DecidableEq
-inductive Action | openViewer | refresh | unavailable deriving DecidableEq
+@[coder_level 0] inductive Lock | free | held | invalid deriving DecidableEq
+@[coder_level 0] inductive Action | openViewer | refresh | unavailable deriving DecidableEq
 
 -- Only acquisition of a validated free lock creates a viewer. Until release,
 -- another activation focuses and refreshes the existing viewer instead.
@@ -27,9 +28,9 @@ def validId (name : String) : Bool :=
     ((cs.drop 9).take 6).all Char.isDigit && cs[15]? == some '-' &&
     (cs.drop 16).all (fun c => c.isDigit || ('a' ≤ c && c ≤ 'f'))
 
-inductive FileGate | safe | rejected | overlong deriving DecidableEq
+@[coder_level 0] inductive FileGate | safe | rejected | overlong deriving DecidableEq
 
-structure PrivateFields where
+@[coder_level 0] structure PrivateFields where
   title : String := ""
   cwd : String := ""
   model : String := ""
@@ -37,7 +38,7 @@ structure PrivateFields where
 
 -- A candidate directory and the fields of its session.json, if decodable.
 -- Missing or non-i64 timestamps cannot produce a row. Units are milliseconds.
-structure Directory where
+@[coder_level 0] structure Directory where
   name : String
   file : FileGate
   id : Option String
@@ -46,7 +47,7 @@ structure Directory where
   agent : Option Bool := none
   other : PrivateFields := {}
 
-structure Row where
+@[coder_level 0] structure Row where
   id : String
   updated : Nat
   interactive : Bool
@@ -74,10 +75,10 @@ theorem inspect_iff (d : Directory) (r : Row) :
         (⟨d.name, ms.toNat, d.interactive.getD false, d.agent.getD false⟩ : Row) = r := by
   simp [inspect, readTarget, Option.ite_none_right_eq_some, Option.bind_eq_some_iff, and_assoc]
 
-def newer (a b : Row) : Bool :=
+@[coder_level 0] def newer (a b : Row) : Bool :=
   decide (b.updated < a.updated ∨ (a.updated = b.updated ∧ b.id ≤ a.id))
 
-private theorem newer_trans (a b c : Row) :
+@[coder_level 0] private theorem newer_trans (a b c : Row) :
     newer a b = true → newer b c = true → newer a c = true := by
   simp only [newer, decide_eq_true_eq]
   rintro (ab | ⟨ab, ids⟩) (bc | ⟨bc, more⟩)
@@ -86,7 +87,7 @@ private theorem newer_trans (a b c : Row) :
   · exact .inl (by omega)
   · exact .inr ⟨ab.trans bc, String.le_trans more ids⟩
 
-private theorem newer_total (a b : Row) : (newer a b || newer b a) = true := by
+@[coder_level 0] private theorem newer_total (a b : Row) : (newer a b || newer b a) = true := by
   simp only [newer, Bool.or_eq_true, decide_eq_true_eq]
   rcases Nat.lt_trichotomy a.updated b.updated with lt | eq | gt
   · exact .inr (.inl lt)
@@ -97,13 +98,13 @@ private theorem newer_total (a b : Row) : (newer a b || newer b a) = true := by
 
 -- Structural recursion makes the order executable by the kernel as well as
 -- the evaluator. The implementation independently maintains a bounded prefix.
-def insert (r : Row) : List Row → List Row
+@[coder_level 0] def insert (r : Row) : List Row → List Row
   | [] => [r]
   | a :: rest => if newer r a then r :: a :: rest else a :: insert r rest
 
-def sort (rows : List Row) := rows.foldr insert []
+@[coder_level 0] def sort (rows : List Row) := rows.foldr insert []
 
-private theorem inserted (r : Row) (xs : List Row) : (insert r xs).Perm (r :: xs) := by
+@[coder_level 0] private theorem inserted (r : Row) (xs : List Row) : (insert r xs).Perm (r :: xs) := by
   induction xs with
   | nil => exact List.Perm.refl _
   | cons x xs ih =>
@@ -112,12 +113,12 @@ private theorem inserted (r : Row) (xs : List Row) : (insert r xs).Perm (r :: xs
     · exact List.Perm.refl _
     · exact (ih.cons x).trans (List.Perm.swap r x xs)
 
-private theorem sorted_perm (xs : List Row) : (sort xs).Perm xs := by
+@[coder_level 0] private theorem sorted_perm (xs : List Row) : (sort xs).Perm xs := by
   induction xs with
   | nil => exact List.Perm.refl _
   | cons x xs ih => exact (inserted x (sort xs)).trans (ih.cons x)
 
-private theorem sorted (xs : List Row) : (sort xs).Pairwise (fun a b => newer a b = true) := by
+@[coder_level 0] private theorem sorted (xs : List Row) : (sort xs).Pairwise (fun a b => newer a b = true) := by
   induction xs with
   | nil => exact List.Pairwise.nil
   | cons x xs ih =>
@@ -142,32 +143,32 @@ private theorem sorted (xs : List Row) : (sort xs).Pairwise (fun a b => newer a 
         · exact (Bool.or_eq_true_iff.mp (newer_total _ _)).resolve_left h
         · exact first z hz
 
-def catalog (requested : Bool) (dirs : List Directory) : List Row :=
+@[coder_level 2] def catalog (requested : Bool) (dirs : List Directory) : List Row :=
   if requested then (sort (dirs.filterMap inspect)).take 100 else []
 
 theorem on_demand (dirs : List Directory) : catalog false dirs = [] := rfl
 
-theorem privacy (requested : Bool) (dirs : List Directory) (replace : Directory → PrivateFields) :
+@[coder_level 2] theorem privacy (requested : Bool) (dirs : List Directory) (replace : Directory → PrivateFields) :
     catalog requested (dirs.map fun d => { d with other := replace d }) = catalog requested dirs := by
   unfold catalog
   rw [List.filterMap_map]
   rfl
 
-theorem provenance (dirs : List Directory) (r : Row) (shown : r ∈ catalog true dirs) :
+@[coder_level 2] theorem provenance (dirs : List Directory) (r : Row) (shown : r ∈ catalog true dirs) :
     ∃ d ∈ dirs, inspect d = some r := by
   exact List.mem_filterMap.mp ((sorted_perm _).mem_iff.mp (List.mem_of_mem_take shown))
 
-theorem ordered (dirs : List Directory) :
+@[coder_level 0] theorem ordered (dirs : List Directory) :
     (catalog true dirs).Pairwise (fun a b => newer a b = true) :=
   (sorted (dirs.filterMap inspect)).take
 
-theorem bound (requested : Bool) (dirs : List Directory) :
+@[coder_level 0] theorem bound (requested : Bool) (dirs : List Directory) :
     (catalog requested dirs).length ≤ 100 := by
   cases requested <;> simp [catalog, List.length_take, Nat.min_le_left]
 
 -- The cap loses no eligible rows unless there are more than 100; every
 -- omitted row ranks no higher than any displayed row.
-theorem top (dirs : List Directory) :
+@[coder_level 2] theorem top (dirs : List Directory) :
     (catalog true dirs).length = min 100 (dirs.filterMap inspect).length ∧
     ∃ rest, (catalog true dirs ++ rest).Perm (dirs.filterMap inspect) ∧
       ∀ a ∈ catalog true dirs, ∀ b ∈ rest, newer a b = true := by
@@ -182,14 +183,14 @@ theorem top (dirs : List Directory) :
     exact (List.pairwise_append.mp h).2.2
 
 -- Synthetic receipt. Only these fixtures encode a decimal suffix as a number.
-def fixtureId (n : Nat) : String :=
+@[coder_level 0] def fixtureId (n : Nat) : String :=
   let digits := toString n
   "20261220-131028-" ++ String.ofList (List.replicate (6 - digits.length) '0') ++ digits
 
-def fixture (n : Nat) (ms : Int) : Directory :=
+@[coder_level 0] def fixture (n : Nat) (ms : Int) : Directory :=
   { name := fixtureId n, file := .safe, id := some (fixtureId n), updated := some ms }
 
-def examples : List Directory :=
+@[coder_level 0] def examples : List Directory :=
   let invalid := "20261220-131028-00000z"
   [{ fixture 1 9 with interactive := some true, agent := some false },
    { fixture 2 6 with interactive := some false, agent := some true },
@@ -201,10 +202,10 @@ def examples : List Directory :=
    { fixture 8 8 with file := .overlong },
    fixture 9 0]
 
-def encode (r : Row) : List Nat :=
+@[coder_level 0] def encode (r : Row) : List Nat :=
   [4, (r.id.toList.drop 16).foldl (fun n c => n * 10 + (c.toNat - 48)) 0, r.updated, r.interactive.toNat, r.agent.toNat]
 
-def actionCode : Action → Nat
+@[coder_level 0] def actionCode : Action → Nat
   | .openViewer => 1
   | .refresh => 2
   | .unavailable => 0
@@ -212,7 +213,7 @@ def actionCode : Action → Nat
 end Coder.ScopeCatalog
 
 open Coder.ScopeCatalog in
-def Coder.scopeCatalog : List (List Nat) :=
+@[coder_level 2] def Coder.scopeCatalog : List (List Nat) :=
   let locks : List Lock := [.free, .held, .invalid]
   let many := (List.range 101).map fun i => fixture (i+1) (Int.ofNat i)
   locks.zipIdx.map (fun (lock, i) => [i+1, actionCode (activate lock).2]) ++

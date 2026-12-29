@@ -197,4 +197,138 @@ mod tests {
             Some("PATH" | "CODER_SESSION" | "OPENAI_API_KEY")
         )));
     }
+
+    #[test]
+    fn window_focus() {
+        use scope_window::{Lease, focus};
+        use std::io::ErrorKind;
+
+        fn mode(path: &Path, bits: u32) {
+            fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
+            assert!(fs::symlink_metadata(path).unwrap().mode() & 0o777 == bits);
+        }
+
+        fn private_home() -> tempfile::TempDir {
+            let dir = tempfile::tempdir().unwrap();
+            assert!(dir.path().is_absolute());
+            mode(dir.path(), 0o700);
+            dir
+        }
+
+        let mut rows: Vec<[u8; 14]> = Vec::new();
+        for case in 0..=6 {
+            let owner_dir = private_home();
+            let peer_dir = private_home();
+            let home = owner_dir.path();
+            let lock = home.join(".scope-window");
+            let identity = |m: &fs::Metadata| (m.dev(), m.ino());
+            let root = identity(&fs::symlink_metadata(home).unwrap());
+            assert!(root != identity(&fs::symlink_metadata(peer_dir.path()).unwrap()));
+            let mut peer = Lease::acquire(peer_dir.path()).unwrap().unwrap();
+            let mut owner = Lease::acquire(home).unwrap().unwrap();
+            let metadata = || fs::symlink_metadata(&lock).unwrap();
+            let original = identity(&metadata());
+            let modified = || metadata().modified().unwrap();
+            let start = modified();
+
+            // Fail closed before open can take its viewer-discovery branch.
+            let held_open = |_lease: &Lease| {
+                let dir = fs::symlink_metadata(home).unwrap();
+                assert!(dir.is_dir() && identity(&dir) == root && dir.mode() & 0o777 == 0o700);
+                let m = metadata();
+                assert!(m.is_file() && identity(&m) == original && m.nlink() == 1);
+                assert!(m.uid() == dir.uid() && m.mode() & 0o777 == 0o600 && m.len() == 0);
+                let probe = fs::File::options()
+                    .read(true)
+                    .write(true)
+                    .open(&lock)
+                    .unwrap();
+                assert!(identity(&probe.metadata().unwrap()) == original);
+                assert!(matches!(
+                    probe.try_lock_shared(),
+                    Err(fs::TryLockError::WouldBlock)
+                ));
+                let ok = open(Some(home)).is_ok();
+                assert!(
+                    ok && identity(&metadata()) == original && modified() > m.modified().unwrap()
+                );
+                ok
+            };
+
+            let mut opens = 0;
+            if matches!(case, 1..=3) {
+                opens += u8::from(held_open(&owner));
+            }
+            if case == 2 {
+                opens += u8::from(held_open(&owner));
+            }
+            let before = modified();
+            let denial = match case {
+                3 | 4 => {
+                    mode(home, 0o710);
+                    let result = focus(home);
+                    mode(home, 0o700);
+                    Some(result)
+                }
+                5 => {
+                    mode(&lock, 0o640);
+                    let result = focus(home);
+                    mode(&lock, 0o600);
+                    Some(result)
+                }
+                6 => {
+                    let alias = home.join("alias");
+                    fs::hard_link(&lock, &alias).unwrap();
+                    assert!(metadata().nlink() == 2);
+                    let result = focus(home);
+                    fs::remove_file(alias).unwrap();
+                    assert!(metadata().nlink() == 1);
+                    Some(result)
+                }
+                _ => None,
+            };
+            let denied =
+                denial.is_some_and(|r| r.is_err_and(|e| e.kind() == ErrorKind::PermissionDenied));
+            assert_eq!(denied, case >= 3);
+            assert!(modified() == before);
+
+            let advanced = modified() > start;
+            let first = owner.requested();
+            let second = owner.requested();
+            let peer_first = peer.requested();
+            let empty = metadata().len() == 0;
+            let same = identity(&metadata()) == original;
+            assert_eq!(advanced, opens > 0);
+            assert_eq!(first, advanced);
+            assert!(!second && !peer_first && empty && same);
+
+            drop(owner);
+            let released = focus(home).unwrap();
+            assert!(!released && identity(&metadata()) == original && modified() == before);
+            let mut next = Lease::acquire(home).unwrap().unwrap();
+            let pending = next.requested();
+            let reopened = held_open(&next);
+            let refreshed = next.requested();
+            let peer_again = peer.requested();
+            assert!(!pending && reopened && refreshed && !peer_again);
+            assert!(metadata().len() == 0 && identity(&metadata()) == original);
+            rows.push([
+                case,
+                opens,
+                denied.into(),
+                advanced.into(),
+                first.into(),
+                second.into(),
+                peer_first.into(),
+                empty.into(),
+                same.into(),
+                released.into(),
+                pending.into(),
+                reopened.into(),
+                refreshed.into(),
+                peer_again.into(),
+            ]);
+        }
+        crate::receipts::observe("windowFocus.json", &rows);
+    }
 }

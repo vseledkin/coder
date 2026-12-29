@@ -14,15 +14,15 @@ open Lineage (Node Entry)
 @[coder_level 1] def progress := posted cfg waiting text
 @[coder_level 0] def second := fresh cfg progress
 @[coder_level 1] def source := dispatched progress ⟨1,[second,first]⟩
-@[coder_level 1] def finalReply := {measured .complete with output := some 8}
+@[coder_level 0] def finalReply := {measured .complete with output := some 8}
 @[coder_level 1] def binding := Selective.bind origin.supply source second finalReply
 @[coder_level 1] def reserved := binding.job cfg source
-@[coder_level 1] def pending := Image.capture reserved
+@[coder_level 0] def pending := Image.capture reserved
 @[coder_level 1] def prior : Entry := ⟨origin.stamp 0,text.call⟩
 @[coder_level 1] def start : Node := (.live seed,[])
 @[coder_level 1] def ready : Node := (.held source binding pending,[prior])
-@[coder_level 1] def down (k : Cut) : Node := (.down reserved k (interrupt reserved k) pending,[prior])
-@[coder_level 1] def finish (k : Cut) : Node :=
+@[coder_level 2] def down (k : Cut) : Node := (.down reserved k (interrupt reserved k) pending,[prior])
+@[coder_level 2] def finish (k : Cut) : Node :=
   (.stopped reserved k (settled reserved k) pending,[prior,Lineage.debit reserved])
 
 @[coder_level 4] theorem reach : Reachable (Lineage.system cfg origin) ready := by
@@ -43,7 +43,7 @@ open Lineage (Node Entry)
     .reserve ⟨⟨rfl,rfl⟩,⟨rfl,rfl⟩,rfl,rfl⟩
   exact .next (.next paid send) (Lineage.Step.run d)
 
-@[coder_level 4] theorem reopenTwice (k : Cut) :
+@[coder_level 3] theorem reopenTwice (k : Cut) :
     Lineage.Trace cfg origin (down k) [.run .recover,.run .recover] (finish k) := by
   have first : Selective.Step cfg origin.supply (down k).1 .recover (finish k).1 := by
     have h : Selective.Step cfg origin.supply (down k).1 .recover
@@ -79,7 +79,7 @@ reminder on the second request. Billing identities use first-seen ordinals. -/
   [s.bill.calls,s.bill.output,s.goal.used,match s.goal.status with
     | .active => 0 | .paused => 1 | .complete => 2 | _ => 3]
 
-@[coder_level 2] def asking (s : State) : List Nat :=
+@[coder_level 1] def asking (s : State) : List Nat :=
   let requests := s.tickets.used.length
   let size := 1 + 2 * s.bill.calls
   [requests,size,size,0,0] ++ counters s ++

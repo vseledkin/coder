@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Terminal
 
 namespace Coder.Rendering
@@ -6,31 +7,31 @@ namespace Coder.Rendering
 -- requested distance on the previous top row, after any entry reflow.
 namespace Scroll
 
-def distance (rows height top previous requested : Nat) : Nat :=
+@[coder_level 0] def distance (rows height top previous requested : Nat) : Nat :=
   if requested = 0 then 0 else rows - (top + previous - requested + height)
 
-def first (rows height back : Nat) := rows - back - height
+@[coder_level 0] def first (rows height back : Nat) := rows - back - height
 
 /-- Inserting rows below a scrolled viewport preserves its first row. -/
-theorem pinned (rows height top back extra : Nat) (reading : 0 < back)
+@[coder_level 0] theorem pinned (rows height top back extra : Nat) (reading : 0 < back)
     (fits : top + height ≤ rows) :
     first (rows + extra) height (distance (rows + extra) height top back back) = top := by
   simp [first, distance, Nat.ne_of_gt reading]
   omega
 
 /-- Scrolling up works even when the same frame also appends output. -/
-theorem up (rows height top back amount : Nat) (moves : 0 < amount)
+@[coder_level 0] theorem up (rows height top back amount : Nat) (moves : 0 < amount)
     (fits : top + height ≤ rows) :
     first rows height (distance rows height top back (back + amount)) = top - amount := by
   unfold first distance
   split <;> omega
 
 /-- End or scrolling back to the bottom restores automatic following. -/
-theorem follow (rows height top back : Nat) :
+@[coder_level 0] theorem follow (rows height top back : Nat) :
     first rows height (distance rows height top back 0) = rows - height := by
   simp [first, distance]
 
-inductive Key | stay | pageUp | pageDown | latest
+@[coder_level 0] inductive Key | stay | pageUp | pageDown | latest
 
 -- Ten visible numbered lines. The first and last IDs are one-based.
 def trace (top back : Nat) : List (Key × Nat) → List (List Nat)
@@ -72,7 +73,7 @@ theorem retained (id offset height : Nat) (before after : List (Nat × Nat))
 -- Project physical rows back to one-based line labels within the reply.
 -- Its first row is a gutter, followed by 41 numbered lines. The completion
 -- receipt adds two rows after it. The initial 40-line reply was paged up once.
-private def noticeFrame (redraw : Bool) (notices : List (Nat × Nat)) (done : Bool) :=
+@[coder_level 2] private def noticeFrame (redraw : Bool) (notices : List (Nat × Nat)) (done : Bool) :=
   let above := (notices.map Prod.snd).sum
   let receipt := if done then [(3, 2)] else []
   let rows := above + 42 + (receipt.map Prod.snd).sum
@@ -80,22 +81,22 @@ private def noticeFrame (redraw : Bool) (notices : List (Nat × Nat)) (done : Bo
   let start := first rows 10 (distance rows 10 top 10 10) - above
   [redraw.toNat, start, start + 9]
 
-def notices := [noticeFrame false [(1,1),(2,1)] true,
+@[coder_level 2] def notices := [noticeFrame false [(1,1),(2,1)] true,
   noticeFrame true [(1,1)] false, noticeFrame true [(1,1),(2,1)] true]
 
 -- In a log of one-line notes, entry IDs are the original zero-based row
 -- numbers. Eviction moves the retained window, not the note being read.
-def visibleNote (dropped total height id back : Nat) :=
+@[coder_level 0] def visibleNote (dropped total height id back : Nat) :=
   let rows := total - dropped
   dropped + first rows height (distance rows height (id - dropped) back back)
 
-theorem eviction (dropped total height id back : Nat) (reading : 0 < back)
+@[coder_level 0] theorem eviction (dropped total height id back : Nat) (reading : 0 < back)
     (kept : dropped ≤ id) (fits : id + height ≤ total) :
     visibleNote dropped total height id back = id := by
   simp [visibleNote, first, distance, Nat.ne_of_gt reading]
   omega
 
-def retention := [10001, 10005, 10025].map fun total =>
+@[coder_level 0] def retention := [10001, 10005, 10025].map fun total =>
   let start := visibleNote (total - 10000) total 11 (10000 - 11 - 11) 11
   [total, start, start + 10]
 
@@ -103,10 +104,10 @@ end Scroll
 
 -- The terminal supplies the current preview line count after the activity
 -- delay. A pending command can renew an existing slot but cannot open one.
-inductive Slot | closed | held | quiet (untilMs : Nat)
+@[coder_level 0] inductive Slot | closed | held | quiet (untilMs : Nat)
   deriving DecidableEq
 
-structure Poll where
+@[coder_level 0] structure Poll where
   ms : Nat
   pending : Bool
   lines : Nat
@@ -137,14 +138,14 @@ def layout (h : Nat) (s : Slot) := Terminal.activityLayout h 4 (if s = .closed t
 theorem no_bounce (h : Nat) (a b : Slot) (ha : a ≠ .closed) (hb : b ≠ .closed) :
     layout h a = layout h b := by simp [layout, ha, hb]
 
-def preview (h : Nat) (s : Slot) : List Poll → List (List Nat)
+@[coder_level 2] def preview (h : Nat) (s : Slot) : List Poll → List (List Nat)
   | [] => []
   | p :: rest =>
     let next := advance s p
     let (history, status) := layout h next
     [p.ms, history, status, min p.lines (status - history - 1)] :: preview h next rest
 
-def previewHold := [6,8,12,24].flatMap fun h => preview h .closed [
+@[coder_level 2] def previewHold := [6,8,12,24].flatMap fun h => preview h .closed [
   ⟨200,false,0⟩, ⟨300,true,0⟩, ⟨500,true,1⟩, ⟨510,true,4⟩, ⟨520,true,1⟩,
   ⟨530,false,0⟩, ⟨729,false,0⟩, ⟨730,true,0⟩, ⟨929,true,0⟩, ⟨930,true,1⟩,
   ⟨940,false,0⟩, ⟨1139,false,0⟩, ⟨1140,false,0⟩]
@@ -170,7 +171,7 @@ theorem discard_on_change {Block Row : Type} (paint : Block → Row)
 
 -- For the measured stream, each nonempty prose block fits on one line.
 -- Lengths are UTF-8 bytes, excluding the two LF bytes between blocks.
-structure Snapshot where
+@[coder_level 0] structure Snapshot where
   key : Nat × Nat × Nat
   blocks : List Nat
   deriving DecidableEq
@@ -200,9 +201,9 @@ def streamCache := samples ⟨(0,0,0),[]⟩ [
 
 -- A context notice branches off the command rail. Every continuation keeps
 -- the rail, but selecting the content must not copy any of the gutter.
-def gutter (first : Bool) := if first then " ├─ ".toList else " │  ".toList
+@[coder_level 0] def gutter (first : Bool) := if first then " ├─ ".toList else " │  ".toList
 
-theorem notice_gutter (first : Bool) (text : List Char) :
+@[coder_level 0] theorem notice_gutter (first : Bool) (text : List Char) :
     (gutter first).length = 4 ∧ (gutter first ++ text).drop 4 = text := by
   have size : (gutter first).length = 4 := by cases first <;> decide
   exact ⟨size, by rw [← size, List.drop_left]⟩
@@ -220,9 +221,9 @@ def contextGutter := [64,51,30,64].flatMap fun w =>
   (fill (w - 4) "Context".length words).zipIdx.map fun (cells,i) =>
     [w, (gutter (i == 0)).length, 4, cells]
 
-inductive Marker | title | branch | continuation | interrupted | indent | rail | plain
+@[coder_level 0] inductive Marker | title | branch | continuation | interrupted | indent | rail | plain
 
-def Marker.chars : Marker → List Char
+@[coder_level 0] def Marker.chars : Marker → List Char
   | .title => gutter true ++ "◇ ".toList
   | .branch => gutter true
   | .continuation => gutter false
@@ -231,13 +232,13 @@ def Marker.chars : Marker → List Char
   | .rail => " │".toList
   | .plain => []
 
-def Marker.offset : Marker → Nat
+@[coder_level 0] def Marker.offset : Marker → Nat
   | .title | .interrupted | .indent => 6
   | .branch | .continuation => 4
   | .rail => 2
   | .plain => 0
 
-theorem copy_notice (m : Marker) (text : List Char) :
+@[coder_level 0] theorem copy_notice (m : Marker) (text : List Char) :
     (m.chars ++ text).drop m.offset = text := by
   have h : m.chars.length = m.offset := by cases m <;> decide
   rw [← h, List.drop_left]
@@ -258,13 +259,13 @@ theorem single_interrupt (tui : Bool) :
 theorem keep_detail (tui interrupted : Bool) : diagnostic tui interrupted false = true := by
   simp [diagnostic]
 
-private def row (w : Nat) (m : Marker) (n : Nat) := [w, m.ctorIdx, m.offset, n]
+@[coder_level 0] private def row (w : Nat) (m : Marker) (n : Nat) := [w, m.ctorIdx, m.offset, n]
 
 private def wrapped (w : Nat) (first : Bool) (words : List String) :=
   let sizes := fill (w - 4) (words.headD "").length words.tail
   sizes.zipIdx.map fun (size, i) => row w (noticeMarker true (first && i == 0)) size
 
-def noticeRows := [64,22,16,64].flatMap fun w =>
+@[coder_level 2] def noticeRows := [64,22,16,64].flatMap fun w =>
   let room := w - Marker.interrupted.offset
   let n := "Interrupted".length
   [row w (noticeMarker false true) "Before".length, row w .title "Read files".length] ++

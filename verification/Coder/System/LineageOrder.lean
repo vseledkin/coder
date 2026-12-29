@@ -45,7 +45,7 @@ variable (c : Config) (o : Origin)
             · exact only _ later
       · exact .inr ⟨a :: pre,rest,by rw [eq]; rfl,.cons hit before,offer,record,only⟩
 
-@[coder_level 4] theorem prior_reserve {t q xs ys b} (cut : Option Cut)
+@[coder_level 3] theorem prior_reserve {t q xs ys b} (cut : Option Cut)
     (init : (system c o).init t)
     (run : Trace c o t (xs ++ .run (Selective.close b cut) :: ys) q) :
     ∃ s pre rest book, xs = pre ++ .run (.reserve Selective.singleton b) :: rest ∧
@@ -73,13 +73,13 @@ variable (c : Config) (o : Origin)
 
 /-- Delete all productive transitions, retaining only genuine rejection
 steps. This still passes safety with the *same* predicates. -/
-@[coder_level 2] def deny : Machine Node Action :=
+@[coder_level 1] def deny : Machine Node Action :=
   { system c o with step := fun p a q => Step c o p a q ∧ ∃ e, a = .run (.reject e) }
 
 @[coder_level 3] theorem deny_safe : Safe (deny c o) :=
   ⟨(safe c o).initial, fun _ _ _ valid h => (safe c o).transition _ _ _ valid h.1⟩
 
-@[coder_level 3] theorem deny_fails (r u : Receipt) (p q : Node) :
+@[coder_level 1] theorem deny_fails (r u : Receipt) (p q : Node) :
     ¬ Execution (deny c o) (fun a => [a]) p (VisitSettlement.actions c o r u) q := by
   intro run
   cases run with

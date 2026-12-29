@@ -13,7 +13,7 @@ open AccountedGoal (Joint Proposal)
   | stop (limited : Bool)
   | reopen
 
-@[coder_level 1] def localEvent : Control → Event Session.Receipt
+@[coder_level 0] def localEvent : Control → Event Session.Receipt
   | .command cmd x => .command cmd x
   | .stop b => .stop b
   | .reopen => .reopen
@@ -25,10 +25,10 @@ open AccountedGoal (Joint Proposal)
   cap : Option Nat := none
   permit : Bool := true
 
-@[coder_level 1] def Job.packets (j : Job) := j.prior ++ [j.last]
-@[coder_level 1] def Job.ask (j : Job) : Proposal := ⟨j.cap,.dispatch j.permit⟩
+@[coder_level 0] def Job.packets (j : Job) := j.prior ++ [j.last]
+@[coder_level 0] def Job.ask (j : Job) : Proposal := ⟨j.cap,.dispatch j.permit⟩
 
-@[coder_level 2] inductive Action where
+@[coder_level 1] inductive Action where
   | boundary (ctl : Control) (cap : Option Nat)
   | turn (job : Job)
   | ordinary (cap : Option Nat) (receipt : Session.Receipt)
@@ -109,7 +109,7 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
     k.trans h.2.2.2.2
   exact ⟨auth,((Bool.and_eq_true _ _).mp h.1).1,h.2.2.1,h.2.2.2.1,eq,by simp [Retired,eq]⟩
 
-@[coder_level 3] theorem ignored (h : admit s j = none) :
+@[coder_level 1] theorem ignored (h : admit s j = none) :
     step s (.turn j) = s ∧ receipts s (.turn j) = [] ∧ keys s (.turn j) = [] := by
   simp [step,receipts,keys,h]
 
@@ -126,7 +126,7 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
   | none => rfl
   | some g => exact False.elim ((dispatch h).2.2.2.2.2 dead)
 
-@[coder_level 3] theorem partitions (w : Window) (ps : List Packet) :
+@[coder_level 2] theorem partitions (w : Window) (ps : List Packet) :
     (ps.foldl pay w).meter.retired = w.meter.retired ∧
     (ps.foldl pay w).meter.ordinary = w.meter.ordinary := by
   induction ps generalizing w with
@@ -254,11 +254,11 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
   | [] => []
   | a :: xs => f s a ++ project f (step s a) xs
 
-@[coder_level 2] def ordinary (s : Joint) : List Action → Nat
+@[coder_level 3] def ordinary (s : Joint) : List Action → Nat
   | [] => 0
   | a :: xs => otherUnits s a + ordinary (step s a) xs
 
-@[coder_level 4] theorem history (ok : Ready i s) (xs : List Action) :
+@[coder_level 3] theorem history (ok : Ready i s) (xs : List Action) :
     Effect i s (execute s xs) (project receipts s xs) (project keys s xs) (ordinary s xs) := by
   induction xs generalizing s with
   | nil => exact idle_effect ok
@@ -269,7 +269,7 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
 @[coder_level 3] theorem initial (i : Nat) : Ready i (AccountedGoal.start i) :=
   ⟨AccountedGoal.initial i,rfl⟩
 
-@[coder_level 4] theorem replay (ok : Ready i s) (xs ys : List Action)
+@[coder_level 3] theorem replay (ok : Ready i s) (xs ys : List Action)
     (j : Job) (old : j.token ∈ project keys s xs) :
     let t := execute s (xs ++ ys)
     admit t j = none ∧ step t (.turn j) = t ∧ receipts t (.turn j) = [] ∧ keys t (.turn j) = [] := by
@@ -282,7 +282,7 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
   exact ⟨no,ignored no⟩
 
 -- The only source of new activity at a cut where the goal is stopped.
-@[coder_level 2] def launches (s : Joint) : Action → Prop
+@[coder_level 3] def launches (s : Joint) : Action → Prop
   | .boundary ctl cap => AccountedGoal.result s ⟨cap,localEvent ctl⟩ = .started
   | _ => False
 
@@ -300,7 +300,7 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
     · rw [off] at prior; cases prior
     · exact no (h.2.2.1 (by omega)).2
 
-@[coder_level 4] theorem until_start (ok : Ready i s) (off : active s.localState = false)
+@[coder_level 3] theorem until_start (ok : Ready i s) (off : active s.localState = false)
     (xs : List Action) (quiet : ∀ pre a post, xs = pre ++ a :: post → ¬ launches (execute s pre) a) :
     active (execute s xs).localState = false ∧ project keys s xs = [] ∧
     ∀ j, AccountedGoal.result (execute s xs) j.ask ≠ .sent ∧ admit (execute s xs) j = none := by
@@ -316,14 +316,14 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
       (fun pre b post eq => quiet (a :: pre) b post (by rw [eq]; rfl))
     exact ⟨halt,by rw [project,noKey,empty]; rfl,refuse⟩
 
-@[coder_level 3] theorem split_project {α : Type} (f : Joint → Action → List α)
+@[coder_level 2] theorem split_project {α : Type} (f : Joint → Action → List α)
     (s : Joint) (xs ys : List Action) :
     project f s (xs ++ ys) = project f s xs ++ project f (execute s xs) ys := by
   induction xs generalizing s with
   | nil => rfl
   | cons a xs ih => simp only [List.cons_append,project,ih,List.append_assoc]; rfl
 
-@[coder_level 4] theorem position (s : Joint) (pre post : List Action) (j : Job)
+@[coder_level 2] theorem position (s : Joint) (pre post : List Action) (j : Job)
     (hit : admit (execute s pre) j = some g) :
     let tail := step (execute s pre) (.turn j)
     project receipts s (pre ++ .turn j :: post) = project receipts s pre ++
@@ -349,14 +349,14 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
   · rintro ⟨sent,k,g,goal,legal⟩
     simp [keys,(admitted s j g).mpr ⟨sent,k,goal,legal⟩]
 
-@[coder_level 3] theorem count_calls (bill : Accounting.Ledger) (rs : List Session.Receipt) :
+@[coder_level 2] theorem count_calls (bill : Accounting.Ledger) (rs : List Session.Receipt) :
     ((rs.map Session.Receipt.call).foldl Accounting.record bill).calls = bill.calls + rs.length := by
   induction rs generalizing bill with
   | nil => rfl
   | cons r rs ih =>
     simp only [List.map_cons,List.foldl_cons,ih,List.length_cons,Accounting.record]; omega
 
-@[coder_level 4] theorem ledger (ok : Ready i s) (xs : List Action) :
+@[coder_level 3] theorem ledger (ok : Ready i s) (xs : List Action) :
     let t := execute s xs
     let rs := project receipts s xs
     AccountedGoal.Valid i t ∧ t.localState.pending = false ∧
@@ -379,7 +379,7 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
     refine and_congr_right fun _ => ⟨fun h r mem => h r.call (List.mem_map_of_mem mem),?_⟩
     intro h c mem; obtain ⟨r,member,rfl⟩ := List.mem_map.mp mem; exact h r member
 
-@[coder_level 4] theorem missing_sticks (ok : Ready i s) (pre post : List Action) (j : Job)
+@[coder_level 3] theorem missing_sticks (ok : Ready i s) (pre post : List Action) (j : Job)
     (hit : admit (execute s pre) j = some g) {p : Packet} (mem : p ∈ j.packets)
     (missing : p.receipt.amount = none) :
     let bill := (execute s (pre ++ .turn j :: post)).meter.bill
@@ -394,7 +394,7 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
     simp [missing] at measured
   exact ⟨gap,by simp [Accounting.publish,gap]⟩
 
-@[coder_level 4] theorem missing_stops (ok : Ready i s) (hit : admit s j = some g)
+@[coder_level 3] theorem missing_stops (ok : Ready i s) (hit : admit s j = some g)
     {limit : Nat} (budget : g.budget = some limit) (missing : j.last.receipt.amount = none) :
     let t := step s (.turn j)
     t.localState.goal.map Goal.State.status = some .usageLimited ∧
@@ -440,14 +440,14 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
   exact ⟨good,pending,bound.symm,bound.symm,rfl,amount,call,yes,eq,kept,
     congrArg Key.turn (kept.trans issued)⟩
 
-@[coder_level 3] theorem no_ordinary_bypass (on : active s.localState) (cap : Option Nat)
+@[coder_level 1] theorem no_ordinary_bypass (on : active s.localState) (cap : Option Nat)
     (r : Session.Receipt) :
     step s (.ordinary cap r) = s ∧ receipts s (.ordinary cap r) = [] := by
   simp [step,receipts,outside,on]
 
 -- Financial admission cannot be reopened under a fixed monetary cap by
 -- a local reset, a new objective, or an intervening ordinary receipt.
-@[coder_level 3] theorem floor (b : Accounting.Ledger) (cs : List Accounting.Call) :
+@[coder_level 2] theorem floor (b : Accounting.Ledger) (cs : List Accounting.Call) :
     let total := cs.foldl Accounting.record b
     b.cost + b.extra ≤ total.cost + total.extra := by
   induction cs generalizing b with
@@ -456,7 +456,7 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
     have bound := Accounting.quote_floor b c
     exact Nat.le_trans (Nat.le_trans (Nat.le_add_right _ _) bound) (ih (Accounting.record b c))
 
-@[coder_level 4] theorem capped (ok : Ready i s) (xs : List Action) (limit : Nat)
+@[coder_level 3] theorem capped (ok : Ready i s) (xs : List Action) (limit : Nat)
     (closed : s.meter.bill.priced = false ∨ limit ≤ s.meter.bill.cost + s.meter.bill.extra) :
     let t := execute s xs
     AccountedGoal.allowed t.meter (some limit) = false ∧
@@ -490,13 +490,13 @@ variable {i : Nat} {s : Joint} {j : Job} {g : Goal.State}
 
 namespace Demo
 
-@[coder_level 1] def r (n : Option Nat) : Session.Receipt :=
+@[coder_level 0] def r (n : Option Nat) : Session.Receipt :=
   ⟨some ⟨1,0,0,0⟩,n,some 0,.progress,none,true⟩
-@[coder_level 1] def read : Packet := ⟨r (some 1),[.read]⟩
-@[coder_level 1] def text : Packet := ⟨r (some 0),[]⟩
-@[coder_level 1] def gap : Packet := ⟨r none,[.read]⟩
-@[coder_level 1] def finishGap : Packet := ⟨r none,[.update .complete]⟩
-@[coder_level 1] def finishKnown : Packet := ⟨r (some 2),[.update .complete]⟩
+@[coder_level 0] def read : Packet := ⟨r (some 1),[.read]⟩
+@[coder_level 0] def text : Packet := ⟨r (some 0),[]⟩
+@[coder_level 0] def gap : Packet := ⟨r none,[.read]⟩
+@[coder_level 0] def finishGap : Packet := ⟨r none,[.update .complete]⟩
+@[coder_level 0] def finishKnown : Packet := ⟨r (some 2),[.update .complete]⟩
 @[coder_level 1] def one : Job := ⟨⟨17,1,1,1⟩,[read],text,none,true⟩
 @[coder_level 1] def two : Job := ⟨⟨17,1,1,2⟩,[read],finishGap,none,true⟩
 @[coder_level 1] def three : Job := ⟨⟨17,3,2,1⟩,[gap],finishKnown,none,true⟩
@@ -510,13 +510,13 @@ namespace Demo
   .turn {two with token := ⟨17,1,1,3⟩},.boundary (.command .clear {}) none,
   .ordinary none (r (some 0)),.boundary (.command (.replace ⟨8,4⟩ none .plain) {}) none,
   .turn two,.turn three]
-@[coder_level 1] def actions := beginEvents ++ midEvents ++ endEvents
-@[coder_level 1] def opened := execute start beginEvents
-@[coder_level 1] def afterOne := step opened (.turn one)
-@[coder_level 1] def stoppedState := execute opened midEvents
-@[coder_level 1] def final := execute stoppedState endEvents
+@[coder_level 0] def actions := beginEvents ++ midEvents ++ endEvents
+@[coder_level 3] def opened := execute start beginEvents
+@[coder_level 3] def afterOne := step opened (.turn one)
+@[coder_level 3] def stoppedState := execute opened midEvents
+@[coder_level 3] def final := execute stoppedState endEvents
 
-@[coder_level 4] theorem refusals :
+@[coder_level 3] theorem refusals :
     afterOne.localState.goal = some ⟨1,.active,some 100,3,1⟩ ∧
     admit afterOne {one with last := finishKnown} = none ∧
     AccountedGoal.result afterOne two.ask = .sent ∧
@@ -527,7 +527,7 @@ namespace Demo
     stoppedState.meter.bill.calls = 5 := by
   exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-@[coder_level 4] theorem mixed :
+@[coder_level 3] theorem mixed :
     execute start actions = final ∧ Ready 17 final ∧
     project keys start actions = [one.token,two.token,three.token] ∧
     project receipts start actions = [r (some 3),read.receipt,text.receipt,read.receipt,
@@ -542,7 +542,7 @@ namespace Demo
 
 -- Cost admission is distinct from the token cap. The first unpriced
 -- receipt was ordinary; even a fresh objective cannot reset the gate.
-@[coder_level 4] theorem retained :
+@[coder_level 3] theorem retained :
     let t := step start (.ordinary none {r (some 3) with charge := none})
     let ctl := Control.command (.replace ⟨9,4⟩ none .plain) {}
     AccountedGoal.result t ⟨some 10,localEvent ctl⟩ = .preflight ∧
@@ -553,7 +553,7 @@ namespace Demo
 
 -- The same first packet is legal as a singleton terminal or as the first
 -- nonterminal in a longer window. Nothing in Legal certifies finality.
-@[coder_level 4] theorem segmentation :
+@[coder_level 3] theorem segmentation :
     let short := {one with prior := [],last := read}
     keys opened (.turn short) = [one.token] ∧ keys opened (.turn one) = [one.token] ∧
     (step opened (.turn short)).meter.bill.calls = 2 ∧ afterOne.meter.bill.calls = 3 ∧

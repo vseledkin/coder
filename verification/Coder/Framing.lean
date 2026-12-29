@@ -1,9 +1,10 @@
+import Coder.System.Levels
 /- One request line on a blocking persistent MCP socket. Each chunk is
    preceded by a bounded wait, including the first. The chunks finish at
    the first newline. EOF and malformed JSON are separate protocol errors. -/
 namespace Coder.Framing
 
-abbrev Chunk := Nat × List Char
+@[coder_level 0] abbrev Chunk := Nat × List Char
 
 def read (limit : Nat) : List Chunk → Option (List Char)
   | [] => some []
@@ -39,8 +40,8 @@ theorem expiry (limit : Nat) (chunks : List Chunk) :
 /- One connection carries one request. With newline framing the worker can
    already have replied and closed when the final write returns. The input
    buffer remains readable, but a separate write shutdown can fail. -/
-inductive Op | send | shutdown | receive
-def protocol := [Op.send, .receive]
+@[coder_level 0] inductive Op | send | shutdown | receive
+@[coder_level 0] def protocol := [Op.send, .receive]
 
 inductive Phase (α : Type) | ready | sent | received (v : α) | failed
 
@@ -63,9 +64,9 @@ theorem race (v : α) :
     run [.send, .shutdown, .receive] (some v) true = .failed ∧
     run protocol (some v) true = .received v := by exact ⟨rfl,rfl⟩
 
-theorem once : protocol.countP (fun | .send => true | _ => false) = 1 := by rfl
+@[coder_level 0] theorem once : protocol.countP (fun | .send => true | _ => false) = 1 := by rfl
 
-inductive Reply | ok | serverError
+@[coder_level 0] inductive Reply | ok | serverError
 
 def observed :=
   let cases : List (Option Reply) := [some .ok, some .serverError, none, none]
@@ -75,12 +76,12 @@ def observed :=
     | .received .serverError => [n,0,1]
     | _ => [n,0,0]
 
-def Op.rust : Op → String
+@[coder_level 0] def Op.rust : Op → String
   | .send => "    writeln!(stream, \"{request}\")?;\n"
   | .shutdown => "    stream.shutdown(std::net::Shutdown::Write)?;\n"
   | .receive => "    read_line(&mut BufReader::new(stream))\n"
 
-def source :=
+@[coder_level 0] def source :=
   "//! Send one newline-delimited request and read the reply, even if the peer closed.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\n" ++
   "use super::read_line;\nuse anyhow::Result;\nuse serde_json::Value;\n" ++

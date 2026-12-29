@@ -6,14 +6,14 @@ are reported cents; no tariff or invented price for missing data. -/
 namespace Coder.System.WindowReplay
 open Physical Exchanges
 
-@[coder_level 1] def reading (out cents : Nat) : Session.Receipt :=
+@[coder_level 0] def reading (out cents : Nat) : Session.Receipt :=
   {counts := some ⟨100,80,5,0⟩,output := some out,charge := some (cents * 10000000),update := .progress}
 
-@[coder_level 1] def first : Packet := ⟨reading 7 1,[.read]⟩
-@[coder_level 1] def answer (miss progress : Bool) : Packet :=
+@[coder_level 0] def first : Packet := ⟨reading 7 1,[.read]⟩
+@[coder_level 0] def answer (miss progress : Bool) : Packet :=
   let r := if miss then Session.Receipt.mk none none none .progress none false else reading 11 2
   ⟨r,if progress then [] else [.update .complete]⟩
-@[coder_level 1] def final : Packet := ⟨reading 13 4,[.update .complete]⟩
+@[coder_level 0] def final : Packet := ⟨reading 13 4,[.update .complete]⟩
 
 @[coder_level 3] def dispatch (s : AccountedGoal.Joint) (est : Bool) : Option (AccountedGoal.Joint × State) := do
   let a : AccountedGoal.Proposal := ⟨none,.dispatch true⟩
@@ -35,7 +35,7 @@ open Physical Exchanges
   | .active => 1 | .complete => 2 | .usageLimited => 3 | _ => 4
 
 -- Written tokens are a separate receipt projection, not a field of Ledger.
-@[coder_level 2] def snapshot (s : State) (ps : List Packet) : List Nat :=
+@[coder_level 0] def snapshot (s : State) (ps : List Packet) : List Nat :=
   let b := s.data.meter.bill
   let written := (ps.map fun p => (p.receipt.sample.map (·.written)).getD 0).sum
   [status s.data.goal.status,s.estimated.toNat,s.data.goal.used,b.calls,b.complete.toNat,

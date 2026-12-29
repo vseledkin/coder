@@ -11,28 +11,28 @@ steering or queued delivery. A recovered draft is not a submission. A stream upd
 namespace Coder.SigilHosts
 open Product.Interactive
 
-inductive Mode | native | graph
-inductive Stop | cancelled | endTurn deriving DecidableEq
-inductive Exit | loopbackFailure | success deriving DecidableEq
+@[coder_level 0] inductive Mode | native | graph
+@[coder_level 0] inductive Stop | cancelled | endTurn deriving DecidableEq
+@[coder_level 0] inductive Exit | loopbackFailure | success deriving DecidableEq
 
-inductive Action
+@[coder_level 1] inductive Action
   | submit (prompt : Nat)
   | visible (text : Nat)
   | cancel
   | answer (text : Nat)
   | reload
 
-abbrev Event := Nat × Action
-abbrev History := List Entry
+@[coder_level 0] abbrev Event := Nat × Action
+@[coder_level 0] abbrev History := List Entry
 
-structure Pending where
+@[coder_level 1] structure Pending where
   input : History
   visible : Nat := 0
 
 -- Requests and replay are observations, not additional durable contents.
 -- Only the pending stream belongs to the live process. Reload reads saved
 -- history without appending the replay to it.
-structure Common where
+@[coder_level 1] structure Common where
   saved : History := []
   pending : Option Pending := none
   requests : List (Nat × History) := []
@@ -40,7 +40,7 @@ structure Common where
   results : List Stop := []
   usage : List Accounting.Call := []
 
-structure Session where
+@[coder_level 1] structure Session where
   common : Common := {}
   exits : List Exit := []
 
@@ -52,7 +52,7 @@ structure Session where
 @[coder_level 0] def reported : Accounting.Call :=
   {input := 40, cached := 8, output := 2, counted := true, charge := none}
 
-def engine (mode : Mode) (rs : List Agent.Reply) : Agent.Turn :=
+@[coder_level 2] def engine (mode : Mode) (rs : List Agent.Reply) : Agent.Turn :=
   match mode with
   | .native => Agent.run 1 false rs
   | .graph => rs.foldl (SigilCoder.advance 1 false) {}
@@ -93,7 +93,7 @@ def act (mode : Mode) (key : Nat) (s : Session) (a : Action) : Session :=
   | none, .reload => {s with common := {c with replay := assistants c.saved}}
   | _, _ => s
 
-def route (mode : Mode) (key : Nat) (s : Session) (e : Event) :=
+@[coder_level 1] def route (mode : Mode) (key : Nat) (s : Session) (e : Event) :=
   if e.1 = key then act mode key s e.2 else s
 
 def run (mode : Mode) (key : Nat) (es : List Event) : Session :=
@@ -101,7 +101,7 @@ def run (mode : Mode) (key : Nat) (es : List Event) : Session :=
 
 -- Even if the other session is mid-stream, cancellation cannot alter its
 -- pending request, affect its next answer or redirect its receipts.
-theorem cancellation_isolated (mode : Mode) (a b : Nat) (different : a ≠ b)
+@[coder_level 2] theorem cancellation_isolated (mode : Mode) (a b : Nat) (different : a ≠ b)
     (before after : List Event) :
     run mode b (before ++ (a, .cancel) :: after) = run mode b (before ++ after) := by
   simp [run, List.foldl_append, route, different]
@@ -118,7 +118,7 @@ theorem no_fabrication (mode : Mode) (key : Nat) (s : Session) (p : Pending)
 
 -- Exact prefix and suffix, even when the session already contained the same
 -- text. The second request uses the original key and no replayed user turn.
-theorem durable_partial (mode : Mode) (key prompt text next : Nat) (h : text ≠ 0)
+@[coder_level 2] theorem durable_partial (mode : Mode) (key prompt text next : Nat) (h : text ≠ 0)
     (s : Session) (idle : s.common.pending = none) :
     let first := act mode key s (.submit prompt)
     let shown := act mode key first (.visible text)
@@ -182,14 +182,14 @@ theorem native_agreement (key : Nat) (es : List Event) :
 
 -- A = 1, B = 2. Distinct text identities let the observer distinguish the
 -- interrupted fragment (11) from either completed answer (21 and 31).
-def startA : List Event := [(1, .submit 10), (1, .visible 11)]
-def resumeA : List Event := [(1, .reload), (1, .submit 30), (1, .answer 31)]
-def terminal := startA ++ [(1, .cancel)] ++ resumeA
-def acp := startA ++ [(2, .submit 20), (1, .cancel), (2, .answer 21)] ++ resumeA
+@[coder_level 0] def startA : List Event := [(1, .submit 10), (1, .visible 11)]
+@[coder_level 0] def resumeA : List Event := [(1, .reload), (1, .submit 30), (1, .answer 31)]
+@[coder_level 0] def terminal := startA ++ [(1, .cancel)] ++ resumeA
+@[coder_level 0] def acp := startA ++ [(2, .submit 20), (1, .cancel), (2, .answer 21)] ++ resumeA
 
 -- A's complete session (including exits) agrees with the single-session
 -- terminal trace. Neither transcript, wire input nor receipt crosses keys.
-theorem session_ownership (mode : Mode) :
+@[coder_level 4] theorem session_ownership (mode : Mode) :
     let a := run mode 1 acp
     let b := run mode 2 acp
     let resumed : History := [.user 10 0, .assistant 11, .interrupted, .user 30 0]
@@ -203,7 +203,7 @@ theorem session_ownership (mode : Mode) :
       results := [.endTurn], usage := [reported]} := by
   cases mode <;> exact ⟨rfl, rfl, rfl⟩
 
-def resumedInput (s : Session) : History := (s.common.requests[1]?.map Prod.snd).getD []
+@[coder_level 0] def resumedInput (s : Session) : History := (s.common.requests[1]?.map Prod.snd).getD []
 
 -- Queue a different draft while the stream is visible. Interruption restores
 -- it to the composer. The user clears it before restarting the session.
@@ -216,7 +216,7 @@ theorem draft_not_sent (draft : Nat) :
     request saved ⟨true, .typeText 30, .answer 31⟩ = resumedInput (run .graph 1 terminal) := by
   exact ⟨rfl, rfl, rfl⟩
 
-def terminalRow :=
+@[coder_level 4] def terminalRow :=
   let s := run .graph 1 terminal
   let c := s.common
   [c.requests.length, c.results.count .cancelled, (resumedInput s).count (.assistant 11),
@@ -224,7 +224,7 @@ def terminalRow :=
    s.exits.length, s.exits.count .success,
    (textId (interruptedDraft 12).draft == 12).toNat, (resumedInput s).count (.user 12 0)]
 
-def acpRow :=
+@[coder_level 4] def acpRow :=
   let a := run .graph 1 acp
   let b := run .graph 2 acp
   let exits := a.exits ++ b.exits
@@ -236,5 +236,5 @@ def acpRow :=
 
 end Coder.SigilHosts
 
-def Coder.sigilTerminal := [SigilHosts.terminalRow]
-def Coder.sigilAcp := [SigilHosts.acpRow]
+@[coder_level 4] def Coder.sigilTerminal := [SigilHosts.terminalRow]
+@[coder_level 4] def Coder.sigilAcp := [SigilHosts.acpRow]

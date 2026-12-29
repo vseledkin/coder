@@ -25,11 +25,11 @@ open GoalResume
   sameProvider : Bool := true
   options : Bool := true
 
-@[coder_level 1] inductive Outcome where
+@[coder_level 0] inductive Outcome where
   | current | reloaded | invalidConfig | incompatible | failed
   deriving DecidableEq
 
-def reload (x : Checks) : Outcome :=
+@[coder_level 1] def reload (x : Checks) : Outcome :=
   if !x.record then .failed
   else if !(x.sameId && x.sameCwd && x.routePermits) then .incompatible
   else if !x.meter then .invalidConfig
@@ -38,7 +38,7 @@ def reload (x : Checks) : Outcome :=
   else if !x.options then .failed
   else .reloaded
 
-def check (force : Bool) (x : Checks) : Outcome :=
+@[coder_level 1] def check (force : Bool) (x : Checks) : Outcome :=
   if !x.sessionAndDirs then .failed
   else if !x.config then .invalidConfig
   else if force || !x.before then reload x
@@ -53,22 +53,22 @@ def check (force : Bool) (x : Checks) : Outcome :=
           if x.titleRead then .current else .failed
         else reload x
 
-@[coder_level 2] theorem compatible (x : Checks) : reload x = .reloaded ↔
+@[coder_level 1] theorem compatible (x : Checks) : reload x = .reloaded ↔
     x.record ∧ x.sameId ∧ x.sameCwd ∧ x.routePermits ∧ x.meter ∧ x.openAndBash ∧
     (x.temporaryModel = false ∨ x.sameProvider) ∧ x.options := by
   simp [reload]; grind
 
-@[coder_level 2] theorem forced (x : Checks) : check true x ≠ .current := by
+@[coder_level 1] theorem forced (x : Checks) : check true x ≠ .current := by
   simp [check,reload]; grind
 
-@[coder_level 2] theorem current_iff (force : Bool) (x : Checks) : check force x = .current ↔
+@[coder_level 1] theorem current_iff (force : Bool) (x : Checks) : check force x = .current ↔
     x.sessionAndDirs ∧ x.config ∧ force = false ∧ x.before ∧ x.revision = some true ∧
     x.prompt = some true ∧ (x.temporaryModel ∨ x.window) ∧ x.settings ∧ x.titleRead := by
   have never : reload x ≠ .current := by simp [reload]; grind
   simp [check]
   split <;> grind
 
-@[coder_level 2] theorem changed (force : Bool) (x : Checks) (ok : x.sessionAndDirs ∧ x.config)
+@[coder_level 1] theorem changed (force : Bool) (x : Checks) (ok : x.sessionAndDirs ∧ x.config)
     (different : x.revision = some false) : check force x = reload x := by
   simp [check,ok.1,ok.2,different]
 
@@ -80,7 +80,7 @@ def check (force : Bool) (x : Checks) : Outcome :=
   | free | checking (key : Lease.Key) | ready (key : Lease.Key) | blocked (key : Lease.Key)
   deriving DecidableEq
 
-def Gate.owner : Gate → Option Lease.Key
+@[coder_level 0] def Gate.owner : Gate → Option Lease.Key
   | .free => none
   | .checking k | .ready k | .blocked k => some k
 
@@ -96,16 +96,16 @@ def Gate.owner : Gate → Option Lease.Key
   | denied (key : Lease.Key) (e : Restart)
   | commit (key : Lease.Key) (e : Restart)
 
-def Event.project : Event → Option LockIdentity.Event
+@[coder_level 0] def Event.project : Event → Option LockIdentity.Event
   | .reclaim i obs v => some (.reclaim i obs,v)
   | .release k => some (.idle k,.lease .abandoned)
   | .commit k e => some (.commit k e,.lease .committed)
   | .refresh .. | .denied .. => none
 
-def State.put (s : State) (k : Lease.Key) (cache : Cache) (g : Gate) : State :=
+@[coder_level 1] def State.put (s : State) (k : Lease.Key) (cache : Cache) (g : Gate) : State :=
   {s with gate := g, localView := fun i => if i = k.process then cache else s.localView i}
 
-def updated (s : State) (k : Lease.Key) : Outcome → State
+@[coder_level 1] def updated (s : State) (k : Lease.Key) : Outcome → State
   | .current => {s with gate := .ready k}
   | .reloaded => s.put k ⟨s.lock.core.disk,false⟩ (.ready k)
   | _ => s.put k {s.localView k.process with force := true} (.blocked k)
@@ -115,13 +115,13 @@ def updated (s : State) (k : Lease.Key) : Outcome → State
 def Coherent (s : State) (k : Lease.Key) (o : Outcome) : Prop :=
   o = .current → (s.localView k.process).saved = s.lock.core.disk
 
-def claimed (fd : LockIdentity.Identity) (s : State) (k : Lease.Key) : State :=
+@[coder_level 1] def claimed (fd : LockIdentity.Identity) (s : State) (k : Lease.Key) : State :=
   {s with gate := .checking k, lock :=
     ⟨{s.lock.core with epoch := k.epoch,held := some ⟨k,s.lock.core.disk⟩},some (k,fd)⟩}
 
 variable (fd : LockIdentity.Identity) (c : Session.Config) (seed : Saved)
 
-def close (s : State) (d : Saved) : State :=
+@[coder_level 1] def close (s : State) (d : Saved) : State :=
   {s with gate := .free,lock := ⟨{s.lock.core with disk := d,held := none},none⟩}
 
 def savedAfter (s : State) (w : Lease.Writer) (e : Restart) : State :=
@@ -156,7 +156,7 @@ def Allowed (s : State) (a : Event) : Prop :=
   | .denied k _ => s.gate ≠ .ready k
   | _ => True
 
-def initial : State := ⟨⟨{disk := seed},none⟩,fun _ => ⟨seed,false⟩,.free⟩
+@[coder_level 1] def initial : State := ⟨⟨{disk := seed},none⟩,fun _ => ⟨seed,false⟩,.free⟩
 
 def system : Machine State Event where
   init s := s = initial seed ∧ Consistent c seed
@@ -268,7 +268,7 @@ theorem latest {s t k e} (v : Valid fd c s) (hit : Step fd c s (.commit k e) t) 
     have last := (v.1.1.2 w held).1
     exact ⟨ok,by simp [v.1.2,held],by rw [cache],by simp [savedAfter,State.put,close,last,cache],rfl⟩
 
-theorem refused {s t k x o} (hit : Step fd c s (.refresh k x o) t)
+@[coder_level 2] theorem refused {s t k x o} (hit : Step fd c s (.refresh k x o) t)
     (bad : o ≠ .current ∧ o ≠ .reloaded) :
     t.lock = s.lock ∧ t.gate = .blocked k ∧
     (t.localView k.process).saved = (s.localView k.process).saved ∧
@@ -310,15 +310,15 @@ theorem admit {s : State} {k : Lease.Key} (valid : Valid fd c s) (waiting : s.ga
 
 -- No retry by *this* terminal can commit before it has successfully
 -- reloaded. Other terminals can still acquire, refresh and change the disk.
-def Event.repairs (i : Nat) : Event → Prop
+@[coder_level 1] def Event.repairs (i : Nat) : Event → Prop
   | .refresh k _ .reloaded => k.process = i
   | _ => False
 
-def Event.writes (i : Nat) : Event → Prop
+@[coder_level 1] def Event.writes (i : Nat) : Event → Prop
   | .commit k _ => k.process = i
   | _ => False
 
-theorem until_reloaded {s t xs i} (valid : Valid fd c s) (pending : (s.localView i).force = true)
+@[coder_level 2] theorem until_reloaded {s t xs i} (valid : Valid fd c s) (pending : (s.localView i).force = true)
     (run : Trace fd c seed s xs t) (unfixed : ∀ a ∈ xs, ¬ a.repairs i) :
     (t.localView i).force = true ∧ ∀ a ∈ xs, ¬ a.writes i := by
   induction run with
@@ -343,7 +343,7 @@ theorem until_reloaded {s t xs i} (valid : Valid fd c s) (pending : (s.localView
 
 -- Refresh is never itself a restart; the explicit commit is the only
 -- step that can change this settled ledger.
-theorem quiet {s t xs} (run : Trace fd c seed s xs t)
+@[coder_level 2] theorem quiet {s t xs} (run : Trace fd c seed s xs t)
     (noCommit : ∀ a ∈ xs, ∀ i, ¬ a.writes i) : t.lock.core.disk = s.lock.core.disk := by
   induction run with
   | nil => rfl

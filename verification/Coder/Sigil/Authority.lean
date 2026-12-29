@@ -17,7 +17,7 @@ open SigilSession SigilHosts BashGrants
     tools c k id pick = c :=
   no_consent _ _ _ _ _ _ _ (.inl rfl)
 
-structure Load where
+@[coder_level 0] structure Load where
   rejected : Bool
   replay : History
   registered : Bool

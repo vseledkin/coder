@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Spending
 import Coder.Agent
 
@@ -7,7 +8,7 @@ import Coder.Agent
 namespace Coder.Followup
 open Agent
 
-structure Dispatch where
+@[coder_level 0] structure Dispatch where
   fresh : Bool := false
   prompts : List (List Nat) := []
   restored : List Nat := []
@@ -17,13 +18,13 @@ structure Dispatch where
 def admit (prior : Turn) (cap spent : Option Nat) : Turn :=
   if Spending.policy cap spent = .allow then prior else { prior with status := .error }
 
-def dispatch (s : Status) (pending : List Nat) : Dispatch :=
+@[coder_level 1] def dispatch (s : Status) (pending : List Nat) : Dispatch :=
   match s with
   | .done => if pending.isEmpty then {} else ⟨true, [pending], []⟩
   | .running => {prompts := pending.map (fun id => [id])}
   | .error | .exhausted => {restored := pending}
 
-theorem order (s : Status) (xs : List Nat) :
+@[coder_level 1] theorem order (s : Status) (xs : List Nat) :
     (dispatch s xs).prompts.flatten ++ (dispatch s xs).restored = xs := by
   cases s with
   | running =>
@@ -33,18 +34,18 @@ theorem order (s : Status) (xs : List Nat) :
   | done => cases xs <;> simp [dispatch]
   | _ => rfl
 
-theorem fresh_iff (s : Status) (xs : List Nat) :
+@[coder_level 1] theorem fresh_iff (s : Status) (xs : List Nat) :
     (dispatch s xs).fresh = true ↔ s = .done ∧ xs ≠ [] := by
   cases s <;> cases xs <;> simp [dispatch]
 
-theorem group (x : Nat) (xs : List Nat) :
+@[coder_level 1] theorem group (x : Nat) (xs : List Nat) :
     (dispatch .done (x :: xs)).prompts = [x :: xs] := by rfl
 
-theorem stopped (s : Status) (xs : List Nat) (h : s = .error ∨ s = .exhausted) :
+@[coder_level 1] theorem stopped (s : Status) (xs : List Nat) (h : s = .error ∨ s = .exhausted) :
     (dispatch s xs).prompts = [] ∧ (dispatch s xs).restored = xs := by
   rcases h with rfl | rfl <;> simp [dispatch]
 
-theorem cost_stop (prior : Turn) (xs : List Nat) (n : Nat) (spent : Option Nat)
+@[coder_level 3] theorem cost_stop (prior : Turn) (xs : List Nat) (n : Nat) (spent : Option Nat)
     (h : ∀ k ∈ spent, n ≤ k) :
     dispatch (admit prior (some n) spent).status xs = {restored := xs} := by
   cases spent with
@@ -53,7 +54,7 @@ theorem cost_stop (prior : Turn) (xs : List Nat) (n : Nat) (spent : Option Nat)
     have ge := h k rfl
     simp [admit, Spending.priced, Nat.not_lt_of_ge ge, dispatch]
 
-def resume (limit : Nat) (allow : Bool) (prior : Turn) (pending : List Nat)
+@[coder_level 3] def resume (limit : Nat) (allow : Bool) (prior : Turn) (pending : List Nat)
     (replies : List Reply) : Turn :=
   let start := if (dispatch prior.status pending).fresh then {} else prior
   replies.foldl (step limit allow) start
@@ -74,7 +75,7 @@ theorem unfinished_budget (limit : Nat) (allow : Bool) (before after_ : List Rep
   rw [resume, ite_eq_right same]
   simp only [run, List.foldl_append]
 
-theorem bounded (limit : Nat) (allow : Bool) (before after_ : List Reply) (pending : List Nat) :
+@[coder_level 3] theorem bounded (limit : Nat) (allow : Bool) (before after_ : List Reply) (pending : List Nat) :
     Valid limit allow (resume limit allow (run limit allow before) pending after_) := by
   by_cases done : (run limit allow before).status = .done
   · by_cases nonempty : pending ≠ []

@@ -10,7 +10,7 @@ open Lifecycle AccountedGoal
 @[coder_level 1] def selection (moves : List Move) : Bool :=
   moves.foldl (fun _ m => match m with | .up => false | .down => true) false
 
-@[coder_level 1] structure Dialog where
+@[coder_level 0] structure Dialog where
   moves : List Move
   enter : Bool
   text : Text
@@ -19,7 +19,7 @@ open Lifecycle AccountedGoal
 @[coder_level 1] def choice (d : Dialog) : Choice :=
   if d.enter && selection d.moves then .confirm else .keep
 
-@[coder_level 2] def proposal (cap : Option Nat) (d : Dialog) : Proposal :=
+@[coder_level 1] def proposal (cap : Option Nat) (d : Dialog) : Proposal :=
   ⟨cap,.command (.replace d.text (some d.budget) (choice d)) {}⟩
 
 @[coder_level 3] theorem requires_both (s : Joint) (cap : Option Nat) (d : Dialog)
@@ -40,10 +40,10 @@ open Lifecycle AccountedGoal
   refine rejected _ _ _ _ ⟨failed,?_⟩
   simp [result,authorize,apply,command,inFlight,launch]; grind
 
-@[coder_level 1] def script : List Dialog := [
+@[coder_level 0] def script : List Dialog := [
   ⟨[.down,.up],true,⟨2,11⟩,41⟩,⟨[.down],false,⟨3,11⟩,48⟩,⟨[.down],true,⟨4,12⟩,55⟩]
 
-@[coder_level 4] def seed (cap : Option Nat) : Joint :=
+@[coder_level 3] def seed (cap : Option Nat) : Joint :=
   let s := advance (start 17) ⟨cap,.command (.replace ⟨1,13⟩ (some 100) .plain) {}⟩
   (LifeReplay.turn cap {joint := s} (.pause,1)).joint
 
@@ -67,7 +67,7 @@ open Lifecycle AccountedGoal
       unchanged.toNat,t.rooms.length] ++ admission ++ goal ++ LifeReplay.bill t.joint
     row :: observe graph tight cap (n+1) t.joint rest
 
-@[coder_level 4] theorem witnesses :
+@[coder_level 3] theorem witnesses :
     let cap := some 10000000
     let s := seed cap
     let yes : Dialog := ⟨[.down],true,⟨4,12⟩,55⟩

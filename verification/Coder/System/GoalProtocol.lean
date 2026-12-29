@@ -10,13 +10,13 @@ namespace Coder.System.GoalProtocol
 open Lifecycle Exchanges
 open AccountedGoal (Joint)
 
-@[coder_level 1] inductive Input where
+@[coder_level 0] inductive Input where
   | command (c : Command) (x : Checks)
   | dispatch (pass : Bool)
   | stop (limited : Bool)
   | reopen
 
-@[coder_level 1] def Input.event {P : Type} : Input → Event P
+@[coder_level 0] def Input.event {P : Type} : Input → Event P
   | .command c x => .command c x
   | .dispatch b => .dispatch b
   | .stop b => .stop b
@@ -27,8 +27,8 @@ open AccountedGoal (Joint)
   | .dispatch b => .dispatch (b && AccountedGoal.allowed s.meter cap)
   | a => a
 
-@[coder_level 1] abbrev Local := Event (Nat × Goal.Update)
-@[coder_level 1] structure Label where
+@[coder_level 0] abbrev Local := Event (Nat × Goal.Update)
+@[coder_level 0] structure Label where
   event : Local
   verdict : Verdict
   debits : List Accounting.Call := []
@@ -132,7 +132,7 @@ variable {xs : List Label}
 
 -- No endpoint-only escape: both projections and ownership apply also at
 -- the cut immediately before any recorded refusal or accepted reply.
-@[coder_level 3] theorem cut {ys : List Label} (path : Steps cap s (xs ++ ys) t) :
+@[coder_level 1] theorem cut {ys : List Label} (path : Steps cap s (xs ++ ys) t) :
     ∃ m, Steps cap s xs m ∧ Steps cap m ys t := by
   induction xs generalizing s with
   | nil => exact ⟨_,.nil _,path⟩
@@ -195,27 +195,27 @@ variable {xs : List Label}
 namespace Demo
 open BlockReplay (attempt text)
 
-@[coder_level 1] def ask : Input := .dispatch true
-@[coder_level 1] def launch : Input := .command (.replace ⟨1,19⟩ (some 271) .plain) {}
-@[coder_level 1] def edit : Input := .command (.edit (some ⟨2,1⟩)) {}
-@[coder_level 1] def g (n used : Nat) : Goal.State := ⟨1,.active,some 271,used,n⟩
+@[coder_level 0] def ask : Input := .dispatch true
+@[coder_level 0] def launch : Input := .command (.replace ⟨1,19⟩ (some 271) .plain) {}
+@[coder_level 0] def edit : Input := .command (.edit (some ⟨2,1⟩)) {}
+@[coder_level 0] def g (n used : Nat) : Goal.State := ⟨1,.active,some 271,used,n⟩
 
 @[coder_level 1] def live (turn used : Nat) (pending : Bool) (m : Lifetime.Meter) : Joint :=
   ⟨⟨17,some (g turn used),1,1,turn,pending⟩,m⟩
 
-@[coder_level 4] def held := live 1 0 true {}
-@[coder_level 4] def first := close held (g 1 0) [attempt] text
-@[coder_level 4] def sent := live 2 54 true first.2.meter
-@[coder_level 4] def second := close sent (g 2 54) [attempt] text
-@[coder_level 4] def gap := live 2 108 false second.2.meter
-@[coder_level 4] def busy := control gap none edit
-@[coder_level 4] def third := live 3 108 true gap.meter
-@[coder_level 4] def final := close third (g 3 108) [] attempt
-@[coder_level 4] def a := control (AccountedGoal.start 17) none launch
-@[coder_level 4] def events := [a.1,(control a.2 none ask).1,first.1,(control first.2 none ask).1,
+@[coder_level 1] def held := live 1 0 true {}
+@[coder_level 3] def first := close held (g 1 0) [attempt] text
+@[coder_level 3] def sent := live 2 54 true first.2.meter
+@[coder_level 3] def second := close sent (g 2 54) [attempt] text
+@[coder_level 3] def gap := live 2 108 false second.2.meter
+@[coder_level 3] def busy := control gap none edit
+@[coder_level 3] def third := live 3 108 true gap.meter
+@[coder_level 3] def final := close third (g 3 108) [] attempt
+@[coder_level 3] def a := control (AccountedGoal.start 17) none launch
+@[coder_level 3] def events := [a.1,(control a.2 none ask).1,first.1,(control first.2 none ask).1,
   second.1,busy.1,(control gap none ask).1]
 
-@[coder_level 4] theorem path : Steps none (AccountedGoal.start 17) events third := by
+@[coder_level 3] theorem path : Steps none (AccountedGoal.start 17) events third := by
   have both : complete [attempt,text] := by
     intro p hp; simp at hp; rcases hp with rfl | rfl <;> rfl
   have p : Step none held first.1 first.2 :=

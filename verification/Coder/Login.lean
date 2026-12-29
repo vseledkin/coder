@@ -1,9 +1,10 @@
+import Coder.System.Levels
 /- First registration with a remote terminal. The callback listener is
    already bound. A valid grant includes the requested plan scope.
    Treat issuer, audience, expiry and subject checks as successful here. -/
 namespace Coder.Login
 
-inductive Callback
+@[coder_level 0] inductive Callback
   | unrelated
   | wrongState
   | refused
@@ -11,28 +12,28 @@ inductive Callback
   | code (issued nonce : Bool)
   deriving DecidableEq
 
-inductive Phase | waiting | failed | exchanging (nonce : Bool)
+@[coder_level 0] inductive Phase | waiting | failed | exchanging (nonce : Bool)
   deriving DecidableEq
 
-def status : Callback → Nat
+@[coder_level 0] def status : Callback → Nat
   | .unrelated => 404
   | .code .. => 200
   | _ => 400
 
-def handle (p : Phase) (c : Callback) : Phase :=
+@[coder_level 1] def handle (p : Phase) (c : Callback) : Phase :=
   if p ≠ .waiting then p else
   match c with
   | .unrelated | .wrongState => .waiting
   | .code true nonce => .exchanging nonce
   | _ => .failed
 
-def exchange : Phase → Bool
+@[coder_level 0] def exchange : Phase → Bool
   | .exchanging _ => true
   | _ => false
 
-def saved (p : Phase) := p == .exchanging true
+@[coder_level 0] def saved (p : Phase) := p == .exchanging true
 
-theorem ignores_foreign (p : Phase) (events : List Callback)
+@[coder_level 1] theorem ignores_foreign (p : Phase) (events : List Callback)
     (foreign : ∀ e ∈ events, e = .unrelated ∨ e = .wrongState) :
     events.foldl handle p = p := by
   induction events with
@@ -42,19 +43,19 @@ theorem ignores_foreign (p : Phase) (events : List Callback)
       rcases foreign e (by simp) with h | h <;> subst e <;> cases p <;> rfl
     rw [List.foldl_cons, skip, ih (by intro c hc; exact foreign c (by simp [hc]))]
 
-theorem final (p : Phase) (h : p ≠ .waiting) (more : List Callback) :
+@[coder_level 1] theorem final (p : Phase) (h : p ≠ .waiting) (more : List Callback) :
     more.foldl handle p = p := by
   induction more with
   | nil => rfl
   | cons e es ih => simp [handle, h, ih]
 
-theorem requires_registration (c : Callback) :
+@[coder_level 1] theorem requires_registration (c : Callback) :
     exchange (handle .waiting c) = true ↔ ∃ n, c = .code true n := by
   cases c with
   | code issued n => cases issued <;> simp [handle, exchange]
   | _ => simp [handle, exchange]
 
-theorem requires_nonce (c : Callback) :
+@[coder_level 1] theorem requires_nonce (c : Callback) :
     saved (handle .waiting c) = true ↔ c = .code true true := by
   cases c with
   | code i n => cases i <;> cases n <;> decide
@@ -76,73 +77,73 @@ def runs : List (List Nat) :=
 -- starts login. Only successful ChatGPT sign-in can select the new profile.
 namespace Codex
 
-inductive Current | chatgpt | missing | apiKey | broken
+@[coder_level 0] inductive Current | chatgpt | missing | apiKey | broken
   deriving DecidableEq
 
-structure Attempt where
+@[coder_level 0] structure Attempt where
   current : Current
   replace : Bool
   device : Bool
   cancel : Bool
 
-def launch (a : Attempt) := a.replace || a.current == .missing
+@[coder_level 1] def launch (a : Attempt) := a.replace || a.current == .missing
 
-def linked (a : Attempt) :=
+@[coder_level 1] def linked (a : Attempt) :=
   if launch a then !a.cancel else a.current == .chatgpt
 
-theorem reuse (device cancel : Bool) :
+@[coder_level 1] theorem reuse (device cancel : Bool) :
     let a : Attempt := ⟨.chatgpt, false, device, cancel⟩
     launch a = false ∧ linked a = true := by
   exact ⟨rfl, rfl⟩
 
-theorem reject_key (device cancel : Bool) :
+@[coder_level 1] theorem reject_key (device cancel : Bool) :
     linked ⟨.apiKey, false, device, cancel⟩ = false := rfl
 
-theorem cancelled (a : Attempt) (h : launch a = true) (c : a.cancel = true) :
+@[coder_level 1] theorem cancelled (a : Attempt) (h : launch a = true) (c : a.cancel = true) :
     linked a = false := by simp [linked, h, c]
 
-def cases : List Attempt := [
+@[coder_level 0] def cases : List Attempt := [
   ⟨.chatgpt,false,false,false⟩, ⟨.missing,false,false,false⟩,
   ⟨.missing,false,true,false⟩, ⟨.chatgpt,true,false,true⟩,
   ⟨.missing,false,false,true⟩, ⟨.apiKey,false,false,false⟩,
   ⟨.broken,false,false,false⟩, ⟨.apiKey,true,true,false⟩]
 
-def runs := cases.map fun a =>
+@[coder_level 1] def runs := cases.map fun a =>
   let success := (linked a).toNat
   [(launch a).toNat, (launch a && a.device).toNat, success, success, success]
 
 -- Source selection after Coder creates a private sign-in. A matching user
 -- AND workspace is required for automatic adoption of a standalone login.
-inductive External | absent | same | otherUser | otherWorkspace
+@[coder_level 0] inductive External | absent | same | otherUser | otherWorkspace
   deriving DecidableEq
-inductive Source | disconnected | owned | shared
+@[coder_level 0] inductive Source | disconnected | owned | shared
   deriving DecidableEq
-inductive Action | keep | disconnect | forget
+@[coder_level 0] inductive Action | keep | disconnect | forget
   deriving DecidableEq
 
-def prefer (s : Source) (e : External) : Source :=
+@[coder_level 1] def prefer (s : Source) (e : External) : Source :=
   if s == .owned && e == .same then .shared else s
 
-def finish (s : Source) (a : Action) : Source :=
+@[coder_level 1] def finish (s : Source) (a : Action) : Source :=
   if a == .disconnect || (a == .forget && s == .owned) then .disconnected else s
 
-theorem adopt_iff (e : External) : prefer .owned e = .shared ↔ e = .same := by
+@[coder_level 1] theorem adopt_iff (e : External) : prefer .owned e = .shared ↔ e = .same := by
   cases e <;> decide
 
-theorem no_fallback (e : External) : prefer .shared e = .shared := by
+@[coder_level 1] theorem no_fallback (e : External) : prefer .shared e = .shared := by
   cases e <;> rfl
 
-theorem stays_disconnected (e : External) :
+@[coder_level 1] theorem stays_disconnected (e : External) :
     prefer .disconnected e = .disconnected := by cases e <;> rfl
 
-theorem unlink_all (s : Source) : finish s .disconnect = .disconnected := by
+@[coder_level 1] theorem unlink_all (s : Source) : finish s .disconnect = .disconnected := by
   cases s <;> rfl
 
-theorem forget_owned_only (s : Source) :
+@[coder_level 1] theorem forget_owned_only (s : Source) :
     finish s .forget = if s = .owned then .disconnected else s := by
   cases s <;> decide
 
-def code : Source → Nat
+@[coder_level 0] def code : Source → Nat
   | .disconnected => 0
   | .owned => 1
   | .shared => 2

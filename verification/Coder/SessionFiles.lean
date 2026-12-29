@@ -24,7 +24,7 @@ def safe (r : Role) : Shape → Bool
   | .alias => r == .input
   | .link | .pipe => false
 
-abbrev Layout := List (String × Shape)
+@[coder_level 0] abbrev Layout := List (String × Shape)
 
 def admit (files : Layout) := Startup.openTask false (files.all fun (p,s) => safe (role p) s)
 
@@ -45,7 +45,7 @@ theorem append_private (s : Shape) :
     safe .log s = true ↔ s = .regular ∨ s = .absent := by
   cases s <;> decide
 
-structure Effects where
+@[coder_level 0] structure Effects where
   admitted : Bool
   request : Bool
   branch : Bool
@@ -67,14 +67,14 @@ structure Effects where
   unfold reopen
   cases admit files <;> rfl
 
-def casesToRun : Layout := [
+@[coder_level 0] def casesToRun : Layout := [
   ("log", .link), ("log/journal.jsonl", .link), ("prompt.md", .link),
   ("log/outputs", .link), ("task.md", .link), ("log/journal.jsonl", .pipe),
   ("prompt.md", .pipe), ("transcript.json", .pipe), (".state/checkpoint.json", .pipe),
   (".state/pending.json", .link), (".state/transcript.last_good.json", .link),
   ("log/journal.jsonl", .alias), ("log", .absent), ("log/journal.jsonl", .regular)]
 
-def runs : List (List Nat) :=
+@[coder_level 3] def runs : List (List Nat) :=
   [false, true].flatMap fun fork =>
     casesToRun.zipIdx.map fun (entry,i) =>
       let e := reopen [entry] fork

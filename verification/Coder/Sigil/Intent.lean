@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Init
 
 /-! A summary attempt cannot reach transport before its intent is durable.
@@ -19,18 +20,18 @@ def reopen (s : Ledger) : Ledger :=
   | none => s
   | some id => {s with pending := none, uncertain := s.uncertain ++ [id]}
 
-theorem unsaved (s : Ledger) (id : Nat) (clean : s.pending = none) :
+@[coder_level 2] theorem unsaved (s : Ledger) (id : Nat) (clean : s.pending = none) :
     attempt s id false = s ∧ reopen (attempt s id false) = s := by
   simp [attempt, reopen, clean]
 
-theorem sent_once (s : Ledger) (id : Nat) :
+@[coder_level 2] theorem sent_once (s : Ledger) (id : Nat) :
     let t := attempt s id true
     t.sent = s.sent ++ [id] ∧ (reopen t).uncertain = s.uncertain ++ [id] ∧
       reopen (reopen t) = reopen t := by simp [attempt, reopen]
 
 -- Earlier posted IDs, attempted new sends, pending before later save,
 -- posted charges after reopen, retained old ID and invented new ID.
-def row (prior : Bool) : List Nat :=
+@[coder_level 2] def row (prior : Bool) : List Nat :=
   let start : Ledger := { uncertain := if prior then [1] else [] }
   let t := attempt start 2 false
   let r := reopen t
@@ -38,26 +39,26 @@ def row (prior : Bool) : List Nat :=
     (r.uncertain.contains 1).toNat, (r.uncertain.contains 2).toNat]
 end Coder.SigilIntent
 
-def Coder.sigilIntent := [SigilIntent.row false, SigilIntent.row true]
+@[coder_level 2] def Coder.sigilIntent := [SigilIntent.row false, SigilIntent.row true]
 
 
 /-! Completing the transcript and publishing a terminal result are distinct
 operations. Reopening a committed turn is not another publish. -/
 namespace Coder.SigilPublication
 
-inductive Event | charge | append | publish | reopen deriving DecidableEq
+@[coder_level 0] inductive Event | charge | append | publish | reopen deriving DecidableEq
 
-def row (events : List Event) :=
+@[coder_level 0] def row (events : List Event) :=
   [events.count .charge, events.count .append, events.count .publish]
 
-theorem reopen_keeps_commit (events : List Event) :
+@[coder_level 0] theorem reopen_keeps_commit (events : List Event) :
     row (events ++ [.reopen]) = row events := by simp [row]
 
-def interrupted : List Event := [.charge,.append]
+@[coder_level 0] def interrupted : List Event := [.charge,.append]
 
-theorem missing_result : row interrupted = [1,1,0] ∧
+@[coder_level 0] theorem missing_result : row interrupted = [1,1,0] ∧
     row (interrupted ++ [.publish]) = [1,1,1] := by decide
 end Coder.SigilPublication
 
 open Coder.SigilPublication in
-def Coder.sigilPublication := [0,1,2].map fun n => row (interrupted ++ List.replicate n .reopen)
+@[coder_level 0] def Coder.sigilPublication := [0,1,2].map fun n => row (interrupted ++ List.replicate n .reopen)

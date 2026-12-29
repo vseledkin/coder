@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Frames
 import Coder.ProviderCache
 
@@ -8,11 +9,11 @@ no conversion from token counters to money is assumed here. -/
 namespace Coder.SigilRecovery
 open SigilFrames SigilCompaction
 
-inductive Retry | answer | overflow | exhausted deriving DecidableEq
+@[coder_level 0] inductive Retry | answer | overflow | exhausted deriving DecidableEq
 
-def full : Context := ⟨.full, false, false, false⟩
+@[coder_level 0] def full : Context := ⟨.full, false, false, false⟩
 
-structure Scenario where
+@[coder_level 0] structure Scenario where
   counters : List Nat
   summaries : Nat
   turns : Nat
@@ -20,11 +21,11 @@ structure Scenario where
 
 -- Exit, main sends, summary sends, reported summaries, archives, settled
 -- ordinary turns, skipped automatic probes, post-probe checks, child visits.
-def row (exit main turns skips checks : Nat) (t : Trace) : Scenario :=
+@[coder_level 0] def row (exit main turns skips checks : Nat) (t : Trace) : Scenario :=
   { counters := [exit, main, t.sent, t.reported, t.saved.toNat, turns, skips, checks] ++ t.path
     summaries := t.reported, turns := turns }
 
-def automatic (t : Trace) (blocked := false) :=
+@[coder_level 1] def automatic (t : Trace) (blocked := false) :=
   let main := (!blocked).toNat
   row (if blocked then 3 else 0) main main 0 1 t
 
@@ -37,7 +38,7 @@ def forced (t : Trace) (next : Retry) :=
     | .exhausted => row 2 1 0 0 1 batch
   | _ => row 1 1 0 0 1 batch
 
-theorem failed_no_retry (t : Trace) (next : Retry) (h : t.saved = false) :
+@[coder_level 1] theorem failed_no_retry (t : Trace) (next : Retry) (h : t.saved = false) :
     (forced t next).counters.take 2 = [1,1] := by
   simp [forced, graphOverflow, full, eligible, h, row]
 
@@ -45,7 +46,7 @@ theorem retry_needs_turn (t : Trace) (h : t.saved = true) :
     (forced t .exhausted).counters.take 2 = [2,1] ∧ (forced t .overflow).counters.take 2 = [1,2] := by
   simp [forced, graphOverflow, full, eligible, h, row]
 
-theorem blocked_never_sends_main (t : Trace) : (automatic t true).counters[1]? = some 0 := rfl
+@[coder_level 1] theorem blocked_never_sends_main (t : Trace) : (automatic t true).counters[1]? = some 0 := rfl
 
 def batch (ps : List Part) (smaller := true) (same := true) := probe ps smaller same false
 
@@ -71,18 +72,18 @@ def cases := [automatic (batch [.ok]), automatic (batch [.invalid]),
 -- Microdollars for the synthetic tariff only. Every completed fixture call
 -- reports 40 total input (below the 4800-token tier), five writes including
 -- two extended, and two output. The summary reports eight reads, main zero.
-def expense (summaries ordinary : Nat) (uncertain : Bool) : Option Nat :=
+@[coder_level 1] def expense (summaries ordinary : Nat) (uncertain : Bool) : Option Nat :=
   let request (reads : Option Nat) : ProviderCache.Request := ⟨40, reads, 5, 2, 2, [2,1,3,5,4]⟩
   let calls := List.replicate summaries (request (some 8)) ++ List.replicate ordinary (request (some 0))
   if uncertain then none else ProviderCache.total calls
 
-theorem fixture_cap : (expense 1 0 false).any (· ≥ 50) = true ∧ expense 0 1 true = none := by decide
+@[coder_level 1] theorem fixture_cap : (expense 1 0 false).any (· ≥ 50) = true ∧ expense 0 1 true = none := by decide
 
 -- A definitive rejection and a timeout take the same graph path. Only
 -- the timeout (or an unresolved intent at restart) leaves cost unknown.
-def priced (s : Scenario) :=
+@[coder_level 3] def priced (s : Scenario) :=
   let charge := expense s.summaries s.turns s.uncertain
   s.counters ++ [charge.isSome.toNat] ++ charge.toList
 end Coder.SigilRecovery
 
-def Coder.sigilRecovery := SigilRecovery.cases.map SigilRecovery.priced
+@[coder_level 3] def Coder.sigilRecovery := SigilRecovery.cases.map SigilRecovery.priced

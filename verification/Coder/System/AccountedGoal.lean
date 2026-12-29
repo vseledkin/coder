@@ -7,7 +7,7 @@ to a ghost partition; the complete session bill never changes owner. -/
 namespace Coder.System.AccountedGoal
 open Lifecycle
 
-@[coder_level 2] def decode : Decode Session.Receipt := ⟨Session.Receipt.amount,Session.Receipt.update⟩
+@[coder_level 0] def decode : Decode Session.Receipt := ⟨Session.Receipt.amount,Session.Receipt.update⟩
 @[coder_level 1] structure Joint where
   localState : State
   meter : Lifetime.Meter := {}
@@ -15,7 +15,7 @@ open Lifecycle
 @[coder_invariant, coder_level 3] def Valid (owner : Nat) (s : Joint) :=
   Lifecycle.Valid owner s.localState ∧ Lifetime.Balanced s.meter (used s.localState)
 
-@[coder_level 2] def allowed (m : Lifetime.Meter) (cap : Option Nat) :=
+@[coder_level 1] def allowed (m : Lifetime.Meter) (cap : Option Nat) :=
   decide (Spending.policy cap (Accounting.publish m.bill.priced (m.bill.cost + m.bill.extra)) = .allow)
 
 @[coder_level 1] structure Proposal where
@@ -74,7 +74,7 @@ open Lifecycle
   let e := authorize s.meter a
   ⟨next decode s.localState e,Lifetime.step s.meter (used s.localState) (impact s.localState e)⟩
 
-@[coder_level 3] def start (i : Nat) : Joint := {localState := {owner := i}}
+@[coder_level 1] def start (i : Nat) : Joint := {localState := {owner := i}}
 
 variable {i : Nat} {s : Joint}
 

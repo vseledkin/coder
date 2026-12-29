@@ -1,18 +1,19 @@
+import Coder.System.Levels
 /-! Scope publication within one run, before sequence exhaustion. Events are
 represented only by sequence numbers. This models retention and independent
 polls, not payload validation, transport, or scheduling latency. -/
 namespace Coder.ScopeProducer
 
-structure Snapshot where
+@[coder_level 0] structure Snapshot where
   through : Nat := 0
   historyLost : Bool := false
 
-structure Producer where
+@[coder_level 1] structure Producer where
   snapshot : Snapshot := {}
   retained : List Nat := []
 
 -- Only the oldest entries can fall off the front. Loss is sticky across appends.
-def append (c : Nat) (p : Producer) : Producer :=
+@[coder_level 1] def append (c : Nat) (p : Producer) : Producer :=
   let seq := p.snapshot.through + 1
   let events := p.retained ++ [seq]
   let overflow := events.length - c
@@ -22,7 +23,7 @@ def publish (c : Nat) : Nat → Producer
   | 0 => {}
   | n + 1 => append c (publish c n)
 
-theorem evict_oldest (c : Nat) (positive : 0 < c) (p : Producer)
+@[coder_level 1] theorem evict_oldest (c : Nat) (positive : 0 < c) (p : Producer)
     (full : p.retained.length = c) :
     (append c p).retained = p.retained.tail ++ [p.snapshot.through + 1] ∧
     (append c p).snapshot.historyLost = true := by
@@ -57,12 +58,12 @@ theorem history_lost_iff (c n : Nat) :
   simp only [retention, List.length_range', decide_eq_true_eq]
   omega
 
-inductive Reply
+@[coder_level 0] inductive Reply
   | gap (through : Nat)
   | batch (cursor : Nat) (events : List Nat)
 
 -- The floor is an exclusive cursor, not the first retained sequence.
-def read (p : Producer) (after limit : Nat) : Reply :=
+@[coder_level 1] def read (p : Producer) (after limit : Nat) : Reply :=
   let n := p.snapshot.through
   let floor := n - p.retained.length
   if n < after ∨ after < floor then .gap n
@@ -70,7 +71,7 @@ def read (p : Producer) (after limit : Nat) : Reply :=
     let events := (p.retained.drop (after - floor)).take limit
     .batch (after + events.length) events
 
-theorem gap_iff (p : Producer) (a l : Nat) :
+@[coder_level 1] theorem gap_iff (p : Producer) (a l : Nat) :
     read p a l = .gap p.snapshot.through ↔
     p.snapshot.through < a ∨ a < p.snapshot.through - p.retained.length := by
   simp only [read]
@@ -111,34 +112,34 @@ theorem snapshot_read (c n l : Nat) :
   rw [(snapshot_cursor c n).1, read_contiguous c n n l (by omega) (by omega)]
   simp
 
-structure Poll where
+@[coder_level 0] structure Poll where
   after : Nat
   limit : Nat
 
-def fanout (p : Producer) (requests : List Poll) : List Reply :=
+@[coder_level 1] def fanout (p : Producer) (requests : List Poll) : List Reply :=
   requests.map fun q => read p q.after q.limit
 
-theorem fanout_independent (p : Producer) (before rest : List Poll) (q : Poll) :
+@[coder_level 1] theorem fanout_independent (p : Producer) (before rest : List Poll) (q : Poll) :
     fanout p (before ++ q :: rest) =
       fanout p before ++ read p q.after q.limit :: fanout p rest := by
   simp [fanout]
 
 -- Execution supplies its own state transitions. No reply is an input to one.
-inductive Action (α : Type)
+@[coder_level 1] inductive Action (α : Type)
   | publish (advance : α → α)
   | poll (requests : List Poll)
 
-def serve {α : Type} (c : Nat) (x : α) (p : Producer) : List (Action α) → (α × Producer) × List Reply
+@[coder_level 3] def serve {α : Type} (c : Nat) (x : α) (p : Producer) : List (Action α) → (α × Producer) × List Reply
   | [] => ((x, p), [])
   | .publish f :: rest => serve c (f x) (append c p) rest
   | .poll qs :: rest =>
     let result := serve c x p rest
     (result.1, fanout p qs ++ result.2)
 
-def advances {α : Type} (actions : List (Action α)) : List (α → α) :=
+@[coder_level 0] def advances {α : Type} (actions : List (Action α)) : List (α → α) :=
   actions.filterMap fun | .publish f => some f | .poll _ => none
 
-theorem noninterference {α : Type} (c n : Nat) (x : α) (actions : List (Action α)) :
+@[coder_level 3] theorem noninterference {α : Type} (c n : Nat) (x : α) (actions : List (Action α)) :
     (serve c x (publish c n) actions).1 =
       ((advances actions).foldl (fun y f => f y) x, publish c (n + (advances actions).length)) := by
   induction actions generalizing x n with
@@ -149,7 +150,7 @@ theorem noninterference {α : Type} (c n : Nat) (x : α) (actions : List (Action
     | publish f =>
       simpa [serve, advances, Nat.add_assoc, Nat.add_comm 1, publish] using ih (n + 1) (f x)
 
-def row (c : Nat) (p : Producer) (a : Nat) : List Nat :=
+@[coder_level 1] def row (c : Nat) (p : Producer) (a : Nat) : List Nat :=
   let s := p.snapshot
   let fields := [c, s.through, a, s.historyLost.toNat]
   match read p a 2 with

@@ -1,14 +1,15 @@
+import Coder.System.Levels
 /- Separate requests for conversation turns from commands before opening
    the home directory. A standalone runner has two spellings for JSON. -/
 namespace Coder.Invocation
 
-inductive Entry | chat | command | runner (localJson : Bool)
+@[coder_level 0] inductive Entry | chat | command | runner (localJson : Bool)
   deriving DecidableEq
 
-inductive Flag | continueHere | resume | fork | worktree | base | noBash | switchProvider
+@[coder_level 0] inductive Flag | continueHere | resume | fork | worktree | base | noBash | switchProvider
   deriving DecidableEq
 
-def selectors := [Flag.continueHere, .resume, .fork, .worktree, .base, .noBash, .switchProvider]
+@[coder_level 0] def selectors := [Flag.continueHere, .resume, .fork, .worktree, .base, .noBash, .switchProvider]
 
 structure Input where
   entry : Entry
@@ -27,7 +28,7 @@ def resultLine (i : Input) : Bool :=
 def dispatch (i : Input) (home : α) (apply : α → α) :=
   if conflict i then (home, 2, resultLine i) else (apply home, 0, false)
 
-theorem selectors_complete (f : Flag) : f ∈ selectors := by cases f <;> decide
+@[coder_level 0] theorem selectors_complete (f : Flag) : f ∈ selectors := by cases f <;> decide
 
 theorem session_conflict (i : Input) (cmd : i.entry ≠ .chat)
     (flag : Flag) (h : flag ∈ i.flags) : conflict i = true := by
@@ -49,7 +50,7 @@ theorem runner_order (a b print : Bool) (flags : List Flag) :
     resultLine ⟨.runner a, print, b, flags⟩ =
     resultLine ⟨.runner b, print, a, flags⟩ := by simp [resultLine, Bool.or_comm]
 
-def attempts : List Input := [
+@[coder_level 0] def attempts : List Input := [
   ⟨.command, true, true, []⟩, ⟨.command, true, false, []⟩, ⟨.command, true, true, []⟩,
   ⟨.command, false, false, [.resume]⟩, ⟨.command, false, false, [.continueHere]⟩,
   ⟨.command, false, false, [.fork]⟩, ⟨.command, false, false, [.worktree]⟩,
@@ -61,7 +62,7 @@ def runs : List (List Nat) := attempts.zipIdx.map fun (i, n) =>
   let (unchanged, status, line) := dispatch i true (fun _ => false)
   [n, status, unchanged.toNat, line.toNat]
 
-def Flag.rust : Flag → String
+@[coder_level 0] def Flag.rust : Flag → String
   | .continueHere => "cli.cont"
   | .resume => "cli.resume.is_some()"
   | .fork => "cli.fork"
@@ -70,7 +71,7 @@ def Flag.rust : Flag → String
   | .noBash => "cli.no_bash"
   | .switchProvider => "cli.switch_provider"
 
-def source := r#"//! Keep task selection separate from subcommands before opening the user's home.
+@[coder_level 0] def source := r#"//! Keep task selection separate from subcommands before opening the user's home.
 
 // Rust guideline compliant 2026-08-12
 

@@ -1,9 +1,10 @@
+import Coder.System.Levels
 /-! Scope v2 after decoding. ScopeAttach handles visit identity and LIFO;
 only depth and elapsed microseconds matter here. Meter prices and plan flags
 are not inputs to the count or sequencing checks. -/
 namespace Coder.ScopeTelemetry
 
-structure Totals where
+@[coder_level 0] structure Totals where
   calls : Nat
   input : Option Nat
   output : Option Nat
@@ -12,7 +13,7 @@ structure Totals where
 
 -- Sum only the available evidence, without filling in missing measurements
 -- in the snapshot. Natural addition cannot wrap at the wire's u64 limit.
-def Totals.knownSum (t : Totals) : Nat := t.cached.getD 0 + t.written.getD 0
+@[coder_level 0] def Totals.knownSum (t : Totals) : Nat := t.cached.getD 0 + t.written.getD 0
 
 def Totals.consistent (t : Totals) : Bool :=
   match t.input, t.output with
@@ -43,7 +44,7 @@ structure State where
   latest : Option Totals := none
   ended : Bool := false
 
-def State.calls (s : State) : Nat := (s.latest.map Totals.calls).getD 0
+@[coder_level 0] def State.calls (s : State) : Nat := (s.latest.map Totals.calls).getD 0
 
 def step (s : State) (e : Event) : Option State :=
   if s.ended then none else
@@ -94,11 +95,11 @@ theorem measured_zero_ne_unknown (s : State) (live : s.ended = false) (idle : s.
     advance s (.totals zero) ≠ advance s (.totals missing) := by
   simp [advance, step, live, idle, Totals.consistent, Totals.knownSum]
 
-def Valid (s : State) : Prop :=
+@[coder_invariant, coder_level 2] def Valid (s : State) : Prop :=
   s.depth ≤ 2 ∧ (s.ended = true → s.depth = 0) ∧
   ∀ t, s.latest = some t → t.consistent = true
 
-theorem preserves (s : State) (e : Event) (ok : Valid s) : Valid (advance s e) := by
+@[coder_level 2] theorem preserves (s : State) (e : Event) (ok : Valid s) : Valid (advance s e) := by
   unfold advance step
   split
   · exact ok
@@ -117,7 +118,7 @@ theorem preserves (s : State) (e : Event) (ok : Valid s) : Valid (advance s e) :
     · next idle => exact ⟨ok.1, fun _ => idle, ok.2.2⟩
     · exact ok
 
-theorem stream_invariant (events : List Event) : Valid (events.foldl advance {}) := by
+@[coder_level 2] theorem stream_invariant (events : List Event) : Valid (events.foldl advance {}) := by
   have run (s : State) (ok : Valid s) : Valid (events.foldl advance s) := by
     induction events generalizing s with
     | nil => exact ok
@@ -125,7 +126,7 @@ theorem stream_invariant (events : List Event) : Valid (events.foldl advance {})
   exact run {} (by simp [Valid])
 
 -- Across any suffix, including rejected events, neither clock nor call count resets.
-theorem monotone (s : State) (events : List Event) :
+@[coder_level 2] theorem monotone (s : State) (events : List Event) :
     s.micros ≤ (events.foldl advance s).micros ∧ s.calls ≤ (events.foldl advance s).calls := by
   induction events generalizing s with
   | nil => simp
@@ -137,7 +138,7 @@ theorem monotone (s : State) (events : List Event) :
       split <;> split <;> simp_all [State.calls]
     exact ⟨Nat.le_trans one.1 (ih (advance s e)).1, Nat.le_trans one.2 (ih (advance s e)).2⟩
 
-def events : List Event :=
+@[coder_level 0] def events : List Event :=
   [.totals ⟨0, none, none, none, none⟩, .enter 100,
    .totals ⟨1, some 40, some 2, some 8, some 0⟩, .enter 99, .enter 103, .exit 105, .exit 110,
    .totals ⟨1, some 40, some 2, some 0, some 0⟩,
@@ -147,7 +148,7 @@ def events : List Event :=
    .enter 109, .enter 110, .finish, .exit 120, .totals ⟨3, some 40, some 2, none, none⟩,
    .finish, .enter 121, .totals ⟨3, some 40, some 2, some 8, some 0⟩]
 
-def rows (s : State) (ordinal : Nat) : List Event → List (List Nat)
+@[coder_level 2] def rows (s : State) (ordinal : Nat) : List Event → List (List Nat)
   | [] => []
   | e :: es =>
     let result := step s e
@@ -155,9 +156,9 @@ def rows (s : State) (ordinal : Nat) : List Event → List (List Nat)
 
 end Coder.ScopeTelemetry
 
-def Coder.scopeTelemetry : List (List Nat) := ScopeTelemetry.rows {} 1 ScopeTelemetry.events
+@[coder_level 2] def Coder.scopeTelemetry : List (List Nat) := ScopeTelemetry.rows {} 1 ScopeTelemetry.events
 
-theorem Coder.ScopeTelemetry.trace_checked : Coder.scopeTelemetry =
+@[coder_level 2] theorem Coder.ScopeTelemetry.trace_checked : Coder.scopeTelemetry =
     [[1,1],[2,1],[3,0],[4,0],[5,1],[6,1],[7,1],[8,1],[9,0],[10,0],[11,0],
      [12,0],[13,1],[14,0],[15,1],[16,0],[17,1],[18,1],[19,1],[20,0],[21,0]] := by
   decide

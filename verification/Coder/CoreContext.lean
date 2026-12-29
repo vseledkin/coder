@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.ContextPolicies
 
 /-! Host-side projection of native tool results. The adapter supplies matching
@@ -6,11 +7,11 @@ exit trailer), and candidate sizes. None of these are authorization signals.
 A result becomes eligible only after a later assistant turn. -/
 namespace Coder.CoreContext
 
-inductive Family | file | cargo | other deriving DecidableEq
-inductive Change | keep | duplicate | superseded | resolved | progress deriving DecidableEq
+@[coder_level 0] inductive Family | file | cargo | other deriving DecidableEq
+@[coder_level 0] inductive Change | keep | duplicate | superseded | resolved | progress deriving DecidableEq
 open Change
 
-structure Result where
+@[coder_level 0] structure Result where
   command : Nat
   family : Family
   body : Nat
@@ -22,17 +23,17 @@ structure Result where
   deriving DecidableEq
 
 -- Last successful observation of this command, not the last arbitrary result.
-def latest (r : Result) (later : List Result) :=
+@[coder_level 1] def latest (r : Result) (later : List Result) :=
   later.reverse.find? fun s => s.ok && s.command == r.command
 
-theorem evidence (r s : Result) (later : List Result) (h : latest r later = some s) :
+@[coder_level 1] theorem evidence (r s : Result) (later : List Result) (h : latest r later = some s) :
     s ∈ later ∧ s.ok = true ∧ s.command = r.command := by
   have mem := List.mem_of_find?_eq_some h
   have p := List.find?_some h
   simp at mem p
   exact ⟨mem, p⟩
 
-def propose (r : Result) (later : List Result) : Change :=
+@[coder_level 1] def propose (r : Result) (later : List Result) : Change :=
   match latest r later with
   | some s =>
     if r.ok && r.body == s.body then duplicate
@@ -41,41 +42,41 @@ def propose (r : Result) (later : List Result) : Change :=
     else if r.ok && r.family == .cargo && r.noise then progress else keep
   | none => if r.ok && r.family == .cargo && r.noise then progress else keep
 
-def choose (closed : Bool) (r : Result) (later : List Result) :=
+@[coder_level 1] def choose (closed : Bool) (r : Result) (later : List Result) :=
   if closed && r.consumed && r.candidate < r.size then propose r later else keep
 
-theorem fresh (r : Result) (later : List Result) (c : Bool)
+@[coder_level 1] theorem fresh (r : Result) (later : List Result) (c : Bool)
     (h : r.consumed = false ∨ c = false ∨ r.size ≤ r.candidate) : choose c r later = keep := by
   rcases h with h | h | h
   · simp [choose, h]
   · simp [choose, h]
   · simp [choose, Nat.not_lt.mpr h]
 
-theorem changed (r : Result) (later : List Result) (c : Bool) (h : choose c r later ≠ keep) :
+@[coder_level 1] theorem changed (r : Result) (later : List Result) (c : Bool) (h : choose c r later ≠ keep) :
     c = true ∧ r.consumed = true ∧ r.candidate < r.size := by
   unfold choose at h
   split at h <;> simp_all
 
-theorem invalidation (r : Result) (later : List Result) (c : Bool)
+@[coder_level 1] theorem invalidation (r : Result) (later : List Result) (c : Bool)
     (h : choose c r later = superseded ∨ choose c r later = resolved ∨ choose c r later = duplicate) :
     ∃ s ∈ later, s.ok = true ∧ s.command = r.command := by
   cases eq : latest r later with
   | some s => exact ⟨s, evidence r s later eq⟩
   | none => simp only [choose, propose, eq] at h; grind
 
-theorem failures (r : Result) (later : List Result) (c : Bool)
+@[coder_level 1] theorem failures (r : Result) (later : List Result) (c : Bool)
     (bad : r.ok = false) (noneLater : latest r later = none) : choose c r later = keep := by
   simp [choose, propose, noneLater, bad]
 
 -- All non-result items (including prompts, instructions, reasoning and calls)
 -- are opaque. Only the text slot of a paired result may change.
-structure Item where
+@[coder_level 0] structure Item where
   envelope : Nat
   chars : Nat
   result : Option Result := none
   deriving DecidableEq
 
-def step (closed : Bool) (i : Item) (later : List Result) : Item :=
+@[coder_level 1] def step (closed : Bool) (i : Item) (later : List Result) : Item :=
   match i.result with
   | none => i
   | some r => if choose closed {r with size := i.chars} later = keep then i
@@ -85,7 +86,7 @@ def project (closed : Bool) : List Item → List Item
   | [] => []
   | i::rest => step closed i (rest.filterMap Item.result) :: project closed rest
 
-theorem pinned (closed : Bool) (i : Item) (later : List Result) (h : i.result = none) :
+@[coder_level 1] theorem pinned (closed : Bool) (i : Item) (later : List Result) (h : i.result = none) :
     step closed i later = i := by simp [step, h]
 
 theorem fallback (items : List Item) : project false items = items := by
@@ -127,7 +128,7 @@ def replay : List (List Nat) :=
       (changes.contains superseded).toNat, (visible.any fun p => p.1.body == 2).toNat]
 
 -- Independently exercise the result-slot rules in each provider format.
-def edges : List Nat :=
+@[coder_level 1] def edges : List Nat :=
   let build : Result := {command := 1, family := .cargo, body := 1, noise := true}
   let failure := {build with ok := false}
   let tiny := {build with size := 5}
@@ -138,8 +139,8 @@ def edges : List Nat :=
    choose false build [build], choose true failure [{build with command := 2}],
    choose true build [build]].map code
 
-theorem edge_cases : edges = [4,0,3,0,0,0,0,1] := by decide
+@[coder_level 1] theorem edge_cases : edges = [4,0,3,0,0,0,0,1] := by decide
 end Coder.CoreContext
 
 def Coder.coreReplay := Coder.CoreContext.replay
-def Coder.coreEdges := List.replicate 3 Coder.CoreContext.edges
+@[coder_level 1] def Coder.coreEdges := List.replicate 3 Coder.CoreContext.edges

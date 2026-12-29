@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Queue
 
 /-! A dropped socket does not release an acknowledged continuation. HTTP
@@ -21,7 +22,7 @@ theorem ordered_once (events : List Event) :
 -- The socket produced no settled reply. HTTP starts with the original
 -- request; only the next turn can see recovered positions. Reuse the same
 -- delivery model for the fallback answer and the fallback cutoff.
-def row (reply : SigilQueue.Reply) :=
+@[coder_level 3] def row (reply : SigilQueue.Reply) :=
   let t := SigilQueue.finish 2 reply (returned chain false)
   let visits : List SigilQueue.Visit := [.drainReady [], .request,
     .settled reply (consumed chain false)] ++ t.visits
@@ -32,4 +33,4 @@ def row (reply : SigilQueue.Reply) :=
 end Coder.SigilDisconnect
 
 open Coder.SigilDisconnect in
-def Coder.sigilDisconnect := [row (.completed "middle reply"), row .cutoff]
+@[coder_level 3] def Coder.sigilDisconnect := [row (.completed "middle reply"), row .cutoff]

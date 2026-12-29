@@ -10,16 +10,16 @@ namespace Coder.SigilWire
 open SigilLease (History)
 open SigilStandalone (Launch Request)
 
-inductive Provider | chat | anthropic
-inductive Schedule | restart | blank | refusal | invalid
+@[coder_level 0] inductive Provider | chat | anthropic
+@[coder_level 0] inductive Schedule | restart | blank | refusal | invalid
 
 -- Measured counters only. Chat's prompt already includes the hits. Messages
 -- supplies uncached input and a creation total, with a nested duration split.
-inductive Report
+@[coder_level 0] inductive Report
   | chat (prompt cached completion : Nat)
   | anthropic (input read created fiveMin oneHour output : Nat)
 
-def report : Provider → Nat → Report
+@[coder_level 0] def report : Provider → Nat → Report
   | .chat, 0 => .chat 40 8 2
   | .anthropic, 0 => .anthropic 28 8 4 1 3 2
   | .chat, .succ _ => .chat 40 0 2
@@ -31,7 +31,7 @@ def report : Provider → Nat → Report
   | .chat prompt cached _ => ⟨prompt,cached,0,0⟩
   | .anthropic input read created _ hour _ => ⟨input + read + created,read,created,hour⟩
 
-def Report.call (r : Report) : Accounting.Call :=
+@[coder_level 0] def Report.call (r : Report) : Accounting.Call :=
   let output := match r with | .chat _ _ n | .anthropic _ _ _ _ _ n => n
   {input := r.counts.input, cached := r.counts.cached, output, counted := true}
 
@@ -55,9 +55,9 @@ def Report.call (r : Report) : Accounting.Call :=
     r.counts.written = (match p, i with | .anthropic, 0 => 4 | _, _ => 0) := by
   cases p <;> cases i <;> exact ⟨rfl,rfl,rfl⟩
 
-inductive Reason | stop | endTurn | contentFilter | refusal | unsupported
-inductive Status | done | replied | stoppedRefusal | error
-inductive Exit | success | refused | invalidReply
+@[coder_level 0] inductive Reason | stop | endTurn | contentFilter | refusal | unsupported
+@[coder_level 0] inductive Status | done | replied | stoppedRefusal | error
+@[coder_level 0] inductive Exit | success | refused | invalidReply
 
 -- Only the regular finish reasons expose the text (none denotes a blank).
 def decode : Provider → Reason → Except Status Unit
@@ -65,15 +65,15 @@ def decode : Provider → Reason → Except Status Unit
   | .chat, .contentFilter | .anthropic, .refusal => .error .stoppedRefusal
   | _, _ => .error .error
 
-structure Trace where
+@[coder_level 2] structure Trace where
   saved : History := []
   wire : List Request := []
   posts : List Report := []
   results : List Status := []
 
-def Trace.ledger (t : Trace) := (t.posts.map Report.call).foldl Accounting.record {}
+@[coder_level 3] def Trace.ledger (t : Trace) := (t.posts.map Report.call).foldl Accounting.record {}
 
-def Status.exit : Status → Exit
+@[coder_level 0] def Status.exit : Status → Exit
   | .done | .replied => .success
   | .stoppedRefusal => .refused
   | .error => .invalidReply
@@ -81,7 +81,7 @@ def Status.exit : Status → Exit
 def Trace.exits (t : Trace) (graph : Bool) : List Exit :=
   if graph then t.results.map Status.exit else []
 
-def Trace.close (t : Trace) (status : Status) := {t with results := t.results ++ [status]}
+@[coder_level 0] def Trace.close (t : Trace) (status : Status) := {t with results := t.results ++ [status]}
 
 -- Each completed physical exchange posts before decoding, including invalid
 -- and refused envelopes. Only a blank can consume the next scripted reply.
@@ -136,7 +136,7 @@ def Trace.close (t : Trace) (status : Status) := {t with results := t.results ++
 
 -- Chat prepends instructions as a message; Messages carries them in a
 -- separate system field. Neither changes the persisted conversation.
-def payload (p : Provider) (r : Request) : String × List String × Bool :=
+@[coder_level 0] def payload (p : Provider) (r : Request) : String × List String × Bool :=
   let roles := r.input.map fun msg => match msg with
     | .user _ => "user"
     | .assistant _ => "assistant"
@@ -165,7 +165,7 @@ def payload (p : Provider) (r : Request) : String × List String × Bool :=
     SigilStandalone.verified 0 [] t.wire = true := by
   cases p <;> cases s <;> cases graph <;> exact ⟨rfl,rfl,SigilStandalone.trace_replay _ _ _⟩
 
-def row (p : Provider) (s : Schedule) : List Nat :=
+@[coder_level 4] def row (p : Provider) (s : Schedule) : List Nat :=
   let t := run true p s
   let usage := t.ledger
   [p.ctorIdx,s.ctorIdx,t.wire.length,usage.calls,usage.input,usage.cached,
@@ -199,24 +199,24 @@ namespace Coder.SigilTtyCap
 open SigilHosts (Mode Stop logExit)
 open SigilTerminalAgent (fresh reload engine)
 
-inductive Item
+@[coder_level 0] inductive Item
   | user (id : Nat) | call (id : Nat) | output (id : Nat) (slot : Journal.Slot)
   | interrupted | answer (id : Nat)
   deriving DecidableEq
 
-structure Request where
+@[coder_level 0] structure Request where
   key : Nat
   input : List Item
   tools : Bool
 
 -- Quotes and caps are supplied in Accounting's nanodollars. Billing IDs are
 -- session-local ordinals, assigned before tool dispatch and kept on cancel.
-abbrev Posting := Nat × Accounting.Call
+@[coder_level 0] abbrev Posting := Nat × Accounting.Call
 
-def quoted (i amount : Nat) : Posting :=
+@[coder_level 0] def quoted (i amount : Nat) : Posting :=
   (i + 1, {SigilProvider.usage i with charge := some amount, quote := amount})
 
-structure State where
+@[coder_level 3] structure State where
   key : Nat
   saved : List Item := []
   wire : List Request := []
@@ -229,7 +229,7 @@ structure State where
   composer : Draft.State := {}
   stops : List Stop := []
 
-def State.ledger (s : State) := (s.posts.map Prod.snd).foldl Accounting.record {}
+@[coder_level 2] def State.ledger (s : State) := (s.posts.map Prod.snd).foldl Accounting.record {}
 
 @[coder_level 3] def State.admit (s : State) (limit : Nat) :=
   let l := s.ledger
@@ -281,7 +281,7 @@ def State.ledger (s : State) := (s.posts.map Prod.snd).foldl Accounting.record {
 @[coder_level 3] def restart (m : Mode) (g : BashGrants.Grants) (s : State) (limit prompt : Nat) : State :=
   if s.admit limit = .allow then admitted m g s prompt else s
 
-structure Schedule where
+@[coder_level 0] structure Schedule where
   stopped : State
   denied : State
   resumed : State

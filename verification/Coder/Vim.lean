@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /- A zero count is omitted. A bare zero following an operator is the
    start-of-line motion. Both written counts are bounded decimal inputs. -/
 namespace Coder.Vim
@@ -29,13 +30,13 @@ theorem machine_bounds (op motion v : Nat) (a : op ≤ limit) (b : motion ≤ li
   omega
 
 -- At the first word, dw consumes whole words and d0 is empty.
-def cut (op : Nat) (motion : Option Nat) (xs : List Nat) :=
+@[coder_level 1] def cut (op : Nat) (motion : Option Nat) (xs : List Nat) :=
   xs.drop (motion.map (combine op) |>.getD 0)
 
 theorem retains_suffix (op : Nat) (motion : Option Nat) (xs : List Nat) :
     (cut op motion xs).length ≤ xs.length := by simp [cut]
 
-def runs : List (List Nat) :=
+@[coder_level 1] def runs : List (List Nat) :=
   let cases : List (Nat × Option Nat) := [(0,some 0), (2,some 0), (0,some 3),
     (2,some 3), (3,some 2), (99,some 999), (0,none), (2,none)]
   let original := List.range 9

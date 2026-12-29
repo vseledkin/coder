@@ -8,7 +8,7 @@ The first automatic submission is ambiguous, so the session total is unknown.
 The later admitted summary is assumed valid and smaller than its source. -/
 namespace Coder.SigilManualSession
 
-inductive Outcome | unchanged | denied | replaced deriving DecidableEq
+@[coder_level 0] inductive Outcome | unchanged | denied | replaced deriving DecidableEq
 
 def command (work : Bool) (cap : Option Nat) : Outcome :=
   if !work then .unchanged
@@ -35,7 +35,7 @@ def row (cap : Option Nat) :=
   [commands.length, commands.count .unchanged, summaries, main + summaries,
    successful, lost + commands.count .denied, main]
 
-theorem no_extra_prompt (cap : Option Nat) :
+@[coder_level 1] theorem no_extra_prompt (cap : Option Nat) :
     (row cap)[6]? = some 2 ∧ (row cap)[3]? = some (3 + (command true cap == .replaced).toNat) := by
   cases cap <;> exact ⟨rfl, rfl⟩
 

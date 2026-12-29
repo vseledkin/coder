@@ -56,7 +56,7 @@ substring, a normalized symbol or a per-owner filename namespace. -/
 
 /-- Optional external uniqueness for a well-formed plan. The Rust writer
 checks membership only, so it cannot enforce this premise on arbitrary text. -/
-@[coder_invariant, coder_level 1] def Unique (plan : Plan) : Prop :=
+@[coder_level 1] def Unique (plan : Plan) : Prop :=
   ∀ a b id, line a id ∈ plan → line b id ∈ plan → a = b
 
 @[coder_level 1] theorem owner_unique {plan : Plan} {a b name : String} (uniq : Unique plan)
@@ -72,7 +72,7 @@ checks membership only, so it cannot enforce this premise on arbitrary text. -/
 
 /-- `owner` is `current.name().unwrap_or_default()`; `none` is a
 serialization error, not an empty file. Disabled bypasses every check. -/
-@[coder_level 1] structure Request where
+@[coder_level 0] structure Request where
   owner : String
   name : String
   encoded : Option Bytes
@@ -87,29 +87,29 @@ serialization error, not an empty file. Disabled bypasses every check. -/
 
 /-- A claim fixes the creator and the supplied write outcome. `kept` is a
 prefix length on failure; completion is tracked separately from bytes. -/
-@[coder_level 1] structure Claim where
+@[coder_level 0] structure Claim where
   owner : String
   bytes : Bytes
   kept : Option Nat
   deriving DecidableEq
 
-@[coder_level 1] def Claim.payload (w : Claim) : Bytes :=
+@[coder_level 0] def Claim.payload (w : Claim) : Bytes :=
   match w.kept with | none => w.bytes | some n => w.bytes.take n
 
-@[coder_level 1] def Claim.result (w : Claim) : Verdict :=
+@[coder_level 0] def Claim.result (w : Claim) : Verdict :=
   if w.kept.isSome then .writeError else .written
 
-@[coder_level 1] structure Slot where
+@[coder_level 0] structure Slot where
   claim : Claim
   closed : Bool
   deriving DecidableEq
 
-@[coder_level 1] abbrev Dir := String → Option Slot
-@[coder_level 1] def empty : Dir := fun _ => none
-@[coder_level 1] def put (d : Dir) (name : String) (x : Slot) : Dir :=
+@[coder_level 0] abbrev Dir := String → Option Slot
+@[coder_level 0] def empty : Dir := fun _ => none
+@[coder_level 0] def put (d : Dir) (name : String) (x : Slot) : Dir :=
   fun key => if key = name then some x else d key
 
-@[coder_level 1] structure Result where
+@[coder_level 0] structure Result where
   verdict : Verdict
   dir : Dir
 
@@ -130,7 +130,7 @@ an unrelated failure of a vacant create, not a partial write. -/
 /-- `write` is the ordinary ordered projection. `begin` + `finish` expose
 the gap between exclusive creation and return for concurrent contenders.
 `finish` is internal progress of that slot's creator, not an external write. -/
-@[coder_level 1] inductive Event where
+@[coder_level 0] inductive Event where
   | write (r : Request)
   | begin (r : Request)
   | finish (name : String)
@@ -211,7 +211,7 @@ variable {plan : Plan} {d : Dir} {r : Request} {w : Claim} {name : String} {slot
 
 /-- An occupied key always has the same writer. A completed or abandoned
 slot is immutable; the only permitted evolution is finishing an open slot. -/
-@[coder_level 1] def Extends (d t : Dir) : Prop :=
+@[coder_invariant, coder_level 2] def Extends (d t : Dir) : Prop :=
   ∀ key old, d key = some old → ∃ new, t key = some new ∧ new.claim = old.claim ∧
     (old.closed = true → new.closed = true)
 
@@ -265,11 +265,11 @@ slot is immutable; the only permitted evolution is finishing an open slot. -/
   apply immutable plan xs (d := (write plan d r).dir)
   simp [accepted offer free,put]
 
-@[coder_level 1] def request : Event → Option Request
+@[coder_level 0] def request : Event → Option Request
   | .begin r | .write r => some r
   | .finish _ => none
 
-@[coder_level 1] def key : Event → String
+@[coder_level 0] def key : Event → String
   | .begin r | .write r => r.name
   | .finish name => name
 
@@ -331,7 +331,7 @@ owner, bytes, and outcome to one proposal, not just a free-standing plan row. -/
   ∀ name slot, d name = some slot → Owns plan slot.claim.owner name ∧
     slot.claim.payload <+: slot.claim.bytes
 
-@[coder_level 1] theorem prefix_bytes (w : Claim) : w.payload <+: w.bytes := by
+@[coder_level 0] theorem prefix_bytes (w : Claim) : w.payload <+: w.bytes := by
   unfold Claim.payload; split
   · exact ⟨[],List.append_nil _⟩
   · exact List.take_prefix _ _
@@ -345,7 +345,7 @@ owner, bytes, and outcome to one proposal, not just a free-standing plan row. -/
     step plan d (.begin r) = ⟨.created,put d r.name ⟨w,false⟩⟩ := by
   simp [step,submit,select_iff.mpr ⟨offer,free⟩,install]
 
-@[coder_level 1] theorem sequential (offer : Proposes plan r w) (free : d r.name = none) :
+@[coder_level 2] theorem sequential (offer : Proposes plan r w) (free : d r.name = none) :
     finish (step plan d (.begin r)).dir r.name = write plan d r := by
   rw [opened offer free,accepted offer free]
   have replace : put (put d r.name ⟨w,false⟩) r.name ⟨w,true⟩ = put d r.name ⟨w,true⟩ := by
@@ -428,7 +428,7 @@ Payload is projected only after return; no assertion about reads mid-write. -/
   let s ← d name
   if s.closed then some s.claim.payload else none
 
-@[coder_level 1] def sample (plan : Plan) (d : Dir) (xs : List Event) :
+@[coder_level 2] def sample (plan : Plan) (d : Dir) (xs : List Event) :
     List (Verdict × Bool × Option Bytes) :=
   match xs with
   | [] => []
@@ -441,8 +441,8 @@ namespace Demo
 @[coder_level 0] def fixture := lines "core design::receipt_owner_and_single_write_are_enforced sample\ncore other foreign"
 @[coder_level 0] def first : Bytes := [91,91,49,93,93]
 @[coder_level 0] def second : Bytes := [91,91,50,93,93]
-@[coder_level 1] def a : Request := ⟨owner,"sample.json",some first,.ok,true⟩
-@[coder_level 1] def b := {a with encoded := some second}
+@[coder_level 0] def a : Request := ⟨owner,"sample.json",some first,.ok,true⟩
+@[coder_level 0] def b := {a with encoded := some second}
 
 /-- The Rust synthetic test has two denials followed by one write and a
 second attempt with a different payload. No JSON interpretation here. -/

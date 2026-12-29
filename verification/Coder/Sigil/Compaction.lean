@@ -6,14 +6,14 @@ projection sizes, journal identities and error classes. These are predicates
 about control, not pricing, successful I/O or parsing arbitrary Sigil source. -/
 namespace Coder.SigilCompaction
 
-inductive Mode | full | projected | checkpoint
+@[coder_level 0] inductive Mode | full | projected | checkpoint
   deriving DecidableEq
-inductive Trigger | automatic | overflow | manual
+@[coder_level 0] inductive Trigger | automatic | overflow | manual
   deriving DecidableEq
 
 -- A successful forced replacement latches recovery until a decoded reply.
 -- Manual compaction is a distinct trusted console entry, not a graph fallback.
-structure Context where
+@[coder_level 1] structure Context where
   mode : Mode
   latched : Bool
   overLimit : Bool
@@ -41,7 +41,7 @@ theorem no_automatic_rebill (s : Context) (why : Trigger) (u : Billing.Unresolve
     preflight s why ((hash, id) :: u) tasks = false := by
   simp [preflight, automatic, Billing.block_batch u hash id tasks hit]
 
-inductive Event | forcedReplacement | restoredEdit | automaticReplacement | decoded
+@[coder_level 0] inductive Event | forcedReplacement | restoredEdit | automaticReplacement | decoded
   deriving DecidableEq
 
 @[coder_level 1] def update (s : Context) : Event → Context
@@ -67,12 +67,12 @@ inductive Event | forcedReplacement | restoredEdit | automaticReplacement | deco
 
 -- Compare the proposed two gates to the existing nested Rust policy, with
 -- hard stops (I/O, plan, cancellation, spending) propagated before settlement.
-inductive Result | replaced | unchanged | fatal
+@[coder_level 0] inductive Result | replaced | unchanged | fatal
   deriving DecidableEq
-inductive Exit | pinnedOverflow | contextFull | nextIteration | stopped
+@[coder_level 0] inductive Exit | pinnedOverflow | contextFull | nextIteration | stopped
   deriving DecidableEq
 
-def rustOverflow (s : Context) (result : Result) : Exit :=
+@[coder_level 1] def rustOverflow (s : Context) (result : Result) : Exit :=
   if s.mode = .checkpoint then .pinnedOverflow
   else if s.latched then .contextFull
   else match result with
@@ -80,7 +80,7 @@ def rustOverflow (s : Context) (result : Result) : Exit :=
     | .unchanged => .contextFull
     | .fatal => .stopped
 
-def graphOverflow (s : Context) (result : Result) : Exit :=
+@[coder_level 1] def graphOverflow (s : Context) (result : Result) : Exit :=
   if eligible s .overflow then
     match result with
     | .fatal => .stopped
@@ -94,7 +94,7 @@ theorem overflow_agrees (s : Context) (r : Result) : graphOverflow s r = rustOve
 
 -- Include all summary chunks in the existing billing model. A failure,
 -- concurrent transcript edit or non-reducing summary cannot replace history.
-theorem preserve_history (b : Compaction.Batch) (cap : Option Nat) (parts : List Compaction.Part)
+@[coder_level 2] theorem preserve_history (b : Compaction.Batch) (cap : Option Nat) (parts : List Compaction.Part)
     (unchanged smaller : Bool) (old new : List Nat)
     (blocked : (parts.foldl (Compaction.step cap) b).usable = false ∨
       unchanged = false ∨ smaller = false) :

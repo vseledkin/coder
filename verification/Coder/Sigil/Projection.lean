@@ -12,7 +12,7 @@ open SigilCompaction
 @[coder_level 1] theorem not_twice (used marker next : Bool) (h : mayRecall used marker = true) :
     mayRecall (used || mayRecall used marker) next = false := by rw [h]; simp [mayRecall]
 
-def row (mode : Mode) (pinTooLarge marker : Bool) (spare := true) :=
+@[coder_level 1] def row (mode : Mode) (pinTooLarge marker : Bool) (spare := true) :=
   let state : Context := ⟨mode,false,true,mode == .projected⟩
   let send := !(mode == .checkpoint && pinTooLarge)
   let restored := send && mayRecall false marker
@@ -22,11 +22,11 @@ def row (mode : Mode) (pinTooLarge marker : Bool) (spare := true) :=
   -- requests carrying original assistant evidence and actual archives.
   [sends, sends, (eligible state .automatic).toNat, restored.toNat, restored.toNat, 0]
 
-theorem pinned_no_send : row .checkpoint true false = [0,0,0,0,0,0] := by decide
+@[coder_level 1] theorem pinned_no_send : row .checkpoint true false = [0,0,0,0,0,0] := by decide
 
 -- A provider may still reject a locally fitting pinned request. No receipt
 -- is delivered, and the overflow cannot authorize a summary or retry.
-def remote :=
+@[coder_level 1] def remote :=
   let state : Context := ⟨.checkpoint,false,false,false⟩
   [1,0,(eligible state .overflow).toNat,0,0,0]
 

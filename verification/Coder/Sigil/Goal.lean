@@ -12,7 +12,7 @@ its signal is not an unrestricted jump to the provider or a shell grant. -/
 namespace Coder.SigilGoal
 open Goal Sigil
 
-inductive Target | turn | done deriving DecidableEq
+@[coder_level 0] inductive Target | turn | done deriving DecidableEq
 
 @[coder_level 1] def edges : Edges Bool Target :=
   ⟨[fun delivered => if delivered then some .turn else none], some .done⟩
@@ -21,7 +21,7 @@ inductive Target | turn | done deriving DecidableEq
   "    finish.final      -> final\n    final.ready       -> queue\n" ++
   "    queue.delivered   -> turn\n    queue.done        -> success(answer = finish.answer)\n"
 
-structure Gate where
+@[coder_level 1] structure Gate where
   owner : Nat
   finalized : Option Nat
   calls : Nat
@@ -69,7 +69,7 @@ theorem native_agreement (g : State) (k : Gate) (owner : k.finalized = some k.ow
     route edges (signal g k) = some .turn ↔ allowed g k = true := by
   rw [routes]; simp [allowed, owner, and_assoc]
 
-inductive Tool | read | update | shell deriving DecidableEq
+@[coder_level 0] inductive Tool | read | update | shell deriving DecidableEq
 
 @[coder_level 1] def offer (active shell : Bool) : List Tool :=
   (if shell then [.shell] else []) ++ (if active then [.read,.update] else [])
@@ -100,7 +100,7 @@ theorem denied_batch (grants : BashGrants.Grants) (key id : Nat) (active : Bool)
 
 -- Same ordered schedule for native and reviewed Full: one progress reply,
 -- followed by a completion call only if all continuation gates allow it.
-def row (graph : Bool) (i cap limit : Nat) (amount : Option Nat) : List Nat :=
+@[coder_level 4] def row (graph : Bool) (i cap limit : Nat) (amount : Option Nat) : List Nat :=
   let first := settle {objective := 1, budget := some cap} amount .progress
   let gate : Gate := ⟨1,some 1,1,limit,false,false,none,none⟩
   let next := if graph then decide (route edges (signal first gate) = some .turn) else allowed first gate

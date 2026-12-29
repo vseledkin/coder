@@ -7,9 +7,9 @@ It is neither a provider switch nor a new source of execution authority.
 The terminal fixture uses a distinct Responses session and supplied quotes. -/
 namespace Coder.SigilProtocol
 
-inductive Protocol | responses | chat | anthropic | unsupported deriving DecidableEq
+@[coder_level 0] inductive Protocol | responses | chat | anthropic | unsupported deriving DecidableEq
 
-structure Selection where
+@[coder_level 1] structure Selection where
   graph : Bool := true
   requested : Protocol := .chat
   resolved : Protocol := .chat
@@ -31,14 +31,14 @@ structure Selection where
   simp [check, supported] at h
   grind
 
-def bad : List Selection := [
+@[coder_level 0] def bad : List Selection := [
   {graph := false}, {requested := .unsupported}, {bash := true},
   {resolved := .responses}, {resolved := .anthropic}, {requested := .anthropic},
   {supportedAuth := false}, {direct := false}, {full := false}]
 
 @[coder_level 1] theorem denied : ∀ s ∈ bad, check s ≠ .run := by decide
 
-def row (s : Selection) (i : Nat) :=
+@[coder_level 1] def row (s : Selection) (i : Nat) :=
   let stage := check s
   let submit := (stage == .run).toNat
   [i, match stage with | .arguments => 2 | .configuration => 1 | .run => 0,
@@ -53,13 +53,13 @@ def chain (cap : Option Nat) :=
 def pending (cap : Option Nat) :=
   if cap.isSome then [0] else Steering.returned (chain cap) true
 
-def prior (graph : Bool) :=
+@[coder_level 3] def prior (graph : Bool) :=
   if graph then SigilCoder.advance 2 true {} .bash else Agent.run 2 true [.bash]
 
 @[coder_level 3] def afterTool (graph : Bool) (cap spent : Option Nat) (notes : List Nat) :=
   Followup.dispatch (Followup.admit (prior graph) cap spent).status notes
 
-theorem no_socket (n : Nat) : chain (some n) = {} := rfl
+@[coder_level 1] theorem no_socket (n : Nat) : chain (some n) = {} := rfl
 
 @[coder_level 3] theorem restore (graph : Bool) (n : Nat) (spent : Option Nat) (notes : List Nat)
     (blocked : ∀ k ∈ spent, n ≤ k) :
@@ -85,6 +85,6 @@ theorem continued : Steering.consumed (chain none) true = [0] ∧ pending none =
 end Coder.SigilProtocol
 
 open Coder.SigilProtocol in
-def Coder.sigilProtocol := bad.zipIdx.map fun (s,i) => row s i
+@[coder_level 1] def Coder.sigilProtocol := bad.zipIdx.map fun (s,i) => row s i
 
-def Coder.sigilSteerBudget := [none, some 2, some 3].map (SigilProtocol.budget true)
+@[coder_level 3] def Coder.sigilSteerBudget := [none, some 2, some 3].map (SigilProtocol.budget true)

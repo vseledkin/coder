@@ -19,7 +19,7 @@ open ScopeStream
   f.log.foldlM applyOne {} = some f.source ∧
   ∃ xs, xs <+: f.log ∧ xs.foldlM applyOne {} = some f.reader.shown
 
-@[coder_level 2] theorem position {xs : List Tick} {v w : View}
+@[coder_level 1] theorem position {xs : List Tick} {v w : View}
     (hit : xs.foldlM applyOne v = some w) : w.cursor = v.cursor + xs.length := by
   induction xs generalizing v with
   | nil => simp at hit; simp [hit]
@@ -35,7 +35,7 @@ open ScopeStream
 
 @[coder_level 1] def Feed.ring (f : Feed) (cap : Nat) := ScopeProducer.publish cap f.log.length
 
-@[coder_level 2] def poll (cap limit : Nat) (f : Feed) : Feed :=
+@[coder_level 3] def poll (cap limit : Nat) (f : Feed) : Feed :=
   let r := f.reader
   if r.mode = .current then
     match ScopeProducer.read (f.ring cap) r.shown.cursor limit with
@@ -51,7 +51,7 @@ open ScopeStream
     ∀ i (h : i < ids.length), ids[i] = f.reader.shown.cursor + 1 + i :=
   (ScopeProducer.batch_bounds _ _ _ _ _ _ ok).2
 
-@[coder_level 2] theorem poll_safe {f : Feed} (ok : Accurate f) (cap limit : Nat) :
+@[coder_level 3] theorem poll_safe {f : Feed} (ok : Accurate f) (cap limit : Nat) :
     Accurate (poll cap limit f) := by
   unfold poll
   dsimp only
@@ -73,7 +73,7 @@ open ScopeStream
         · simp [List.foldlM_append,prefixOk,batch,current,result]
   · exact ok
 
-@[coder_level 2] def sync (run cap : Nat) (f : Feed) : Feed :=
+@[coder_level 3] def sync (run cap : Nat) (f : Feed) : Feed :=
   let r := snapshot f.reader run f.source
   {f with reader := {r with lost := r.lost || (f.ring cap).snapshot.historyLost}}
 
@@ -85,7 +85,7 @@ open ScopeStream
   · exact ⟨f.log,⟨[],by simp⟩,ok.1⟩
   · exact ok.2
 
-@[coder_level 2] theorem expired (f : Feed) (cap limit : Nat) (now : f.reader.mode = .current)
+@[coder_level 3] theorem expired (f : Feed) (cap limit : Nat) (now : f.reader.mode = .current)
     (old : f.reader.shown.cursor < f.log.length - cap) :
     (poll cap limit f).reader = gap f.reader f.log.length ∧
     (poll cap limit f).reader.lost = true ∧ (poll cap limit f).reader.shown = f.reader.shown := by
@@ -96,7 +96,7 @@ open ScopeStream
     right; simp [Feed.ring,ScopeProducer.retention]; omega
   simp [poll,now,hit,gap]
 
-@[coder_level 1] inductive Link where
+@[coder_level 0] inductive Link where
   | armed | live | sealed
   deriving DecidableEq
 
@@ -113,14 +113,14 @@ open ScopeStream
 
 -- One active root; use observation IDs beginning at one even after late
 -- attachment. Both returned and failed close activity, never denote success.
-@[coder_level 3] def emit (t : Tap) (start : Bool) : Tap :=
+@[coder_level 2] def emit (t : Tap) (start : Bool) : Tap :=
   let f := t.feed
   let tick : Tick := ⟨f.log.length + 1, f.source.largest + start.toNat, if start then .start else .finish⟩
   match applyOne f.source tick with
   | none => stop t
   | some v => {t with feed := {f with log := f.log ++ [tick],source := v}}
 
-@[coder_level 3] theorem emit_safe {t : Tap} (ok : Sound t) (start : Bool) : Sound (emit t start) := by
+@[coder_level 2] theorem emit_safe {t : Tap} (ok : Sound t) (start : Bool) : Sound (emit t start) := by
   unfold emit; dsimp only; split
   · exact ok
   · rename_i v h
@@ -154,7 +154,7 @@ open ScopeStream
   · exact good
   · exact emit_safe good _
 
-@[coder_level 1] inductive Command where
+@[coder_level 0] inductive Command where
   | attach (g : ScopeAttach.Guard)
   | poll (limit : Nat) | disconnect | reconnect (g : ScopeAttach.Guard) | snapshot
 
@@ -210,14 +210,14 @@ open ScopeStream
 -- A conservative presentation contract, not a claim about the native UI.
 -- A reader may retain a running entry while offline or behind. In that
 -- case it is not evidence of even the latest *published* activity.
-@[coder_level 2] def display (t : Tap) : Option View :=
+@[coder_level 1] def display (t : Tap) : Option View :=
   if t.link = .live ∧ t.feed.reader.mode = .current ∧ t.feed.reader.hasView ∧
       t.feed.reader.shown.cursor = t.feed.log.length then some t.feed.reader.shown else none
 
-@[coder_level 2] def incomplete (t : Tap) : Bool :=
+@[coder_level 1] def incomplete (t : Tap) : Bool :=
   t.late || t.feed.reader.lost || (display t).isNone
 
-@[coder_level 3] theorem display_sound {t : Tap} (ok : Sound t) {v : View} (hit : display t = some v) :
+@[coder_level 2] theorem display_sound {t : Tap} (ok : Sound t) {v : View} (hit : display t = some v) :
     t.link = .live ∧ t.feed.reader.mode = .current ∧ v = t.feed.source := by
   simp [display] at hit
   obtain ⟨⟨live,mode,_,through⟩,rfl⟩ := hit
@@ -229,14 +229,14 @@ open ScopeStream
   rw [all,ok.2.1] at h
   exact ⟨live,mode,(Option.some.inj h).symm⟩
 
-@[coder_level 3] theorem admission (t : Tap) (g : ScopeAttach.Guard)
+@[coder_level 2] theorem admission (t : Tap) (g : ScopeAttach.Guard)
     (no : ScopeAttach.admit g = false) :
     attach t g = t ∧ ∀ cap run, control cap run t (.reconnect g) = t := by
   refine ⟨by simp [attach,no],?_⟩
   intro cap run
   simp [control,no]
 
-@[coder_level 3] theorem sealed (t : Tap) (closed : t.link = .sealed) :
+@[coder_level 2] theorem sealed (t : Tap) (closed : t.link = .sealed) :
     display t = none ∧ (∀ cap run cmd, control cap run t cmd = t) ∧
     ∀ a b, capture t a b = t := by
   refine ⟨by simp [display,closed],?_,fun _ _ => by simp [capture,closed]⟩
@@ -255,19 +255,19 @@ variable {S E : Type}
 
 @[coder_level 1] def initial (run : Nat) : Tap := {feed := {reader := {run := run}}}
 
-@[coder_level 1] inductive Plan (E : Type) where
+@[coder_level 0] inductive Plan (E : Type) where
   | work (e : E)
   | viewer (cmd : Command)
 
-@[coder_level 1] def Plan.host : Plan E → Option E
+@[coder_level 0] def Plan.host : Plan E → Option E
   | .work e => some e
   | .viewer _ => none
 
-@[coder_level 1] inductive Event (E : Type) where
+@[coder_level 0] inductive Event (E : Type) where
   | work (e : E) (loss : Bool)
   | viewer (cmd : Command)
 
-@[coder_level 1] def Event.plan : Event E → Plan E
+@[coder_level 0] def Event.plan : Event E → Plan E
   | .work e _ => .work e
   | .viewer cmd => .viewer cmd
 
@@ -329,7 +329,7 @@ variable (m : Machine S E) (cfg : Setup E)
     | viewer => exact ⟨rfl,rfl,trivial⟩
 
 @[coder_level 1] abbrev Base := Execution m (fun e => [e])
-@[coder_level 1] abbrev Trace := Execution (layer m cfg) (fun a => [a])
+@[coder_level 3] abbrev Trace := Execution (layer m cfg) (fun a => [a])
 
 -- Keep the entire interleaving, including failed enqueue bits. Erase only
 -- for comparing host traces, not for comparing Scope's own displays.
@@ -429,7 +429,7 @@ namespace Example
 
 -- A logical site per admitted model call; neither the actual Sigil visit
 -- allocation nor the bytes of a Scope packet are inferred from Session.
-@[coder_level 4] def profile : Setup Session.Event where
+@[coder_level 1] def profile : Setup Session.Event where
   run := 42
   capacity := 1
   notice
@@ -438,30 +438,30 @@ namespace Example
     | _ => none
   offer _ _ _ := True
 
-@[coder_level 4] def c := Session.fixture 100
-@[coder_level 4] def machine := Session.machine c
-@[coder_level 4] def beginRun := Session.initial c
-@[coder_level 4] def send (i : Nat) := Session.Event.send (Session.key c i)
-@[coder_level 4] def post (i : Nat) := Session.Event.post (Session.key c i)
+@[coder_level 0] def c := Session.fixture 100
+@[coder_level 2] def machine := Session.machine c
+@[coder_level 1] def beginRun := Session.initial c
+@[coder_level 0] def send (i : Nat) := Session.Event.send (Session.key c i)
+@[coder_level 1] def post (i : Nat) := Session.Event.post (Session.key c i)
   (Session.measured (if i = 3 then .complete else .progress))
-@[coder_level 4] def hostEvents := [send 1,post 1,send 2,post 2,send 3,post 3]
-@[coder_level 4] def pending (s : Session.State) (i : Nat) :=
+@[coder_level 1] def hostEvents := [send 1,post 1,send 2,post 2,send 3,post 3]
+@[coder_level 1] def pending (s : Session.State) (i : Nat) :=
   Session.dispatched s ⟨64 - i,Session.key c i :: s.tickets.used⟩
-@[coder_level 4] def one := Session.posted c (pending beginRun 1) (Session.measured .progress)
-@[coder_level 4] def two := Session.posted c (pending one 2) (Session.measured .progress)
-@[coder_level 4] def endRun := Session.posted c (pending two 3) (Session.measured .complete)
-@[coder_level 4] def allowed : ScopeAttach.Guard := ⟨true,true,true,true,true,true,true,true⟩
-@[coder_level 4] def late : List (Event Session.Event) :=
+@[coder_level 2] def one := Session.posted c (pending beginRun 1) (Session.measured .progress)
+@[coder_level 2] def two := Session.posted c (pending one 2) (Session.measured .progress)
+@[coder_level 2] def endRun := Session.posted c (pending two 3) (Session.measured .complete)
+@[coder_level 0] def allowed : ScopeAttach.Guard := ⟨true,true,true,true,true,true,true,true⟩
+@[coder_level 1] def late : List (Event Session.Event) :=
   [.work (send 1) false,.work (post 1) false,.work (send 2) false,
     .viewer (.attach allowed),.viewer .snapshot]
-@[coder_level 4] def beforeGap := late ++ [.work (post 2) false,.viewer (.poll 1),
+@[coder_level 1] def beforeGap := late ++ [.work (post 2) false,.viewer (.poll 1),
   .work (send 3) false,.work (post 3) false]
-@[coder_level 4] def recovery := beforeGap ++ [.viewer (.poll 1),.viewer .disconnect,
+@[coder_level 1] def recovery := beforeGap ++ [.viewer (.poll 1),.viewer .disconnect,
   .viewer (.reconnect allowed),.viewer .snapshot]
-@[coder_level 4] def overflow := late ++ [.work (post 2) true,.work (send 3) false,.work (post 3) false]
-@[coder_level 4] def showAt (xs : List (Event Session.Event)) := xs.foldl (drive profile) (initial 42)
+@[coder_level 1] def overflow := late ++ [.work (post 2) true,.work (send 3) false,.work (post 3) false]
+@[coder_level 3] def showAt (xs : List (Event Session.Event)) := xs.foldl (drive profile) (initial 42)
 
-@[coder_level 4] theorem plain : Base machine beginRun hostEvents endRun := by
+@[coder_level 2] theorem plain : Base machine beginRun hostEvents endRun := by
   have a : machine.step beginRun (send 1) (pending beginRun 1) := rfl
   have b : machine.step (pending beginRun 1) (post 1) one := rfl
   have d : machine.step one (send 2) (pending one 2) := rfl

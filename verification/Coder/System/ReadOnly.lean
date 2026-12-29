@@ -8,7 +8,7 @@ retry, or summary. The sampled point precedes console parking on refusal. -/
 namespace Coder.System.ReadOnly
 open Session Observe
 
-@[coder_level 1] inductive Watch | off | live | late | lost
+@[coder_level 0] inductive Watch | off | live | late | lost
   deriving DecidableEq
 
 -- The second response contains a completion call. A refusal suppresses
@@ -34,7 +34,7 @@ open Session Observe
 
 -- Densely renumber just the selected flat roots. Late opt-in occurs
 -- inside the last Send; dropping the reader leaves one observed Send start.
-@[coder_level 4] def seen (watch : Watch) (sends : Nat) : List Nat :=
+@[coder_level 3] def seen (watch : Watch) (sends : Nat) : List Nat :=
   let g : ScopeAttach.Guard := ⟨true,true,true,true,true,true,true,true⟩
   let t := Observe.initial 1
   let t := if watch = .live ∨ watch = .lost then attach t g else t

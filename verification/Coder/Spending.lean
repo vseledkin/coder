@@ -1,13 +1,14 @@
+import Coder.System.Levels
 import Coder.ProviderCache
 
 /- Optional amounts in one common unit. Absence of a cap and absence
    of a price have different meanings. Rule order is significant. -/
 namespace Coder.Spending
 
-inductive Decision | allow | unknown | reached
+@[coder_level 0] inductive Decision | allow | unknown | reached
   deriving DecidableEq, BEq
 
-inductive Pattern | uncapped | unpriced | below | priced
+@[coder_level 0] inductive Pattern | uncapped | unpriced | below | priced
 
 def rules : List (Pattern × Decision) :=
   [(.uncapped, .allow), (.unpriced, .unknown), (.below, .allow), (.priced, .reached)]
@@ -22,18 +23,18 @@ def Pattern.test : Pattern → Option Nat → Option Nat → Bool
 def policy (cap spent : Option Nat) : Decision :=
   (rules.find? fun r => r.1.test cap spent).map Prod.snd |>.getD .unknown
 
-def Pattern.rust : Pattern → String
+@[coder_level 0] def Pattern.rust : Pattern → String
   | .uncapped => "(None, _)"
   | .unpriced => "(Some(_), None)"
   | .below => "(Some(limit), Some(total)) if total < limit"
   | .priced => "(Some(limit), Some(_))"
 
-def Decision.rust : Decision → String
+@[coder_level 0] def Decision.rust : Decision → String
   | .allow => "Allow"
   | .unknown => "Unknown"
   | .reached => "Reached(limit)"
 
-def source : String :=
+@[coder_level 0] def source : String :=
   "//! Session spending policy checked against Coder.Spending in Lean.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\n" ++
   "pub(super) enum Decision {\n    Allow,\n    Unknown,\n    Reached(f64),\n}\n\n" ++
@@ -57,7 +58,7 @@ structure Session where
   spent : Option Nat
   prompts : List Nat
 
-structure Request where
+@[coder_level 0] structure Request where
   prompt : Nat
   charge : Option Nat
 
@@ -73,7 +74,7 @@ theorem stopped (cap : Option Nat) (s : Session) (rs : List Request)
   | nil => rfl
   | cons r rs ih => simp [submit, h] at ih ⊢; exact ih
 
-theorem safe_history (limit : Nat) (rs : List Request) (s : Session) :
+@[coder_level 2] theorem safe_history (limit : Nat) (rs : List Request) (s : Session) :
     (rs.foldl (submit (some limit)) s).prompts ≠ s.prompts →
       ∃ total ∈ s.spent, total < limit := by
   intro changed
@@ -81,7 +82,7 @@ theorem safe_history (limit : Nat) (rs : List Request) (s : Session) :
   · exact (allowed_iff _ _).mp h limit rfl
   · exact False.elim (changed (congrArg Session.prompts (stopped _ _ _ h)))
 
-theorem unpriced_stops (limit : Nat) (s : Session) (id : Nat) (rs : List Request) :
+@[coder_level 2] theorem unpriced_stops (limit : Nat) (s : Session) (id : Nat) (rs : List Request) :
     let next := submit (some limit) s ⟨id, none⟩
     rs.foldl (submit (some limit)) next = next := by
   apply stopped
@@ -90,7 +91,7 @@ theorem unpriced_stops (limit : Nat) (s : Session) (id : Nat) (rs : List Request
   · cases s.spent <;> simp [policy, rules, Pattern.test]
   · assumption
 
-theorem crossing (limit total charge id : Nat) (prior : List Nat) (rs : List Request)
+@[coder_level 2] theorem crossing (limit total charge id : Nat) (prior : List Nat) (rs : List Request)
     (below : total < limit) (cross : limit ≤ total + charge) :
     ({ prompt := id, charge := some charge } :: rs).foldl
       (submit (some limit)) ⟨some total, prior⟩ =

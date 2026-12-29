@@ -63,12 +63,12 @@ theorem reconcile (m : Compaction.Meter) (s : Stamp) (g : Goal.State) (prior : B
     (recover (fixture .paused (some 40))).estimated = false ∧
     (recover (fixture .active none)).goal.status = .paused := by decide
 
-@[coder_level 4] def row (i : Nat) (status : Goal.Status) (cap : Option Nat) :=
+@[coder_level 3] def row (i : Nat) (status : Goal.Status) (cap : Option Nat) :=
   let y := recover (fixture status cap)
   [i] ++ snapshot y ++ snapshot (recover y)
 
 end Coder.System.SummaryGoal
 
 open Coder.System.SummaryGoal in
-@[coder_level 4] def Coder.summaryGoalRecovery :=
+@[coder_level 3] def Coder.summaryGoalRecovery :=
   [row 0 .active (some 40),row 1 .paused (some 40),row 2 .active none]

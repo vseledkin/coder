@@ -1,16 +1,17 @@
+import Coder.System.Levels
 /-! Offline Scope synchronization. A reader sees one structural projection;
 transport authorization and real execution are deliberately outside the model.
 This schedule has one site and lane, and at most one active visit. -/
 namespace Coder.ScopeStream
 
-inductive Mode | offline | snapshot | current deriving DecidableEq
-inductive Activity | idle | running | waiting deriving DecidableEq
-structure View where
+@[coder_level 0] inductive Mode | offline | snapshot | current deriving DecidableEq
+@[coder_level 0] inductive Activity | idle | running | waiting deriving DecidableEq
+@[coder_level 1] structure View where
   cursor : Nat := 0
   largest : Nat := 0
   active : Activity := .idle
   deriving DecidableEq
-structure Reader where
+@[coder_level 1] structure Reader where
   run : Nat
   mode : Mode := .snapshot
   lost : Bool := false
@@ -18,14 +19,14 @@ structure Reader where
   floor : Nat := 0
   shown : View := {}
 
-inductive Action | start | wait | resume | finish deriving DecidableEq
-structure Tick where
+@[coder_level 0] inductive Action | start | wait | resume | finish deriving DecidableEq
+@[coder_level 0] structure Tick where
   seq : Nat
   id : Nat
   op : Action
 
 -- A partial computation has no public cursor. Commit all ticks or none.
-def applyOne (v : View) (e : Tick) : Option View := do
+@[coder_level 1] def applyOne (v : View) (e : Tick) : Option View := do
   guard (e.seq = v.cursor + 1)
   match e.op with
   | .start =>
@@ -41,19 +42,19 @@ def applyOne (v : View) (e : Tick) : Option View := do
     guard (v.active ≠ .idle ∧ e.id = v.largest)
     return {v with cursor := e.seq, active := .idle}
 
-def close (r : Reader) : Reader := {r with mode := .offline}
-def reconnect (r : Reader) : Reader := {r with mode := .snapshot}
-def gap (r : Reader) (n : Nat) : Reader :=
+@[coder_level 1] def close (r : Reader) : Reader := {r with mode := .offline}
+@[coder_level 1] def reconnect (r : Reader) : Reader := {r with mode := .snapshot}
+@[coder_level 1] def gap (r : Reader) (n : Nat) : Reader :=
   {r with mode := .snapshot, lost := true, floor := max r.floor n}
 
-def snapshot (r : Reader) (run : Nat) (v : View) : Reader :=
+@[coder_level 1] def snapshot (r : Reader) (run : Nat) (v : View) : Reader :=
   if r.mode = .snapshot ∧ r.run = run ∧ r.floor ≤ v.cursor ∧ r.shown.cursor ≤ v.cursor ∧
      r.shown.largest ≤ v.largest ∧ (r.shown.cursor = v.cursor → r.shown = v) then
     {r with mode := .current, shown := v, hasView := true,
             lost := r.lost || (r.hasView && decide (r.shown.cursor < v.cursor))}
   else close r
 
-def batch (r : Reader) (events : List Tick) : Reader :=
+@[coder_level 1] def batch (r : Reader) (events : List Tick) : Reader :=
   if r.mode = .current then
     match events.foldlM applyOne r.shown with
     | some v => {r with shown := v}
@@ -61,13 +62,13 @@ def batch (r : Reader) (events : List Tick) : Reader :=
   else close r
 
 -- Exact duplicate of the last accepted batch, not a partially overlapping suffix.
-inductive Input
+@[coder_level 1] inductive Input
   | snap (run : Nat) (through id : Nat)
   | ticks (events : List Tick)
   | duplicate | truncated | disconnect | reconnect
   | expired (through : Nat)
 
-def step (r : Reader) : Input → Reader
+@[coder_level 1] def step (r : Reader) : Input → Reader
   | .snap run n id => snapshot r run ⟨n, id, if id = 0 then .idle else .running⟩
   | .ticks events => batch r events
   | .duplicate => r
@@ -75,7 +76,7 @@ def step (r : Reader) : Input → Reader
   | .reconnect => reconnect r
   | .expired n => gap r n
 
-theorem snapshot_consistent (r : Reader) (run : Nat) (v : View)
+@[coder_level 1] theorem snapshot_consistent (r : Reader) (run : Nat) (v : View)
     (ok : (snapshot r run v).mode = .current) :
     r.run = run ∧ r.floor ≤ v.cursor ∧ r.shown.cursor ≤ v.cursor ∧
     (snapshot r run v).shown = v := by
@@ -84,7 +85,7 @@ theorem snapshot_consistent (r : Reader) (run : Nat) (v : View)
   · next h => rw [ite_eq_left h]; exact ⟨h.2.1,h.2.2.1,h.2.2.2.1,rfl⟩
   · simp [close] at ok
 
-theorem missed (r : Reader) (run : Nat) (v : View) (existsView : r.hasView = true)
+@[coder_level 1] theorem missed (r : Reader) (run : Nat) (v : View) (existsView : r.hasView = true)
     (later : r.shown.cursor < v.cursor) (ok : (snapshot r run v).mode = .current) :
     (snapshot r run v).lost = true := by
   unfold snapshot at ok ⊢
@@ -92,14 +93,14 @@ theorem missed (r : Reader) (run : Nat) (v : View) (existsView : r.hasView = tru
   · next h => rw [ite_eq_left h]; simp [existsView, later]
   · simp [close] at ok
 
-theorem foreign (r : Reader) (other : Nat) (v : View) (ne : r.run ≠ other) :
+@[coder_level 1] theorem foreign (r : Reader) (other : Nat) (v : View) (ne : r.run ≠ other) :
     snapshot r other v = close r := by simp [snapshot, ne]
 
-theorem partial_batch (r : Reader) (events : List Tick)
+@[coder_level 1] theorem partial_batch (r : Reader) (events : List Tick)
     (bad : events.foldlM applyOne r.shown = none) : (batch r events).shown = r.shown := by
   simp [batch, bad, gap, close]; split <;> rfl
 
-theorem interrupted (r : Reader) : (step r .truncated).shown = r.shown ∧
+@[coder_level 1] theorem interrupted (r : Reader) : (step r .truncated).shown = r.shown ∧
     (step r .disconnect).shown = r.shown ∧ (step r .duplicate).shown = r.shown := ⟨rfl,rfl,rfl⟩
 
 theorem expiry (r : Reader) (n : Nat) (v : View) (old : v.cursor < n) :
@@ -109,7 +110,7 @@ theorem expiry (r : Reader) (n : Nat) (v : View) (old : v.cursor < n) :
 
 -- Read-only separation in the abstract product: even failed display updates
 -- have no access to execution state. Not a timing or IPC-security theorem.
-def observe {α : Type} (s : α × Reader) (msg : Input) : α × Reader :=
+@[coder_level 1] def observe {α : Type} (s : α × Reader) (msg : Input) : α × Reader :=
   (s.1, step s.2 msg)
 
 theorem noninterference {α : Type} (s : α × Reader) (messages : List Input) :
@@ -118,12 +119,12 @@ theorem noninterference {α : Type} (s : α × Reader) (messages : List Input) :
   | nil => rfl
   | cons m ms ih => exact ih (observe s m)
 
-def row (r : Reader) : List Nat :=
+@[coder_level 0] def row (r : Reader) : List Nat :=
   let status := match r.mode with | .offline => 0 | .snapshot => 1 | .current => 2
   [r.run,status,r.lost.toNat,r.shown.cursor,r.shown.largest,
     (decide (r.shown.active ≠ .idle)).toNat, (decide (r.shown.active = .waiting)).toNat]
 
-def sequence : List Input :=
+@[coder_level 0] def sequence : List Input :=
   [.snap 7 1 1, .ticks [⟨2,1,.wait⟩], .duplicate,
    .ticks [⟨3,1,.resume⟩,⟨5,1,.finish⟩], .snap 7 5 2, .expired 10, .snap 7 8 3,
    .reconnect, .truncated]

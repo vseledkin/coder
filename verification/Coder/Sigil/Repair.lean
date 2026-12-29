@@ -6,12 +6,12 @@ starts with one completed tool turn. Count physical sends separately from
 outer model-call journal entries and delivered usage receipts. -/
 namespace Coder.SigilRepair
 
-inductive Fault | reasoning | image (status : Nat) | input | refusal | malformed
+@[coder_level 0] inductive Fault | reasoning | image (status : Nat) | input | refusal | malformed
   deriving DecidableEq
-inductive Decision | resend | restore | strip | stop
+@[coder_level 0] inductive Decision | resend | restore | strip | stop
   deriving DecidableEq
 
-structure World where
+@[coder_level 1] structure World where
   encrypted : Bool := false
   retried : Bool := false
   edited : Bool := false
@@ -36,7 +36,7 @@ structure World where
 @[coder_level 1] theorem repair_unsettled (w : World) (f : Fault) (h : choose w f ≠ .stop) :
     delivered f = false := by cases f <;> simp_all [choose,delivered]
 
-def row (w : World) (f : Fault) (spare := true) (repeatFault := false) :=
+@[coder_level 1] def row (w : World) (f : Fault) (spare := true) (repeatFault := false) :=
   let action := choose w f
   let same := action == .resend
   let next := action == .restore || action == .strip
@@ -46,7 +46,7 @@ def row (w : World) (f : Fault) (spare := true) (repeatFault := false) :=
   [exit, 2 + retry.toNat, 1 + (delivered f).toNat + ok.toNat, 2 + (next && spare).toNat,
     same.toNat, (action == .restore).toNat, (action == .strip).toNat, (f == .refusal).toNat, 1]
 
-def cases :=
+@[coder_level 1] def cases :=
   let reasoning : World := {encrypted := true}
   let edited : World := {edited := true, image := true}
   [row reasoning .reasoning false, row reasoning .reasoning false true, row {} .reasoning,
@@ -54,4 +54,4 @@ def cases :=
    row edited (.image 400) false, row {} (.image 400), row {} .refusal, row {} .malformed]
 end Coder.SigilRepair
 
-def Coder.sigilRepair := SigilRepair.cases
+@[coder_level 1] def Coder.sigilRepair := SigilRepair.cases

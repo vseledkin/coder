@@ -49,7 +49,7 @@ entire remaining route are suppressed. -/
   simp only [fit,ite_eq_right fresh,↓reduceIte]
   exact ⟨rfl,stop pre tail (fail "fit") ok rfl,True.intro⟩
 
-@[coder_level 1] def event (site : String) : Delivery.Result → Mark
+@[coder_level 0] def event (site : String) : Delivery.Result → Mark
   | .sealed => ⟨site,"ready",15⟩
   | .reminder => ⟨site,"delivered",16⟩
   | .began => ⟨site,"ready",2⟩
@@ -59,16 +59,16 @@ entire remaining route are suppressed. -/
   | .stale => fail site
   | .revoked => ⟨site,"exhausted",0⟩
 
-@[coder_level 2] def dispatch (c : Config) (w : Window) (p : Phase) (a : Delivery.Action)
+@[coder_level 1] def dispatch (c : Config) (w : Window) (p : Phase) (a : Delivery.Action)
     (site : String) := event site (applyAction c w p a).1
 
-@[coder_level 2] theorem refusal (c : Config) (w : Window) (other : Nat) (foreign : other ≠ c.owner) :
+@[coder_level 1] theorem refusal (c : Config) (w : Window) (other : Nat) (foreign : other ≠ c.owner) :
     dispatch c w .ready (.deliver other) "queue" = fail "queue" ∧
     dispatch c w .ready (.finish w.session.bill.calls w.view) "final" = fail "final" ∧
     dispatch c w .delivered .ask "ask" = fail "ask" := by
   simp [dispatch,applyAction,foreign,event]
 
-@[coder_level 2] theorem callback (c : Config) (w : Window) (settled : Settled c w)
+@[coder_level 3] theorem callback (c : Config) (w : Window) (settled : Settled c w)
     (p : Phase) (reachable : Reachable (host c w) p)
     (sent : (dispatch c w p .ask "ask").action = 10) :
     p = .begun ∧ authorized c w := by
@@ -104,7 +104,7 @@ entire remaining route are suppressed. -/
   let deliver := applyAction c w step.2 (.deliver who)
   (answerBody ++ [event "final" step.1] ++ second ++ [event "queue" deliver.1],deliver.2)
 
-@[coder_level 2] def plan (test : Probe) :=
+@[coder_level 3] def plan (test : Probe) :=
   let (xs,v) := front test 1 0
   let w := {answer 2 false with view := v.serial}
   let (ys,p) := endTurn test w
@@ -120,7 +120,7 @@ entire remaining route are suppressed. -/
   "ask","prior","decode","accept","classify","finish","final","queue","other","again"]
 @[coder_level 0] def outcomes := ["ready","allowed","skip","returned","drained","valid","final","delivered","done","failed"]
 
-@[coder_level 2] def row (i : Nat) (test : Probe) :=
+@[coder_level 3] def row (i : Nat) (test : Probe) :=
   let xs := execute (plan test)
   let actions := (xs.map Mark.action).filter (· != 0)
   let atFailure := xs.findIdx (·.outcome == "failed")
@@ -131,7 +131,7 @@ entire remaining route are suppressed. -/
     actions.length,actions.count 10,actions.count 16,actions.count 15,xs.length-(atFailure+1)] ++
   (xs.mapIdx fun j m => [j+1,sites.idxOf m.site+1,outcomes.idxOf m.outcome+1,m.action]).flatten
 
-@[coder_level 2] theorem witnesses :
+@[coder_level 3] theorem witnesses :
     (row 0 .normal).take 12 = [0,0,1,2,33,0,0,30,2,1,2,0] ∧
     (row 5 .bypass).take 12 = [5,103,0,1,18,18,10,16,1,1,1,0] ∧
     (row 6 .duplicate).take 12 = [6,103,0,1,17,17,16,15,1,0,1,0] ∧
@@ -144,5 +144,5 @@ entire remaining route are suppressed. -/
 end Coder.System.FailureSites
 
 open Coder.System.FailureSites in
-@[coder_level 2] def Coder.deliveryFailureSites :=
+@[coder_level 3] def Coder.deliveryFailureSites :=
   [row 0 .normal,row 5 .bypass,row 6 .duplicate,row 8 .foreign,row 9 .original,row 10 .stale,row 11 .fresh]

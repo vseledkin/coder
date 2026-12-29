@@ -8,7 +8,7 @@ usage and a complete but unpriced receipt both leave the total unknown. -/
 namespace Coder.SigilSpending
 open Spending
 
-structure Receipt where
+@[coder_level 0] structure Receipt where
   quote : Option Nat
   measured : Bool := true
 
@@ -35,7 +35,7 @@ structure Receipt where
   | .reached => 1
   | .unknown => 2
 
-def row (cap : Option Nat) (r : Receipt) (blank : Bool) :=
+@[coder_level 2] def row (cap : Option Nat) (r : Receipt) (blank : Bool) :=
   let first := submit cap ⟨some 0, []⟩ ⟨1, r.quote⟩
   let before := retry cap blank first
   let after := submit cap before ⟨2, some 1⟩
@@ -68,7 +68,7 @@ def Coder.sigilDeferred :=
    SigilSpending.terminal (SigilCoder.advance 3 false {} .answer)]
 
 open Coder.SigilSpending in
-def Coder.sigilSpending :=
+@[coder_level 2] def Coder.sigilSpending :=
   let cases : List (Option Nat × Receipt) := [
     (some 2, ⟨some 2, true⟩), (some 2, ⟨some 3, true⟩), (some 2, ⟨some 1, true⟩),
     (some 2, ⟨none, false⟩), (some 2, ⟨none, true⟩), (none, ⟨none, false⟩)]

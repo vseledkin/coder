@@ -8,7 +8,7 @@ does not cancel an already started syscall. An existing live relay can
 still drain an End packet. -/
 namespace Coder.System.Revoke
 
-@[coder_level 1] inductive Phase | missing | pairing | connected
+@[coder_level 0] inductive Phase | missing | pairing | connected
   deriving DecidableEq
 
 @[coder_level 1] structure State where
@@ -39,12 +39,12 @@ namespace Coder.System.Revoke
 
 @[coder_level 1] def next (s : State) (a : Input) := (advance s a).2
 
-@[coder_level 2] def Allowed (s : State) : Effect → Prop
+@[coder_level 1] def Allowed (s : State) : Effect → Prop
   | .quiet => True
   | .launch => s.closed = false ∧ s.phase = .missing
   | .replay n => s.closed = false ∧ s.phase = .pairing ∧ n = s.history
 
-@[coder_level 2] theorem permits (s : State) (i : Input) : Allowed s (advance s i).1 := by
+@[coder_level 1] theorem permits (s : State) (i : Input) : Allowed s (advance s i).1 := by
   cases i <;> simp [advance,Allowed] <;> split <;> simp_all <;> grind
 
 @[coder_level 2] theorem revoked (s : State) (closed : s.closed = true) (xs : List Input) :
@@ -64,7 +64,7 @@ namespace Coder.System.Revoke
 
 -- The execution grant cannot be supplied by an observer. A changed chat,
 -- grant mismatch or newly installed hooks invalidates this link forever.
-@[coder_level 1] def validate (s : State) (session owner : Nat) (launched bound : Bool)
+@[coder_level 3] def validate (s : State) (session owner : Nat) (launched bound : Bool)
     (grant : ScopeAttach.Grant) (noHooks : Bool) : State :=
   if session != owner || !ScopeAttach.allows launched bound grant || !noHooks
   then next s .close else s
@@ -81,7 +81,7 @@ namespace Coder.System.Revoke
   rw [stop]
   exact revoked _ rfl xs
 
-@[coder_level 4] def row (cut : Nat) : List Nat :=
+@[coder_level 2] def row (cut : Nat) : List Nat :=
   let start := next {} .queue
   let lost := if cut == 1 then next start .close else start
   let pairing := next lost .retry
@@ -90,9 +90,9 @@ namespace Coder.System.Revoke
   let ended := decide (t.phase = .connected)
   [cut,t.closed.toNat,t.attempts,t.replayed + ended.toNat,(t.replayed != 0).toNat,ended.toNat]
 
-@[coder_level 4] theorem witnesses : row 0 = [0,0,1,2,1,1] ∧ row 1 = [1,1,0,0,0,0] ∧
+@[coder_level 2] theorem witnesses : row 0 = [0,0,1,2,1,1] ∧ row 1 = [1,1,0,0,0,0] ∧
     row 2 = [2,1,1,0,0,0] := by decide
 
 end Coder.System.Revoke
 
-@[coder_level 4] def Coder.scopeRevoke := [0,1,2].map System.Revoke.row
+@[coder_level 2] def Coder.scopeRevoke := [0,1,2].map System.Revoke.row

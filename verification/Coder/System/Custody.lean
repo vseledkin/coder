@@ -25,7 +25,7 @@ open ReceiptWriter
     distinct ["Sample", "sample"] = false ∧ distinct ["x", "x"] = false ∧
     distinct ["sample", "other"] = true := by decide
 
-@[coder_invariant, coder_level 2] def Checked (p : Plan) (t : Table) : Prop :=
+@[coder_invariant, coder_level 3] def Checked (p : Plan) (t : Table) : Prop :=
   (t.map Prod.snd).Nodup ∧ ∀ who id, Owns p who (file id) ↔ (who,id) ∈ t
 
 @[coder_level 1] theorem single {t : Table} {a b id : String}
@@ -41,7 +41,7 @@ open ReceiptWriter
     · exact ih rest hx hy
 
 -- Require the creator to have finished successfully, not just left a name.
-@[coder_invariant, coder_level 2] def Published (d : Dir) (id : String) (bytes : Bytes) : Prop :=
+@[coder_invariant, coder_level 1] def Published (d : Dir) (id : String) (bytes : Bytes) : Prop :=
   ∃ who, d (file id) = some ⟨⟨who,bytes,none⟩,true⟩
 
 @[coder_level 3] theorem provenance {p : Plan} {t : Table} {who id : String}
@@ -78,7 +78,7 @@ open ReceiptWriter
 
 -- An injected write failure can leave the expected path but a
 -- strict prefix of the payload. A retry cannot complete it.
-@[coder_level 3] theorem names_insufficient {p : Plan} {who id : String}
+@[coder_level 2] theorem names_insufficient {p : Plan} {who id : String}
     (owns : Owns p who (file id)) (bytes : Bytes) (n : Nat) (short : n < bytes.length)
     (later : List Event) :
     let r : Request := ⟨who,file id,some bytes,.writeError n,true⟩

@@ -148,6 +148,11 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session/rewind.rs::Session::rewind", "-", "System.RewindReplay.survive", "snapshotRewindJoint"),
   ("src/usage.rs::Meter::resume", "-", "System.RewindReplay.same_gate", "snapshotRewindJoint"),
   ("src/usage.rs::Meter::record", "-", "System.RewindReplay.follow", "snapshotRewindJoint"),
+  ("src/coderscope.rs::open", "-", "System.Focus.separate", "windowFocus"),
+  ("crates/scope-window/src/lib.rs::focus", "-", "System.Focus.route", "windowFocus"),
+  ("crates/scope-window/src/lib.rs::Lease::open", "-", "System.Focus.window", "windowFocus"),
+  ("crates/scope-window/src/lib.rs::Lease::requested", "-", "System.Focus.coalesced", "windowFocus"),
+  ("crates/scope-window/src/lib.rs::Lease::acquire", "-", "System.Focus.resample", "windowFocus"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

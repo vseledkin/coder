@@ -17,7 +17,7 @@ The Nat argument represents the converted host limit (not an arbitrary cast). -/
 
 @[coder_level 0] def cap (limit : Nat) := allocation (2^64-1) limit
 
-@[coder_level 1] def Range (c : Config) : Prop := 1 ≤ c.limit ∧ c.limit ≤ maxTurns
+@[coder_level 0] def Range (c : Config) : Prop := 1 ≤ c.limit ∧ c.limit ≤ maxTurns
 
 @[coder_level 0] theorem clamps (ceiling turns : Nat) (wide : maxVisits ≤ ceiling) :
     allocation ceiling turns = min turns maxTurns * 128 ∧
@@ -25,7 +25,7 @@ The Nat argument represents the converted host limit (not an arbitrary cast). -/
   unfold allocation perTurn maxTurns maxVisits at *
   omega
 
-@[coder_level 1] theorem exact_cap {c : Config} (ok : Range c) :
+@[coder_level 0] theorem exact_cap {c : Config} (ok : Range c) :
     cap c.limit = 128 * c.limit ∧ cap c.limit ≤ maxVisits := by
   obtain ⟨h,b⟩ := clamps (2^64-1) c.limit (by decide)
   rw [Nat.min_eq_left ok.2,Nat.mul_comm] at h
@@ -38,7 +38,7 @@ The Nat argument represents the converted host limit (not an arbitrary cast). -/
   ∀ pre e post, xs = pre ++ e :: post →
     blockedAt limit (used + pre.length) = false ∧ e.id = used + pre.length + 1 ∧ e.id ≤ limit
 
-@[coder_level 1] def children (xs : List Entry) := xs.filter fun e => e.frame != 0
+@[coder_level 0] def children (xs : List Entry) := xs.filter fun e => e.frame != 0
 
 /-- `n` is the next global ID. Count root requests and nested admissions
 independently; neither counts observer returns. -/
@@ -133,7 +133,7 @@ variable {c : Config} {s : State} {rs us ws : List Turns.Round} {tool : Bool} {r
   | done h => exact .done h
   | more ok h _ ih => exact .more ok h ih
 
-@[coder_level 3] theorem shape (path : Tail c s v n rs xs tool) :
+@[coder_level 2] theorem shape (path : Tail c s v n rs xs tool) :
     Layout n (19 * rs.length + extra tool + 2) rs.length xs := by
   induction path with
   | done => exact close_layout _
@@ -145,7 +145,7 @@ variable {c : Config} {s : State} {rs us ws : List Turns.Round} {tool : Bool} {r
       19 + (19 * rs.length + extra tool + 2) by omega,Nat.add_comm rs.length 1]
     exact join (plain_layout n) ih
 
-@[coder_level 2] theorem delivered_ok (v : Nat) (r : Receipt)
+@[coder_level 3] theorem delivered_ok (v : Nat) (r : Receipt)
     (ok : Sigil.route SigilGoal.edges (SigilGoal.signal s.goal (gate c s)) = some .turn) :
     Turns.Delivered c s (delivered c s v r) := by
   have owner := ((SigilGoal.routes ..).mp ok).1
@@ -168,7 +168,7 @@ the logical claim ledger and the call count to this very configuration. -/
   simp [idle] at count
   omega
 
-@[coder_level 2] theorem inactive (c : Config) (p : State) (tool : r.update = .complete) :
+@[coder_level 1] theorem inactive (c : Config) (p : State) (tool : r.update = .complete) :
     (posted c p r).goal.status ≠ .active := by
   simp only [posted,Goal.settle,tool]
   split
@@ -277,7 +277,7 @@ or the singleton is the very first and last turn. -/
   | singleton {r : Receipt} : r.update = .complete →
       Report c r [] true (firstTool ++ closeView 21 false)
 
-@[coder_level 3] theorem layout (report : Report c r rs tool xs) :
+@[coder_level 2] theorem layout (report : Report c r rs tool xs) :
     Layout 1 (1 + 19 * (1+rs.length) + extra tool) (1+rs.length) xs := by
   cases report with
   | ordinary _ tail =>
@@ -291,11 +291,11 @@ or the singleton is the very first and last turn. -/
 @[coder_level 0] def measurement (parent : Nat) : Entry :=
   ⟨parent+1,parent,"measure","fits"⟩
 
-@[coder_level 1] theorem children_append (xs ys : List Entry) :
+@[coder_level 0] theorem children_append (xs ys : List Entry) :
     children (xs ++ ys) = children xs ++ children ys := by
   simp [children]
 
-@[coder_level 3] theorem suffix_ids (path : Tail c s v n rs xs tool) :
+@[coder_level 2] theorem suffix_ids (path : Tail c s v n rs xs tool) :
     children xs = (List.range' (n+7) rs.length 19).map measurement ∧
     asks xs = List.range' (n+13) rs.length 19 := by
   induction path with
@@ -309,7 +309,7 @@ or the singleton is the very first and last turn. -/
 
 /-- Parent IDs 7,26,... and logical request sites 13,32,... are global
 positions, even with the final singleton. No extra ask pays for its tools. -/
-@[coder_level 3] theorem serials (report : Report c r rs tool xs) :
+@[coder_level 2] theorem serials (report : Report c r rs tool xs) :
     children xs = (List.range' 7 (1+rs.length) 19).map measurement ∧
     asks xs = List.range' 13 (1+rs.length) 19 := by
   cases report with
@@ -426,9 +426,9 @@ entry refused, not a fabricated Rust visit or an outcome for a failed node. -/
   rw [compose,(free_iff (by omega : used ≤ limit)).mpr (Nat.le_of_eq eq),eq]
   simp [denied,blockedAt]
 
-@[coder_level 1] def roots (xs : List Entry) := xs.filter fun e => e.frame == 0
+@[coder_level 0] def roots (xs : List Entry) := xs.filter fun e => e.frame == 0
 
-@[coder_level 1] theorem partition (xs : List Entry) :
+@[coder_level 0] theorem partition (xs : List Entry) :
     (roots xs).length + (children xs).length = xs.length := by
   unfold roots children
   induction xs with
@@ -440,7 +440,7 @@ entry refused, not a fabricated Rust visit or an outcome for a failed node. -/
 
 /-- Ignoring nested calls underallocates by exactly one visit per turn,
 even on this no-summary path. No activation happens at callback return. -/
-@[coder_level 3] theorem undercount (report : Report c r rs tool xs) :
+@[coder_level 2] theorem undercount (report : Report c r rs tool xs) :
     (roots xs).length + (1+rs.length) = xs.length ∧
     denied (roots xs).length 0 xs ≠ none ∧
     denied (xs.length-1) 0 xs ≠ none ∧ denied xs.length 0 xs = none ∧
@@ -492,7 +492,7 @@ The last two sites start at ID 21, even if the only ticket is now spent. -/
 
 /-- The reviewed class needs no more than 22 activations per *configured*
 turn even at the shortest valid limit. Not a replacement runtime policy. -/
-@[coder_level 3] theorem uniform {t k} (cert : Certificate c t k tool xs) (ok : Range c) :
+@[coder_level 1] theorem uniform {t k} (cert : Certificate c t k tool xs) (ok : Range c) :
     xs.length ≤ 22 * c.limit ∧ 22 * c.limit ≤ cap c.limit ∧
     denied (22 * c.limit) 0 xs = none := by
   obtain ⟨_,_,_,_,_,_,_,bound,_⟩ := cert
@@ -502,7 +502,7 @@ turn even at the shortest valid limit. Not a replacement runtime policy. -/
 
 namespace Demo
 
-@[coder_level 1] def oneTurn : Config := {fixture 100 with limit := 1}
+@[coder_level 0] def oneTurn : Config := {fixture 100 with limit := 1}
 @[coder_level 1] def plainLog := submission ++ closeView 19 false
 @[coder_level 1] def toolLog := firstTool ++ closeView 21 false
 @[coder_level 1] def mixedLog := submission ++ (lastTool 19 ++ closeView 40 false)

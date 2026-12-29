@@ -61,7 +61,7 @@ necessarily a rejected Session event, and remains visible in the full log. -/
   | .recover => some .recover
   | .reserve .. | .denyDirect .. | .denyReserve .. | .mismatch _ => none
 
-@[coder_level 1] def view (p : Phase) : Slice.Phase := (Reservation.view p).1
+@[coder_level 0] def view (p : Phase) : Slice.Phase := (Reservation.view p).1
 
 variable (c : Config) (u : Supply)
 
@@ -115,7 +115,7 @@ variable (c : Config) (u : Supply)
   valid := Valid c u
   permitted := Allowed c u
 
-@[coder_level 2] def Moves (p : Phase) (e : Option Slice.Action) (q : Phase) : Prop :=
+@[coder_level 3] def Moves (p : Phase) (e : Option Slice.Action) (q : Phase) : Prop :=
   match e with
   | none => view q = view p
   | some a => Slice.Step c (view p) a (view q)
@@ -202,9 +202,9 @@ trace below retains the reservation and every local denial. -/
     | none => rw [h] at move; exact ⟨move, by simp [emit,h], permit⟩
     | some e => rw [h] at move; exact ⟨move, by simp [emit,h], fun _ => permit⟩
 
-@[coder_level 1] abbrev Trace := Execution (system c u) (fun a => [a])
+@[coder_level 2] abbrev Trace := Execution (system c u) (fun a => [a])
 
-@[coder_level 4] theorem forward {p q xs} (reach : Reachable (system c u) p)
+@[coder_level 3] theorem forward {p q xs} (reach : Reachable (system c u) p)
     (run : Trace c u p xs q) : Slice.Trace c (view p) (xs.filterMap project) (view q) := by
   have log : Execution (system c u) emit p (xs.filterMap project) q := by
     clear reach
@@ -247,7 +247,7 @@ trace below retains the reservation and every local denial. -/
   intro eq
   exact (Nat.ne_of_lt earlier) (u.unique _ _ (eq.symm.trans a.1))
 
-@[coder_level 2] theorem ordinary_iff {s : State} {shape : Shape} {id : Sigil.Visit} {r : Receipt}
+@[coder_level 1] theorem ordinary_iff {s : State} {shape : Shape} {id : Sigil.Visit} {r : Receipt}
     {q : Phase} : Step c u (.live s) (.direct shape id r) q ↔
       Ordinary shape r ∧ s.pending = true ∧ id = fresh c s ∧ q = .live (posted c s r) := by
   constructor
@@ -260,14 +260,14 @@ trace below retains the reservation and every local denial. -/
   · rintro ⟨text, pending, key, rfl⟩
     exact .direct text (by simp [step, pending, key])
 
-@[coder_level 2] theorem reserve_iff {s : State} {shape : Shape} {b : Binding} {q : Phase} :
+@[coder_level 1] theorem reserve_iff {s : State} {shape : Shape} {b : Binding} {q : Phase} :
     Step c u (.live s) (.reserve shape b) q ↔ Offer c u s shape b ∧
       q = .held s b (Image.capture (b.job c s)) := by
   constructor
   · intro h; cases h with | reserve offer => exact ⟨offer, rfl⟩
   · rintro ⟨offer, rfl⟩; exact .reserve offer
 
-@[coder_level 2] theorem disjoint {s : State} {shape : Shape} {b : Binding} {p : Phase}
+@[coder_level 1] theorem disjoint {s : State} {shape : Shape} {b : Binding} {p : Phase}
     (accepted : Step c u (.live s) (.direct shape b.id b.receipt) p) :
     (∀ q, ¬ Step c u (.live s) (.reserve shape b) q) ∧
       Step c u (.live s) (.denyReserve shape b) (.live s) := by
@@ -505,7 +505,7 @@ check for a tool is permission to reserve, *not* to post immediately. -/
                (.reserve shape b, .held s b (Image.capture (b.job c s)))
     | .outside => (.denyDirect shape id r, .live s)
 
-@[coder_level 3] theorem offer_step (s : State) (shape : Shape) (id : Sigil.Visit) (r : Receipt) :
+@[coder_level 2] theorem offer_step (s : State) (shape : Shape) (id : Sigil.Visit) (r : Receipt) :
     let out := offer c u s shape id r
     Step c u (.live s) out.1 out.2 := by
   unfold offer
@@ -544,7 +544,7 @@ used for either of those outcomes. -/
     · intro tool; simp [offer, h, (routes shape r).2.1.mpr tool]
     · intro bad; simp [offer, h, bad]
 
-@[coder_level 1] theorem join {p q t xs ys} (first : Trace c u p xs q) (last : Trace c u q ys t) :
+@[coder_level 2] theorem join {p q t xs ys} (first : Trace c u p xs q) (last : Trace c u q ys t) :
     Trace c u p (xs ++ ys) t := by
   induction first with
   | nil => exact last
@@ -552,7 +552,7 @@ used for either of those outcomes. -/
 
 /-- Absence of a live crash edge is a domain restriction, not a crash
 safety claim about ordinary text or an uncheckpointed tool reply. -/
-@[coder_level 2] theorem no_live_cut (s : State) (b : Binding) (k : Cut) :
+@[coder_level 1] theorem no_live_cut (s : State) (b : Binding) (k : Cut) :
     ¬ Allowed c u (.live s) (.crash b k) ∧ ∀ q, ¬ Step c u (.live s) (.crash b k) q := by
   refine ⟨fun h => h.1, ?_⟩
   intro q hit; cases hit
@@ -599,9 +599,9 @@ namespace Demo
 @[coder_level 1] def job := tool.job cfg source
 @[coder_level 1] def held := Phase.held source tool (Image.capture job)
 @[coder_level 1] def done := posted cfg source tool.receipt
-@[coder_level 1] def changed := {tool with receipt := {tool.receipt with update := .pause}}
-@[coder_level 1] def oldStamp := {tool with stamp := 70}
-@[coder_level 1] def oldBase := {tool with base := {tool.base with replies := 0}}
+@[coder_level 0] def changed := {tool with receipt := {tool.receipt with update := .pause}}
+@[coder_level 0] def oldStamp := {tool with stamp := 70}
+@[coder_level 0] def oldBase := {tool with base := {tool.base with replies := 0}}
 
 @[coder_level 1] def mixed : List Action :=
   [.accept (.send first), .direct .text first text, .accept (.send second),
@@ -697,7 +697,7 @@ namespace Demo
   | (.denyDirect .., .live s) => [4, s.bill.calls, s.goal.used, s.pending.toNat]
   | _ => []
 
-@[coder_level 3] theorem screen :
+@[coder_level 2] theorem screen :
     reading (offer cfg supply waiting .text first text) = [1,1,27,0] ∧
     reading (offer cfg supply source .text first text) = [3,1,27,1] ∧
     reading (offer cfg supply source .text second tool.receipt) = [4,1,27,1] ∧

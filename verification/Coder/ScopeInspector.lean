@@ -1,35 +1,36 @@
+import Coder.System.Levels
 /-! Read-only provenance for one frame. In contrast to the viewer's graph walk,
 model the interpreter as replacing the value stored under each site at return.
 Only numbered handles appear here, never their contents. -/
 namespace Coder.ScopeInspector
 
-inductive Site where
+@[coder_level 0] inductive Site where
   | context | fit | ask | reason | prior | decode
   deriving DecidableEq
 
-abbrev Env := Site → Option Nat
+@[coder_level 0] abbrev Env := Site → Option Nat
 
-def fresh : Env := fun _ => none
+@[coder_level 0] def fresh : Env := fun _ => none
 
-def publish (env : Env) (s : Site) (id : Nat) : Env :=
+@[coder_level 0] def publish (env : Env) (s : Site) (id : Nat) : Env :=
   fun key => if key = s then some id else env key
 
-theorem latest (env : Env) (s : Site) (old new : Nat) :
+@[coder_level 0] theorem latest (env : Env) (s : Site) (old new : Nat) :
     publish (publish env s old) s new s = some new := by simp [publish]
 
-theorem independent (env : Env) (s key : Site) (id : Nat) (h : key ≠ s) :
+@[coder_level 0] theorem independent (env : Env) (s key : Site) (id : Nat) (h : key ≠ s) :
     publish env s id key = env key := by simp [publish, h]
 
 -- A new invocation or missing prefix starts without local producers.
-theorem boundary (s : Site) : fresh s = none := rfl
+@[coder_level 0] theorem boundary (s : Site) : fresh s = none := rfl
 
 -- Project the context and attempt ports of the retry fixture.
-def reads : Site → Option Site
+@[coder_level 1] def reads : Site → Option Site
   | .ask | .fit => some .context
   | .reason | .prior | .decode => some .ask
   | .context => none
 
-structure Evidence where
+@[coder_level 0] structure Evidence where
   id : Nat
   site : Site
   origin : Option Nat
@@ -40,10 +41,10 @@ def run (env : Env) (id : Nat) : List Site → List Evidence
 
 def retry := run fresh 1 [.context, .fit, .ask, .reason, .context, .fit, .ask, .prior, .decode]
 
-def row (trace : List Evidence) (ask : Evidence) : List Nat :=
+@[coder_level 0] def row (trace : List Evidence) (ask : Evidence) : List Nat :=
   ask.id :: ask.origin.getD 0 :: (trace.filter (fun use => use.origin == some ask.id)).map Evidence.id
 
-theorem distinct (trace : List Evidence) (a b : Evidence) (h : a.id ≠ b.id) :
+@[coder_level 0] theorem distinct (trace : List Evidence) (a b : Evidence) (h : a.id ≠ b.id) :
     row trace a ≠ row trace b := by simp [row, h]
 
 end Coder.ScopeInspector

@@ -12,7 +12,7 @@ open Session VisitBridge
 @[coder_level 1] def report :=
   submission ++ closeView 19 true ++ before 21 ++ after 33 true ++ closeView 40 false
 
-@[coder_level 1] def starts (events : List VisitTrail.Event) (site : String) :=
+@[coder_level 0] def starts (events : List VisitTrail.Event) (site : String) :=
   VisitTrail.select "Coder" site (events.filterMap VisitTrail.Event.start)
 
 variable {c : Config} {events : List VisitTrail.Event}
@@ -29,7 +29,7 @@ variable {c : Config} {events : List VisitTrail.Event}
   rw [← order,← (VisitTrail.pair_spec.mp paired).2.1]
   exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-@[coder_level 2] theorem inactive (c : Config) (s : State) {r : Receipt}
+@[coder_level 1] theorem inactive (c : Config) (s : State) {r : Receipt}
     (tool : r.update = .complete) : (posted c s r).goal.status ≠ .active := by
   simp only [posted,Goal.settle,tool]
   split
@@ -98,7 +98,7 @@ variable {r u : Receipt}
 returns successfully contributes its local action in dispatch order. This
 is not a parser for arbitrary rows. The extra denied proposal is a model
 challenge after the report, not a third physical attempt. -/
-@[coder_level 2] def participant (c : Config) (o : Lineage.Origin) (r u : Receipt)
+@[coder_level 3] def participant (c : Config) (o : Lineage.Origin) (r u : Receipt)
     (v : VisitTrail.Visit) : Option Lineage.Action :=
   let b := Selective.bind o.supply (first c r) (key c 2) u
   if v.agent != "Coder" then none else match v.site with
@@ -107,7 +107,7 @@ challenge after the report, not a third physical attempt. -/
   | "reserve" => some (.run (.reserve Selective.singleton b))
   | _ => none
 
-@[coder_level 2] def proposed (events : List VisitTrail.Event) (c : Config) (o : Lineage.Origin)
+@[coder_level 3] def proposed (events : List VisitTrail.Event) (c : Config) (o : Lineage.Origin)
     (r u : Receipt) :=
   (events.filterMap VisitTrail.Event.start).filterMap (participant c o r u) ++
     [.run (.reject (.send (key c 3)))]
@@ -164,16 +164,16 @@ first posted state, using the same normalized reply and run. -/
 
 /-- Keep all nested opens and returns in callback order, including outcome
 codes on return. Other rows remain in the full replay comparison. -/
-@[coder_level 1] def callback (row : List Nat) : Option (List Nat) :=
+@[coder_level 0] def callback (row : List Nat) : Option (List Nat) :=
   match row with
   | _ :: _ :: _ :: phase :: site :: id :: parent :: result :: _ =>
     if phase = 1 ∨ phase = 2 then some [phase,site,id,parent,result] else none
   | _ => none
 
-@[coder_level 1] def code (v : VisitTrail.Visit) (phase outcome : Nat) :=
+@[coder_level 0] def code (v : VisitTrail.Visit) (phase outcome : Nat) :=
   [phase,VisitReplay.sites.idxOf v.site + 1,v.id,v.frame,outcome]
 
-@[coder_level 2] def encode : VisitTrail.Event → List Nat
+@[coder_level 1] def encode : VisitTrail.Event → List Nat
   | .running v => code v 1 0
   | .finish d =>
     let result := (report.find? (·.id == d.visit.id)).map (·.outcome)
@@ -181,13 +181,13 @@ codes on return. Other rows remain in the full replay comparison. -/
 
 /-- Peer status, logical posts and usage on the saved ledger. Physical
 attempt, accepted attempt and billed attempt remain separate positions. -/
-@[coder_level 1] def sample (row : List Nat) : Option (List Nat) := do
+@[coder_level 0] def sample (row : List Nat) : Option (List Nat) := do
   let phase ← row[3]?
   if phase = 18 ∨ phase = 9 then
     return [phase,← row[7]?,← row[13]?,← row[16]?,← row[20]?,← row[21]?,← row[22]?]
   else none
 
-@[coder_level 1] def plan : VisitReplay.Schedule := {budget := 100,completeAt := some 2}
+@[coder_level 0] def plan : VisitReplay.Schedule := {budget := 100,completeAt := some 2}
 
 @[coder_level 4] theorem captures :
     let cfg := {fixture 100 with limit := 3}

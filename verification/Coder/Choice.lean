@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /- A Chat Completions packet may contain several alternatives, a single
    implicit choice, or only usage. An invalid packet cannot release tools. -/
 namespace Coder.Choice
@@ -8,14 +9,14 @@ inductive Index | numbered (id : Nat) | missing | invalid
 def primary := 0
 def implicitWidth := 1
 
-def resolve (width : Nat) : Index → Option Nat
+@[coder_level 1] def resolve (width : Nat) : Index → Option Nat
   | .numbered n => some n
   | .missing => if width = implicitWidth then some primary else none
   | .invalid => none
 
 /-- The outer option rejects malformed or ambiguous input. The inner option
     can be empty when there is no choice zero in this packet. -/
-def scan (seen : Option Nat) : List (Nat × Nat) → Option (Option Nat)
+@[coder_level 1] def scan (seen : Option Nat) : List (Nat × Nat) → Option (Option Nat)
   | [] => some seen
   | (slot, id) :: xs =>
     if id = primary then
@@ -27,7 +28,7 @@ def positions : List (Nat × Nat) → List Nat
   | (slot, id) :: xs =>
     if id = primary then slot :: positions xs else positions xs
 
-theorem after_one (i : Nat) (xs : List (Nat × Nat)) :
+@[coder_level 1] theorem after_one (i : Nat) (xs : List (Nat × Nat)) :
     scan (some i) xs = if positions xs = [] then some (some i) else none := by
   induction xs with
   | nil => rfl
@@ -35,7 +36,7 @@ theorem after_one (i : Nat) (xs : List (Nat × Nat)) :
     obtain ⟨slot, id⟩ := x
     by_cases h : id = primary <;> simp [scan, h, ih, positions]
 
-theorem unique (i : Nat) (xs : List (Nat × Nat)) :
+@[coder_level 1] theorem unique (i : Nat) (xs : List (Nat × Nat)) :
     scan none xs = some (some i) ↔ positions xs = [i] := by
   induction xs with
   | nil => simp [scan, positions]
@@ -45,7 +46,7 @@ theorem unique (i : Nat) (xs : List (Nat × Nat)) :
     · by_cases he : positions xs = [] <;> simp [scan, h, after_one, positions, he]
     · simp [scan, h, ih, positions]
 
-theorem no_alternative (xs : List (Nat × Nat)) :
+@[coder_level 1] theorem no_alternative (xs : List (Nat × Nat)) :
     scan none xs = some none ↔ positions xs = [] := by
   induction xs with
   | nil => simp [scan, positions]
@@ -55,13 +56,13 @@ theorem no_alternative (xs : List (Nat × Nat)) :
     · by_cases he : positions xs = [] <;> simp [scan, h, after_one, positions, he]
     · simp [scan, h, ih, positions]
 
-def choose (packet : List Index) : Option (Option Nat) := do
+@[coder_level 1] def choose (packet : List Index) : Option (Option Nat) := do
   let ids ← packet.mapM (resolve packet.length)
   scan none (ids.zipIdx.map Prod.swap)
 
-theorem implicit_singleton : choose [.missing] = some (some 0) := by decide
+@[coder_level 1] theorem implicit_singleton : choose [.missing] = some (some 0) := by decide
 
-theorem missing_among_others (a b : List Index) (h : a.length + b.length > 0) :
+@[coder_level 1] theorem missing_among_others (a b : List Index) (h : a.length + b.length > 0) :
     choose (a ++ .missing :: b) = none := by
   have ne : (a ++ Index.missing :: b).length ≠ implicitWidth := by
     simp [implicitWidth]
@@ -81,16 +82,16 @@ def encode : Option (Option Nat) → Nat
   | some none => 1
   | some (some n) => n + 2
 
-def packets : List (List Nat) :=
+@[coder_level 1] def packets : List (List Nat) :=
   (List.range 4).map fun len => (List.range (4^len)).map fun packet =>
     encode (choose ((List.range len).map fun i => tag ((packet / 4^i) % 4)))
 
-def deliver (packet : List (Index × String)) : String :=
+@[coder_level 1] def deliver (packet : List (Index × String)) : String :=
   match choose (packet.map Prod.fst) with
   | some (some n) => (packet[n]?.map Prod.snd).getD ""
   | _ => ""
 
-def runs : List (List Nat) :=
+@[coder_level 2] def runs : List (List Nat) :=
   let selected := deliver [(.numbered 1, "alternate"), (.numbered 0, "primary")]
   let json := deliver [(.numbered 1, "alternate"), (.numbered 0, "only")]
   let stream := deliver [(.numbered 1, "alternate")] ++

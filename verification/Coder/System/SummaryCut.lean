@@ -11,7 +11,7 @@ open MultiWindow (Ready Effect)
 open Session (Receipt)
 
 -- A null usage record, not a successful measured zero or a zero cost.
-@[coder_level 1] def absent : Receipt :=
+@[coder_level 0] def absent : Receipt :=
   ⟨none,none,none,.progress,none,false⟩
 
 -- Lifetime.other is the outside-current-goal partition, not an assertion
@@ -22,16 +22,16 @@ open Session (Receipt)
       Lifetime.step s.meter (used s.localState) (.goal r)⟩
   else ⟨s.localState,Lifetime.step s.meter (used s.localState) (.other r)⟩
 
-@[coder_level 2] def other (s : Joint) (r : Receipt) :=
+@[coder_level 1] def other (s : Joint) (r : Receipt) :=
   if active s.localState then 0 else r.amount.getD 0
 
 -- This estimate bit is separate: Joint and Goal.State do not carry it.
-@[coder_level 2] def estimated (prior : Bool) (s : Joint) (r : Receipt) :=
+@[coder_level 1] def estimated (prior : Bool) (s : Joint) (r : Receipt) :=
   prior || (active s.localState && (!r.cacheMeasured || r.amount.isNone))
 
 variable {i : Nat} {s : Joint} {g : Goal.State}
 
-@[coder_level 3] theorem identity (s : Joint) (r : Receipt) :
+@[coder_level 2] theorem identity (s : Joint) (r : Receipt) :
     let t := post s r
     key t.localState = key s.localState ∧ t.localState.pending = s.localState.pending ∧
     Advances s.localState t.localState ∧ Advances t.localState s.localState ∧
@@ -156,7 +156,7 @@ variable {i : Nat} {s : Joint} {g : Goal.State}
   | none => exact ⟨MultiWindow.idle_effect ok,rfl,fun _ => Iff.rfl⟩
   | some r => exact ⟨effect ok r,(identity s r).1,(identity s r).2.2.2.2⟩
 
-@[coder_level 2] theorem rejected_text (s : Joint) (r : Receipt) :
+@[coder_level 3] theorem rejected_text (s : Joint) (r : Receipt) :
     settle s (.response r false) = settle s (.response r true) ∧
     (settle s (.response r false)).meter.bill = Accounting.record s.meter.bill r.call ∧
     settle s .unsent = s ∧ settle s .rejected = s :=
@@ -210,13 +210,13 @@ variable {m : Compaction.Meter} {cap : Option Nat}
 
 -- Partial correspondence, not a total coercion. Billing.reported requires
 -- BOTH a supplied numeric charge and justified reads (not estimated zero).
-@[coder_level 2] def Represents : Result → Billing.Outcome → Prop
+@[coder_level 1] def Represents : Result → Billing.Outcome → Prop
   | .unsent, .unsent | .rejected, .rejected | .uncertain, .uncertain => True
   | .response r _, .reported n reads =>
       r.charge = some n ∧ r.cacheMeasured = true ∧ r.call.cached = reads
   | _, _ => False
 
-@[coder_level 2] theorem represents_iff (r : Receipt) (usable : Bool) :
+@[coder_level 1] theorem represents_iff (r : Receipt) (usable : Bool) :
     (∃ o, Represents (.response r usable) o) ↔ r.charge.isSome ∧ r.cacheMeasured := by
   constructor
   · rintro ⟨o,h⟩
@@ -340,15 +340,15 @@ namespace Demo
 
 -- Unit tests use symbolic external charges. No inference that a priced
 -- response has a complete measurement or that a quote is the chosen cost.
-@[coder_level 1] def sample (out price : Option Nat) : Receipt :=
+@[coder_level 0] def sample (out price : Option Nat) : Receipt :=
   ⟨some ⟨10,3,0,0⟩,out,price,.complete,none,true⟩
 
-@[coder_level 2] def launch (budget : Option Nat) :=
+@[coder_level 1] def launch (budget : Option Nat) :=
   MultiWindow.step (AccountedGoal.start 17)
     (.boundary (.command (.replace ⟨9,8⟩ budget .plain) {}) none)
 
-@[coder_level 2] def live := launch (some 10)
-@[coder_level 2] def paused := MultiWindow.step live (.boundary (.command .pause {}) none)
+@[coder_level 1] def live := launch (some 10)
+@[coder_level 1] def paused := MultiWindow.step live (.boundary (.command .pause {}) none)
 
 @[coder_level 3] theorem valid (b : Option Nat) : Ready 17 (launch b) :=
   (MultiWindow.single (MultiWindow.initial 17)
@@ -356,7 +356,7 @@ namespace Demo
 
 -- Identical Billing evidence, even identical usability, does not determine
 -- the goal debit, terminal status or token completeness.
-@[coder_level 4] theorem indistinguishable (cost : Nat) :
+@[coder_level 3] theorem indistinguishable (cost : Nat) :
     let good := sample (some 2) (some cost)
     let gap := sample none (some cost)
     let a := settle live (.response good true)
@@ -370,7 +370,7 @@ namespace Demo
     (post live (sample (some 3) (some cost))).localState.goal = some ⟨9,.budgetLimited,some 10,10,1⟩ := by
   exact ⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl⟩,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-@[coder_level 4] theorem no_encoding (cost : Nat) :
+@[coder_level 3] theorem no_encoding (cost : Nat) :
     let unpriced := sample (some 2) none
     let noReads := {sample (some 2) (some cost) with readsMeasured := false}
     (¬ ∃ o, Represents (.response unpriced true) o) ∧
@@ -384,7 +384,7 @@ namespace Demo
   rw [represents_iff,represents_iff]
   exact ⟨fun h => Bool.false_ne_true h.1,fun h => Bool.false_ne_true h.2,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-@[coder_level 4] theorem parked (price : Option Nat) :
+@[coder_level 3] theorem parked (price : Option Nat) :
     let t := post paused (sample (some 2) price)
     let d := SummaryAttempts.reserve SummaryAttempts.initial SummaryAttempts.sample
     t.localState = paused.localState ∧ t.meter.ordinary = 9 ∧ t.meter.bill.calls = 1 ∧
@@ -397,7 +397,7 @@ namespace Demo
 
 -- A larger supplied quote protects the monetary gate. The raw summary
 -- subtotal alone cannot certify admission, even from aligned empty books.
-@[coder_level 4] theorem quote_gap (cost quote : Nat) (larger : cost < quote) :
+@[coder_level 3] theorem quote_gap (cost quote : Nat) (larger : cost < quote) :
     let r := {sample (some 2) (some cost) with quote := some quote}
     let m : Compaction.Meter := ⟨0,0,none,0,true⟩
     Linked m live ∧ Spending.policy (some quote) (Compaction.account m r.charge .summary).spent = .allow ∧
@@ -418,7 +418,7 @@ namespace Demo
 
 -- Ready is substantive. Posting a gap between a main dispatch and its
 -- reply can leave a pending key on a stopped goal (invalid Lifecycle).
-@[coder_level 4] theorem pending_conflict :
+@[coder_level 3] theorem pending_conflict :
     let ask : AccountedGoal.Proposal := ⟨none,.dispatch true⟩
     let held := AccountedGoal.advance live ask
     AccountedGoal.result live ask = .sent ∧ AccountedGoal.Valid 17 held ∧
@@ -433,7 +433,7 @@ namespace Demo
 
 -- The live post is NOT an idempotent stamping service. It requires a
 -- fresh call; only onOpen with the already-repaired disk stutters.
-@[coder_level 3] theorem duplicate (s : Joint) (r : Receipt) :
+@[coder_level 2] theorem duplicate (s : Joint) (r : Receipt) :
     (post (post s r) r).meter.bill.calls = s.meter.bill.calls + 2 := by
   rw [(ledger (post s r) r).2.2.2.1,(ledger s r).2.2.2.1]
 

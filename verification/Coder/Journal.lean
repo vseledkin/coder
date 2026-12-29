@@ -3,12 +3,12 @@ import Coder.System.Levels
    slot can launch it. Recovery of the placeholder reports interruption. -/
 namespace Coder.Journal
 
-inductive Slot | fresh | pending | launched | saved | interrupted
+@[coder_level 0] inductive Slot | fresh | pending | launched | saved | interrupted
   deriving DecidableEq
 
-inductive Event | reserve | launch | record | resume (grant : Bool)
+@[coder_level 1] inductive Event | reserve | launch | record | resume (grant : Bool)
 
-structure State where
+@[coder_level 1] structure State where
   slot : Slot := .fresh
   permission : Bool
   executions : Nat := 0
@@ -55,7 +55,7 @@ theorem no_replay (s : State) (h : s.slot = .pending ∨ s.slot = .launched)
 
 -- A completed prefix records a tool result for every slot, but only a
 -- shell outcome with an exit code contributes to the Bash count.
-structure Totals where
+@[coder_level 0] structure Totals where
   tools : Nat := 0
   bash : Nat := 0
 
@@ -70,15 +70,15 @@ structure Totals where
     rw [List.foldl_cons, ih]
     cases x <;> simp [record] <;> omega
 
-inductive Recovery
+@[coder_level 0] inductive Recovery
   | stale
   | legacy
   | restore (tools bash : Nat)
 
 -- Interpret and render the same ordered decision rules. Missing fields
 -- are from earlier versions and never overwrite the committed totals.
-inductive Rule | stale | complete
-def rules : List Rule := [.stale, .complete]
+@[coder_level 0] inductive Rule | stale | complete
+@[coder_level 0] def rules : List Rule := [.stale, .complete]
 
 @[coder_level 1] def Rule.check (same : Bool) (t b : Option Nat) : Rule → Option Recovery
   | .stale => if same then none else some .stale
@@ -99,12 +99,12 @@ def rules : List Rule := [.stale, .complete]
   "    match (current == pending, tools, bash) {\n" ++
   String.join (rules.map Rule.rust) ++ "        _ => Recovery::Legacy,\n    }\n}\n"
 
-structure Pending where
+@[coder_level 0] structure Pending where
   generation : Nat
   tools : Option Nat
   bash : Option Nat
 
-structure Ledger where
+@[coder_level 1] structure Ledger where
   generation : Nat
   totals : Totals
   replies : Nat
@@ -112,23 +112,23 @@ structure Ledger where
 @[coder_level 1] def select (g : Nat) (p : Pending) : Recovery :=
   (rules.findSome? (Rule.check (g == p.generation) p.tools p.bash)).getD .legacy
 
-def recover (s : Ledger) (p : Pending) : Ledger :=
+@[coder_level 1] def recover (s : Ledger) (p : Pending) : Ledger :=
   let commit := {s with generation := s.generation + 1, replies := s.replies + 1}
   match select s.generation p with
   | .stale => s
   | .legacy => commit
   | .restore t b => {commit with totals := ⟨t, b⟩}
 
-theorem stale_ignored (s : Ledger) (p : Pending) (h : s.generation ≠ p.generation) :
+@[coder_level 1] theorem stale_ignored (s : Ledger) (p : Pending) (h : s.generation ≠ p.generation) :
     recover s p = s := by
   simp [recover, select, rules, Rule.check, h]
 
-theorem legacy_counts (s : Ledger) (t b : Option Nat) (h : t = none ∨ b = none) :
+@[coder_level 1] theorem legacy_counts (s : Ledger) (t b : Option Nat) (h : t = none ∨ b = none) :
     recover s ⟨s.generation, t, b⟩ =
       {s with generation := s.generation + 1, replies := s.replies + 1} := by
   cases t <;> cases b <;> simp_all [recover, select, rules, Rule.check]
 
-def checkpoint (s : Ledger) (xs : List Bool) : Pending :=
+@[coder_level 0] def checkpoint (s : Ledger) (xs : List Bool) : Pending :=
   let t := xs.foldl record s.totals
   ⟨s.generation, some t.tools, some t.bash⟩
 

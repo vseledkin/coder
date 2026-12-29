@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /-! Numeric semantics after parsing. Each layer resolves its own aliases before
 merging with the next layer. A modern value masks even an invalid old alias.
 The Rust probe separately exercises the concrete grammar and serialization. -/
@@ -23,23 +24,23 @@ def applyLayer (s : Settings) (l : Layer) : Settings :=
    l.attempts.getD (l.retries.map (· + 1) |>.getD s.attempts),
    l.enabled.getD s.enabled, l.ttl.getD s.ttl⟩
 
-def valid (s : Settings) := decide (1 ≤ s.millis ∧ s.millis ≤ 86400000 ∧
+@[coder_level 0] def valid (s : Settings) := decide (1 ≤ s.millis ∧ s.millis ≤ 86400000 ∧
     1 ≤ s.attempts ∧ s.attempts ≤ 10 ∧ 1 ≤ s.ttl ∧ s.ttl ≤ 86400)
 
-def migrate (base overlay : Layer) : Option Settings :=
+@[coder_level 2] def migrate (base overlay : Layer) : Option Settings :=
   let b := applyLayer {} base
   let m := applyLayer b overlay
   if valid b && valid m then some m else none
 
-def canonical (s : Settings) : Layer :=
+@[coder_level 0] def canonical (s : Settings) : Layer :=
   {millis := some s.millis, attempts := some s.attempts, enabled := some s.enabled, ttl := some s.ttl}
 
-theorem stable (s : Settings) (h : valid s) : migrate (canonical s) {} = some s := by
+@[coder_level 2] theorem stable (s : Settings) (h : valid s) : migrate (canonical s) {} = some s := by
   have e : applyLayer {} (canonical s) = s := rfl
   have f : applyLayer s {} = s := rfl
   simp [migrate, e, f, h]
 
-theorem idempotent (b o : Layer) (s : Settings) (h : migrate b o = some s) :
+@[coder_level 2] theorem idempotent (b o : Layer) (s : Settings) (h : migrate b o = some s) :
     migrate (canonical s) {} = some s := by
   apply stable
   simp only [migrate] at h
@@ -51,21 +52,21 @@ theorem modern (s : Settings) (l : Layer) (n : Nat) :
 theorem override (s : Settings) (n : Nat) :
     (applyLayer s {seconds := some n}).millis = n * 1000 := rfl
 
-theorem reject_invalid_base (b o : Layer) (h : valid (applyLayer {} b) = false) :
+@[coder_level 2] theorem reject_invalid_base (b o : Layer) (h : valid (applyLayer {} b) = false) :
     migrate b o = none := by simp [migrate,h]
 
 -- The coordinator allocates the same nontransferable turn cap to each prompt.
-def budget (total count : Nat) := total / count
+@[coder_level 0] def budget (total count : Nat) := total / count
 
-theorem bounded (total count : Nat) : budget total count * count ≤ total := by
+@[coder_level 0] theorem bounded (total count : Nat) : budget total count * count ≤ total := by
   exact Nat.div_mul_le_self total count
 
-def row (b : Layer) (o : Layer := {}) :=
+@[coder_level 2] def row (b : Layer) (o : Layer := {}) :=
   match migrate b o with
   | none => []
   | some s => [s.millis,s.attempts,s.enabled.toNat,s.ttl]
 
-def observations :=
+@[coder_level 2] def observations :=
   [row {seconds := some 7}, row {retries := some 4},
    row {seconds := some 4, millis := some 25}, row {millis := some 800} {millis := some 3000},
    row {enabled := some false, ttl := some 91}, row {millis := some 86400000},
@@ -80,8 +81,8 @@ def observations :=
    row {ttl := some 9} {enabled := some false}]
 end Coder.ConfigMigration
 
-def Coder.configMigration := Coder.ConfigMigration.observations
-def Coder.milestoneBudget := [0,1,4,5,9,10,30,50,69,70].flatMap fun t =>
+@[coder_level 2] def Coder.configMigration := Coder.ConfigMigration.observations
+@[coder_level 0] def Coder.milestoneBudget := [0,1,4,5,9,10,30,50,69,70].flatMap fun t =>
   [1,5].map fun n => [t,n,Coder.ConfigMigration.budget t n]
 
 namespace Coder.ConfigMigration

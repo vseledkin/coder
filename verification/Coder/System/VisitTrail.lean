@@ -126,7 +126,7 @@ by full identity. Their concatenation need not be in admission order. -/
         exact List.perm_append_comm.trans perm
       · contradiction
 
-@[coder_level 1] theorem history {k : Key} {s t : State} {xs : List Event}
+@[coder_level 2] theorem history {k : Key} {s t : State} {xs : List Event}
     (ok : Valid k s) (hit : run k s xs = some t) :
     Valid k t ∧ t.started = s.started ++ xs.filterMap Event.start ∧
       t.finished = s.finished ++ xs.filterMap Event.stop := by
@@ -151,7 +151,7 @@ by full identity. Their concatenation need not be in admission order. -/
     unfold run at h
     simpa [run, List.foldlM_append, h] using hit
 
-@[coder_level 1] theorem prefixes {k : Key} {t : State} {xs ys : List Event}
+@[coder_level 2] theorem prefixes {k : Key} {t : State} {xs ys : List Event}
     (hit : run k {} (xs ++ ys) = some t) :
     ∃ u, run k {} xs = some u ∧ Valid k u ∧ u.started = xs.filterMap Event.start ∧
       u.finished = xs.filterMap Event.stop ∧ run k u ys = some t := by
@@ -233,7 +233,7 @@ by full identity. Their concatenation need not be in admission order. -/
   | nil => simp [step, h]
   | cons v vs => simp [step, h]; grind
 
-@[coder_level 1] theorem duplicate {k : Key} {s t : State} {c d : Close} {xs : List Event}
+@[coder_level 2] theorem duplicate {k : Key} {s t : State} {c d : Close} {xs : List Event}
     (ok : Valid k s) (old : c ∈ s.finished) (hit : run k s xs = some t)
     (same : d.visit.id = c.visit.id) : step k t (.finish d) = none := by
   obtain ⟨vt, _, hf⟩ := history ok hit
@@ -320,7 +320,7 @@ No return may follow a failed dispatch, even if the child has been popped. -/
       exact ih (progress_step pr h) (by simpa [run, List.foldlM_cons, h] using hit)
 
 /-- A cut at any accepted event, with both projections still in raw order. -/
-@[coder_level 1] theorem cut {k : Key} {t : State} {xs ys : List Event} {e : Event}
+@[coder_level 2] theorem cut {k : Key} {t : State} {xs ys : List Event} {e : Event}
     (hit : run k {} (xs ++ e :: ys) = some t) :
     ∃ s u, Valid k s ∧ Progress s ∧ s.started = xs.filterMap Event.start ∧
       s.finished = xs.filterMap Event.stop ∧ step k s e = some u ∧ run k u ys = some t := by
@@ -330,7 +330,7 @@ No return may follow a failed dispatch, even if the child has been popped. -/
   | none => simp [run, List.foldlM_cons, h] at after
   | some u => exact ⟨s, u, vs, pr, a, b, h, by simpa [run, List.foldlM_cons, h] using after⟩
 
-@[coder_level 1] theorem position {k : Key} {t : State} {xs ys : List Event} {v : Visit}
+@[coder_level 2] theorem position {k : Key} {t : State} {xs ys : List Event} {v : Visit}
     (hit : run k {} (xs ++ .running v :: ys) = some t) :
     v.key = k ∧ v.id = (xs.filterMap Event.start).length + 1 ∧
       (v.agent = "Coder" ∧ v.frame = 0 ∨
@@ -349,7 +349,7 @@ No return may follow a failed dispatch, even if the child has been popped. -/
 
 /-- Each finish corresponds to a unique earlier Running in the same trace,
 whose serial cannot already be in the earlier exit projection. -/
-@[coder_level 1] theorem prior {k : Key} {t : State} {xs ys : List Event} {c : Close}
+@[coder_level 2] theorem prior {k : Key} {t : State} {xs ys : List Event} {c : Close}
     (hit : run k {} (xs ++ .finish c :: ys) = some t) :
     c.visit.key = k ∧ Event.running c.visit ∈ xs ∧
     (∀ v, Event.running v ∈ xs → v.id = c.visit.id → v = c.visit) ∧
@@ -370,7 +370,7 @@ whose serial cannot already be in the earlier exit projection. -/
 
 /-- The first measured child has already returned, as have all other
 admitted children of this parent. The top-only pop leaves no pending child. -/
-@[coder_level 1] theorem parent_return {k : Key} {t : State} {xs ys : List Event} {p : Visit}
+@[coder_level 2] theorem parent_return {k : Key} {t : State} {xs ys : List Event} {p : Visit}
     (hit : run k {} (xs ++ .finish ⟨p, .returned⟩ :: ys) = some t) (call : caller p = true) :
     (∃ m ∈ xs.filterMap Event.start, Measures m p) ∧
     (∀ v ∈ xs.filterMap Event.start, p.id < v.id →
@@ -452,7 +452,7 @@ requirement imposed on unfinished notification prefixes. -/
 
 /-- Row ↔ exit is by serial and full identity, never by zipping completion
 order with report order. A row's label remains supplied, not reconstructed. -/
-@[coder_level 1] theorem row_match {k : Key} {s : State} {rs : List Row}
+@[coder_level 2] theorem row_match {k : Key} {s : State} {rs : List Row}
     (ok : Valid k s) (check : paired s rs = true) {r : Row} (mem : r ∈ rs) :
     r.visit.key = k ∧ (∀ q ∈ rs, q.visit.id = r.visit.id → q = r) ∧
       ∃ c ∈ s.finished, c.visit = r.visit ∧ compatible c r = true ∧
@@ -495,7 +495,7 @@ order with report order. A row's label remains supplied, not reconstructed. -/
 
 /-- This direction requires a report label distinct from the failure default.
 In particular a queue.delivered row has a matching return, not vice versa. -/
-@[coder_level 1] theorem reported_return {k : Key} {s : State} {rs : List Row}
+@[coder_level 2] theorem reported_return {k : Key} {s : State} {rs : List Row}
     (ok : Valid k s) (check : paired s rs = true) {a b label : String} {i : Nat}
     (hit : i ∈ outcomes a b label rs) (notFail : label ≠ "failed") :
     ∃ v ∈ s.started, v.key = k ∧ v.agent = a ∧ v.site = b ∧ v.id = i ∧
@@ -514,7 +514,7 @@ In particular a queue.delivered row has a matching return, not vice versa. -/
 
 /-- Any reported non-default label, including queue.delivered, locates
 an ordered Running/Returned pair in the unfiltered observation trace. -/
-@[coder_level 1] theorem locate {k : Key} {s : State} {rs : List Row} {xs : List Event}
+@[coder_level 2] theorem locate {k : Key} {s : State} {rs : List Row} {xs : List Event}
     (admitted : run k {} xs = some s) (check : paired s rs = true)
     {a b label : String} {i : Nat} (hit : i ∈ outcomes a b label rs)
     (notFail : label ≠ "failed") :
@@ -538,7 +538,7 @@ an ordered Running/Returned pair in the unfiltered observation trace. -/
 /-- An observer prefix may end mid-dispatch even when the final report
 has already been captured elsewhere. It contains exactly an initial segment
 of report identities; agreement alone does not restore any missing phases. -/
-@[coder_level 1] theorem report_prefix {k : Key} {t : State} {rs : List Row} {xs ys : List Event}
+@[coder_level 2] theorem report_prefix {k : Key} {t : State} {rs : List Row} {xs ys : List Event}
     (hit : run k {} (xs ++ ys) = some t) (check : paired t rs = true) :
     rs.map Row.visit = xs.filterMap Event.start ++ ys.filterMap Event.start ∧
     ∃ u, run k {} xs = some u ∧ Valid k u ∧ Progress u ∧
@@ -609,7 +609,7 @@ frame, including a sibling of an already closed measurement. -/
     | some u =>
       exact ih (one ok h).1 (window_step ok w h) (by simpa [run, List.foldlM_cons, h] using hit)
 
-@[coder_level 1] theorem siblings {k : Key} {t : State} {xs ys : List Event} {p : Visit}
+@[coder_level 2] theorem siblings {k : Key} {t : State} {xs ys : List Event} {p : Visit}
     (hit : run k {} (xs ++ .finish ⟨p, .returned⟩ :: ys) = some t) (call : caller p = true)
     {v : Visit} (mem : v ∈ xs.filterMap Event.start) (after : p.id < v.id) :
     v.key = k ∧ v.agent = "CompactContext" ∧ v.frame = p.id ∧
@@ -670,12 +670,12 @@ namespace Demo
 @[coder_level 1] def report : List Row :=
   [⟨root 1 "open", "ready"⟩] ++ rows 2 "delivered" ++ rows 21 "done"
 
-@[coder_level 1] def check (xs : List Event) (rs : List Row) : Bool :=
+@[coder_level 2] def check (xs : List Event) (rs : List Row) : Bool :=
   match run key {} xs with
   | some s => paired s rs
   | none => false
 
-@[coder_level 1] theorem continuation :
+@[coder_level 2] theorem continuation :
     check trace report = true ∧
     select "Coder" "turn" (trace.filterMap Event.start) = [2, 21] ∧
     select "Coder" "queue" (trace.filterMap Event.start) = [20, 39] ∧
@@ -694,13 +694,13 @@ namespace Demo
 
 @[coder_level 1] def nestedOk : List Event := pending ++ [ok m, ok parent]
 
-@[coder_level 1] theorem pending_witness :
+@[coder_level 2] theorem pending_witness :
     (run key {} pending).map State.stack = some [m, parent] ∧
     (run key {} pending).map (fun s => s.started.map Visit.id) = some [1,2,3,4,5,6,7,8] ∧
     (run key {} pending).map (fun s => s.finished.map (fun c => c.visit.id)) = some [1,2,3,4,5,6] := by
   decide
 
-@[coder_level 1] theorem postorder :
+@[coder_level 2] theorem postorder :
     (run key {} nestedOk).map (fun s => s.started.map Visit.id) = some [1,2,3,4,5,6,7,8] ∧
     (run key {} nestedOk).map (fun s => s.finished.map (fun c => c.visit.id)) =
       some [1,2,3,4,5,6,8,7] ∧
@@ -711,7 +711,7 @@ namespace Demo
 @[coder_level 1] def failedRows : List Row :=
   report.take 6 ++ [⟨parent, "failed"⟩, ⟨m, "failed"⟩]
 
-@[coder_level 1] theorem unwind :
+@[coder_level 2] theorem unwind :
     check failure failedRows = true ∧
     (run key {} failure).map State.unwinding = some true ∧
     run key {} (pending ++ [err m, ok parent]) = none ∧
@@ -719,7 +719,7 @@ namespace Demo
     check failure (report.take 8) = false ∧
     check failure (report.take 6 ++ [⟨m,"failed"⟩, ⟨parent,"failed"⟩]) = false := by decide
 
-@[coder_level 1] theorem refusals :
+@[coder_level 2] theorem refusals :
     run key {} (pre ++ [.running parent, ok parent]) = none ∧
     run key {} (pending ++ [ok parent]) = none ∧
     run key {} (pending ++ [ok {m with site := "plan"}]) = none ∧
@@ -735,7 +735,7 @@ namespace Demo
 
 /-- The same observed prefix finishes queue 20 in either case; only the
 supplied row distinguishes stopping from continuation. No routing inference. -/
-@[coder_level 1] theorem ambiguous :
+@[coder_level 2] theorem ambiguous :
     check (flat [root 1 "open"] ++ lap 2) (report.take 20) = true ∧
     check (flat [root 1 "open"] ++ lap 2) ([⟨root 1 "open", "ready"⟩] ++ rows 2 "done") = true ∧
     outcomes "Coder" "queue" "delivered" (report.take 20) = [20] ∧
@@ -749,7 +749,7 @@ supplied row distinguishes stopping from continuation. No routing inference. -/
 
 /-- No function on notifications alone recovers delivered IDs for every
 compatible row proposal. This is intentionally a prefix statement. -/
-@[coder_level 1] theorem no_decoder :
+@[coder_level 2] theorem no_decoder :
     ¬ ∃ decode : List Event → List Nat, ∀ xs rs, check xs rs = true →
       decode xs = outcomes "Coder" "queue" "delivered" rs := by
   rintro ⟨decode, correct⟩
@@ -757,7 +757,7 @@ compatible row proposal. This is intentionally a prefix statement. -/
   have impossible := l.symm.trans ((correct _ _ a).symm.trans ((correct _ _ b).trans r))
   contradiction
 
-@[coder_level 1] theorem two_children :
+@[coder_level 2] theorem two_children :
     let plan : Visit := ⟨key, "CompactContext", "plan", 9, 7⟩
     let xs := pending ++ [ok m, .running plan, ok plan, ok parent]
     let rs := report.take 7 ++ [⟨m, "required"⟩, ⟨plan, "noCut"⟩]

@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /-! Sigil's sequential control edges for one node outcome. A fallback is
 optional and unique by construction. Guards can inspect a snapshot, not
 perform an effect. A conflict is not permission to take the first edge. -/
@@ -7,7 +8,7 @@ structure Edges (Snapshot Target : Type) where
   guards : List (Snapshot → Option Target)
   otherwise : Option Target := none
 
-def Edges.enabled (edges : Edges S T) (s : S) : List T :=
+@[coder_level 0] def Edges.enabled (edges : Edges S T) (s : S) : List T :=
   edges.guards.filterMap (fun guard => guard s)
 
 def route (edges : Edges S T) (s : S) : Option T :=

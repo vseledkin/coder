@@ -8,7 +8,7 @@ namespace Coder.System.Documentation
 @[coder_level 0] inductive Visual | image | cli | privateData | variableOutput
   deriving DecidableEq
 
-structure Entry where
+@[coder_level 0] structure Entry where
   hasSection : Bool
   mentions : Bool
   image : Bool

@@ -11,11 +11,11 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
 
 -- Do not equate "between two requests" with "back at the prompt".
 -- Allow an overapproximation of launch attempts: a success begins a new run.
-@[coder_level 2] def permits (s : State) : Event P → Bool
+@[coder_level 1] def permits (s : State) : Event P → Bool
   | .command (.edit _) _ | .command .pause _ | .command .clear _ => !active s
   | _ => true
 
-@[coder_level 2] def attempt (s : State) (a : Event P) : Verdict × State :=
+@[coder_level 1] def attempt (s : State) (a : Event P) : Verdict × State :=
   if permits s a then Lifecycle.apply d s a else (.busy,s)
 
 @[coder_level 2] def execute (s : State) (xs : List (Event P)) :=
@@ -30,7 +30,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
   | [] => True
   | a :: xs => permits s a ∧ Guarded (next d s a) xs
 
-@[coder_level 2] theorem refuses (on : active s) (x : Checks) (t : Option Text) :
+@[coder_level 1] theorem refuses (on : active s) (x : Checks) (t : Option Text) :
     attempt d s (.command (.edit t) x) = (.busy,s) ∧
     attempt d s (.command .pause x) = (.busy,s) ∧
     attempt d s (.command .clear x) = (.busy,s) ∧
@@ -76,11 +76,11 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
       intro h
       exact ⟨h [] a xs rfl,ih _ fun pre b post eq => h (a :: pre) b post (by rw [eq]; rfl)⟩
 
-@[coder_level 1] def objective (s : State) := s.goal.map Goal.State.objective
+@[coder_level 0] def objective (s : State) := s.goal.map Goal.State.objective
 
 -- Backwards: if the successor is active in the same run, its predecessor
 -- had to be active. Only then can we invoke the pre-state restriction.
-@[coder_level 2] theorem local_step (ok : Valid owner s) (a : Event P) (gate : permits s a)
+@[coder_level 1] theorem local_step (ok : Valid owner s) (a : Event P) (gate : permits s a)
     (same : (next d s a).run = s.run) (on : active (next d s a)) :
     active s ∧ s.revision = (next d s a).revision ∧ objective s = objective (next d s a) := by
   have live : active s := by
@@ -235,18 +235,18 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
 
 -- Payloads have no objective field. Bind an accepted key to the objective
 -- at its actual receive site, before and after settlement.
-@[coder_level 2] def BoundAt (t : State) (p : Reply P) (label : Nat) : Prop :=
+@[coder_level 1] def BoundAt (t : State) (p : Reply P) (label : Nat) : Prop :=
   (receive d t p).1 = .settled ∧ p.key = key t ∧ objective t = some label ∧
   objective (receive d t p).2 = some label
 
-@[coder_level 2] theorem bind {t : State} {p : Reply P} {label : Nat}
+@[coder_level 1] theorem bind {t : State} {p : Reply P} {label : Nat}
     (hit : (receive d t p).1 = .settled) (obj : objective t = some label) : BoundAt d t p label := by
   obtain ⟨pending,k⟩ := (decision d t p).1.mp hit
   refine ⟨hit,k,obj,?_⟩
   cases g : t.goal <;> simp [objective,receive,pending,k,g,(Goal.model_cannot_rewrite _ _ _).1] at obj ⊢
   exact obj
 
-@[coder_invariant, coder_level 3] def Continuity (start : State) (xs : List (Event P))
+@[coder_invariant, coder_level 2] def Continuity (start : State) (xs : List (Event P))
     (r : Reply P) (label : Nat) : Prop :=
   BoundAt d (execute d start xs) r label ∧
   (∀ pre post, xs = pre ++ post →
@@ -256,7 +256,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
     p.key.owner = r.key.owner ∧ p.key.run = r.key.run ∧ p.key.revision = r.key.revision ∧
     ∃ pre post, xs ++ [.reply r] = pre ++ .reply p :: post ∧ BoundAt d (execute d start pre) p label
 
-@[coder_level 3] theorem continuity (ok : Valid owner s) (xs : List (Event P)) {r : Reply P}
+@[coder_level 2] theorem continuity (ok : Valid owner s) (xs : List (Event P)) {r : Reply P}
     (runEq : s.run = r.key.run) (hit : Blocks d (execute d s xs) r) :
     ∃ label, Continuity d s xs r label := by
   let t := execute d s xs
@@ -286,7 +286,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
 
 -- Use the BlockAudit split, then lift it back to *attempts*. Both the
 -- launch and every objective observation are at actual raw prefix states.
-@[coder_invariant, coder_level 4] def Audit (i : Nat) (xs : List (Event P)) (r : Reply P) : Prop :=
+@[coder_invariant, coder_level 2] def Audit (i : Nat) (xs : List (Event P)) (r : Reply P) : Prop :=
   r.key.owner = i ∧ d.update r.payload = .blocked ∧
   ∃ pre cmd x post label,
     xs = pre ++ .command cmd x :: post ∧
@@ -300,7 +300,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
     credited d seed xs = credited d seed pre ++ credited d start post ∧
     Evidence i r (credited d start post) ∧ Continuity d start post r label
 
-@[coder_level 4] theorem audited (i : Nat) (xs : List (Event P)) (r : Reply P)
+@[coder_level 2] theorem audited (i : Nat) (xs : List (Event P)) (r : Reply P)
     (hit : Blocks d (execute d {owner := i} xs) r) : Audit d i xs r := by
   let seed : State := {owner := i}
   have eq := (projection d seed xs).2
@@ -330,7 +330,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
 
 -- Last means last *success*, not last attempted command (even a proposed
 -- resume may fail preflight). A later start would increase the nonce.
-@[coder_level 3] theorem no_later_start {xs : List (Event P)} {r : Reply P} {label : Nat}
+@[coder_level 2] theorem no_later_start {xs : List (Event P)} {r : Reply P} {label : Nat}
     (stable : Continuity d s xs r label) (pre post : List (Event P)) (cmd : Command) (x : Checks)
     (pos : xs = pre ++ .command cmd x :: post) :
     (attempt d (execute d s pre) (.command cmd x)).1 ≠ .started := by
@@ -347,7 +347,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
 
 -- Two distinct full predecessors, and a receive site for every member.
 -- The label is read from State, not from the progress payload.
-@[coder_level 3] theorem predecessors {xs : List (Event P)} {r : Reply P} {label : Nat}
+@[coder_level 2] theorem predecessors {xs : List (Event P)} {r : Reply P} {label : Nat}
     (ev : Evidence owner r (credited d s xs)) (stable : Continuity d s xs r label) :
     ∃ a b rest, credited d s xs = a :: b :: rest ∧ a.key ≠ b.key ∧
       a.key = ⟨r.key.owner,r.key.revision,r.key.run,1⟩ ∧
@@ -370,7 +370,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
 
 -- Caller using unmodified Lifecycle semantics: only a local command gate
 -- at each actual pre-state is required. No prior objective equalities.
-@[coder_level 4] theorem foreground (i : Nat) (xs : List (Event P)) (r : Reply P)
+@[coder_level 2] theorem foreground (i : Nat) (xs : List (Event P)) (r : Reply P)
     (gate : ∀ pre a post, xs = pre ++ a :: post → permits (run d {owner := i} pre) a)
     (hit : Blocks d (run d {owner := i} xs) r) :
     ∃ before cmd x after label,
@@ -418,12 +418,12 @@ open BlockAudit.Demo
 
 @[coder_level 1] def lead : List (Event Data) :=
   [.command (.replace ⟨1,4⟩ (some 10) .plain) {},.dispatch true,.reply one,.dispatch true,.reply two]
-@[coder_level 1] def gap := execute decode seed lead
-@[coder_level 1] def edit : Event Data := .command (.edit (some ⟨2,4⟩)) {}
-@[coder_level 1] def changed : Reply Data := {three with key := {three.key with revision := 2}}
+@[coder_level 2] def gap := execute decode seed lead
+@[coder_level 0] def edit : Event Data := .command (.edit (some ⟨2,4⟩)) {}
+@[coder_level 0] def changed : Reply Data := {three with key := {three.key with revision := 2}}
 
 -- Replay the unguarded changed_revision example at exactly the same gap.
-@[coder_level 4] theorem refusal :
+@[coder_level 2] theorem refusal :
     gap.pending = false ∧ active gap ∧ run decode seed lead = gap ∧
     (Lifecycle.apply decode gap edit).1 = .saved ∧
     objective (Lifecycle.apply decode gap edit).2 = some 2 ∧
@@ -441,7 +441,7 @@ open BlockAudit.Demo
    .command .resume {transport := false},.command (.replace ⟨3,2⟩ none .plain) {},
    .dispatch false,.dispatch true,.reply two,.reply changed]
 
-@[coder_level 4] theorem progress :
+@[coder_level 2] theorem progress :
     let t := execute decode seed noisy
     credited decode seed noisy = [one,two] ∧ t = atThird 10 ∧
     one.payload.subject ≠ two.payload.subject ∧ one.payload.update = .progress ∧
@@ -452,7 +452,7 @@ open BlockAudit.Demo
   have hit : Blocks decode t three := ⟨rfl,_,rfl,rfl⟩
   exact ⟨rfl,rfl,by decide,rfl,rfl,rfl,rfl,hit,audited decode 17 noisy three hit⟩
 
-@[coder_level 4] theorem parked_edit :
+@[coder_level 2] theorem parked_edit :
     let parkedState := (attempt decode gap (.stop false)).2
     let revised := (attempt decode parkedState edit).2
     let live := (attempt decode revised (.command .resume {})).2

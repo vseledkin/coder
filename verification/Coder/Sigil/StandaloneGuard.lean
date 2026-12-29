@@ -8,7 +8,7 @@ projection takes quoted or unknown amounts, never inferred token prices. -/
 namespace Coder.SigilStandaloneGuard
 open SigilStandalone SigilWorkspace
 
-structure Selection where
+@[coder_level 1] structure Selection where
   cli : SigilSession.Request := {}
   responses : Bool := true
   full : Bool := true
@@ -18,14 +18,14 @@ structure Selection where
 -- task defaults, unlimited settings and larger saved limits share a ceiling.
 @[coder_level 0] def effective (s : Selection) := min 65536 s.taskLimit
 
-inductive Stage | arguments | configuration | run deriving DecidableEq
+@[coder_level 0] inductive Stage | arguments | configuration | run deriving DecidableEq
 
-def stage (s : Selection) :=
+@[coder_level 1] def stage (s : Selection) :=
   if SigilSession.admit s.cli then
     if s.responses && s.full && effective s > 0 then Stage.run else .configuration
   else .arguments
 
-theorem valid (s : Selection) (h : stage s = .run) :
+@[coder_level 1] theorem valid (s : Selection) (h : stage s = .run) :
     s.cli.reviewed ∧ ¬s.cli.bash ∧ s.cli.oneHost ∧ s.responses ∧ s.full ∧
     0 < effective s ∧ effective s ≤ 65536 := by
   simp [stage] at h
@@ -35,14 +35,14 @@ theorem valid (s : Selection) (h : stage s = .run) :
   grind
 
 -- The order corresponds to CLI-only failures followed by errors under the lease.
-def bad : List Selection := [
+@[coder_level 0] def bad : List Selection := [
   {cli := {reviewed := false}}, {cli := {bash := true}}, {cli := {bash := true}},
   {cli := {oneHost := false}}, {cli := {oneHost := false}}, {cli := {full := false}},
   {cli := {limit := 65537}}, {responses := false}, {full := false}, {taskLimit := 0}]
 
-theorem denied : ∀ s ∈ bad, stage s ≠ .run := by decide
+@[coder_level 1] theorem denied : ∀ s ∈ bad, stage s ≠ .run := by decide
 
-def selection (s : Selection) (i : Nat) :=
+@[coder_level 1] def selection (s : Selection) (i : Nat) :=
   let step := stage s
   let sent := (step == .run).toNat
   [i, match step with | .arguments => 2 | .configuration => 1 | .run => 0,
@@ -73,7 +73,7 @@ theorem denied_once (graph unsolicited : Bool) :
 def followup (s : State) (cap spent : Option Nat) (pid prompt answer : Nat) :=
   if Spending.policy cap spent = .allow then invoke s ⟨pid,true,some prompt⟩ answer else s
 
-theorem no_input (s : State) (cap spent : Option Nat) (pid prompt answer : Nat)
+@[coder_level 1] theorem no_input (s : State) (cap spent : Option Nat) (pid prompt answer : Nat)
     (blocked : Spending.policy cap spent ≠ .allow) :
     followup s cap spent pid prompt answer = s := by simp [followup, blocked]
 
@@ -88,11 +88,11 @@ theorem headless_preserved (s : State) (free : s.live = none) (cap spent : Optio
 end Coder.SigilStandaloneGuard
 
 open Coder.SigilStandaloneGuard in
-def Coder.sigilTaskAdmission := bad.zipIdx.map fun (s,i) => selection s i
+@[coder_level 1] def Coder.sigilTaskAdmission := bad.zipIdx.map fun (s,i) => selection s i
 
 open Coder.SigilStandaloneGuard in
 def Coder.sigilTaskStops := [false,true].flatMap fun call => [stop false call, stop true call]
 
 -- The same cumulative cap policy predicts both clients. The task observations
 -- come from separate processes and are not copied from the print receipts.
-def Coder.sigilTaskSpending := Coder.sigilSpending
+@[coder_level 2] def Coder.sigilTaskSpending := Coder.sigilSpending

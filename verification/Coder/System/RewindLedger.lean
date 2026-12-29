@@ -314,7 +314,7 @@ snapshot index; never rewind the session generation or paid prefix. -/
 @[coder_level 1] def spent (s : State) := Accounting.publish s.bill.priced (s.bill.cost + s.bill.extra)
 @[coder_level 1] def gate (s : State) (cap : Option Nat) := Spending.policy cap (spent s)
 
-@[coder_level 2] theorem gate_same (s : State) (g : Checks) (cut : Cut) (cap : Option Nat) :
+@[coder_level 3] theorem gate_same (s : State) (g : Checks) (cut : Cut) (cap : Option Nat) :
     gate (rewind s g cut).2 cap = gate s cap := by
   unfold gate spent; rw [(retained s g cut).2.1]
 
@@ -343,7 +343,7 @@ checks protected spending *before* user input is recorded. -/
       raw := s.raw ++ [q.call]}
   else s
 
-@[coder_level 2] theorem allowed_iff (s : State) (q : Request) : allowed s q = true ↔
+@[coder_level 1] theorem allowed_iff (s : State) (q : Request) : allowed s q = true ↔
     s.halted = false ∧ q.prompt ≠ 0 ∧
     ∀ n ∈ q.cap, ∃ price ∈ spent s, price < n := by
   simp [allowed,gate,Spending.allowed_iff,and_assoc]
@@ -355,7 +355,7 @@ checks protected spending *before* user input is recorded. -/
     exact ⟨.add ok.1 text _,by simp [List.foldl_append,ok.2]⟩
   · exact ok
 
-@[coder_level 2] theorem blocked (s : State) (g : Checks) (cut : Cut) (q : Request)
+@[coder_level 3] theorem blocked (s : State) (g : Checks) (cut : Cut) (q : Request)
     (stop : gate s q.cap ≠ .allow) :
     let t := (rewind s g cut).2
     payload t q = none ∧ send t q = t := by
@@ -504,7 +504,7 @@ The bill starts at an arbitrary session ledger, not a fresh zero account. -/
 
 /-- Replay row. Session generation, file content, projected item count,
 record count and snapshot count precede the existing accounting row. -/
-@[coder_level 1] def row (s : State) :=
+@[coder_level 0] def row (s : State) :=
   [s.generation,s.file,s.items.length,s.records.length,s.changes.length] ++ Accounting.row s.bill
 
 namespace Demo

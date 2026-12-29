@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Discovery
 import Coder.Pairs
 import Coder.BashGrants
@@ -9,7 +10,7 @@ import Coder.BashGrants
 namespace Coder.Connection
 open Discovery (Protocol)
 
-structure Route where
+@[coder_level 1] structure Route where
   identity : Nat
   protocol : Protocol
   key : Nat
@@ -18,39 +19,39 @@ structure Route where
 -- One canonical event per visible text fragment or tool slot, after decoding
 -- wire blocks and normalizing call IDs. Images, formatting and harness notes
 -- are not counted as text events. Reasoning is never portable.
-inductive Item
+@[coder_level 0] inductive Item
   | user (text : Nat) | answer (text : Nat) | call (id : Nat) | result (id : Nat)
   | privateReasoning | opaqueState | image
   deriving DecidableEq
 
 -- Opaque records and provider-bound fields on otherwise visible records
 -- are distinct events. Neither survives the portable projection.
-def convert (xs : List Item) := xs.filter (fun i => i != .privateReasoning && i != .opaqueState)
+@[coder_level 1] def convert (xs : List Item) := xs.filter (fun i => i != .privateReasoning && i != .opaqueState)
 
-def events (id : Nat) (xs : List Item) : List Pairs.Event := xs.filterMap fun
+@[coder_level 0] def events (id : Nat) (xs : List Item) : List Pairs.Event := xs.filterMap fun
   | .user _ => some .prompt
   | .call k => if k = id then some .call else none
   | .result k => if k = id then some .result else none
   | _ => none
 
-theorem portable (xs : List Item) : Item.privateReasoning ∉ convert xs ∧
+@[coder_level 1] theorem portable (xs : List Item) : Item.privateReasoning ∉ convert xs ∧
     convert (convert xs) = convert xs := by
   simp [convert, List.filter_filter]
 
-theorem no_opaque (xs : List Item) : Item.opaqueState ∉ convert xs := by
+@[coder_level 1] theorem no_opaque (xs : List Item) : Item.opaqueState ∉ convert xs := by
   simp [convert]
 
-theorem slots (id : Nat) (xs : List Item) : events id (convert xs) = events id xs := by
+@[coder_level 1] theorem slots (id : Nat) (xs : List Item) : events id (convert xs) = events id xs := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>
     cases x <;> simp [events, convert, List.filterMap_cons] at ih ⊢ <;> simp [ih]
 
-theorem same_recovery (id : Nat) (xs : List Item) :
+@[coder_level 1] theorem same_recovery (id : Nat) (xs : List Item) :
     (Pairs.scan (events id (convert xs))).slots = (Pairs.scan (events id xs)).slots := by
   rw [slots]
 
-structure State where
+@[coder_level 1] structure State where
   route : Route
   items : List Item
   calls : Nat
@@ -59,16 +60,16 @@ structure State where
 
 -- An ordinary resume, credential save alone, or a declined dialog supplies
 -- no consent. The first setup can select without transferring any history.
-inductive Consent | keep | initial | confirmed | explicitResume
+@[coder_level 0] inductive Consent | keep | initial | confirmed | explicitResume
   deriving DecidableEq
 
-structure Attempt where
+@[coder_level 1] structure Attempt where
   target : Route
   consent : Consent
   ready : Bool := true
   valid : Bool := true
 
-def authorized (s : State) (a : Attempt) : Bool :=
+@[coder_level 1] def authorized (s : State) (a : Attempt) : Bool :=
   a.ready && a.valid && match a.consent with
     | .keep => false
     | .initial => s.items.isEmpty
@@ -76,18 +77,18 @@ def authorized (s : State) (a : Attempt) : Bool :=
 
 -- Same-connection login refreshes the credential in its store only. Explicit
 -- CLI adoption can additionally replace options on that same connection.
-def step (s : State) (a : Attempt) : State :=
+@[coder_level 1] def step (s : State) (a : Attempt) : State :=
   if authorized s a && (a.target.identity != s.route.identity || a.consent == .explicitResume)
   then
     let items := if a.target.identity = s.route.identity then s.items else convert s.items
     {s with route := a.target, epoch := s.epoch + 1, items}
   else s
 
-theorem stays (s : State) (a : Attempt)
+@[coder_level 1] theorem stays (s : State) (a : Attempt)
     (h : a.consent = .keep ∨ a.ready = false ∨ a.valid = false) : step s a = s := by
   rcases h with h|h|h <;> simp [step, authorized, h]
 
-theorem requires_consent (s : State) (a : Attempt) (used : s.items ≠ [])
+@[coder_level 1] theorem requires_consent (s : State) (a : Attempt) (used : s.items ≠ [])
     (changed : (step s a).route.identity ≠ s.route.identity) :
     a.ready = true ∧ a.valid = true ∧ (a.consent = .confirmed ∨ a.consent = .explicitResume) := by
   unfold step at changed
@@ -98,7 +99,7 @@ theorem requires_consent (s : State) (a : Attempt) (used : s.items ≠ [])
     · exact h
   · contradiction
 
-theorem replace (s : State) (a : Attempt) (ok : authorized s a = true)
+@[coder_level 1] theorem replace (s : State) (a : Attempt) (ok : authorized s a = true)
     (other : a.target.identity ≠ s.route.identity) :
     (step s a).route = a.target ∧ (step s a).items = convert s.items ∧
     (step s a).epoch = s.epoch + 1 := by
@@ -119,44 +120,44 @@ theorem history (s : State) (as : List Attempt) :
     · split <;> simp [(portable _).2]
     · simp
 
-theorem no_grant_transfer (s : State) (a : Attempt) (k : Nat) (g : BashGrants.Grants)
+@[coder_level 3] theorem no_grant_transfer (s : State) (a : Attempt) (k : Nat) (g : BashGrants.Grants)
     (saved : g k = some s.route.identity) (other : (step s a).route.identity ≠ s.route.identity) :
     BashGrants.enabled g ⟨k,(step s a).route.identity,true,.inheritGrant⟩ = false := by
   simp [BashGrants.enabled, saved, Ne.symm other]
 
-structure Keys where
+@[coder_level 1] structure Keys where
   env : Nat → Option Nat
   saved : Nat → Option Nat
 
-def credential (r : Route) (keys : Keys) := keys.env r.key <|> keys.saved r.key
+@[coder_level 1] def credential (r : Route) (keys : Keys) := keys.env r.key <|> keys.saved r.key
 
 theorem current_key (s : State) (a : Attempt) (ok : authorized s a = true)
     (other : a.target.identity ≠ s.route.identity) (keys : Keys) :
     credential (step s a).route keys = (keys.env a.target.key <|> keys.saved a.target.key) := by
   rw [(replace s a ok other).1]; rfl
 
-theorem missing (r : Route) (keys : Keys) (env : keys.env r.key = none)
+@[coder_level 1] theorem missing (r : Route) (keys : Keys) (env : keys.env r.key = none)
     (saved : keys.saved r.key = none) : credential r keys = none := by
   simp [credential, env, saved]
 
 -- Each attempt reads fresh sources. Anonymous access is an explicit policy,
 -- not a successful lookup with an empty result. No dispatch mutates history.
-def attempt (s : State) (keys : Keys) (anonymous : Bool) : State :=
+@[coder_level 1] def attempt (s : State) (keys : Keys) (anonymous : Bool) : State :=
   if anonymous || (credential s.route keys).isSome then {s with calls := s.calls + 1} else s
 
-theorem fails_closed (s : State) (keys : Keys) (absent : credential s.route keys = none) :
+@[coder_level 1] theorem fails_closed (s : State) (keys : Keys) (absent : credential s.route keys = none) :
     attempt s keys false = s ∧ (attempt s keys true).calls = s.calls + 1 := by
   simp [attempt, absent]
 
-private def initial : State := ⟨⟨0,.responses,0,true⟩,[.user 0,.answer 1],1,0,none⟩
-private def messages (r : Route) := decide (r.protocol = .messages)
-private def visible (s : State) := [(s.items.contains (.user 0)).toNat, (s.items.contains (.answer 1)).toNat]
-private def terminal (s : State) :=
+@[coder_level 1] private def initial : State := ⟨⟨0,.responses,0,true⟩,[.user 0,.answer 1],1,0,none⟩
+@[coder_level 0] private def messages (r : Route) := decide (r.protocol = .messages)
+@[coder_level 0] private def visible (s : State) := [(s.items.contains (.user 0)).toNat, (s.items.contains (.answer 1)).toNat]
+@[coder_level 3] private def terminal (s : State) :=
   [s.route.key, (messages s.route).toNat, s.route.options.toNat, (s.epoch != 0).toNat,
    (BashGrants.enabled (fun _ => some 0) ⟨0,s.route.identity,true,.inheritGrant⟩).toNat,
    s.draft.isSome.toNat] ++ visible s ++ [s.calls]
 
-def terminalRuns :=
+@[coder_level 3] def terminalRuns :=
   let dest : Route := ⟨1,.messages,1,false⟩
   let declined := step initial ⟨dest,.keep,true,true⟩
   let accepted := step declined ⟨dest,.confirmed,true,true⟩
@@ -167,29 +168,29 @@ namespace Continuity
 
 -- IDs below denote normalized slots and exact nonempty text fragments, not
 -- native wire records. Summary text is a prompt, not an opaque compaction ID.
-structure View where
+@[coder_level 1] structure View where
   prompts : List Nat
   answers : List Nat
   results : List Nat
   slots : List (Bool × Nat)
 
-def accept (old new : View) : Bool :=
+@[coder_level 1] def accept (old new : View) : Bool :=
   old.slots == new.slots && old.prompts.isSublist new.prompts &&
     old.answers.isSublist new.answers && old.results.isSublist new.results
 
-theorem keeps_context {old new : View} (ok : accept old new = true) :
+@[coder_level 1] theorem keeps_context {old new : View} (ok : accept old new = true) :
     old.slots = new.slots ∧ old.prompts.Sublist new.prompts ∧
     old.answers.Sublist new.answers ∧ old.results.Sublist new.results := by
   simp only [accept, Bool.and_eq_true, beq_iff_eq, List.isSublist_iff_sublist] at ok
   exact ⟨ok.1.1.1, ok.1.1.2, ok.1.2, ok.2⟩
 
-theorem no_missing_summary {old new : View} {summary : Nat}
+@[coder_level 1] theorem no_missing_summary {old new : View} {summary : Nat}
     (present : summary ∈ old.prompts) (lost : summary ∉ new.prompts) : accept old new = false := by
   cases h : accept old new with
   | false => rfl
   | true => exact (lost ((keeps_context h).2.1.subset present)).elim
 
-def runs :=
+@[coder_level 1] def runs :=
   let old : View := ⟨[0,1], [2], [3], [(true,1),(false,1)]⟩
   let candidates := [old, {old with prompts := [1]}, {old with prompts := [0]},
     {old with answers := []}, {old with slots := [(false,1)]},
@@ -203,26 +204,26 @@ namespace Picker
 
 -- Selecting another connection is one commit, not a preference change followed
 -- by a migration. A normal resume reads the committed pair, not the home model.
-structure Saved where
+@[coder_level 1] structure Saved where
   session : State
   model : Nat
   home : Nat
 
-def choose (s : Saved) (rev : Nat → Nat) (sources : List Discovery.Listing)
+@[coder_level 3] def choose (s : Saved) (rev : Nat → Nat) (sources : List Discovery.Listing)
     (row : Discovery.Row) (a : Attempt) : Saved :=
   if row ∈ Discovery.menu rev sources ∧ row.1.1 = a.target.identity ∧
       a.target.identity ≠ s.session.route.identity ∧ authorized s.session a then
     {s with session := step s.session a, model := row.2}
   else s
 
-theorem stale (s : Saved) (rev : Nat → Nat) (sources) (row : Discovery.Row) (a : Attempt) (h : row.1.2 ≠ rev row.1.1) :
+@[coder_level 3] theorem stale (s : Saved) (rev : Nat → Nat) (sources) (row : Discovery.Row) (a : Attempt) (h : row.1.2 ≠ rev row.1.1) :
     choose s rev sources row a = s := by
   unfold choose
   split
   · rename_i ok; exact (h (Discovery.row_origin ok.1).1).elim
   · rfl
 
-theorem unchanged (s : Saved) (rev sources row a) (h : authorized s.session a = false) :
+@[coder_level 1] theorem unchanged (s : Saved) (rev sources row a) (h : authorized s.session a = false) :
     choose s rev sources row a = s := by simp [choose, h]
 
 theorem exact_pair (s rev sources row a) (changed : choose s rev sources row a ≠ s) :
@@ -238,7 +239,7 @@ theorem exact_pair (s rev sources row a) (changed : choose s rev sources row a �
   · rename_i denied
     exact (changed (ite_eq_right denied)).elim
 
-def runs : List (List Nat) :=
+@[coder_level 3] def runs : List (List Nat) :=
   let target : Route := ⟨1, .messages, 1, false⟩
   let start : Saved := ⟨initial, 0, 0⟩
   let lists (v : Nat) : List Discovery.Listing := [⟨(0,v), some [1]⟩, ⟨(1,v), some [1]⟩]
@@ -256,7 +257,7 @@ def runs : List (List Nat) :=
 
 end Picker
 
-private def observe (cross : Bool) (s : State) (n : Nat) (keys : Keys) :=
+@[coder_level 1] private def observe (cross : Bool) (s : State) (n : Nat) (keys : Keys) :=
   let r := s.route
   let key := credential r keys
   [cross.toNat,n,key.getD 0,(messages r && key.isSome).toNat,r.options.toNat,
@@ -278,7 +279,7 @@ def providerRuns := [false,true].flatMap fun cross =>
 
 -- Responses separates the assistant text and both calls. Chat and Messages
 -- pack those calls into one assistant row. Each result occupies its own row.
-def conversionRuns :=
+@[coder_level 1] def conversionRuns :=
   let protocols := [Protocol.responses, .chat, .messages].zipIdx
   let visibleItems := convert [.user 0,.opaqueState,.image,.privateReasoning,.answer 1,.call 1,.call 2,.result 1,.result 2,.opaqueState]
   let tools := visibleItems.filterMap fun

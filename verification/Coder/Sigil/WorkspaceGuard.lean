@@ -9,27 +9,27 @@ identity is a host observation, not an assumption about filesystem isolation. -/
 namespace Coder.SigilWorkspaceGuard
 open SigilWorkspace
 
-def valid : Print := {bash := true}
+@[coder_level 0] def valid : Print := {bash := true}
 
-def invalid : List Print := [
+@[coder_level 0] def invalid : List Print := [
   {valid with bash := false}, {valid with printTask := false}, {valid with reviewed := false},
   {valid with continueChat := true}, {valid with resume := true}, {valid with fork := true},
   {valid with worktree := true}, {valid with oneHost := false}, {valid with oneHost := false},
   {valid with subcommand := true}, {valid with full := false}, {valid with limit := 65537},
   {valid with responses := false}]
 
-theorem denied : ∀ r ∈ invalid, grant (.agent r) = .none := by decide
+@[coder_level 1] theorem denied : ∀ r ∈ invalid, grant (.agent r) = .none := by decide
 
-def admission (i : Nat) (r : Print) :=
+@[coder_level 1] def admission (i : Nat) (r : Print) :=
   let ok := grant (.agent r) == .workspace
   [i, (!ok).toNat, ok.toNat, ok.toNat]
 
-def offered := attenuate (grant (.agent valid)) true
+@[coder_level 1] def offered := attenuate (grant (.agent valid)) true
 
-def live (session directory : Bool) :=
+@[coder_level 1] def live (session directory : Bool) :=
   dispatch offered (if session && directory then offered else .none)
 
-theorem changed (s d : Bool) (loss : ¬(s ∧ d)) (file : Bool) (c : Call) :
+@[coder_level 1] theorem changed (s d : Bool) (loss : ¬(s ∧ d)) (file : Bool) (c : Call) :
     live s d = .none ∧ perform (live s d) file c = .skipped := by
   cases s <;> cases d <;> cases c <;> simp_all [live, dispatch, perform, offered, attenuate, grant, valid]
 
@@ -97,7 +97,7 @@ theorem duplicate_denied (id : Nat) : duplicate id = [1,0,0,1,1] := by
 end Coder.SigilWorkspaceGuard
 
 open Coder.SigilWorkspaceGuard in
-def Coder.sigilAgentAdmission := invalid.zipIdx.map fun (r,i) => admission i r
+@[coder_level 1] def Coder.sigilAgentAdmission := invalid.zipIdx.map fun (r,i) => admission i r
 
 def Coder.sigilMoved := [SigilWorkspaceGuard.moved]
 def Coder.sigilAgentCut := (List.range 7).map fun i => SigilWorkspaceGuard.cut (i+1)

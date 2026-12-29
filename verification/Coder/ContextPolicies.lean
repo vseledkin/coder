@@ -1,42 +1,43 @@
+import Coder.System.Levels
 /-! Project accepted, closed exchanges only. Sizes exclude pinned user input and
     the generated marker field. Full raw history remains available separately. -/
 namespace Coder.ContextPolicies
 
-inductive Policy | full | marked | rolling | hybrid | selective | core
+@[coder_level 0] inductive Policy | full | marked | rolling | hybrid | selective | core
   deriving DecidableEq
 open Policy
 
-structure Exchange where
+@[coder_level 1] structure Exchange where
   prompt : Nat
   removable : Nat
   note : Option Nat
   closed : Bool := true
 
-def ask (p : Policy) (e : Exchange) : Bool :=
+@[coder_level 1] def ask (p : Policy) (e : Exchange) : Bool :=
   e.closed && p != full && p != core && (p != selective || e.prompt >= 256)
 
-def accept (p : Policy) (e : Exchange) : Bool :=
+@[coder_level 1] def accept (p : Policy) (e : Exchange) : Bool :=
   match e.note with
   | none => false
   | some size => ask p e && size < e.removable && (p != selective || 2 * size < e.removable)
 
-structure Entry where
+@[coder_level 0] structure Entry where
   user : Bool
   memory : Bool
   deriving DecidableEq
 
-def step (p : Policy) (xs : List Entry) (e : Exchange) :=
+@[coder_level 1] def step (p : Policy) (xs : List Entry) (e : Exchange) :=
   if accept p e then
     let old := if p == rolling || p == hybrid then xs.map fun x => {x with memory := false} else xs
     old ++ [⟨p == hybrid, true⟩]
   else xs ++ [⟨true, false⟩]
 
-theorem fallback (p : Policy) (xs : List Entry) (e : Exchange)
+@[coder_level 1] theorem fallback (p : Policy) (xs : List Entry) (e : Exchange)
     (h : e.closed = false ∨ e.note = none ∨ p = full ∨ p = core) :
     step p xs e = xs ++ [⟨true, false⟩] := by
   rcases h with h | h | h | h <;> cases n : e.note <;> simp_all [step, accept, ask]
 
-theorem selective_budget (e : Exchange) (h : accept selective e = true) :
+@[coder_level 1] theorem selective_budget (e : Exchange) (h : accept selective e = true) :
     256 ≤ e.prompt ∧ ∃ n, e.note = some n ∧ 2 * n < e.removable := by
   cases n : e.note <;> simp [accept, ask, n] at h ⊢ <;> grind
 
@@ -48,7 +49,7 @@ theorem hybrid_pins (es : List Exchange) (xs : List Entry) :
     rw [List.foldl_cons, ih, step]
     split <;> simp [List.map_map, Function.comp_def, List.replicate_succ]
 
-theorem replace_once (p : Policy) (xs : List Entry) (e : Exchange)
+@[coder_level 1] theorem replace_once (p : Policy) (xs : List Entry) (e : Exchange)
     (h : p = rolling ∨ p = hybrid) (a : accept p e = true) :
     (step p xs e).filter Entry.memory = [⟨p == hybrid, true⟩] := by
   rcases h with rfl | rfl <;> simp [step, a, List.filter_map, Function.comp_def]

@@ -110,16 +110,16 @@ open RewindLedger
     payload conflict.2 audit = some (edited.items ++ [.user 3]) := by
   exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-@[coder_level 1] def digits (xs : List Nat) := xs.foldl (fun n x => 10*n+x) 0
-@[coder_level 1] def encode (xs : List Item) := xs.flatMap fun x => match x with
+@[coder_level 0] def digits (xs : List Nat) := xs.foldl (fun n x => 10*n+x) 0
+@[coder_level 0] def encode (xs : List Item) := xs.flatMap fun x => match x with
   | .user n => [if n == 1 then 1 else if n == 2 then 3 else 7]
   | .tools => [4,5]
   | .answer n => [n]
-@[coder_level 1] def common : List Nat → List Nat → Nat
+@[coder_level 0] def common : List Nat → List Nat → Nat
   | a :: xs, b :: ys => if a == b then common xs ys + 1 else 0
   | _,_ => 0
 
-@[coder_level 2] def row (i stage : Nat) : List Nat :=
+@[coder_level 3] def row (i stage : Nat) : List Nat :=
   let pre := prepare i
   let (verdict,after) := control i pre
   let posted := stage >= 6
@@ -153,6 +153,6 @@ open RewindLedger
     sessions,starts,tools,tools,logSize,logSize,logSize,bill.calls,bill.calls,tools,tools,
     bill.input,bill.cached,writes,bill.output,bill.cost / 1000]
 
-@[coder_level 2] def observations := (List.range 4).flatMap fun i => (List.range 8).map (row i)
+@[coder_level 3] def observations := (List.range 4).flatMap fun i => (List.range 8).map (row i)
 end Coder.System.RewindReplay
-@[coder_level 2] def Coder.snapshotRewindJoint := Coder.System.RewindReplay.observations
+@[coder_level 3] def Coder.snapshotRewindJoint := Coder.System.RewindReplay.observations

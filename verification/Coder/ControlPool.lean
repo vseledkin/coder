@@ -1,9 +1,10 @@
+import Coder.System.Levels
 /-! Negative controls are indexed by plan position, not theorem name. A verdict
 is true only for the intended refutation. Process execution and diagnostic
 classification are observed inputs, not claims about the Lean executable. -/
 namespace Coder.ControlPool
 
-abbrev Result := Nat × Bool
+@[coder_level 0] abbrev Result := Nat × Bool
 
 -- The executor yields submission order. Compare the complete index sequence,
 -- so a duplicate cannot stand in for a missing result, even with equal counts.

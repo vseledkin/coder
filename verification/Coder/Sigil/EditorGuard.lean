@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Editor
 import Coder.Sigil.Authority
 import Coder.Hooks
@@ -8,49 +9,49 @@ or changes after the last check. A consent flag covers one connection. -/
 namespace Coder.SigilEditorGuard
 open SigilWorkspace
 
-structure Request extends SigilSession.Request where
+@[coder_level 1] structure Request extends SigilSession.Request where
   agent : Bool := true
   mcp : Bool := false
   validNames : Bool := true
   declared : Bool := true
   denyBash : Bool := false
 
-def select (r : Request) : Grant :=
+@[coder_level 1] def select (r : Request) : Grant :=
   attenuate (if r.agent && r.reviewed && r.oneHost && r.full && r.responses &&
     (0 < r.limit && r.limit ≤ 65536) && r.bash && !r.denyBash &&
     (!r.editorTools || (r.mcp && r.validNames)) then .workspace else .none) r.declared
 
-theorem consent (r : Request) : select r = .workspace ↔
+@[coder_level 1] theorem consent (r : Request) : select r = .workspace ↔
     r.declared ∧ r.agent ∧ r.reviewed ∧ r.oneHost ∧ r.full ∧ r.responses ∧
     0 < r.limit ∧ r.limit ≤ 65536 ∧ r.bash ∧ ¬r.denyBash ∧
     (¬r.editorTools ∨ (r.mcp ∧ r.validNames)) := by
   unfold select attenuate
   cases h : r.editorTools <;> split <;> simp_all [and_assoc]
 
-def agent : Request := {bash := true}
-def registered : Request := {agent with mcp := true, editorTools := true}
+@[coder_level 0] def agent : Request := {bash := true}
+@[coder_level 0] def registered : Request := {agent with mcp := true, editorTools := true}
 
-def denied : List Request := [
+@[coder_level 0] def denied : List Request := [
   {}, {mcp := true}, {agent with agent := false, mcp := true}, {agent := false, mcp := true},
   {agent with reviewed := false}, {agent with oneHost := false}, {agent with denyBash := true},
   {agent with full := false}, {agent with limit := 65537}, {agent with editorTools := true},
   {registered with validNames := false}]
 
-theorem denied_all : ∀ r ∈ denied, select r = .none := by decide
+@[coder_level 1] theorem denied_all : ∀ r ∈ denied, select r = .none := by decide
 
 -- The marker represents the published names, removed names and live socket,
 -- not merely the spelling of a server. Absent/corrupt observations cannot match.
-structure Identity where
+@[coder_level 0] structure Identity where
   sid : Nat
   project : Nat
   directory : Nat
   marker : Nat
   deriving DecidableEq
 
-def current (r : Request) (held : Identity) (seen : Option Identity) :=
+@[coder_level 1] def current (r : Request) (held : Identity) (seen : Option Identity) :=
   dispatch (select r) (if seen = some held then select r else .none)
 
-theorem same_owner (r : Request) (held : Identity) (seen : Option Identity) :
+@[coder_level 1] theorem same_owner (r : Request) (held : Identity) (seen : Option Identity) :
     current r held seen = .workspace ↔ select r = .workspace ∧ seen = some held := by
   rw [current, recheck]
   split <;> simp_all
@@ -106,7 +107,7 @@ theorem no_replay (s : SigilEditor.Chat) (r : Request) (m : Binding.Marker)
   · simp [loadAgent, h]
   · simp [loadAgent, Binding.invalid_needs_reconnect]
 
-def reopen :=
+@[coder_level 4] def reopen :=
   let first := SigilEditor.run .graph 1 [⟨1,1,.connect (some 1)⟩, ⟨1,1,.direct 1 2⟩,
     ⟨1,1,.disconnect⟩]
   let bad := loadAgent {agent with editorTools := true} .active first.chat
@@ -118,15 +119,15 @@ def reopen :=
    (grant .session == .workspace).toNat, (target == some .removed).toNat,
    (ledger (first.wire.length + chat.live.isSome.toNat)).calls]
 
-theorem predictions : reopen = [1,1,1,0,2,0,1,2] ∧
+@[coder_level 4] theorem predictions : reopen = [1,1,1,0,2,0,1,2] ∧
     changed false = [0,1,1,0,0,1,1] ∧ changed true = [1,1,1,0,0,1,1] := ⟨rfl,rfl,rfl⟩
 
 end Coder.SigilEditorGuard
 
 open Coder.SigilEditorGuard in
-def Coder.sigilEditorSelection := denied.zipIdx.map fun (r,i) =>
+@[coder_level 1] def Coder.sigilEditorSelection := denied.zipIdx.map fun (r,i) =>
   [i, (SigilEditorGuard.select r == SigilWorkspace.Grant.none).toNat,
    (SigilEditorGuard.select r == SigilWorkspace.Grant.workspace).toNat]
-def Coder.sigilEditorReopen := [SigilEditorGuard.reopen]
+@[coder_level 4] def Coder.sigilEditorReopen := [SigilEditorGuard.reopen]
 def Coder.sigilEditorChanged := [false,true].map SigilEditorGuard.changed
 def Coder.sigilEditorHook := [SigilEditorGuard.hook [(1,some false)]]

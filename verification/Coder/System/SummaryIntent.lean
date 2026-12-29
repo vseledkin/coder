@@ -19,8 +19,8 @@ open MultiWindow (Ready)
   intent : Intent
   answer : Result
 
-@[coder_level 1] def Closure.id (c : Closure) := c.intent.stamp.id
-@[coder_level 1] def Closure.block (c : Closure) := Block.part c.intent.request c.answer
+@[coder_level 0] def Closure.id (c : Closure) := c.intent.stamp.id
+@[coder_level 0] def Closure.block (c : Closure) := Block.part c.intent.request c.answer
 @[coder_level 1] def Closure.billed (c : Closure) := (debit c.answer).isSome
 @[coder_level 1] def paid (cs : List Closure) := (cs.filter Closure.billed).map Closure.id
 @[coder_level 1] def unresolved (cs : List Closure) : Billing.Unresolved :=
@@ -28,47 +28,47 @@ open MultiWindow (Ready)
     | .uncertain => some (c.intent.stamp.prompt,c.id)
     | _ => none
 
-@[coder_level 2] structure State where
+@[coder_level 1] structure State where
   joint : Joint
   closed : List Closure := []
   pending : Option Intent := none
 
-@[coder_level 2] inductive Input where
+@[coder_level 1] inductive Input where
   | submit (p : Intent)
   | callback (id : Nat) (answer : Result)
   | recover
   | span (xs : List SettledTurns.Cut)
 
-@[coder_level 2] inductive Decision where
+@[coder_level 1] inductive Decision where
   | ignore
   | refuse (q : Request)
   | reserve (p : Intent)
   | finish (c : Closure) (park : Bool)
   | span (xs : List SettledTurns.Cut)
 
-@[coder_level 2] def park := Block.span [.command .reopen none]
+@[coder_level 0] def park := Block.span [.command .reopen none]
 
-@[coder_level 2] def Decision.blocks : Decision → List Block
+@[coder_level 1] def Decision.blocks : Decision → List Block
   | .ignore | .reserve _ => []
   | .refuse q => [.refused q]
   | .finish c crash => c.block :: (if crash then [park] else [])
   | .span xs => [.span xs]
 
-@[coder_level 1] def Decision.rows : Decision → List Closure
+@[coder_level 0] def Decision.rows : Decision → List Closure
   | .finish c _ => [c]
   | _ => []
 
-@[coder_level 1] def Decision.started : Decision → List Intent
+@[coder_level 0] def Decision.started : Decision → List Intent
   | .reserve p => [p]
   | _ => []
 
-@[coder_level 2] def Decision.slot (old : Option Intent) : Decision → Option Intent
+@[coder_level 1] def Decision.slot (old : Option Intent) : Decision → Option Intent
   | .reserve p => some p
   | .finish .. => none
   | _ => old
 
 -- A prompt controls automatic retry suppression; it is never identity.
-@[coder_level 2] def fresh (s : State) (p : Intent) :=
+@[coder_level 1] def fresh (s : State) (p : Intent) :=
   decide (p.stamp.id ∉ s.closed.map Closure.id) &&
     Billing.automatic (unresolved s.closed) [p.stamp.prompt]
 
@@ -100,7 +100,7 @@ open MultiWindow (Ready)
   Ready i s.joint ∧ (s.closed.map Closure.id).Nodup ∧
   ∀ p, s.pending = some p → p.stamp.id ∉ s.closed.map Closure.id ∧ accepts s.joint p.request
 
-@[coder_level 2] def parts (b : Block) : List Block :=
+@[coder_level 0] def parts (b : Block) : List Block :=
   match b with | .part .. => [b] | _ => []
 
 @[coder_invariant, coder_level 3] def Sound (i : Nat) (s : State) (d : Decision) : Prop :=
@@ -124,10 +124,10 @@ variable {i : Nat} {s : State} {p : Intent}
   have h := ok.2.2 p slot
   exact ⟨h.1,SummarySequence.authorized (a := .uncertain) (q := p.request) h.2⟩
 
-@[coder_level 3] theorem stutter (s : State) : applyDecision s .ignore = s := by
+@[coder_level 1] theorem stutter (s : State) : applyDecision s .ignore = s := by
   simp [applyDecision,Decision.blocks,Decision.rows,Decision.slot]
 
-@[coder_level 3] theorem idle (ok : Valid i s) : Sound i s .ignore := by
+@[coder_level 1] theorem idle (ok : Valid i s) : Sound i s .ignore := by
   unfold Sound; rw [stutter]
   exact ⟨trivial,ok,by simp [Decision.started,Decision.rows,Decision.slot],rfl⟩
 
@@ -202,7 +202,7 @@ variable {i : Nat} {s : State} {p : Intent}
   | [] => True
   | a :: xs => Admissible s a ∧ Legal (step s a) xs
 
-@[coder_invariant, coder_level 4] def Audit (i : Nat) (s t : State) (ds : List Decision) : Prop :=
+@[coder_invariant, coder_level 3] def Audit (i : Nat) (s t : State) (ds : List Decision) : Prop :=
   let bs := ds.flatMap Decision.blocks
   let cs := ds.flatMap Decision.rows
   Run s.joint bs ∧ Valid i t ∧ t.joint = bs.foldl SummarySequence.next s.joint ∧
@@ -214,7 +214,7 @@ variable {xs ys : List Input}
 
 -- Prefixes need not be closed. Every accepted submission is represented
 -- in order, either by one immutable closure or the single remaining debt.
-@[coder_level 4] theorem history (ok : Valid i s) (legal : Legal s xs) :
+@[coder_level 3] theorem history (ok : Valid i s) (legal : Legal s xs) :
     Audit i s (execute s xs) (trace s xs) := by
   induction xs generalizing s with
   | nil => exact ⟨trivial,ok,rfl,by simp [trace,execute],by simp [trace,execute],rfl⟩
@@ -236,19 +236,19 @@ variable {xs ys : List Input}
     · change d.blocks.flatMap parts = d.rows.map Closure.block at proj
       rw [proj]; exact congrArg (List.append _) paidRows
 
-@[coder_level 3] theorem split (s : State) (xs ys : List Input) :
+@[coder_level 2] theorem split (s : State) (xs ys : List Input) :
     Legal s (xs ++ ys) ↔ Legal s xs ∧ Legal (execute s xs) ys := by
   induction xs generalizing s with
   | nil => simp [Legal,execute]
   | cons a xs ih => simp only [List.cons_append,Legal,ih,execute,List.foldl_cons,and_assoc]
 
-@[coder_level 3] theorem split_trace (s : State) (xs ys : List Input) :
+@[coder_level 2] theorem split_trace (s : State) (xs ys : List Input) :
     trace s (xs ++ ys) = trace s xs ++ trace (execute s xs) ys := by
   induction xs generalizing s with
   | nil => rfl
   | cons a xs ih => simp only [List.cons_append,trace,ih]; rfl
 
-@[coder_level 4] theorem accounting (ok : Valid i s) (legal : Legal s xs) :
+@[coder_level 3] theorem accounting (ok : Valid i s) (legal : Legal s xs) :
     let t := execute s xs
     let bs := (trace s xs).flatMap Decision.blocks
     MultiWindow.Effect i s.joint t.joint (bs.flatMap Block.billed) (bs.flatMap Block.turns)
@@ -260,9 +260,9 @@ variable {xs ys : List Input}
   · unfold t; rw [final]; exact SummarySequence.history ok.1 run
   · unfold t; rw [final]; exact (SummarySequence.ledger ok.1 run).2.2.1
 
-@[coder_level 3] def idOf (p : Intent) := p.stamp.id
+@[coder_level 0] def idOf (p : Intent) := p.stamp.id
 
-@[coder_level 3] theorem distinct (ok : Valid i s) :
+@[coder_level 1] theorem distinct (ok : Valid i s) :
     (s.closed.map Closure.id ++ s.pending.toList.map idOf).Nodup := by
   cases h : s.pending with
   | none => simpa using ok.2.1
@@ -272,19 +272,19 @@ variable {xs ys : List Input}
     have e : y = p.stamp.id := by simpa [idOf] using hy
     exact (ok.2.2 p h).1 ((eq.trans e) ▸ mem)
 
-@[coder_level 4] theorem fresh_ids (ok : Valid i s) (legal : Legal s xs) :
+@[coder_level 2] theorem fresh_ids (ok : Valid i s) (legal : Legal s xs) :
     (s.closed.map Closure.id ++ (s.pending.toList ++ (trace s xs).flatMap Decision.started).map idOf).Nodup := by
   obtain ⟨_,valid,_,book,order,_⟩ := history ok legal
   have h := distinct valid
   rw [book,List.map_append,List.append_assoc] at h
   rw [order,List.map_append,List.map_map]; exact h
 
-@[coder_level 3] theorem frozen (slot : s.pending = some p) (q : Intent)
+@[coder_level 1] theorem frozen (slot : s.pending = some p) (q : Intent)
     (span : List SettledTurns.Cut) :
     step s (.submit q) = s ∧ step s (.span span) = s := by
   simp [step,select,slot,stutter]
 
-@[coder_level 3] theorem mismatch (s : State) (id : Nat) (a : Result)
+@[coder_level 1] theorem mismatch (s : State) (id : Nat) (a : Result)
     (wrong : ∀ p, s.pending = some p → id ≠ p.stamp.id) :
     select s (.callback id a) = .ignore ∧ step s (.callback id a) = s := by
   cases h : s.pending with
@@ -296,7 +296,7 @@ variable {xs ys : List Input}
       ⟨SummaryCut.settle s.joint a,s.closed ++ [⟨p,a⟩],none⟩ := by
   simp [step,select,slot,applyDecision,Decision.blocks,Decision.slot,Decision.rows,Closure.block,SummarySequence.next]
 
-@[coder_level 4] theorem stale (ok : Valid i s) (legal : Legal s xs)
+@[coder_level 2] theorem stale (ok : Valid i s) (legal : Legal s xs)
     (id : Nat) (old : id ∈ s.closed.map Closure.id) (a : Result) :
     let t := execute s xs
     select t (.callback id a) = .ignore ∧ step t (.callback id a) = t ∧
@@ -313,10 +313,10 @@ variable {xs ys : List Input}
 -- Debit rows retain the billing ID alongside the actual receipt. On a
 -- legal run their second projection is exactly the ordered *summary*
 -- substream, distinct from the ledger which also includes spans.
-@[coder_level 2] def charges (cs : List Closure) : List (Nat × Session.Receipt) :=
+@[coder_level 1] def charges (cs : List Closure) : List (Nat × Session.Receipt) :=
   cs.filterMap fun c => (debit c.answer).map fun r => (c.id,r)
 
-@[coder_level 2] theorem rows_exact (cs : List Closure) :
+@[coder_level 1] theorem rows_exact (cs : List Closure) :
     (charges cs).map Prod.fst = paid cs ∧
     (charges cs).map Prod.snd = (cs.map Closure.block).flatMap Block.billed := by
   induction cs with
@@ -328,7 +328,7 @@ variable {xs ys : List Input}
       cases a <;> simp [charges,paid,List.filter_cons,Closure.billed,Closure.block,Block.billed,debit] at ids rs ⊢ <;>
         exact ⟨ids,rs⟩
 
-@[coder_level 4] theorem paid_order (ok : Valid i s) (legal : Legal s xs) :
+@[coder_level 3] theorem paid_order (ok : Valid i s) (legal : Legal s xs) :
     let t := execute s xs
     let ds := trace s xs
     let cs := ds.flatMap Decision.rows
@@ -383,7 +383,7 @@ variable {xs ys : List Input}
     change State.mk (MultiWindow.step t.joint (.boundary .reopen none)) (t.closed ++ []) t.pending = t
     rw [again,List.append_nil]
 
-@[coder_level 4] theorem crash_sticky (ok : Valid i s) (slot : s.pending = some p)
+@[coder_level 3] theorem crash_sticky (ok : Valid i s) (slot : s.pending = some p)
     (legal : Legal (step s .recover) xs) :
     let t := execute (step s .recover) xs
     p.stamp.id ∈ paid t.closed ∧ (p.stamp.prompt,p.stamp.id) ∈ unresolved t.closed ∧
@@ -407,7 +407,7 @@ variable {xs ys : List Input}
 
 -- No valid closure (not even an unsent/rejected one) can ever be
 -- revived. Subsequent callback payloads may be different.
-@[coder_level 4] theorem duplicate (ok : Valid i s) (slot : s.pending = some p) (a b : Result)
+@[coder_level 2] theorem duplicate (ok : Valid i s) (slot : s.pending = some p) (a b : Result)
     (legal : Legal (step s (.callback p.stamp.id a)) xs) :
     let t := execute (step s (.callback p.stamp.id a)) xs
     select t (.callback p.stamp.id b) = .ignore ∧ step t (.callback p.stamp.id b) = t := by
@@ -418,7 +418,7 @@ variable {xs ys : List Input}
   have reject := stale valid legal _ closed b
   exact ⟨reject.1,reject.2.1⟩
 
-@[coder_level 4] theorem suppress (ok : Valid i s) (slot : s.pending = some p)
+@[coder_level 3] theorem suppress (ok : Valid i s) (slot : s.pending = some p)
     (legal : Legal (step s .recover) xs) (q : Intent) (same : q.stamp.prompt = p.stamp.prompt) :
     let t := execute (step s .recover) xs
     select t (.submit q) ≠ .reserve q ∧
@@ -441,7 +441,7 @@ variable {xs ys : List Input}
 -- A previously observed but non-durable answer cannot authorize a free
 -- closure at the outstanding cut. Link the same saved stamp to the
 -- SummaryAttempts single-intent disk and SummaryGoal's original goal.
-@[coder_level 4] theorem durable (ok : Valid i s) (slot : s.pending = some p)
+@[coder_level 3] theorem durable (ok : Valid i s) (slot : s.pending = some p)
     {m : Compaction.Meter} (link : SummaryCut.Linked m s.joint)
     {g : Goal.State} (goal : s.joint.localState.goal = some g) (prior : Bool)
     (observed : Option Billing.Outcome) :
@@ -464,7 +464,7 @@ variable {xs ys : List Input}
 
 -- Any prefix may end with an outstanding slot. The sequence prefix
 -- does not hide this obligation or presume a later successful response.
-@[coder_level 4] theorem partial_run (ok : Valid i s) (legal : Legal s (xs ++ ys)) :
+@[coder_level 3] theorem partial_run (ok : Valid i s) (legal : Legal s (xs ++ ys)) :
     let t := execute s xs
     let ds := trace s xs
     let bs := ds.flatMap Decision.blocks
@@ -510,7 +510,7 @@ variable {xs ys : List Input}
 -- At each actual admission site: owner readiness is inherited from the
 -- run, not sufficient authority. Admission checks, unused ID, idle slot
 -- and no unresolved prompt are all required separately.
-@[coder_level 4] theorem reservation (ok : Valid i s) (legal : Legal s (xs ++ .submit p :: ys))
+@[coder_level 3] theorem reservation (ok : Valid i s) (legal : Legal s (xs ++ .submit p :: ys))
     (hit : select (execute s xs) (.submit p) = .reserve p) :
     let u := execute s xs
     Ready i u.joint ∧ u.pending = none ∧ p.request.checks ∧ Lifecycle.active u.joint.localState ∧
@@ -527,16 +527,16 @@ variable {xs ys : List Input}
 
 namespace Demo
 
-@[coder_level 1] def ticket (id time prompt : Nat) : Intent := ⟨⟨id,time,prompt⟩,⟨none,true⟩⟩
-@[coder_level 1] def first := ticket 71 20 9
-@[coder_level 1] def second := ticket 72 23 9
-@[coder_level 1] def third := ticket 73 27 9
-@[coder_level 1] def reuse := ticket 71 99 15
-@[coder_level 1] def suppressed := ticket 74 29 9
-@[coder_level 1] def freshPrompt := ticket 75 31 10
-@[coder_level 1] def receipt : Session.Receipt :=
+@[coder_level 0] def ticket (id time prompt : Nat) : Intent := ⟨⟨id,time,prompt⟩,⟨none,true⟩⟩
+@[coder_level 0] def first := ticket 71 20 9
+@[coder_level 0] def second := ticket 72 23 9
+@[coder_level 0] def third := ticket 73 27 9
+@[coder_level 0] def reuse := ticket 71 99 15
+@[coder_level 0] def suppressed := ticket 74 29 9
+@[coder_level 0] def freshPrompt := ticket 75 31 10
+@[coder_level 0] def receipt : Session.Receipt :=
   ⟨some ⟨10,3,0,0⟩,some 2,some 1000,.progress,none,true⟩
-@[coder_level 1] def answer : Result := .response receipt false
+@[coder_level 0] def answer : Result := .response receipt false
 @[coder_level 1] def seed : State := {joint := AccountedGoal.start 17}
 @[coder_level 1] def start : Input :=
   .span [.command (.command (.replace ⟨5,6⟩ (some 30) .plain) {}) none]
@@ -547,10 +547,10 @@ namespace Demo
   .submit {first with request := ⟨none,false⟩},.submit first,.callback 72 answer,
   .callback 71 .rejected,.submit reuse,.submit second,.callback 71 answer,.callback 72 answer,
   .callback 72 .uncertain,.submit third,.submit freshPrompt,clear,.callback 72 answer]
-@[coder_level 1] def pending := execute seed events
+@[coder_level 3] def pending := execute seed events
 @[coder_level 1] def suffix : List Input := [.recover,.callback 73 answer,.recover,resume,
   .submit suppressed,.submit {freshPrompt with request := ⟨some 99,true⟩},.submit freshPrompt]
-@[coder_level 1] def final := execute pending suffix
+@[coder_level 3] def final := execute pending suffix
 
 @[coder_level 3] theorem seed_valid : Valid 17 seed := initial (MultiWindow.initial 17) rfl rfl
 
@@ -561,7 +561,7 @@ namespace Demo
   · change Legal pending suffix
     simp only [suffix,resume,Legal,Admissible,true_and,SettledTurns.Schedule,SettledTurns.Cut.allowed] <;> simp
 
-@[coder_level 4] theorem partial_witness :
+@[coder_level 3] theorem partial_witness :
     Valid 17 pending ∧ pending.pending = some third ∧
     (trace seed events).flatMap Decision.started = [first,second,third] ∧
     pending.closed = [⟨first,.rejected⟩,⟨second,answer⟩] ∧ paid pending.closed = [72] ∧
@@ -571,7 +571,7 @@ namespace Demo
   have ok : Valid 17 pending := (history seed_valid ((split ..).mp legal).1).2.1
   exact ⟨ok,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-@[coder_level 4] theorem recovered_witness :
+@[coder_level 3] theorem recovered_witness :
     let crashed := step pending .recover
     let back := step crashed resume
     crashed.joint.localState.goal = some ⟨5,.usageLimited,some 30,9,1⟩ ∧
@@ -592,7 +592,7 @@ namespace Demo
 
 -- Same prompt and different ID may follow a certified rejection. Changed
 -- time and prompt cannot make an already-closed billing identity fresh.
-@[coder_level 4] theorem identity_witness :
+@[coder_level 3] theorem identity_witness :
     let openGoal := step seed start
     let waiting := step openGoal (.submit first)
     let released := step waiting (.callback 71 .rejected)

@@ -67,11 +67,11 @@ open Lifecycle AccountedGoal
       [t.rooms[0]?.getD 0,t.rooms[1]?.getD 0,t.journal,(graph && t.first.isSome).toNat] ++ before
     row :: rows graph (n+1) final t.journal xs
 
-@[coder_level 4] def attempts : List Proposal :=
+@[coder_level 1] def attempts : List Proposal :=
   [⟨none,.command (.replace ⟨1,13⟩ (some 135) .plain) {}⟩,⟨none,.dispatch true⟩,
    ⟨none,.reply ⟨⟨17,1,1,1⟩,GoalResume.billed .pause 1⟩⟩,⟨none,.command .clear {}⟩]
 
-@[coder_level 4] theorem witnesses :
+@[coder_level 3] theorem witnesses :
     let t := attempts.foldl advance (start 17)
     let cmd := Command.replace ⟨2,11⟩ (some 90) .plain
     Reachable (AccountedGoal.system 17) t ∧ t.localState.goal = none ∧

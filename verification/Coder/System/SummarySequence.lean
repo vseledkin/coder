@@ -11,14 +11,14 @@ open AccountedGoal (Joint)
 open SummaryCut (Result settle debit)
 open SettledTurns (Cut Schedule)
 
-@[coder_level 2] structure Request where
+@[coder_level 1] structure Request where
   cap : Option Nat
   checks : Bool
 
 @[coder_level 3] def accepts (s : Joint) (q : Request) : Bool :=
   q.checks && Lifecycle.active s.localState && AccountedGoal.allowed s.meter q.cap
 
-@[coder_level 2] inductive Block where
+@[coder_level 1] inductive Block where
   | span (xs : List Cut)
   | part (q : Request) (answer : Result)
   | refused (q : Request)
@@ -35,12 +35,12 @@ open SettledTurns (Cut Schedule)
   | .part _ a => settle s a
   | .refused _ => s
 
-@[coder_level 2] def Block.billed : Block → List Session.Receipt
+@[coder_level 1] def Block.billed : Block → List Session.Receipt
   | .span xs => xs.flatMap Cut.billed
   | .part _ a => (debit a).toList
   | .refused _ => []
 
-@[coder_level 2] def Block.turns : Block → List Lifecycle.Key
+@[coder_level 0] def Block.turns : Block → List Lifecycle.Key
   | .span xs => xs.flatMap Cut.turns
   | _ => []
 
@@ -66,7 +66,7 @@ variable {s : Joint} {i : Nat} {xs ys : List Block} {q : Request} {a : Result}
   have e := (SummaryCut.bridge ok a).1
   cases eq : debit a <;> simp [eq,SummaryCut.other,live] at e ⊢ <;> exact e
 
-@[coder_level 4] theorem history (ok : Ready i s) (run : Run s xs) :
+@[coder_level 3] theorem history (ok : Ready i s) (run : Run s xs) :
     Effect i s (xs.foldl next s) (xs.flatMap Block.billed) (xs.flatMap Block.turns)
       (outsideUnits s xs) := by
   induction xs generalizing s with
@@ -85,7 +85,7 @@ variable {s : Joint} {i : Nat} {xs ys : List Block} {q : Request} {a : Result}
         Nat.zero_add] using join e (ih e.1 later)
     | refused q => exact ih ok later
 
-@[coder_level 4] theorem ledger (ok : Ready i s) (run : Run s xs) :
+@[coder_level 3] theorem ledger (ok : Ready i s) (run : Run s xs) :
     let t := xs.foldl next s
     let rs := xs.flatMap Block.billed
     Ready i t ∧ (xs.flatMap Block.turns).Nodup ∧
@@ -104,13 +104,13 @@ variable {s : Joint} {i : Nat} {xs ys : List Block} {q : Request} {a : Result}
   · refine and_congr_right fun _ => ⟨fun h r mem => h r.call (List.mem_map_of_mem mem),?_⟩
     intro h c mem; obtain ⟨r,member,rfl⟩ := List.mem_map.mp mem; exact h r member
 
-@[coder_level 3] theorem split (s : Joint) (xs ys : List Block) :
+@[coder_level 2] theorem split (s : Joint) (xs ys : List Block) :
     Run s (xs ++ ys) ↔ Run s xs ∧ Run (xs.foldl next s) ys := by
   induction xs generalizing s with
   | nil => simp [Run]
   | cons b bs ih => simp only [List.cons_append,Run,List.foldl_cons,ih,and_assoc]
 
-@[coder_level 4] theorem replay (ok : Ready i s) (run : Run s (xs ++ ys))
+@[coder_level 3] theorem replay (ok : Ready i s) (run : Run s (xs ++ ys))
     (j : Job) (old : j.token ∈ xs.flatMap Block.turns) :
     let t := (xs ++ ys).foldl next s
     admit t j = none ∧ step t (.turn j) = t ∧ receipts t (.turn j) = [] ∧ keys t (.turn j) = [] := by
@@ -120,7 +120,7 @@ variable {s : Joint} {i : Nat} {xs ys : List Block} {q : Request} {a : Result}
   have deny := stale (j := j) (((history ok run).2.2.2.2.2.2 j.token mem).2.2)
   exact ⟨deny,ignored deny⟩
 
-@[coder_level 4] theorem unknown (ok : Ready i s) (run : Run s xs)
+@[coder_level 3] theorem unknown (ok : Ready i s) (run : Run s xs)
     (mem : Block.part q .uncertain ∈ xs) :
     let t := xs.foldl next s
     t.meter.bill.complete = false ∧ t.meter.bill.priced = false ∧

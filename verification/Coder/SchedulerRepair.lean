@@ -1,42 +1,43 @@
+import Coder.System.Levels
 /-! Sequential specification of the scheduler's atomic operations. The probe
 also checks outcome invariants across racing threads; this is not a proof of
 an OS scheduler or of all possible concurrent executions. -/
 namespace Coder.SchedulerRepair
 
-abbrev Lease := Nat × Nat
-structure State where
+@[coder_level 0] abbrev Lease := Nat × Nat
+@[coder_level 1] structure State where
   ready : List Lease := []
   running : List Lease := []
   retired : List Nat := []
   events : List Nat := []
 
-def add (s : State) (id : Nat) : State :=
+@[coder_level 1] def add (s : State) (id : Nat) : State :=
   if (s.ready ++ s.running).any (·.1 == id) || s.retired.contains id then s
   else {s with ready := s.ready ++ [(id,1)]}
 
-def claim (s : State) : State :=
+@[coder_level 1] def claim (s : State) : State :=
   match s.ready with
   | [] => s
   | t :: rest => {s with ready := rest, running := t :: s.running}
 
-def retry (s : State) (t : Lease) : State :=
+@[coder_level 1] def retry (s : State) (t : Lease) : State :=
   if s.running.contains t then
     {s with running := s.running.erase t, ready := s.ready ++ [(t.1,t.2+1)]}
   else s
 
-def settle (s : State) (id tag : Nat) : State :=
+@[coder_level 1] def settle (s : State) (id tag : Nat) : State :=
   { ready := s.ready.filter (·.1 != id), running := s.running.filter (·.1 != id),
     retired := id :: s.retired, events := s.events ++ [10*id+tag] }
 
-def cancel (s : State) (id : Nat) : State :=
+@[coder_level 1] def cancel (s : State) (id : Nat) : State :=
   if (s.ready ++ s.running).any (·.1 == id) then settle s id 2 else s
 
-def finish (s : State) (t : Lease) : State :=
+@[coder_level 1] def finish (s : State) (t : Lease) : State :=
   if s.running.contains t then settle s t.1 1 else s
 
-def drain (s : State) : State := {s with events := []}
+@[coder_level 1] def drain (s : State) : State := {s with events := []}
 
-theorem stale (s : State) (t : Lease) (h : t ∉ s.running) :
+@[coder_level 1] theorem stale (s : State) (t : Lease) (h : t ∉ s.running) :
     finish s t = s ∧ retry s t = s := by simp [finish,retry,h]
 
 theorem once (s : State) (id tag n : Nat) :
@@ -48,8 +49,8 @@ theorem retired (s : State) (id tag : Nat) :
     add (drain (settle s id tag)) id = drain (settle s id tag) := by
   simp [add, drain, settle]
 
-def queue (ids : List Nat) := ids.foldl add ({} : State)
-def ids (s : State) := s.ready.map Prod.fst
+@[coder_level 1] def queue (ids : List Nat) := ids.foldl add ({} : State)
+@[coder_level 0] def ids (s : State) := s.ready.map Prod.fst
 def observations :=
   let a := claim (queue [4])
   let b := claim (retry a (4,1))

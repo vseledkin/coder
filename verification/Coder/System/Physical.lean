@@ -7,7 +7,7 @@ A tool reply permits a new *attempt*, not a prepaid continuation. -/
 namespace Coder.System.Physical
 open Exchanges
 
-@[coder_level 1] structure Stamp where
+@[coder_level 0] structure Stamp where
   turn : Lifecycle.Key
   serial : Nat
   deriving DecidableEq
@@ -20,24 +20,24 @@ open Exchanges
   phase : Phase := .ready
   estimated : Bool := false
 
-@[coder_level 1] def stamp (s : State) : Stamp := ⟨s.turn,s.data.meter.bill.calls + 1⟩
+@[coder_level 0] def stamp (s : State) : Stamp := ⟨s.turn,s.data.meter.bill.calls + 1⟩
 
-@[coder_level 1] inductive Event where
+@[coder_level 0] inductive Event where
   | ask (enabled : Bool)
   | callback (tag : Stamp) (p : Packet)
   | stop
 
-@[coder_level 1] inductive Effect where
+@[coder_level 0] inductive Effect where
   | send (tag : Stamp)
   | post (tag : Stamp) (p : Packet)
   | park
   | refuse
 
-@[coder_level 2] def admit (cap : Option Nat) (s : State) (enabled : Bool) :=
+@[coder_level 3] def admit (cap : Option Nat) (s : State) (enabled : Bool) :=
   enabled && s.phase == .ready && s.data.goal.status == .active &&
     AccountedGoal.allowed s.data.meter cap
 
-@[coder_level 2] def record (s : State) (p : Packet) : State :=
+@[coder_level 3] def record (s : State) (p : Packet) : State :=
   let t := pay s.data p
   {s with
     data := t, estimated := s.estimated || !p.receipt.cacheMeasured || p.receipt.amount.isNone,
@@ -105,15 +105,15 @@ open Exchanges
         exact ⟨h,ok.1,by simp⟩
       · obtain ⟨rfl,rfl⟩ := Prod.mk.inj step; exact ⟨trivial,ok⟩
 
-@[coder_level 1] def packet : Effect → Option Packet
+@[coder_level 0] def packet : Effect → Option Packet
   | .post _ p => some p
   | _ => none
 
-@[coder_level 1] def launched : Effect → Option Stamp
+@[coder_level 0] def launched : Effect → Option Stamp
   | .send k => some k
   | _ => none
 
-@[coder_level 1] def paid : Effect → Option Stamp
+@[coder_level 0] def paid : Effect → Option Stamp
   | .post k _ => some k
   | _ => none
 
@@ -121,7 +121,7 @@ open Exchanges
 
 @[coder_level 1] def estimate (p : Packet) := !p.receipt.cacheMeasured || p.receipt.amount.isNone
 
-@[coder_level 2] abbrev Run (cap : Option Nat) := Execution (machine cap) (fun e => [e.2])
+@[coder_level 3] abbrev Run (cap : Option Nat) := Execution (machine cap) (fun e => [e.2])
 
 variable {cap : Option Nat} {s t : State} {xs : List Effect}
 
@@ -171,7 +171,7 @@ variable {cap : Option Nat} {s t : State} {xs : List Effect}
           simp [debt,launched,paid,h.1,h.2,order]
       · obtain ⟨rfl,rfl⟩ := Prod.mk.inj step; exact ⟨legal,eq,id,est,order,closed⟩
 
-@[coder_level 3] theorem serials (run : Run cap s xs t) :
+@[coder_level 2] theorem serials (run : Run cap s xs t) :
     (xs.filterMap paid).map Stamp.serial =
       List.range' (s.data.meter.bill.calls + 1) (xs.filterMap packet).length := by
   induction run with
@@ -238,7 +238,7 @@ variable {cap : Option Nat} {s t : State} {xs : List Effect}
     omega
   simp [perform,different]
 
-@[coder_level 3] theorem stopped (run : Run cap s xs t)
+@[coder_level 2] theorem stopped (run : Run cap s xs t)
     (start : s.data.goal.status = .active ∨ s.phase = .closed)
     (off : t.data.goal.status ≠ .active) : t.phase = .closed := by
   induction run with

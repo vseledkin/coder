@@ -8,18 +8,18 @@ at zero, so only the response threshold can cause a progress reminder. -/
 namespace Coder.SigilJoint
 open SigilProgress
 
-inductive Socket | acknowledged | continued | unacknowledged
+@[coder_level 0] inductive Socket | acknowledged | continued | unacknowledged
   deriving DecidableEq
 
-def events (socket : Socket) : List Steering.Event :=
+@[coder_level 1] def events (socket : Socket) : List Steering.Event :=
   let sends := SigilQueue.initial.2.map (fun _ => Steering.Event.send)
   match socket with
   | .acknowledged => sends ++ [.ack true, .ack false, .ack true]
   | .continued => SigilQueue.events
   | .unacknowledged => sends
 
-def chain (socket : Socket) := Steering.run (events socket)
-def steered (socket : Socket) := Steering.consumed (chain socket) true
+@[coder_level 2] def chain (socket : Socket) := Steering.run (events socket)
+@[coder_level 2] def steered (socket : Socket) := Steering.consumed (chain socket) true
 def ordinary (socket : Socket) := (SigilQueue.drain 2 (Steering.returned (chain socket) true)).1
 
 -- Wire positions distinguish the two As. Even accepted positions fall back

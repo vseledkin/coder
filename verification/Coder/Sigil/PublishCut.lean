@@ -9,19 +9,19 @@ open SigilLease
 
 -- Successful usage events. The fixture reports no price; a measured zero
 -- cache read is distinct from missing telemetry. No rates are inferred.
-structure Receipt where
+@[coder_level 0] structure Receipt where
   id : Nat
   input : Nat
   cached : Option Nat
   output : Nat
   cost : Option Nat
 
-structure Turn where
+@[coder_level 0] structure Turn where
   prompt : Nat
   answer : Nat
   receipt : Receipt
 
-structure Task where
+@[coder_level 1] structure Task where
   key : Nat
   disk : Disk := {}
   usage : List Receipt := []
@@ -30,7 +30,7 @@ structure Task where
   -- Only the external observer retains the physical requests.
   wire : List (Nat × History) := []
 
-inductive Boundary | interrupt | publish
+@[coder_level 0] inductive Boundary | interrupt | publish
 
 def invoke (s : Task) (t : Turn) (boundary : Boundary) : Nat × Task :=
   let owner := (start {disk := s.disk} t.prompt).2
@@ -44,7 +44,7 @@ def invoke (s : Task) (t : Turn) (boundary : Boundary) : Nat × Task :=
 
 -- Across any number of fresh processes, only turns reaching publication
 -- contribute results, in order. Reopening never fills a gap in the log.
-theorem no_fabricated_publications (s : Task) (runs : List (Turn × Boundary)) :
+@[coder_level 2] theorem no_fabricated_publications (s : Task) (runs : List (Turn × Boundary)) :
     (runs.foldl (fun task r => (invoke task r.1 r.2).2) s).results =
       s.results ++ runs.filterMap (fun (t, b) => match b with
         | .interrupt => none
@@ -58,7 +58,7 @@ theorem no_fabricated_publications (s : Task) (runs : List (Turn × Boundary)) :
 
 @[coder_level 0] def postings (s : Task) (id : Nat) := (s.usage.map (·.id)).count id
 
-theorem resumed_transaction (s : Task) (first next : Turn)
+@[coder_level 4] theorem resumed_transaction (s : Task) (first next : Turn)
     (fresh : postings s first.receipt.id = 0) (distinct : first.receipt.id ≠ next.receipt.id) :
     let cut := invoke s first .interrupt
     let resumed := invoke cut.2 next .publish
@@ -82,7 +82,7 @@ theorem resumed_transaction (s : Task) (first next : Turn)
 
 -- Exit, calls/items/results at the cut, total sends, resumed input length,
 -- original ID postings, all usage events, all results and final item count.
-def row (key : Nat) (first next : Turn) : List Nat :=
+@[coder_level 4] def row (key : Nat) (first next : Turn) : List Nat :=
   let (exit, cut) := invoke {key} first .interrupt
   let done := (invoke cut next .publish).2
   [exit, cut.disk.modelCalls, cut.disk.transcript.length, cut.results.length,
@@ -93,5 +93,5 @@ def row (key : Nat) (first next : Turn) : List Nat :=
 end Coder.SigilPublishCut
 
 -- One contract shared by both controls; identities are synthetic.
-def Coder.sigilPublishCut : List (List Nat) :=
+@[coder_level 4] def Coder.sigilPublishCut : List (List Nat) :=
   [SigilPublishCut.row 7 ⟨10, 20, ⟨1, 40, some 8, 2, none⟩⟩ ⟨30, 40, ⟨2, 40, some 0, 2, none⟩⟩]

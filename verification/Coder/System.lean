@@ -1,3 +1,4 @@
+import Coder.System.Focus
 import Coder.System.RewindLedger
 import Coder.System.RewindReplay
 import Coder.System.ReceiptWriter
@@ -69,9 +70,9 @@ import Coder.System.Hierarchy
 one goal run. This model deliberately has no shared external effects. -/
 namespace Coder.System
 
-abbrev Profile := Nat → Session.Config
+@[coder_level 0] abbrev Profile := Nat → Session.Config
 
-def localMachine (p : Profile) (i : Nat) := Session.machine {(p i) with owner := i}
+@[coder_level 3] def localMachine (p : Profile) (i : Nat) := Session.machine {(p i) with owner := i}
 
 def foreground (p : Profile) := interleave (localMachine p)
 

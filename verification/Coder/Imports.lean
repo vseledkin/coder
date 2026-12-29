@@ -1,8 +1,9 @@
+import Coder.System.Levels
 /- Deduplication of imported snapshots. The input is already decoded and
    grouped by rollout or message/request ID. none denotes incomplete counts. -/
 namespace Coder.Imports
 
-structure Counters where
+@[coder_level 0] structure Counters where
   input : Nat
   read : Nat
   write : Nat
@@ -10,21 +11,21 @@ structure Counters where
   deriving DecidableEq
 
 -- Interpret the same two decisions as Boolean operations and as Rust expressions.
-def repeatRule {α : Type} (both : α → α → α) (known same : α) := both known same
-def replaceRule {α : Type} (either : α → α → α) (neg : α → α) (old new : α) :=
+@[coder_level 0] def repeatRule {α : Type} (both : α → α → α) (known same : α) := both known same
+@[coder_level 0] def replaceRule {α : Type} (either : α → α → α) (neg : α → α) (old new : α) :=
   either (neg old) new
 
-def repeated (prev now : Option Counters) : Bool :=
+@[coder_level 1] def repeated (prev now : Option Counters) : Bool :=
   repeatRule (· && ·) prev.isSome (decide (prev = now))
 
-def revise (prev now : Option Counters) : Option Counters :=
+@[coder_level 1] def revise (prev now : Option Counters) : Option Counters :=
   if replaceRule (· || ·) (!·) prev.isSome now.isSome then now else prev
 
-theorem duplicate_iff (a b : Option Counters) :
+@[coder_level 1] theorem duplicate_iff (a b : Option Counters) :
     repeated a b = true ↔ ∃ c, a = some c ∧ b = some c := by
   cases a <;> cases b <;> simp [repeated, repeatRule, eq_comm]
 
-theorem latest (a : Option Counters) (c : Counters) : revise a (some c) = some c := by
+@[coder_level 1] theorem latest (a : Option Counters) (c : Counters) : revise a (some c) = some c := by
   simp [revise, replaceRule]
 
 theorem last_complete (xs : List (Option Counters)) (start : Option Counters) :
@@ -38,25 +39,25 @@ theorem last_complete (xs : List (Option Counters)) (start : Option Counters) :
       simp only [List.foldl_cons, latest, ih]
       cases h : tail.filterMap id <;> simp [h, List.getLast?_cons]
 
-structure State where
+@[coder_level 1] structure State where
   last : Option Counters := none
   calls : Nat := 0
   input : Nat := 0
   output : Nat := 0
 
 -- The additive calculation applies to validated, nondecreasing counters.
-def step (s : State) (c : Counters) : State :=
+@[coder_level 1] def step (s : State) (c : Counters) : State :=
   if repeated s.last (some c) then s else
     let old := s.last.getD ⟨0,0,0,0⟩
     ⟨some c, s.calls + 1, s.input + (c.input - old.input), s.output + (c.output - old.output)⟩
 
-theorem idempotent (s : State) (c : Counters) : step (step s c) c = step s c := by
+@[coder_level 1] theorem idempotent (s : State) (c : Counters) : step (step s c) c = step s c := by
   unfold step
   split
   · simp
   · simp [repeated, repeatRule]
 
-theorem conserved (s : State) (c : Counters)
+@[coder_level 1] theorem conserved (s : State) (c : Counters)
     (hi : s.input = (s.last.getD ⟨0,0,0,0⟩).input)
     (ho : s.output = (s.last.getD ⟨0,0,0,0⟩).output)
     (i : s.input ≤ c.input) (o : s.output ≤ c.output) :
@@ -71,7 +72,7 @@ theorem conserved (s : State) (c : Counters)
     omega
 
 -- Each fixture uses one session with no price for its model.
-private def row (calls input output : Nat) := [calls, input, output, calls, 1]
+@[coder_level 0] private def row (calls input output : Nat) := [calls, input, output, calls, 1]
 
 def runs : List (List Nat) :=
   let a : Counters := ⟨20,3,2,1⟩
@@ -84,7 +85,7 @@ def runs : List (List Nat) :=
   [row first.calls first.input first.output, row second.calls second.input second.output,
    row saved.length (saved.map Counters.input).sum (saved.map Counters.output).sum]
 
-def source := r#"//! Decide when imported usage observations describe the same charge.
+@[coder_level 0] def source := r#"//! Decide when imported usage observations describe the same charge.
 
 // Rust guideline compliant 2026-08-12
 

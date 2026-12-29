@@ -10,10 +10,10 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
 
 -- Subtract the one outstanding dispatch, if any. This number is related
 -- below to the independent accepted-reply projection, not assumed equal.
-@[coder_level 1] def count (s : State) := s.issued - s.pending.toNat
-@[coder_level 1] def turn (r : Reply P) := r.key.turn
+@[coder_level 0] def count (s : State) := s.issued - s.pending.toNat
+@[coder_level 0] def turn (r : Reply P) := r.key.turn
 
-@[coder_level 2] theorem command_count (s : State) (cmd : Command) (x : Checks)
+@[coder_level 1] theorem command_count (s : State) (cmd : Command) (x : Checks)
     (same : (command s cmd x).2.run = s.run) : count (command s cmd x).2 = count s := by
   have off : (command s cmd x).1 ≠ .started := by
     intro h
@@ -103,7 +103,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
     · obtain ⟨pre,cmd,x,tail,eq,rest⟩ := ih good lt
       exact ⟨a :: pre,cmd,x,tail,by simp [eq],rest⟩
 
-@[coder_level 2] theorem fresh_command (s : State) (cmd : Command) (x : Checks)
+@[coder_level 1] theorem fresh_command (s : State) (cmd : Command) (x : Checks)
     (hit : (command s cmd x).1 = .started) :
     (command s cmd x).2.run = s.run + 1 ∧ count (command s cmd x).2 = 0 := by
   have inc : (command s cmd x).2.run = s.run + (decide ((command s cmd x).1 = .started)).toNat :=
@@ -242,7 +242,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
   · rw [eq,(append d seed pre _).2]; rfl
   · exact evidence d (history d ok pre).1 launched tail (endEq ▸ same.symm) (by rw [endEq]; exact hit)
 
-@[coder_level 2] theorem stale_count (s : State) (r : Reply P)
+@[coder_level 1] theorem stale_count (s : State) (r : Reply P)
     (stale : (receive d s r).1 = .stale) :
     next d s (.reply r) = s ∧ count (next d s (.reply r)) = count s ∧
     replies d s [.reply r] = [] := by
@@ -281,7 +281,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
 -- An arbitrary number of rejected tool calls in one batch cannot bootstrap
 -- a third turn. The goal was supplied to the whole batch, not to each tool
 -- with a newly incremented number.
-@[coder_level 3] theorem early_batch (g : Goal.State) (amount : Option Nat) (grant : Bool)
+@[coder_level 2] theorem early_batch (g : Goal.State) (amount : Option Nat) (grant : Bool)
     (early : g.turn < 3) (n : Nat) :
     let calls := List.replicate n (GoalBatch.Call.update .blocked)
     let batch := GoalBatch.run g amount grant {} calls
@@ -371,7 +371,7 @@ variable {P : Type} (d : Decode P) {owner : Nat} {s : State}
   rw [← final]
   exact no_early d (history d valid pre).1 newest tail (by rw [final,same]) short r
 
-@[coder_level 3] theorem arbitrary_batch (g : Goal.State) (amount : Option Nat) (grant : Bool)
+@[coder_level 2] theorem arbitrary_batch (g : Goal.State) (amount : Option Nat) (grant : Bool)
     (calls : List GoalBatch.Call) (early : g.turn < 3) :
     (GoalBatch.run g amount grant {} calls).request ≠ .blocked := by
   suffices h : ∀ b : GoalBatch.Batch, b.request ≠ .blocked →
@@ -389,7 +389,7 @@ namespace Demo
 
 -- Labels model different reported subjects of progress; there is no
 -- check of semantic obstacle identity in the status-only API.
-@[coder_level 1] structure Data where
+@[coder_level 0] structure Data where
   subject : Nat
   amount : Nat
   update : Goal.Update
@@ -397,18 +397,18 @@ namespace Demo
 
 @[coder_level 1] def decode : Decode Data := ⟨fun p => some p.amount,Data.update⟩
 @[coder_level 1] def seed : State := {owner := 17}
-@[coder_level 1] def one : Reply Data := ⟨⟨17,1,1,1⟩,⟨11,1,.progress⟩⟩
-@[coder_level 1] def two : Reply Data := ⟨⟨17,1,1,2⟩,⟨22,2,.progress⟩⟩
-@[coder_level 1] def three : Reply Data := ⟨⟨17,1,1,3⟩,⟨33,3,.blocked⟩⟩
+@[coder_level 0] def one : Reply Data := ⟨⟨17,1,1,1⟩,⟨11,1,.progress⟩⟩
+@[coder_level 0] def two : Reply Data := ⟨⟨17,1,1,2⟩,⟨22,2,.progress⟩⟩
+@[coder_level 0] def three : Reply Data := ⟨⟨17,1,1,3⟩,⟨33,3,.blocked⟩⟩
 @[coder_level 1] def trace (cap : Nat) : List (Event Data) :=
   [.command (.replace ⟨1,4⟩ (some cap) .plain) {},.dispatch true,.reply one,
    .dispatch true,.reply one,.reply two,.dispatch true]
-@[coder_level 1] def atThird (cap : Nat) := run decode seed (trace cap)
+@[coder_level 2] def atThird (cap : Nat) := run decode seed (trace cap)
 @[coder_level 1] def resumeEvents := trace 10 ++ [.reply three,.command .resume {},.dispatch true,.reply three]
-@[coder_level 1] def resumed := run decode seed resumeEvents
-@[coder_level 1] def newTurn : Reply Data := ⟨⟨17,1,2,1⟩,three.payload⟩
+@[coder_level 2] def resumed := run decode seed resumeEvents
+@[coder_level 0] def newTurn : Reply Data := ⟨⟨17,1,2,1⟩,three.payload⟩
 
-@[coder_level 4] theorem distinct_progress :
+@[coder_level 2] theorem distinct_progress :
     Reachable (machine decode 17) (atThird 10) ∧ replies decode seed (trace 10) = [one,two] ∧
     one.payload.subject ≠ two.payload.subject ∧ one.payload.update = .progress ∧
     two.payload.update = .progress ∧ Blocks decode (atThird 10) three ∧
@@ -416,7 +416,7 @@ namespace Demo
     (receive decode (atThird 6) three).2.goal = some ⟨1,.budgetLimited,some 6,6,3⟩ := by
   exact ⟨reachable decode 17 (trace 10),rfl,by decide,rfl,rfl,⟨rfl,_,rfl,rfl⟩,rfl,rfl⟩
 
-@[coder_level 4] theorem reset :
+@[coder_level 2] theorem reset :
     Reachable (machine decode 17) resumed ∧ replies decode seed resumeEvents = [one,two,three] ∧
     (receive decode resumed three).1 = .stale ∧ count resumed = 0 ∧
     (receive decode resumed newTurn).1 = .settled ∧
@@ -426,7 +426,7 @@ namespace Demo
 -- The pure command model permits a serialized non-complete edit while
 -- active between requests. It bumps revision, not the run. The history
 -- result must not be silently strengthened to same revision throughout.
-@[coder_level 4] theorem changed_revision :
+@[coder_level 2] theorem changed_revision :
     let xs : List (Event Data) := [.command (.replace ⟨1,4⟩ (some 10) .plain) {},
       .dispatch true,.reply one,.dispatch true,.reply two,
       .command (.edit (some ⟨2,4⟩)) {},.dispatch true]

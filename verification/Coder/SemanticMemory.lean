@@ -1,16 +1,17 @@
+import Coder.System.Levels
 import Coder.Pricing
 
 /-! A structured memory experiment. The ledger contains host-validated facts;
     dependencies are explicit, not inferred or guaranteed by the model. -/
 namespace Coder.SemanticMemory
 
-inductive Kind | constraint | objective | pending | observation | decision | reference | hypothesis
+@[coder_level 0] inductive Kind | constraint | objective | pending | observation | decision | reference | hypothesis
   deriving DecidableEq, Repr
 
-inductive Key | rule | goal | tests | source | trace | budget | price | shipping | scratch
+@[coder_level 0] inductive Key | rule | goal | tests | source | trace | budget | price | shipping | scratch
   deriving DecidableEq, Repr
 
-structure Fact where
+@[coder_level 1] structure Fact where
   key : Key
   kind : Kind
   value : Nat
@@ -19,57 +20,57 @@ structure Fact where
   revision : Option Nat := none
   deriving DecidableEq, Repr
 
-abbrev Table := Key → Option Fact
+@[coder_level 0] abbrev Table := Key → Option Fact
 
 -- Only a validated host update can supersede an authoritative value. An edit
 -- invalidates revision-scoped evidence without erasing its journal entry.
-def put (m : Table) (f : Fact) : Table := fun k => if k = f.key then some f else m k
+@[coder_level 1] def put (m : Table) (f : Fact) : Table := fun k => if k = f.key then some f else m k
 
-def current (rev : Nat) (m : Table) : Table := fun k =>
+@[coder_level 1] def current (rev : Nat) (m : Table) : Table := fun k =>
   (m k).filter fun f => f.revision.isNone || f.revision == some rev
 
-theorem idempotent (m : Table) (f : Fact) : put (put m f) f = put m f := by
+@[coder_level 1] theorem idempotent (m : Table) (f : Fact) : put (put m f) f = put m f := by
   funext k; by_cases h : k = f.key <;> simp [put,h]
 
-theorem superseded (m : Table) (f g : Fact) (same : g.key = f.key) :
+@[coder_level 1] theorem superseded (m : Table) (f g : Fact) (same : g.key = f.key) :
     put (put m f) g f.key = some g := by simp [put, same]
 
-theorem invalidated (m : Table) (f : Fact) (before after : Nat)
+@[coder_level 1] theorem invalidated (m : Table) (f : Fact) (before after : Nat)
     (revEq : f.revision = some before) (changed : before ≠ after) :
     current after (put m f) f.key = none := by simp [current, put, revEq, changed]
 
-def root (f : Fact) : Bool := match f.kind with
+@[coder_level 1] def root (f : Fact) : Bool := match f.kind with
   | .constraint | .objective | .pending => true
   | _ => false
 
-inductive Reach (m : Table) : Key → Prop where
+@[coder_level 1] inductive Reach (m : Table) : Key → Prop where
   | seed {k f} : m k = some f → root f = true → Reach m k
   | edge {k j f} : Reach m k → m k = some f → j ∈ f.needs → Reach m j
 
-def restrict (m : Table) (keys : List Key) : Table := fun k => if k ∈ keys then m k else none
+@[coder_level 1] def restrict (m : Table) (keys : List Key) : Table := fun k => if k ∈ keys then m k else none
 
 -- A checkable stopping condition. If the proposed view is not closed, replay
 -- all live facts rather than discarding a required dependency.
-def keys : List Key := [.rule,.goal,.tests,.source,.trace,.budget,.price,.shipping,.scratch]
+@[coder_level 0] def keys : List Key := [.rule,.goal,.tests,.source,.trace,.budget,.price,.shipping,.scratch]
 
-theorem listed (k : Key) : k ∈ keys := by cases k <;> decide
+@[coder_level 0] theorem listed (k : Key) : k ∈ keys := by cases k <;> decide
 
-def expand (m : Table) (seen : List Key) : List Key :=
+@[coder_level 1] def expand (m : Table) (seen : List Key) : List Key :=
   keys.filter fun k => decide (k ∈ seen) || (m k).any root ||
     seen.any fun j => (m j).any fun f => f.needs.contains k
 
-def close (m : Table) : Nat → List Key → List Key
+@[coder_level 1] def close (m : Table) : Nat → List Key → List Key
   | 0, _ => keys
   | fuel+1, seen =>
     let next := expand m seen
     if next = seen then seen else close m fuel next
 
-def active (m : Table) := close m (keys.length + 1) []
+@[coder_level 1] def active (m : Table) := close m (keys.length + 1) []
 
-def collect (m : Table) : Table := restrict m (active m)
+@[coder_level 1] def collect (m : Table) : Table := restrict m (active m)
 
 -- Even a cycle or a missing key cannot silently truncate a reachable path.
-theorem covered (m : Table) (seen : List Key) (fixed : expand m seen = seen)
+@[coder_level 1] theorem covered (m : Table) (seen : List Key) (fixed : expand m seen = seen)
     (k : Key) (r : Reach m k) : k ∈ seen := by
   induction r with
   | @seed k f h p =>
@@ -79,7 +80,7 @@ theorem covered (m : Table) (seen : List Key) (fixed : expand m seen = seen)
     simp only [expand, List.mem_filter, listed, true_and, Bool.or_eq_true, List.any_eq_true]
     exact Or.inr ⟨k, ih, by simp [h, dep]⟩
 
-theorem gc_equivalent (m : Table) (seen : List Key) (safe : ∀ k, Reach m k → k ∈ seen)
+@[coder_level 1] theorem gc_equivalent (m : Table) (seen : List Key) (safe : ∀ k, Reach m k → k ∈ seen)
     (k : Key) : Reach (restrict m seen) k ↔ Reach m k := by
   constructor
   · intro r
@@ -91,7 +92,7 @@ theorem gc_equivalent (m : Table) (seen : List Key) (safe : ∀ k, Reach m k →
     | seed h p => exact Reach.seed (h ▸ by simp [restrict, safe _ (.seed h p), h]) p
     | edge r h dep ih => exact Reach.edge ih (by simp [restrict, safe _ r, h]) dep
 
-theorem close_safe (m : Table) (fuel : Nat) (seen : List Key) (k : Key) (r : Reach m k) :
+@[coder_level 1] theorem close_safe (m : Table) (fuel : Nat) (seen : List Key) (k : Key) (r : Reach m k) :
     k ∈ close m fuel seen := by
   induction fuel generalizing seen with
   | zero => exact listed k
@@ -101,22 +102,22 @@ theorem close_safe (m : Table) (fuel : Nat) (seen : List Key) (k : Key) (r : Rea
     · exact covered m seen (by assumption) k r
     · exact ih _
 
-theorem collector_consistent (m : Table) (k : Key) : Reach (collect m) k ↔ Reach m k :=
+@[coder_level 1] theorem collector_consistent (m : Table) (k : Key) : Reach (collect m) k ↔ Reach m k :=
   gc_equivalent m (active m) (close_safe m _ []) k
 
-theorem preserved (m : Table) (k : Key) (h : Reach m k) : collect m k = m k := by
+@[coder_level 1] theorem preserved (m : Table) (k : Key) (h : Reach m k) : collect m k = m k := by
   simp [collect, restrict, active, close_safe m (keys.length + 1) [] k h]
 
-theorem pinned (m : Table) (k : Key) (f : Fact) (atKey : m k = some f)
+@[coder_level 1] theorem pinned (m : Table) (k : Key) (f : Fact) (atKey : m k = some f)
     (pin : f.kind = .constraint) : collect m k = some f := by
   rw [preserved m k (.seed atKey (by simp [root, pin])), atKey]
 
 -- Journal IDs identify immutable core fields. The compact view omits only the
 -- detail channel. Missing prerequisites stay missing, never a default value.
-def project (compact : Bool) (m : Table) : Table := fun k =>
+@[coder_level 1] def project (compact : Bool) (m : Table) : Table := fun k =>
   (collect m k).map fun f => {f with detail := f.detail && !compact}
 
-def readIds (m : Table) (query : List Key) : Option (List Nat) :=
+@[coder_level 0] def readIds (m : Table) (query : List Key) : Option (List Nat) :=
   query.mapM fun k => (m k).map Fact.value
 
 theorem query_consistent (m : Table) (compact : Bool) (query : List Key)
@@ -146,22 +147,22 @@ open ProviderCache
 
 -- Requests include explicit per-tier rates, reads, writes and output. Reuse
 -- can vary between turns; do not multiply a guessed saving by the turn count.
-def cheaperTrace (old projected generation recovery : List Request) :=
+@[coder_level 1] def cheaperTrace (old projected generation recovery : List Request) :=
   cheaper old (projected ++ generation ++ recovery)
 
-theorem no_free_last_note (past gen recovery : List Request) :
+@[coder_level 1] theorem no_free_last_note (past gen recovery : List Request) :
     cheaperTrace past past gen recovery = false := by
   simp only [cheaperTrace, cheaper, total_append]
   cases total past <;> cases total gen <;> cases total recovery <;> simp [rewrite] <;> omega
 
-theorem batching (first second merged : Request) (a b c : Nat)
+@[coder_level 0] theorem batching (first second merged : Request) (a b c : Nat)
     (ha : charge first = some a) (hb : charge second = some b) (hc : charge merged = some c) :
     cheaper [first,second] [merged] = true ↔ c < a + b := by
   simp [cheaper, total, List.mapM_cons, ha, hb, hc, rewrite]
 
 -- Two separate warm requests beat a smaller cold batch; the same cold
 -- requests favor batching. Only the read counters differ.
-theorem batching_reversal :
+@[coder_level 1] theorem batching_reversal :
     let q : Request := ⟨1200,some 1000,0,0,20,[10,1,12,20,40]⟩
     let cold := {q with reads := some 0}
     let batch := {cold with input := 1400, output := 40}

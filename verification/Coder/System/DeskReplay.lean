@@ -14,12 +14,12 @@ open ScopeActivity ScopeWorkspace
   closed : Bool := false
   focus : Option Nat := none
 
-@[coder_level 2] def cursor (l : Lane) := l.feed.through - l.offset
+@[coder_level 0] def cursor (l : Lane) := l.feed.through - l.offset
 
-@[coder_level 2] def expired (l : Lane) : Bool :=
+@[coder_level 0] def expired (l : Lane) : Bool :=
   l.focus.any fun id => decide (2 * id ≤ l.offset)
 
-@[coder_level 1] inductive Change where
+@[coder_level 0] inductive Change where
   | link (base : Nat) (history : List (Nat × Bool))
   | tick (id : Nat) (edit : Bool)
   | focus (id : Nat)
@@ -34,7 +34,7 @@ open ScopeActivity ScopeWorkspace
   | .disconnect => {l with feed := {l.feed with lost := true}}
   | .finish => {l with closed := true}
 
-@[coder_level 2] theorem applied (s : Feed) (es : List (Nat × Bool)) :
+@[coder_level 1] theorem applied (s : Feed) (es : List (Nat × Bool)) :
     let r := es.foldl applyEvent s
     r.through = s.through + es.length ∧ r.gap = s.gap ∧ r.lost = s.lost := by
   induction es generalizing s with
@@ -44,7 +44,7 @@ open ScopeActivity ScopeWorkspace
     obtain ⟨h,a,b⟩ := ih (applyEvent s e)
     exact ⟨by rw [h]; simp [applyEvent]; omega,a,b⟩
 
-@[coder_level 3] theorem overlap_once (l : Lane) (base : Nat) (es : List (Nat × Bool))
+@[coder_level 2] theorem overlap_once (l : Lane) (base : Nat) (es : List (Nat × Bool))
     (ok : 2 * base ≤ l.feed.through) :
     let r := update l (.link base es)
     r.offset = l.offset ∧ r.focus = l.focus ∧ r.feed.gap = l.feed.gap ∧
@@ -56,7 +56,7 @@ open ScopeActivity ScopeWorkspace
   change l.feed.through + (es.drop (overlap l.feed.through base)).length = _
   rw [List.length_drop]; unfold overlap; omega
 
-@[coder_level 3] theorem missing (l : Lane) (base id : Nat) (es : List (Nat × Bool))
+@[coder_level 2] theorem missing (l : Lane) (base id : Nat) (es : List (Nat × Bool))
     (gap : l.feed.through < 2 * base) (selected : l.focus = some id) (old : id ≤ base) :
     let r := update l (.link base es)
     cursor r = es.length ∧ r.focus = some id ∧ expired r = true ∧
@@ -79,7 +79,7 @@ open ScopeActivity ScopeWorkspace
   view : View := ⟨0,none⟩
   lanes : Nat → Lane := fun _ => {}
 
-@[coder_level 1] inductive Message where
+@[coder_level 0] inductive Message where
   | ui (a : Action)
   | feed (slot : Nat) (change : Change)
 
@@ -87,7 +87,7 @@ open ScopeActivity ScopeWorkspace
   | .ui a => {s with view := step s.view a}
   | .feed i a => {s with lanes := fun j => if i = j then update (s.lanes i) a else s.lanes j}
 
-@[coder_level 1] def incoming (i : Nat) : Message → Option Change
+@[coder_level 0] def incoming (i : Nat) : Message → Option Change
   | .ui _ => none
   | .feed j a => if j = i then some a else none
 
@@ -103,22 +103,22 @@ open ScopeActivity ScopeWorkspace
 
 -- This script has no successful dispatch after a failed visit. The status
 -- column distinguishes loss, a failed close, and an explicit stream end.
-@[coder_level 4] def snapshot (l : Lane) : List Nat :=
+@[coder_level 1] def snapshot (l : Lane) : List Nat :=
   let f := l.feed
   let status := if f.lost then 2 else if l.closed then (if f.gap then 6 else 4)
     else if f.active != 0 then (if f.gap then 5 else 1) else 3
   [cursor l,f.iterations,status]
 
-@[coder_level 4] def observe (s : Screen) : List (List Nat) :=
+@[coder_level 3] def observe (s : Screen) : List (List Nat) :=
   let v := s.view
   [[v.graph,v.detail.getD 0,(v.detail.isNone && expired (s.lanes v.graph)).toNat],
    snapshot (s.lanes 1),snapshot (s.lanes 2)]
 
-@[coder_level 4] def history (s : Screen) : List (List Message) → List (List Nat)
+@[coder_level 3] def history (s : Screen) : List (List Message) → List (List Nat)
   | [] => []
   | batch :: rest => let t := batch.foldl deliver s; observe t ++ history t rest
 
-@[coder_level 4] def script : List (List Message) :=
+@[coder_level 0] def script : List (List Message) :=
   let prior := [(1,true),(0,false),(2,false)]
   [[.ui (.select 1),.feed 1 (.link 0 [(1,false)]),.feed 1 (.focus 1),
     .ui (.select 2),.feed 2 (.link 0 [(1,true)]),.feed 2 (.focus 1)],

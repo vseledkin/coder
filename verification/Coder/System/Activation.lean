@@ -10,9 +10,9 @@ open VisitBridge
   parent : Entry
   children : List Entry := []
 
-@[coder_level 1] def leaves (xs : List Entry) : List Block := xs.map fun e => {parent := e}
+@[coder_level 0] def leaves (xs : List Entry) : List Block := xs.map fun e => {parent := e}
 
-@[coder_level 1] def Block.items (b : Block) := b.parent :: b.children
+@[coder_level 0] def Block.items (b : Block) := b.parent :: b.children
 
 @[coder_level 1] def Block.admit (b : Block) (n : Nat) : List Entry :=
   if n = 0 then [] else
@@ -71,7 +71,7 @@ open VisitBridge
 
 /-- At a cut inside a call, every earlier root keeps its outcome. No
 observation of a later root, or of the first refused child, is admitted. -/
-@[coder_level 2] theorem unwind (pre post : List Block) (p : Entry) (done : List Entry)
+@[coder_level 1] theorem unwind (pre post : List Block) (p : Entry) (done : List Entry)
     (missing : Entry) (rest : List Entry) :
     let b : Block := ⟨p,done ++ missing :: rest⟩
     admit (pre ++ b :: post) ((pre.flatMap Block.items).length + (done.length+1)) =
@@ -104,7 +104,7 @@ observation of a later root, or of the first refused child, is admitted. -/
   leaves ((before n).take 5) ++ [⟨root (n+5) "auto" "done",kids⟩] ++
     leaves (((before (n+kids.length-1)).drop 7).take 4)
 
-@[coder_level 1] inductive Reply where
+@[coder_level 0] inductive Reply where
   | cutoff | answer
 
 @[coder_level 1] structure Route where
@@ -141,10 +141,10 @@ observation of a later root, or of the first refused child, is admitted. -/
 @[coder_level 0] def outcomes := ["ready","allowed","probe","done","fits","returned","drained","valid",
   "cutoff","more","final","exhausted","failed","required","clear","available","reported","complete","saved"]
 
-@[coder_level 1] def count (xs : List Entry) (site outcome : String) :=
+@[coder_level 0] def count (xs : List Entry) (site outcome : String) :=
   (xs.filter fun e => e.site == site && e.outcome == outcome).length
 
-@[coder_level 1] def fields (events : List VisitTrail.Event) (e : Entry) :=
+@[coder_level 0] def fields (events : List VisitTrail.Event) (e : Entry) :=
   [e.id,if e.frame = 0 then 1 else 2,sites.idxOf e.site + 1,e.frame,outcomes.idxOf e.outcome + 1,
     events.idxOf (close VisitLink.cfg e) + 1]
 
@@ -205,11 +205,11 @@ parent failed. Settling and replacing are separately guarded operations. -/
   simpa [show 13 ≤ n by omega,show 14 ≤ n by omega,show 18 ≤ n by omega,show 23 ≤ n by omega]
     using suff ⟨30,by decide⟩
 
-@[coder_level 2] def paired (r : Route) (n : Nat) :=
+@[coder_level 3] def paired (r : Route) (n : Nat) :=
   let xs := admit r.blocks n
   VisitLink.accepts VisitLink.cfg xs (callbacks VisitLink.cfg xs)
 
-@[coder_level 2] theorem witnesses :
+@[coder_level 3] theorem witnesses :
     paired compactRun 7 = true ∧ paired compactRun 13 = true ∧ paired compactRun 18 = true ∧
     paired (route 2 false [.cutoff]) 31 = true ∧
     exit (route 2 false [.cutoff]) 30 = 4 ∧ exit (route 2 false [.cutoff]) 31 = 5 ∧

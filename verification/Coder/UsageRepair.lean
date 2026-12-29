@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.ProviderCache
 
 /-! Contract for the synthetic usage-repair benchmark. These rates are not a
@@ -11,10 +12,10 @@ def price (input : Nat) (reads : Option Nat) (writes extended output : Nat) : Op
 
 theorem missing (i w e o : Nat) : price i none w e o = none := rfl
 
-def restore (total covered : Nat) (journal : List Nat) :=
+@[coder_level 0] def restore (total covered : Nat) (journal : List Nat) :=
   total + (journal.drop covered).sum
 
-theorem exactly_once (before after : List Nat) :
+@[coder_level 0] theorem exactly_once (before after : List Nat) :
     restore before.sum before.length (before ++ after) = (before ++ after).sum := by
   simp [restore]
 

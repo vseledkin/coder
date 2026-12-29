@@ -9,20 +9,20 @@ open MultiWindow SummarySequence
 open AccountedGoal (Joint)
 open Session (Receipt)
 
-@[coder_level 1] def reading (input reads writes out quote : Nat) : Receipt :=
+@[coder_level 0] def reading (input reads writes out quote : Nat) : Receipt :=
   let counts := some (Pricing.Counts.mk input reads writes 0)
   let price := Pricing.call counts out [100,10,200,200,300] (some quote)
   ⟨counts,some out,price.charge,.progress,some price.quote,true⟩
 
-@[coder_level 1] def first := reading 1000 980 5 7 20000
-@[coder_level 1] def summary := reading 200 120 10 16 30000
-@[coder_level 1] def last := reading 321 300 3 13 40000
+@[coder_level 0] def first := reading 1000 980 5 7 20000
+@[coder_level 0] def summary := reading 200 120 10 16 30000
+@[coder_level 0] def last := reading 321 300 3 13 40000
 
-@[coder_level 2] def main (s : Joint) (p : Exchanges.Packet) : Job :=
+@[coder_level 1] def main (s : Joint) (p : Exchanges.Packet) : Job :=
   let l := s.localState
   ⟨⟨l.owner,l.revision,l.run,l.issued + 1⟩,[],p,none,true⟩
 
-@[coder_level 2] def snapshot (s : Joint) (contextInput : Nat) (rs : List Receipt) : List Nat :=
+@[coder_level 0] def snapshot (s : Joint) (contextInput : Nat) (rs : List Receipt) : List Nat :=
   let b := s.meter.bill
   let writes := (rs.map fun r => (r.sample.map (·.written)).getD 0).sum
   [s.localState.issued,b.calls,contextInput,b.input,b.cached,writes,b.output,
@@ -30,7 +30,7 @@ open Session (Receipt)
 
 -- chars counts string values, not JSON syntax. Reuse the first main
 -- request's measured context and subtract only the removed item tokens.
-@[coder_level 1] def context (budget room : Nat) : Nat × Nat :=
+@[coder_level 0] def context (budget room : Nat) : Nat × Nat :=
   let allowance := fun n => s!"Token budget: {budget}; remaining: {n}."
   let prompt := "Pursue this session goal: verify the ledger\n\nKeep the full objective intact. Verify each requirement against current evidence before calling update_goal with status complete. Report concrete progress; unfinished work continues automatically. Use get_goal after compaction. Only use blocked after the same unavoidable blocker persists for three consecutive goal turns. Explain the outcome before updating status. " ++ allowance budget
   let note := "[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. " ++ allowance room
@@ -42,7 +42,7 @@ open Session (Receipt)
   let removed := tokens (base + prompt.length) - tokens (base + replacement.length)
   (before,before - removed)
 
-@[coder_level 1] def prices (r : Receipt) := [r.call.quote / 1000,r.charge.getD 0 / 1000]
+@[coder_level 0] def prices (r : Receipt) := [r.call.quote / 1000,r.charge.getD 0 / 1000]
 
 @[coder_level 3] def beginState (budget : Nat) :=
   let s := step (AccountedGoal.start 17) (.boundary
@@ -84,19 +84,19 @@ open SummarySequence SettledTurns
 open AccountedGoal (Joint)
 
 @[coder_level 1] def fresh := AccountedGoal.start 17
-@[coder_level 2] def launch (budget : Nat) := Cut.command
+@[coder_level 1] def launch (budget : Nat) := Cut.command
   (.command (.replace ⟨9,17⟩ (some budget) .plain) {}) none
-@[coder_level 2] def start (budget : Nat) := MultiWindow.execute fresh (launch budget).actions
+@[coder_level 3] def start (budget : Nat) := MultiWindow.execute fresh (launch budget).actions
 @[coder_level 3] def segment (budget : Nat) : Segment :=
   let h := AccountedGoal.advance (start budget) ⟨none,.dispatch true⟩
   let u := Posting.beginTurn h ⟨9,.active,some budget,0,1⟩ false
   ⟨none,true,[(.ask true,.send (Physical.stamp u))],{u with phase := .owed},⟨first,[]⟩⟩
 
 @[coder_level 3] def path (budget : Nat) := [Block.span [launch budget,.delivered (segment budget)]]
-@[coder_level 2] def q : Request := ⟨none,true⟩
+@[coder_level 0] def q : Request := ⟨none,true⟩
 @[coder_level 3] def halted := path 123 ++ parts (beginState 123) ++ [.refused q,.span [.denied none true]]
 
-@[coder_level 4] theorem witness :
+@[coder_level 3] theorem witness :
     let t := halted.foldl next fresh
     Run fresh halted ∧ MultiWindow.Ready 17 t ∧ halted.flatMap Block.billed = [first,summary] ∧
     t.localState.goal = some ⟨9,.budgetLimited,some 123,123,1⟩ ∧

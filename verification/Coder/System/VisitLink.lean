@@ -7,12 +7,12 @@ requests without attributing ledger identifiers to opaque Sigil handles. -/
 namespace Coder.System.VisitLink
 open Session VisitBridge
 
-@[coder_level 1] def owner (c : Config) : VisitTrail.Key := ⟨c.owner,c.run⟩
+@[coder_level 0] def owner (c : Config) : VisitTrail.Key := ⟨c.owner,c.run⟩
 
-@[coder_level 1] def row (c : Config) (e : Entry) : VisitTrail.Row :=
+@[coder_level 0] def row (c : Config) (e : Entry) : VisitTrail.Row :=
   ⟨⟨owner c, if e.frame = 0 then "Coder" else "CompactContext",e.site,e.id,e.frame⟩,e.outcome⟩
 
-@[coder_level 1] theorem ask_ids (c : Config) (xs : List Entry) :
+@[coder_level 0] theorem ask_ids (c : Config) (xs : List Entry) :
     VisitTrail.select "Coder" "ask" ((xs.map (row c)).map VisitTrail.Row.visit) = asks xs := by
   induction xs with
   | nil => rfl
@@ -24,7 +24,7 @@ open Session VisitBridge
 variable {c : Config} {r : Receipt} {rs : List Turns.Round} {xs : List Entry}
   {events : List VisitTrail.Event} {observed : VisitTrail.State}
 
-@[coder_level 3] theorem measured_calls (admit : Admissible c)
+@[coder_level 4] theorem measured_calls (admit : Admissible c)
     (grant : (ticket c (initial c)).isSome = true)
     (path : Path c (first c r) 0 19 rs xs)
     (run : VisitTrail.run (owner c) {} events = some observed)
@@ -93,14 +93,14 @@ variable {c : Config} {r : Receipt} {rs : List Turns.Round} {xs : List Entry}
 @[coder_level 2] def accepts (c : Config) (log : List Entry) (events : List VisitTrail.Event) : Bool :=
   (VisitTrail.run (owner c) {} events).any fun t => VisitTrail.paired t (log.map (row c))
 
-@[coder_level 2] theorem accepts_iff (c : Config) (log : List Entry) (events : List VisitTrail.Event) :
+@[coder_level 0] theorem accepts_iff (c : Config) (log : List Entry) (events : List VisitTrail.Event) :
     accepts c log events = true ↔ ∃ t, VisitTrail.run (owner c) {} events = some t ∧
       VisitTrail.paired t (log.map (row c)) = true := by simp [accepts,Option.any_eq_true]
 
 @[coder_level 1] def sample := submission ++ window 19 ++ closeView 38 false
-@[coder_level 1] def cfg := {fixture 54 with limit := 3}
+@[coder_level 0] def cfg := {fixture 54 with limit := 3}
 
-@[coder_level 3] theorem witness :
+@[coder_level 2] theorem witness :
     accepts cfg sample (notifications cfg sample) = true ∧
     accepts cfg sample (notifications {cfg with owner := cfg.owner + 1} sample) = false ∧
     accepts cfg sample (notifications cfg (submission ++ closeView 19 false)) = false := by

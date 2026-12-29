@@ -7,7 +7,7 @@ host decision, not a permission the program can grant itself. The print
 projection uses direct text replies with no transport retries or tools. -/
 namespace Coder.SigilSession
 
-structure Request where
+@[coder_level 1] structure Request where
   reviewed : Bool := true
   bash : Bool := false
   editorTools : Bool := false
@@ -55,11 +55,11 @@ structure Request where
 
 @[coder_level 1] theorem denied : ∀ r ∈ invalid, select r = .rejected := by decide
 
-def printRow (limit : Nat) (rs : List Agent.Reply) : List Nat :=
+@[coder_level 2] def printRow (limit : Nat) (rs : List Agent.Reply) : List Nat :=
   let result := rs.foldl (SigilCoder.advance limit false) ({} : Agent.Turn)
   [SigilReplay.status result.status, result.calls, result.calls, 1]
 
-theorem print_agrees (limit : Nat) (rs : List Agent.Reply) :
+@[coder_level 3] theorem print_agrees (limit : Nat) (rs : List Agent.Reply) :
     let t := Agent.run limit false rs
     printRow limit rs = [SigilReplay.status t.status, t.calls, t.calls, 1] ∧ t.runs = 0 := by
   exact ⟨by simp [printRow, SigilCoder.history_agrees], (Agent.valid_history limit false rs).2.2.2.1 rfl⟩
@@ -85,6 +85,6 @@ end Coder.SigilSession
 
 @[coder_level 1] def Coder.sigilAdmission := SigilSession.invalid.map SigilSession.admission
 
-def Coder.sigilPrint := [SigilSession.printRow 1 [.answer],
+@[coder_level 2] def Coder.sigilPrint := [SigilSession.printRow 1 [.answer],
   SigilSession.printRow 3 [.empty,.empty,.answer], SigilSession.printRow 2 [.empty,.empty],
   SigilSession.printRow 3 [.empty,.empty,.empty]]

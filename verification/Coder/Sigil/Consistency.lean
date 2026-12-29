@@ -22,7 +22,7 @@ open Sigil Agent
     covered ([⟨0, some 3, true⟩, ⟨2, none, false⟩] : List (Arm Bool)) none = false ∧
     covered ([⟨0, some 2, true⟩, ⟨3, none, false⟩] : List (Arm Bool)) none = false := by decide
 
-def retrySignal (limit : Nat) (t : Turn) (visit : Visit) : List Visit :=
+@[coder_level 1] def retrySignal (limit : Nat) (t : Turn) (visit : Visit) : List Visit :=
   match route emptyEdges (t.blanks + 1) with
   | some .turn => if t.calls + 1 < limit then [visit] else []
   | _ => []
@@ -57,13 +57,13 @@ theorem retry_claim_iff (limit : Nat) (allow : Bool) (t : Turn) (l next : Ledger
   exact Agent.terminal_stable _ _ _ (by decide) _
 
 -- Non-vacuous witnesses: the second retry can run, or be blocked by stale data.
-private def exampleAsk : Activation :=
+@[coder_level 0] private def exampleAsk : Activation :=
   ⟨⟨0, 0, 2, 3⟩, [⟨⟨⟨0, 0, 1, 3⟩, 0⟩, 5⟩]⟩
 
-private def attempt (serial : Nat) : Option Ledger :=
+@[coder_level 2] private def attempt (serial : Nat) : Option Ledger :=
   let data : Store := fun port => if port.producer.serial = serial then some 5 else none
   claim ⟨1, []⟩ ⟨retrySignal 3 {calls := 1, blanks := 1} exampleAsk.visit, data⟩ exampleAsk
 
-theorem fresh_context : (attempt 3).isSome = true ∧ (attempt 2).isSome = false := by decide
+@[coder_level 2] theorem fresh_context : (attempt 3).isSome = true ∧ (attempt 2).isSome = false := by decide
 
 end Coder.SigilCoder

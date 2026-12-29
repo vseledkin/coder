@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /- Effort availability is evidence, not a fixed vocabulary. Rank 0 is off.
    The ranking is used only to fit a preference when changing models. -/
 namespace Coder.Effort
@@ -6,7 +7,7 @@ def ranks := ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra
 
 /-- A level is represented by its identity, not by a predicate on known names.
     An explicit empty list is evidence; an absent field is not. -/
-structure Evidence where
+@[coder_level 1] structure Evidence where
   sameScope : Bool := true
   sameModel : Bool := true
   observed : Nat := 1
@@ -18,7 +19,7 @@ structure Evidence where
 /-- The compatibility menu is not a claim of model support. -/
 def fallback : List Nat := [2,3,4,5,6]
 
-def resolve (now : Nat) (e : Evidence) : Nat × List Nat :=
+@[coder_level 1] def resolve (now : Nat) (e : Evidence) : Nat × List Nat :=
   if e.sameScope && e.sameModel && 0 < e.observed && e.observed ≤ now && (e.provider.isSome || !e.reasoning) then
     (1, e.provider.getD [])
   else match e.synced, e.bundled with
@@ -26,28 +27,28 @@ def resolve (now : Nat) (e : Evidence) : Nat × List Nat :=
     | none, some xs => (3, xs)
     | none, none => (4, fallback)
 
-theorem provider_exact (now : Nat) (e : Evidence) (xs : List Nat)
+@[coder_level 1] theorem provider_exact (now : Nat) (e : Evidence) (xs : List Nat)
     (scope : e.sameScope = true) (model : e.sameModel = true)
     (valid : 0 < e.observed ∧ e.observed ≤ now) (reported : e.provider = some xs) :
     resolve now e = (1, xs) := by
   simp [resolve, scope, model, valid.1, valid.2, reported]
 
-theorem isolated (now : Nat) (e : Evidence)
+@[coder_level 1] theorem isolated (now : Nat) (e : Evidence)
     (wrong : e.sameScope = false ∨ e.sameModel = false) :
     resolve now e = resolve now {e with provider := none, reasoning := true} := by
   rcases wrong with h | h <;> simp [resolve, h]
 
-theorem synced_next (now : Nat) (e : Evidence) (xs : List Nat)
+@[coder_level 1] theorem synced_next (now : Nat) (e : Evidence) (xs : List Nat)
     (enabled : e.reasoning = true) (missing : e.provider = none) (found : e.synced = some xs) :
     resolve now e = (2, xs) := by simp [resolve, enabled, missing, found]
 
-theorem invalid_time (now : Nat) (e : Evidence) (bad : e.observed = 0 ∨ now < e.observed) :
+@[coder_level 1] theorem invalid_time (now : Nat) (e : Evidence) (bad : e.observed = 0 ∨ now < e.observed) :
     resolve now e = resolve now {e with provider := none, reasoning := true} := by
   rcases bad with h | h
   · simp [resolve,h]
   · simp [resolve,Nat.not_le.mpr h]
 
-theorem explicit_empty (now : Nat) (e : Evidence)
+@[coder_level 1] theorem explicit_empty (now : Nat) (e : Evidence)
     (scope : e.sameScope = true) (model : e.sameModel = true)
     (valid : 0 < e.observed ∧ e.observed ≤ now)
     (empty : e.provider = some [] ∨ (e.provider = none ∧ e.reasoning = false)) :
@@ -58,7 +59,7 @@ theorem explicit_empty (now : Nat) (e : Evidence)
 
 -- The input scope includes credentials, endpoint, protocol and gateway.
 -- 9 denotes an opaque provider identifier with no built-in fitting rank.
-def sourceCases : List (List Nat) :=
+@[coder_level 1] def sourceCases : List (List Nat) :=
   let e : Evidence := { observed := 100000, provider := some [4,7,8,9],
                         synced := some [1,3], bundled := some [2,3,4,5,6] }
   let absent := {e with provider := none}
@@ -83,7 +84,7 @@ def best (w : Nat) (x : Nat) : List Nat → Nat
   | [] => x
   | y :: ys => best w (if score w x ≤ score w y then x else y) ys
 
-def fit (w : Nat) : List Nat → Nat
+@[coder_level 1] def fit (w : Nat) : List Nat → Nat
   | [] => w
   | x :: xs => best w x xs
 
@@ -101,12 +102,12 @@ theorem optimal (w x : Nat) (xs : List Nat) :
       simp only [List.mem_cons] at *
       grind
 
-theorem offered (w : Nat) (xs : List Nat) (h : xs ≠ []) : fit w xs ∈ xs := by
+@[coder_level 1] theorem offered (w : Nat) (xs : List Nat) (h : xs ≠ []) : fit w xs ∈ xs := by
   cases xs with
   | nil => contradiction
   | cons x xs => exact (optimal w x xs).1
 
-theorem preserved (w : Nat) (xs : List Nat) (h : w ∈ xs) : fit w xs = w := by
+@[coder_level 1] theorem preserved (w : Nat) (xs : List Nat) (h : w ∈ xs) : fit w xs = w := by
   cases xs with
   | nil => contradiction
   | cons x xs =>
@@ -115,7 +116,7 @@ theorem preserved (w : Nat) (xs : List Nat) (h : w ∈ xs) : fit w xs = w := by
     unfold fit
     grind
 
-theorem positive (w : Nat) (xs : List Nat) (hw : 0 < w ∧ w ≤ 8)
+@[coder_level 1] theorem positive (w : Nat) (xs : List Nat) (hw : 0 < w ∧ w ≤ 8)
     (h : ∃ y ∈ xs, 0 < y ∧ y ≤ 8) : 0 < fit w xs := by
   obtain ⟨y, hy, _⟩ := h
   cases xs with
@@ -131,7 +132,7 @@ theorem tie_up (w x y : Nat) (hx : 0 < x) (hy : y ≤ 8) (hxy : x < y)
   unfold score distance at *
   grind
 
-theorem nearest (w : Nat) (xs : List Nat) (y : Nat) (hw : w ≤ 8)
+@[coder_level 1] theorem nearest (w : Nat) (xs : List Nat) (y : Nat) (hw : w ≤ 8)
     (member : y ∈ xs) (hy : 0 < y ∧ y ≤ 8) :
     distance w (fit w xs) ≤ distance w y := by
   cases xs with
@@ -142,7 +143,7 @@ theorem nearest (w : Nat) (xs : List Nat) (y : Nat) (hw : w ≤ 8)
     unfold score distance at *
     grind
 
-def casesFor (mask : Nat) : List Nat :=
+@[coder_level 1] def casesFor (mask : Nat) : List Nat :=
   let xs := (List.range ranks.length).filter (fun i => mask.testBit i)
   (List.range ranks.length).map (fun want => fit want xs)
 

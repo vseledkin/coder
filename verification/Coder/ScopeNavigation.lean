@@ -1,16 +1,17 @@
+import Coder.System.Levels
 /-! Expanded chart controls. Model scale in basis points and displacement
 of the viewport origin in screen points. This is a rounded observation of
 an 800×400 viewport covering a 400×400 graph, not a floating-point proof. -/
 namespace Coder.ScopeNavigation
 
-structure View where
+@[coder_level 0] structure View where
   scale : Nat := 10000
   x : Int := 0
   y : Int := 0
 
-def clamp (scale : Nat) := min 100000 (max 1000 scale)
+@[coder_level 0] def clamp (scale : Nat) := min 100000 (max 1000 scale)
 
-theorem limits (n : Nat) : 1000 ≤ clamp n ∧ clamp n ≤ 100000 := by
+@[coder_level 0] theorem limits (n : Nat) : 1000 ≤ clamp n ∧ clamp n ≤ 100000 := by
   unfold clamp
   omega
 
@@ -30,9 +31,9 @@ theorem reset (v : View) : home (zoom v 10000) = ({} : View) := rfl
 
 def step (v : View) := zoom v (v.scale * 115 / 100)
 
-def signed (n : Int) := if n < 0 then 2 * n.natAbs - 1 else 2 * n.natAbs
+@[coder_level 0] def signed (n : Int) := if n < 0 then 2 * n.natAbs - 1 else 2 * n.natAbs
 
-def row (v : View) : List Nat :=
+@[coder_level 0] def row (v : View) : List Nat :=
   [((v.scale + 50) / 100 : Nat), ((2 * v.scale + 50) / 100 : Nat), signed v.x, signed v.y]
 
 end Coder.ScopeNavigation

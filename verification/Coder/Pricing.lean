@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Accounting
 import Coder.Spending
 import Coder.ProviderCache
@@ -5,17 +6,17 @@ import Coder.ProviderCache
 namespace Coder.Pricing
 
 -- No rate or unusable counts leave the provider quote as the only evidence.
-def call (counts : Option Counts) (out : Nat) (rates : List Int) (quote : Option Nat) : Accounting.Call :=
+@[coder_level 1] def call (counts : Option Counts) (out : Nat) (rates : List Int) (quote : Option Nat) : Accounting.Call :=
   { counted := (counts.bind split).isSome,
     charge := ((estimate counts out rates).or quote).map (· * 1000),
     quote := quote.getD 0 * 1000 }
 
-theorem quote_survives (counts : Option Counts) (out : Nat) (rates : List Int) (q : Nat)
+@[coder_level 1] theorem quote_survives (counts : Option Counts) (out : Nat) (rates : List Int) (q : Nat)
     (h : estimate counts out rates = none) :
     (call counts out rates (some q)).charge = some (q * 1000) := by
   simp [call, h]
 
-theorem capped_stop (counts : Option Counts) (out : Nat) (rates : List Int)
+@[coder_level 3] theorem capped_stop (counts : Option Counts) (out : Nat) (rates : List Int)
     (s : Accounting.Ledger) (limit : Nat) (h : estimate counts out rates = none) :
     let after := Accounting.record s (call counts out rates none)
     Spending.policy (some limit) (Accounting.publish after.priced (after.cost + after.extra)) =
@@ -25,7 +26,7 @@ theorem capped_stop (counts : Option Counts) (out : Nat) (rates : List Int)
 
 -- The CLI fixture quotes prices per million tokens or per token. Each
 -- modeled rate below is already converted to microdollars per token.
-def observed (c : Option Counts) (rates : List Int) (quote : Option Nat := none) : List Nat :=
+@[coder_level 3] def observed (c : Option Counts) (rates : List Int) (quote : Option Nat := none) : List Nat :=
   let after := Accounting.record {} (call c 1 rates quote)
   let amount := Accounting.publish after.priced (after.cost + after.extra)
   let decision := Spending.policy (some 40000000) amount

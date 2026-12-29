@@ -9,7 +9,7 @@ namespace Coder.Goal
 @[coder_level 0] inductive Status | active | paused | blocked | usageLimited | budgetLimited | complete
   deriving DecidableEq
 
-structure State where
+@[coder_level 1] structure State where
   objective : Nat
   status : Status := .active
   budget : Option Nat := none

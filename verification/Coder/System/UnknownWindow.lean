@@ -23,7 +23,7 @@ variable {cap : Option Nat} {w : Window} {xs : List Packet} {last : Packet}
 
 -- No global completeness premise. The very next legal exchange excludes
 -- an unknown reading on its predecessor, including a rejected tool call.
-@[coder_level 3] theorem nonterminal (legal : Legal cap w (xs ++ [last])) {limit : Nat}
+@[coder_level 2] theorem nonterminal (legal : Legal cap w (xs ++ [last])) {limit : Nat}
     (budget : w.goal.budget = some limit) : complete xs := by
   induction xs generalizing w with
   | nil => simp [complete]
@@ -39,7 +39,7 @@ variable {cap : Option Nat} {w : Window} {xs : List Packet} {last : Packet}
     have nextBudget : (pay w p).goal.budget = some limit := (static_fields w.goal p).2.2.trans budget
     exact List.forall_mem_cons.mpr ⟨known,ih rest nextBudget⟩
 
-@[coder_level 3] theorem complete_iff (legal : Legal cap w (xs ++ [last])) {limit : Nat}
+@[coder_level 2] theorem complete_iff (legal : Legal cap w (xs ++ [last])) {limit : Nat}
     (budget : w.goal.budget = some limit) :
     complete (xs ++ [last]) ↔ last.receipt.amount.isSome = true := by
   constructor
@@ -49,7 +49,7 @@ variable {cap : Option Nat} {w : Window} {xs : List Packet} {last : Packet}
     · exact nonterminal legal budget p prior
     · obtain rfl := List.mem_singleton.mp final; exact yes
 
-@[coder_level 3] theorem still_room (legal : Legal cap w (xs ++ [last]))
+@[coder_level 2] theorem still_room (legal : Legal cap w (xs ++ [last]))
     (initial : room w.goal) : room (xs.foldl pay w).goal := by
   induction xs generalizing w with
   | nil => exact initial
@@ -59,7 +59,7 @@ variable {cap : Option Nat} {w : Window} {xs : List Packet} {last : Packet}
 
 -- Even without the stronger local-state invariant, a missing budgeted
 -- packet can never be followed by another exchange in the same window.
-@[coder_level 3] theorem cannot_continue {limit : Nat} (budget : w.goal.budget = some limit)
+@[coder_level 2] theorem cannot_continue {limit : Nat} (budget : w.goal.budget = some limit)
     (miss : last.receipt.amount = none) (prior : List Packet) (p : Packet) (rest : List Packet) :
     ¬ Legal cap w (prior ++ last :: p :: rest) := by
   induction prior generalizing w with
@@ -74,14 +74,14 @@ variable {cap : Option Nat} {w : Window} {xs : List Packet} {last : Packet}
 
 -- An explicit partial reading for this window, not the session-wide
 -- accumulated total. The subtotal is still available via map units.
-@[coder_level 2] def reading (ps : List Packet) : Option Nat :=
+@[coder_level 0] def reading (ps : List Packet) : Option Nat :=
   Accounting.publish (ps.all (fun p => p.receipt.amount.isSome)) (ps.map units).sum
 
-@[coder_level 2] theorem measured (ps : List Packet) (n : Nat) :
+@[coder_level 0] theorem measured (ps : List Packet) (n : Nat) :
     reading ps = some n ↔ complete ps ∧ (ps.map units).sum = n := by
   simp [reading,Accounting.publish,List.all_eq_true,complete]
 
-@[coder_level 2] theorem absent (xs : List Packet) (miss : last.receipt.amount = none) :
+@[coder_level 0] theorem absent (xs : List Packet) (miss : last.receipt.amount = none) :
     reading (xs ++ [last]) = none ∧ reading (xs ++ [last]) ≠ some 0 := by
   simp [reading,Accounting.publish,miss]
 
@@ -177,7 +177,7 @@ variable {cap : Option Nat} {w : Window} {xs : List Packet} {last : Packet}
 
 -- Exact single-settlement obstruction. No alternate update can repair a
 -- positive lost prefix. This quantifies over *all* Option Nat decodings.
-@[coder_level 2] theorem single_iff (g : Goal.State) (live : g.status = .active)
+@[coder_level 1] theorem single_iff (g : Goal.State) (live : g.status = .active)
     {limit : Nat} (budget : g.budget = some limit) (space : room g)
     (prior : Nat) (amount : Option Nat) (u : Goal.Update) :
     Goal.settle g amount u = {g with used := g.used + prior,status := .usageLimited} ↔
@@ -216,7 +216,7 @@ variable {cap : Option Nat} {w : Window} {xs : List Packet} {last : Packet}
 -- Stage the paid prefix without resolving the logical pending key. This
 -- is an explicit extra window cut, not a claim that Lifecycle has a silent
 -- transition for it. The final packet is then an ordinary keyed reply.
-@[coder_level 2] def stage (s : State) (u : Window) : AccountedGoal.Joint :=
+@[coder_level 1] def stage (s : State) (u : Window) : AccountedGoal.Joint :=
   ⟨{s with goal := some u.goal},u.meter⟩
 
 @[coder_level 2] def terminal (s : State) (u : Window) (p : Packet) : Reply Session.Receipt :=
@@ -338,30 +338,30 @@ variable {i : Nat} {s : AccountedGoal.Joint} {g : Goal.State}
 
 namespace Demo
 
-@[coder_level 1] def first : Packet :=
+@[coder_level 0] def first : Packet :=
   ⟨⟨some ⟨25,3,0,0⟩,some 5,some 1000,.progress,none,true⟩,[.read]⟩
-@[coder_level 1] def missing : Packet :=
+@[coder_level 0] def missing : Packet :=
   ⟨⟨some ⟨11,4,0,0⟩,none,some 2000,.progress,some 3000,true⟩,
     [.update .complete,.shell 7,.read]⟩
-@[coder_level 1] def zero : Packet :=
+@[coder_level 0] def zero : Packet :=
   {missing with receipt := {missing.receipt with counts := some ⟨0,0,0,0⟩,output := some 0}}
-@[coder_level 1] def again : Packet := {missing with tools := [.read]}
+@[coder_level 0] def again : Packet := {missing with tools := [.read]}
 @[coder_level 1] def startGoal (b : Option Nat) : Goal.State := {objective := 9,budget := b}
 @[coder_level 1] def seed (b : Option Nat) : Window := ⟨startGoal b,{}⟩
 @[coder_level 1] def commands : List AccountedGoal.Proposal :=
   [⟨none,.command (.replace ⟨9,8⟩ (some 100) .plain) {}⟩,⟨none,.dispatch true⟩]
-@[coder_level 1] def held := commands.foldl AccountedGoal.advance (AccountedGoal.start 17)
+@[coder_level 3] def held := commands.foldl AccountedGoal.advance (AccountedGoal.start 17)
 @[coder_level 1] def here := seed (some 100)
-@[coder_level 1] def paid := pay here first
-@[coder_level 1] def final := pay paid missing
-@[coder_level 1] def prior := stage held.localState paid
-@[coder_level 1] def keyed := terminal held.localState paid missing
-@[coder_level 1] def done := AccountedGoal.advance prior ⟨none,.reply keyed⟩
+@[coder_level 3] def paid := pay here first
+@[coder_level 3] def final := pay paid missing
+@[coder_level 3] def prior := stage held.localState paid
+@[coder_level 3] def keyed := terminal held.localState paid missing
+@[coder_level 3] def done := AccountedGoal.advance prior ⟨none,.reply keyed⟩
 
 @[coder_level 3] theorem legal : Legal none here ([first] ++ [missing]) := by
   exact ⟨⟨rfl,rfl⟩,(by intro _ h; cases h),⟨rfl,rfl⟩,(by simp),trivial⟩
 
-@[coder_level 4] theorem witness :
+@[coder_level 3] theorem witness :
     Reachable (AccountedGoal.system 17) held ∧ AccountedGoal.Valid 17 held ∧
     held.localState.goal = some here.goal ∧ held.localState.pending = true ∧
     AccountedGoal.Valid 17 done ∧ Retired done.localState (key held.localState) ∧
@@ -391,7 +391,7 @@ namespace Demo
   exact ⟨AccountedGoal.reachable 17 commands,valid,goal,rfl,ok,gone,rfl,rfl,rfl,rfl,rfl,ledger,row,rfl,rfl,rfl,rfl⟩
 
 -- Both tempting one-shot projections settle, and both are wrong.
-@[coder_level 4] theorem counterexample :
+@[coder_level 3] theorem counterexample :
     let r := logical held.localState here.goal [first] missing
     let aggregate := receive decode held.localState r
     let finalOnly := receive AccountedGoal.decode held.localState keyed
@@ -405,7 +405,7 @@ namespace Demo
   have space : room here.goal := by simp [room,here,seed,startGoal]
   exact impossible Lifetime.initial legal (limit := 100) rfl space rfl (by decide) d _ rfl p hit
 
-@[coder_level 4] theorem unbounded :
+@[coder_level 3] theorem unbounded :
     let s := seed none
     Legal none s [again,first,missing] ∧ again.receipt.amount = none ∧
     (pay s again).goal.status = .active ∧
@@ -423,7 +423,7 @@ namespace Demo
 -- Legal tests the monetary gate and active status, not token room.
 -- This artificial starting state cannot be the active goal of a valid
 -- AccountedGoal.Joint. Budget priority precludes unconditional usageLimited.
-@[coder_level 4] theorem exhausted :
+@[coder_level 3] theorem exhausted :
     let w : Window := ⟨{here.goal with used := 100},{}⟩
     Legal none w [missing] ∧ ¬ room w.goal ∧
     (pay w missing).goal.status = .budgetLimited ∧ (pay w missing).meter.bill.complete = false := by
@@ -434,7 +434,7 @@ namespace Demo
 
 -- Distinguish conservative input without a read sample, known zero,
 -- and missing output with known partial input.
-@[coder_level 4] theorem readings :
+@[coder_level 3] theorem readings :
     let upper := {first.receipt with readsMeasured := false}
     upper.amount = some 30 ∧ upper.cacheMeasured = false ∧
     zero.receipt.amount = some 0 ∧ reading [zero] = some 0 ∧

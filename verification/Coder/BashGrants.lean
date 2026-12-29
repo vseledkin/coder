@@ -7,11 +7,11 @@ import Coder.Manual
    Missing grants and mismatching identities cannot authorize an implicit open. -/
 namespace Coder.BashGrants
 
-abbrev Grants := Nat → Option Nat
-inductive Choice | inheritGrant | allow | revoke
+@[coder_level 0] abbrev Grants := Nat → Option Nat
+@[coder_level 0] inductive Choice | inheritGrant | allow | revoke
   deriving DecidableEq
 
-structure Selection where
+@[coder_level 1] structure Selection where
   key : Nat
   identity : Nat
   eligible : Bool := true
@@ -91,11 +91,11 @@ def runs := trace (fun _ => none) [
 
 -- The live permission is separate from the durable grant. A dialog is only
 -- reachable in an idle full-screen terminal without the --no-bash lock.
-structure Chat where
+@[coder_level 1] structure Chat where
   grants : Grants
   active : Bool
 
-def menu (c : Chat) (k id : Nat) (eligible unlocked stored : Bool) (pick : Option Bool) : Chat :=
+@[coder_level 1] def menu (c : Chat) (k id : Nat) (eligible unlocked stored : Bool) (pick : Option Bool) : Chat :=
   match pick with
   | none => c
   | some on =>
@@ -132,7 +132,7 @@ theorem change_persists (c : Chat) (k id : Nat) (on : Bool) (changed : on ≠ c.
     next.active = on ∧ enabled next.grants ⟨k,id,true,.inheritGrant⟩ = on := by
   cases on <;> simp [menu, Ne.symm changed, enabled, write]
 
-theorem other_chats (c : Chat) (k id other : Nat) (eligible unlocked stored : Bool)
+@[coder_level 1] theorem other_chats (c : Chat) (k id other : Nat) (eligible unlocked stored : Bool)
     (pick : Option Bool) (different : other ≠ k) :
     (menu c k id eligible unlocked stored pick).grants other = c.grants other := by
   cases pick with
@@ -143,7 +143,7 @@ theorem other_chats (c : Chat) (k id other : Nat) (eligible unlocked stored : Bo
     · rfl
     · split <;> simp [write, different]
 
-private def observeMenu (c : Chat) :=
+@[coder_level 3] private def observeMenu (c : Chat) :=
   let env : Manual.Field → Bool := fun f => match f with
     | .granted => c.active
     | .available => true
@@ -151,7 +151,7 @@ private def observeMenu (c : Chat) :=
   [c.active.toNat, c.active.toNat, (Manual.allows env Manual.runGuard).toNat,
     (c.grants 0).isSome.toNat]
 
-def menuRuns :=
+@[coder_level 3] def menuRuns :=
   let resume (c : Chat) : Chat := ⟨c.grants,enabled c.grants ⟨0,0,true,.inheritGrant⟩⟩
   let start := menu ⟨fun _ => none,false⟩ 0 0 true true true none
   let granted := menu start 0 0 true true true (some true)

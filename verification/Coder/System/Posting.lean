@@ -6,7 +6,7 @@ Scope: one serialized pending turn, no prices invented from token totals. -/
 namespace Coder.System.Posting
 open Physical Exchanges
 
-@[coder_level 3] def beginTurn (s : AccountedGoal.Joint) (g : Goal.State) (estimated : Bool) : State :=
+@[coder_level 1] def beginTurn (s : AccountedGoal.Joint) (g : Goal.State) (estimated : Bool) : State :=
   {turn := Lifecycle.key s.localState, data := ⟨g,s.meter⟩,estimated}
 
 variable {cap : Option Nat} {s : AccountedGoal.Joint} {g : Goal.State} {i : Nat}
@@ -117,12 +117,12 @@ variable {cap : Option Nat} {s : AccountedGoal.Joint} {g : Goal.State} {i : Nat}
 namespace Demo
 open UnknownWindow.Demo
 
-@[coder_level 2] def start := beginTurn held here.goal false
-@[coder_level 1] def one := stamp start
-@[coder_level 2] def sent := {start with phase := Phase.owed}
+@[coder_level 1] def start := beginTurn held here.goal false
+@[coder_level 0] def one := stamp start
+@[coder_level 0] def sent := {start with phase := Phase.owed}
 @[coder_level 2] def mid := record sent first
-@[coder_level 1] def two := stamp mid
-@[coder_level 2] def wait := {mid with phase := Phase.owed}
+@[coder_level 0] def two := stamp mid
+@[coder_level 0] def wait := {mid with phase := Phase.owed}
 @[coder_level 2] def endState := record wait UnknownWindow.Demo.missing
 
 @[coder_level 1] def trace : List (Event × Effect) :=
@@ -131,7 +131,7 @@ open UnknownWindow.Demo
    (.callback one first,.refuse),(.ask true,.refuse),(.callback two UnknownWindow.Demo.missing,.post two UnknownWindow.Demo.missing),
    (.callback two UnknownWindow.Demo.missing,.refuse),(.ask true,.refuse)]
 
-@[coder_level 4] theorem path : Attempts none start trace endState := by
+@[coder_level 2] theorem path : Attempts none start trace endState := by
   unfold trace
   refine .cons (e := (Event.ask false,Effect.refuse)) (t := start) rfl ?_
   refine .cons (e := (Event.ask true,Effect.send one)) (t := sent) rfl ?_
@@ -144,7 +144,7 @@ open UnknownWindow.Demo
   refine .cons (e := (Event.callback two UnknownWindow.Demo.missing,Effect.refuse)) (t := endState) rfl ?_
   exact .cons (e := (Event.ask true,Effect.refuse)) rfl .nil
 
-@[coder_level 4] theorem witness :
+@[coder_level 3] theorem witness :
     Reachable (machine none) endState ∧ one ≠ two ∧
     (trace.map Prod.snd).filterMap launched = [one,two] ∧
     (trace.map Prod.snd).filterMap Physical.paid = [one,two] ∧
@@ -166,7 +166,7 @@ open UnknownWindow.Demo
 
 -- Same first reply, but an exact one-microdollar cap. Authorization
 -- to run the read tool does not prepay a second exchange.
-@[coder_level 4] theorem capped :
+@[coder_level 3] theorem capped :
     Reachable (machine (some 1000)) mid ∧ mid.phase = .ready ∧
     mid.data.goal.status = .active ∧ perform (some 1000) mid (.ask true) = (.refuse,mid) := by
   have init : Valid (some 1000) start := initial UnknownWindow.Demo.witness.2.1

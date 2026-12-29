@@ -8,11 +8,11 @@ namespace Coder.System.LineageFrame
 open Lineage Recovery Footprint
 open Reservation (Phase)
 
-@[coder_level 1] def reads : Action → List Field
+@[coder_level 2] def reads : Action → List Field
   | .run a => Footprint.reads a
   | .repairLoss => [.mode,.origin,.billing,.diskPending]
 
-@[coder_level 1] def writes : Action → List Field
+@[coder_level 2] def writes : Action → List Field
   | .run a => Footprint.writes a
   | .repairLoss => [.origin,.billing]
 
@@ -48,7 +48,7 @@ variable (c : Session.Config) (o : Origin)
     refine ⟨⟨_,_,_,rfl,rfl⟩,?_,(List.append_nil _).symm,fun _ => rfl⟩
     intro f h; cases f <;> first | rfl | exact False.elim (h (by simp [writes]))
 
-@[coder_level 3] theorem trace {p xs q} (run : Trace c o p xs q) (f : Field)
+@[coder_level 2] theorem trace {p xs q} (run : Trace c o p xs q) (f : Field)
     (outside : ∀ a ∈ xs, f ∉ writes a) : Same c p.1 q.1 f := by
   induction run with
   | nil => cases f <;> rfl
@@ -57,7 +57,7 @@ variable (c : Session.Config) (o : Origin)
     have now := (local_step c o hit).2.1 f (outside a (by simp))
     cases f <;> exact Eq.trans next now
 
-@[coder_level 3] theorem owner {p xs q} (run : Trace c o p xs q) :
+@[coder_level 2] theorem owner {p xs q} (run : Trace c o p xs q) :
     config c q.1 = config c p.1 := by
   apply trace c o run .config
   intro a _

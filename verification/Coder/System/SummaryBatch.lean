@@ -7,7 +7,7 @@ namespace Coder.System.SummaryBatch
 open SummarySequence SummaryCut MultiWindow
 open AccountedGoal (Joint)
 
-@[coder_level 1] def usable : Result → Bool
+@[coder_level 0] def usable : Result → Bool
   | .response _ valid => valid
   | _ => false
 
@@ -34,12 +34,12 @@ variable {s : Joint} {i : Nat} {q : Request} {a : Result}
       · exact ih _
       · trivial
 
-@[coder_level 3] theorem denied (no : accepts s q = false) (a : Result) (rest : List (Request × Result)) :
+@[coder_level 1] theorem denied (no : accepts s q = false) (a : Result) (rest : List (Request × Result)) :
     let bs := plan s ((q,a) :: rest)
     bs = [.refused q] ∧ bs.foldl next s = s ∧ bs.flatMap Block.billed = [] := by
   simp [plan,no,next,Block.billed]
 
-@[coder_level 3] theorem failed (pass : accepts s q = true) (bad : usable a = false)
+@[coder_level 2] theorem failed (pass : accepts s q = true) (bad : usable a = false)
     (rest : List (Request × Result)) :
     let bs := plan s ((q,a) :: rest)
     bs = [.part q a] ∧ bs.foldl next s = settle s a ∧ bs.flatMap Block.billed = (debit a).toList := by
@@ -58,7 +58,7 @@ variable {s : Joint} {i : Nat} {q : Request} {a : Result}
     obtain ⟨_,eq,empty⟩ := denied (no q) a rest
     exact ⟨eq,empty,fun j => (stopped off j).2,by simp [Block.allowed,no]⟩
 
-@[coder_level 4] theorem exhausted (pass : accepts s q = true) {g : Goal.State} {limit : Nat}
+@[coder_level 3] theorem exhausted (pass : accepts s q = true) {g : Goal.State} {limit : Nat}
     (goal : s.localState.goal = some g) (budget : g.budget = some limit)
     (r : Session.Receipt) (full : limit ≤ g.used + r.amount.getD 0)
     (rest : List (Request × Result)) :
@@ -85,7 +85,7 @@ variable {s : Joint} {i : Nat} {q : Request} {a : Result}
 
 -- A batch can be inserted between any two scheduled histories, but
 -- continuation validity must be re-established on the charged state.
-@[coder_level 4] theorem splice (ok : Ready i s) (pre tail : List Block) (prefixRun : Run s pre)
+@[coder_level 3] theorem splice (ok : Ready i s) (pre tail : List Block) (prefixRun : Run s pre)
     (tasks : List (Request × Result))
     (suffixRun : Run ((plan (pre.foldl next s) tasks).foldl next (pre.foldl next s)) tail) :
     let bs := pre ++ plan (pre.foldl next s) tasks ++ tail

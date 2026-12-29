@@ -99,7 +99,7 @@ theorem safe (initial : Saved) : Safe (system c initial) := by
             by simp only [Valid,apply,lock,eq,↓reduceIte,latest]; exact ⟨next,by simp⟩⟩
         · exact ⟨.inl (by simp [apply,lock,eq]),by simpa [apply,lock,eq] using h⟩
 
-@[coder_level 2] theorem busy {s : State} (held : s.held ≠ none) (i : Nat) (v : Bool) :
+@[coder_level 1] theorem busy {s : State} (held : s.held ≠ none) (i : Nat) (v : Bool) :
     apply c s (.acquire i v) = (.busy,s) := by
   simp [apply,held]
 
@@ -120,7 +120,7 @@ theorem safe (initial : Saved) : Safe (system c initial) := by
   | .commit key e => if s.held.map Writer.key = some key then [e] else []
   | _ => []
 
-def commits (s : State) : List Action → List Restart
+@[coder_level 2] def commits (s : State) : List Action → List Restart
   | [] => []
   | a :: xs => accepted s a ++ commits (next c s a) xs
 
@@ -151,7 +151,7 @@ theorem serial {s : State} (ok : Valid c s) (xs : List Action) :
 
 -- Once a key is released even a later acquisition by the *same* process
 -- cannot spend it. The epoch is a proof name, not a filesystem generation.
-theorem no_late {s : State} (ok : Valid c s) (idle : s.held = none) (key : Key)
+@[coder_level 2] theorem no_late {s : State} (ok : Valid c s) (idle : s.held = none) (key : Key)
     (past : key.epoch ≤ s.epoch) (xs : List Action) (e : Restart) :
     let t := xs.foldl (next c) s
     apply c t (.commit key e) = (.stale,t) := by

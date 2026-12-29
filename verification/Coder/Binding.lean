@@ -1,12 +1,13 @@
+import Coder.System.Levels
 /- Resolution of one MCP server name. A global server of the same name
    exists. Only a successful ACP reconnect can replace the active binding. -/
 namespace Coder.Binding
 
-inductive History | ordinary | unrelated | owned
+@[coder_level 0] inductive History | ordinary | unrelated | owned
   deriving DecidableEq
-inductive Marker | missing | invalid | unrelated | removed | active
+@[coder_level 0] inductive Marker | missing | invalid | unrelated | removed | active
   deriving DecidableEq
-inductive Target | globalServer | editor | removed | reconnect
+@[coder_level 0] inductive Target | globalServer | editor | removed | reconnect
   deriving DecidableEq
 
 def resolve (h : History) : Marker → Target
@@ -27,7 +28,7 @@ theorem private_name (h : History) (m : Marker)
 theorem invalid_needs_reconnect (h : History) :
     resolve h .invalid = .reconnect := rfl
 
-theorem ownership_survives (h : History) (m : Marker)
+@[coder_level 2] theorem ownership_survives (h : History) (m : Marker)
     (reserved : h = .owned ∨ m = .active ∨ m = .removed)
     (later : List Marker) (current : Marker) :
     resolve (later.foldl remember (remember h m)) current ≠ .globalServer := by

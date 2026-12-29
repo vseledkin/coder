@@ -18,14 +18,14 @@ open BashGrants (Chat Grants Selection)
 @[coder_level 1] def select (g : Grants) (s : Selection) : Chat :=
   ⟨BashGrants.write g s, BashGrants.enabled g s⟩
 
-def fresh (m : Mode) (key : Nat) (g : Grants) :=
+@[coder_level 1] def fresh (m : Mode) (key : Nat) (g : Grants) :=
   select g ⟨key,key,persistent m,.allow⟩
 
-def tools (m : Mode) (key : Nat) (c : Chat) (on : Bool) :=
+@[coder_level 1] def tools (m : Mode) (key : Nat) (c : Chat) (on : Bool) :=
   BashGrants.menu c key key (persistent m) true true (some on)
 
 -- Resume with --session-program, or --no-bash for the native control.
-def reload (m : Mode) (key : Nat) (g : Grants) :=
+@[coder_level 1] def reload (m : Mode) (key : Nat) (g : Grants) :=
   select g (match m with
     | .graph => SigilSession.graphSelection key key false
     | .native => ⟨key,key,true,.revoke⟩)
@@ -52,20 +52,20 @@ def reload (m : Mode) (key : Nat) (g : Grants) :=
   rw [changes]
   exact ⟨rfl,rfl,rfl,rfl⟩
 
-inductive Item
+@[coder_level 0] inductive Item
   | shell (id : Nat) | user (id : Nat) | call (hold : Bool)
   | wrote | interruptedOutput | interrupted | answer (id : Nat)
   deriving DecidableEq
 
-inductive Effect | localShell (id : Nat) | start | write | finish
+@[coder_level 0] inductive Effect | localShell (id : Nat) | start | write | finish
   deriving DecidableEq
 
-structure Request where
+@[coder_level 0] structure Request where
   key : Nat
   input : List Item
   bash : Bool
 
-structure Trace where
+@[coder_level 1] structure Trace where
   key : Nat
   saved : List Item := []
   wire : List Request := []
@@ -77,12 +77,12 @@ structure Trace where
   compact : List SigilManualSession.Outcome := []
 
 -- /compact visits the manual entry once; the empty chat needs no provider.
-def emptyCompact (key : Nat) : Trace :=
+@[coder_level 1] def emptyCompact (key : Nat) : Trace :=
   {key, compact := [SigilManualSession.command false none]}
 
 -- Both commands exit successfully while idle. Only a shareable result is
 -- delivered to context. Neither shell is a model tool or provider turn.
-def Trace.shell (t : Trace) (allow hidden : Bool) (id : Nat) : Trace :=
+@[coder_level 3] def Trace.shell (t : Trace) (allow hidden : Bool) (id : Nat) : Trace :=
   let env : Manual.Field → Bool := fun
     | .granted => allow | .available => true | .privateMode => hidden | _ => false
   let shared := Manual.deliver ⟨env,true,false⟩ == some .context
@@ -98,7 +98,7 @@ def Trace.shell (t : Trace) (allow hidden : Bool) (id : Nat) : Trace :=
       effects := t.effects ++ [.localShell id], saved := t.saved ++ [.shell id]} ∧
     t.shell false false id = t := ⟨rfl,rfl,rfl⟩
 
-def engine (m : Mode) (allow : Bool) (rs : List Agent.Reply) : Agent.Turn :=
+@[coder_level 2] def engine (m : Mode) (allow : Bool) (rs : List Agent.Reply) : Agent.Turn :=
   match m with
   | .native => Agent.run 65536 allow rs
   | .graph => rs.foldl (SigilCoder.advance 65536 allow) {}
@@ -110,7 +110,7 @@ def engine (m : Mode) (allow : Bool) (rs : List Agent.Reply) : Agent.Turn :=
     wire := t.wire ++ [⟨t.key,input,allow⟩],
     usage := Accounting.record t.usage (SigilProvider.usage t.usage.calls)}
 
-def Trace.launch (t : Trace) (m : Mode) (allow hold : Bool) (prompt : Nat) : Trace :=
+@[coder_level 3] def Trace.launch (t : Trace) (m : Mode) (allow hold : Bool) (prompt : Nat) : Trace :=
   let input := t.saved ++ [.user prompt]
   let turn := engine m allow [.bash]
   let sent := t.post allow input
@@ -120,17 +120,17 @@ def Trace.launch (t : Trace) (m : Mode) (allow hold : Bool) (prompt : Nat) : Tra
       effects := t.effects ++ [.start,.write]}
   else sent
 
-def Trace.answer (t : Trace) (m : Mode) (allow : Bool) (prior : List Agent.Reply)
+@[coder_level 3] def Trace.answer (t : Trace) (m : Mode) (allow : Bool) (prior : List Agent.Reply)
     (input : List Item) (text : Nat) : Trace :=
   let sent := t.post allow input
   if (engine m allow (prior ++ [.answer])).status = .done then
     {sent with saved := input ++ [.answer text], stops := t.stops ++ [.endTurn]}
   else sent
 
-def Trace.direct (t : Trace) (m : Mode) (allow : Bool) (prompt text : Nat) :=
+@[coder_level 3] def Trace.direct (t : Trace) (m : Mode) (allow : Bool) (prompt text : Nat) :=
   t.answer m allow [] (t.saved ++ [.user prompt]) text
 
-def Trace.finish (t : Trace) (m : Mode) (allow : Bool) (text : Nat) : Trace :=
+@[coder_level 3] def Trace.finish (t : Trace) (m : Mode) (allow : Bool) (text : Nat) : Trace :=
   if t.running then
     let done : Trace := {t with running := false, effects := t.effects ++ [.finish]}
     done.answer m allow [.bash] (t.saved ++ [.wrote]) text
@@ -139,7 +139,7 @@ def Trace.finish (t : Trace) (m : Mode) (allow : Bool) (text : Nat) : Trace :=
 @[coder_level 3] def Trace.queue (t : Trace) (draft : Nat) : Trace :=
   {t with composer := Draft.enter t.running [.text draft]}
 
-def Trace.escape (t : Trace) : Trace :=
+@[coder_level 3] def Trace.escape (t : Trace) : Trace :=
   if t.running then
     {t with
       running := false, effects := t.effects ++ [.finish],
@@ -218,7 +218,7 @@ theorem native_agreement (key draft : Nat) (g : Grants) :
   t.usage.calls = n ∧ t.usage.input = 40 * n ∧ t.usage.output = 2 * n ∧
     t.usage.complete ∧ t.usage.cached = 8
 
-theorem usage_totals (m : Mode) (key draft : Nat) (g : Grants) :
+@[coder_level 3] theorem usage_totals (m : Mode) (key draft : Nat) (g : Grants) :
     Counted (transitions m key g).1 ∧ Counted (interrupt m key g draft) ∧
     Counted (resume m key g draft) := by
   cases m <;> exact ⟨SigilWorkspace.usage_totals 4, SigilWorkspace.usage_totals 1,

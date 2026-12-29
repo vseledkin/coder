@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.CacheReplay
 import Coder.SemanticMemory
 
@@ -7,10 +8,10 @@ A paid checkpoint replaces the old unpinned part, never the current delta. -/
 namespace Coder.Adaptive
 open ProviderCache
 
-inductive Mode | full | first | economic | hybrid deriving DecidableEq
-inductive Action | keep | reset | stop deriving DecidableEq
+@[coder_level 0] inductive Mode | full | first | economic | hybrid deriving DecidableEq
+@[coder_level 0] inductive Action | keep | reset | stop deriving DecidableEq
 
-structure Config where
+@[coder_level 0] structure Config where
   policy : CacheReplay.Policy
   cap : Nat
   summary : Nat
@@ -18,42 +19,42 @@ structure Config where
   recovery : Nat
   horizon : Nat
 
-structure History where
+@[coder_level 1] structure History where
   size : Nat
   pinned : Nat
   lastOutput : Nat
   measured : Bool
 
-structure Input where
+@[coder_level 0] structure Input where
   growth : Nat
   spare : Nat
   pin : Nat
 
-structure Row where
+@[coder_level 0] structure Row where
   now : Input
   output : Nat
   age : Nat
   measured : Bool
 
-def trim (m : Mode) (i : Input) :=
+@[coder_level 1] def trim (m : Mode) (i : Input) :=
   if m = .first ∨ m = .hybrid then min i.spare (i.growth - i.pin) else 0
 
-def delta (m : Mode) (i : Input) := i.growth - trim m i
+@[coder_level 1] def delta (m : Mode) (i : Input) := i.growth - trim m i
 
-theorem pinned_growth (m : Mode) (i : Input) (ok : i.pin ≤ i.growth) :
+@[coder_level 1] theorem pinned_growth (m : Mode) (i : Input) (ok : i.pin ≤ i.growth) :
     i.pin ≤ delta m i ∧ delta m i ≤ i.growth := by
   unfold delta trim; split <;> omega
 
-def base (c : Config) (h : History) (a : Action) :=
+@[coder_level 0] def base (c : Config) (h : History) (a : Action) :=
   if a = .reset then h.pinned + c.summary else h.size
 
-def fits (c : Config) (h : History) (d : Nat) : Bool :=
+@[coder_level 1] def fits (c : Config) (h : History) (d : Nat) : Bool :=
   decide (h.pinned + c.summary < h.size ∧ h.size + c.overhead ≤ c.cap ∧
     h.pinned + c.summary + d ≤ c.cap ∧ c.recovery ≤ c.cap)
 
 -- Forecast: the next demand repeats without extra growth. Prior output
 -- proxies unknown output. A warm prior prefix is a scenario, not a promise.
-def forecast (c : Config) (h : History) (d : Nat) (a : Action) : List Request :=
+@[coder_level 3] def forecast (c : Config) (h : History) (d : Nat) (a : Action) : List Request :=
   let s : CacheReplay.State := ⟨1,h.size⟩
   let n := base c h a + d
   let q : CacheReplay.Event := ⟨1,0,n,n,h.lastOutput,0,0⟩
@@ -65,20 +66,20 @@ def forecast (c : Config) (h : History) (d : Nat) (a : Action) : List Request :=
     CacheReplay.checkpoint c.policy s summary future ++ recovery
   else CacheReplay.replay c.policy s future
 
-def wins (c : Config) (h : History) (d : Nat) :=
+@[coder_level 3] def wins (c : Config) (h : History) (d : Nat) :=
   h.measured && cheaper (forecast c h d .keep) (forecast c h d .reset)
 
-def guardAction (c : Config) (m : Mode) (h : History) (i : Input) (win : Bool) : Action :=
+@[coder_level 1] def guardAction (c : Config) (m : Mode) (h : History) (i : Input) (win : Bool) : Action :=
   let d := delta m i
   if i.pin > i.growth ∨ h.pinned > h.size then .stop
   else if (m = .economic ∨ m = .hybrid) ∧ fits c h d ∧
       (h.size + d > c.cap ∨ win) then .reset
   else if h.size + d ≤ c.cap then .keep else .stop
 
-def choose (c : Config) (m : Mode) (h : History) (i : Input) : Action :=
+@[coder_level 3] def choose (c : Config) (m : Mode) (h : History) (i : Input) : Action :=
   guardAction c m h i (wins c h (delta m i))
 
-theorem voluntary (c : Config) (m : Mode) (h : History) (i : Input)
+@[coder_level 3] theorem voluntary (c : Config) (m : Mode) (h : History) (i : Input)
     (room : h.size + delta m i ≤ c.cap) (a : choose c m h i = .reset) :
     h.measured = true ∧ ∃ k r, total (forecast c h (delta m i) .keep) = some k ∧
       total (forecast c h (delta m i) .reset) = some r ∧ r < k := by
@@ -90,7 +91,7 @@ theorem voluntary (c : Config) (m : Mode) (h : History) (i : Input)
       simpa using yes.2.2
     · contradiction
 
-theorem no_tie (c : Config) (m : Mode) (h : History) (i : Input)
+@[coder_level 3] theorem no_tie (c : Config) (m : Mode) (h : History) (i : Input)
     (room : h.size + delta m i ≤ c.cap)
     (tie : total (forecast c h (delta m i) .keep) = total (forecast c h (delta m i) .reset)) :
     choose c m h i ≠ .reset := by
@@ -100,18 +101,18 @@ theorem no_tie (c : Config) (m : Mode) (h : History) (i : Input)
   injection tie
   omega
 
-theorem unknown (c : Config) (m : Mode) (h : History) (i : Input)
+@[coder_level 1] theorem unknown (c : Config) (m : Mode) (h : History) (i : Input)
     (room : h.size + delta m i ≤ c.cap) (missing : h.measured = false) :
     choose c m h i ≠ .reset := by
   intro a
   exact Bool.noConfusion (missing.symm.trans (voluntary c m h i room a).1)
 
-theorem capacity (c : Config) (h : History) (i : Input)
+@[coder_level 1] theorem capacity (c : Config) (h : History) (i : Input)
     (valid : i.pin ≤ i.growth ∧ h.pinned ≤ h.size) (over : h.size + delta .hybrid i > c.cap) :
     choose c .hybrid h i = if fits c h (delta .hybrid i) then .reset else .stop := by
   simp [choose, guardAction, Nat.not_lt.mpr valid.1, Nat.not_lt.mpr valid.2, over, Nat.not_le.mpr over]
 
-def advance (c : Config) (m : Mode) (h : History) (r : Row) (a : Action) : History :=
+@[coder_level 1] def advance (c : Config) (m : Mode) (h : History) (r : Row) (a : Action) : History :=
   ⟨base c h a + delta m r.now, h.pinned + r.now.pin, r.output, r.measured⟩
 
 theorem safe_guard (c : Config) (m : Mode) (h : History) (r : Row) (win : Bool)
@@ -144,7 +145,7 @@ theorem safe_step (c : Config) (m : Mode) (h : History) (r : Row)
 
 -- The immutable journal is the input to every projection. Reachable keys
 -- include pending obligations, objectives, constraints and their dependencies.
-def view (m : Mode) (a : Action) (j : SemanticMemory.Table) :=
+@[coder_level 1] def view (m : Mode) (a : Action) (j : SemanticMemory.Table) :=
   if m = .first ∨ m = .hybrid ∨ a = .reset then SemanticMemory.collect j else j
 
 theorem evidence (m : Mode) (a : Action) (j : SemanticMemory.Table) (k : SemanticMemory.Key)
@@ -153,13 +154,13 @@ theorem evidence (m : Mode) (a : Action) (j : SemanticMemory.Table) (k : Semanti
   · exact SemanticMemory.preserved j k needed
   · rfl
 
-def run (c : Config) (m : Mode) (h : History) : List Row → List Action
+@[coder_level 3] def run (c : Config) (m : Mode) (h : History) : List Row → List Action
   | [] => []
   | r::rs =>
     let a := choose c m h r.now
     a :: (if a = .stop then [] else run c m (advance c m h r a) rs)
 
-theorem causal (c : Config) (m : Mode) (h : History) (xs ys : List Row) :
+@[coder_level 1] theorem causal (c : Config) (m : Mode) (h : History) (xs ys : List Row) :
     (run c m h (xs ++ ys)).take xs.length = run c m h xs := by
   induction xs generalizing h with
   | nil => simp [run]
@@ -167,14 +168,14 @@ theorem causal (c : Config) (m : Mode) (h : History) (xs ys : List Row) :
     by_cases stop : choose c m h x.now = .stop <;> simp [run,stop,ih]
 
 -- Project only the visible table; keep the authoritative journal intact.
-structure Snapshot where
+@[coder_level 1] structure Snapshot where
   journal : SemanticMemory.Table
   visible : SemanticMemory.Table
 
-def install (m : Mode) (s : Snapshot) (a : Action) : Snapshot :=
+@[coder_level 1] def install (m : Mode) (s : Snapshot) (a : Action) : Snapshot :=
   ⟨s.journal, view m a s.journal⟩
 
-theorem immutable (m : Mode) (s : Snapshot) (actions : List Action) :
+@[coder_level 1] theorem immutable (m : Mode) (s : Snapshot) (actions : List Action) :
     (actions.foldl (install m) s).journal = s.journal := by
   induction actions generalizing s with
   | nil => rfl
@@ -182,7 +183,7 @@ theorem immutable (m : Mode) (s : Snapshot) (actions : List Action) :
 
 -- Score only after choosing. Age is a completion-time proxy, so it is not
 -- part of Input. Recovery is an independent, cold, input-only request.
-def settle (c : Config) (m : Mode) (h : History) (r : Row) (a : Action) :=
+@[coder_level 3] def settle (c : Config) (m : Mode) (h : History) (r : Row) (a : Action) :=
   let p := c.policy
   let n := (advance c m h r a).size
   let s : CacheReplay.State := ⟨1,h.size⟩
@@ -193,7 +194,7 @@ def settle (c : Config) (m : Mode) (h : History) (r : Row) (a : Action) :=
     CacheReplay.checkpoint p s ⟨1,r.age,h.size,h.size+c.overhead,c.summary,0,0⟩ [q] ++ recovery
   else [CacheReplay.request p s q]
 
-def score (c : Config) (m : Mode) (h : History) : List Row → List Action → Option Nat
+@[coder_level 3] def score (c : Config) (m : Mode) (h : History) : List Row → List Action → Option Nat
   | [], [] => some 0
   | r::rs, a::actions => do
     guard (r.now.pin ≤ r.now.growth ∧ h.pinned ≤ h.size)
@@ -203,30 +204,30 @@ def score (c : Config) (m : Mode) (h : History) : List Row → List Action → O
   | _, _ => none
 
 -- Enumerate only tiny fixtures in Lean; Rust merges equivalent states.
-def schedules : Nat → List (List Action)
+@[coder_level 0] def schedules : Nat → List (List Action)
   | 0 => [[]]
   | n+1 => (schedules n).flatMap fun xs => [.keep::xs, .reset::xs]
 
-def best (c : Config) (m : Mode) (h : History) (rows : List Row) :=
+@[coder_level 3] def best (c : Config) (m : Mode) (h : History) (rows : List Row) :=
   ((schedules rows.length).filterMap (score c m h rows)).min?
 
-theorem lower_bound (c : Config) (m : Mode) (h : History) (rows : List Row)
+@[coder_level 0] theorem lower_bound (c : Config) (m : Mode) (h : History) (rows : List Row)
     (actions : List Action) (k bill : Nat) (listed : actions ∈ schedules rows.length)
     (priced : score c m h rows actions = some bill) (opt : best c m h rows = some k) : k ≤ bill := by
   unfold best at opt
   exact (List.min?_eq_some_iff.mp opt).2 bill (List.mem_filterMap.mpr ⟨actions, listed, priced⟩)
 
-def testConfig : Config := ⟨⟨10,1,1,100,[2,1,2,4,1],[]⟩,100,2,0,0,5⟩
-def start : History := ⟨4,0,0,true⟩
-def rows : List Row := [⟨⟨2,1,1⟩,1,1,true⟩,⟨⟨1,1,0⟩,3,10,true⟩]
-def code : Action → Nat | .keep => 0 | .reset => 1 | .stop => 2
+@[coder_level 0] def testConfig : Config := ⟨⟨10,1,1,100,[2,1,2,4,1],[]⟩,100,2,0,0,5⟩
+@[coder_level 0] def start : History := ⟨4,0,0,true⟩
+@[coder_level 0] def rows : List Row := [⟨⟨2,1,1⟩,1,1,true⟩,⟨⟨1,1,0⟩,3,10,true⟩]
+@[coder_level 0] def code : Action → Nat | .keep => 0 | .reset => 1 | .stop => 2
 
-def comparison (m : Mode) :=
+@[coder_level 3] def comparison (m : Mode) :=
   let actions := run testConfig m start rows
   (actions.map code) ++ [(score testConfig m start rows actions).getD 0,
     (best testConfig m start rows).getD 0]
 
-def boundaries :=
+@[coder_level 3] def boundaries :=
   let c := testConfig
   let input : Input := ⟨0,0,0⟩
   let unpriced := {start with measured := false}
@@ -237,8 +238,8 @@ def boundaries :=
    choose c .hybrid start ⟨1,1,2⟩, choose {c with recovery := 2} .economic start input,
    choose {c with policy := {c.policy with base := []}} .economic start input].map code
 
-def receipt := boundaries :: [Mode.full,.first,.economic,.hybrid].map comparison
+@[coder_level 3] def receipt := boundaries :: [Mode.full,.first,.economic,.hybrid].map comparison
 
 end Coder.Adaptive
 
-def Coder.adaptiveReplay := Coder.Adaptive.receipt
+@[coder_level 3] def Coder.adaptiveReplay := Coder.Adaptive.receipt

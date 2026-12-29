@@ -1,8 +1,9 @@
+import Coder.System.Levels
 /-! Only validated tasks with executable, matching fixtures and bounded
 requests may enter a benchmark. A suite cannot silently skip a member. -/
 namespace Coder.TaskRegistry
 
-inductive Status | planned | implemented | validated | retired deriving DecidableEq
+@[coder_level 0] inductive Status | planned | implemented | validated | retired deriving DecidableEq
 
 structure Entry where
   status : Status

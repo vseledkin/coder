@@ -3,13 +3,13 @@ import Coder.System.Levels
    no steering, compaction or queued prompts. Count replies, not HTTP retries. -/
 namespace Coder.Agent
 
-inductive Reply | answer | empty | cutoff | bash | incomplete
+@[coder_level 0] inductive Reply | answer | empty | cutoff | bash | incomplete
   deriving DecidableEq
 
-inductive Status | running | done | exhausted | error
+@[coder_level 0] inductive Status | running | done | exhausted | error
   deriving DecidableEq
 
-structure Turn where
+@[coder_level 1] structure Turn where
   status : Status := .running
   calls : Nat := 0
   tools : Nat := 0

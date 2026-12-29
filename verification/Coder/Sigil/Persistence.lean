@@ -9,29 +9,29 @@ one successful ordinary reply. Historical exit classification and comparisons
 of full HTTP bodies and prices belong to the driver, not these count rows. -/
 namespace Coder.SigilPersistence
 
-abbrev History := List Nat
+@[coder_level 0] abbrev History := List Nat
 
-structure Intent where
+@[coder_level 0] structure Intent where
   hash : Nat
   id : Nat
 
 -- Fresh main IDs are disjoint from the original submission ID. The numbers
 -- identify messages and requests, not their on-disk encodings.
-inductive Id | summary (id : Nat) | main (turn : Nat)
+@[coder_level 0] inductive Id | summary (id : Nat) | main (turn : Nat)
   deriving DecidableEq
 
-structure Counts where
+@[coder_level 0] structure Counts where
   input : Nat
   reads : Nat
   shortWrites : Nat
   longWrites : Nat
   output : Nat
 
-structure Receipt where
+@[coder_level 0] structure Receipt where
   id : Id
   usage : Option Counts  -- none is missing telemetry, not a measured zero
 
-def reported (reads : Nat) : Option Counts := some ⟨40, reads, 3, 2, 2⟩
+@[coder_level 0] def reported (reads : Nat) : Option Counts := some ⟨40, reads, 3, 2, 2⟩
 
 structure State where
   history : History
@@ -47,12 +47,12 @@ structure State where
   summaries : List Intent := []
   mains : List History := []
 
-def submit (s : State) (i : Intent) : State :=
+@[coder_level 1] def submit (s : State) (i : Intent) : State :=
   {s with submission := some i, summaries := s.summaries ++ [i]}
 
 -- Atomic metadata commit, before journal append. An unresolved intent is
 -- settled with unknown usage and suppressed by the original hash and ID.
-def settle (s : State) (usage : Option Counts) : State :=
+@[coder_level 1] def settle (s : State) (usage : Option Counts) : State :=
   match s.submission with
   | none => s
   | some i =>
@@ -61,12 +61,12 @@ def settle (s : State) (usage : Option Counts) : State :=
       calls := s.calls + 1, summaryCalls := s.summaryCalls + 1,
       uncertain := if usage.isSome then s.uncertain else (i.hash, i.id) :: s.uncertain}
 
-def post (s : State) : List Receipt :=
+@[coder_level 1] def post (s : State) : List Receipt :=
   match s.outbox with
   | none => s.journal
   | some r => if s.journal.any (·.id == r.id) then s.journal else s.journal ++ [r]
 
-def flush (s : State) : State := {s with journal := post s, outbox := none}
+@[coder_level 1] def flush (s : State) : State := {s with journal := post s, outbox := none}
 
 -- Install a pending snapshot by assignment, never by concatenation. Recover
 -- an existing charge before classifying any still-outstanding submission.
@@ -74,7 +74,7 @@ def recover (s : State) : State :=
   let loaded := {s with history := s.checkpoint.getD s.history, checkpoint := none}
   flush (settle (flush loaded) none)
 
-def Clean (s : State) : Prop :=
+@[coder_invariant, coder_level 2] def Clean (s : State) : Prop :=
   s.checkpoint = none ∧ s.submission = none ∧ s.outbox = none
 
 theorem recover_clean (s : State) (h : Clean s) : recover s = s := by
@@ -85,7 +85,7 @@ theorem recover_idempotent (s : State) : recover (recover s) = recover s := by
   apply recover_clean
   cases hi : s.submission <;> simp [Clean, recover, settle, flush, hi]
 
-inductive Cut
+@[coder_level 0] inductive Cut
   | held                    -- killed before the provider responds
   | blocked                 -- journal write fails after the metadata commit
   | appended                -- same event already posted, outbox not cleared
@@ -124,7 +124,7 @@ theorem replacement_cut (old new : History) (i : Intent) :
     s.journal = [⟨.summary i.id, reported 8⟩] ∧ s.calls = 1 := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-structure Turn where
+@[coder_level 0] structure Turn where
   prompt : Nat
   answer : Nat
 
@@ -136,15 +136,15 @@ def resume (s : State) (t : Turn) : State :=
     history := request ++ [t.answer], mains := ready.mains ++ [request],
     calls := ready.calls + 1, journal := ready.journal ++ [event]}
 
-def postings (s : State) (i : Intent) := s.journal.filter (·.id == .summary i.id)
+@[coder_level 0] def postings (s : State) (i : Intent) := s.journal.filter (·.id == .summary i.id)
 
-def Cut.active (old : History) : Cut → History
+@[coder_level 0] def Cut.active (old : History) : Cut → History
   | .lastGood new => new
   | _ => old
 
-def Cut.forced : Cut → Bool | .lastGood _ => true | _ => false
+@[coder_level 0] def Cut.forced : Cut → Bool | .lastGood _ => true | _ => false
 
-def Cut.unanswered : Cut → Bool | .held => true | _ => false
+@[coder_level 0] def Cut.unanswered : Cut → Bool | .held => true | _ => false
 
 -- The exact remaining history is stronger than a prefix test: replay cannot
 -- duplicate the checkpoint or any previous answer, even on later restarts.
@@ -195,25 +195,25 @@ theorem successful_resumes (cut : Cut) (old : History) (i : Intent) (t : Turn) (
 
 -- Distinct item identities for the seeded history, replacement, and two
 -- prompts. Only identity, order and prefix equality matter in this projection.
-def original : History := [1,2,3]
-def compacted : History := [4,3]
-def intent : Intent := ⟨7,42⟩
+@[coder_level 0] def original : History := [1,2,3]
+@[coder_level 0] def compacted : History := [4,3]
+@[coder_level 0] def intent : Intent := ⟨7,42⟩
 
 def observations (cut : Cut) (row : State → List Nat) :=
   let again := resume (interrupt cut original intent) ⟨5,6⟩
   let last := resume again ⟨8,6⟩
   [row again, row last]
 
-def common (s : State) :=
+@[coder_level 0] def common (s : State) :=
   [s.summaries.length, s.mains.length, (postings s intent).length, s.journal.length, s.calls]
 
-def complete (s : State) := ((postings s intent).any (·.usage.isSome)).toNat
+@[coder_level 0] def complete (s : State) := ((postings s intent).any (·.usage.isSome)).toNat
 
-def billingRow (s : State) := common s ++
+@[coder_level 0] def billingRow (s : State) := common s ++
   [s.summaryCalls, (s.uncertain.lookup intent.hash == some intent.id).toNat,
    s.submission.isSome.toNat, s.outbox.isSome.toNat, (original.isPrefixOf s.history).toNat, complete s]
 
-def replacementRow (s : State) := common s ++
+@[coder_level 0] def replacementRow (s : State) := common s ++
   [s.archives.length, s.checkpoint.isSome.toNat, (compacted.isPrefixOf s.history).toNat,
    (s.archives == [original]).toNat, complete s]
 

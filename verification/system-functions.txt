@@ -65,7 +65,7 @@ src/catalog/tests.rs effort_selection_matrix effort_sources_keep_the_connection_
 src/catalog/trust.rs label pick trust_matrix ttl
 src/chat.rs all_small_choice_packets cap_key fill_call_ids image_part image_url mark_cache messages mistral_pairs_colliding_ids_and_inserts_the_required_assistant_turn normalize reasoning_replay_and_output_caps_follow_the_model_and_explicit_settings replace route slug
 src/chat/choice.rs primary
-src/coderscope.rs browse discovery_rejects_workspace_redirects_and_writable_installations executable installed open trusted viewer
+src/coderscope.rs browse discovery_rejects_workspace_redirects_and_writable_installations executable installed mode open private_home trusted viewer window_focus
 src/coderscope/terminal.rs drop grant_matches no_hooks observe pair_child permits prepare totals
 src/coderscope/terminal/link.rs close closed forward map open reconnect_cut request send send start
 src/coderscope/terminal/tests.rs evidence late_attach_recovers_the_open_stack_after_relay_exit next observed_grants paired_link paired_turns_preserve_requests_and_usage read_child run scope_case scope_effects scope_exchange scope_read_only stalled_or_foreign_observers_lose_the_stream wait_for

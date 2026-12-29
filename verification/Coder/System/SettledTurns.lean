@@ -19,7 +19,7 @@ open AccountedGoal (Joint)
 @[coder_level 1] def Segment.events (b : Segment) := b.log ++
   [(Event.callback (stamp b.waiting) b.last,Effect.post (stamp b.waiting) b.last)]
 
-@[coder_level 2] def Segment.job (b : Segment) : Job :=
+@[coder_level 1] def Segment.job (b : Segment) : Job :=
   ⟨b.waiting.turn,(b.log.map Prod.snd).filterMap packet,b.last,b.cap,b.permit⟩
 
 @[coder_level 3] def Delivered (s : Joint) (b : Segment) (g : Goal.State) :=
@@ -77,24 +77,24 @@ variable {s : Joint} {i : Nat} {b : Segment} {g : Goal.State}
 
 -- A rejected proposal is distinct from a physical attempt. It is allowed
 -- to contribute no packets only if it was refused before any dispatch.
-@[coder_level 2] inductive Cut where
+@[coder_level 1] inductive Cut where
   | command (ctl : Control) (cap : Option Nat)
   | denied (cap : Option Nat) (permit : Bool)
   | delivered (b : Segment)
   | ordinary (cap : Option Nat) (r : Session.Receipt)
 
-@[coder_level 3] def Cut.actions : Cut → List Action
+@[coder_level 1] def Cut.actions : Cut → List Action
   | .command ctl cap => [.boundary ctl cap]
   | .denied .. => []
   | .delivered b => [.turn b.job]
   | .ordinary cap r => [.ordinary cap r]
 
-@[coder_level 2] def Cut.billed : Cut → List Session.Receipt
+@[coder_level 1] def Cut.billed : Cut → List Session.Receipt
   | .delivered b => ((b.events.map Prod.snd).filterMap packet).map Packet.receipt
   | .ordinary _ r => [r]
   | _ => []
 
-@[coder_level 1] def Cut.turns : Cut → List Lifecycle.Key
+@[coder_level 0] def Cut.turns : Cut → List Lifecycle.Key
   | .delivered b => [b.waiting.turn]
   | _ => []
 
@@ -130,7 +130,7 @@ variable {s : Joint} {i : Nat} {b : Segment} {g : Goal.State}
     obtain ⟨_,_,_,_,charges,labels,_⟩ := project_turn ok path
     simp [Cut.actions,Cut.billed,Cut.turns,project,charges,labels]
 
-@[coder_level 4] theorem project_all (ok : Ready i s) {xs : List Cut} (run : Schedule s xs) :
+@[coder_level 3] theorem project_all (ok : Ready i s) {xs : List Cut} (run : Schedule s xs) :
     project receipts s (xs.flatMap Cut.actions) = xs.flatMap Cut.billed ∧
     project keys s (xs.flatMap Cut.actions) = xs.flatMap Cut.turns := by
   induction xs generalizing s with
@@ -141,7 +141,7 @@ variable {s : Joint} {i : Nat} {b : Segment} {g : Goal.State}
     obtain ⟨rs,ks⟩ := ih (MultiWindow.history ok a.actions).1 later
     simp only [List.flatMap_cons,split_project,ra,ka,rs,ks,and_self]
 
-@[coder_level 4] theorem history (ok : Ready i s) {xs : List Cut} (run : Schedule s xs) :
+@[coder_level 3] theorem history (ok : Ready i s) {xs : List Cut} (run : Schedule s xs) :
     let t := execute s (xs.flatMap Cut.actions)
     let rs := xs.flatMap Cut.billed
     Ready i t ∧ (xs.flatMap Cut.turns).Nodup ∧
@@ -162,7 +162,7 @@ variable {s : Joint} {i : Nat} {b : Segment} {g : Goal.State}
 
 -- The atomic window alone accepts a singleton read and the same read
 -- followed by another reply. The closed-post cut excludes the short one.
-@[coder_level 3] theorem no_short (h : Delivered s b g) (tools : b.last.tools ≠ []) :
+@[coder_level 2] theorem no_short (h : Delivered s b g) (tools : b.last.tools ≠ []) :
     (pay b.waiting.data b.last).goal.status ≠ .active := by
   intro live
   have closed := h.2.2.2.2
@@ -172,14 +172,14 @@ namespace Witness
 open UnknownWindow.Demo
 
 @[coder_level 1] def launch : Cut := .command (.command (.replace ⟨9,8⟩ (some 100) .plain) {}) none
-@[coder_level 2] def segment : Segment :=
+@[coder_level 1] def segment : Segment :=
   ⟨none,true,Posting.Demo.trace.take 7,Posting.Demo.wait,missing⟩
-@[coder_level 2] def start := AccountedGoal.start 17
-@[coder_level 2] def beginState := execute start launch.actions
-@[coder_level 2] def doneState := step beginState (.turn segment.job)
-@[coder_level 2] def xs : List Cut := [launch,.delivered segment,.denied none true]
+@[coder_level 1] def start := AccountedGoal.start 17
+@[coder_level 3] def beginState := execute start launch.actions
+@[coder_level 3] def doneState := step beginState (.turn segment.job)
+@[coder_level 1] def xs : List Cut := [launch,.delivered segment,.denied none true]
 
-@[coder_level 4] theorem delivered : Delivered beginState segment here.goal := by
+@[coder_level 3] theorem delivered : Delivered beginState segment here.goal := by
   refine ⟨rfl,rfl,⟨false,?_⟩,rfl,rfl⟩
   open Posting.Demo in
     change Posting.Attempts none Posting.Demo.start (trace.take 7) wait
@@ -191,7 +191,7 @@ open UnknownWindow.Demo
     refine .cons (e := (Event.callback one first,Effect.refuse)) (t := wait) rfl ?_
     exact .cons (e := (Event.ask true,Effect.refuse)) rfl .nil
 
-@[coder_level 4] theorem schedule : Schedule start xs ∧ Ready 17 doneState ∧
+@[coder_level 3] theorem schedule : Schedule start xs ∧ Ready 17 doneState ∧
     doneState.localState.goal = some ⟨9,.usageLimited,some 100,27,1⟩ ∧
     doneState.meter.bill.calls = 2 ∧ xs.flatMap Cut.turns = [segment.job.token] ∧
     xs.flatMap Cut.billed = [first.receipt,missing.receipt] ∧

@@ -6,7 +6,7 @@ observations at the host checks, not a claim that a path cannot race a spawn. -/
 namespace Coder.SigilTerminalGuard
 open SigilWorkspace BashGrants
 
-structure Request extends SigilSession.Request where
+@[coder_level 1] structure Request extends SigilSession.Request where
   tty : Bool := true
   plain : Bool := false
   fresh : Bool := true
@@ -22,11 +22,11 @@ structure Request extends SigilSession.Request where
     r.reviewed ∧ r.declared ∧ r.bash ∧ r.full ∧ r.responses ∧ 0 < r.limit ∧ r.limit ≤ 65536 := by
   simpa [admit, and_assoc] using ok
 
-def valid : Request := {bash := true}
+@[coder_level 0] def valid : Request := {bash := true}
 
 -- Non-TTY, plain, print, continue, resume, fork, provider switch, worktree,
 -- three competing selectors, locked, ACP, policy, limit, provider, consent, bytes.
-def invalid : List Request := [
+@[coder_level 0] def invalid : List Request := [
   {valid with tty := false}, {valid with plain := true}, {valid with oneHost := false},
   {valid with fresh := false}, {valid with fresh := false}, {valid with fresh := false},
   {valid with fresh := false}, {valid with fresh := false},
@@ -38,9 +38,9 @@ def invalid : List Request := [
 
 -- After any selection change, the host offers only the original tool-free
 -- graph. Even selecting the initial identity again cannot revive the launch.
-def switch (c : Chat) (key : Nat) : Chat := SigilTerminalAgent.reload .graph key c.grants
+@[coder_level 1] def switch (c : Chat) (key : Nat) : Chat := SigilTerminalAgent.reload .graph key c.grants
 
-theorem attenuated (c : Chat) (key : Nat) (more : List Nat) :
+@[coder_level 2] theorem attenuated (c : Chat) (key : Nat) (more : List Nat) :
     (key :: more).foldl switch c = ⟨c.grants,false⟩ := by
   induction more generalizing key c with
   | nil => rfl
@@ -56,7 +56,7 @@ theorem no_transfer (g : Grants) (old agent key : Nat) (more : List Nat) (picks 
   rw [attenuated, (SigilTerminalAgent.grant_isolation agent _ picks).2.1]
   exact ⟨Bool.false_ne_true,rfl,remember _ _ _⟩
 
-def manual (on : Bool) := Manual.allows (fun f => match f with
+@[coder_level 1] def manual (on : Bool) := Manual.allows (fun f => match f with
   | .granted => on | .available => true | _ => false) Manual.runGuard
 
 def change (i : Nat) :=
@@ -67,7 +67,7 @@ def change (i : Nat) :=
   [i, prior.active.toNat, start.active.toNat, next.active.toNat, (manual next.active).toNat,
     (next.grants 1 == prior.grants 1 && next.grants 2 == prior.grants 2).toNat, restored.toNat]
 
-structure Identity where
+@[coder_level 0] structure Identity where
   session : Nat
   directory : Nat
   workspace : Nat
@@ -108,7 +108,7 @@ def compact (g : Grant) (sections : Nat) :=
   [main,main] ++ summaries ++ [main, users.length, (ledger (users.length + sections)).calls,
     commands.count .replaced, markers, commands.length]
 
-theorem summary_denied (g : Grant) (sections : Nat) :
+@[coder_level 1] theorem summary_denied (g : Grant) (sections : Nat) :
     ((compact g sections).drop 2).take sections = List.replicate sections 0 := by
   simp [compact, attenuate]
 
@@ -117,7 +117,7 @@ theorem compacted : compact .workspace 2 = [1,1,0,0,1,3,5,1,4,1] := rfl
 end Coder.SigilTerminalGuard
 
 open Coder.SigilTerminalGuard in
-def Coder.sigilTtyAdmission := invalid.zipIdx.map fun (r,i) =>
+@[coder_level 1] def Coder.sigilTtyAdmission := invalid.zipIdx.map fun (r,i) =>
   let accepted := admit r
   [i, (!accepted).toNat, accepted.toNat, accepted.toNat]
 def Coder.sigilTtySwitch := (List.range 3).map SigilTerminalGuard.change

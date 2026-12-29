@@ -34,10 +34,10 @@ open Lifecycle
   | [] => True
   | p :: ps => Open cap s ∧ (ps ≠ [] → p.tools ≠ []) ∧ Legal cap (pay s p) ps
 
-@[coder_level 2] def charge (p : Packet) := p.receipt.call
-@[coder_level 1] def units (p : Packet) := p.receipt.amount.getD 0
+@[coder_level 0] def charge (p : Packet) := p.receipt.call
+@[coder_level 0] def units (p : Packet) := p.receipt.amount.getD 0
 
-@[coder_level 2] theorem static_fields (g : Goal.State) (p : Packet) :
+@[coder_level 1] theorem static_fields (g : Goal.State) (p : Packet) :
     (finish g p).turn = g.turn ∧ (finish g p).objective = g.objective ∧
     (finish g p).budget = g.budget := by
   simp only [finish,Goal.settle]; split <;> exact ⟨rfl,rfl,rfl⟩
@@ -78,7 +78,7 @@ open Lifecycle
     · simp [used,Nat.add_assoc]
     · simp only [List.length_cons,pay,Lifetime.step,Accounting.record]; omega
 
-@[coder_level 2] theorem change_base (g : Goal.State) (p : Packet)
+@[coder_level 1] theorem change_base (g : Goal.State) (p : Packet)
     (live : g.status = .active) (again : (finish g p).status = .active) :
     finish g p = {g with used := g.used + units p} := by
   obtain ⟨turn,obj,budget⟩ := static_fields g p
@@ -88,11 +88,11 @@ open Lifecycle
     rintro ⟨_,_,_,_,_⟩ ⟨_,_,_,_,_⟩; simp; grind
   exact eq _ _ obj (again.trans live.symm) budget amount turn
 
-@[coder_level 2] def complete (xs : List Packet) := ∀ p ∈ xs, p.receipt.amount.isSome = true
+@[coder_level 1] def complete (xs : List Packet) := ∀ p ∈ xs, p.receipt.amount.isSome = true
 
 -- Only aggregate measured units, with a terminal decision from the actual
 -- last batch. Unknown amounts are not converted into measured zeroes.
-@[coder_level 3] theorem collapse (cap : Option Nat) (s : Window) (xs : List Packet) (last : Packet)
+@[coder_level 2] theorem collapse (cap : Option Nat) (s : Window) (xs : List Packet) (last : Packet)
     (known : complete (xs ++ [last])) (legal : Legal cap s (xs ++ [last])) :
     ((xs ++ [last]).foldl pay s).goal =
       Goal.settle s.goal (some ((xs ++ [last]).map units).sum) (update s.goal last) := by
@@ -113,7 +113,7 @@ open Lifecycle
 
 -- This projection deliberately does not carry a price. The physical
 -- ledger below uses every call, including rejected tool attempts.
-@[coder_level 1] def decode : Decode (Nat × Goal.Update) := ⟨fun x => some x.1,Prod.snd⟩
+@[coder_level 0] def decode : Decode (Nat × Goal.Update) := ⟨fun x => some x.1,Prod.snd⟩
 
 @[coder_level 2] def logical (s : State) (g : Goal.State) (xs : List Packet) (last : Packet) :
     Reply (Nat × Goal.Update) :=

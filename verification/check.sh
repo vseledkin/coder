@@ -28,7 +28,7 @@ if test "$phase" = model; then
 fi
 
 # Only a full checkout can enumerate workspace targets and operational scripts.
-# Reuse this run's indexes, never a separate proof-index build.
+python3 -B verification/coverage/attribution.py --indexes "$dir"
 python3 -B verification/coverage/matrix.py --indexes "$dir" > "$dir/coverage.tsv"
 python3 -B verification/coverage/probe.py --indexes "$dir" > "$dir/coverage-controls.log" ||
     { cat "$dir/coverage-controls.log"; exit 1; }
@@ -1258,6 +1258,22 @@ reject_changed_observation snapshotRewindJoint 'mutating the transcript on refus
 reject_changed_observation snapshotRewindJoint 'omitting the retained turn after conflict' 's/\[2,6,4,1234567,0,/[2,6,4,127,0,/'
 reject_changed_observation snapshotRewindJoint 'accepting an out-of-range choice' 's/\[3,4,3,12345,3,/[3,4,3,12345,1,/'
 reject_changed_observation snapshotRewindJoint 'adding a model request on quiet reopen' 's/\[3,7,4,1234567,4,/[3,7,5,1234567,4,/'
+reject_changed_observation windowFocus 'inventing a refresh without any caller' 's/\[0,0,0,0,0,/[0,0,0,0,1,/'
+reject_changed_observation windowFocus 'returning success without a timestamp edge' 's/\[1,1,0,1,1,/[1,1,0,0,1,/'
+reject_changed_observation windowFocus 'losing an accepted refresh' 's/\[1,1,0,1,1,/[1,1,0,1,0,/'
+reject_changed_observation windowFocus 'rejecting the second valid caller' 's/\[2,2,0,1,1,/[2,1,0,1,1,/'
+reject_changed_observation windowFocus 'repeating an already consumed burst' 's/\[2,2,0,1,1,0,/[2,2,0,1,1,1,/'
+reject_changed_observation windowFocus 'notifying the other owner' 's/\[2,2,0,1,1,0,0,/[2,2,0,1,1,0,1,/'
+reject_changed_observation windowFocus 'undoing an earlier signal on refusal' 's/\[3,1,1,1,1,/[3,1,1,1,0,/'
+reject_changed_observation windowFocus 'writing session data to the lease' 's/\[3,1,1,1,1,0,0,1,/[3,1,1,1,1,0,0,0,/'
+reject_changed_observation windowFocus 'accepting a public home' 's/\[4,0,1,0,0,/[4,0,0,0,0,/'
+reject_changed_observation windowFocus 'signaling on an unsafe lock' 's/\[5,0,1,0,0,/[5,0,1,1,0,/'
+reject_changed_observation windowFocus 'accepting a hardlinked lease' 's/\[6,0,1,0,0,/[6,0,0,0,0,/'
+reject_changed_observation windowFocus 'replacing the owned inode' 's/\[6,0,1,0,0,0,0,1,1,/[6,0,1,0,0,0,0,1,0,/'
+reject_changed_observation windowFocus 'mistaking the free probe for a viewer' 's/\[1,1,0,1,1,0,0,1,1,0,/[1,1,0,1,1,0,0,1,1,1,/'
+reject_changed_observation windowFocus 'replaying a stale signal on acquisition' 's/\[1,1,0,1,1,0,0,1,1,0,0,/[1,1,0,1,1,0,0,1,1,0,1,/'
+reject_changed_observation windowFocus 'ignoring the first post-restart signal' 's/\[1,1,0,1,1,0,0,1,1,0,0,1,1,/[1,1,0,1,1,0,0,1,1,0,0,1,0,/'
+reject_changed_observation windowFocus 'leaking reacquisition to the other home' 's/\[1,1,0,1,1,0,0,1,1,0,0,1,1,0\]/[1,1,0,1,1,0,0,1,1,0,0,1,1,1]/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

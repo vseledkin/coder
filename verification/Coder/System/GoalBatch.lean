@@ -26,7 +26,7 @@ namespace Coder.System.GoalBatch
 
 variable (g : Goal.State) (amount : Option Nat) (grant : Bool)
 
-@[coder_level 2] def preview (b : Batch) := Goal.settle g amount b.request
+@[coder_level 1] def preview (b : Batch) := Goal.settle g amount b.request
 
 def perform (b : Batch) : Call → Batch
   | .shell id => if SigilGoal.mayRun (preview g amount b) grant then
@@ -39,7 +39,7 @@ def perform (b : Batch) : Call → Batch
 
 @[coder_level 2] def run (b : Batch) (calls : List Call) := calls.foldl (perform g amount grant) b
 
-theorem dispatch_iff (b : Batch) (id : Nat) :
+@[coder_level 1] theorem dispatch_iff (b : Batch) (id : Nat) :
     (perform g amount grant b (.shell id)).launches = id :: b.launches ↔
       grant = true ∧ (preview g amount b).status = .active := by
   simp [perform, SigilGoal.mayRun, and_comm]
@@ -57,7 +57,7 @@ theorem stop_closes (b : Batch) (u : Goal.Update) (fresh : b.request = .progress
 
 -- Induct over an arbitrary suffix, including further status changes, reads,
 -- incomplete calls and independently authorized shell commands.
-theorem closed_suffix (calls : List Call) (b : Batch) (stop : Closed g amount b) :
+@[coder_level 2] theorem closed_suffix (calls : List Call) (b : Batch) (stop : Closed g amount b) :
     let last := run g amount grant b calls
     last.request = b.request ∧ last.launches = b.launches ∧ last.reads = b.reads := by
   induction calls generalizing b with
@@ -91,7 +91,7 @@ theorem ordered_cut (before after : List Call) (u : Goal.Update)
   exact stop.2
 
 -- Limits can block even the very first Bash call, before any update.
-theorem no_launch (calls : List Call) (b : Batch)
+@[coder_level 2] theorem no_launch (calls : List Call) (b : Batch)
     (deny : grant = false ∨ ∀ u, (Goal.settle g amount u).status ≠ .active) :
     (run g amount grant b calls).launches = b.launches := by
   induction calls generalizing b with

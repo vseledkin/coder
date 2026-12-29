@@ -7,7 +7,7 @@ clock trace exercises the time threshold and ordinary queued delivery. -/
 namespace Coder.SigilProgress
 open Progress
 
-def queued (s : State) (now : Nat) (delivered : Bool) : State :=
+@[coder_level 1] def queued (s : State) (now : Nat) (delivered : Bool) : State :=
   if delivered then fresh now else s
 
 theorem queued_reset (s : State) (now later : Nat) :
@@ -24,7 +24,7 @@ def clock : List Nat :=
   let (_, seventh) := poll f 182
   [first, second, third, fourth, fifth, sixth, seventh]
 
-structure Trace where
+@[coder_level 3] structure Trace where
   reminder : State := fresh 0
   visits : Nat := 0
   requests : List Nat := []
@@ -33,17 +33,17 @@ structure Trace where
   journal : List Nat := []
 
 -- The graph visits progress.ready even when the host policy is disabled.
-def progress (enabled : Bool) (s : Trace) : Trace :=
+@[coder_level 3] def progress (enabled : Bool) (s : Trace) : Trace :=
   let (next, n) := if enabled then poll s.reminder 0 else (s.reminder, 0)
   {s with visits := s.visits + 1, reminder := next,
           journal := if n == 0 then s.journal else s.journal ++ [n]}
 
-def send (s : Trace) : Trace :=
+@[coder_level 0] def send (s : Trace) : Trace :=
   {s with requests := s.requests ++ [s.journal.length]}
 
 -- A recoverable InvalidReasoning (prior encrypted content) takes the edge
 -- back to context, not progress. Only the successful reply settles usage.
-def exchange (repair : Bool) (s : Trace) : Trace :=
+@[coder_level 1] def exchange (repair : Bool) (s : Trace) : Trace :=
   let accepted := send (if repair then send s else s)
   {accepted with usage := accepted.usage + 1}
 
@@ -53,14 +53,14 @@ theorem resend (enabled : Bool) (s : Trace) :
       {p with usage := s.usage + 1, requests := s.requests ++ [p.journal.length, p.journal.length]} := by
   simp [exchange, send, progress]
 
-def completeTool (enabled visible : Bool) (s : Trace) : Trace :=
+@[coder_level 3] def completeTool (enabled visible : Bool) (s : Trace) : Trace :=
   {s with tools := s.tools + 1,
           reminder := if enabled then observe s.reminder 0 visible else s.reminder}
 
 -- The script is a list of tool reply visibilities followed by one answer.
 -- Only the answer exchange may need a reasoning repair. Test the turn cap
 -- before polling, including after the last tool in the script.
-def run (enabled repair : Bool) : Nat → List Bool → Trace → Trace
+@[coder_level 3] def run (enabled repair : Bool) : Nat → List Bool → Trace → Trace
   | 0, _, s => s
   | _ + 1, [], s => exchange repair (progress enabled s)
   | left + 1, visible :: rest, s =>
@@ -98,7 +98,7 @@ theorem disabled (repair : Bool) (limit : Nat) (tools : List Bool) (s : Trace) :
 -- journal index, rather than bounding the cumulative number of notes.
 @[coder_invariant] def valid (s : Trace) := s.reminder.sent ≤ budget ∧ ∀ n ∈ s.journal, 0 < n ∧ n ≤ budget
 
-theorem bounded (repair : Bool) (limit : Nat) (tools : List Bool) (s : Trace) (h : valid s) :
+@[coder_level 3] theorem bounded (repair : Bool) (limit : Nat) (tools : List Bool) (s : Trace) (h : valid s) :
     valid (run true repair limit tools s) := by
   induction limit generalizing tools s with
   | zero => exact h
@@ -122,27 +122,27 @@ theorem bounded (repair : Bool) (limit : Nat) (tools : List Bool) (s : Trace) (h
       · exact hp
       · exact ⟨Nat.zero_le _, hp.2⟩
 
-def row (s : Trace) : List Nat :=
+@[coder_level 0] def row (s : Trace) : List Nat :=
   [s.visits, s.requests.length, s.usage, s.tools, s.journal.length] ++ s.requests ++ s.journal
 
 -- ANSI whitespace (fourth) and zero-width text (ninth) are silent.
-def mixed := run true false 12 ((List.range 11).map (· == 5)) {}
+@[coder_level 3] def mixed := run true false 12 ((List.range 11).map (· == 5)) {}
 
-theorem native_agreement : [mixed.requests, mixed.journal] = Progress.requests := by rfl
+@[coder_level 3] theorem native_agreement : [mixed.requests, mixed.journal] = Progress.requests := by rfl
 
-def silent := List.replicate 5 false
+@[coder_level 0] def silent := List.replicate 5 false
 
 -- The next poll would emit a note, but the exhausted run never performs it.
-theorem cap :
+@[coder_level 3] theorem cap :
     let t := run true false 5 silent {}
     t.journal = [] ∧ (poll t.reminder 0).2 = 1 := by
   exact ⟨rfl, rfl⟩
 
-def cases : List (List Nat) :=
+@[coder_level 3] def cases : List (List Nat) :=
   [row mixed, row (run false false 6 silent {}), row (run true true 6 silent {}),
    row (run true false 5 silent {})]
 
 end Coder.SigilProgress
 
-def Coder.sigilProgress := SigilProgress.cases
+@[coder_level 3] def Coder.sigilProgress := SigilProgress.cases
 def Coder.sigilClock := [SigilProgress.clock]

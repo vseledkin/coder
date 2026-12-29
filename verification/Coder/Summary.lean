@@ -1,8 +1,9 @@
+import Coder.System.Levels
 /- Plain summaries have no explicit heading. The activity line and print
    preview have a character budget. The full view keeps the whole line. -/
 namespace Coder.Summary
 
-inductive Mode | hidden | titles | full
+@[coder_level 0] inductive Mode | hidden | titles | full
 
 def first (mode : Mode) (line : List Char) : List Char :=
   match mode with
@@ -15,10 +16,10 @@ def body (mode : Mode) (text : List Char) : List Char :=
   | .full => text
   | _ => []
 
-theorem preview_size (line : List Char) :
+@[coder_level 0] theorem preview_size (line : List Char) :
     (first .titles line).length = min 100 line.length := by simp [first]
 
-theorem stable (line tail : List Char) (enough : 100 ≤ line.length) :
+@[coder_level 0] theorem stable (line tail : List Char) (enough : 100 ≤ line.length) :
     first .titles (line ++ tail) = first .titles line := by
   simp [first, List.take_append_of_le_length enough]
 
@@ -72,7 +73,7 @@ theorem steady_title (a : Activity) (steps : List Step)
     simp only [List.forall_mem_cons] at quiet
     rcases quiet.1 with rfl | rfl <;> exact ih quiet.2
 
-def frames (mode : Mode) (a : Activity) : List Step → List (List Nat)
+@[coder_level 2] def frames (mode : Mode) (a : Activity) : List Step → List (List Nat)
   | [] => []
   | step :: rest =>
     let b := advance mode a step
@@ -80,7 +81,7 @@ def frames (mode : Mode) (a : Activity) : List Step → List (List Nat)
     let dirty := match step with | .retry => true | _ => decide (b ≠ a)
     [b.title, b.notes, dirty.toNat] :: frames mode b rest
 
-def thinkingFrames := [Mode.titles, .hidden, .full].flatMap fun mode =>
+@[coder_level 2] def thinkingFrames := [Mode.titles, .hidden, .full].flatMap fun mode =>
   frames mode ⟨0, 0⟩ [.pending, .heading 1, .pending, .pending, .finish,
     .pending, .heading 2, .pending, .finish, .heading 3, .retry]
 

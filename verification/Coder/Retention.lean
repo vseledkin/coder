@@ -1,20 +1,21 @@
+import Coder.System.Levels
 /- Cleanup must distinguish an inactive artifact from a missing project.
    A failed filesystem probe does not establish absence. -/
 namespace Coder.Retention
 
-abbrev Path := List Char
-abbrev ExistsAt := Path → Option Bool
+@[coder_level 0] abbrev Path := List Char
+@[coder_level 0] abbrev ExistsAt := Path → Option Bool
 
-def decode (marker : Path) : Path :=
+@[coder_level 0] def decode (marker : Path) : Path :=
   match marker.reverse with
   | '\n' :: rest => rest.reverse
   | _ => marker
 
-theorem exact_path (name : Path) : decode (name ++ ['\n']) = name := by
+@[coder_level 0] theorem exact_path (name : Path) : decode (name ++ ['\n']) = name := by
   simp [decode]
 
-inductive Check | absolute | missing | legacy
-def conditions := [Check.absolute, .missing, .legacy]
+@[coder_level 0] inductive Check | absolute | missing | legacy
+@[coder_level 0] def conditions := [Check.absolute, .missing, .legacy]
 
 def Check.test (fs : ExistsAt) (marker : Path) : Check → Bool
   | .absolute => (decode marker).head? == some '/'
@@ -37,12 +38,12 @@ theorem preserve_live (fs : ExistsAt) (name : Path) (live : fs name ≠ some fal
   intro h
   exact live (by simpa only [exact_path] using (missing_only _ _ h).2.1)
 
-inductive Lock | absent | available | held | unsafeFile
+@[coder_level 0] inductive Lock | absent | available | held | unsafeFile
 def allowed : Lock → Bool
   | .absent | .available => true
   | .held | .unsafeFile => false
 
-structure Decision where
+@[coder_level 0] structure Decision where
   listed : Bool
   present : Bool
   deriving DecidableEq
@@ -59,7 +60,7 @@ theorem preview (present expired : Bool) (lock : Lock) :
 theorem protected_data (expired dry : Bool) (lock : Lock) (blocked : allowed lock = false) :
     collect true expired dry lock = ⟨false,true⟩ := by simp [collect, blocked]
 
-theorem release :
+@[coder_level 2] theorem release :
     let held := collect true true false .held
     collect held.present true false .available = ⟨true,false⟩ := by rfl
 
@@ -71,13 +72,13 @@ theorem protected_trace (active retained dry : Bool)
     trace true active retained dry = ⟨false,true⟩ := by
   rcases ref with h | h <;> simp [trace, collect, h]
 
-theorem busy_trash (expired dry : Bool) :
+@[coder_level 2] theorem busy_trash (expired dry : Bool) :
     trace true false (collect true expired dry .held).present dry = ⟨false,true⟩ := by
   apply protected_trace
   right
   simp [collect, allowed]
 
-def locks :=
+@[coder_level 2] def locks :=
   let cases := (List.range 3).flatMap fun _ =>
     [false,true].flatMap fun expired =>
       [Lock.absent,.available,.held,.unsafeFile].map fun lock => (expired,lock)
@@ -99,19 +100,19 @@ def traces :=
       let action := trace wasPresent (id == 0) retained (stage == 0)
       [stage,id,action.listed.toNat,action.present.toNat]
 
-def snapshot :=
+@[coder_level 2] def snapshot :=
   let cwd := "/project \t\n".toList
   let missing := stale (fun p => some (p == cwd)) (cwd ++ ['\n'])
   let before := collect true missing true .available
   let after := collect before.present missing false .available
   [[before.listed.toNat,after.listed.toNat,after.present.toNat]]
 
-def Check.rust : Check → String
+@[coder_level 0] def Check.rust : Check → String
   | .absolute => "path.is_absolute()"
   | .missing => "matches!(path.try_exists(), Ok(false))"
   | .legacy => "(work == marker || matches!(Path::new(marker).try_exists(), Ok(false)))"
 
-def source :=
+@[coder_level 0] def source :=
   "//! Cleanup eligibility for snapshot repositories and session data.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\n" ++
   "use std::{fs, io, os::unix::fs::OpenOptionsExt, path::Path};\n\n" ++

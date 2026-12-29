@@ -7,10 +7,10 @@ The positive comparison assumes distinct call IDs, successful reservation and
 journal writes, and only the fixed local write/read in a fresh directory. -/
 namespace Coder.SigilWorkspace
 
-inductive Grant | none | fixture | workspace deriving DecidableEq
+@[coder_level 0] inductive Grant | none | fixture | workspace deriving DecidableEq
 
 -- `reviewed` means exact reviewed bytes; `oneHost` excludes mixed selectors.
-structure Print extends SigilSession.Request where
+@[coder_level 1] structure Print extends SigilSession.Request where
   printTask : Bool := true
   resume : Bool := false
   continueChat : Bool := false
@@ -18,7 +18,7 @@ structure Print extends SigilSession.Request where
   subcommand : Bool := false
   fork : Bool := false
 
-inductive Host | session | loopback (enabled : Bool) | agent (request : Print)
+@[coder_level 1] inductive Host | session | loopback (enabled : Bool) | agent (request : Print)
 
 @[coder_level 1] def grant : Host → Grant
   | .session => .none
@@ -61,8 +61,8 @@ inductive Host | session | loopback (enabled : Bool) | agent (request : Print)
     offered = .workspace ∧ live = .workspace := by
   cases offered <;> cases live <;> decide
 
-inductive Call | write | read | unknown | malformed | incompleteWrite deriving DecidableEq
-inductive Output | wrote | read (found : Bool) | skipped deriving DecidableEq
+@[coder_level 0] inductive Call | write | read | unknown | malformed | incompleteWrite deriving DecidableEq
+@[coder_level 0] inductive Output | wrote | read (found : Bool) | skipped deriving DecidableEq
 
 @[coder_level 0] def Output.exitCode : Output → Bool
   | .skipped => false
@@ -136,17 +136,17 @@ inductive Output | wrote | read (found : Bool) | skipped deriving DecidableEq
     dsimp only at ih
     split <;> simp_all <;> omega
 
-inductive Item
+@[coder_level 0] inductive Item
   | beginTask | calls (cs : List Call) | result (out : Output) | continuation
   | answer | followup | resumedAnswer
   deriving DecidableEq
 
-structure Request where
+@[coder_level 0] structure Request where
   key : Nat
   input : List Item
   tools : Grant
 
-structure Trace where
+@[coder_level 1] structure Trace where
   key : Nat
   status : Agent.Status
   wire : List Request
@@ -175,7 +175,7 @@ def first (graph : Bool) (key : Nat) (oneTurn : Bool) (cs : List Call) : Trace :
 
 -- The second invocation has only the session key and saved history, never
 -- the first invocation's authority. No tool slots are replayed.
-def resume (graph : Bool) (s : Trace) : Trace :=
+@[coder_level 3] def resume (graph : Bool) (s : Trace) : Trace :=
   let key := s.key
   let offered := if graph then attenuate (grant .session) true
     else if BashGrants.enabled (fun _ => none) ⟨key,key,false,.inheritGrant⟩ then .workspace else .none
@@ -185,7 +185,7 @@ def resume (graph : Bool) (s : Trace) : Trace :=
     history := input ++ [.resumedAnswer],
     usage := Accounting.record s.usage (SigilProvider.usage s.usage.calls)}
 
-theorem retained (graph : Bool) (s : Trace) :
+@[coder_level 3] theorem retained (graph : Bool) (s : Trace) :
     let next := resume graph s
     next.wire = s.wire ++ [⟨s.key,s.history ++ [.followup],.none⟩] ∧
     next.history = s.history ++ [.followup,.resumedAnswer] ∧
@@ -193,7 +193,7 @@ theorem retained (graph : Bool) (s : Trace) :
   cases graph <;> simp [resume, attenuate, grant, BashGrants.enabled, Accounting.record]
 
 -- A fresh process continues the posting sequence, not the warm first read.
-theorem resume_usage (graph : Bool) (s : Trace) (n : Nat) (prior : s.usage = ledger n) :
+@[coder_level 3] theorem resume_usage (graph : Bool) (s : Trace) (n : Nat) (prior : s.usage = ledger n) :
     (resume graph s).usage = ledger (n + 1) := by
   change Accounting.record s.usage (SigilProvider.usage s.usage.calls) = _
   rw [prior, (usage_totals n).1]

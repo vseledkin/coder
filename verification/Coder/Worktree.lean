@@ -1,8 +1,9 @@
+import Coder.System.Levels
 /- Git supplies complete NUL-delimited records and repository-relative paths.
    The model starts after parsing fields and normalizing case and components. -/
 namespace Coder.Worktree
 
-def unavailable := ["bare", "prunable"]
+@[coder_level 0] def unavailable := ["bare", "prunable"]
 
 def live (complete : Bool) (path : String) (records : List (String × List String)) : Bool :=
   path != "" && complete && records.any fun (name, fields) =>
@@ -17,11 +18,11 @@ theorem stale (p : String) (fields : List String) (h : "prunable" ∈ fields) :
     List.any_eq_true.mpr ⟨"prunable", h, by decide⟩
   simp [live, hit]
 
-abbrev Path := List String
+@[coder_level 0] abbrev Path := List String
 
-def conflict (a b : Path) := a.isPrefixOf b || b.isPrefixOf a
+@[coder_level 0] def conflict (a b : Path) := a.isPrefixOf b || b.isPrefixOf a
 
-theorem symmetric (a b : Path) : conflict a b = conflict b a := Bool.or_comm ..
+@[coder_level 0] theorem symmetric (a b : Path) : conflict a b = conflict b a := Bool.or_comm ..
 
 def allow (incoming ignored : List Path) :=
   !(ignored.any fun f => incoming.any (conflict f))
@@ -43,9 +44,9 @@ theorem protects_subtree (incoming ignored : List Path) (f tail : Path)
   have pre : f.isPrefixOf (f ++ tail) = true := List.isPrefixOf_iff_prefix.mpr ⟨tail, rfl⟩
   simp [conflict, pre] at h
 
-def removable (ignored : List Path) := ignored.isEmpty
+@[coder_level 0] def removable (ignored : List Path) := ignored.isEmpty
 
-theorem retain (ignored : List Path) (p : Path) (h : p ∈ ignored) :
+@[coder_level 0] theorem retain (ignored : List Path) (p : Path) (h : p ∈ ignored) :
     removable ignored = false := by cases ignored <;> simp_all [removable]
 
 -- Same file, both file/directory directions, near misses, folded case, LF and unrelated.
@@ -59,7 +60,7 @@ def runs : List (List Nat) :=
     let merge := allow [g] [f]
     [i, merge.toNat, merge.toNat, (!(merge && conflict f g)).toNat, (removable [f]).toNat]
 
-def source := r#"//! Recognize complete, live records from Git's NUL-delimited worktree list.
+@[coder_level 0] def source := r#"//! Recognize complete, live records from Git's NUL-delimited worktree list.
 
 // Rust guideline compliant 2026-08-12
 

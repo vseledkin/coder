@@ -7,20 +7,20 @@ Rejection itself has none. No other transport retries occur in this profile. -/
 namespace Coder.SigilHistory
 open SigilRepair
 
-inductive Entry | original | prior | edited | followup | repaired
+@[coder_level 0] inductive Entry | original | prior | edited | followup | repaired
   deriving DecidableEq
 
-def accepted := [Entry.original, .prior]
+@[coder_level 0] def accepted := [Entry.original, .prior]
 
 -- Removing the current attachment preserves the edit. Restoring the accepted
 -- checkpoint instead preserves the answer that preceded the edit.
-def retained (action : Decision) : List Entry :=
+@[coder_level 1] def retained (action : Decision) : List Entry :=
   if action == .strip then [.edited] else accepted
 
-def history (action : Decision) (ok : Bool) :=
+@[coder_level 1] def history (action : Decision) (ok : Bool) :=
   retained action ++ [.followup] ++ (if ok then [.repaired] else [])
 
-theorem prompt_once (a : Decision) (ok : Bool) :
+@[coder_level 1] theorem prompt_once (a : Decision) (ok : Bool) :
     (history a ok).count .followup = 1 ∧
     (history a ok).count .prior = (a != .strip).toNat ∧
     (history a ok).count .repaired = ok.toNat := by
@@ -31,11 +31,11 @@ theorem prompt_once (a : Decision) (ok : Bool) :
 @[coder_level 1] def resend (a : Decision) (spare : Bool) :=
   a == .resend || (nextTurn a && spare)
 
-theorem exhausted (w : World) (f : Fault) :
+@[coder_level 1] theorem exhausted (w : World) (f : Fault) :
     resend (choose w f) false = true ↔ f = .reasoning ∧ w.encrypted ∧ ¬w.retried := by
   cases f <;> simp [resend, choose] <;> split <;> simp_all <;> split <;> simp_all
 
-theorem restore_or_strip (w : World) (edit : w.edited) (image : w.image) (ok : Bool) :
+@[coder_level 3] theorem restore_or_strip (w : World) (edit : w.edited) (image : w.image) (ok : Bool) :
     (history (choose w (.image 400)) ok).count .prior = 1 ∧
     (history (choose w (.image 422)) ok).count .prior = 0 := by
   rw [(prompt_once _ _).2.1, (prompt_once _ _).2.1]
@@ -43,7 +43,7 @@ theorem restore_or_strip (w : World) (edit : w.edited) (image : w.image) (ok : B
 
 -- Three invocations each admit one initial outer turn. Only a successful
 -- repair attempt adds a billed answer between the two control exchanges.
-def row (w : World) (fault : Fault) (spare repeatFault : Bool) :=
+@[coder_level 3] def row (w : World) (fault : Fault) (spare repeatFault : Bool) :=
   let a := choose w fault
   let send := resend a spare
   let ok := send && !repeatFault
@@ -56,7 +56,7 @@ def row (w : World) (fault : Fault) (spare repeatFault : Bool) :=
 end Coder.SigilHistory
 
 open Coder.SigilHistory in
-def Coder.sigilHistory :=
+@[coder_level 3] def Coder.sigilHistory :=
   let r : SigilRepair.World := {encrypted := true}
   let e : SigilRepair.World := {edited := true, image := true}
   [row r .reasoning false false, row r .reasoning false true,

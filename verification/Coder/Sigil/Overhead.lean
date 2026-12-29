@@ -6,7 +6,7 @@ Count activations, not edges, graph loading, provider work or elapsed time. -/
 namespace Coder.SigilOverhead
 open Agent
 
-inductive Site
+@[coder_level 0] inductive Site
   | openSession | turn | edit | budget | drain | gate | auto | measure | recheck
   | progress | context | fit | ask | prior | decode | accept | classify | finish
   | tail | final | queue | send
@@ -19,7 +19,7 @@ inductive Site
 -- gate.probe activates both the composite and its measure.fits child.
 -- Return to the parent costs no extra visit. In particular the child's
 -- SummarizePart (send) is distinct from the parent's SendAttempt (ask).
-def exchange (r : Reply) : List Site :=
+@[coder_level 0] def exchange (r : Reply) : List Site :=
   [.turn, .edit, .budget, .drain, .gate, .auto, .measure, .recheck, .progress,
    .context, .fit, .ask, .prior, .decode, .accept, .classify, .finish] ++
   match r with
@@ -54,7 +54,7 @@ private theorem calls_le_replies (limit : Nat) (rs : List Reply) (t : Turn) :
     simp only [List.foldl_cons, List.length_cons]
     omega
 
-private theorem prefix_counts (rs : List Reply) (h : rs.all text = true) :
+@[coder_level 0] private theorem prefix_counts (rs : List Reply) (h : rs.all text = true) :
     let v := rs.flatMap exchange
     v.length = 17 * rs.length + rs.count .cutoff + 2 * rs.count .answer ∧
     v.count .turn = rs.length ∧ v.count .ask = rs.length ∧

@@ -8,9 +8,9 @@ reconnect, fallback or tools. A transport retry replays the prepared request;
 a visible max_output_tokens cutoff instead starts a fresh model call. -/
 namespace Coder.SigilProvider
 
-inductive Layer | request | stream deriving DecidableEq
+@[coder_level 0] inductive Layer | request | stream deriving DecidableEq
 
-structure Policy where
+@[coder_level 1] structure Policy where
   streams : Nat := 5
   cap : Option Nat := none
 
@@ -96,7 +96,7 @@ structure Policy where
 @[coder_level 2] theorem unadvised_stops (spent streams : Nat) : schedule none none spent streams = [.request] := by
   cases streams <;> rfl
 
-inductive Reply
+@[coder_level 0] inductive Reply
   | refusal (discarded : String) | malformed | cutoff (partialText : String) | answer (text : String)
 
 -- Assistant entries in the journal. A refusal discards even a text block
@@ -105,7 +105,7 @@ inductive Reply
   | .cutoff text | .answer text => [text]
   | .refusal _ | .malformed => []
 
-structure Exchange where
+@[coder_level 0] structure Exchange where
   retries : List Layer := []
   reply : Option Reply := none
 
@@ -148,7 +148,7 @@ structure Exchange where
 -- The fixture either keeps failing or offers exactly one reply after the
 -- first failure. A denied retry cannot consume that reply. Only the two
 -- transient HTTP statuses in this experiment enter server recovery.
-def http (code : Nat) (p : Policy) (advice : Option Nat) (after : Option Reply) : Exchange :=
+@[coder_level 2] def http (code : Nat) (p : Policy) (advice : Option Nat) (after : Option Reply) : Exchange :=
   let es := if code = 503 then schedule advice p.cap 0 p.streams
     else if code = 429 then advice.toList.flatMap fun ms => throttled ms p.cap 0 p.streams
     else []
@@ -160,7 +160,7 @@ def http (code : Nat) (p : Policy) (advice : Option Nat) (after : Option Reply) 
     http 400 p advice after = {} ∧ http 401 p advice after = {} := by
   cases after <;> exact ⟨rfl, rfl⟩
 
-theorem denied_retry (code streams cap ms : Nat) (r : Reply) (short : cap < ms) :
+@[coder_level 1] theorem denied_retry (code streams cap ms : Nat) (r : Reply) (short : cap < ms) :
     http code {streams, cap := some cap} (some ms) (some r) = {} := by
   have empty : schedule (some ms) (some cap) 0 streams = [] := by
     rw [schedule.eq_def]
@@ -169,22 +169,22 @@ theorem denied_retry (code streams cap ms : Nat) (r : Reply) (short : cap < ms) 
     cases streams <;> simp [throttled, Retry.fits, Nat.not_le.mpr short]
   simp [http, empty, limited]
 
-inductive Exit | success | refused | invalid | transport | turnLimit deriving DecidableEq
+@[coder_level 0] inductive Exit | success | refused | invalid | transport | turnLimit deriving DecidableEq
 
 -- Below threshold, the normalized body is determined by the fixed prompt
 -- and number of previous partial-answer/continuation pairs. Keep the key
 -- separate. Posting IDs are session-local ordinals, not provider text.
-structure Trace where
+@[coder_level 1] structure Trace where
   sends : List (Nat × Nat) := []
   retries : List Layer := []
   postings : List (Nat × Accounting.Call) := []
   visible : List String := []
   exit : Option Exit := none
 
-def usage (i : Nat) : Accounting.Call :=
+@[coder_level 0] def usage (i : Nat) : Accounting.Call :=
   {input := 40, cached := if i = 0 then 8 else 0, output := 2, counted := true, charge := none}
 
-def advance (graph : Bool) := if graph then SigilCoder.advance 3 false else Agent.step 3 false
+@[coder_level 1] def advance (graph : Bool) := if graph then SigilCoder.advance 3 false else Agent.step 3 false
 
 -- Missing script input is not an answer. Only a cutoff can consume a suffix.
 def run (graph : Bool) (key : Nat) (t : Agent.Turn) : List Exchange → Trace
@@ -215,7 +215,7 @@ theorem native_agreement (key : Nat) (t : Agent.Turn) (xs : List Exchange) :
 
 -- Every physical send is either followed by a retry, produces exactly one
 -- receipt, or is the single final transport failure. No retry is billed.
-theorem settlement_counts (graph : Bool) (key : Nat) (t : Agent.Turn) (xs : List Exchange) :
+@[coder_level 2] theorem settlement_counts (graph : Bool) (key : Nat) (t : Agent.Turn) (xs : List Exchange) :
     let tr := run graph key t xs
     tr.sends.length = tr.retries.length + tr.postings.length + (tr.exit == some .transport).toNat := by
   induction xs generalizing t with
@@ -230,27 +230,27 @@ theorem settlement_counts (graph : Bool) (key : Nat) (t : Agent.Turn) (xs : List
         cases r <;> simp [run]
         all_goals split <;> (try simp) <;> omega
 
-theorem refusal_private (graph : Bool) (key : Nat) (layers : List Layer) (text : String)
+@[coder_level 1] theorem refusal_private (graph : Bool) (key : Nat) (layers : List Layer) (text : String)
     (rest : List Exchange) :
     run graph key {} (⟨layers, some (.refusal text)⟩ :: rest) =
       ⟨List.replicate (layers.length + 1) (key, 0), layers, [(0, usage 0)], [], some .refused⟩ := by
   simp [run, Reply.visible]
 
-theorem terminal_failure (graph : Bool) (key : Nat) (layers : List Layer) (rest : List Exchange) :
+@[coder_level 1] theorem terminal_failure (graph : Bool) (key : Nat) (layers : List Layer) (rest : List Exchange) :
     run graph key {} (⟨layers, none⟩ :: rest) =
       ⟨List.replicate (layers.length + 1) (key, 0), layers, [], [], some .transport⟩ ∧
     run graph key {} (⟨layers, some .malformed⟩ :: rest) =
       ⟨List.replicate (layers.length + 1) (key, 0), layers, [(0, usage 0)], [], some .invalid⟩ := by
   simp [run, Reply.visible]
 
-def received (r : Reply) : Exchange := {reply := some r}
+@[coder_level 0] def received (r : Reply) : Exchange := {reply := some r}
 
 theorem cutoff_continues (graph : Bool) (key : Nat) (part answer : String) (rest : List Exchange) :
     run graph key {} (received (.cutoff part) :: received (.answer answer) :: rest) =
       ⟨[(key, 0), (key, 1)], [], [(0, usage 0), (1, usage 1)], [part, answer], some .success⟩ := by
   cases graph <;> rfl
 
-def cases : List (List Exchange) :=
+@[coder_level 2] def cases : List (List Exchange) :=
   let advice := some 10
   let repeated (p : Policy) := [http 503 p advice none]
   [[received (.refusal "discarded")], [received .malformed],
@@ -262,11 +262,11 @@ def cases : List (List Exchange) :=
    [http 429 {streams := 0} advice none], [http 429 {streams := 2} advice none],
    [http 429 {cap := some 20} advice none], [http 429 {} none none]]
 
-def Trace.ledger (tr : Trace) := (tr.postings.map Prod.snd).foldl Accounting.record {}
+@[coder_level 2] def Trace.ledger (tr : Trace) := (tr.postings.map Prod.snd).foldl Accounting.record {}
 
 -- No script runs dry. IDs are consecutive even when a reply was unusable;
 -- the second measured cache read is zero, not an omitted observation.
-theorem fixture_integrity : ∀ xs ∈ cases,
+@[coder_level 4] theorem fixture_integrity : ∀ xs ∈ cases,
     let tr := run true 0 {} xs
     let l := tr.ledger
     tr.exit.isSome ∧ tr.sends.all (fun send => send.1 == 0) ∧
@@ -284,4 +284,4 @@ def row (xs : List Exchange) : List Nat :=
 
 end Coder.SigilProvider
 
-def Coder.sigilProvider := SigilProvider.cases.map SigilProvider.row
+@[coder_level 4] def Coder.sigilProvider := SigilProvider.cases.map SigilProvider.row

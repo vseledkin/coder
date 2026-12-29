@@ -33,15 +33,15 @@ namespace Coder.System.Basis
   deriving DecidableEq
 
 /-- Provider-cache evidence never infers a cold observation from absence. -/
-@[coder_level 1] def request (t : Tariff) (u : Usage) : ProviderCache.Request :=
+@[coder_level 0] def request (t : Tariff) (u : Usage) : ProviderCache.Request :=
   ⟨u.input,u.reads,u.written,u.extended,u.output,t.rates⟩
 
 /-- Main-meter normalized partition. This zero is a computational default,
 not a read measurement. The evidence bit travels separately. -/
-@[coder_level 1] def counts (u : Usage) : Pricing.Counts :=
+@[coder_level 0] def counts (u : Usage) : Pricing.Counts :=
   ⟨u.input,u.reads.getD 0,u.written,u.extended⟩
 
-@[coder_level 1] def Usable (u : Usage) := Pricing.Valid (counts u)
+@[coder_level 0] def Usable (u : Usage) := Pricing.Valid (counts u)
 
 /-- A provider quote takes priority over fallback pricing. Suppress the
 estimate in just that case; `Pricing.call` owns both conversions and pricing. -/
@@ -86,7 +86,7 @@ variable (t : Tariff) (u : Usage)
   simp [receipt,Session.Receipt.call,price,Pricing.call,published,ProviderCache.charge,
     request,known,ProviderCache.quote,counts]
 
-@[coder_level 1] theorem absent (missing : u.reads = none) (positive : 0 < u.input)
+@[coder_level 2] theorem absent (missing : u.reads = none) (positive : 0 < u.input)
     (good : Usable u) (pre post : List ProviderCache.Request) :
     ProviderCache.total (pre ++ request t u :: post) = none ∧
     (receipt t u).cacheMeasured = false ∧ (receipt t u).call.counted = true ∧
@@ -114,14 +114,14 @@ variable (t : Tariff) (u : Usage)
   rw [← quoted]
   exact Accounting.quote_floor _ _
 
-@[coder_level 1] structure Pending where
+@[coder_level 0] structure Pending where
   generation : Nat
   stamp : Stamp
   basis : Option Tariff
   usage : Usage
 
 /-- A logical debit row, not a claim that raw journal entries store rates. -/
-@[coder_level 1] structure Row where
+@[coder_level 0] structure Row where
   stamp : Stamp
   tariff : Tariff
   usage : Usage
@@ -142,8 +142,8 @@ debit even when the corresponding journal append has not completed. -/
   paid : List Row := []
   bill : Accounting.Ledger := {}
 
-@[coder_level 1] def ids (s : State) := s.paid.map fun row => row.stamp.id
-@[coder_level 1] def last (s : State) := s.paid.head?.map fun row => row.stamp.id
+@[coder_level 0] def ids (s : State) := s.paid.map fun row => row.stamp.id
+@[coder_level 0] def last (s : State) := s.paid.head?.map fun row => row.stamp.id
 
 @[coder_level 1] def post (s : State) (r : Row) : State :=
   {s with paid := r :: s.paid, bill := Accounting.record s.bill r.call}
@@ -153,18 +153,18 @@ debit even when the corresponding journal append has not completed. -/
 
 @[coder_level 0] inductive Fault | beforeCommit | afterCommit | success deriving DecidableEq
 
-@[coder_level 1] structure Result where
+@[coder_level 0] structure Result where
   state : State
   attempted : Option Row := none
   failed : Bool := false
 
 /-- Ordinary Result returns only. Restore the entire prior scope, not the
 prior ledger. Neither a panic nor an arbitrary torn metadata write is modeled. -/
-@[coder_level 2] def withTariff (saved : Option Tariff) (work : State → Result) (s : State) : Result :=
+@[coder_level 1] def withTariff (saved : Option Tariff) (work : State → Result) (s : State) : Result :=
   let result := work {s with current := saved.getD s.current}
   {result with state := {result.state with current := s.current}}
 
-@[coder_level 2] theorem restored (saved : Option Tariff) (work : State → Result) (s : State) :
+@[coder_level 1] theorem restored (saved : Option Tariff) (work : State → Result) (s : State) :
     let inner := work {s with current := saved.getD s.current}
     let outer := withTariff saved work s
     outer.state.current = s.current ∧ outer.failed = inner.failed ∧
@@ -172,7 +172,7 @@ prior ledger. Neither a panic nor an arbitrary torn metadata write is modeled. -
     outer.state.paid = inner.state.paid ∧ outer.state.pending = inner.state.pending ∧
     outer.state.generation = inner.state.generation := ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-@[coder_level 2] def account (stamp : Stamp) (usage : Usage) (fault : Fault) (s : State) : Result :=
+@[coder_level 1] def account (stamp : Stamp) (usage : Usage) (fault : Fault) (s : State) : Result :=
   let row := Row.mk stamp s.current usage
   { state := if fault == .beforeCommit then s else post s row,
     attempted := some row, failed := fault != .success }
@@ -238,15 +238,15 @@ ignored; equal last billing ID skips the debit, but still merges. -/
     subst r; exact ⟨gen,paid,rfl,rfl,rfl⟩
   · simp [reopen,held,gen] at attempted
 
-@[coder_level 2] theorem stale (s : State) (p : Pending) (f : Fault) (held : s.pending = some p)
+@[coder_level 1] theorem stale (s : State) (p : Pending) (f : Fault) (held : s.pending = some p)
     (old : s.generation ≠ p.generation) : reopen s f = ⟨{s with pending := none},none,false⟩ := by
   simp [reopen,held,old]
 
-@[coder_level 2] theorem already (s : State) (p : Pending) (f : Fault) (held : s.pending = some p)
+@[coder_level 1] theorem already (s : State) (p : Pending) (f : Fault) (held : s.pending = some p)
     (same : s.generation = p.generation) (paid : last s = some p.stamp.id) :
     reopen s f = ⟨merge s,none,false⟩ := by simp [reopen,held,same,paid]
 
-@[coder_level 2] theorem quiet (s : State) (f : Fault) (clear : s.pending = none) :
+@[coder_level 1] theorem quiet (s : State) (f : Fault) (clear : s.pending = none) :
     reopen s f = ⟨s,none,false⟩ := by simp [reopen,clear]
 
 /-- Start from an externally supplied current-generation, as yet unpaid
@@ -256,7 +256,7 @@ the entire ledger before each post. -/
   s.pending = some p ∧ s.generation = p.generation ∧ Usable p.usage ∧
   (ids s).Nodup ∧ p.stamp.id ∉ ids s
 
-@[coder_level 2] def debit (s : State) (p : Pending) := post s (expected s p)
+@[coder_level 1] def debit (s : State) (p : Pending) := post s (expected s p)
 @[coder_level 2] def done (s : State) (p : Pending) := merge (debit s p)
 
 /-- These are the only restart-visible phases of this work item. -/
@@ -265,7 +265,7 @@ the entire ledger before each post. -/
 
 variable {s x : State} {p : Pending}
 
-@[coder_level 1] theorem not_last (id : Nat) (fresh : id ∉ ids s) : last s ≠ some id := by
+@[coder_level 0] theorem not_last (id : Nat) (fresh : id ∉ ids s) : last s ≠ some id := by
   intro hit
   unfold ids at fresh; unfold last at hit
   cases h : s.paid with
@@ -307,7 +307,7 @@ variable {s x : State} {p : Pending}
   · rw [quiet (done s p) f rfl]
     exact ⟨.inr (.inr rfl),Nat.le_refl _,fun _ => rfl⟩
 
-@[coder_level 3] theorem history (ready : Ready s p) (valid : Within s p x) (fs : List Fault) :
+@[coder_level 2] theorem history (ready : Ready s p) (valid : Within s p x) (fs : List Fault) :
     Within s p (run x fs) ∧ x.bill.calls ≤ (run x fs).bill.calls := by
   induction fs generalizing x with
   | nil => exact ⟨valid,Nat.le_refl _⟩
@@ -325,7 +325,7 @@ variable {s x : State} {p : Pending}
 
 /-- No idempotence assumption about the raw pricing/recording kernel:
 replaying `post` itself would charge again. The guard and merge do the work. -/
-@[coder_level 3] theorem at_most_once (ready : Ready s p) (fs : List Fault) :
+@[coder_level 2] theorem at_most_once (ready : Ready s p) (fs : List Fault) :
     let y := run s fs
     y.current = s.current ∧ (ids y).Nodup ∧
     s.bill.calls ≤ y.bill.calls ∧ y.bill.calls ≤ s.bill.calls + 1 ∧
@@ -346,7 +346,7 @@ replaying `post` itself would charge again. The guard and merge do the work. -/
     | exact Or.inl rfl
     | exact Or.inr ⟨rfl,rfl,rfl⟩
 
-@[coder_level 3] theorem finish (ready : Ready s p) (before after : List Fault) :
+@[coder_level 2] theorem finish (ready : Ready s p) (before after : List Fault) :
     run s (before ++ .success :: after) = done s p := by
   have valid := (history ready (.inl rfl) before).1
   have paid : (reopen (run s before) .success).state = done s p := by
@@ -361,14 +361,14 @@ replaying `post` itself would charge again. The guard and merge do the work. -/
 
 /-- A new, externally authorized payment may only follow a cleared image.
 Its stamp is fresh by the host premise, not read out of the retired item. -/
-@[coder_level 2] def pay (s : State) (stamp : Stamp) (usage : Usage) : Option State := do
+@[coder_level 1] def pay (s : State) (stamp : Stamp) (usage : Usage) : Option State := do
   guard s.pending.isNone
   return post s ⟨stamp,s.current,usage⟩
 
-@[coder_level 2] theorem pending_blocks (held : s.pending = some p) (stamp : Stamp) :
+@[coder_level 1] theorem pending_blocks (held : s.pending = some p) (stamp : Stamp) :
     pay s stamp u = none := by simp [pay,held,guard]
 
-@[coder_level 3] theorem handoff (ready : Ready s p) (saved : p.basis = some t)
+@[coder_level 2] theorem handoff (ready : Ready s p) (saved : p.basis = some t)
     (before after : List Fault) (stamp : Stamp) (fresh : stamp.id ∉ p.stamp.id :: ids s) :
     let y := run s (before ++ .success :: after)
     let old := Row.mk p.stamp t p.usage
@@ -390,7 +390,7 @@ Its stamp is fresh by the host premise, not read out of the retired item. -/
 
 /-- A constructive logical producer. This does not authenticate a disk file
 or assert that a provider sent the modeled label, rates, stamp or telemetry. -/
-@[coder_level 2] def prepare (s : State) (stamp : Stamp) (usage : Usage) : Option State :=
+@[coder_level 1] def prepare (s : State) (stamp : Stamp) (usage : Usage) : Option State :=
   if s.pending.isSome then none else
     some {s with pending := some (capture s.generation stamp s.current usage)}
 
@@ -435,7 +435,7 @@ requires the basis-present branch; it is false for legacy fallback. -/
 @[coder_level 2] def refresh (s : State) (opens : List (Tariff × Fault)) :=
   opens.foldl (fun y o => (reopen {y with current := o.1} o.2).state) s
 
-@[coder_level 3] theorem changes (ready : Ready s p) (saved : p.basis = some t)
+@[coder_level 2] theorem changes (ready : Ready s p) (saved : p.basis = some t)
     (valid : Within s p x) (opens : List (Tariff × Fault)) (start : Tariff) :
     refresh {x with current := start} opens =
       {run x (opens.map Prod.snd) with current := opens.foldl (fun _ o => o.1) start} := by
@@ -447,7 +447,7 @@ requires the basis-present branch; it is false for legacy fallback. -/
     rw [switch t ready saved valid o.1 o.2]
     exact ih (one ready valid o.2).1 o.1
 
-@[coder_level 3] theorem latest (ready : Ready s p) (saved : p.basis = some t)
+@[coder_level 2] theorem latest (ready : Ready s p) (saved : p.basis = some t)
     (attempts : List (Tariff × Fault)) (current : Tariff) (stamp : Stamp)
     (fresh : stamp.id ∉ p.stamp.id :: ids s) :
     let y := refresh s (attempts ++ [(current,.success)])
@@ -501,7 +501,7 @@ update can differ on the live side without changing this debit projection. -/
   rw [same]; rfl
 
 /-- Exact measured provider-cache evidence determines the local charge. A larger quote is kept for protection, not double billed. -/
-@[coder_level 2] theorem exact_charge {n amount : Nat} (known : u.reads = some n)
+@[coder_level 1] theorem exact_charge {n amount : Nat} (known : u.reads = some n)
     (published : t.fallback = false) (cost : ProviderCache.charge (request t u) = some amount) :
     (receipt t u).call.charge = some (amount * 1000) := by
   rw [measured t u known published,cost]; rfl
@@ -594,7 +594,7 @@ constructing a target ledger. -/
   exact (show some "temporary" ≠ some "local" by decide) models
 
 /-- An explicit bridge instance for arbitrary retries, not just the sample schedule. -/
-@[coder_level 3] theorem pair (before after : List Fault) :
+@[coder_level 2] theorem pair (before after : List Fault) :
     let y := run (input warm) (before ++ .success :: after)
     ∃ z, pay y newer warm = some z ∧
       (z.paid.take 2).map (fun r => (r.stamp,r.tariff.model,r.call.charge)) =
@@ -608,7 +608,7 @@ constructing a target ledger. -/
   let y := run (input warm) faults
   (y.current,y.generation,y.pending.map Pending.stamp,ids y,last y,y.bill.calls,y.bill.cost)
 
-@[coder_level 3] theorem errors :
+@[coder_level 2] theorem errors :
     audit [.beforeCommit,.beforeCommit] = (localRate,12,some old,[],none,0,0) ∧
     audit [.beforeCommit,.afterCommit] = (localRate,12,some old,[701],some 701,1,90000000) ∧
     audit [.afterCommit,.success,.success] = (localRate,13,none,[701],some 701,1,90000000) ∧
@@ -621,7 +621,7 @@ constructing a target ledger. -/
 
 /-- Exact provider-cache evidence, the main usage ledger and a protected
 spending limit are three different observations. -/
-@[coder_level 2] def reading (tariff : Tariff) (usage : Usage) :=
+@[coder_level 3] def reading (tariff : Tariff) (usage : Usage) :=
   let fromDisk := {input usage with pending := some {image usage with basis := some tariff}}
   let result := reopen fromDisk .success
   let bill := result.state.bill
@@ -640,7 +640,7 @@ spending limit are three different observations. -/
       (false,true,none,some 75000,some 75000,some 75000) := by
   repeat' first | apply And.intro | decide
 
-@[coder_level 3] theorem boundaries :
+@[coder_level 2] theorem boundaries :
     observations warm none = observations warm (some localRate) ∧
     observations warm none ≠ observations warm (some temporary) ∧
     (reopen {input warm with generation := 13} .success).attempted = none ∧
@@ -658,7 +658,7 @@ spending limit are three different observations. -/
 
 /-- Keeping the label alone is insufficient when a catalog is refreshed.
 The temporary row is still priced by its original rates after an error. -/
-@[coder_level 3] theorem same_label :
+@[coder_level 2] theorem same_label :
     let changed := {localRate with model := temporary.model}
     let start := {input warm with current := changed}
     let y := refresh start [(changed,.beforeCommit),(changed,.afterCommit),(localRate,.success)]

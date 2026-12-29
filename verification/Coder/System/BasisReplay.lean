@@ -7,41 +7,41 @@ open Basis
 
 -- The selected rates are integral microdollars per token. No extended
 -- writes here; the configured default for that tier is twice ordinary.
-@[coder_level 4] def original : Tariff := ⟨"temporary","responses",[10,2,12,24,30],false,none,none,none⟩
-@[coder_level 4] def current : Tariff := ⟨"local","responses",[20,5,27,54,40],false,none,none,none⟩
+@[coder_level 0] def original : Tariff := ⟨"temporary","responses",[10,2,12,24,30],false,none,none,none⟩
+@[coder_level 0] def current : Tariff := ⟨"local","responses",[20,5,27,54,40],false,none,none,none⟩
 
-@[coder_level 4] def first (cache : Nat) : Usage :=
+@[coder_level 0] def first (cache : Nat) : Usage :=
   { input := 10000, reads := if cache = 0 then some 5000 else if cache = 1 then some 0 else none,
     written := 1000, extended := 0, output := 1000 }
 
-@[coder_level 4] def follow : Usage :=
+@[coder_level 0] def follow : Usage :=
   { input := 2000, reads := some 800, written := 200, extended := 0, output := 100 }
 
-@[coder_level 4] def checkpoint (saved : Bool) (cache : Nat) : Pending :=
+@[coder_level 1] def checkpoint (saved : Bool) (cache : Nat) : Pending :=
   let p := capture 1 ⟨1,10⟩ original (first cache)
   if saved then p else {p with basis := none}
 
-@[coder_level 4] def initial (saved : Bool) (cache : Nat) : State :=
+@[coder_level 1] def initial (saved : Bool) (cache : Nat) : State :=
   {current, generation := 1, pending := some (checkpoint saved cache)}
 
-@[coder_level 4] theorem ready (saved : Bool) (cache : Nat) :
+@[coder_level 1] theorem ready (saved : Bool) (cache : Nat) :
     Ready (initial saved cache) (checkpoint saved cache) := by
   refine ⟨rfl,?_,?_,List.nodup_nil,by simp [ids,initial]⟩
   · cases saved <;> rfl
   · cases saved <;> simp [Usable,counts,Pricing.Valid,checkpoint,capture,first] <;>
       split <;> first | decide | split <;> decide
 
-@[coder_level 4] def label (t : Tariff) : Nat :=
+@[coder_level 0] def label (t : Tariff) : Nat :=
   if t.model = "temporary" then 1 else if t.model = "local" then 2 else 0
 
-@[coder_level 4] def latest : Option Row → List Nat
+@[coder_level 1] def latest : Option Row → List Nat
   | none => List.replicate 8 0
   | some r =>
     let c := r.call
     [label r.tariff,label r.tariff,(receipt r.tariff r.usage).cacheMeasured.toNat,
       c.input,c.cached,r.usage.written,c.output,c.charge.getD 0 / 1000]
 
-@[coder_level 4] structure View where
+@[coder_level 1] structure View where
   ledger : State
   sessions : Nat := 1
   recoveries : Nat := 0
@@ -50,7 +50,7 @@ open Basis
 
 -- Open on a matching generation, with no outstanding journal repair.
 -- Stage 3 also begins a new authorized turn but no response has arrived.
-@[coder_level 4] def advance (v : View) (stage : Nat) : View :=
+@[coder_level 2] def advance (v : View) (stage : Nat) : View :=
   let s := v.ledger
   if stage = 0 then v
   else if stage = 4 then
@@ -61,7 +61,7 @@ open Basis
      recoveries := v.recoveries + s.pending.isSome.toNat,
      posts := v.posts + (stage == 3).toNat, scope := y.current}
 
-@[coder_level 4] def snapshot (v : View) : List Nat :=
+@[coder_level 1] def snapshot (v : View) : List Nat :=
   let s := v.ledger
   let b := s.bill
   let writes := (s.paid.map fun r => r.usage.written).sum
@@ -85,7 +85,7 @@ open Basis
 
 -- A successful recovery before admitting the next payment commutes with
 -- any number of additional quiet opens on either side of the payment.
-@[coder_level 3] theorem placement {s : State} {p : Pending} (valid : Ready s p)
+@[coder_level 2] theorem placement {s : State} {p : Pending} (valid : Ready s p)
     (before early late : List Fault) (stamp : Stamp) (u : Usage) :
     let y := run s (before ++ .success :: early)
     let z := done s p
@@ -97,7 +97,7 @@ open Basis
 
 -- The visible rows must retain missing-read evidence, even though the
 -- ordinary meter charges the same estimate as an observed cold cache.
-@[coder_level 4] theorem witness :
+@[coder_level 3] theorem witness :
     let firstOpen := fun saved cache => advance {ledger := initial saved cache} 3
     let resumed := fun saved cache => advance (firstOpen saved cache) 4
     let warm := resumed true 0

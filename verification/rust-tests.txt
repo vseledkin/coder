@@ -68,6 +68,7 @@ core coderscope::terminal::tests::late_attach_recovers_the_open_stack_after_rela
 core coderscope::terminal::tests::observed_grants scopeGrant
 core coderscope::terminal::link::tests::reconnect_cut scopeRevoke
 core coderscope::terminal::tests::scope_read_only scopeReadOnly
+core coderscope::tests::window_focus windowFocus
 core coderscope::terminal::tests::paired_turns_preserve_requests_and_usage
 core coderscope::terminal::tests::stalled_or_foreign_observers_lose_the_stream
 core coderscope::live_opt_in_refuses_unsafe_terminals_before_launch

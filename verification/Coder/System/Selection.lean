@@ -30,10 +30,10 @@ open Observe
   | scan (dirs : List ScopeCatalog.Directory)
   | back | toggle | layout | home | zoom (scale : Nat)
 
-@[coder_level 2] def choose (d : Desktop) (i : Nat) : Desktop :=
+@[coder_level 1] def choose (d : Desktop) (i : Nat) : Desktop :=
   {d with window := ScopeWorkspace.step d.window (.select i),saved := none}
 
-@[coder_level 2] def navigate (d : Desktop) (f : ScopeNavigation.View → ScopeNavigation.View) : Desktop :=
+@[coder_level 1] def navigate (d : Desktop) (f : ScopeNavigation.View → ScopeNavigation.View) : Desktop :=
   if d.saved.isSome || d.window.graph == 0 then d else
     {d with cameras := fun i => if i = d.window.graph then f (d.cameras i) else d.cameras i}
 
@@ -55,7 +55,7 @@ open Observe
   d.count ≤ 16 ∧ d.window.graph ≤ d.count ∧ (d.window.graph = 0 ↔ d.count = 0) ∧
   ∀ k, d.saved = some k → k ∈ ids d.dirs
 
-@[coder_level 2] theorem retains (d : Desktop) (taps : Nat → Tap) (dirs : List ScopeCatalog.Directory)
+@[coder_level 1] theorem retains (d : Desktop) (taps : Nat → Tap) (dirs : List ScopeCatalog.Directory)
     (key : String) : (edit taps d (.scan dirs)).saved = some key ↔
     d.saved = some key ∧ key ∈ ids dirs := by
   simp [edit,Option.filter]; cases d.saved <;> simp <;> grind
@@ -120,7 +120,7 @@ variable {S E : Type}
   | ui (a : UI)
   | feed (i : Nat) (a : Observe.Event E)
 
-@[coder_level 1] def localAt (j : Nat) : Action E → Option (Observe.Event E)
+@[coder_level 0] def localAt (j : Nat) : Action E → Option (Observe.Event E)
   | .ui _ => none
   | .feed i a => if i = j then some a else none
 
@@ -244,13 +244,13 @@ variable (m : Nat → Machine S E) (cfg : Nat → Setup E)
       obtain ⟨u,first,rest⟩ := ih (.next reach hit) tail
       exact ⟨u,.cons hit first,rest⟩
 
-@[coder_level 1] def hosts (s : State S) := fun i => (s.lanes i).1
+@[coder_level 0] def hosts (s : State S) := fun i => (s.lanes i).1
 
-@[coder_level 1] def project : Action E → Option (Nat × E)
+@[coder_level 0] def project : Action E → Option (Nat × E)
   | .feed i (.work e _) => some (i,e)
   | _ => none
 
-@[coder_level 1] def mask : Action E → Action E
+@[coder_level 0] def mask : Action E → Action E
   | .feed i (.work e _) => .feed i (.work e false)
   | a => a
 
@@ -277,7 +277,7 @@ variable (m : Nat → Machine S E) (cfg : Nat → Setup E)
           · exact (frame j eq).symm
         rw [eq]; exact ih
 
-@[coder_level 1] def put (s : State S) (i : Nat) (p : S × Tap) : State S :=
+@[coder_level 0] def put (s : State S) (i : Nat) (p : S × Tap) : State S :=
   {s with lanes := fun j => if j = i then p else s.lanes j}
 
 @[coder_level 3] theorem at_lane {s : State S} {i a p}
@@ -339,18 +339,18 @@ variable (m : Nat → Machine S E) (cfg : Nat → Setup E)
 
 open ScopeStream
 
-@[coder_level 3] theorem emit_loss (t : Tap) (b : Bool) :
+@[coder_level 1] theorem emit_loss (t : Tap) (b : Bool) :
     (emit t b).feed.reader.lost = t.feed.reader.lost := by
   simp only [emit]; split <;> rfl
 
-@[coder_level 3] theorem push_loss (c : Setup E) (t : Tap) (e : E) (b : Bool) :
+@[coder_level 1] theorem push_loss (c : Setup E) (t : Tap) (e : E) (b : Bool) :
     (push c t e b).feed.reader.lost = t.feed.reader.lost := by
   simp only [push]; split
   · rfl
   · simp only [capture]; split; rfl; split; rfl; split; rfl
     split; rfl; split; rfl; exact emit_loss _ _
 
-@[coder_level 3] theorem control_loss (cap run : Nat) (t : Tap) (a : Command)
+@[coder_level 2] theorem control_loss (cap run : Nat) (t : Tap) (a : Command)
     (lost : t.feed.reader.lost = true) : (control cap run t a).feed.reader.lost = true := by
   cases a with
   | attach =>
@@ -391,7 +391,7 @@ open ScopeStream
     next.saved = none ∧ next.sidebar = true ∧ next.cameras = d.cameras := by
   simp [edit,(ScopeHub.fresh d.count room none).1,on,choose,ScopeWorkspace.step]
 
-@[coder_level 3] theorem single_camera (d : Desktop) (taps : Nat → Tap) (scale : Nat)
+@[coder_level 2] theorem single_camera (d : Desktop) (taps : Nat → Tap) (scale : Nat)
     (live : d.saved = none) (shown : d.window.graph ≠ 0) :
     let next := edit taps d (.zoom scale)
     let v := next.cameras d.window.graph
@@ -440,30 +440,30 @@ open Observe.Example
 
 -- Independent copies of the same fixture deliberately reuse the inner
 -- visit numbers. The outer key owns the channel; reader runs are distinct.
-@[coder_level 4] def hostsAt (_ : Nat) := Observe.Example.machine
-@[coder_level 4] def config (i : Nat) := {profile with run := 42 + i}
-@[coder_level 4] def start : State Session.State :=
+@[coder_level 1] def hostsAt (_ : Nat) := Observe.Example.machine
+@[coder_level 0] def config (i : Nat) := {profile with run := 42 + i}
+@[coder_level 1] def start : State Session.State :=
   {lanes := fun i => (beginRun,initial (config i).run)}
 
 -- A witness calculator only. Each proposed session target is checked
 -- against the imported machine separately in `Checks` before use.
-@[coder_level 4] def proposed (s : Session.State) : Session.Event → Session.State
+@[coder_level 1] def proposed (s : Session.State) : Session.Event → Session.State
   | .send id => pending s id.serial
   | .post _ r => Session.posted c s r
   | _ => s
 
-@[coder_level 4] def advance (s : State Session.State) : Action Session.Event → State Session.State
+@[coder_level 3] def advance (s : State Session.State) : Action Session.Event → State Session.State
   | .ui a => mutate s a
   | .feed i a =>
     let p := s.lanes i
     let next := match a with | .work e _ => proposed p.1 e | _ => p.1
     put s i (next,drive (config i) p.2 a)
 
-@[coder_level 4] def Checks (s : State Session.State) : Action Session.Event → Prop
+@[coder_level 1] def Checks (s : State Session.State) : Action Session.Event → Prop
   | .feed i (.work e _) => (hostsAt i).step (s.lanes i).1 e (proposed (s.lanes i).1 e)
   | _ => True
 
-@[coder_level 4] theorem checked (s : State Session.State) (a : Action Session.Event)
+@[coder_level 3] theorem checked (s : State Session.State) (a : Action Session.Event)
     (ok : Checks s a) : Step hostsAt config s a (advance s a) := by
   cases a with
   | ui a => exact .ui a
@@ -472,37 +472,37 @@ open Observe.Example
     | work e b => exact at_lane hostsAt config (.work ok trivial)
     | viewer cmd => exact at_lane hostsAt config (.viewer cmd)
 
-@[coder_level 4] def ready : State Session.State → List (Action Session.Event) → Prop
+@[coder_level 3] def ready : State Session.State → List (Action Session.Event) → Prop
   | _, [] => True
   | s, a :: xs => Checks s a ∧ ready (advance s a) xs
 
-@[coder_level 4] theorem execute {s xs} (ok : ready s xs) :
+@[coder_level 3] theorem execute {s xs} (ok : ready s xs) :
     Trace hostsAt config s xs (xs.foldl advance s) := by
   induction xs generalizing s with
   | nil => exact .nil
   | cons a xs ih => exact .cons (checked s a ok.1) (ih ok.2)
 
-@[coder_level 4] def openLane (i scale : Nat) : List (Action Session.Event) :=
+@[coder_level 1] def openLane (i scale : Nat) : List (Action Session.Event) :=
   [.feed i (.viewer (.attach allowed)),.ui (.arrive i),.feed i (.viewer .snapshot),
    .ui (.zoom scale),.feed i (.work (send 1) false),.feed i (.viewer (.poll 1))]
 
-@[coder_level 4] def setup := openLane 1 20000 ++ openLane 2 30000 ++ [.ui (.select 1)]
-@[coder_level 4] def background : List (Action Session.Event) :=
+@[coder_level 1] def setup := openLane 1 20000 ++ openLane 2 30000 ++ [.ui (.select 1)]
+@[coder_level 1] def background : List (Action Session.Event) :=
   [.feed 2 (.work (post 1) false),.feed 2 (.work (send 2) false),.feed 2 (.viewer (.poll 1))]
-@[coder_level 4] def details : List (Action Session.Event) :=
+@[coder_level 1] def details : List (Action Session.Event) :=
   [.ui (.scan [ScopeCatalog.fixture 1 9]),.ui (.inspect (ScopeCatalog.fixtureId 1))]
-@[coder_level 4] def reconnect : List (Action Session.Event) :=
+@[coder_level 1] def reconnect : List (Action Session.Event) :=
   [.feed 2 (.viewer .disconnect),.feed 2 (.viewer (.reconnect allowed)),.feed 2 (.viewer .snapshot),
     .ui .toggle,.ui .layout,.ui (.zoom 1000)]
-@[coder_level 4] def switches : List (Action Session.Event) := [.ui (.select 2),.ui (.select 1)]
+@[coder_level 1] def switches : List (Action Session.Event) := [.ui (.select 2),.ui (.select 1)]
 
-@[coder_level 4] def both := setup.foldl advance start
-@[coder_level 4] def behind := background.foldl advance both
-@[coder_level 4] def inspected := details.foldl advance behind
-@[coder_level 4] def restored := reconnect.foldl advance inspected
-@[coder_level 4] def second := mutate restored (.select 2)
-@[coder_level 4] def again := mutate second (.select 1)
-@[coder_level 4] def app := Selection.machine hostsAt config
+@[coder_level 3] def both := setup.foldl advance start
+@[coder_level 3] def behind := background.foldl advance both
+@[coder_level 3] def inspected := details.foldl advance behind
+@[coder_level 3] def restored := reconnect.foldl advance inspected
+@[coder_level 3] def second := mutate restored (.select 2)
+@[coder_level 3] def again := mutate second (.select 1)
+@[coder_level 3] def app := Selection.machine hostsAt config
 
 @[coder_level 4] theorem witnesses :
     app.init start ∧ Safe app ∧ (∀ i, Nonblocking (hostsAt i) (config i)) ∧
@@ -523,7 +523,7 @@ open Observe.Example
     exact closes run (.start init)
   exact ⟨init,ok,fun _ _ _ _ _ _ => ⟨false,trivial⟩,run,endReach⟩
 
-@[coder_level 4] theorem background_gap :
+@[coder_level 3] theorem background_gap :
     screen both = .live 1 (ScopeNavigation.zoom {} 20000) (some ⟨1,1,.running⟩) false false ∧
     screen behind = screen both ∧
     (behind.lanes 1).1.bill.calls = 0 ∧
@@ -532,7 +532,7 @@ open Observe.Example
     (behind.lanes 2).2.feed.reader.mode = .snapshot := by
   exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-@[coder_level 4] theorem saved_reconnect :
+@[coder_level 3] theorem saved_reconnect :
     screen inspected = .saved (ScopeCatalog.fixtureId 1) ∧
     screen restored = screen inspected ∧
     restored.desk.window.graph = 1 ∧

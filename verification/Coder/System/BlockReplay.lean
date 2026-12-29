@@ -7,9 +7,9 @@ All prices come from the supplied one-cent provider receipts. -/
 namespace Coder.System.BlockReplay
 open Lifecycle Exchanges
 
-@[coder_level 1] def attempt : Packet :=
+@[coder_level 0] def attempt : Packet :=
   ⟨GoalResume.billed .progress 1,[.update .blocked]⟩
-@[coder_level 1] def text : Packet := ⟨GoalResume.billed .progress 1,[]⟩
+@[coder_level 0] def text : Packet := ⟨GoalResume.billed .progress 1,[]⟩
 
 @[coder_level 1] structure Trace where
   state : AccountedGoal.Joint
@@ -49,7 +49,7 @@ open Lifecycle Exchanges
   let seed : Trace := {state := AccountedGoal.advance s req,journal}
   if AccountedGoal.result s req = .started then play (play (play seed)) else seed
 
-@[coder_level 4] def row (graph : Bool) (budget n : Nat) (s : Trace) : List Nat :=
+@[coder_level 0] def row (graph : Bool) (budget n : Nat) (s : Trace) : List Nat :=
   let m := s.state.meter.bill
   let g := s.state.localState.goal
   [graph.toNat,budget,n,s.sent] ++ s.prompts ++ s.outcomes ++

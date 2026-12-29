@@ -250,7 +250,7 @@ theorem lift_run {s t : State} {es : List Session.Event}
 
 -- A completed live answer blocks continuation but is not the absorbing
 -- recovery phase. New input can still change its state.
-@[coder_level 4] theorem completed_live :
+@[coder_level 3] theorem completed_live :
     let j := Recovery.fixture
     let cfg := j.config
     let s := posted cfg j.source j.receipt
@@ -265,7 +265,7 @@ theorem lift_run {s t : State} {es : List Session.Event}
 
 -- The view generation is a host parameter. Two legal host windows with
 -- different finish records project to precisely the same live actions.
-@[coder_level 4] theorem views_erased :
+@[coder_level 3] theorem views_erased :
     let cfg := Delivery.config 2
     let s := (Delivery.answer 2 false).session
     let round := fun v => Turns.Round.mk v (Delivery.success cfg ⟨s,v⟩) (measured .complete)

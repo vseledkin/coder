@@ -27,14 +27,14 @@ variable (source : Reachable (Reservation.system c) (.held s b p))
     (cut : Recovery.Cut) (prior : List Nat) (model : Nat) (matched : prior.length = s.bill.calls)
 
 include source matched in
-@[coder_level 4] theorem start (fd : LockIdentity.Identity) :
+@[coder_level 3] theorem start (fd : LockIdentity.Identity) :
     let first := seed c s b p cut prior model
     Reachable (LockIdentity.system fd c first) ⟨{disk := first},none⟩ := by
   intro first
   exact .start ⟨rfl,(transfer c source cut prior model matched []).1⟩
 
 include source matched in
-@[coder_level 4] theorem projected {S E : Type} {m : Machine S E}
+@[coder_level 3] theorem projected {S E : Type} {m : Machine S E}
     (proj : Projection m (Lease.system c (seed c s b p cut prior model)))
     {t} (reach : Reachable m t) :
     let d := (proj.state t).disk

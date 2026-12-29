@@ -9,7 +9,7 @@ at each reply boundary, not the number of internal graph transitions. -/
 namespace Coder.SigilCoder
 open Agent
 
-inductive Target | turn | queue | failEmpty
+@[coder_level 0] inductive Target | turn | queue | failEmpty
 
 @[coder_level 0] def threshold : Nat := 3
 

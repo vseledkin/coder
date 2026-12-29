@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Init
 
 /-! One valid summary, unchanged source transcript and enough budget for main.
@@ -6,12 +7,12 @@ replacing log/outputs with a regular file. The usage journal still works.
 This models failure before replacement, not rollback of a later write. -/
 namespace Coder.SigilStorage
 
-inductive Trigger | automatic | forced
-inductive Write | blocked | saved
-inductive Exit | answered | storageError deriving DecidableEq
+@[coder_level 0] inductive Trigger | automatic | forced
+@[coder_level 0] inductive Write | blocked | saved
+@[coder_level 0] inductive Exit | answered | storageError deriving DecidableEq
 
 -- Message identities distinguish the original request from the candidate.
-inductive Event
+@[coder_level 0] inductive Event
   | main (messages : List Nat)
   | overflow
   | summary
@@ -21,19 +22,19 @@ inductive Event
   | compaction
   deriving DecidableEq
 
-structure State where
+@[coder_level 1] structure State where
   history : List Nat
   archives : List (List Nat) := []
   events : List Event := []
 
-def compact (s : State) (candidate : List Nat) (write : Write) : Except State State :=
+@[coder_level 1] def compact (s : State) (candidate : List Nat) (write : Write) : Except State State :=
   let settled := s.events ++ [.summary, .summaryUsage]
   match write with
   | .blocked => .error {s with events := settled ++ [.compactionFailed]}
   | .saved => .ok {history := candidate, archives := s.archives ++ [s.history],
                    events := settled ++ [.compaction]}
 
-def answer (s : State) (reply : Nat) : Exit × State :=
+@[coder_level 1] def answer (s : State) (reply : Nat) : Exit × State :=
   (.answered, {s with history := s.history ++ [reply],
                       events := s.events ++ [.main s.history, .ordinaryUsage]})
 

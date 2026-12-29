@@ -9,7 +9,7 @@ open SummaryIntent
 -- A negative spending answer must reach the command interpreter, not
 -- just a stand-alone policy check. An outstanding *new* intent instead
 -- blocks the whole command; a cleared objective has nothing to resume.
-@[coder_level 4] theorem capped_resume {i : Nat} {s : State} {p : Intent} {xs : List Input}
+@[coder_level 3] theorem capped_resume {i : Nat} {s : State} {p : Intent} {xs : List Input}
     (ok : Valid i s) (slot : s.pending = some p) (legal : Legal (step s .recover) xs)
     (limit : Nat) (checks : Lifecycle.Checks) :
     let t := execute (step s .recover) xs
@@ -39,19 +39,19 @@ open SummaryIntent
         simp [AccountedGoal.result,AccountedGoal.authorize,deny,Lifecycle.apply,Lifecycle.command,
           free,goal,Lifecycle.launch,Lifecycle.Checks.pass]
 
-@[coder_level 1] def progress : Session.Receipt :=
+@[coder_level 0] def progress : Session.Receipt :=
   ⟨some ⟨1000,980,5,0⟩,some 7,some 20000000,.progress,some 20000000,true⟩
 
-@[coder_level 2] def start (budgeted : Bool) : State :=
+@[coder_level 3] def start (budgeted : Bool) : State :=
   let limit := if budgeted then some 300 else none
   let s := MultiWindow.step (AccountedGoal.start 17)
     (.boundary (.command (.replace ⟨9,17⟩ limit .plain) {}) none)
   let j : MultiWindow.Job := ⟨⟨17,1,1,1⟩,[],⟨progress,[]⟩,none,true⟩
   {joint := MultiWindow.step s (.turn j)}
 
-@[coder_level 1] def request : Intent := ⟨⟨71,26,8⟩,⟨none,true⟩⟩
-@[coder_level 2] def held (budgeted : Bool) := step (start budgeted) (.submit request)
-@[coder_level 1] def resume : AccountedGoal.Proposal := ⟨some 100000000000,.command .resume {}⟩
+@[coder_level 0] def request : Intent := ⟨⟨71,26,8⟩,⟨none,true⟩⟩
+@[coder_level 3] def held (budgeted : Bool) := step (start budgeted) (.submit request)
+@[coder_level 0] def resume : AccountedGoal.Proposal := ⟨some 100000000000,.command .resume {}⟩
 
 @[coder_level 3] def snapshot (s : State) (estimated denied : Bool) : List Nat :=
   let l := s.joint.localState

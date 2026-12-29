@@ -22,7 +22,7 @@ open Session
   | .keep | .retire => none
   | .goal r | .other r => some r.call
 
-@[coder_level 2] def step (m : Meter) (used : Nat) : Change → Meter
+@[coder_level 1] def step (m : Meter) (used : Nat) : Change → Meter
   | .keep => m
   | .retire => {m with retired := m.retired + used}
   | .goal r => {m with bill := Accounting.record m.bill r.call}
@@ -33,14 +33,14 @@ open Session
   | .retire => 0
   | .goal r => used + r.amount.getD 0
 
-@[coder_invariant, coder_level 3] def Balanced (m : Meter) (used : Nat) : Prop :=
+@[coder_invariant, coder_level 2] def Balanced (m : Meter) (used : Nat) : Prop :=
   m.bill.cached ≤ m.bill.input ∧
   (m.bill.complete = true →
    m.retired + m.ordinary + used + m.bill.cached = m.bill.input + m.bill.output)
 
-@[coder_level 3] theorem initial : Balanced {} 0 := by simp [Balanced]
+@[coder_level 2] theorem initial : Balanced {} 0 := by simp [Balanced]
 
-@[coder_level 3] theorem preserve (m : Meter) (n : Nat) (a : Change) (ok : Balanced m n) :
+@[coder_level 2] theorem preserve (m : Meter) (n : Nat) (a : Change) (ok : Balanced m n) :
     Balanced (step m n a) (current n a) := by
   obtain ⟨bound,total⟩ := ok
   cases a with
@@ -55,7 +55,7 @@ open Session
     have := amount new
     omega
 
-@[coder_level 2] theorem active (g : Goal.State) (r : Receipt) (live : g.status = .active) :
+@[coder_level 3] theorem active (g : Goal.State) (r : Receipt) (live : g.status = .active) :
     (Goal.settle g r.amount r.update).used = current g.used (.goal r) := by
   simp [Goal.settle,live,current]
 
@@ -68,7 +68,7 @@ open Session
   have h := Session.balanced_post c s r ok owed
   exact ⟨rfl,active _ _ (ok.1 owed),h.2.1,fun k => by simpa using h.2.2.1 k⟩
 
-@[coder_level 2] def advance (s : Meter × Nat) (a : Change) := (step s.1 s.2 a,current s.2 a)
+@[coder_level 1] def advance (s : Meter × Nat) (a : Change) := (step s.1 s.2 a,current s.2 a)
 
 @[coder_level 3] theorem history (s : Meter × Nat) (xs : List Change) (ok : Balanced s.1 s.2) :
     let t := xs.foldl advance s

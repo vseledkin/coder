@@ -8,23 +8,23 @@ wire trace belongs to the observer, not the task or a surviving process.
 The same contract applies to historical, default, native Full and graph runs. -/
 namespace Coder.SigilLease
 
-inductive Message | user (id : Nat) | assistant (id : Nat)
+@[coder_level 0] inductive Message | user (id : Nat) | assistant (id : Nat)
   deriving DecidableEq
 
-abbrev History := List Message
+@[coder_level 0] abbrev History := List Message
 
-structure Disk where
+@[coder_level 1] structure Disk where
   transcript : History := []
   modelCalls : Nat := 0
   journal : List Nat := []  -- settled call ordinals, not prices
 
-structure State where
+@[coder_level 1] structure State where
   disk : Disk := {}
   pending : Option History := none  -- sole owner and its outstanding input
   requests : List History := []
 
 -- Acquisition precedes loading the transcript and sending the request.
-def start (s : State) (prompt : Nat) : Startup.Result × State :=
+@[coder_level 3] def start (s : State) (prompt : Nat) : Startup.Result × State :=
   let result := Startup.openTask s.pending.isSome true
   match result with
   | .accepted =>
@@ -33,7 +33,7 @@ def start (s : State) (prompt : Nat) : Startup.Result × State :=
   | denied => (denied, s)
 
 -- A direct answer commits one exchange and one receipt before release.
-def finish (s : State) (answer : Nat) : State :=
+@[coder_level 1] def finish (s : State) (answer : Nat) : State :=
   match s.pending with
   | none => s
   | some input =>
@@ -57,7 +57,7 @@ theorem contenders_unchanged (s : State) (prompts : List Nat) (held : s.pending.
 
 -- No process-local history is carried into the next start. Exact wire and
 -- journal suffixes rule out replay even if two prompts have identical text.
-theorem resume_no_replay (d : Disk) (first reply next answer : Nat) (contenders : List Nat) :
+@[coder_level 4] theorem resume_no_replay (d : Disk) (first reply next answer : Nat) (contenders : List Nat) :
     let owner := (start {disk := d} first).2
     let held := contenders.foldl (fun t p => (start t p).2) owner
     let saved := finish held reply
@@ -84,7 +84,7 @@ theorem resume_no_replay (d : Disk) (first reply next answer : Nat) (contenders 
   | .invalid => 1
   | .busy => 2
 
-def row (first contender reply next answer : Nat) : List Nat :=
+@[coder_level 4] def row (first contender reply next answer : Nat) : List Nat :=
   let owner := (start {} first).2
   let (result, held) := start owner contender
   let saved := finish held reply
@@ -96,4 +96,4 @@ def row (first contender reply next answer : Nat) : List Nat :=
 end Coder.SigilLease
 
 -- The busy contender repeats the same prompt as the owner.
-def Coder.sigilLease : List (List Nat) := [SigilLease.row 10 10 30 40 50]
+@[coder_level 4] def Coder.sigilLease : List (List Nat) := [SigilLease.row 10 10 30 40 50]

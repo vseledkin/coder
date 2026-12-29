@@ -1,3 +1,4 @@
+import Coder.System.Levels
 /-! Proposed shared `coder-voice` protocol, not the current per-TUI implementation.
 
 One domain = same user, trusted Coder home, compatible protocol and model pair.
@@ -9,14 +10,14 @@ Only an explicit recording request starts a process. Connected terminals,
 heartbeats and unrelated typing do not count as voice activity. -/
 namespace Coder.SharedVoice
 
-abbrev Client := Nat
+@[coder_level 0] abbrev Client := Nat
 
-structure Ticket where
+@[coder_level 0] structure Ticket where
   client : Client
   generation : Nat
   deriving DecidableEq, Repr
 
-inductive Stage | loading | recording | finishing | draining
+@[coder_level 0] inductive Stage | loading | recording | finishing | draining
   deriving DecidableEq, Repr
 
 inductive Phase
@@ -30,7 +31,7 @@ structure State where
   phase : Phase := .cold
   deriving DecidableEq, Repr
 
-inductive Signal
+@[coder_level 0] inductive Signal
   | ready | partialText | stop | finalText | cancel | drained | failed
   deriving DecidableEq, Repr
 
@@ -45,9 +46,9 @@ inductive Effect
   | flush | discard | deliver (ticket : Ticket) | exit
   deriving DecidableEq, Repr
 
-abbrev Transition := State × Effect
+@[coder_level 0] abbrev Transition := State × Effect
 
-def idleLimit : Nat := 5 * 60 * 1000
+@[coder_level 0] def idleLimit : Nat := 5 * 60 * 1000
 
 def owner (s : State) : Option Ticket :=
   match s.phase with
@@ -94,13 +95,13 @@ def step (s : State) : Event → Transition
   | .signal t op => signal s t op
   | .elapse ms => elapse s ms
 
-def live (s : State) : Nat := match s.phase with | .cold => 0 | _ => 1
+@[coder_level 0] def live (s : State) : Nat := match s.phase with | .cold => 0 | _ => 1
 
-def starts : Effect → Nat | .launch _ => 1 | _ => 0
-def exits : Effect → Nat | .exit => 1 | _ => 0
+@[coder_level 0] def starts : Effect → Nat | .launch _ => 1 | _ => 0
+@[coder_level 0] def exits : Effect → Nat | .exit => 1 | _ => 0
 
 /-- Count actual launch and exit effects, not just states. -/
-def counts (s : State) : List Event → Nat × Nat
+@[coder_level 2] def counts (s : State) : List Event → Nat × Nat
   | [] => (0, 0)
   | e :: es =>
     let (next, effect) := step s e
@@ -126,7 +127,7 @@ theorem balance (s : State) (e : Event) :
         | held c stage => cases stage <;> cases op <;> rfl
         | _ => cases op <;> rfl
 
-theorem count_bounds (s : State) (es : List Event) :
+@[coder_level 2] theorem count_bounds (s : State) (es : List Event) :
     let (up, down) := counts s es
     down ≤ live s + up ∧ live s + up ≤ down + 1 := by
   induction es generalizing s with
@@ -137,7 +138,7 @@ theorem count_bounds (s : State) (es : List Event) :
     simp only [counts] at *
     omega
 
-theorem singleton (es : List Event) :
+@[coder_level 2] theorem singleton (es : List Event) :
     let (up, down) := counts {} es
     down ≤ up ∧ up ≤ down + 1 := by simpa [live] using count_bounds {} es
 
@@ -166,12 +167,12 @@ theorem timeout_iff (n age ms : Nat) :
     (elapse ⟨n, .idle age⟩ ms).2 = .exit ↔ 300000 < age + ms := by
   simp [elapse, idleLimit]; split <;> simp_all
 
-theorem warm_reuse (n age ms : Nat) (c : Client) (h : age + ms ≤ 300000) :
+@[coder_level 2] theorem warm_reuse (n age ms : Nat) (c : Client) (h : age + ms ≤ 300000) :
     request (elapse ⟨n, .idle age⟩ ms).1 c =
       (⟨n+1, .held c .recording⟩, .capture ⟨c,n+1⟩) := by
   simp [elapse, idleLimit, Nat.not_lt.mpr h, request]
 
-theorem wake_after_timeout (n age ms : Nat) (c : Client) (h : 300000 < age + ms) :
+@[coder_level 2] theorem wake_after_timeout (n age ms : Nat) (c : Client) (h : 300000 < age + ms) :
     request (elapse ⟨n, .idle age⟩ ms).1 c =
       (⟨n+1, .held c .loading⟩, .launch ⟨c,n+1⟩) := by
   simp [elapse, idleLimit, h, request]
@@ -190,7 +191,7 @@ theorem draining_drops_final (n : Nat) (c : Client) (t : Ticket) :
   split <;> rfl
 
 /-- Trace the effects visible to clients and to the process supervisor. -/
-def trace (s : State) : List Event → List Effect
+@[coder_level 2] def trace (s : State) : List Event → List Effect
   | [] => []
   | e :: es =>
     let (next, effect) := step s e
@@ -198,7 +199,7 @@ def trace (s : State) : List Event → List Effect
 
 /-- The first client wins. A second attempt is never queued behind a recording.
     After cancellation even the original client's result is stale. -/
-theorem handoff :
+@[coder_level 2] theorem handoff :
     trace {} [.request 1, .request 2, .signal ⟨1,1⟩ .ready, .signal ⟨1,1⟩ .cancel,
       .request 2, .signal ⟨1,1⟩ .finalText, .signal ⟨1,1⟩ .drained, .request 2,
       .signal ⟨1,1⟩ .stop, .signal ⟨2,2⟩ .partialText, .signal ⟨2,2⟩ .stop,
@@ -207,7 +208,7 @@ theorem handoff :
       .capture ⟨2,2⟩, .none, .deliver ⟨2,2⟩, .flush, .deliver ⟨2,2⟩, .none] := by decide
 
 /-- A long recording is not idle. The timer starts at completion, not launch. -/
-theorem restart :
+@[coder_level 2] theorem restart :
     trace {} [.request 1, .signal ⟨1,1⟩ .ready, .elapse 600000, .signal ⟨1,1⟩ .finalText,
       .elapse 300000, .elapse 1, .request 1, .signal ⟨1,1⟩ .ready, .signal ⟨1,2⟩ .ready] =
     [.launch ⟨1,1⟩, .capture ⟨1,1⟩, .none, .deliver ⟨1,1⟩, .none, .exit,

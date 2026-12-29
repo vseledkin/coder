@@ -1,10 +1,11 @@
+import Coder.System.Levels
 import Coder.ProviderCache
 
 /- Prices are nonnegative integer nanodollars. A provider can report cost
    separately from token counts. Missing data leaves a useful subtotal. -/
 namespace Coder.Accounting
 
-structure Call where
+@[coder_level 0] structure Call where
   input : Nat := 0
   cached : Nat := 0
   output : Nat := 0
@@ -22,7 +23,7 @@ structure Ledger where
   complete : Bool := true
   priced : Bool := true
 
-def rounded (n : Nat) :=
+@[coder_level 0] def rounded (n : Nat) :=
   let whole := n / 1000
   let part := n % 1000
   if part > 500 ∨ (part = 500 ∧ whole % 2 = 1) then (whole + 1) * 1000
@@ -57,10 +58,10 @@ theorem priced_iff (s : Ledger) (calls : List Call) :
   | nil => simp
   | cons c cs ih => simp [ih, record, and_assoc]
 
-def publish (known : Bool) (subtotal : Nat) : Option Nat :=
+@[coder_level 0] def publish (known : Bool) (subtotal : Nat) : Option Nat :=
   if known then some subtotal else none
 
-theorem unknown_persists (s : Ledger) (calls : List Call) (h : s.priced = false) :
+@[coder_level 2] theorem unknown_persists (s : Ledger) (calls : List Call) (h : s.priced = false) :
     let final := calls.foldl record s
     publish final.priced final.cost = none := by
   have missing : (calls.foldl record s).priced ≠ true := by
@@ -69,7 +70,7 @@ theorem unknown_persists (s : Ledger) (calls : List Call) (h : s.priced = false)
     simp [h] at prior
   simp [publish, missing]
 
-theorem zero_visible (known : Bool) :
+@[coder_level 0] theorem zero_visible (known : Bool) :
     publish known 0 = some 0 ↔ known = true := by cases known <;> decide
 
 -- An unknown cost does not hide known tokens, and a missing token count
@@ -88,17 +89,17 @@ theorem unpriced_counts (s : Ledger) (c : Call) (prior : s.complete = true)
     publish after.complete after.input = some (s.input + c.input) := by
   simp [publish, record, prior, counts, missing]
 
-def row (s : Ledger) :=
+@[coder_level 0] def row (s : Ledger) :=
   [s.calls, s.input, s.cached, s.output, s.cost, s.extra, s.complete.toNat, s.priced.toNat]
 
-def encode (value : Option Nat) := (value.map Nat.succ).getD 0
+@[coder_level 0] def encode (value : Option Nat) := (value.map Nat.succ).getD 0
 
-theorem encoding_exact (a b : Option Nat) : encode a = encode b ↔ a = b := by
+@[coder_level 0] theorem encoding_exact (a b : Option Nat) : encode a = encode b ↔ a = b := by
   cases a <;> cases b <;> simp [encode]
 
 -- After the fixture's first tool result, either a cap prevents a
 -- follow-up or a second response completes the task.
-inductive Stop | done | turns | cost deriving DecidableEq
+@[coder_level 0] inductive Stop | done | turns | cost deriving DecidableEq
 
 def afterTool (s : Ledger) (turns cost : Option Nat) : Stop :=
   if cost.any (fun cap => !s.priced || decide (cap ≤ s.cost + s.extra)) then .cost
@@ -113,7 +114,7 @@ theorem turn_stop (s : Ledger) (cap : Nat) (limit : cap ≤ s.calls) :
     afterTool s (some cap) none = .turns := by
   simp [afterTool, limit]
 
-def harborRow (s : Ledger) (i : Nat) (stop : Stop) :=
+@[coder_level 0] def harborRow (s : Ledger) (i : Nat) (stop : Stop) :=
   let micros := s.cost / 1000
   [i, stop.ctorIdx, s.calls, s.input, s.cached, s.output, micros, s.complete.toNat, s.priced.toNat] ++
     [s.input, s.cached, s.output].map (fun n => encode (publish s.complete n)) ++
@@ -123,7 +124,7 @@ def pricedCall (input cached output : Nat) : Call :=
   {input, cached, output, counted := true,
    charge := ProviderCache.quote input cached 0 0 output [10000,1000,10000,10000,50000]}
 
-def trials : List (List Nat) :=
+@[coder_level 2] def trials : List (List Nat) :=
   let full := pricedCall 100 10 20
   let zero := pricedCall 0 0 0
   let quoted : Call := {charge := some 5000000, quote := 5000000}
@@ -139,13 +140,13 @@ def trials : List (List Nat) :=
 
 -- Each field is absent, valid, or present but rejected. For a flag,
 -- only literal true is valid. A missing flag supports older sessions.
-inductive Field | counted | input | output | known | cost | extra
+@[coder_level 0] inductive Field | counted | input | output | known | cost | extra
   deriving DecidableEq
 
-def tokenFields : List Field := [.counted, .input, .output]
-def priceFields : List Field := [.known, .cost, .extra]
+@[coder_level 0] def tokenFields : List Field := [.counted, .input, .output]
+@[coder_level 0] def priceFields : List Field := [.known, .cost, .extra]
 
-abbrev Evidence := Field → Option Bool
+@[coder_level 0] abbrev Evidence := Field → Option Bool
 
 def optional : Field → Bool
   | .input | .output | .cost => false
@@ -178,7 +179,7 @@ theorem required_field (fs : List Field) (m : Evidence) (f : Field)
   have := (confirmed_iff fs m false).mp ok f mem
   simp [absent, required] at this
 
-def saved (s : Ledger) : Evidence
+@[coder_level 0] def saved (s : Ledger) : Evidence
   | .counted => some s.complete
   | .known => some s.priced
   | _ => some true
@@ -188,14 +189,14 @@ theorem roundtrip (s : Ledger) (empty : Bool) :
     confirmed priceFields (saved s) empty = s.priced := by
   simp [confirmed, saved, tokenFields, priceFields]
 
-theorem history_counts (s : Ledger) (calls : List Call) :
+@[coder_level 2] theorem history_counts (s : Ledger) (calls : List Call) :
     let final := calls.foldl record s
     confirmed tokenFields (saved final) (final.calls == 0) = true ↔
       s.complete = true ∧ ∀ c ∈ calls, c.counted = true := by
   dsimp only
   rw [(roundtrip _ _).1, complete_iff]
 
-theorem history_price (s : Ledger) (calls : List Call) :
+@[coder_level 2] theorem history_price (s : Ledger) (calls : List Call) :
     let final := calls.foldl record s
     confirmed priceFields (saved final) (final.calls == 0) = true ↔
       s.priced = true ∧ ∀ c ∈ calls, c.charge.isSome = true := by
@@ -203,7 +204,7 @@ theorem history_price (s : Ledger) (calls : List Call) :
   rw [(roundtrip _ _).2, priced_iff]
 
 -- The same field lists and absence defaults determine the Rust predicates.
-def Field.key : Field → String
+@[coder_level 0] def Field.key : Field → String
   | .counted => "usage_complete"
   | .input => "input_tokens"
   | .output => "output_tokens"
@@ -211,21 +212,21 @@ def Field.key : Field → String
   | .cost => "cost_usd"
   | .extra => "cost_limit_extra_usd"
 
-def Field.test : Field → String
+@[coder_level 0] def Field.test : Field → String
   | .counted | .known => "|v| v == true"
   | .input | .output => "Value::is_u64"
   | .cost | .extra => "|v| amount(v).is_some()"
 
-def Field.rust (f : Field) : String :=
+@[coder_level 0] def Field.rust (f : Field) : String :=
   let sep := if f = .extra then "\n            ." else "."
   let check := if optional f then "is_none_or(" else "map_or(empty, "
   "meta" ++ sep ++ "get(\"" ++ f.key ++ "\")" ++ sep ++ check ++ f.test ++ ")"
 
-def render (name : String) (fields : List Field) :=
+@[coder_level 0] def render (name : String) (fields : List Field) :=
   "pub(crate) fn " ++ name ++ "(meta: &Value, empty: bool) -> bool {\n    " ++
   String.intercalate "\n        && " (fields.map Field.rust) ++ "\n}\n"
 
-def source : String :=
+@[coder_level 0] def source : String :=
   "//! Saved usage policy checked against Coder.Accounting in Lean.\n\n" ++
   "// Rust guideline compliant 2026-08-12\n\nuse serde_json::Value;\n\n" ++
   "pub(crate) fn amount(value: &Value) -> Option<f64> {\n" ++
@@ -237,11 +238,11 @@ def views (m : Evidence) : List Nat :=
   (List.replicate 6 [(confirmed tokenFields m false).toNat,
     (confirmed priceFields m false).toNat]).flatten
 
-def legacy : Evidence
+@[coder_level 0] def legacy : Evidence
   | .counted | .known | .extra => none
   | _ => some true
 
-def reject (f : Field) (m : Evidence) : Evidence :=
+@[coder_level 0] def reject (f : Field) (m : Evidence) : Evidence :=
   fun k => if k = f then some false else m k
 
 end Coder.Accounting

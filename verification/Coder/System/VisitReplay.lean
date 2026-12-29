@@ -20,7 +20,7 @@ open Session VisitBridge
   accepted : Nat := 0
   billed : Nat := 0
 
-@[coder_level 1] def fields (p : Nat) (s : Sample) : List Nat :=
+@[coder_level 0] def fields (p : Nat) (s : Sample) : List Nat :=
   let k := s.state.bill.calls
   let g := s.state.goal
   let status := match g.status with
@@ -28,7 +28,7 @@ open Session VisitBridge
   [1,1,k+s.reminders,s.items,s.starts,k,k,k,g.used,s.reminders,status,
    if p = 9 then 2 else (k != 0).toNat,s.attempts,s.accepted,s.billed]
 
-@[coder_level 1] def point (e : Option Entry) (p result : Nat) (s : Option Sample) :=
+@[coder_level 0] def point (e : Option Entry) (p result : Nat) (s : Option Sample) :=
   let address := match e with
     | none => [0,0,0]
     | some v => [sites.idxOf v.site + 1,v.id,v.frame]
@@ -36,10 +36,10 @@ open Session VisitBridge
     | none => List.replicate 15 0
     | some sample => fields p sample
 
-@[coder_level 1] def enter (e : Entry) := point (some e) 1 0 none
-@[coder_level 1] def leave (e : Entry) := point (some e) 2 (outcomes.idxOf e.outcome + 1) none
+@[coder_level 0] def enter (e : Entry) := point (some e) 1 0 none
+@[coder_level 0] def leave (e : Entry) := point (some e) 2 (outcomes.idxOf e.outcome + 1) none
 
-@[coder_level 1] abbrev Samples := List (Nat × Nat × Sample)
+@[coder_level 0] abbrev Samples := List (Nat × Nat × Sample)
 
 @[coder_level 2] def visits (graph : Bool) (host : String → Samples) : List Entry → List (List Nat)
   | [] => []
@@ -50,17 +50,17 @@ open Session VisitBridge
       else enter e :: body ++ [leave e]
     rows ++ visits graph host rest
 
-@[coder_level 1] structure Schedule where
+@[coder_level 0] structure Schedule where
   budget : Nat
   limit : Nat := 3
   retry : Bool := false
   completeAt : Option Nat := none
 
-@[coder_level 1] def schedules : List Schedule :=
+@[coder_level 0] def schedules : List Schedule :=
   [{budget:=54},{budget:=27},{budget:=100,limit:=1},{budget:=54,retry:=true},
    {budget:=100,completeAt:=some 2},{budget:=100,completeAt:=some 1}]
 
-@[coder_level 2] def queue (graph room more : Bool) (paid saved : Sample) : Samples :=
+@[coder_level 1] def queue (graph room more : Bool) (paid saved : Sample) : Samples :=
   if graph then
     if !room then []
     else [(11,0,paid),(14,0,paid)] ++

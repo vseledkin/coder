@@ -46,7 +46,7 @@ theorem component_safe {i : Nat} (o : Origin i) : Safe (component o) := by
 
 variable (p : Profile)
 
-def product := interleave fun i => component (p i)
+@[coder_level 4] def product := interleave fun i => component (p i)
 
 @[coder_level 4] theorem safe : Safe (product p) := interleave_safe _ fun i => component_safe (p i)
 
@@ -88,7 +88,7 @@ def applyAt (s : Store) (a : Attempt) : Store := fun i =>
 @[coder_level 0] def events (i : Nat) (xs : List Attempt) :=
   xs.filterMap (focus (fun j => component (p j)) i).event
 
-theorem project (i : Nat) (xs : List Attempt) (s : Store) :
+@[coder_level 2] theorem project (i : Nat) (xs : List Attempt) (s : Store) :
     xs.foldl (applyAt p) s i = (events p i xs).foldl (restart (p i).job.config) (s i) := by
   induction xs generalizing s with
   | nil => rfl
@@ -97,7 +97,7 @@ theorem project (i : Nat) (xs : List Attempt) (s : Store) :
     by_cases same : a.1 = i <;> simp [events,focus,applyAt,same]
 
 -- Even different peer schedules give exactly the same saved state.
-theorem noninterference (i : Nat) (xs ys : List Attempt) (s t : Store)
+@[coder_level 2] theorem noninterference (i : Nat) (xs ys : List Attempt) (s t : Store)
     (same : s i = t i) (localEvents : events p i xs = events p i ys) :
     xs.foldl (applyAt p) s i = ys.foldl (applyAt p) t i := by
   rw [project,project,same,localEvents]
@@ -107,19 +107,19 @@ theorem noninterference (i : Nat) (xs ys : List Attempt) (s t : Store)
   a.state.bill.cost + a.state.bill.extra ≤ b.state.bill.cost + b.state.bill.extra
 
 -- Compare with any reachable prefix, not just the original handoff.
-theorem suffix {s : Store} (reach : Reachable (product p) s) (xs : List Attempt) (i : Nat) :
+@[coder_level 4] theorem suffix {s : Store} (reach : Reachable (product p) s) (xs : List Attempt) (i : Nat) :
     Preserved (p i).job.config (s i) (xs.foldl (applyAt p) s i) := by
   rw [project]
   exact history _ _ _ ((safe p).reachable reach i)
 
-theorem preserved {s : Store} (reach : Reachable (product p) s) (i : Nat) :
+@[coder_level 4] theorem preserved {s : Store} (reach : Reachable (product p) s) (i : Nat) :
     Preserved (p i).job.config (p i).saved (s i) := by
   obtain ⟨xs,rfl⟩ := (reachable_iff p s).mp reach
   exact suffix p (s := start p) (.start fun _ => rfl) xs i
 
 -- A peer step frames the first owner, preserves both histories and, if it
 -- sends, uses a permitted key the first owner cannot post even in the same run.
-theorem two_owners {s t : Store} {i j : Nat} {e : Restart} (distinct : i ≠ j)
+@[coder_level 4] theorem two_owners {s t : Store} {i j : Nat} {e : Restart} (distinct : i ≠ j)
     (reach : Reachable (product p) s) (step : (product p).step s (j,e) t) :
     t i = s i ∧ Preserved (p i).job.config (p i).saved (t i) ∧
     Preserved (p j).job.config (p j).saved (t j) ∧
@@ -140,7 +140,7 @@ theorem two_owners {s t : Store} {i j : Nat} {e : Restart} (distinct : i ≠ j)
 
 -- One owner's capped denial stutters on the entire product. In particular
 -- it cannot spend the other owner's tickets or append to either journal.
-theorem capped_denial {s : Store} (reach : Reachable (product p) s) (i : Nat)
+@[coder_level 4] theorem capped_denial {s : Store} (reach : Reachable (product p) s) (i : Nat)
     (unknown : (p i).job.receipt.charge = none) (e : Restart) (limit : Nat)
     (cap : e.cap = some limit) :
     let c := {(p i).job.config with run := e.run, cap := e.cap}

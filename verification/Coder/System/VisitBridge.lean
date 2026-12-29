@@ -7,7 +7,7 @@ id; neither `v` (logical view) nor the billing or ticket serial is that id. -/
 namespace Coder.System.VisitBridge
 open Session
 
-@[coder_level 1] structure Entry where
+@[coder_level 0] structure Entry where
   id : Nat
   frame : Nat
   site : String
@@ -35,10 +35,10 @@ open Session
 
 @[coder_level 1] def window (n : Nat) := closeView n true ++ before (n+2) ++ after (n+14) false
 
-@[coder_level 1] def asks (xs : List Entry) : List Nat :=
+@[coder_level 0] def asks (xs : List Entry) : List Nat :=
   xs.filterMap fun e => if e.frame = 0 ∧ e.site = "ask" then some e.id else none
 
-@[coder_level 1] theorem append (xs ys : List Entry) : asks (xs ++ ys) = asks xs ++ asks ys := by
+@[coder_level 0] theorem append (xs ys : List Entry) : asks (xs ++ ys) = asks xs ++ asks ys := by
   simp [asks]
 
 @[coder_level 1] theorem one (n : Nat) : asks (window n) = [n+13] := by rfl
@@ -152,7 +152,7 @@ variable {c} {s : State} {v n : Nat} {rs : List Turns.Round} {xs : List Entry}
 -- submission, rather than a fabricated queue.delivered, starts this turn.
 @[coder_level 1] def submission := root 1 "open" "ready" :: (before 2 ++ after 14 false)
 
-@[coder_level 3] def first (c : Config) (r : Receipt) :=
+@[coder_level 2] def first (c : Config) (r : Receipt) :=
   (advance c true {state := initial c} r).state
 
 @[coder_level 3] theorem submit {r : Receipt} (admit : Admissible c)
@@ -202,7 +202,7 @@ variable {c} {s : State} {v n : Nat} {rs : List Turns.Round} {xs : List Entry}
     rw [List.foldl_cons,start]
     exact Turns.replay c ⟨first c r,[2],[10,20]⟩ 0 rs ready (project path).1 true
 
-@[coder_level 2] theorem no_bypass (rs : List Turns.Round) (tail : List Entry) :
+@[coder_level 1] theorem no_bypass (rs : List Turns.Round) (tail : List Entry) :
     ¬ Path c s v n rs (closeView n true ++ root (n+2) "ask" "returned" :: tail) := by
   intro path
   generalize eq : closeView n true ++ root (n+2) "ask" "returned" :: tail = obs at path

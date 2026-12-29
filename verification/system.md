@@ -545,6 +545,36 @@ In `goal::lock_identity` an idle terminal retains its open descriptor. A second 
 
 [Revoke](Coder/System/Revoke.lean) composes grant filtering with a per-link close latch. `no_transfer` shows why neither queued work nor arbitrary retry and pairing suffixes restore authority. `reconnect_cut` records the close cut, latch, pairing count, record count, totals and End for the replacement. Before the fix a queued packet replayed after close. A pre-pairing check alone still replayed when closure occurred during pairing. The second check stops that disclosure, while the open control receives both records. These are sampled checks, not cancellation of earlier writes or a proof of arbitrary interprocess races. Desktop session selection and saved-session equivalence remain separate obligations.
 
+### Focus requests while Scope is open
+
+With an existing owner, the [CLI](../src/coderscope.rs) can request Sessions
+**before** looking for an executable. A shared probe of a free window returns
+false; it is not a successful desktop acquisition. A validated conflict with
+an exclusive owner instead advances the modification time of the empty
+[lease](../crates/scope-window/src/lib.rs). It conveys neither session
+identity nor permission. A failed metadata read does not consume an edge.
+Reacquisition samples the current time rather than replaying an old request.
+
+[Focus](Coder/System/Focus.lean) joins this signal to the
+[browser](../crates/coder-scope/src/browser.rs) scan queue. `history` preserves
+`retired ≤ started ≤ seen ≤ version` and relates the gaps to the running scan,
+its coalesced successor and the unread timestamp. With no more requests,
+`drain` needs one readable poll and at most two completions. `burst` shows why
+one need not suffice: opening Sessions has already started a scan. A result,
+even a failed scan, retires an **attempt**. `output` restricts candidate rows
+through the catalog projection, not the contents of the display.
+
+`coderscope::tests::window_focus` → `windowFocus` observes seven real Unix
+lock histories with a distinct held peer. Compare no caller, one or two
+opens, an invalid directory after a successful signal, and rejection of a
+public directory, a public lock or an extra hard link. Each checks the free
+probe, acquisition and a new signal. Sixteen mutations challenge acceptance,
+consumption, inode, payload and isolation. This tests **signaling only**, not
+browser scans, executable trust or GUI behavior. The logical clock assumes
+serialized changes that advance the timestamp, stable distinct private homes
+and effective locking. No claim covers simultaneous timestamp writes, path
+replacement, races during acquisition, polling fairness or successful reads.
+
 ### Desktop selection and missing history
 
 [Selection](Coder/System/Selection.lean) composes the push-only observer with the interleaving of independent chats. `equivalent` preserves ordered host events **in both directions**, including behind saved details, conditional on nonblocking callbacks. `prefixes` applies at every cut. `hidden`, `sticky` and `selected` relate each panel to its own lane: a background update cannot move the current camera, touch a peer or clear a previous loss. `provenance` requires a selected saved key to come from metadata in the current catalog. The reachable two-chat witness reuses inner visit numbers deliberately. It assumes checked routing and stable slots without reuse, not arbitrary alias collisions or concurrent catalog scans.
@@ -624,6 +654,34 @@ Lean stores theorem and helper lemma proofs as theorem declarations.
 The index includes compiler-generated theorems; `generated` marks entries
 without a source range. Generated helpers can also share a parent location.
 Do not count rows as independently authored application guarantees.
+
+### Declaration review
+
+`make proof-index` checks the [review register](coverage/decisions.tsv)
+against the new index. The implementation gate repeats the check with its
+own index. [Source hashes](coverage/reviewed.tsv) reopen an edited file
+even when every declaration retains its name, role and level. Do not refresh
+hashes until reviewing the changes. Update each affected `boundary` with
+the reason for choosing the narrowest level, including unchanged decisions.
+The `review` column identifies the pass, not a proof or an independent
+approval. `first`, `second`, `lifecycle` and `writer` record earlier reviews;
+`confirmed` revisits unchanged historical labels directly. `mixed`, `uniform`
+and `rewind` include reviews of files with misleadingly uniform defaults.
+Use `integration` for new reviews and adjudicated changes.
+
+[Attribution](coverage/attribution.py) matches the current named `def`,
+`abbrev`, `inductive`, `structure` and `theorem` command lines by source
+location and name against Lean's environment. Generated helpers are not
+extra decisions. This is a check on the current syntax, not a Lean parser;
+extend it before introducing new command forms. Negative controls challenge
+source drift, missing and duplicate decisions, blank rationale, role and
+level changes, an unreviewed declaration and a forged L5. No L5 is accepted;
+changing that rule requires the proofs and scope review in 11.2–11.4.
+
+A preserved relation on two states can be an invariant, as in
+`Lifecycle.Advances`. A precondition on future inputs such as
+`Exchanges.Legal`, or uniqueness assumed of the external plan in
+`ReceiptWriter.Unique`, is not a preserved property of the live machine.
 
 ```sh
 make proof-index

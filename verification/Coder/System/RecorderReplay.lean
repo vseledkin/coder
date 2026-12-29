@@ -36,8 +36,8 @@ open ReceiptWriter
    name := p.name, encoded := some p.offered, enabled := p.thread != 4,
    io := if p.missing then .createError else .ok}
 
-@[coder_level 1] def targets := (probes.map Probe.name).eraseDups
-@[coder_level 1] def present (d : Dir) := targets.filter fun n => (d n).isSome
+@[coder_level 0] def targets := (probes.map Probe.name).eraseDups
+@[coder_level 0] def present (d : Dir) := targets.filter fun n => (d n).isSome
 @[coder_level 1] def content (d : Dir) (name : String) : Nat :=
   match d name with
   | none => 0
@@ -46,11 +46,11 @@ open ReceiptWriter
     let x := s.claim.payload
     if x == a then 1 else if x == b then 2 else if x == prior then 3 else 4
 
-@[coder_level 1] def code : Verdict → Nat
+@[coder_level 0] def code : Verdict → Nat
   | .written => 0 | .invalid => 1 | .existsAlready => 2 | .createError => 3 | .disabled => 4
   | _ => 5
 
-@[coder_level 2] def observe (i : Nat) (d : Dir) (p : Probe) : Dir × List Nat :=
+@[coder_level 1] def observe (i : Nat) (d : Dir) (p : Probe) : Dir × List Nat :=
   let r := p.request
   let out := write registry d r
   let t := out.dir
@@ -71,7 +71,7 @@ open ReceiptWriter
 
 -- Caller identity is not an argument of the registration check. The
 -- concrete different-thread, same-spelling control must remain admissible.
-@[coder_level 2] theorem alias_name (d : Dir) (name : String) :
+@[coder_level 1] theorem alias_name (d : Dir) (name : String) :
     write registry d (Probe.request ⟨3,name,b,false⟩) =
       write registry d (Probe.request ⟨0,name,b,false⟩) := rfl
 

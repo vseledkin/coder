@@ -31,7 +31,7 @@ variable (j : Job)
 
 -- Only the live process knows the requested update. On restart the
 -- original usage is still owed, but the volatile request is gone.
-def reply (live : Bool) : Session.Receipt :=
+@[coder_level 1] def reply (live : Bool) : Session.Receipt :=
   let batch := GoalBatch.run j.source.goal j.receipt.amount false {} [.update j.receipt.update]
   {j.receipt with update := if live then batch.request else .progress}
 
@@ -42,7 +42,7 @@ def commit (s : Disk) (live : Bool) : Disk :=
       session := Session.posted j.config s.session r
       billing := Billing.debitCall s.billing j.stamp r.charge (r.counts.map (·.input))}
 
-@[coder_level 2] def repair (s : Disk) : Disk := {s with billing := Billing.clear s.billing}
+@[coder_level 1] def repair (s : Disk) : Disk := {s with billing := Billing.clear s.billing}
 
 @[coder_level 1] def tail (saved : Bool) := Journal.checkpoint j.base (if saved then [false] else [])
 
@@ -64,7 +64,7 @@ def interrupt (cut : Cut) : Disk :=
   | .cleared => repair charged
   | .merged => merge j (repair logged)
 
-@[coder_level 2] def park (s : Session.State) : Session.State :=
+@[coder_level 1] def park (s : Session.State) : Session.State :=
   {s with goal := Goal.reopen s.goal}
 
 def reopen (s : Disk) : Disk :=
@@ -200,7 +200,7 @@ theorem usage_once (cut : Cut) (active : j.source.goal.status = .active) :
 -- This call is admitted by the session controller, not an arbitrary
 -- fabricated set of fields. Its billing stamp is not its visit key.
 open Session in
-def fixture : Job :=
+@[coder_level 1] def fixture : Job :=
   let c := Session.fixture 100
   let s := initial c
   ⟨c,dispatched s ⟨63,[fresh c s]⟩,measured .complete,71,⟨9,{},0⟩⟩
@@ -226,7 +226,7 @@ def fixture : Job :=
     s.pending.toNat,s.repairs]
 
 -- The child test hook assigns these identifiers, not the execution order.
-@[coder_level 4] def row (graph : Bool) (code : Nat) (cut : Cut) : List Nat :=
+@[coder_level 3] def row (graph : Bool) (code : Nat) (cut : Cut) : List Nat :=
   let stopped := interrupt fixture cut
   let again := if cut = .debited then repair stopped else stopped
   let first := reopen fixture again
@@ -238,6 +238,6 @@ def fixture : Job :=
 end Coder.System.Recovery
 
 open Coder.System.Recovery in
-@[coder_level 4] def Coder.goalRecovery := [false,true].flatMap fun graph =>
+@[coder_level 3] def Coder.goalRecovery := [false,true].flatMap fun graph =>
   [row graph 1 .reserved,row graph 4 .recorded,row graph 8 .debited,
    row graph 6 .logged,row graph 7 .merged]

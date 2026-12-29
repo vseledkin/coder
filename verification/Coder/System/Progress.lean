@@ -176,7 +176,7 @@ inductive Denial (s : State) : Prop where
   | turns : c.limit ≤ s.bill.calls → Denial s
   | spending : Spending.policy c.cap (spent s) ≠ .allow → Denial s
 
-theorem gate_open (s : State) (ok : ¬ Denial c s) :
+@[coder_level 1] theorem gate_open (s : State) (ok : ¬ Denial c s) :
     SigilGoal.allowed s.goal (gate c s) = true := by
   have live : s.goal.status = .active := Classical.byContradiction fun h => ok (.goal h)
   have room := Nat.lt_of_not_ge (fun h => ok (.turns h))
@@ -338,7 +338,7 @@ theorem window {s : State} {v : Nat} (settled : Delivery.Settled c ⟨s,v⟩) :
 
 -- The last ticket was spent, but posting is still possible. Repeated
 -- cancellation can starve that post forever, even with no rejected steps.
-@[coder_level 4] theorem starvation :
+@[coder_level 2] theorem starvation :
     let cfg := {fixture 100 with limit := 1}
     ∃ a : Schedule cfg, ¬ Fair cfg a ∧ ∀ n, (a.state n).pending = true ∧
       fuel (a.state n) = 1 ∧ (machine cfg).step (a.state n) .cancel (a.state (n+1)) ∧

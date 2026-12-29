@@ -18,7 +18,7 @@ open Recovery
 @[coder_level 0] def job (out stamp : Nat) : Job :=
   {fixture with receipt := {fixture.receipt with output := some out},stamp}
 
-def rows (graph : Bool) (code : Nat) (k : Cut) : List (List Nat) :=
+@[coder_level 3] def rows (graph : Bool) (code : Nat) (k : Cut) : List (List Nat) :=
   let a := job 7 71
   let b := job 8 72
   [a,b].map fun j =>
@@ -35,5 +35,5 @@ def rows (graph : Bool) (code : Nat) (k : Cut) : List (List Nat) :=
 end Coder.System.Image
 
 open Coder.System.Image in
-def Coder.pendingImage := [false,true].flatMap fun graph =>
+@[coder_level 3] def Coder.pendingImage := [false,true].flatMap fun graph =>
   rows graph 1 .reserved ++ rows graph 4 .recorded ++ rows graph 8 .debited

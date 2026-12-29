@@ -12,10 +12,10 @@ open Session Recovery
   stamp : Nat
   base : Journal.Ledger
 
-@[coder_level 1] def Binding.job (b : Binding) (c : Config) (s : State) : Job :=
+@[coder_level 0] def Binding.job (b : Binding) (c : Config) (s : State) : Job :=
   ⟨c,s,b.receipt,b.stamp,b.base⟩
 
-@[coder_level 1] def Binding.post (b : Binding) := Event.post b.id b.receipt
+@[coder_level 0] def Binding.post (b : Binding) := Event.post b.id b.receipt
 
 -- The same observable alphabet on both sides. A rejected crash proposal
 -- is a failed validation, not a second physical crash.
@@ -29,13 +29,13 @@ open Session Recovery
   | recover
 
 -- No direct post bypasses a reservation, including on the successful path.
-def Direct : Event → Prop
+@[coder_level 1] def Direct : Event → Prop
   | .post .. => False
   | _ => True
 
 -- Specification: pair the existing Slice phase with a one-slot monitor.
 -- The monitor checks identity independently of the disk projection.
-inductive Slot : Option Binding → Action → Option Binding → Prop where
+@[coder_level 1] inductive Slot : Option Binding → Action → Option Binding → Prop where
   | accept {e} : Direct e → Slot none (.accept e) none
   | reject {e} : Slot none (.reject e) none
   | reserve {b} : Slot none (.reserve b) (some b)
@@ -46,7 +46,7 @@ inductive Slot : Option Binding → Action → Option Binding → Prop where
 
 -- Only the Slice component stutters on the two additional observations.
 -- This map is NOT the observation function of the refinement.
-def underlying : Action → Option Slice.Action
+@[coder_level 1] def underlying : Action → Option Slice.Action
   | .accept e => some (.accept e)
   | .reject e => some (.reject e)
   | .settle b => some (.accept b.post)
@@ -119,7 +119,7 @@ theorem augmented_safe : Safe (augmented c) := by
   | down (j : Job) (k : Cut) (disk : Disk) (pending : Image.Pending)
   | stopped (j : Job) (k : Cut) (disk : Disk) (pending : Image.Pending)
 
-def view : Phase → View
+@[coder_level 1] def view : Phase → View
   | .live s => (.live s,none)
   | .held s b _ => (.live s,some b)
   | .down j k d _ => (.down j k d,none)
@@ -137,7 +137,7 @@ inductive Step : Phase → Action → Phase → Prop where
   | recover {j k d p} : Step (.down j k d p) .recover (.stopped j k (Image.load c d p) p)
   | again {j k d p} : Step (.stopped j k d p) .recover (.stopped j k (Image.load c d p) p)
 
-@[coder_invariant] def Bound : Phase → Prop
+@[coder_invariant, coder_level 2] def Bound : Phase → Prop
   | .live _ => True
   | .held s b p => p = Image.capture (b.job c s)
   | .down j _ _ p | .stopped j _ _ p => p = Image.capture j
@@ -202,7 +202,7 @@ theorem start {p} (h : (system c).init p) : (augmented c).init (view p) ∧ Boun
     obtain ⟨permit,next⟩ := (augmented_safe c).transition _ _ _ valid.1 move
     exact ⟨permit,next,bound⟩
 
-@[coder_level 1] def observe (a : Action) := [a]
+@[coder_level 0] def observe (a : Action) := [a]
 
 def refinement : Refinement (system c) (augmented c) observe observe where
   state := view
@@ -257,7 +257,7 @@ theorem dispatch {p a q} (reach : Reachable (system c) p) (hit : Step c p a q) :
 
 -- Neither a matching visit alone nor even a matching captured image is
 -- enough: the entire offered binding must equal the live reservation.
-theorem locked (s : State) (b x : Binding) (p : Image.Pending) (k : Cut) (diff : x ≠ b) :
+@[coder_level 2] theorem locked (s : State) (b x : Binding) (p : Image.Pending) (k : Cut) (diff : x ≠ b) :
     let held := Phase.held s b p
     ¬ Allowed c (view held) (.crash x k) ∧ ¬ Allowed c (view held) (.settle x) ∧
     (∀ q, ¬ Step c held (.crash x k) q) ∧ (∀ q, ¬ Step c held (.settle x) q) ∧
@@ -272,12 +272,12 @@ theorem locked (s : State) (b x : Binding) (p : Image.Pending) (k : Cut) (diff :
   · intro q hit; cases hit; exact diff rfl
   · intro q hit; cases hit; exact diff rfl
 
-def Refusal (b : Binding) (a : Action) : Prop :=
+@[coder_level 1] def Refusal (b : Binding) (a : Action) : Prop :=
   ∃ x k, a = .refuseCrash x k ∧ x ≠ b
 
 -- A trace may begin mid-reservation. Otherwise the last reserve is in the
 -- trace, and its entire suffix can contain only explicit refusals.
-theorem held_origin {t s b p xs} (run : Trace c t xs (.held s b p)) :
+@[coder_level 2] theorem held_origin {t s b p xs} (run : Trace c t xs (.held s b p)) :
     (t = .held s b p ∧ ∀ a ∈ xs, Refusal b a) ∨
     ∃ pre rest, xs = pre ++ .reserve b :: rest ∧ Trace c t pre (.live s) ∧
       p = Image.capture (b.job c s) ∧ ∀ a ∈ rest, Refusal b a := by
@@ -370,7 +370,7 @@ theorem same_debit {s b p} (reach : Reachable (system c) (.held s b p)) (k : Cut
 
 -- The live path must also consume an earlier reservation. A proposal to
 -- post directly cannot be relabeled as a successful ordinary action.
-theorem no_bypass (t q : Phase) (b : Binding) :
+@[coder_level 2] theorem no_bypass (t q : Phase) (b : Binding) :
     ¬ Step c t (.accept b.post) q ∧ ¬ Allowed c (view t) (.accept b.post) := by
   constructor
   · intro hit; cases hit with | accept direct _ => exact direct
@@ -393,7 +393,7 @@ theorem no_bypass (t q : Phase) (b : Binding) :
       · obtain ⟨_,_,rfl⟩ := init; contradiction
       · exact ⟨s,pre,rest,eq,before,only,valid.1.2 b rfl,after⟩
 
-@[coder_level 4] def sample : Binding :=
+@[coder_level 1] def sample : Binding :=
   let j := Recovery.fixture
   ⟨fresh j.config j.source,j.receipt,j.stamp,j.base⟩
 

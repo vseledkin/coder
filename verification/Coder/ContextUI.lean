@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Compaction
 
 /- The renderer works in terminal cells. The input rate boundary is
@@ -7,12 +8,12 @@ open Compaction
 
 -- Coordinates are zero-based cells inside the two end caps. The first
 -- higher-rate cell carries the divider. Zero denotes an absent marker.
-def project (window cells count : Nat) := (count * cells + window / 2) / window
+@[coder_level 0] def project (window cells count : Nat) := (count * cells + window / 2) / window
 
-def interior (window cells count : Nat) :=
+@[coder_level 0] def interior (window cells count : Nat) :=
   min (cells - 1) (max 1 (project window cells count))
 
-structure Ruler where
+@[coder_level 0] structure Ruler where
   limit : Nat
   marker : Nat
   red : Nat
@@ -34,7 +35,7 @@ def ruler (window cells green reserve : Nat) (enabled : Bool)
   ⟨limit, tick, interior window cells green,
    if headroom = 0 then cells else first, if headroom = 0 then cells else last⟩
 
-theorem default_divider (window cells green reserve : Nat) (h : green < window) :
+@[coder_level 1] theorem default_divider (window cells green reserve : Nat) (h : green < window) :
     let r := ruler window cells green reserve true none
     r.marker = r.red := by
   simp [ruler, h]
@@ -68,15 +69,15 @@ theorem custom_reserve (window cells green reserve n : Nat)
 
 -- The label row uses absolute half-open ranges. A very early reserve
 -- precedes usage. Otherwise put the countdown in the larger free interval.
-structure Slots where
+@[coder_level 0] structure Slots where
   used : Nat
   reserve : Nat
   lo : Nat
   hi : Nat
 
-def padding (width : Nat) := if width ≥ 56 then 4 else 2
+@[coder_level 0] def padding (width : Nat) := if width ≥ 56 then 4 else 2
 
-def slots (width start stop used reserve : Nat) : Slots :=
+@[coder_level 1] def slots (width start stop used reserve : Nat) : Slots :=
   let pad := padding width
   let right := width - pad
   let first := pad + used + 1
@@ -92,12 +93,12 @@ def slots (width start stop used reserve : Nat) : Slots :=
     if last - anchor > anchor - first then ⟨pad, anchor, anchor + reserve + 1, right⟩
     else ⟨pad, anchor, first, anchor - 1⟩
 
-theorem countdown_fits (lo hi len : Nat) (h : lo + len ≤ hi) :
+@[coder_level 0] theorem countdown_fits (lo hi len : Nat) (h : lo + len ≤ hi) :
     let x := lo + (hi - lo - len) / 2
     lo ≤ x ∧ x + len ≤ hi := by omega
 
 -- The renderer only takes a candidate when both labels and the countdown fit.
-theorem labels_disjoint (w a b u z : Nat)
+@[coder_level 1] theorem labels_disjoint (w a b u z : Nat)
     (room : padding w + u + 1 + z < w - padding w)
     (fit : (slots w a b u z).lo < (slots w a b u z).hi) :
     let s := slots w a b u z
@@ -117,29 +118,29 @@ theorem labels_disjoint (w a b u z : Nat)
    leading strokes, the spaces around the text and one closing stroke. A
    state that does not fit leaves the bare word, without an objective that
    could be mistaken for it. An objective needs at least eight cells. Neither depends on the footer's price, model or menu. -/
-structure GoalRule where
+@[coder_level 0] structure GoalRule where
   title : Nat
   objective : Nat
 
-def goalRule (width state objective : Nat) : GoalRule :=
+@[coder_level 1] def goalRule (width state objective : Nat) : GoalRule :=
   let room := width - 5
   let left := room - (7 + state + 3)
   ⟨if 7 + state ≤ room then 7 + state else 4,
    if 8 ≤ left then 3 + min objective left else 0⟩
 
 -- The renderer draws no chat below twelve columns.
-theorem goal_visible (width state objective : Nat) (h : 12 ≤ width) :
+@[coder_level 1] theorem goal_visible (width state objective : Nat) (h : 12 ≤ width) :
     let r := goalRule width state objective
     4 ≤ r.title ∧ r.title + r.objective + 5 ≤ width := by
   simp only [goalRule]
   split <;> split <;> omega
 
-theorem goal_state_shown (width state objective : Nat) (h : state + 12 ≤ width) :
+@[coder_level 1] theorem goal_state_shown (width state objective : Nat) (h : state + 12 ≤ width) :
     (goalRule width state objective).title = 7 + state := by
   have : 7 + state ≤ width - 5 := by omega
   simp [goalRule, this]
 
-theorem objective_needs_state (width state objective : Nat)
+@[coder_level 1] theorem objective_needs_state (width state objective : Nat)
     (h : (goalRule width state objective).objective ≠ 0) :
     (goalRule width state objective).title = 7 + state := by
   simp only [goalRule] at h ⊢
@@ -149,14 +150,14 @@ theorem objective_needs_state (width state objective : Nat)
 
 -- Active, paused, blocked, usage limited, budget limited and complete, each
 -- with an empty draft and an open command menu. The objective has 30 cells.
-def goalCases : List (List Nat) :=
+@[coder_level 1] def goalCases : List (List Nat) :=
   [6, 6, 7, 13, 14, 8].zipIdx.flatMap fun (state, i) =>
     [12, 24, 32, 40, 80, 120].flatMap fun width =>
       let r := goalRule width state 30
       List.replicate 2 [i, width, width, r.title, r.objective]
 
 -- Window label widths include the two end caps, zero, and outer padding.
-structure Scenario where
+@[coder_level 0] structure Scenario where
   window : Nat
   overhead : Nat
   threshold : Option Nat
@@ -164,7 +165,7 @@ structure Scenario where
   keep : Option Nat
   used : Nat
 
-def windowCases : List (List Nat) :=
+@[coder_level 3] def windowCases : List (List Nat) :=
   let scenarios : List Scenario := [
     ⟨1050000,12,none,none,none,0⟩,
     ⟨1050000,12,some 50000,none,none,809⟩,

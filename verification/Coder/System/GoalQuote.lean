@@ -24,7 +24,7 @@ open Session
   exact .start ⟨rfl,by simp [config,fixture,Admissible,Option.mem_def]⟩
 
 -- A larger quote can close admission without changing tokens or the subtotal.
-theorem witnesses :
+@[coder_level 3] theorem witnesses :
     let below := (first false 30000).state
     let equal := (first true 40000).state
     below.goal = equal.goal ∧ below.goal.used = 27 ∧ below.goal.status = .active ∧

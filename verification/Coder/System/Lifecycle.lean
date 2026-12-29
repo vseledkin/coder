@@ -22,8 +22,8 @@ namespace Coder.System.Lifecycle
   pending : Bool := false
   deriving DecidableEq
 
-@[coder_level 1] def key (s : State) : Key := ⟨s.owner,s.revision,s.run,s.issued⟩
-@[coder_level 1] def active (s : State) := s.goal.any (fun g => g.status == .active)
+@[coder_level 0] def key (s : State) : Key := ⟨s.owner,s.revision,s.run,s.issued⟩
+@[coder_level 0] def active (s : State) := s.goal.any (fun g => g.status == .active)
 
 -- A normalized objective label and its trimmed Unicode scalar count.
 @[coder_level 0] structure Text where
@@ -31,7 +31,7 @@ namespace Coder.System.Lifecycle
   length : Nat
 
 @[coder_level 1] def Text.ok (t : Text) := decide (0 < t.length ∧ t.length ≤ 4000)
-@[coder_level 1] inductive Choice | plain | keep | confirm deriving DecidableEq
+@[coder_level 0] inductive Choice | plain | keep | confirm deriving DecidableEq
 @[coder_level 1] inductive Command where
   | inspect | pause | resume | clear
   | edit (text : Option Text)
@@ -50,7 +50,7 @@ variable {P : Type}
   amount : P → Option Nat
   update : P → Goal.Update
 
-@[coder_level 1] structure Reply (P : Type) where
+@[coder_level 0] structure Reply (P : Type) where
   key : Key
   payload : P
   deriving DecidableEq
@@ -84,7 +84,7 @@ variable {P : Type}
   | .inspect => (.shown s.goal,s)
   | _ => (.busy,s)
 
-@[coder_level 2] def command (s : State) (cmd : Command) (x : Checks) : Verdict × State :=
+@[coder_level 1] def command (s : State) (cmd : Command) (x : Checks) : Verdict × State :=
   if s.pending then inFlight s cmd
   else match cmd with
   | .inspect => (.shown s.goal,s)
@@ -132,7 +132,7 @@ variable (d : Decode P)
     (.settled,{s with pending := false,goal := s.goal.map fun g => Goal.settle g (d.amount r.payload) (d.update r.payload)})
   else (.stale,s)
 
-@[coder_level 2] def apply (s : State) : Event P → Verdict × State
+@[coder_level 1] def apply (s : State) : Event P → Verdict × State
   | .command cmd x => command s cmd x
   | .dispatch ok => send s ok
   | .reply r => receive d s r
@@ -150,18 +150,18 @@ variable (d : Decode P)
   | [] => []
   | a :: xs => accepted s a ++ replies (next d s a) xs
 
-@[coder_level 1] def run (s : State) (xs : List (Event P)) := xs.foldl (next d) s
+@[coder_level 2] def run (s : State) (xs : List (Event P)) := xs.foldl (next d) s
 
 @[coder_invariant, coder_level 2] def Valid (owner : Nat) (s : State) : Prop :=
   s.owner = owner ∧ (s.pending → active s ∧ 0 < s.issued) ∧
   ∀ g, s.goal = some g → 0 < s.revision ∧
     (g.status = .active → 0 < s.run ∧ g.turn = max 1 s.issued ∧ room g)
 
-@[coder_level 2] def Advances (s t : State) : Prop :=
+@[coder_invariant, coder_level 2] def Advances (s t : State) : Prop :=
   s.owner = t.owner ∧ s.revision ≤ t.revision ∧ s.run ≤ t.run ∧
   (s.run = t.run → s.issued ≤ t.issued ∧ (s.issued = t.issued → t.pending → s.pending))
 
-@[coder_level 2] def Explicit : Event P → Prop
+@[coder_level 1] def Explicit : Event P → Prop
   | .command (.replace ..) _ | .command (.edit (some _)) _ | .command .resume _ => True
   | _ => False
 
@@ -263,7 +263,7 @@ variable {owner : Nat} {s : State}
       simp only [park,busy,Bool.false_eq_true,↓reduceIte,h,Option.map_some]; split <;>
         simp [GoodAt,Good,Valid,Advances,ok.1,busy,active,(ok.2.2 g h).1,inactive]
 
-@[coder_level 2] theorem settle_room (g : Goal.State) (n : Option Nat) (u : Goal.Update)
+@[coder_level 1] theorem settle_room (g : Goal.State) (n : Option Nat) (u : Goal.Update)
     (on : g.status = .active) (live : (Goal.settle g n u).status = .active) :
     room (Goal.settle g n u) := by
   intro cap mem
@@ -336,7 +336,7 @@ variable {owner : Nat} {s : State}
     · unfold next at same; omega
 
 -- Permanently dead authority, not merely an as-yet-unissued future key.
-@[coder_level 2] def Retired (s : State) (k : Key) : Prop :=
+@[coder_invariant, coder_level 2] def Retired (s : State) (k : Key) : Prop :=
   k.owner ≠ s.owner ∨ k.revision < s.revision ∨ k.run < s.run ∨
   (k.run = s.run ∧ (k.turn < s.issued ∨ (k.turn = s.issued ∧ s.pending = false)))
 
@@ -349,12 +349,12 @@ variable {owner : Nat} {s : State}
     grind
   · omega
 
-@[coder_level 2] theorem decision (s : State) (r : Reply P) :
+@[coder_level 1] theorem decision (s : State) (r : Reply P) :
     ((receive d s r).1 = .settled ↔ s.pending ∧ r.key = key s) ∧
     (accepted s (.reply r) = [r] ↔ (receive d s r).1 = .settled) := by
   simp only [receive,accepted]; split <;> simp_all
 
-@[coder_level 2] theorem stale (s : State) (r : Reply P) (bad : ¬(s.pending ∧ r.key = key s)) :
+@[coder_level 1] theorem stale (s : State) (r : Reply P) (bad : ¬(s.pending ∧ r.key = key s)) :
     receive d s r = (.stale,s) ∧ accepted s (.reply r) = [] := by
   simp [receive,accepted,bad]
 
@@ -434,33 +434,33 @@ variable {owner : Nat} {s : State}
     replies d s (xs ++ [.command cmd x]) = replies d s xs := by
   simp [(append d s xs _).2,replies,accepted]
 
-@[coder_level 2] theorem frozen (busy : s.pending = true) (cmd : Command) (x : Checks) :
+@[coder_level 1] theorem frozen (busy : s.pending = true) (cmd : Command) (x : Checks) :
     (command s cmd x).2 = s ∧ (cmd ≠ .inspect → command s cmd x = (.busy,s)) ∧
     command s .inspect x = (.shown s.goal,s) ∧ send s true = (.busy,s) := by
   cases cmd <;> simp [command,inFlight,send,busy]
 
 -- Exact start gate after validation, confirmation and any completed edit.
-@[coder_level 2] theorem launch_iff (s : State) (x : Checks) (g : Goal.State) (b : Bool) :
+@[coder_level 1] theorem launch_iff (s : State) (x : Checks) (g : Goal.State) (b : Bool) :
     (launch s x g b).1 = .started ↔ x.pass ∧ g.status ≠ .complete ∧
       g.status ≠ .budgetLimited ∧ room g ∧ x.persist := by
   cases h : g.budget <;> simp [launch,room,h] <;> grind
 
-@[coder_level 2] theorem failures (s : State) (cmd : Command) (x : Checks)
+@[coder_level 1] theorem failures (s : State) (cmd : Command) (x : Checks)
     (failed : (command s cmd x).1 ≠ .started ∧ (command s cmd x).1 ≠ .saved) :
     (command s cmd x).2 = s := by
   cases cmd <;> simp only [command,inFlight,launch,store] at failed ⊢ <;> grind
 
-@[coder_level 2] theorem persisted (s : State) (cmd : Command) (x : Checks)
+@[coder_level 1] theorem persisted (s : State) (cmd : Command) (x : Checks)
     (failed : x.persist = false) : (command s cmd x).2 = s := by
   cases cmd <;> simp [command,inFlight,launch,store,failed] <;> grind
 
-@[coder_level 2] theorem confirm {g : Goal.State} (free : s.pending = false) (old : s.goal = some g)
+@[coder_level 1] theorem confirm {g : Goal.State} (free : s.pending = false) (old : s.goal = some g)
     (unfinished : g.status ≠ .complete) (text : Text) (budget : Option Nat) (x : Checks)
     (answer : Choice) (no : answer ≠ .confirm) :
     (command s (.replace text budget answer) x).2 = s := by
   simp [command,free,old,unfinished,no]; grind
 
-@[coder_level 2] theorem edits {g : Goal.State} (free : s.pending = false) (old : s.goal = some g)
+@[coder_level 1] theorem edits {g : Goal.State} (free : s.pending = false) (old : s.goal = some g)
     (text : Text) (x : Checks) :
     let result := command s (.edit (some text)) x
     (∃ g', result.2.goal = some g' ∧ g'.used = g.used ∧ g'.budget = g.budget) ∧
@@ -481,7 +481,7 @@ variable {owner : Nat} {s : State}
   · simp only [result,command,free,Bool.false_eq_true,↓reduceIte,old,store,launch]; grind
   · simp only [result,command,free,Bool.false_eq_true,↓reduceIte,old,store,launch]; grind
 
-@[coder_level 2] theorem restart {g : Goal.State} (free : s.pending = false) (old : s.goal = some g)
+@[coder_level 1] theorem restart {g : Goal.State} (free : s.pending = false) (old : s.goal = some g)
     (x : Checks) :
     ((command s .resume x).1 = .started ↔ x.pass ∧ g.status ≠ .complete ∧
       g.status ≠ .budgetLimited ∧ room g ∧ x.persist) ∧
@@ -506,22 +506,22 @@ variable {owner : Nat} {s : State}
     refine ⟨g,rfl,on,pending,?_,?_,?_⟩ <;>
       simp [receive,pending,eq,h,Retired,key,ok.1,turn]
 
-@[coder_level 2] theorem exact_budget (g : Goal.State) (cap n : Nat) (u : Goal.Update)
+@[coder_level 1] theorem exact_budget (g : Goal.State) (cap n : Nat) (u : Goal.Update)
     (on : g.status = .active) (budget : g.budget = some cap) (hit : g.used + n = cap) :
     (Goal.settle g (some n) u).status = .budgetLimited :=
   Goal.budget_first g n cap u on budget (by omega)
 
-@[coder_level 2] theorem block_iff (g : Goal.State) (n : Option Nat) (u : Goal.Update)
+@[coder_level 1] theorem block_iff (g : Goal.State) (n : Option Nat) (u : Goal.Update)
     (on : g.status = .active) :
     (Goal.settle g n u).status = .blocked ↔ u = .blocked ∧ 3 ≤ g.turn ∧
       ∀ cap ∈ g.budget, n.isSome ∧ g.used + n.getD 0 < cap := by
   cases h : g.budget <;> cases n <;> cases u <;> simp [Goal.settle,h,on] <;> grind
 
-@[coder_level 2] theorem parked (free : s.pending = false) (limited : Bool) :
+@[coder_level 1] theorem parked (free : s.pending = false) (limited : Bool) :
     active (park s limited).2 = false := by
   cases g : s.goal <;> simp [park,active,free,g,Goal.reopen] <;> grind
 
-@[coder_level 2] theorem start_authority (s : State) (cmd : Command) (x : Checks)
+@[coder_level 1] theorem start_authority (s : State) (cmd : Command) (x : Checks)
     (hit : (command s cmd x).1 = .started) :
     s.pending = false ∧ x.pass ∧ x.persist ∧
     (match cmd with
@@ -554,7 +554,7 @@ variable {owner : Nat} {s : State}
     simp [command,free,launch] at hit; grind
   | _ => simp [command,free,store] at hit <;> grind
 
-@[coder_level 2] theorem issued_key (s : State) (allowed : Bool) (hit : (send s allowed).1 = .sent) :
+@[coder_level 1] theorem issued_key (s : State) (allowed : Bool) (hit : (send s allowed).1 = .sent) :
     allowed ∧ s.pending = false ∧ active s ∧ (send s allowed).2.pending ∧
     key (send s allowed).2 = ⟨s.owner,s.revision,s.run,s.issued + 1⟩ := by
   unfold send at hit ⊢; split at hit
@@ -562,7 +562,7 @@ variable {owner : Nat} {s : State}
   · rename_i free
     cases h : s.goal <;> simp [free,h] at hit ⊢ <;> simp_all [active,key] <;> grind
 
-@[coder_level 2] theorem accepted_iff (s : State) (a : Event P) (r : Reply P) :
+@[coder_level 1] theorem accepted_iff (s : State) (a : Event P) (r : Reply P) :
     r ∈ accepted s a ↔ a = .reply r ∧ (apply d s a).1 = .settled := by
   cases a with
   | reply result => simp only [accepted,apply]; rw [(decision d s result).1]; split <;> simp_all <;> grind
@@ -631,7 +631,7 @@ variable {owner : Nat} {s : State}
     | cons a ys ih => exact ih (.next (e := (a,(apply d s a).1)) reach rfl)
   exact go (.start rfl) xs
 
-@[coder_level 1] def used (s : State) := (s.goal.map Goal.State.used).getD 0
+@[coder_level 0] def used (s : State) := (s.goal.map Goal.State.used).getD 0
 @[coder_level 1] def resets : Event P → Prop
   | .command (.replace ..) _ | .command .clear _ => True
   | _ => False
@@ -678,7 +678,7 @@ variable {owner : Nat} {s : State}
   | .clear | .replace .. | .edit (some _) => true
   | _ => false
 
-@[coder_level 2] theorem versions (s : State) (cmd : Command) (x : Checks) :
+@[coder_level 1] theorem versions (s : State) (cmd : Command) (x : Checks) :
     let (v,t) := command s cmd x
     t.run = s.run + (decide (v = .started)).toNat ∧
     t.revision = s.revision + (if (v = .started ∨ v = .saved) then (revises cmd).toNat else 0) ∧
@@ -697,14 +697,14 @@ variable {owner : Nat} {s : State}
   exact no_late d (receive_safe d ok r).1 xs ⟨r.key,payload⟩ dead
 
 namespace Example
-@[coder_level 1] abbrev Data := Option Nat × Goal.Update
-@[coder_level 1] def decode : Decode Data := ⟨Prod.fst,Prod.snd⟩
+@[coder_level 0] abbrev Data := Option Nat × Goal.Update
+@[coder_level 0] def decode : Decode Data := ⟨Prod.fst,Prod.snd⟩
 @[coder_level 1] def seed : State := {owner := 17}
-@[coder_level 1] def first : Reply Data := ⟨⟨17,1,1,1⟩,some 2,.complete⟩
-@[coder_level 1] def attempt (turn n : Nat) : Reply Data := ⟨⟨17,2,2,turn⟩,some n,.blocked⟩
-@[coder_level 1] def finish : Reply Data := ⟨⟨17,3,3,1⟩,some 4,.complete⟩
-@[coder_level 1] def create : Command := .replace ⟨10,4⟩ (some 10) .plain
-@[coder_level 1] def replace (choice : Choice) : Command := .replace ⟨40,6⟩ (some 9) choice
+@[coder_level 0] def first : Reply Data := ⟨⟨17,1,1,1⟩,some 2,.complete⟩
+@[coder_level 0] def attempt (turn n : Nat) : Reply Data := ⟨⟨17,2,2,turn⟩,some n,.blocked⟩
+@[coder_level 0] def finish : Reply Data := ⟨⟨17,3,3,1⟩,some 4,.complete⟩
+@[coder_level 0] def create : Command := .replace ⟨10,4⟩ (some 10) .plain
+@[coder_level 0] def replace (choice : Choice) : Command := .replace ⟨40,6⟩ (some 9) choice
 @[coder_level 1] def completed : List (Event Data) :=
   [.command create {},.dispatch true,.command .clear {},.reply first,.reply first]
 @[coder_level 1] def edited := completed ++ [.command (.edit (some ⟨20,5⟩)) {},.dispatch true]
@@ -714,9 +714,9 @@ namespace Example
 @[coder_level 1] def limited := paused ++ [.command .resume {},.dispatch true,.reply finish]
 @[coder_level 1] def replaced := limited ++ [.command (replace .confirm) {},.dispatch true,.reply finish]
 @[coder_level 1] def cleared := replaced ++ [.reply ⟨⟨17,4,4,1⟩,none,.complete⟩,.command .clear {}]
-@[coder_level 1] def after (xs : List (Event Data)) := run decode seed xs
+@[coder_level 2] def after (xs : List (Event Data)) := run decode seed xs
 
-@[coder_level 4] theorem witnesses :
+@[coder_level 2] theorem witnesses :
     Reachable (machine decode 17) (after cleared) ∧
     (after completed).goal = some ⟨10,.complete,some 10,2,1⟩ ∧
     (after edited).goal = some ⟨20,.active,some 10,2,1⟩ ∧
@@ -730,7 +730,7 @@ namespace Example
       ⟨⟨17,4,4,1⟩,none,.complete⟩] := by
   exact ⟨reachable decode 17 cleared,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-@[coder_level 4] theorem refusals :
+@[coder_level 2] theorem refusals :
     let done := after completed
     let stop := after limited
     command done .inspect {} = (.shown done.goal,done) ∧

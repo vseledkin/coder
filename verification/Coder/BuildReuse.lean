@@ -1,9 +1,10 @@
+import Coder.System.Levels
 /-! A successful build alone does not demonstrate local compilation reuse.
 The runner supplies fresh targets; MBX supplies counters for each build.
 This is not a claim about elapsed time or the provider prompt cache. -/
 namespace Coder.BuildReuse
 
-structure Sample where
+@[coder_level 0] structure Sample where
   succeeded : Bool
   hits : Nat
   transferred : Nat

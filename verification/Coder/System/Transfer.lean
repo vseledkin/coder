@@ -8,10 +8,10 @@ open Session GoalResume
 
 variable (c : Config)
 
-@[coder_level 1] def saved (d : Recovery.Disk) (prior : List Nat) (model : Nat) : Saved :=
+@[coder_level 0] def saved (d : Recovery.Disk) (prior : List Nat) (model : Nat) : Saved :=
   ⟨d.session,0,prior ++ [model]⟩
 
-@[coder_level 4] theorem transfer {s b p} (reach : Reachable (Reservation.system c) (.held s b p))
+@[coder_level 3] theorem transfer {s b p} (reach : Reachable (Reservation.system c) (.held s b p))
     (k : Recovery.Cut) (prior : List Nat) (model : Nat) (matched : prior.length = s.bill.calls)
     (xs : List Lease.Action) :
     let d := Image.load c (Recovery.interrupt (b.job c s) k) p
@@ -47,7 +47,7 @@ variable (c : Config)
 
 -- Once the protected total already reaches a cap, no later transfer can
 -- restore room under that cap. The quote and charge are alternatives.
-@[coder_level 4] theorem capped {s b p} (reach : Reachable (Reservation.system c) (.held s b p))
+@[coder_level 3] theorem capped {s b p} (reach : Reachable (Reservation.system c) (.held s b p))
     (k : Recovery.Cut) (prior : List Nat) (model : Nat) (matched : prior.length = s.bill.calls)
     (xs : List Lease.Action) (attempt : Restart) (limit : Nat) (cap : attempt.cap = some limit)
     (barrier : b.receipt.charge = none ∨ limit ≤ s.bill.cost + s.bill.extra +

@@ -7,27 +7,27 @@ A snapshot abstracts validated payloads to their nominal type identifiers.
 This models first admission, not resumption of a suspended primitive. -/
 namespace Coder.Sigil
 
-structure Visit where
+@[coder_level 0] structure Visit where
   run : Nat
   frame : Nat
   site : Nat
   serial : Nat
   deriving DecidableEq
 
-structure Port where
+@[coder_level 0] structure Port where
   producer : Visit
   name : Nat
   deriving DecidableEq
 
-structure Binding where
+@[coder_level 0] structure Binding where
   port : Port
   schema : Nat
 
-structure Activation where
+@[coder_level 0] structure Activation where
   visit : Visit
   inputs : List Binding
 
-abbrev Store := Port → Option Nat
+@[coder_level 0] abbrev Store := Port → Option Nat
 
 -- Signals and data may arrive in either order. The store has no implicit
 -- lookup by most recent value, and a guard can never manufacture a signal.

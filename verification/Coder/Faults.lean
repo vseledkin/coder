@@ -1,12 +1,13 @@
+import Coder.System.Levels
 /- In-band model failures can arrive in JSON, event streams and WebSocket
    messages. Look up codes after ASCII lowercasing. Retain terminal evidence
    across all layers of the error, even when a later layer offers a wait. -/
 namespace Coder.Faults
 
-inductive Kind | quota | model | rate | capacity | plan | key | permanent | other
+@[coder_level 0] inductive Kind | quota | model | rate | capacity | plan | key | permanent | other
   deriving DecidableEq
 
-def groups : List (Kind × List String) := [
+@[coder_level 0] def groups : List (Kind × List String) := [
   (.quota, ["insufficient_quota", "quota_exceeded", "billing_hard_limit_reached"]),
   (.model, ["model_not_found"]),
   (.rate, ["rate_limit_exceeded", "rate_limit_error"]),
@@ -29,7 +30,7 @@ def terminal : Kind → Bool
 def retryable (codes : List Kind) (wait : Option Nat) : Bool :=
   !(codes.any terminal) && (!codes.contains .capacity || wait.isSome)
 
-theorem unique_codes : (groups.flatMap Prod.snd).Nodup := by decide
+@[coder_level 0] theorem unique_codes : (groups.flatMap Prod.snd).Nodup := by decide
 
 theorem all_recognized : ∀ g ∈ groups, ∀ code ∈ g.2, classify code = g.1 := by
   decide
@@ -75,7 +76,7 @@ def runs : List (List Nat) :=
     | none => [stream, i, 1, 0]
     | some ms => [stream, i, 2, 1, ms]
 
-def Kind.rust : Kind → String
+@[coder_level 0] def Kind.rust : Kind → String
   | .quota => "Quota"
   | .model => "Model"
   | .rate => "Rate"
@@ -85,12 +86,12 @@ def Kind.rust : Kind → String
   | .permanent => "Permanent"
   | .other => "Other"
 
-def branch (g : Kind × List String) : String :=
+@[coder_level 0] def branch (g : Kind × List String) : String :=
   let sep := if g.1 == .permanent then "\n        | " else " | "
   "        " ++ String.intercalate sep (g.2.map fun code => "\"" ++ code ++ "\"") ++
   " => Kind::" ++ g.1.rust ++ ",\n"
 
-def source := r#"//! Classify provider error codes and decide whether to enter retry handling.
+@[coder_level 0] def source := r#"//! Classify provider error codes and decide whether to enter retry handling.
 
 // Rust guideline compliant 2026-08-12
 

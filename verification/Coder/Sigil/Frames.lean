@@ -41,19 +41,19 @@ theorem returns (s c : State) (site value : Nat) (stack : c.parents = s.frame ::
   simp [resume, stack, guard]; grind
 
 -- Parent needs and child needs are upper bounds, not fresh authority.
-def grants (parent requested : Nat → Bool) (cap : Nat) := parent cap && requested cap
+@[coder_level 0] def grants (parent requested : Nat → Bool) (cap : Nat) := parent cap && requested cap
 
-theorem bounded (p r : Nat → Bool) (cap : Nat) (h : grants p r cap = true) : p cap = true :=
+@[coder_level 0] theorem bounded (p r : Nat → Bool) (cap : Nat) (h : grants p r cap = true) : p cap = true :=
   (Bool.and_eq_true _ _ |>.mp h).1
 
 -- Independent projections of admission order. Root = 0. Each row starts
 -- with status, scripted call count, then the frame of every admitted visit.
 -- For NestedRetry: open, then turn → invoke → view → request → ask →
 -- classify → finish. The host turn limit and script belong to the run.
-def roundFrames (prior : Nat) := [0,0,prior+2,prior+2,prior+4,0,0]
-def two := [0] ++ roundFrames 1 ++ roundFrames 8
+@[coder_level 0] def roundFrames (prior : Nat) := [0,0,prior+2,prior+2,prior+4,0,0]
+@[coder_level 0] def two := [0] ++ roundFrames 1 ++ roundFrames 8
 
-def nested : List (List Nat) := [
+@[coder_level 0] def nested : List (List Nat) := [
   [0,2] ++ two, [2,1] ++ [0] ++ roundFrames 1 ++ [0],
   [4,0] ++ two.take 5, [4,1] ++ two.take 6, [301,0], [5,0] ++ two.take 6]
 
@@ -61,16 +61,16 @@ def nested : List (List Nat) := [
 -- No prices or token estimates: these are supplied observations, not I/O.
 -- Header: replacement, sends, reports, archives. Remaining entries are the
 -- child sites (1..11 in definition order), excluding the probe wrapper.
-inductive Part | ok | pending | denied | lost | invalid
+@[coder_level 0] inductive Part | ok | pending | denied | lost | invalid
   deriving DecidableEq
 
-structure Trace where
+@[coder_level 0] structure Trace where
   sent : Nat := 0
   reported : Nat := 0
   saved : Bool := false
   path : List Nat := []
 
-def parts (smaller same : Bool) : List Part → Trace
+@[coder_level 2] def parts (smaller same : Bool) : List Part → Trace
   | [] => if !smaller then {path := [4,9,11]} else
       if !same then {path := [4,9,10,11]} else {saved := true, path := [4,9,10]}
   | .ok :: ps =>
@@ -80,7 +80,7 @@ def parts (smaller same : Bool) : List Part → Trace
   | .lost :: _ => ⟨1,0,false,[4,5,6,7,11]⟩
   | .invalid :: _ => ⟨1,1,false,[4,5,6,7,8,11]⟩
 
-def probe (ps : List Part) (smaller same fits : Bool) : Trace :=
+@[coder_level 2] def probe (ps : List Part) (smaller same fits : Bool) : Trace :=
   let ctx : SigilCompaction.Context := ⟨.projected, false, true, fits⟩
   if !SigilCompaction.eligible ctx .automatic then {path := [1]} else
   if ps.isEmpty then {path := [1,2]} else
@@ -106,6 +106,6 @@ theorem pending_blocks (ps : List Part) (smaller same fits : Bool) (h : .pending
 end Coder.SigilFrames
 
 open Coder.SigilFrames in
-def Coder.sigilFrames := nested ++ [row [.ok,.ok], row [.ok,.pending], row [.ok,.denied],
+@[coder_level 2] def Coder.sigilFrames := nested ++ [row [.ok,.ok], row [.ok,.pending], row [.ok,.denied],
   row [.ok,.lost], row [.ok,.invalid], row [.ok] false, row [.ok] true false,
   row [.ok] true true true, row []]

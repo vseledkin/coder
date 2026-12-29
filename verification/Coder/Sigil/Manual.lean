@@ -1,3 +1,4 @@
+import Coder.System.Levels
 import Coder.Sigil.Compaction
 
 /-! Manual retry belongs to the caller, not to a program port. A pending
@@ -16,9 +17,9 @@ theorem only_caller (manual admitted : Bool) (hash id : Nat) :
 -- Initial answer, lost summary, refused ordinary response, explicit retry.
 -- Physical summaries, reported summaries, lost submissions, ordinary receipts,
 -- archives. Unknown cost stays unknown; no financial amount is inferred.
-def row (admitted : Bool) :=
+@[coder_level 1] def row (admitted : Bool) :=
   let retry := (allowed true admitted 1 1).toNat
   [1 + retry, retry, 1, 2, retry]
 end Coder.SigilManual
 
-def Coder.sigilManual := [SigilManual.row true, SigilManual.row false]
+@[coder_level 1] def Coder.sigilManual := [SigilManual.row true, SigilManual.row false]

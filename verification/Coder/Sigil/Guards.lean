@@ -41,7 +41,7 @@ private theorem map_eq (items : List A) (f g : A → Option B)
   | cons a as ih =>
     simp only [List.filterMap_cons, h a (by simp), ih (fun x hx => h x (by simp [hx]))]
 
-theorem same_routes (arms : List (Arm T)) (fallback : Option T) (x y : Nat)
+@[coder_level 1] theorem same_routes (arms : List (Arm T)) (fallback : Option T) (x y : Nat)
     (h : ∀ k ∈ cuts arms, (k ≤ y ↔ k ≤ x)) :
     route (table arms fallback) y = route (table arms fallback) x := by
   have eq : (table arms fallback).enabled y = (table arms fallback).enabled x := by
@@ -59,7 +59,7 @@ theorem same_routes (arms : List (Arm T)) (fallback : Option T) (x y : Nat)
   unfold route
   rw [eq]
 
-def covered (arms : List (Arm T)) (fallback : Option T) : Bool :=
+@[coder_level 1] def covered (arms : List (Arm T)) (fallback : Option T) : Bool :=
   (0 :: cuts arms).all fun x => (route (table arms fallback) x).isSome
 
 @[coder_level 1] theorem covered_iff (arms : List (Arm T)) (fallback : Option T) :

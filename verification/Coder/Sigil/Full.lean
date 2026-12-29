@@ -27,17 +27,17 @@ open Agent
 
 -- Independently compare both default and explicit Full to the graph. The
 -- two extra counts are the graph's measure.fits and post-probe checks.
-def row (limit : Nat) (rs : List Reply) :=
+@[coder_level 3] def row (limit : Nat) (rs : List Reply) :=
   let old := Agent.run limit false rs
   let graph := rs.foldl (SigilCoder.advance limit false) ({} : Turn)
   [SigilReplay.status old.status, old.calls, SigilReplay.status old.status, old.calls,
     SigilReplay.status graph.status, graph.calls, graph.calls, graph.calls]
 
-theorem text_agrees (limit : Nat) (rs : List Reply) :
+@[coder_level 3] theorem text_agrees (limit : Nat) (rs : List Reply) :
     (row limit rs).take 2 = ((row limit rs).drop 4).take 2 := by
   simp [row, SigilCoder.history_agrees]
 
-def scenarios : List (Nat × List Reply) := (1,[.answer]) :: SigilReplay.scripts
+@[coder_level 0] def scenarios : List (Nat × List Reply) := (1,[.answer]) :: SigilReplay.scripts
 end Coder.SigilFull
 
-def Coder.sigilFull := SigilFull.scenarios.map fun (n, rs) => SigilFull.row n rs
+@[coder_level 3] def Coder.sigilFull := SigilFull.scenarios.map fun (n, rs) => SigilFull.row n rs

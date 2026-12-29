@@ -16,11 +16,11 @@ one saved reminder per *continued* ordinary turn, and no other edits. -/
 @[coder_level 1] def Origin.supply (o : Origin) : Selective.Supply :=
   ⟨o.stamp, o.unique, fun s => ⟨o.generation + 2 * s.bill.calls, {}, s.bill.calls⟩⟩
 
-@[coder_level 1] structure Entry where
+@[coder_level 0] structure Entry where
   stamp : Nat
   call : Accounting.Call
 
-@[coder_level 1] abbrev Book := List Entry
+@[coder_level 0] abbrev Book := List Entry
 
 /-- Reconstruct the next dispatch basis from the submitted generation
 and the history of ordinary replies. Not a save on a stopped turn. -/
@@ -48,7 +48,7 @@ and the history of ordinary replies. Not a save on a stopped turn. -/
   s.bill.calls = xs.length ∧ s.bill = (xs.map Entry.call).foldl Accounting.record {} ∧
   xs.map Entry.stamp = (List.range xs.length).map o.stamp
 
-@[coder_level 2] theorem unchanged (o : Origin) {xs s t} (h : Linked o xs s)
+@[coder_level 1] theorem unchanged (o : Origin) {xs s t} (h : Linked o xs s)
     (eq : t.bill = s.bill) : Linked o xs t := by
   unfold Linked at *; rwa [eq]
 
@@ -60,7 +60,7 @@ and the history of ordinary replies. Not a save on a stopped turn. -/
   refine ⟨by simp [next,n],by simp [eq,bill],?_⟩
   simp [stamps,List.range_succ,id,n]
 
-@[coder_level 2] theorem fresh (o : Origin) {xs s} (h : Linked o xs s) :
+@[coder_level 1] theorem fresh (o : Origin) {xs s} (h : Linked o xs s) :
     o.stamp s.bill.calls ∉ xs.map Entry.stamp := by
   rw [h.2.2]
   intro bad
@@ -73,7 +73,7 @@ and the history of ordinary replies. Not a save on a stopped turn. -/
   rw [ok.1,ok.2,reconstruct]
   exact ⟨by simp [Origin.supply,h.1],fresh o h⟩
 
-@[coder_level 1] def debit (j : Job) : Entry := ⟨j.stamp,j.receipt.call⟩
+@[coder_level 0] def debit (j : Job) : Entry := ⟨j.stamp,j.receipt.call⟩
 
 /-- A Book records fully settled replies. During a loss the partial
 receipt stays on disk, not in this prefix. Down requires the exact old
@@ -90,7 +90,7 @@ basis, even if metadata already records the next debit. -/
   | run (a : Selective.Action)
   | repairLoss
 
-@[coder_level 2] def record (o : Origin) (xs : Book) (p : Phase) : Selective.Action → Book
+@[coder_level 1] def record (o : Origin) (xs : Book) (p : Phase) : Selective.Action → Book
   | .direct _ _ r => xs ++ [⟨o.stamp xs.length,r.call⟩]
   | .settle b => xs ++ [⟨b.stamp,b.receipt.call⟩]
   | .recover => match p with
@@ -100,7 +100,7 @@ basis, even if metadata already records the next debit. -/
 
 variable (c : Config) (o : Origin)
 
-@[coder_level 1] abbrev Node := Phase × Book
+@[coder_level 0] abbrev Node := Phase × Book
 
 @[coder_level 3] inductive Step : Node → Action → Node → Prop where
   | run {p q a xs} : Selective.Step c o.supply p a q →
@@ -151,7 +151,7 @@ variable (c : Config) (o : Origin)
   | post => contradiction
   | enqueue | cancel => simp [step] at hit; subst t; rfl
 
-@[coder_level 4] theorem preserve {p a q xs} (old : Selective.Valid c o.supply p)
+@[coder_level 3] theorem preserve {p a q xs} (old : Selective.Valid c o.supply p)
     (link : Match o xs p) (hit : Selective.Step c o.supply p a q) :
     Guard c o xs p (.run a) ∧ Valid c o (q, record o xs p a) := by
   obtain ⟨permit,good⟩ := (Selective.safe c o.supply).transition _ _ _ old hit
@@ -177,7 +177,7 @@ variable (c : Config) (o : Origin)
       have cfg : j.config = c := old.1.1.1.1.1
       rw [← cfg,finish,Image.closed]; rw [finish] at link; exact link
 
-@[coder_level 4] theorem safe : Safe (system c o) := by
+@[coder_level 3] theorem safe : Safe (system c o) := by
   constructor
   · rintro ⟨p,xs⟩ ⟨start,empty⟩
     refine ⟨(Selective.safe c o.supply).initial _ start,?_⟩
@@ -196,19 +196,19 @@ variable (c : Config) (o : Origin)
 
 @[coder_level 1] abbrev Trace := Execution (system c o) (fun a => [a])
 
-@[coder_level 2] theorem grows {p a q} (hit : Step c o p a q) : p.2 <+: q.2 := by
+@[coder_level 1] theorem grows {p a q} (hit : Step c o p a q) : p.2 <+: q.2 := by
   cases hit with
   | @run p q a xs _ =>
     change xs <+: record o xs p a
     cases a <;> cases p <;> simp [record]
   | repairLoss => exact List.prefix_refl _
 
-@[coder_level 3] theorem ordered {p xs q} (run : Trace c o p xs q) : p.2 <+: q.2 := by
+@[coder_level 2] theorem ordered {p xs q} (run : Trace c o p xs q) : p.2 <+: q.2 := by
   induction run with
   | nil => exact List.prefix_refl _
   | cons hit _ ih => exact (grows c o hit).trans ih
 
-@[coder_level 4] theorem prefixes {p xs ys q} (start : Reachable (system c o) p)
+@[coder_level 3] theorem prefixes {p xs ys q} (start : Reachable (system c o) p)
     (run : Trace c o p (xs ++ ys) q) :
     ∃ t, Trace c o p xs t ∧ Trace c o t ys q ∧ Valid c o t ∧ p.2 <+: t.2 ∧ t.2 <+: q.2 ∧
       ∀ a rest, ys = a :: rest → Guard c o t.2 t.1 a := by
@@ -244,14 +244,14 @@ variable (c : Config) (o : Origin)
   change Image.load j.config (interrupt j .cleared) _ = _
   rw [Image.sufficient,Image.sufficient]; rfl
 
-@[coder_level 3] theorem unique {xs s} (h : Linked o xs s) : (xs.map Entry.stamp).Nodup := by
+@[coder_level 1] theorem unique {xs s} (h : Linked o xs s) : (xs.map Entry.stamp).Nodup := by
   rw [h.2.2]
   exact List.nodup_range.map o.stamp (fun {i j} ne eq => ne (o.unique i j eq))
 
 /-- Link the exact live prefix to the producer of the next request. A
 completed host exchange supplies permission and a matching send, not an
 assumption that any active reply automatically causes another request. -/
-@[coder_level 4] theorem continuation {s xs r}
+@[coder_level 3] theorem continuation {s xs r}
     (reach : Reachable (system c o) (.live s,xs))
     (idle : s.pending = false) (paid : 0 < s.bill.calls) (host : Turns.Delivered c s r) :
     r.events = Delivery.success c ⟨s,r.view⟩ ∧
@@ -266,7 +266,7 @@ assumption that any active reply automatically causes another request. -/
 
 /-- Metadata and the usage journal can each lead the fully merged prefix
 by the reserved debit. Only an unlogged receipt bridges that gap. -/
-@[coder_level 2] def extend (xs : Book) (j : Job) (present : Bool) :=
+@[coder_level 0] def extend (xs : Book) (j : Job) (present : Bool) :=
   if present then xs ++ [debit j] else xs
 
 @[coder_level 3] theorem interrupted {j k d img xs}

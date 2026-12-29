@@ -13,29 +13,29 @@ Histories omit timing notes, progress chunks and generated tool IDs. -/
 namespace Coder.SigilEditor
 open SigilHosts (Mode Stop logExit)
 
-inductive Command | write (marker : Nat) | counter | hold
-inductive Output | wrote | count (n : Nat) | interrupted
-inductive Item
+@[coder_level 0] inductive Command | write (marker : Nat) | counter | hold
+@[coder_level 0] inductive Output | wrote | count (n : Nat) | interrupted
+@[coder_level 0] inductive Item
   | user (id : Nat) | call (cmd : Command) | output (out : Output)
   | interrupted | answer (id : Nat)
 
-abbrev History := List Item
+@[coder_level 0] abbrev History := List Item
 
 -- Live ACP notifications only. Replaying history is not a fresh execution.
-inductive Update | start | finish (out : Output) | text (id : Nat) | result (stop : Stop)
+@[coder_level 0] inductive Update | start | finish (out : Output) | text (id : Nat) | result (stop : Stop)
 
-structure Connection where
+@[coder_level 1] structure Connection where
   owner : Nat
   registered : Bool
   calls : Nat := 0
   renew : Bool := false
   rotations : Nat := 0
 
-structure Pending where
+@[coder_level 1] structure Pending where
   input : History
   output : Output
 
-structure Chat where
+@[coder_level 2] structure Chat where
   live : Option Connection := none
   binding : Binding.History := .ordinary
   saved : History := []
@@ -47,7 +47,7 @@ structure Chat where
 
 -- The private launch configuration is opaque. Only ownership of the named
 -- binding is remembered. A contender cannot replace it between prompts.
-def acquire (s : Chat) (peer : Nat) (config : Option Nat) : Chat :=
+@[coder_level 3] def acquire (s : Chat) (peer : Nat) (config : Option Nat) : Chat :=
   match Startup.openTask s.live.isSome true with
   | .accepted =>
     let marker := if config.isSome then Binding.Marker.active else .unrelated
@@ -73,27 +73,27 @@ def acquire (s : Chat) (peer : Nat) (config : Option Nat) : Chat :=
   exact ⟨trivial, by simp [Binding.remember],
     Binding.ownership_survives _ .active (Or.inr (Or.inl rfl)) later current⟩
 
-inductive Action
+@[coder_level 1] inductive Action
   | connect (config : Option Nat) | disconnect
   | launch (prompt : Nat) (cmd : Command)
   | cancel | complete (answer : Nat) | direct (prompt answer : Nat)
 
-structure Event where
+@[coder_level 0] structure Event where
   key : Nat
   peer : Nat
   action : Action
 
-abbrev Controller := List Agent.Reply → Agent.Turn
+@[coder_level 0] abbrev Controller := List Agent.Reply → Agent.Turn
 
-def engine : Mode → Controller
+@[coder_level 3] def engine : Mode → Controller
   | .native => Agent.run 65536 true
   | .graph => fun rs => rs.foldl (SigilCoder.advance 65536 true) {}
 
 -- A step returns the input of its one decoded provider response, if any.
 -- Launch and completion are separate: other chats can run in between.
-abbrev Step := Chat × Option History
+@[coder_level 0] abbrev Step := Chat × Option History
 
-def launch (s : Chat) (c : Connection) (cwd prompt : Nat) (cmd : Command) : Step :=
+@[coder_level 3] def launch (s : Chat) (c : Connection) (cwd prompt : Nat) (cmd : Command) : Step :=
   let input : History := s.saved ++ [.user prompt]
   let started (out : Output) : Chat := {s with
     pending := some ⟨input ++ [.call cmd], out⟩, updates := s.updates ++ [.start]}
@@ -107,12 +107,12 @@ def launch (s : Chat) (c : Connection) (cwd prompt : Nat) (cmd : Command) : Step
       ({started (.count next) with live := some renewed}, some input)
     else (s, none)
 
-def answer (s : Chat) (input : History) (text : Nat) : Step :=
+@[coder_level 1] def answer (s : Chat) (input : History) (text : Nat) : Step :=
   ({s with
     saved := input ++ [.answer text], pending := none,
     updates := s.updates ++ [.text text, .result .endTurn]}, some input)
 
-def act (ctrl : Controller) (cwd : Nat) (s : Chat) (c : Connection) (a : Action) : Step :=
+@[coder_level 3] def act (ctrl : Controller) (cwd : Nat) (s : Chat) (c : Connection) (a : Action) : Step :=
   match s.pending, a with
   | none, .disconnect => ({s with live := none}, none)
   | none, .launch prompt cmd =>
@@ -131,24 +131,24 @@ def act (ctrl : Controller) (cwd : Nat) (s : Chat) (c : Connection) (a : Action)
       updates := s.updates ++ [.finish .interrupted, .result .cancelled]}, none)
   | _, _ => (s, none)
 
-def route (ctrl : Controller) (key : Nat) (s : Chat) (e : Event) : Step :=
+@[coder_level 3] def route (ctrl : Controller) (key : Nat) (s : Chat) (e : Event) : Step :=
   if e.key ≠ key then (s, none) else
   match e.action, s.live with
   | .connect config, _ => (acquire s e.peer config, none)
   | a, some c => if e.peer = c.owner then act ctrl key s c a else (s, none)
   | _, _ => (s, none)
 
-structure Request where
+@[coder_level 0] structure Request where
   cacheKey : Nat
   input : History
   bash : Bool
 
-structure Trace where
+@[coder_level 3] structure Trace where
   chat : Chat := {}
   wire : List Request := []
   usage : Accounting.Ledger := {}
 
-def step (ctrl : Controller) (key : Nat) (t : Trace) (e : Event) : Trace :=
+@[coder_level 3] def step (ctrl : Controller) (key : Nat) (t : Trace) (e : Event) : Trace :=
   let (chat, sent) := route ctrl key t.chat e
   match sent with
   | none => {t with chat}
@@ -158,25 +158,25 @@ def step (ctrl : Controller) (key : Nat) (t : Trace) (e : Event) : Trace :=
 def run (mode : Mode) (key : Nat) (es : List Event) : Trace :=
   es.foldl (step (engine mode) key) {}
 
-theorem native_agreement (key : Nat) (es : List Event) :
+@[coder_level 3] theorem native_agreement (key : Nat) (es : List Event) :
     run .graph key es = run .native key es := by
   have same : engine .graph = engine .native := funext (SigilCoder.history_agrees 65536 true)
   rw [run, run, same]
 
 -- Only the addressed chat is changed, even if another shell is running.
-theorem chat_isolation (mode : Mode) (key : Nat) (e : Event) (other : e.key ≠ key)
+@[coder_level 2] theorem chat_isolation (mode : Mode) (key : Nat) (e : Event) (other : e.key ≠ key)
     (before after : List Event) :
     run mode key (before ++ e :: after) = run mode key (before ++ after) := by
   simp [run, List.foldl_append, step, route, other]
 
-theorem private_config (mode : Mode) (key peer x y : Nat) (before after : List Event) :
+@[coder_level 2] theorem private_config (mode : Mode) (key peer x y : Nat) (before after : List Event) :
     run mode key (before ++ ⟨key,peer,.connect (some x)⟩ :: after) =
     run mode key (before ++ ⟨key,peer,.connect (some y)⟩ :: after) := by
   simp [run, List.foldl_append, step, route, acquire]
 
 -- Cancellation closes one live tool without another request, posting or
 -- rollback. Neither a late completion nor another cancel can settle it twice.
-theorem cancel_once (mode : Mode) (key : Nat) (t : Trace) (c : Connection) (p : Pending)
+@[coder_level 2] theorem cancel_once (mode : Mode) (key : Nat) (t : Trace) (c : Connection) (p : Pending)
     (owner : t.chat.live = some c) (running : t.chat.pending = some p) (late : Nat) :
     let next := step (engine mode) key t ⟨key,c.owner,.cancel⟩
     next.chat.saved = p.input ++ [.output .interrupted,.interrupted] ∧
@@ -186,7 +186,7 @@ theorem cancel_once (mode : Mode) (key : Nat) (t : Trace) (c : Connection) (p : 
     step (engine mode) key next ⟨key,c.owner,.cancel⟩ = next := by
   simp [step, route, owner, act, running]
 
-theorem resume (mode : Mode) (key peer prompt text : Nat) (t : Trace) (cfg : Option Nat)
+@[coder_level 3] theorem resume (mode : Mode) (key peer prompt text : Nat) (t : Trace) (cfg : Option Nat)
     (free : t.chat.live = none) (idle : t.chat.pending = none) :
     let loaded := step (engine mode) key t ⟨key,peer,.connect cfg⟩
     let done := step (engine mode) key loaded ⟨key,peer,.direct prompt text⟩
@@ -203,7 +203,7 @@ theorem resume (mode : Mode) (key peer prompt text : Nat) (t : Trace) (cfg : Opt
   t.usage = SigilWorkspace.ledger t.wire.length ∧
   ∀ r ∈ t.wire, r.cacheKey = key ∧ r.bash
 
-theorem accounting (mode : Mode) (key : Nat) (es : List Event) : Valid key (run mode key es) := by
+@[coder_level 3] theorem accounting (mode : Mode) (key : Nat) (es : List Event) : Valid key (run mode key es) := by
   suffices ∀ t, Valid key t → Valid key (es.foldl (step (engine mode) key) t) from
     this {} ⟨rfl, by simp⟩
   induction es with
@@ -226,7 +226,7 @@ theorem accounting (mode : Mode) (key : Nat) (es : List Event) : Valid key (run 
           · exact keys r h
           · cases List.mem_singleton.mp h; exact ⟨rfl, rfl⟩
 
-theorem usage_totals (mode : Mode) (key : Nat) (es : List Event) :
+@[coder_level 3] theorem usage_totals (mode : Mode) (key : Nat) (es : List Event) :
     let t := run mode key es
     let n := t.wire.length
     t.usage.calls = n ∧ t.usage.input = 40 * n ∧ t.usage.output = 2 * n ∧
@@ -244,7 +244,7 @@ theorem usage_totals (mode : Mode) (key : Nat) (es : List Event) :
 
 -- One call to the registered name and a successful answer. The second
 -- request carries this worker's next output, not the previous tool result.
-theorem broker_prompt (mode : Mode) (key peer n prompt text : Nat) (t : Trace)
+@[coder_level 3] theorem broker_prompt (mode : Mode) (key peer n prompt text : Nat) (t : Trace)
     (owner : t.chat.live = some ⟨peer,true,n,false,0⟩) (idle : t.chat.pending = none) :
     let started := step (engine mode) key t ⟨key,peer,.launch prompt .counter⟩
     let done := step (engine mode) key started ⟨key,peer,.complete text⟩
@@ -258,7 +258,7 @@ theorem broker_prompt (mode : Mode) (key peer n prompt text : Nat) (t : Trace)
   have ok : (engine mode [.bash,.answer]).status = .done := by cases mode <;> rfl
   simp [step, route, owner, idle, act, go, ok, launch, target, Binding.resolve, answer]
 
-theorem refresh (mode : Mode) (key peer cfg : Nat) (t : Trace) (c : Connection)
+@[coder_level 3] theorem refresh (mode : Mode) (key peer cfg : Nat) (t : Trace) (c : Connection)
     (owner : t.chat.live = some c) (idle : t.chat.pending = none) :
     let dropped := step (engine mode) key t ⟨key,c.owner,.disconnect⟩
     let loaded := step (engine mode) key dropped ⟨key,peer,.connect (some cfg)⟩
@@ -284,7 +284,7 @@ theorem refresh (mode : Mode) (key peer cfg : Nat) (t : Trace) (c : Connection)
 
 -- Editor 1 holds A open after its write; the B answer precedes cancellation.
 -- Editor 2 then loads A with a fresh, explicit Bash grant.
-def concurrent : List Event := [
+@[coder_level 0] def concurrent : List Event := [
   ⟨1,1,.connect none⟩, ⟨2,1,.connect none⟩, ⟨1,1,.launch 10 (.write 1)⟩,
   ⟨2,1,.launch 20 (.write 2)⟩, ⟨2,1,.complete 21⟩, ⟨1,1,.cancel⟩,
   ⟨1,1,.disconnect⟩, ⟨2,1,.disconnect⟩, ⟨1,2,.connect none⟩, ⟨1,2,.direct 30 31⟩]
@@ -322,7 +322,7 @@ def editorRow :=
 
 -- Peer 2 attempts an overlapping load. Peer 3 re-registers the same name
 -- after peer 1 disconnects, so it gets a fresh worker but the same history.
-def binding : List Event := [
+@[coder_level 0] def binding : List Event := [
   ⟨1,1,.connect (some 7)⟩, ⟨1,1,.launch 10 .counter⟩, ⟨1,1,.complete 11⟩,
   ⟨1,2,.connect none⟩, ⟨1,1,.launch 20 .counter⟩, ⟨1,1,.complete 21⟩,
   ⟨1,1,.disconnect⟩, ⟨1,3,.connect (some 7)⟩,
@@ -344,7 +344,7 @@ def mcpRow :=
 
 -- The lease survives a cancellation, but a registered worker does not.
 -- Observe replacement at the next counter call (no intervening prompt).
-theorem renew_after_cancel (mode : Mode) (key peer n rotations : Nat)
+@[coder_level 3] theorem renew_after_cancel (mode : Mode) (key peer n rotations : Nat)
     (p : Pending) (t : Trace) (running : t.chat.pending = some p)
     (owner : t.chat.live = some ⟨peer,true,n,false,rotations⟩) :
     let stopped := step (engine mode) key t ⟨key,peer,.cancel⟩
@@ -355,7 +355,7 @@ theorem renew_after_cancel (mode : Mode) (key peer n rotations : Nat)
   have go : (engine mode [.bash]).runs = 1 := by cases mode <;> rfl
   simp [step, route, act, owner, running, go, launch, target, Binding.resolve]
 
-def reset : List Event := [
+@[coder_level 0] def reset : List Event := [
   ⟨1,1,.connect (some 7)⟩, ⟨1,1,.launch 10 .counter⟩, ⟨1,1,.complete 11⟩,
   ⟨1,1,.launch 20 .hold⟩, ⟨1,1,.cancel⟩,
   ⟨1,1,.launch 30 .counter⟩, ⟨1,1,.complete 31⟩]
