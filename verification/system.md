@@ -914,6 +914,36 @@ A shorter conversation is not a refund. [RewindLedger](Coder/System/RewindLedger
 
 Scope: one stable writer, latest aligned prompt and a single content class for the affected paths. Context wrappers are normalized. Locks, path checks and observed equality are inputs; neither Git nor the filesystem is verified. File commit precedes conversation backup. A backup failure can leave restored files and the old chat: the model stops there, without claiming the UI stops. The index-failure branch assumes reversal succeeds. Neither failure was injected in Rust. No guarantee for arbitrary imports, partial reversal, races, process loss, interactive overwrite, `/undo` or reversal of external effects.
 
+### Which editor request owns the reply?
+
+On one initialized ACP connection, an RPC number belongs to the active job until the server takes `Done`.
+[EditorJobs](Coder/System/EditorJobs.lean) separates admission, posting and release. At each step the ID is
+unique across chats; the worker report must match its chat, local serial and payment phase. With successful
+preflight and storage, a duplicate wins over busy, and busy wins over a spending check. A local reopen
+can therefore leave a journal entry on spending denial, but not on those earlier refusals. With a fixed
+limit, an idle chat denied for cost remains unchanged in the job projection under any later inputs.
+[EditorIsolation](Coder/System/EditorIsolation.lean) proves that worker steps on distinct chats commute,
+including their individual verdicts. Two prompts competing for an ID do not have this independence.
+
+[EditorCycle](Coder/System/EditorCycle.lean) and [EditorRounds](Coder/System/EditorRounds.lean) use the
+[checked editor lease](Coder/Sigil/EditorRenewal.lean) after a registered counter finishes and a held tool
+is cancelled. The opening ledger has three unpriced responses. Every successful replacement adds one
+receipt and one completion at the next cancelled cut. The RPC number may repeat; the prior marker,
+next publication, read-back and dispatch sample must match their respective generations. With no cap,
+the same RPC works for arbitrarily many such rounds. Sampling a cap at renewal instead blocks publication
+even with all four observations correct. This is a policy contrast at a cut, not a claim that ACP changes
+a fixed CLI limit in place. A failed last check excludes dispatch, not earlier publication.
+
+**Independent check.** [acp_priority](../tests/cli/acp.rs) holds the first POST and checks both denials
+before releasing the reply. At $0.02 the first chat reaches its limit; the second still submits and posts
+$0.01. Native and reviewed Sigil Full matched [all 260 fields](Coder/System/EditorReplay.lean) across ten
+reply barriers, including cache evidence from the retained receipts. This tool-free test does not observe
+the paid-before-reap window or broker renewal. [Counterexamples](Coder/System/EditorChallenge.lean) show
+that identical reply prefixes can hide different posting states and identical calls can hide different
+cache evidence. The worker source and serial describe the originating channel, not checks of extra Rust
+wire fields. The model assumes valid prompts, healthy local operations, one answered call per new worker
+and trustworthy routing. It does not establish OS identity, atomic sampling, fairness or Rust refinement.
+
 ### Selected writer and pending forks
 
 **Starting work and paying for work have different authority.** [System.State](Coder/System/Owners.lean) describes one selected writer, an accounted goal, a journal of attributed answers and at most one outstanding request. It starts with an empty bill, not an arbitrary imported session. The [identity register](coverage/identity.tsv) lists the owner, reuse, invalidation and fork rules for eleven coordinates. Run `python3 -B verification/coverage/identity.py --probe` to check reviewed source excerpts and declaration names. This detects drift; it does not establish reachability or authenticate an identity.

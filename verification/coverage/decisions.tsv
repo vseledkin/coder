@@ -1837,6 +1837,57 @@ Coder.SigilEditorGuard.registered	L0	definition	confirmed	Sample request extends
 Coder.SigilEditorGuard.reopen	L4	definition	confirmed	Runs an editor conversation, disconnect, failed loads and clean reopen through replay and binding observations.
 Coder.SigilEditorGuard.same_owner	L1	theorem	confirmed	Characterizes current workspace permission by consent and an exact identity match.
 Coder.SigilEditorGuard.select	L1	definition	confirmed	One admission policy checks host, program, limit and editor permission inputs then attenuates the grant.
+Coder.SigilEditorRenewal.Controls.lease	L0	definition	integration	Instantiates a synthetic registered lease corresponding to the editor reset example.
+Coder.SigilEditorRenewal.Controls.oldOnly	L4	theorem	integration	Contrasts a positive old identity check and raw editor transition with denied absent or stale renewal.
+Coder.SigilEditorRenewal.Controls.registration	L4	theorem	integration	Rejects changed active or removed registrations, absent editor opt-in and missing initial publication.
+Coder.SigilEditorRenewal.Controls.reset	L4	theorem	integration	Matches the full completed checked one-rotation execution to the existing reset trace.
+Coder.SigilEditorRenewal.Controls.substitutions	L4	theorem	integration	Challenges each observation independently and rejects an already used sample sequence.
+Coder.SigilEditorRenewal.Controls.witness	L4	theorem	integration	Constructs a registered positive path at every finite depth with exact ledger and broker evidence.
+Coder.SigilEditorRenewal.Lease	L1	type	integration	Keeps the original request, owner and registration together across renewals.
+Coder.SigilEditorRenewal.Pin	L0	type	integration	Represents an editor identity with nominal active and removed registration sets.
+Coder.SigilEditorRenewal.Running	L3	invariant	integration	Maintains consent, a live pending worker, rotation and wire counts and exact original editor history at accepted cuts.
+Coder.SigilEditorRenewal.Samples	L0	type	integration	Separates prior observation, host publication, read-back and final launch observation.
+Coder.SigilEditorRenewal.absent	L2	theorem	integration	Shows that retaining a dropped connection does not retain its active broker.
+Coder.SigilEditorRenewal.accepted	L3	theorem	integration	Extracts the matched publication and exact editor successor from an accepted operation.
+Coder.SigilEditorRenewal.accounting	L3	theorem	integration	Transfers the existing editor ledger invariant, exact calls and active generation to the reached trace.
+Coder.SigilEditorRenewal.atGeneration	L1	definition	integration	Keeps the registration and workspace fixed while labelling a lease-local publication.
+Coder.SigilEditorRenewal.authority	L3	definition	integration	Combines the checked pin with independent read-back and final dispatcher validation.
+Coder.SigilEditorRenewal.blocked	L3	theorem	integration	Excludes a fresh counter and every projected workspace effect on failed checks.
+Coder.SigilEditorRenewal.bound	L2	definition	integration	Checks requested editor tools, ownership, live registration and renewal phase.
+Coder.SigilEditorRenewal.broker	L2	definition	integration	Projects the active registration only while the connection has not dropped its worker.
+Coder.SigilEditorRenewal.cancel	L3	theorem	integration	Derives worker drop, retained rotation count, interrupted history and unchanged usage on owner cancellation.
+Coder.SigilEditorRenewal.check	L2	definition	integration	Attenuates the existing editor identity check by both registration labels.
+Coder.SigilEditorRenewal.checked	L2	theorem	integration	Characterizes the resulting grant by actual selection and the full observed pin.
+Coder.SigilEditorRenewal.consent	L3	theorem	integration	Derives editor opt-in, validated names, Bash, profile and limit facts from a successful counter.
+Coder.SigilEditorRenewal.counter	L3	definition	integration	Executes the original editor counter launch only under renewed workspace authority.
+Coder.SigilEditorRenewal.drop_iff	L2	theorem	integration	Recovers the exact live connection and registration requirements at the cleanup cut.
+Coder.SigilEditorRenewal.dropped	L2	definition	integration	Tests for an idle retained lease waiting for renewal of the broker.
+Coder.SigilEditorRenewal.events	L2	definition	integration	Builds a registered editor prefix and repeated cancellation-counter pairs using existing events.
+Coder.SigilEditorRenewal.exactSamples	L1	definition	integration	Indexes expected samples by the rotation count of the actual trace.
+Coder.SigilEditorRenewal.extend	L3	theorem	integration	Decides the next dispatch exactly from a reached prefix and the incoming samples.
+Coder.SigilEditorRenewal.generation	L1	theorem	integration	Distinguishes all publication generations within one lease.
+Coder.SigilEditorRenewal.history	L3	theorem	integration	Recovers the full running invariant from any successful checked execution.
+Coder.SigilEditorRenewal.honest	L2	definition	integration	Builds a chronological sequence of successive publication samples.
+Coder.SigilEditorRenewal.honest_length	L2	theorem	integration	Counts one sample group for each renewal.
+Coder.SigilEditorRenewal.key	L0	definition	integration	Projects the editor chat identifier from the lease.
+Coder.SigilEditorRenewal.lateLoss	L3	theorem	integration	Separates a successful pin from a refused final dispatch while retaining the stopped trace accounting.
+Coder.SigilEditorRenewal.noReuse	L3	theorem	integration	Refuses replaying an earlier complete renewal word at a later checked prefix.
+Coder.SigilEditorRenewal.opened	L3	theorem	integration	Derives the initial running invariant and exact observed pin from successful opening.
+Coder.SigilEditorRenewal.permit	L3	theorem	integration	Characterizes dispatch by cleanup, original consent and all four matching observations.
+Coder.SigilEditorRenewal.premature	L3	theorem	integration	Excludes renewal before cleanup even after another peer attempts to cancel the live worker.
+Coder.SigilEditorRenewal.preserve	L3	theorem	integration	Preserves the running invariant through an accepted owner cancellation and checked launch.
+Coder.SigilEditorRenewal.reachable	L3	theorem	integration	Constructs arbitrary finite successful histories from the original selection without later validity premises.
+Coder.SigilEditorRenewal.repin	L3	definition	integration	Checks the old grant and the successor publication at a dropped worker before repinning.
+Coder.SigilEditorRenewal.replay	L3	definition	integration	Threads a fixed lease and the actual editor trace through checked cancellation and renewal cycles.
+Coder.SigilEditorRenewal.replay_iff	L3	theorem	integration	Equates acceptance to initial consent, opening pin, exact observation sequence and the original trace.
+Coder.SigilEditorRenewal.rotated	L3	theorem	integration	Identifies the new broker, single rotation, reset counter, wire and ledger extension without another immediate renewal.
+Coder.SigilEditorRenewal.rotations	L1	definition	integration	Reads the connection counter without introducing another mutable clock.
+Coder.SigilEditorRenewal.sampleAt	L1	definition	integration	Specifies the four synthetic samples for one successful generation change.
+Coder.SigilEditorRenewal.snoc	L2	theorem	integration	Decomposes a chronological extension into its actual prefix and one checked restart.
+Coder.SigilEditorRenewal.stale	L3	theorem	integration	Refuses absent observations and previous generations at any post-drop replacement check.
+Coder.SigilEditorRenewal.start	L3	definition	integration	Selects a registered opening and exact stable initial pin before executing the prefix.
+Coder.SigilEditorRenewal.tick	L2	definition	integration	Invokes the original graph editor step at the fixed lease owner and chat.
+Coder.SigilEditorRenewal.unique	L3	theorem	integration	Forces the complete accepted sample list to follow the successive publication order.
 Coder.SigilFrames.Part	L0	type	confirmed	Enumerates possible part outcomes for the supplied summary script.
 Coder.SigilFrames.State	L1	type	confirmed	Frame state tracks shared fuel, serial, parent stack and local bindings.
 Coder.SigilFrames.Trace	L0	type	confirmed	Result record encodes send and report counts, save bit and visited sites.
@@ -3393,6 +3444,103 @@ Coder.System.DrawOrder.race	L2	theorem	integration	Separate a dropped stream fro
 Coder.System.DrawOrder.run	L2	definition	integration	Order the peer, worker and UI steps without assuming enqueue means consumption.
 Coder.System.DrawOrder.step	L2	definition	integration	Order the peer, worker and UI steps without assuming enqueue means consumption.
 Coder.System.DrawOrder.update	L2	definition	integration	Apply the projected control to the designated tap without stepping the host.
+Coder.System.EditorChallenge.cacheFlag	L4	theorem	integration	Checks absent measurement on an actual missing receipt and shows two distinct denials share a code.
+Coder.System.EditorChallenge.erased	L4	theorem	integration	Shows why the accounting projection cannot recover cache measurement or write evidence.
+Coder.System.EditorChallenge.fresh	L2	definition	integration	Offers the second receipt at the next worker serial rather than the first one.
+Coder.System.EditorChallenge.invisible	L4	theorem	integration	Exhibits equal reply observations with different hidden debits and different future release results.
+Coder.System.EditorChallenge.notEnough	L4	theorem	integration	Separates joint validity from fixed-limit reachability by changing the cap for the same history.
+Coder.System.EditorChallenge.ordering	L4	theorem	integration	Distinguishes early release, duplicate payment, occupied RPC checks and spending checks at reaped cuts.
+Coder.System.EditorChallenge.renderer	L4	theorem	integration	Proves agreement of two projections of a shared job history, not equivalence of hosts.
+Coder.System.EditorChallenge.retarget	L4	theorem	integration	Challenges equal serials on two chats and a spurious generic prompt refusal.
+Coder.System.EditorChallenge.second	L2	definition	integration	Reuses a completed RPC number in the second chat.
+Coder.System.EditorChallenge.unpriced	L4	theorem	integration	Reaches an unknown bill and proves the fixed-cap barrier even across unrelated future activity.
+Coder.System.EditorChallenge.visible	L2	definition	integration	Drops only the renderer tag and graph count from a response row.
+Coder.System.EditorConnection.Input	L2	type	integration	Pairs a connection target with an operation whose worker owner is checked separately.
+Coder.System.EditorConnection.Joined	L3	invariant	integration	Maintains each zero-base chat contract together with uniqueness of all occupied connection IDs.
+Coder.System.EditorConnection.Operation	L1	type	integration	Describes prompt, addressed debit and addressed release inputs for one worker protocol.
+Coder.System.EditorConnection.Pool	L1	definition	integration	Indexes the fixed chat collection by a bounded target, without a transition or lease check.
+Coder.System.EditorConnection.Result	L1	type	integration	Enumerates connection guard outcomes rather than wire errors.
+Coder.System.EditorConnection.Verdict	L1	type	integration	Encodes a prompt decision or a posted, released or refused worker operation.
+Coder.System.EditorConnection.after_charge	L3	theorem	integration	Uses the ledger quote floor to exclude spending admission and derives busy precedence for a free proposed RPC.
+Coder.System.EditorConnection.before_cost	L3	theorem	integration	Reconciles the separate reopen projection with the connection guard including both spending refusals.
+Coder.System.EditorConnection.below	L3	theorem	integration	Derives admission from fixed-policy reachability while a live job is still unpaid.
+Coder.System.EditorConnection.commute	L3	theorem	integration	Exchanges independent worker events without changing their individual verdicts or the final pool.
+Coder.System.EditorConnection.denied	L3	theorem	integration	Shows that a non-start guard changes no job in the pool, not that no reopen occurred.
+Coder.System.EditorConnection.foreign	L3	theorem	integration	Both worker effects refuse a different chat address even with a matching local serial.
+Coder.System.EditorConnection.frame	L3	theorem	integration	Proves that every combined operation preserves the exact chat at any other address.
+Coder.System.EditorConnection.guard	L2	definition	integration	Orders connection duplicate, target busy and local spending decisions at prompt admission.
+Coder.System.EditorConnection.history	L3	theorem	integration	Constructs actual machine reachability for the fold of any input word from the empty pool.
+Coder.System.EditorConnection.initial	L3	theorem	integration	Establishes local validity and global ID separation for the all-empty connection.
+Coder.System.EditorConnection.install	L3	theorem	integration	Lifts one valid replacement with a noncolliding ID through the connection invariant.
+Coder.System.EditorConnection.localStep	L3	theorem	integration	Transfers the verdict and target projection between pools agreeing at the worker address.
+Coder.System.EditorConnection.machine	L3	definition	integration	Presents the cap-indexed connection as exact process labels and successors with joined validity.
+Coder.System.EditorConnection.next	L3	definition	integration	Projects the pool successor of the combined routing and worker operation.
+Coder.System.EditorConnection.offer	L3	definition	integration	Combines connection-wide admission with target job installation or projected stutter.
+Coder.System.EditorConnection.opens	L3	definition	integration	Collects the ordered reopen targets while threading the same evolving connection through all inputs.
+Coder.System.EditorConnection.permits	L3	predicate	integration	Checks source authority for successful labels and reason plus job stutter for refusals, not a maintained state property.
+Coder.System.EditorConnection.preserve	L3	theorem	integration	Carries per-chat validity and global ID separation through prompt handling while framing other chats.
+Coder.System.EditorConnection.process	L3	definition	integration	Routes prompts through admission and checks owner, serial and posting phase for each worker effect.
+Coder.System.EditorConnection.reopened	L2	definition	integration	Identifies the local reopen cut for prompts surviving duplicate and busy checks.
+Coder.System.EditorConnection.replace	L2	definition	integration	Substitutes one chat in the fixed connection pool, leaving other indices untouched.
+Coder.System.EditorConnection.safe	L3	theorem	integration	Certifies initial validity and permitted invariant-preserving transitions for every fixed pool and cap.
+Coder.System.EditorConnection.start_iff	L3	theorem	integration	Characterizes start by global ID freedom, local idleness and admissible protected spending.
+Coder.System.EditorConnection.step	L3	theorem	integration	Derives the emitted verdict's permission and preservation of the joined connection invariant.
+Coder.System.EditorConnection.stopped	L3	theorem	integration	Extends the fixed-cap barrier through arbitrary interleavings without freezing other chats or reopen effects.
+Coder.System.EditorConnection.stopped_step	L3	theorem	integration	Frames an idle spending-blocked chat across any routed operation under the same cap.
+Coder.System.EditorConnection.uniqueVerdict	L3	theorem	integration	On a joined connection exactly one verdict has pre-state permission, including the refusal reason.
+Coder.System.EditorConnection.worker	L1	predicate	integration	Identifies worker operations that do not consult the connection-wide RPC table.
+Coder.System.EditorCycle.Attempt	L1	type	integration	Separates the reusable RPC number, sampled policy and observed pin sequence.
+Coder.System.EditorCycle.Cut	L2	type	integration	Pairs a reaped editor trace with the worker slot after cancellation.
+Coder.System.EditorCycle.Related	L3	invariant	integration	Couples reachable broker history to an inherited receipt fold, idle worker and matching generation count.
+Coder.System.EditorCycle.acceptedRounds	L3	theorem	integration	Recovers all samples, cap decisions, completed RPCs and posted calls in chronological order.
+Coder.System.EditorCycle.advance	L3	definition	integration	Checks rotation authority before joining a counter response to a cancelled and reaped worker.
+Coder.System.EditorCycle.append	L3	theorem	integration	Decomposes the combined run at its last attempted replacement.
+Coder.System.EditorCycle.cancelled	L3	theorem	integration	Derives dropped authority, retained usage and unchanged wire from a checked cancellation.
+Coder.System.EditorCycle.costFirst	L3	theorem	integration	Shows a matching renewal grant cannot override a newly sampled cap on unpriced history.
+Coder.System.EditorCycle.cycle	L3	theorem	integration	Characterizes accepted rounds by the effective cap and all four pin observations.
+Coder.System.EditorCycle.decode	L2	theorem	integration	Checks the receipt projection against the editor provider's existing usage rule.
+Coder.System.EditorCycle.decoded	L1	definition	integration	Constructs a normalized unpriced editor receipt for the given call number.
+Coder.System.EditorCycle.gate	L3	theorem	integration	Characterizes the prepublication test on the unpriced registered history.
+Coder.System.EditorCycle.initialCut	L3	definition	integration	Opens the checked lease and initializes the suffix at its first cancelled hold.
+Coder.System.EditorCycle.joint	L3	theorem	integration	Preserves coupled ownership and billing with one wire request, posted receipt and completion.
+Coder.System.EditorCycle.mayRotate	L3	predicate	integration	Requires the original pin check and single-chat prompt admission before renewal.
+Coder.System.EditorCycle.openedCut	L3	theorem	integration	Establishes the coupled invariant including the three inherited unpriced responses.
+Coder.System.EditorCycle.permission	L3	theorem	integration	Derives the next acceptance condition from the actual coupled history.
+Coder.System.EditorCycle.positive	L4	theorem	integration	Builds an accepted registered renewal sequence at every finite depth without a premise.
+Coder.System.EditorCycle.reap	L2	definition	integration	Posts a receipt and consumes Done at the same local worker serial.
+Coder.System.EditorCycle.reaped	L3	theorem	integration	Composes worker admission, ledger update and release while preserving the inherited base.
+Coder.System.EditorCycle.repeatId	L2	definition	integration	Reuses the same released RPC with distinct successive pin samples.
+Coder.System.EditorCycle.run	L3	definition	integration	Threads accepted renewal rounds from the checked cancellation prefix, stopping at refusal.
+Coder.System.EditorCycle.unpriced	L3	theorem	integration	Transfers missing price and exact calls from the live editor trace to the slot spending check.
+Coder.System.EditorReplay.book	L2	definition	integration	Constructs the addressed serial-zero debit carrying the profile receipt of its target.
+Coder.System.EditorReplay.cap	L0	definition	integration	Supplies the fixed synthetic cap in normalized ledger units.
+Coder.System.EditorReplay.counts	L0	definition	integration	Encodes two synthetic cache partitions including short and extended writes.
+Coder.System.EditorReplay.finish	L2	definition	integration	Constructs the addressed serial-zero release for the profile's first worker.
+Coder.System.EditorReplay.observe	L4	definition	integration	Produces the named response stream by selecting replies from pre-state and verdict and rendering their successors.
+Coder.System.EditorReplay.play	L3	definition	integration	Folds the combined job and spending transition from the empty two-chat pool at the fixed cap.
+Coder.System.EditorReplay.receipt	L2	definition	integration	Constructs the profile's normalized session receipt using the shared pricing call and supplied quote with no local tariff.
+Coder.System.EditorReplay.response	L2	definition	integration	Maps prompt denials and successful releases to local response fields using the pre-release job.
+Coder.System.EditorReplay.row	L4	definition	integration	Encodes a profile response from the post-state, receipt projections and explicitly supplied renderer flag.
+Coder.System.EditorReplay.schedule	L2	definition	integration	Orders the two-chat submission, refusal, posting and release examples as one input word.
+Coder.System.EditorReplay.submit	L2	definition	integration	Packages a two-chat profile prompt with an RPC number and independent prompt tag.
+Coder.System.EditorReplay.windows	L4	theorem	integration	Checks selected prefix and alternative guards, reopen order and accepted histories for the two-chat profile.
+Coder.System.EditorSlot.Chat	L1	type	integration	Holds one chat's active worker, two request histories, receipts and cumulative ledger.
+Coder.System.EditorSlot.Chat.calls	L1	definition	integration	Projects the ordered normalized calls of one chat without discarding its source receipts.
+Coder.System.EditorSlot.Job	L1	type	integration	Records one local request, its chat-local serial and whether its debit has posted.
+Coder.System.EditorSlot.Request	L0	type	integration	Encodes an RPC number and prompt tag without assigning worker identity.
+Coder.System.EditorSlot.Valid	L2	invariant	integration	Specializes the maintained chat contract to a zero opening ledger.
+Coder.System.EditorSlot.ValidFrom	L2	invariant	integration	Maintains the local history split, inherited ledger fold, count balance and next completion serial.
+Coder.System.EditorSlot.beginJob	L2	definition	integration	Extends accepted history and installs a worker at the completed count, with idleness checked by the caller.
+Coder.System.EditorSlot.done	L2	definition	integration	Finishes only the matching posted worker and extends the local completion history.
+Coder.System.EditorSlot.empty	L2	theorem	integration	Establishes the zero-base chat invariant before the first submission.
+Coder.System.EditorSlot.finished	L2	theorem	integration	Releases the posted job while preserving the bill and closing exactly the accepted prefix.
+Coder.System.EditorSlot.held	L1	definition	integration	Counts an unpaid active job rather than every occupied RPC slot.
+Coder.System.EditorSlot.occupied	L1	definition	integration	Projects the active RPC identifier independently of whether its charge has posted.
+Coder.System.EditorSlot.openJobs	L1	definition	integration	Projects the sole current job as a zero-or-one request suffix.
+Coder.System.EditorSlot.post	L2	definition	integration	Checks a live unpaid serial before appending its receipt and recording the call without releasing the slot.
+Coder.System.EditorSlot.posted	L2	theorem	integration	Maintains the inherited ledger, occupied ID and completion prefix and rules out a second debit before release.
+Coder.System.EditorSlot.spent	L1	definition	integration	Publishes the protected chat subtotal only while the ledger remains priced.
+Coder.System.EditorSlot.started	L2	theorem	integration	Preserves the inherited chat contract on idle admission, installing the requested ID without changing the bill.
 Coder.System.ExchangeAudit.blocked	L3	theorem	uniform	Joins physical exchange debits and final update to the actual lifecycle launch and blocking evidence.
 Coder.System.Exchanges.Legal	L3	predicate	integration	Hypothesis on a proposed future packet list and its admission checks, not guaranteed by a reached window.
 Coder.System.Exchanges.Open	L3	predicate	mixed	Dispatch guard combines active goal and spending permission, not a persistent fact.
@@ -7524,6 +7672,7 @@ Coder.Worktree.stale	L1	theorem	uniform	A prunable field defeats a matching sing
 Coder.Worktree.symmetric	L0	theorem	uniform	Boolean commutativity gives symmetry of the two prefix comparisons.
 Coder.Worktree.truncated	L1	theorem	uniform	Incomplete record input always fails the local liveness gate.
 Coder.Worktree.unavailable	L0	definition	uniform	Fixed names of disqualifying Git record fields.
+Coder.acpPriority	L4	definition	integration	Collects both renderer variants of the named finite schedule without asserting independent controller executions.
 Coder.activityDelay	L1	definition	uniform	Computes transient visibility and first appearance by polling around the delay threshold.
 Coder.activityRows	L0	definition	uniform	Calculates the history and status row pair for each terminal height and detail count.
 Coder.adaptiveReplay	L3	definition	uniform	Exports the combined online and enumerated cache-priced fixture rather than a deployment profile.

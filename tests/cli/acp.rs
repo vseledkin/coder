@@ -1409,3 +1409,492 @@ fn editor_load_rejects_redirected_prompts_and_journals_before_replay() {
     assert_eq!(second.until(4)["result"], json!({}));
     assert!(f.server.try_recv().unwrap().is_none());
 }
+
+// A duplicate ID must not be mistaken for the eventual reply to the live job.
+// Consume every frame, including explicit null IDs and the update envelopes.
+mod priority {
+    use super::{Duration, Fixture, Peer, Value, fs, json, mpsc, reply, text};
+    use crate::header;
+    use sha2::{Digest, Sha256};
+    use tiny_http::Request;
+
+    const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/sigil/coder.sgl");
+    const MODEL: &str = "unpriced-local";
+    const REFUSED: [&str; 3] = [
+        "reject-duplicate-amber",
+        "reject-busy-coral",
+        "reject-cap-indigo",
+    ];
+
+    fn digest(bytes: &[u8]) -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    fn micros(value: &Value) -> u64 {
+        let cost = value.as_f64().unwrap();
+        assert!(cost.is_finite() && cost >= 0.0);
+        (cost * 1_000_000.0).round() as u64
+    }
+
+    fn frame(peer: &Peer) -> Value {
+        let msg = peer.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(msg["jsonrpc"] == "2.0");
+        msg
+    }
+
+    struct Chat {
+        sid: String,
+        question: &'static str,
+        answer: &'static str,
+        usage: Value,
+    }
+
+    impl Chat {
+        fn send(&self, peer: &mut Peer, id: u64, prompt: &str) -> u64 {
+            peer.send(
+                id,
+                "session/prompt",
+                json!({"sessionId":self.sid,"prompt":[{"type":"text","text":prompt}]}),
+            );
+            id
+        }
+
+        fn release(&self, req: Request) {
+            let mut response = text(self.answer);
+            response["usage"] = self.usage.clone();
+            reply(req, 200, response);
+        }
+    }
+
+    #[derive(PartialEq, Clone)]
+    struct Image {
+        meta: Value,
+        transcript: Value,
+        messages: Value,
+        task: String,
+        journal: Vec<Value>,
+        trace: Vec<Value>,
+    }
+
+    impl Image {
+        fn read(f: &Fixture, chat: &Chat) -> Self {
+            let root = f.home.path().join("sessions").join(&chat.sid);
+            let read = |file: &str| {
+                serde_json::from_slice::<Value>(&fs::read(root.join(file)).unwrap()).unwrap()
+            };
+            let lines = |path| -> Vec<Value> {
+                fs::read_to_string(path)
+                    .unwrap()
+                    .lines()
+                    .map(|line| serde_json::from_str(line).unwrap())
+                    .collect()
+            };
+            assert!(!root.join(".state/pending.json").try_exists().unwrap());
+            Self {
+                meta: read(".state/meta.json"),
+                transcript: read("transcript.json"),
+                messages: read("messages.json"),
+                task: fs::read_to_string(root.join("task.md")).unwrap(),
+                journal: lines(root.join("log/journal.jsonl")),
+                trace: lines(
+                    f.home
+                        .path()
+                        .join("trace")
+                        .join(&chat.sid)
+                        .join("requests.jsonl"),
+                ),
+            }
+        }
+
+        fn check(&self, chat: &Chat, graph: bool, settled: bool, reopened: bool) {
+            let meta = &self.meta;
+            let journal = &self.journal;
+            let items = self.transcript["items"].as_array().unwrap();
+            assert!(self.task.trim_end() == chat.question);
+            assert!(
+                self.messages.as_array().unwrap().len() == 1
+                    && self.messages[0]["text"] == chat.question
+            );
+            assert_eq!(items.len(), 1 + usize::from(settled));
+            assert!(items[0]["role"] == "user" && items[0]["content"][0]["text"] == chat.question);
+            // session/new opens once; every admitted prompt reopens before submit.
+            let mut order = vec!["session", "session", "user", "model_call"];
+            if settled {
+                order.extend(["assistant", "usage"]);
+                if graph {
+                    order.push("sigil_graph");
+                }
+                order.push("result");
+            }
+            if reopened {
+                order.push("session");
+            }
+            assert!(
+                journal
+                    .iter()
+                    .map(|e| e["type"].as_str().unwrap())
+                    .eq(order)
+            );
+            for (i, event) in journal
+                .iter()
+                .filter(|e| e["type"] == "session")
+                .enumerate()
+            {
+                assert!(event["id"] == chat.sid && event["resumed"] == (i != 0));
+            }
+            assert!(journal[2]["text"] == chat.question && journal[3]["kind"] == "request_start");
+            assert!(journal[3]["model"] == MODEL && journal[3]["turn"] == 1);
+            assert_eq!(self.trace.len(), 1 + usize::from(settled));
+            let ask = &self.trace[0];
+            assert!(ask["kind"] == "request" && ask["n"] == 1 && ask["turn"] == journal[3]["turn"]);
+            assert!(
+                meta["billing_receipt"].is_null()
+                    && meta["cost_known"] == true
+                    && meta["cost_limit_extra_usd"].as_f64() == Some(0.0)
+                    && meta["usage_complete"] == true
+            );
+            assert!(
+                meta["model_calls"] == usize::from(settled) && meta["turn"] == meta["model_calls"]
+            );
+            let fields = [
+                "input_tokens",
+                "cached_tokens",
+                "cache_write_tokens",
+                "output_tokens",
+                "cost_usd",
+            ];
+            if !settled {
+                assert!(meta["status"] == "running" && meta["last_billing_id"].is_null());
+                assert!(fields.iter().all(|&k| meta[k].as_f64() == Some(0.0)));
+                return;
+            }
+            assert!(meta["status"] == "idle" && meta["finish_summary"].is_null());
+            assert!(
+                items[1]["role"] == "assistant" && items[1]["content"][0]["text"] == chat.answer
+            );
+            assert!(journal[4]["text"] == chat.answer);
+            let result = &journal[6 + usize::from(graph)];
+            assert!(result["status"] == "done" && result["summary"] == chat.answer);
+            if graph {
+                assert!(
+                    journal[6]["exit"] == "success"
+                        && journal[6]["revision"] == digest(&fs::read(PROGRAM).unwrap())
+                );
+            }
+            let response = &self.trace[1];
+            assert!(
+                response["kind"] == "response"
+                    && response["ok"] == true
+                    && response["n"] == ask["n"]
+                    && response["usage"] == chat.usage
+            );
+            let usage = &journal[5];
+            assert!(
+                usage["kind"] == "model_call"
+                    && usage["model"] == MODEL
+                    && usage["request"] == ask["n"]
+                    && usage["turn"] == ask["turn"]
+            );
+            assert!(
+                usage["billing_id"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty())
+                    && usage["billing_id"] == meta["last_billing_id"]
+            );
+            assert!(
+                usage["cache_measured"] == true
+                    && usage["cost_known"] == true
+                    && usage["usage_complete"] == true
+            );
+            assert!(
+                usage["provider_cost_usd"] == chat.usage["cost_usd"]
+                    && usage["cost_usd"] == usage["provider_cost_usd"]
+            );
+            for field in fields {
+                let expected = match field {
+                    "cached_tokens" | "cache_write_tokens" => {
+                        &chat.usage["input_tokens_details"][field]
+                    }
+                    _ => &chat.usage[field],
+                };
+                assert!(meta[field] == *expected && usage[field] == *expected);
+            }
+        }
+    }
+
+    struct Capture<'a> {
+        f: &'a Fixture,
+        graph: bool,
+        posts: Vec<Value>,
+        frames: Vec<Value>,
+        rows: Vec<Vec<u64>>,
+    }
+
+    impl Capture<'_> {
+        fn hold(&mut self, chat: &Chat) -> (Request, Image) {
+            let mut req = self.f.request("/responses");
+            assert_eq!(req.method(), &tiny_http::Method::Post);
+            assert!(header(&req, "Authorization").is_none());
+            let id = uuid::Uuid::parse_str(header(&req, "session_id").unwrap()).unwrap();
+            let mut bytes = Vec::new();
+            req.as_reader().read_to_end(&mut bytes).unwrap();
+            let sent: Value = serde_json::from_slice(&bytes).unwrap();
+            let held = Image::read(self.f, chat);
+            held.check(chat, self.graph, false, false);
+            assert!(
+                sent["model"] == MODEL
+                    && sent["stream"] == false
+                    && sent["store"] == false
+                    && sent["tools"] == json!([])
+            );
+            assert!(
+                sent["input"] == held.transcript["items"]
+                    && sent["prompt_cache_key"] == id.simple().to_string()
+                    && sent["prompt_cache_key"] == held.meta["session_id"]
+            );
+            assert!(
+                held.trace[0]["bytes"] == bytes.len() && held.trace[0]["sha"] == digest(&bytes)
+            );
+            self.posts.push(sent);
+            (req, held)
+        }
+
+        fn sample(&mut self, peer: &Peer, chat: &Chat, submitted: u64, op: u64) -> Image {
+            let denial = match op {
+                0 => Some((-32600, "Invalid request or duplicate ID")),
+                1 => Some((
+                    -32000,
+                    "Session unavailable or busy. The prompt was not sent.",
+                )),
+                3 => Some((-32603, "Session cost limit reached.")),
+                2 | 4 => None,
+                _ => unreachable!(),
+            };
+            if denial.is_none() {
+                let update = frame(peer);
+                let expected = json!({
+                    "jsonrpc":"2.0", "method":"session/update",
+                    "params":{"sessionId":chat.sid,"update":{
+                        "sessionUpdate":"agent_message_chunk",
+                        "content":{"type":"text","text":chat.answer}
+                    }}
+                });
+                assert!(update == expected);
+                self.frames.push(update);
+            }
+            let msg = frame(peer);
+            let id = msg.get("id").expect("missing reply ID");
+            let reply_id = if id.is_null() {
+                0
+            } else {
+                id.as_u64().filter(|n| *n > 0).unwrap()
+            };
+            assert_eq!(reply_id, if op == 0 { 0 } else { submitted });
+            assert!(msg.get("method").is_none());
+            let magnitude = if let Some((code, message)) = denial {
+                let actual = msg["error"]["code"].as_i64().unwrap();
+                assert_eq!(actual, code);
+                assert!(
+                    msg.get("result").is_none()
+                        && msg["error"] == json!({"code":code,"message":message})
+                );
+                actual.unsigned_abs()
+            } else {
+                assert!(
+                    msg.get("error").is_none() && msg["result"] == json!({"stopReason":"end_turn"})
+                );
+                0
+            };
+            let end = msg["result"]["stopReason"] == "end_turn";
+            self.frames.push(msg);
+            assert!(self.f.server.try_recv().unwrap().is_none());
+            let image = Image::read(self.f, chat);
+            image.check(chat, self.graph, op >= 2, op == 3);
+            let meta = &image.meta;
+            let count =
+                |kind: &str| image.journal.iter().filter(|e| e["type"] == kind).count() as u64;
+            let usage = image.journal.iter().filter(|e| e["type"] == "usage");
+            let observed = json!([
+                self.posts,
+                self.frames,
+                image.transcript,
+                image.journal,
+                meta
+            ])
+            .to_string();
+            let leaks = REFUSED
+                .into_iter()
+                .filter(|&s| observed.contains(s))
+                .count();
+            assert_eq!(leaks, 0);
+            let target_posts = self
+                .posts
+                .iter()
+                .filter(|post| post["prompt_cache_key"] == meta["session_id"])
+                .count();
+            assert_eq!(target_posts, 1);
+            let other = meta["session_id"] != self.posts[0]["prompt_cache_key"];
+            assert_eq!(other, op == 4);
+            self.rows.push(vec![
+                self.graph.into(),
+                op,
+                other.into(),
+                submitted,
+                reply_id,
+                magnitude,
+                end.into(),
+                self.frames
+                    .iter()
+                    .filter(|e| e["method"] == "session/update")
+                    .count() as u64,
+                self.posts.len() as u64,
+                target_posts as u64,
+                count("user"),
+                count("model_call"),
+                count("usage"),
+                count("assistant"),
+                count("result"),
+                count("sigil_graph"),
+                image.transcript["items"].as_array().unwrap().len() as u64,
+                meta["model_calls"].as_u64().unwrap(),
+                meta["input_tokens"].as_u64().unwrap(),
+                meta["cached_tokens"].as_u64().unwrap(),
+                meta["cache_write_tokens"].as_u64().unwrap(),
+                meta["output_tokens"].as_u64().unwrap(),
+                micros(&meta["cost_usd"]),
+                usage.clone().map(|e| micros(&e["provider_cost_usd"])).sum(),
+                usage.filter(|e| e["cache_measured"] == true).count() as u64,
+                leaks as u64,
+            ]);
+            image
+        }
+    }
+
+    pub(super) fn run(graph: bool) -> Vec<Vec<u64>> {
+        let f = Fixture::new();
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({"api_base":f.base,"auth":"none","model":MODEL,"provider":"openai-responses",
+            "session_titles":"off","stream":false,"mid_turn_steering":false,"request_max_retries":0,
+            "stream_max_retries":0,"unbounded_connection_retries":false})
+            .to_string(),
+        )
+        .unwrap();
+        let mut command = f.cmd(&["--max-cost-usd", "0.02", "--context-policy", "full", "acp"]);
+        if graph {
+            command.args(["--program", PROGRAM]);
+        }
+        let mut peer = Peer::start(command);
+        assert!(peer.events.is_empty());
+        let mut open = |id| {
+            peer.send(
+                id,
+                "session/new",
+                json!({"cwd":f.home.path(),"mcpServers":[]}),
+            );
+            let msg = frame(&peer);
+            assert!(msg["id"] == id && msg.get("error").is_none());
+            msg["result"]["sessionId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap()
+                .to_owned()
+        };
+        let a = Chat {
+            sid: open(2),
+            question: "first violet",
+            answer: "violet done",
+            usage: json!({
+                "input_tokens":100,"output_tokens":7,"cost_usd":0.02,
+                "input_tokens_details":{
+                    "cached_tokens":80,"cache_write_tokens":5,
+                    "cache_write_tokens_details":{"ttl_30m_tokens":3,"ttl_12h_tokens":2}
+                }
+            }),
+        };
+        let b = Chat {
+            sid: open(3),
+            question: "second green",
+            answer: "green done",
+            usage: json!({
+                "input_tokens":40,"output_tokens":2,"cost_usd":0.01,
+                "input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0}
+            }),
+        };
+        assert!(a.sid != b.sid);
+        assert!(f.server.try_recv().unwrap().is_none());
+        let mut capture = Capture {
+            f: &f,
+            graph,
+            posts: vec![],
+            frames: vec![],
+            rows: vec![],
+        };
+        let original = a.send(&mut peer, 4, a.question);
+        // The server owns the unanswered request until both error frames arrive.
+        let (pending, held) = capture.hold(&a);
+        let duplicate = a.send(&mut peer, original, REFUSED[0]);
+        assert!(capture.sample(&peer, &a, duplicate, 0) == held);
+        let busy = a.send(&mut peer, 5, REFUSED[1]);
+        assert!(capture.sample(&peer, &a, busy, 1) == held);
+        a.release(pending);
+        let paid = capture.sample(&peer, &a, original, 2);
+        assert!(paid.journal.starts_with(&held.journal) && paid.trace.starts_with(&held.trace));
+        let next = a.send(&mut peer, 6, REFUSED[2]);
+        let capped = capture.sample(&peer, &a, next, 3);
+        // The cost check runs under the reopened lock. Only the resume row is new.
+        let mut before_open = capped.clone();
+        assert!(before_open.journal.pop().unwrap()["resumed"] == true && before_open == paid);
+        // B was already open when A hit its cap. It has not taken a turn.
+        let untouched = f.read(&format!("sessions/{}/.state/meta.json", b.sid));
+        assert!(untouched["model_calls"] == 0 && untouched["cost_usd"].as_f64() == Some(0.0));
+        assert!(untouched["session_id"] != capped.meta["session_id"]);
+        assert!(f.read(&format!("sessions/{}/transcript.json", b.sid))["items"] == json!([]));
+        assert!(
+            !f.home
+                .path()
+                .join("trace")
+                .join(&b.sid)
+                .join("requests.jsonl")
+                .try_exists()
+                .unwrap()
+        );
+        let other = b.send(&mut peer, 7, b.question);
+        let (request, second) = capture.hold(&b);
+        assert!(second.meta["session_id"] == untouched["session_id"]);
+        b.release(request);
+        let finished = capture.sample(&peer, &b, other, 4);
+        assert!(
+            finished.journal.starts_with(&second.journal)
+                && finished.trace.starts_with(&second.trace)
+        );
+        assert!(finished.meta["last_billing_id"] != capped.meta["last_billing_id"]);
+        peer.child.stdin.take();
+        assert!(matches!(
+            peer.rx.recv_timeout(Duration::from_secs(5)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+        drop(peer);
+        assert!(f.server.try_recv().unwrap().is_none());
+        assert!(Image::read(&f, &a) == capped && Image::read(&f, &b) == finished);
+        assert_eq!(capture.posts.len(), 2);
+        capture.rows
+    }
+}
+
+#[test]
+fn acp_priority() {
+    let mut rows = priority::run(false);
+    let reviewed = priority::run(true);
+    assert_eq!((rows.len(), reviewed.len()), (5, 5));
+    for (a, b) in rows.iter().zip(&reviewed) {
+        assert_eq!((a.len(), b.len()), (26, 26));
+        assert_eq!(&a[1..15], &b[1..15]);
+        assert_eq!(&a[16..], &b[16..]);
+    }
+    rows.extend(reviewed);
+    super::receipts::observe("acpPriority.json", &rows);
+}

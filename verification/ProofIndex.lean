@@ -278,6 +278,11 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/trace/shared.rs::Writer::request", "-", "System.ForkOrdinal.collision", "forkOrdinal"),
   ("src/trace/shared.rs::Writer::finish", "-", "System.ForkOrdinal.collision", "forkOrdinal"),
   ("src/stats.rs::Report < \\'_ >::coder", "-", "System.ArchiveFork.archives", "forkOrdinal"),
+  ("src/acp.rs::Server::receive", "-", "System.EditorConnection.uniqueVerdict", "acpPriority"),
+  ("src/acp.rs::Server::prompt", "-", "System.EditorConnection.before_cost", "acpPriority"),
+  ("src/agent.rs::check_cost", "-", "System.EditorConnection.stopped", "acpPriority"),
+  ("src/acp.rs::Turn::run", "-", "System.EditorSlot.posted", "acpPriority"),
+  ("src/acp.rs::serve", "-", "System.EditorReplay.windows", "acpPriority"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

@@ -291,10 +291,12 @@ def rust(rows, roots, sources, args):
                 rows.append(Row(kind, 'workspace', **base, owner=owner, entry=entry, effect=effect,
                                 evidence='source-note', gap='manual boundary; not execution evidence'))
         require(not links or owner not in ('unknown', '-'), f'missing replay owner: {symbol}')
-        if not links:
+        # A new replay must not erase an existing individual adapter review.
+        if not links or kind != 'linked':
             require(all(v == v.strip() and v not in ('unknown', '-') for v in (owner, entry, effect))
                     and not owner.startswith('module: ') and not effect.startswith('module scope: '),
                     f'missing individual source review: {symbol}')
+        if not links:
             rows.append(Row('function', 'workspace', **base, owner=owner,
                             entry=entry, effect=effect,
                             gap='no reviewed replay link; effects not established'))

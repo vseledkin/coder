@@ -196,7 +196,7 @@ def exercise(directory, indexes):
            lambda s: s.replace('vertex', 'missing'), 'orphan or stale index: ' + GOOGLE)
     mutate('missing receipt owner', 'rust-tests.txt', lambda s: s.endswith(' systemGoalHistory\n'), drop,
            'wrong test owner: systemGoalHistory')
-    for symbol in (RUN, 'src/session.rs::Session::checkpoint'):
+    for symbol in (RUN, 'src/session.rs::Session::checkpoint', 'src/acp.rs::serve'):
         mutate('missing replay state owner: ' + symbol, 'owners.tsv',
                lambda s: '\t'+symbol+'\t' in s, drop, 'missing replay owner: ' + symbol)
     for symbol in ('src/agent/context.rs::Memory::project', 'crates/coder-scope/src/browser.rs::Browser::draw',
@@ -226,8 +226,8 @@ def exercise(directory, indexes):
     mutate('socket write confused with queue', 'owners.tsv',
            lambda s: '\tsrc/coderscope/terminal/link.rs::send\t' in s,
            lambda s: s.replace('Relay socket', 'Link stack and output channel'), 'summary drift', *locked)
-    mutate('missing adapter masked as unknown', 'owners.tsv', lambda s: '\tsrc/acp.rs::serve\t' in s,
-           drop, 'missing individual source review: src/acp.rs::serve')
+    mutate('missing adapter masked as unknown', 'owners.tsv', lambda s: '\tsrc/acp.rs::reader\t' in s,
+           drop, 'missing individual source review: src/acp.rs::reader')
     mutate('module effect substituted for an individual review', 'owners.tsv',
            lambda s: '\tsrc/acp.rs::serve\t' in s,
            lambda s: s.rsplit('\t', 1)[0] + '\tmodule scope: ACP routing\n',
