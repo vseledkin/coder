@@ -1611,6 +1611,73 @@ storage for the replays. They do not prove arbitrary byte classification,
 credential binding, continuous lock monitoring, or that the Rust host
 revalidates every permission on every physical attempt or tool launch.
 
+### Can a reserved command still launch?
+
+A pending record is evidence of an obligation to account for a reply. It
+isn't evidence of a process launch. Nor is a `tool_start`, or even the
+command header written to `log/outputs`. The useful questions are **which
+check failed, did anything run, and who still owes the posting?**
+
+- [TerminalRecheck](Coder/System/TerminalRecheck.lean) specializes the
+  reviewed, bound graph to a pending, active goal and one well-formed Bash
+  call. `safe` derives the offered name, last live choice, enclosing
+  declarations, owner, live route, preview and all four sets of binding
+  checks from reaching the last pre-spawn gate. The first two samples are
+  Reserve and Perform. The other two surround the hook inside shell dispatch.
+  Entering the ordered dispatcher is not equivalent to reaching that gate.
+- `rotation` and `replace_iff` distinguish the conservative ownership model
+  from what this host actually checks. A synthetic policy epoch change with
+  unchanged binding changes the model grant, not the concrete guard. A
+  different device with the same inode **does** change it. The saved agent
+  bit does not override live permission. No physical revocation between the
+  last sample and the OS spawn is ruled out.
+- [LaunchWindow](Coder/System/LaunchWindow.lean) handles an arbitrary ordered
+  batch of fixed successful commands. `authorized` reconstructs the prefix
+  and command **at that index**, even if labels repeat. A shell refusal
+  consumes a slot and allows later slots; Escape inside the hook cuts the
+  suffix. Native uses the live flag; the graph also samples its binding.
+- [LaunchPayment](Coder/System/LaunchPayment.lean) preserves the original
+  receipt until one posting under the reserved stamp. `source` traces a
+  command marker after reopening to a live authorized occurrence, not a
+  recovery invocation. `paid` covers both immediate and deferred accounting;
+  `passive` leaves the command results and marker order unchanged on every
+  subsequent reopen. This assumes one fresh stamp, unchanged generation and
+  successful publication. It is not a claim about remote billing.
+- [LaunchBridge](Coder/System/LaunchBridge.lean) `square` joins the two
+  levels for the singleton active-goal case with room at the preview. It
+  equates a recovered effect with reaching the full guard, and a retained
+  pending image with failed Perform. This projection **requires** stable
+  device, path, route and live host fields. It permits a saved connection
+  edit or cancellation sampled in the hook. The paired terminal fixture
+  below has no active goal and does not observe the internal guard directly.
+
+[LaunchReplay](Coder/System/LaunchReplay.lean) uses two ordered calls and
+one unpriced Responses reply (40 input including eight measured reads, no
+writes, two output, no quote). All arms have identical final usage. These
+are the predicted differences **before** the first tool-free reopen:
+
+| Window | Controller | Starts / exits | Command effects | Postings / pending |
+|---|---|---:|---|---:|
+| Unchanged, or saved selection edited under native | Both unchanged; native edits | 2 / 2 | Both in order | 1 / no |
+| Edit after pending write, before Perform | Graph | 0 / 0 | None, no pre-hook | 0 / yes |
+| Edit inside first pre-hook | Graph | 2 / 0 | First header only, second hook never entered | 1 / no |
+| Escape inside first pre-hook | Both | 1 / 0 | No header, second placeholder retained | 1 / no |
+
+The out-of-band change under a held turn is a fixture intervention, **not**
+a supported UI switch or an assertion that native ignored a live Disable.
+The replay assumes successful Git checkpoint release, hook cleanup and
+local persistence. It does not model arbitrary process failures or
+cancellation after a command has started.
+
+The [two-controller terminal test](../tests/cli/sigil_tty_guard.rs)
+`sigil_tty_guard::launch_window` stops at the checkpoint inside reservation
+and at the first pre-hook. It uses local Git, a synthetic provider and
+fixed marker commands. `ttyLaunch` matched 8 schedules × 52 fields,
+including a separate comparison after tool-free reopen. The test observes
+hook cleanup, not a proof of host process reaping. Negative controls
+include an exit inferred from a header, a second command after interruption,
+a missing measured cache read and a substituted recovery stamp.
+
 ### External permission replies and peer receipt
 
 **What did the selected agent receive?** A permission dialog is not a

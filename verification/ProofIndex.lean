@@ -311,6 +311,17 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/console/bash.rs::tools", "-", "System.CommandText.consent", "ttyOrigin"),
   ("src/shell.rs::manual", "-", "System.CommandText.dispatch", "ttyOrigin"),
   ("src/shell/policy.rs::may_share", "-", "System.CommandText.Replay.witness", "ttyOrigin"),
+  ("src/agent.rs::reserve", "-", "System.LaunchWindow.debt", "ttyLaunch"),
+  ("src/session.rs::Session::pending", "-", "System.LaunchWindow.debt", "ttyLaunch"),
+  ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.LaunchWindow.Replay.contrast", "ttyLaunch"),
+  ("src/agent/loopback.rs::Local < \\'a >::account_pending", "-", "System.LaunchWindow.debt", "ttyLaunch"),
+  ("src/program.rs::Workspace::check_paths", "-", "System.LaunchWindow.exact_gate", "ttyLaunch"),
+  ("src/program.rs::SessionProgram::check_launch", "-", "System.LaunchWindow.Replay.contrast", "ttyLaunch"),
+  ("src/agent.rs::perform", "-", "System.LaunchWindow.position", "ttyLaunch"),
+  ("src/shell.rs::execute", "-", "System.LaunchWindow.authorized", "ttyLaunch"),
+  ("src/hooks.rs::invoke", "-", "System.LaunchWindow.Replay.paired", "ttyLaunch"),
+  ("src/session.rs::Session::finish_turn", "-", "System.LaunchWindow.paid", "ttyLaunch"),
+  ("src/session.rs::Session::open_locked", "-", "System.LaunchWindow.source", "ttyLaunch"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

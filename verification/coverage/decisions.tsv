@@ -4415,6 +4415,55 @@ Coder.System.LastSlot.witnesses	L4	theorem	integration	Checks actual three-turn 
 Coder.System.LateSignal.after_post	L3	theorem	integration	Carries the posted debit through a late signal suffix to a consumed delivery slot and rejection by both engines.
 Coder.System.LateSignal.change	L3	theorem	integration	Substitutes only the new reply in an already reached session and private frame window.
 Coder.System.LateSignal.latch	L2	theorem	integration	Relates post-payment input events to the same endpoint without rewriting the recorded order of events.
+Coder.System.LaunchBridge.Fixed	L2	predicate	integration	States exactly which additional identities must remain stable outside the coarse shell guard.
+Coder.System.LaunchBridge.Stable	L2	predicate	integration	Restricts the projection to fixed live host and directory fields, allowing saved connection edits.
+Coder.System.LaunchBridge.command	L2	theorem	integration	Equates successful execution in the controlled projection with reaching the last shell guard.
+Coder.System.LaunchBridge.disk	L3	definition	integration	Runs the payment projection using the active turn receipt and its prior ledger.
+Coder.System.LaunchBridge.observed	L1	definition	integration	Projects the single ordered call from host identity samples and the post-hook cancellation point.
+Coder.System.LaunchBridge.perform	L2	theorem	integration	Equates the in-scope full Perform validation and the ordered batch guard.
+Coder.System.LaunchBridge.project	L2	theorem	integration	Derives equality of coarse and full launch checks under the remaining fixed coordinates.
+Coder.System.LaunchBridge.square	L3	theorem	integration	Joins active-goal authorization, pending retention, final effects and exactly one idempotent posting.
+Coder.System.LaunchWindow.Balanced	L3	invariant	integration	Relates original ledger, stamp identity, posting count, retained obligation and merged state.
+Coder.System.LaunchWindow.Disk	L1	type	integration	Pairs the one-stamp pending ledger with cumulative session use and local effect observations.
+Coder.System.LaunchWindow.Entry	L0	type	integration	Associates the command label with its observed slot outcome.
+Coder.System.LaunchWindow.Mark	L0	type	integration	Separates hook, command effect and post-turn observations.
+Coder.System.LaunchWindow.Outcome	L0	type	integration	Distinguishes pre-hook refusal, hook interruption, post-header refusal and successful execution.
+Coder.System.LaunchWindow.Replay.Cut	L0	type	integration	Labels the four externally supplied edit and cancellation schedules.
+Coder.System.LaunchWindow.Replay.alternate	L0	definition	integration	Changes only the saved connection label.
+Coder.System.LaunchWindow.Replay.answer	L2	definition	integration	Applies cache-aware pricing to measured usage with no rate card or quote.
+Coder.System.LaunchWindow.Replay.checkpoint	L0	definition	integration	Samples the selection just before releasing the Git barrier.
+Coder.System.LaunchWindow.Replay.contrast	L4	theorem	integration	Distinguishes equal eventual ledger totals with unequal pending histories, files and command outcomes.
+Coder.System.LaunchWindow.Replay.enabled	L2	definition	integration	Selects a fresh terminal and checks launch eligibility for the reviewed one-turn graph.
+Coder.System.LaunchWindow.Replay.file	L0	definition	integration	Encodes absent, header-only and completed output files separately.
+Coder.System.LaunchWindow.Replay.joined	L0	definition	integration	Samples the final selection after any in-hook edit.
+Coder.System.LaunchWindow.Replay.marker	L1	definition	integration	Projects graph termination separately from console status and native absence.
+Coder.System.LaunchWindow.Replay.order	L0	definition	integration	Encodes complete marker sequences and reserves zero for unclassified orders.
+Coder.System.LaunchWindow.Replay.original	L0	definition	integration	Supplies initial fixture identities at reservation.
+Coder.System.LaunchWindow.Replay.paired	L4	theorem	integration	Checks the shape, final charge and stable effects for every paired one-turn schedule.
+Coder.System.LaunchWindow.Replay.primary	L3	definition	integration	Executes the controller-specific reservation through the first console result without reopening.
+Coder.System.LaunchWindow.Replay.reserve	L2	definition	integration	Associates the measured reply with two ordered commands and the specified first-hook schedule.
+Coder.System.LaunchWindow.Replay.row	L3	definition	integration	Projects checkpoint, hook, joined and reopened observations including measured cache and posting identity.
+Coder.System.LaunchWindow.Replay.slot	L0	definition	integration	Distinguishes unfilled placeholders, successful commands and two refusal classes.
+Coder.System.LaunchWindow.Replay.status	L1	definition	integration	Distinguishes a rejected Perform from interruption and ordinary turn exhaustion.
+Coder.System.LaunchWindow.Reservation	L1	type	integration	Holds an immutable stamped receipt with the ordered batch after successful reservation.
+Coder.System.LaunchWindow.Sample	L1	type	integration	Identifies a decoded command and the pre-hook and final binding samples for one slot.
+Coder.System.LaunchWindow.audit	L1	definition	integration	Projects hook and command markers independently from file headers.
+Coder.System.LaunchWindow.authorized	L3	theorem	integration	Recovers current authority and cancellation-free prefix from a successful ordered command occurrence.
+Coder.System.LaunchWindow.batch	L2	definition	integration	Processes ordered results until interruption; a shell refusal alone does not end the batch.
+Coder.System.LaunchWindow.call	L2	definition	integration	Evaluates the two shell guard samples in order around the pre-hook interruption cut.
+Coder.System.LaunchWindow.check	L2	definition	integration	Compares projected session and workspace identities only at graph sample sites; native retains the live flag.
+Coder.System.LaunchWindow.debt	L3	theorem	integration	Classifies retained debt from the controller guard independently of shell outcomes.
+Coder.System.LaunchWindow.effects	L2	theorem	integration	Relates a command marker in the audit to an actual completed slot in the successful command profile.
+Coder.System.LaunchWindow.exact_gate	L2	theorem	integration	Characterizes launch by live permission, hook completion and both graph identity samples.
+Coder.System.LaunchWindow.finish	L3	definition	integration	Settles returned results on the live path but retains the reservation on rejected Perform.
+Coder.System.LaunchWindow.hold	L1	definition	integration	Installs a fresh pending image with no posting or tool effects.
+Coder.System.LaunchWindow.merge	L3	definition	integration	Applies the shared billing debit and session ledger transaction once to a retained image.
+Coder.System.LaunchWindow.paid	L3	theorem	integration	Proves one charge under the reserved stamp after either path, with matching price knowledge and repair count.
+Coder.System.LaunchWindow.passive	L2	theorem	integration	Proves idempotent reopening and exact preservation of slot and marker order for arbitrary input images.
+Coder.System.LaunchWindow.position	L2	theorem	integration	Reconstructs the exact decoded prefix and matching slot without assuming unique command labels.
+Coder.System.LaunchWindow.reopen	L3	definition	integration	Invokes repair only for outstanding work without any command dispatcher.
+Coder.System.LaunchWindow.run	L2	definition	integration	Admits a reserved batch only under the applicable controller guard at Perform.
+Coder.System.LaunchWindow.source	L3	theorem	integration	Traces an effect still visible after reopening to an authorized live command position before cancellation.
 Coder.System.Lease.Action	L1	type	writer	Local vocabulary for ownership, snapshots and restart attempts; no consistency assertion.
 Coder.System.Lease.Allowed	L3	predicate	writer	Relates holder authority and saved state to consistent ledger use or permitted restart.
 Coder.System.Lease.Key	L0	type	writer	Process and epoch pair, independent of writer policy.
@@ -7203,6 +7252,60 @@ Coder.System.SummarySequence.posted	L3	theorem	mixed	Maps summary settlement int
 Coder.System.SummarySequence.replay	L3	theorem	mixed	Uses retirement in the mixed history to exclude new window work and billing for an old key.
 Coder.System.SummarySequence.split	L2	theorem	mixed	Splits recursive sequence legality at the intermediate folded state without a new cross-system claim.
 Coder.System.SummarySequence.unknown	L3	theorem	mixed	An uncertain summary keeps the joint ledger unknown and closes future capped admission.
+Coder.System.TerminalRecheck.Check	L1	type	integration	Distinguishes the action grant, in-memory binding, path sample and ghost epoch at one host action.
+Coder.System.TerminalRecheck.Controls.binding	L3	theorem	integration	Tests action mismatch, agent disagreement, independent live and saved route and connection changes and final workspace checks.
+Coder.System.TerminalRecheck.Controls.boundaries	L4	theorem	integration	Contrasts cancellation polling order, valid posting after interruption, skipped shell counts, goal limit and missing permission.
+Coder.System.TerminalRecheck.Controls.contrast	L4	theorem	integration	Shows gate success with different monitor authority versus same-epoch-delta device replacement at each host or shell cut.
+Coder.System.TerminalRecheck.Controls.pending	L2	theorem	integration	Proves reachability of the common pending noncancelled session before the call.
+Coder.System.TerminalRecheck.Controls.point	L1	definition	integration	Fixes a synthetic matching WorkspaceGoal sample with distinct directory and workspace identities.
+Coder.System.TerminalRecheck.Controls.replaced	L1	definition	integration	Changes only the session directory device while keeping the inode fixed.
+Coder.System.TerminalRecheck.Controls.site	L1	definition	integration	Supplies a terminal launch and held binding independently of the native saved grant table.
+Coder.System.TerminalRecheck.Controls.stable	L1	definition	integration	Rotates the monitor and flips only the saved agent bit, holding live permission and directories fixed.
+Coder.System.TerminalRecheck.Controls.turn	L2	definition	integration	Supplies an actual dispatched session, normalized progress receipt and one command label.
+Coder.System.TerminalRecheck.Effects	L1	type	integration	Distinguishes available tail, local start, shell entry, hook stage and output header at the cut.
+Coder.System.TerminalRecheck.Grant	L0	type	integration	Encodes action grant variants including WorkspaceGoal distinct from plain Workspace.
+Coder.System.TerminalRecheck.Matches	L2	predicate	integration	Specifies exact binding equality including both device and inode, without requiring saved agent or epoch equality.
+Coder.System.TerminalRecheck.Paths	L1	type	integration	Keeps the two directory stats, path labels, canonical cwd and loaded record observations separate.
+Coder.System.TerminalRecheck.Poll	L0	type	integration	Encodes first cancellation observation within shell execution or no such observation.
+Coder.System.TerminalRecheck.Result	L0	type	integration	Names distinct upstream exclusion, host rejection, cancellation, goal stop, shell refusal and final gate cuts.
+Coder.System.TerminalRecheck.Safe	L3	invariant	integration	Requires admitted command origin, active preview, both live host validations and four path checks for a final gate.
+Coder.System.TerminalRecheck.Samples	L1	type	integration	Orders Reserve and Perform samples and two independent shell checks with late cancellation timing.
+Coder.System.TerminalRecheck.Site	L1	type	integration	Couples an ownership binding with direct route, configured connection, terminal request and idle grant history.
+Coder.System.TerminalRecheck.Tail	L0	type	integration	Separates unreserved, retained, interrupted placeholder, returned and still pre-spawn states.
+Coder.System.TerminalRecheck.Turn	L2	type	integration	Shares one session configuration, state, normalized receipt and decoded command label.
+Coder.System.TerminalRecheck.accepted	L3	definition	integration	Restricts the projection to a pending active goal and singleton Bash name under the admitted menu and frame offer.
+Coder.System.TerminalRecheck.aligned	L2	theorem	integration	Derives equality of the coarse terminal identity from the richer host validation.
+Coder.System.TerminalRecheck.cancel	L3	theorem	integration	Composes first-slot cancellation with an interrupted placeholder and admissible post of the existing receipt.
+Coder.System.TerminalRecheck.counts	L2	definition	integration	Applies Journal.record to skipped outcomes only, stopping before any potential child result.
+Coder.System.TerminalRecheck.dispatch_iff	L3	theorem	integration	Equates singleton GoalBatch dispatch eligibility to the active settlement preview once the host checks pass.
+Coder.System.TerminalRecheck.effects	L1	definition	integration	Projects each control result into its local effects without inferring a spawn or completed checkpoint.
+Coder.System.TerminalRecheck.gate_iff	L3	theorem	integration	Characterizes the exact final gate by the accepted offer, both checks, active preview, clear polls and shell bindings.
+Coder.System.TerminalRecheck.host	L2	definition	integration	Builds a ToolOrigin host from a single launch and two coarse identity samples.
+Coder.System.TerminalRecheck.initial	L2	definition	integration	Uses the held identity for the original menu and tool offer only.
+Coder.System.TerminalRecheck.join	L3	theorem	integration	Derives the integrated checked batch from accepted input and both detailed terminal validations.
+Coder.System.TerminalRecheck.launch	L2	definition	integration	Combines the real terminal live grant with device, path, canonical cwd and saved record comparisons.
+Coder.System.TerminalRecheck.monitor	L2	definition	integration	Projects the held binding, logical epoch, route and live menu into the conservative selection monitor.
+Coder.System.TerminalRecheck.moved	L3	theorem	integration	Distinguishes a changed directory before reservation from a changed directory after successful reservation.
+Coder.System.TerminalRecheck.ordered	L3	definition	integration	Runs the singleton ordered batch using the sampled ToolOrigin release, not a model-supplied grant.
+Coder.System.TerminalRecheck.paths_iff	L2	theorem	integration	Recovers the full direct terminal path and saved-record binding from the coarse grant and additional checks.
+Coder.System.TerminalRecheck.pin	L1	definition	integration	Projects the held session, directory and workspace inodes and connection into TerminalGuard.Identity.
+Coder.System.TerminalRecheck.projection	L3	theorem	integration	Recovers an explicit tools-on ownership grant from a valid sample on the held binding.
+Coder.System.TerminalRecheck.refusal	L3	theorem	integration	Proves shell refusal can follow checked dispatch and produce a local tool count without a Bash count.
+Coder.System.TerminalRecheck.rejected	L3	theorem	integration	Characterizes each pre-start tail by the first rejected host check or a later cancellation poll.
+Coder.System.TerminalRecheck.renew	L1	definition	integration	Rotates a ghost epoch and permits a saved-bit rewrite without changing live terminal fields.
+Coder.System.TerminalRecheck.replace_iff	L3	theorem	integration	Characterizes retained-reservation validation failure under a rotated epoch and arbitrary second directory sample.
+Coder.System.TerminalRecheck.rotation	L3	theorem	integration	Proves equal-policy Ownership rotation changes logical authority but preserves the sampled terminal result.
+Coder.System.TerminalRecheck.run	L3	definition	integration	Orders the two host actions, first tool poll, goal preview and shell stages without postulating an epoch gate.
+Coder.System.TerminalRecheck.safe	L3	theorem	integration	Recovers actual ToolOrigin command provenance and all matching sampled bindings at the final gate.
+Coder.System.TerminalRecheck.same_iff	L3	theorem	integration	Equates conservative authority identity with epoch equality for two successfully validated samples.
+Coder.System.TerminalRecheck.sampled	L2	definition	integration	Uses the actual Reserve and Perform observations as the ToolOrigin comparison inputs.
+Coder.System.TerminalRecheck.seen	L1	definition	integration	Projects observed saved session, directories and connection to the coarse labels checked by TerminalGuard.
+Coder.System.TerminalRecheck.shell	L2	definition	integration	Checks shell cancellation and both launch validations around the hook and log stages.
+Coder.System.TerminalRecheck.shell_cut	L3	theorem	integration	Identifies the first failed path check after the accepted and eligible command enters shell dispatch.
+Coder.System.TerminalRecheck.shell_iff	L2	theorem	integration	Equates final shell guard success with both complete path matches and clear cancellation samples.
+Coder.System.TerminalRecheck.tally	L2	theorem	integration	Proves skipped results contribute one tool and no Bash count and that the observer respects stage ordering.
+Coder.System.TerminalRecheck.validate	L2	definition	integration	Checks the action grant and live borrowed session fields in addition to the terminal path validator.
+Coder.System.TerminalRecheck.validated	L2	theorem	integration	Characterizes exact WorkspaceGoal validation by in-memory agreement and complete launch checks.
 Coder.System.ToolOrigin.Controls.terminal	L1	definition	integration	Constructs a reviewed terminal selection for the fixture owner and limit with arbitrary saved native grants and idle choices.
 Coder.System.ToolOrigin.Controls.witness	L4	theorem	integration	Contrasts goal-only acceptance and refusal with a checked workspace launch, stale samples, frame loss and one reachable terminal posting.
 Coder.System.ToolOrigin.Host	L2	type	integration	Keeps host launch, menu, declaration and binding observations separate from decoded model calls.
@@ -8394,6 +8497,7 @@ Coder.traceResume	L0	definition	uniform	Encodes two list deltas under repeated c
 Coder.trajectoryEvidence	L1	definition	uniform	Exports the evidence validation matrix without establishing archive integrity.
 Coder.transcript	L1	definition	uniform	Chooses pending rows and scans the transcript under supplied interruption masks.
 Coder.trialCustody	L4	definition	integration	Project the two four-policy scripts and the cross-batch refusal and publication checks.
+Coder.ttyLaunch	L3	definition	integration	Enumerates native and graph histories for unchanged, checkpoint, hook and Escape cuts.
 Coder.ttyOrigin	L3	definition	integration	Exports paired command-origin predictions for native and reviewed graph terminals.
 Coder.uniqueUsage	L2	definition	uniform	Accumulates import totals through repeated counters, a carried last entry and revised per-message usage.
 Coder.unusable	L3	definition	uniform	Feeds main-call measurement and cost availability into subsequent spending and prompt admission.

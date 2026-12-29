@@ -104,6 +104,45 @@ end SourceCheck
 -- module-wide trust check above also covers all unlisted theorems.
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.TerminalRecheck.paths_iff,
+  ``System.TerminalRecheck.validated,
+  ``System.TerminalRecheck.aligned,
+  ``System.TerminalRecheck.shell_iff,
+  ``System.TerminalRecheck.join,
+  ``System.TerminalRecheck.dispatch_iff,
+  ``System.TerminalRecheck.gate_iff,
+  ``System.TerminalRecheck.safe,
+  ``System.TerminalRecheck.tally,
+  ``System.TerminalRecheck.rejected,
+  ``System.TerminalRecheck.moved,
+  ``System.TerminalRecheck.projection,
+  ``System.TerminalRecheck.same_iff,
+  ``System.TerminalRecheck.rotation,
+  ``System.TerminalRecheck.replace_iff,
+  ``System.TerminalRecheck.cancel,
+  ``System.TerminalRecheck.refusal,
+  ``System.TerminalRecheck.shell_cut,
+  ``System.TerminalRecheck.Controls.pending,
+  ``System.TerminalRecheck.Controls.contrast,
+  ``System.TerminalRecheck.Controls.boundaries,
+  ``System.TerminalRecheck.Controls.binding,
+  ``System.LaunchWindow.exact_gate,
+  ``System.LaunchWindow.position,
+  ``System.LaunchWindow.authorized,
+  ``System.LaunchWindow.effects,
+  ``System.LaunchWindow.passive,
+  ``System.LaunchWindow.debt,
+  ``System.LaunchWindow.paid,
+  ``System.LaunchWindow.source,
+  ``System.LaunchWindow.Replay.paired,
+  ``System.LaunchWindow.Replay.contrast,
+  ``System.LaunchBridge.project,
+  ``System.LaunchBridge.perform,
+  ``System.LaunchBridge.command,
+  ``System.LaunchBridge.square]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.Authority.LiveChoice.last,
   ``System.Authority.LiveChoice.dispatch,
   ``System.Authority.PeerReplay.PeerSource.lastCut,
@@ -2797,6 +2836,9 @@ private partial def reachesPricing (env : Environment) (n : Name) : StateM NameS
 run_cmd Lean.Elab.Command.liftCoreM do
   let env ← getEnv
   let economic := [``Accounting.pricedCall, ``Pricing.call, ``Pricing.flat_rate,
+    ``System.LaunchWindow.Replay.answer, ``System.LaunchWindow.Replay.reserve,
+    ``System.LaunchWindow.Replay.primary, ``System.LaunchWindow.Replay.row, ``ttyLaunch,
+    ``System.LaunchWindow.Replay.paired, ``System.LaunchWindow.Replay.contrast,
     ``System.EditorWitness.held, ``System.EditorWitness.cut, ``System.EditorWitness.job,
     ``System.EditorWitness.final, ``System.EditorWitness.larger, ``System.EditorWitness.joined,
     ``System.EditorWitness.order, ``System.EditorWitness.cache,
