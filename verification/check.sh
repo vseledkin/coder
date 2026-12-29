@@ -1110,6 +1110,16 @@ reject_changed_observation goalConfirmation 'discarding approved prior spending'
 reject_changed_observation goalConfirmation 'suppressing approved launch' 's/1,0,3,1,0,0,1,55,0,1,1,4,3,27,55,2,3/1,0,3,1,0,0,0,55,0,1,1,4,3,27,55,2,3/'
 reject_changed_observation goalConfirmation 'using consent as a cap bypass' 's/1,1,3,1,1,1,0,0,0,0,0,1,2,27,100,1,1/1,1,3,1,0,1,0,0,0,0,0,1,2,27,100,1,1/'
 reject_changed_observation goalConfirmation 'erasing prior units on denial' 's/0,1,3,1,1,1,0,0,0,0,0,1,2,27,100,1,1/0,1,3,1,1,1,0,0,0,0,0,1,2,0,100,1,1/'
+reject_changed_observation goalWindowUnknown 'dropping paid prefix on absent usage' 's/0,100,1,0,2,0,0,3,0,0,0,0,3,1,27,2,0,0,1,100,80,5,7,3,1,27,2,0,0,1,100,80,5,7/0,100,1,0,2,0,0,3,0,0,0,0,3,1,0,2,0,0,1,100,80,5,7,3,1,27,2,0,0,1,100,80,5,7/'
+reject_changed_observation goalWindowUnknown 'fabricating completion despite missing usage' 's/1,100,1,0,2,0,1,3,0,0,0,0,3,1,27,2,0,0,1,100,80,5,7,3,1,27,2,0,0,1,100,80,5,7/1,100,1,0,2,0,1,2,0,0,0,0,3,1,27,2,0,0,1,100,80,5,7,3,1,27,2,0,0,1,100,80,5,7/'
+reject_changed_observation goalWindowUnknown 'continuing past usage limit' 's/0,100,1,1,2,0,0,0,0,0,0,0,3,1,27,2,0,0,1,100,80,5,7,3,1,27,2,0,0,1,100,80,5,7/0,100,1,1,3,0,0,0,0,0,0,0,3,1,27,2,0,0,1,100,80,5,7,3,1,27,2,0,0,1,100,80,5,7/'
+reject_changed_observation goalWindowUnknown 'filling missing usage with measured zero' 's/1,100,1,1,2,0,1,0,0,0,0,0,3,1,27,2,0,0,1,100,80,5,7,3,1,27,2,0,0,1,100,80,5,7/1,100,1,1,2,0,1,0,0,1,0,0,3,1,27,2,0,0,1,100,80,5,7,3,1,27,2,0,0,1,100,80,5,7/'
+reject_changed_observation goalWindowUnknown 'omitting a valid continuation' 's/0,0,1,1,3,1,0,0,0,0,0,0,1,1,27,2,0,0,1,100,80,5,7,2,1,60,3,0,0,5,200,160,10,20/0,0,1,1,3,0,0,0,0,0,0,0,1,1,27,2,0,0,1,100,80,5,7,2,1,60,3,0,0,5,200,160,10,20/'
+reject_changed_observation goalWindowUnknown 'restoring price knowledge on a later charge' 's/1,0,1,1,3,1,1,0,0,0,0,0,1,1,27,2,0,0,1,100,80,5,7,2,1,60,3,0,0,5,200,160,10,20/1,0,1,1,3,1,1,0,0,0,0,0,1,1,27,2,0,0,1,100,80,5,7,2,1,60,3,0,1,5,200,160,10,20/'
+reject_changed_observation goalWindowUnknown 'clearing sticky estimate after later measurement' 's/0,0,1,1,3,1,0,0,0,0,0,0,1,1,27,2,0,0,1,100,80,5,7,2,1,60,3,0,0,5,200,160,10,20/0,0,1,1,3,1,0,0,0,0,0,0,1,1,27,2,0,0,1,100,80,5,7,2,0,60,3,0,0,5,200,160,10,20/'
+reject_changed_observation goalWindowUnknown 'discarding later measured spending' 's/1,0,1,1,3,1,1,0,0,0,0,0,1,1,27,2,0,0,1,100,80,5,7,2,1,60,3,0,0,5,200,160,10,20/1,0,1,1,3,1,1,0,0,0,0,0,1,1,27,2,0,0,1,100,80,5,7,2,1,60,3,0,0,1,200,160,10,20/'
+reject_changed_observation goalWindowUnknown 'charging the cached portion twice' 's/0,100,0,1,3,1,0,0,1,1,1,2,1,0,58,2,1,1,3,200,160,10,18,2,0,91,3,1,1,7,300,240,15,31/0,100,0,1,3,1,0,0,1,1,1,2,1,0,58,2,1,1,3,200,160,10,18,2,0,331,3,1,1,7,300,240,15,31/'
+reject_changed_observation goalWindowUnknown 'dropping the first tool charge' 's/1,100,0,0,2,0,1,2,1,1,1,2,2,0,58,2,1,1,3,200,160,10,18,2,0,58,2,1,1,3,200,160,10,18/1,100,0,0,2,0,1,2,1,1,1,2,2,0,58,2,1,1,2,200,160,10,18,2,0,58,2,1,1,3,200,160,10,18/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

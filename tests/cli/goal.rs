@@ -3006,3 +3006,358 @@ fn goal_confirmation() {
     }
     design::observe("goalConfirmation.json", &rows);
 }
+
+const UNKNOWN_OBJECTIVE: &str = "inspect the usage window";
+
+fn unknown_status(goal: &Value) -> u64 {
+    match goal["status"].as_str() {
+        Some("active") => 1,
+        Some("complete") => 2,
+        Some("usage_limited") => 3,
+        _ => panic!("unexpected goal status in usage window"),
+    }
+}
+
+// Cents are the recorded subtotal, not a known total when cost_known is false.
+fn unknown_snapshot(meta: &Value, budget: Option<u64>) -> [u64; 11] {
+    let goal = &meta["thread_goal"];
+    assert_eq!(goal["objective"], UNKNOWN_OBJECTIVE);
+    assert_eq!(goal.get("token_budget"), Some(&json!(budget)));
+    assert_eq!(meta["turn"], meta["model_calls"]);
+    assert!(meta["billing_receipt"].is_null());
+    let usd = meta["cost_usd"].as_f64().unwrap();
+    let cents = (usd * 100.0).round() as u64;
+    assert_eq!(usd, cents as f64 / 100.0);
+    [
+        unknown_status(goal),
+        goal["estimated"].as_bool().unwrap().into(),
+        goal["tokens_used"].as_u64().unwrap(),
+        meta["model_calls"].as_u64().unwrap(),
+        meta["usage_complete"].as_bool().unwrap().into(),
+        meta["cost_known"].as_bool().unwrap().into(),
+        cents,
+        meta["input_tokens"].as_u64().unwrap(),
+        meta["cached_tokens"].as_u64().unwrap(),
+        meta["cache_write_tokens"].as_u64().unwrap(),
+        meta["output_tokens"].as_u64().unwrap(),
+    ]
+}
+
+fn unknown_post(f: &Fixture, wire: &mut Vec<Value>) -> Request {
+    let req = pending_goal_request(f, wire);
+    let packet = wire.last().unwrap();
+    assert_eq!(packet["store"], false);
+    assert_eq!(packet["model"], "local");
+    for key in ["prompt_cache_key", "instructions", "tools"] {
+        assert!(packet[key] == wire[0][key]);
+    }
+    assert_eq!(packet["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(packet["tools"][0]["name"], "get_goal");
+    assert_eq!(packet["tools"][1]["name"], "update_goal");
+    assert!(*packet["input"].as_array().unwrap() == lifecycle_input(lifecycle_items(f)));
+    req
+}
+
+fn unknown_preview(result: &Value, id: &str, meta: &Value) -> u64 {
+    assert_eq!(result["type"], "function_call_output");
+    assert_eq!(result["call_id"], id);
+    let preview: Value = serde_json::from_str(result["output"].as_str().unwrap()).unwrap();
+    let goal = &meta["thread_goal"];
+    for key in [
+        "objective",
+        "status",
+        "tokens_used",
+        "estimated",
+        "token_budget",
+    ] {
+        assert_eq!(preview.get(key), goal.get(key));
+    }
+    let room = goal["token_budget"]
+        .as_u64()
+        .map(|cap| cap - goal["tokens_used"].as_u64().unwrap());
+    assert_eq!(preview.get("remaining_tokens"), Some(&json!(room)));
+    unknown_status(&preview)
+}
+
+fn unknown_case(graph: bool, budget: Option<u64>, missing: bool, progress: bool) -> Vec<u64> {
+    let f = setup();
+    let mut args = vec!["--max-turns", "4", "--timeout-s", "12"];
+    if graph {
+        args.extend(["--session-program", GRAPH]);
+    } else {
+        args.extend(["--context-policy", "full"]);
+    }
+    let option = budget.map_or(String::new(), |cap| format!("--budget {cap} "));
+    let command = format!("/goal {option}{UNKNOWN_OBJECTIVE}");
+    let child = plain(&f, &args, &command);
+    let mut wire = Vec::new();
+    let first = unknown_post(&f, &mut wire);
+    let initial_meta = metadata(&f);
+    assert_eq!(initial_meta["thread_goal"]["tokens_used"], 0);
+    assert_eq!(initial_meta["model_calls"], 0);
+    let get = json!({"type":"function_call","name":"get_goal","call_id":"read","arguments":"{}"});
+    let mut read = measured(json!({"status":"completed","output":[get]}));
+    read["usage"]["cost_usd"] = json!(0.01);
+    reply(first, 200, read);
+
+    let second = unknown_post(&f, &mut wire);
+    let one = metadata(&f);
+    assert_eq!(
+        unknown_snapshot(&one, budget),
+        [1, 0, 27, 1, 1, 1, 1, 100, 80, 5, 7]
+    );
+    let initial = wire[0]["input"].as_array().unwrap();
+    assert_eq!(initial.len(), 1);
+    let prompt = initial[0]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(initial[0]["role"], "user");
+    assert!(prompt.starts_with(&format!(
+        "Pursue this session goal: {UNKNOWN_OBJECTIVE}\n\n"
+    )));
+    assert_eq!(prompt.contains("Token budget:"), budget.is_some());
+    if let Some(cap) = budget {
+        assert!(prompt.ends_with(&format!("Token budget: {cap}; remaining: {cap}.")));
+    }
+    let window = wire[1]["input"].as_array().unwrap();
+    let Some([call, result]) = window.strip_prefix(initial.as_slice()) else {
+        panic!("tool reply must stay in goal turn one")
+    };
+    assert!(*call == get);
+    assert_eq!(unknown_preview(result, "read", &one), 1);
+
+    let part = text("first check finished");
+    let mut answer = if progress {
+        measured(part.clone())
+    } else {
+        update("finish", "complete")
+    };
+    if missing {
+        answer.as_object_mut().unwrap().remove("usage").unwrap();
+        assert!(answer.get("usage").is_none());
+    } else {
+        answer["usage"]["output_tokens"] = json!(11);
+        answer["usage"]["cost_usd"] = json!(0.02);
+    }
+    reply(second, 200, answer);
+
+    // No spending cap. A token budget gates incomplete usage; absent that
+    // budget a visible answer still continues, even with unknown spending.
+    let follows = progress && !(missing && budget.is_some());
+    let held = if follows {
+        let third = unknown_post(&f, &mut wire);
+        let two = metadata(&f);
+        let input = wire[2]["input"].as_array().unwrap();
+        let Some([message, note]) =
+            input.strip_prefix(wire[1]["input"].as_array().unwrap().as_slice())
+        else {
+            panic!("expected progress and one continuation")
+        };
+        assert!(*message == part["output"][0]);
+        assert_eq!(note["role"], "developer");
+        let suffix = budget.map_or(String::new(), |cap| {
+            format!("Token budget: {cap}; remaining: {}.", cap - 58)
+        });
+        assert_eq!(
+            note["content"][0]["text"],
+            format!(
+                "[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. {suffix}"
+            )
+        );
+        let mut close = update("finish", "complete");
+        close["usage"]["output_tokens"] = json!(13);
+        close["usage"]["cost_usd"] = json!(0.04);
+        reply(third, 200, close);
+        Some(two)
+    } else {
+        None
+    };
+    let stdout = blocker_exit(&f, child);
+    let after = metadata(&f);
+    let two = held.as_ref().unwrap_or(&after);
+    let midpoint = unknown_snapshot(two, budget);
+    let final_state = unknown_snapshot(&after, budget);
+    let limited = missing && budget.is_some();
+    let state = if limited {
+        3
+    } else if progress {
+        1
+    } else {
+        2
+    };
+    assert_eq!(
+        midpoint,
+        if missing {
+            [state, 1, 27, 2, 0, 0, 1, 100, 80, 5, 7]
+        } else {
+            [state, 0, 58, 2, 1, 1, 3, 200, 160, 10, 18]
+        }
+    );
+    assert_eq!(
+        final_state,
+        match (follows, missing) {
+            (false, _) => midpoint,
+            (true, true) => [2, 1, 60, 3, 0, 0, 5, 200, 160, 10, 20],
+            (true, false) => [2, 0, 91, 3, 1, 1, 7, 300, 240, 15, 31],
+        }
+    );
+    assert!(stdout.contains(if limited {
+        "Goal · usage limited"
+    } else {
+        "Goal · complete"
+    }));
+    assert_eq!(stdout.contains("usage estimated or incomplete"), missing);
+    assert_eq!(after["bash_calls"], 0);
+    assert!(
+        !session(&f)
+            .join(".state/pending.json")
+            .try_exists()
+            .unwrap()
+    );
+    let items = lifecycle_input(lifecycle_items(&f));
+    let tail = items
+        .strip_prefix(wire.last().unwrap()["input"].as_array().unwrap().as_slice())
+        .unwrap();
+    let tool_status = if progress && !follows {
+        assert_eq!(tail, part["output"].as_array().unwrap().as_slice());
+        0
+    } else {
+        let [call, result] = tail else {
+            panic!("missing final tool pair")
+        };
+        assert!(*call == update("finish", "complete")["output"][0]);
+        let code = unknown_preview(result, "finish", &after);
+        if progress { 0 } else { code }
+    };
+    let log = pending_goal_log(&f);
+    let mut order = vec![
+        "session",
+        "user",
+        "model_call",
+        "tool_start",
+        "tool_end",
+        "usage",
+        "model_call",
+    ];
+    if progress {
+        order.extend(["assistant", "usage"]);
+    }
+    if follows {
+        order.extend(["goal_continuation", "model_call"]);
+    }
+    if !progress || follows {
+        order.extend(["tool_start", "tool_end", "usage"]);
+    }
+    if graph {
+        order.push("sigil_graph");
+    }
+    order.push("result");
+    let kinds: Vec<_> = log.iter().map(|e| e["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, order);
+    assert_eq!(log[1]["recall_text"], command);
+    assert!(log[1]["text"] == wire[0]["input"][0]["content"][0]["text"]);
+    assert_eq!(log[0]["resumed"], false);
+    assert_eq!(log[1]["queued"], false);
+    assert_eq!(log[1]["steered"], false);
+    if progress {
+        assert_eq!(log[7]["text"], "first check finished");
+    }
+    for (i, event) in log.iter().filter(|e| e["type"] == "model_call").enumerate() {
+        assert_eq!(event["turn"], i + 1);
+    }
+    assert_eq!(log[3]["name"], "get_goal");
+    assert_eq!(log[3]["args"], "{}");
+    assert!(log[3]["call_id"] == "read" && log[4]["call_id"] == "read");
+    assert!(log[4]["result"] == items[2]["output"]);
+    let ends: Vec<_> = log.iter().filter(|e| e["type"] == "tool_end").collect();
+    assert_eq!(after["tool_calls"], ends.len());
+    if ends.len() == 2 {
+        assert!(
+            ends[1]["call_id"] == "finish" && ends[1]["result"] == items.last().unwrap()["output"]
+        );
+    }
+    let usage: Vec<_> = log.iter().filter(|e| e["type"] == "usage").collect();
+    assert_eq!(usage.len(), wire.len());
+    let mut stamps = Vec::new();
+    for (i, e) in usage.iter().enumerate() {
+        let stamp = e["billing_id"].as_str().unwrap();
+        assert!(!stamp.is_empty() && !stamps.contains(&stamp));
+        stamps.push(stamp);
+        let known = !missing || i != 1;
+        assert_eq!(e["turn"], i + 1);
+        for key in ["usage_complete", "cache_measured", "cost_known"] {
+            assert_eq!(e[key], known);
+        }
+        for (key, value) in [
+            ("input_tokens", 100),
+            ("cached_tokens", 80),
+            ("cache_write_tokens", 5),
+            ("output_tokens", [7, 11, 13][i]),
+        ] {
+            assert_eq!(e[key], if known { value } else { 0 });
+        }
+        if known {
+            assert_eq!(e["cost_usd"], [0.01, 0.02, 0.04][i]);
+            assert_eq!(e["provider_cost_usd"], e["cost_usd"]);
+        } else {
+            assert_eq!(e.get("cost_usd"), Some(&Value::Null));
+            assert!(e.get("provider_cost_usd").is_none());
+        }
+    }
+    assert!(one["last_billing_id"] == stamps[0] && two["last_billing_id"] == stamps[1]);
+    assert!(after["last_billing_id"] == *stamps.last().unwrap());
+    let result = log.last().unwrap();
+    assert_eq!(result["status"], "done");
+    for key in [
+        "model_calls",
+        "cost_known",
+        "cost_usd",
+        "usage_complete",
+        "input_tokens",
+        "cached_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+    ] {
+        assert_eq!(result["usage"][key], after[key]);
+    }
+    let exits = log
+        .iter()
+        .filter(|e| e["type"] == "sigil_graph" && e["exit"] == "success")
+        .count();
+    assert_eq!(exits, usize::from(graph));
+    let notes = log
+        .iter()
+        .filter(|e| e["type"] == "goal_continuation")
+        .count();
+    let u = usage[1];
+    let mut row = vec![
+        graph.into(),
+        budget.unwrap_or_default(),
+        missing.into(),
+        progress.into(),
+        wire.len() as u64,
+        notes as u64,
+        exits as u64,
+        tool_status,
+        u["cache_measured"].as_bool().unwrap().into(),
+        u["usage_complete"].as_bool().unwrap().into(),
+        u["cost_known"].as_bool().unwrap().into(),
+        (u["cost_usd"].as_f64().unwrap_or_default() * 100.0).round() as u64,
+    ];
+    row.extend(midpoint);
+    row.extend(final_state);
+    row
+}
+
+#[test]
+fn goal_window_unknown() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for budget in [Some(100), None] {
+            for missing in [false, true] {
+                for progress in [false, true] {
+                    rows.push(unknown_case(graph, budget, missing, progress));
+                }
+            }
+        }
+    }
+    design::observe("goalWindowUnknown.json", &rows);
+}

@@ -229,6 +229,12 @@ def contracts(verification, indexes, sources):
     return symbols, domains, expected, levels
 
 
+# No fallback to module-level attribution after the declaration review.
+# A new production file in a completed subtree requires its own owners too.
+REVIEWED = re.compile(r'^(?:src/(?:agent|console|control|goal|program)(?:\.rs$|/)|'
+                      r'crates/(?:coder-scope|scope-window)/|voice/)')
+
+
 def rust(rows, roots, sources, args):
     paths = modules(roots, sources)
     symbols, domains, bindings, levels = contracts(args.verification, args.indexes, sources)
@@ -285,6 +291,9 @@ def rust(rows, roots, sources, args):
                 rows.append(Row(kind, 'workspace', **base, owner=owner, entry=entry, effect=effect,
                                 evidence='source-note', gap='manual boundary; not execution evidence'))
         require(not links or owner not in ('unknown', '-'), f'missing replay owner: {symbol}')
+        if REVIEWED.match(path) and not links:
+            require(all(v == v.strip() and v not in ('unknown', '-') for v in (owner, entry, effect)),
+                    f'missing individual source review: {symbol}')
         if not links:
             rows.append(Row('function', 'workspace', **base, owner=owner,
                             entry=entry, effect=effect,

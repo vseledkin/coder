@@ -194,6 +194,65 @@ The proof assumes correct grouping and normalized measured receipts, no
 shell grant, no lost transport outcome and no interleaved storage failure.
 The predictions exercise a particular schedule, not general Rust refinement.
 
+### Missing usage inside a goal turn
+
+A `get_goal` response and a subsequent answer can share a logical turn, but
+both incur ledger entries. Consider 27 units followed by a completion with no
+usage and a budget of 100. Passing just `some 27` to settlement allows
+completion. Passing just `none` stops the goal but loses 27 units.
+[UnknownWindow](Coder/System/UnknownWindow.lean) `single_iff`, `impossible`
+and `Demo.counterexample` show why one optional amount cannot represent this
+case. `commit` instead installs the paid prefix under the same pending key,
+then settles the actual last receipt with its batch decision. This is an
+explicit intermediate state, not a silent single-reply transition.
+
+* [Physical](Coder/System/Physical.lean) rechecks activity, spending and the
+  supplied enable signal before **each** send. `Valid` couples ledger balance
+  to the outstanding obligation. `history`, `conserved` and `no_repost`
+  order the sends and debits with at most one unpaid tail, using both the
+  turn key and physical serial. A stop while owing a reply is refused; closing
+  a ready window does not itself change a goal to paused. A matching callback
+  models the normalized response, not its authenticity.
+* [Posting](Coder/System/Posting.lean) `settle` derives legality from the
+  dispatch log and a closing post. `missing` retains the paid prefix and
+  retires the key. Under the valid active-goal and budget premises, every
+  earlier reading must be present: a prior gap would already have stopped
+  work. `Demo.path` includes stale and duplicate callbacks, overlapping
+  requests and refusal before admission. `Demo.capped` denies the second
+  request at equality even after a successful tool reply.
+* [MultiWindow](Coder/System/MultiWindow.lean) composes command, ordinary
+  usage and proposed turn histories. `ledger`, `until_start` and `replay`
+  cover the session ledger, stopped intervals and retired keys. A refused
+  proposal is **not** an unbilled real attempt. `Demo.segmentation` shows that
+  legal packets alone do not determine where a turn ends.
+* [SettledTurns](Coder/System/SettledTurns.lean) retains the input and outcome
+  of every physical attempt. `project_turn` derives the accepted job from a
+  dispatch and an execution ending in a matching post that closes the turn;
+  `no_short` excludes an intermediate tool reply that leaves the goal active.
+  `history` proves validity, unique retired turn keys, exact ordered session
+  debits and independent usage and price completeness over arbitrary such
+  schedules. `Witness.schedule` reaches usage limitation and a denied dispatch.
+  The opening estimate flag is supplied per segment. Sticky bill completeness
+  is proved across turns; continuity of the separate estimate flag across
+  turns is exercised in the replay, not required by `Schedule`.
+
+[WindowReplay](Coder/System/WindowReplay.lean) predicts `goalWindowUnknown`.
+[The CLI fixture](../tests/cli/goal.rs) `goal::goal_window_unknown` samples
+saved metadata at the next held POST or exit and checks journal order, IDs,
+previews, reminders and wire inputs. Both Full controllers, with/without a
+100-unit budget, measured/absent second usage and completion/progress give
+16 histories. With a budget the missing reading leaves 27 and stops even on
+completion. Without a budget or cost cap, progress can reach a third measured
+reply: the subtotal becomes 60 units and five cents, **not** a known total.
+The fully measured comparison reaches 91 and seven cents. Ten mutations
+challenge missing evidence, early completion, extra or missing requests,
+dropped charges, cache accounting and restored certainty.
+
+Scope: serialized command boundaries, successful local persistence, normalized
+nonstreaming replies, supplied provider charges and nonsaturating arithmetic.
+No general HTTP retry grouping, provider truth, durable intermediate image,
+concurrent edits, transport abandonment or implementation-wide refinement.
+
 ### Interactive replacement and spending
 
 [Confirmation](Coder/System/Confirmation.lean) starts the two-row selector

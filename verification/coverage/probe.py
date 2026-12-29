@@ -53,7 +53,7 @@ def verify(text):
     check(len(functions) == len(keys) + len(linked) - len({(r['subject'], r['guard']) for r in linked}),
           'unexpected function multiplicity')
     check({r['receipt'] for r in linked if r['subject'] == ACCOUNT} ==
-          {'goalRecovery', 'goalCacheEvidence', 'goalLifecycle'}, 'shared declaration')
+          {'goalRecovery', 'goalCacheEvidence', 'goalLifecycle', 'goalWindowUnknown'}, 'shared declaration')
     check(all(r['theorem'] == '-' and r['level'] == '-' and r['receipt'] == '-'
               for r in rows if r['evidence'] != 'replay-link'), 'evidence leaked to unlinked rows')
     check({r['target'] for r in rows if r['kind'] in ('bin', 'lib')} == {
@@ -155,6 +155,8 @@ def exercise(directory, indexes):
            'duplicate declaration: ' + RUN)
     mutate('missing unreviewed row', index, lambda s: '\tsrc/main.rs::main\t' in s, drop,
            'index coverage mismatch: src/main.rs::main')
+    mutate('lost usage window receipt', index, lambda s: ACCOUNT in s and 'goalWindowUnknown' in s, drop,
+           'index coverage mismatch: ' + ACCOUNT)
     mutate('lost lifecycle receipt', index, lambda s: ACCOUNT in s and 'goalLifecycle' in s, drop,
            'index coverage mismatch: ' + ACCOUNT)
     mutate('lost second receipt', index, lambda s: ACCOUNT in s and 'goalCacheEvidence' in s, drop,
@@ -173,6 +175,16 @@ def exercise(directory, indexes):
            'wrong test owner: systemGoalHistory')
     mutate('missing replay state owner', 'owners.tsv', lambda s: '\t'+RUN+'\t' in s, drop,
            'missing replay owner: ' + RUN)
+    for symbol in ('src/agent/context.rs::Memory::project', 'crates/coder-scope/src/browser.rs::Browser::draw'):
+        mutate('missing individual review: ' + symbol, 'owners.tsv',
+               lambda s: '\t'+symbol+'\t' in s, drop, 'missing individual source review: ' + symbol)
+    # The native call sits inside ensure!, outside the lexical call visitor.
+    mutate('lost macro-hidden inference', 'owners.tsv',
+           lambda s: '\tvoice/src/isolation/graph.rs::Network::run\t' in s,
+           drop, 'missing individual source review: voice/src/isolation/graph.rs::Network::run')
+    mutate('socket write confused with queue', 'owners.tsv',
+           lambda s: '\tsrc/coderscope/terminal/link.rs::send\t' in s,
+           lambda s: s.replace('Relay socket', 'Link stack and output channel'), 'summary drift', *locked)
     mutate('missing adapter masked as unknown', 'owners.tsv', lambda s: '\tsrc/acp.rs::serve\t' in s,
            drop, 'summary drift', *locked)
     mutate('removed operational script', 'matrix.tsv', lambda s: '\tscripts/mbx-cargo\t' in s,

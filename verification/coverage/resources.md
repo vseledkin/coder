@@ -12,7 +12,7 @@ UTF-8, header, literal tabs, one resource partition per line. Split list fields 
 
 [Joint edges](joint.tsv) pairs individual producer decisions with downstream effects or refusals. Each row specifies the model hypotheses, theorem(s), exact Rust test and receipt, and residual gap. [The checker](boundaries.py) requires the declarations and ordered receipt owner to belong to that resource and pins the reviewed associations. Membership does not prove that two projections agree. For example, `providerSwitch` changes credentials **between** requests, not in a retry, and `sigilEditorHook` joins a refusal to a skipped write, not arbitrary subprocess behavior. The editor's busy control does not establish terminal writer epochs.
 
-These 32 mappings include Scope closure, delivery and headless execution, and the direct-route change after peer reconnect. Nine still lack a paired **core** theorem in the map: snapshot, offline, fixture, trial, harbor, candidate, installed, evidence and desktop. Standalone Python and benchmark captures must be reviewed on their own terms; do not substitute a similar core name. Other mapped resources also have open edges.
+These 33 mappings include Scope closure, delivery and headless execution, and the direct-route change after peer reconnect. Nine still lack a paired **core** theorem in the map: snapshot, offline, fixture, trial, harbor, candidate, installed, evidence and desktop. Standalone Python and benchmark captures must be reviewed on their own terms; do not substitute a similar core name. Other mapped resources also have open edges.
 
 ## Joint witnesses to inspect
 
