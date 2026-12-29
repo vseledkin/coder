@@ -3320,6 +3320,14 @@ Coder.System.Fork.split	L1	definition	integration	Project branch interleavings t
 Coder.System.Fork.stamped	L1	definition	integration	Accumulate once per fresh id and count successful normalized postings.
 Coder.System.Fork.statistics	L3	theorem	integration	Join local ledger counts to the global report with separate stamp freshness.
 Coder.System.Fork.total	L2	theorem	integration	Accumulate once per fresh id and count successful normalized postings.
+Coder.System.FreshPair.ask	L0	definition	integration	Name a dispatch attempt subject to the local spending gate.
+Coder.System.FreshPair.begin_run	L3	theorem	integration	Derive successful fresh creation and first dispatch from spending, command bounds and launch permission.
+Coder.System.FreshPair.continue_run	L3	theorem	integration	Simulate the two reply settlements and the intervening send in the lifecycle ledger.
+Coder.System.FreshPair.create	L1	definition	integration	Form a fresh objective command with a measured text length.
+Coder.System.FreshPair.id	L0	definition	integration	Keep local command sequence numbers separate from controller visits.
+Coder.System.FreshPair.joined	L3	theorem	integration	Match the released writer to a reachable fresh-command history with permanent rejection of both late replies.
+Coder.System.FreshPair.joint	L1	definition	integration	Select lifecycle and lifetime ledger fields after new goal issuance.
+Coder.System.FreshPair.post	L1	definition	integration	Associate an arbitrary normalized reply with its local turn.
 Coder.System.GoalBatch.Batch	L1	type	confirmed	Accumulator for pending goal request, launched shells, reads and rejections.
 Coder.System.GoalBatch.Call	L1	type	confirmed	Local batch instruction alphabet includes goal reads and updates, shell requests and invalid entries.
 Coder.System.GoalBatch.Closed	L3	invariant	confirmed	Maintained after a stop: the batch request is nonprogress and its goal settlement preview stays inactive.
@@ -4039,6 +4047,85 @@ Coder.System.Observe.shown_bound	L2	theorem	mixed	Derives source and reader curs
 Coder.System.Observe.stop	L1	definition	mixed	One local shutdown update seals the link and closes the reader.
 Coder.System.Observe.sync	L3	definition	mixed	Carries producer retention loss into the stream snapshot reader.
 Coder.System.Observe.sync_safe	L2	theorem	mixed	Only needs snapshot acceptance or prior prefix for accuracy, independent of the loss bit.
+Coder.System.PairAuthority.Access	L3	relation	integration	Summarizes the checked writer prefix, current host identity and exact goal-only offer at an effect.
+Coder.System.PairAuthority.Controls.changes	L0	definition	integration	Enumerates missing evidence and single-coordinate substitutions.
+Coder.System.PairAuthority.Controls.distinct	L1	theorem	integration	Checks every substitution against the structural equality screen.
+Coder.System.PairAuthority.Controls.eligible	L3	theorem	integration	Discharges all cross-profile enrollment obligations for the concrete sample.
+Coder.System.PairAuthority.Controls.external_root	L3	theorem	integration	Shows why coherent foreign enrollment cannot be excluded by writer and fast refresh checks alone.
+Coder.System.PairAuthority.Controls.plan	L1	definition	integration	Instantiates the continuation plan with a view distinct from the abstract owner.
+Coder.System.PairAuthority.Controls.profile	L1	definition	integration	Selects the existing Full graph writer configuration for the positive control.
+Coder.System.PairAuthority.Controls.registered	L1	definition	integration	Supplies an explicit synthetic host scope with separated identity roles.
+Coder.System.PairAuthority.Controls.witness	L4	theorem	integration	Exhibits actual model success and all restored-scope refusals on one selected Full goal desk.
+Coder.System.PairAuthority.EffectAllowed	L3	predicate	integration	Combines writer permission, exact effect shape, fresh authority and lifecycle authorization on the source.
+Coder.System.PairAuthority.Endpoint	L0	type	integration	Encodes route fingerprint fields separately from provider conversation epoch.
+Coder.System.PairAuthority.Enrolled	L3	predicate	integration	Joins external selection and effective authority to the fixed writer and submitted profile.
+Coder.System.PairAuthority.Event	L1	type	integration	Distinguishes environmental observations from writer actions.
+Coder.System.PairAuthority.Ready	L3	predicate	integration	Combines sample integrity with the existing goal gate and scheduled host callbacks.
+Coder.System.PairAuthority.Required	L3	predicate	integration	Specifies exact point-indexed writer effects and independently required scope and session evidence.
+Coder.System.PairAuthority.Samples	L0	definition	integration	Names the optional sample list representation.
+Coder.System.PairAuthority.Scope	L1	type	integration	Host selection and grant sample carrier; identity associations are checked separately.
+Coder.System.PairAuthority.State	L1	type	integration	Carries writer state, observation history and phase-local freshness bit.
+Coder.System.PairAuthority.Step	L3	relation	integration	Guards SecondWriter transitions by the independent observation channel.
+Coder.System.PairAuthority.Trace	L1	predicate	integration	Instantiates the execution wrapper retaining all observation and action labels.
+Coder.System.PairAuthority.Valid	L3	invariant	integration	Maintains enrollment, writer validity, aligned lifecycle validity and initial observation membership.
+Coder.System.PairAuthority.access	L3	theorem	integration	Derives authority evidence from the refresh trace, host restriction and active goal.
+Coder.System.PairAuthority.advance	L3	theorem	integration	Transfers lifecycle validity and pre-state permission across the writer simulation.
+Coder.System.PairAuthority.debt	L3	theorem	integration	Preserves the held writer's single settlement across grant loss without reauthorizing work.
+Coder.System.PairAuthority.delivery	L3	theorem	integration	Equates reachable pre-state permission, the delivery screen and actual second-send existence.
+Coder.System.PairAuthority.discriminator	L3	theorem	integration	Compares successful, unsampled and restored-but-stale source states on the same paid writer.
+Coder.System.PairAuthority.edited	L3	theorem	integration	Uses an accepted same-label lifecycle edit to invalidate the captured goal version.
+Coder.System.PairAuthority.endpoint	L0	definition	integration	Projects connection metadata without comparing or authorizing history.
+Coder.System.PairAuthority.fast	L2	theorem	integration	Characterizes the limited equal-stamp fast refresh test using the existing sample model.
+Coder.System.PairAuthority.frame	L2	theorem	integration	Bounds one step's desk and sample effects in the scoped history.
+Coder.System.PairAuthority.graph_off	L3	theorem	integration	Combines durable Bash-grant isolation with the active goal-only offer and batch refusal.
+Coder.System.PairAuthority.intact	L1	definition	integration	Compares every observed scope to the selected enrollment.
+Coder.System.PairAuthority.intact_iff	L1	theorem	integration	Characterizes the executable comparison as complete history membership agreement.
+Coder.System.PairAuthority.invalidated	L3	theorem	integration	Rules out both new-effect permission and dispatch after stale evidence in any continuation.
+Coder.System.PairAuthority.keyed	L3	theorem	integration	Joins the second request to exact lifecycle receipt identity and permanent retirement of the first.
+Coder.System.PairAuthority.label	L1	definition	integration	Maps each writer point to the corresponding lifecycle label or stutter.
+Coder.System.PairAuthority.life	L1	definition	integration	Reads a lifecycle view from a writer point without proving its validity.
+Coder.System.PairAuthority.localGoal	L1	definition	integration	Packs a lifecycle record with an independent pursuit ordinal.
+Coder.System.PairAuthority.local_step	L3	theorem	integration	Simulates every writer step through the independent lifecycle transition function.
+Coder.System.PairAuthority.needs	L1	definition	integration	Classifies points requiring fresh authority rather than outstanding settlement.
+Coder.System.PairAuthority.opening	L3	theorem	integration	Connects the checked desk and first ticket to explicit lifecycle resume and dispatch.
+Coder.System.PairAuthority.pair	L0	definition	integration	Encodes a candidate two-reply schedule including loss after reservation.
+Coder.System.PairAuthority.parked	L1	definition	integration	Forms the pre-resume lifecycle input from the paused seed.
+Coder.System.PairAuthority.productive	L3	theorem	integration	Constructs the sampled continuation, reservation and unique posted result on one launch.
+Coder.System.PairAuthority.project	L3	definition	integration	Forgets observations by writer stutter and preserves every writer action.
+Coder.System.PairAuthority.record	L0	definition	integration	Extracts only local record and working-directory labels with a separately supplied file stamp.
+Coder.System.PairAuthority.request	L1	definition	integration	Builds the reviewed no-shell session admission input for the effective limit.
+Coder.System.PairAuthority.required	L3	theorem	integration	Recovers the point-specific permission from a valid source, checked host sample and writer edge.
+Coder.System.PairAuthority.resample	L3	theorem	integration	Proves delivery consumes the sample and reservation needs another matching observation.
+Coder.System.PairAuthority.retained	L2	theorem	integration	Lifts desk immutability and sample retention over arbitrary finite histories.
+Coder.System.PairAuthority.rotated	L3	theorem	integration	Shows that same-route reload compatibility does not preserve the provider conversation binding.
+Coder.System.PairAuthority.safe	L3	theorem	integration	Proves initial alignment and per-transition preservation and authorization across the joined machine.
+Coder.System.PairAuthority.system	L3	definition	integration	Instantiates the combined writer and authorization machine.
+Coder.System.PairRecovery.Agreement	L3	invariant	integration	Across later image loads the released and recovered projections retain equal accounting and an exact cut-dependent status relationship.
+Coder.System.PairRecovery.Floor	L3	invariant	integration	Later leases on either branch retain the original prefix of models and lower bounds on used goal units and protected spending.
+Coder.System.PairRecovery.adjust	L1	definition	integration	Applies the goal-status correction to a logical saved projection without changing its other fields.
+Coder.System.PairRecovery.alternatives	L4	theorem	integration	From one reachable held pair constructs the successful release and alternate cut-specific fresh writer, with exact saved and accounting comparisons.
+Coder.System.PairRecovery.compare	L3	theorem	integration	Identifies an arbitrary successful publication target and relates its disk, cache and retired key to the same pair's recovered book and accounting.
+Coder.System.PairRecovery.exact_saved	L3	theorem	integration	Uses the reachable pair's active visit and complete update to identify the image-loaded saved projection with corrected live posting.
+Coder.System.PairRecovery.goal_rule	L1	theorem	integration	Reduces settlement and parking of an initially active goal, retaining budget and missing-usage precedence.
+Coder.System.PairRecovery.job	L0	definition	integration	Projects the held second binding and its exact dispatched source into the recovery job representation.
+Coder.System.PairRecovery.loaded	L1	definition	integration	Runs the established image loader on the specified cut and normalized pending record without claiming custody.
+Coder.System.PairRecovery.mismatch	L4	theorem	integration	Exhibits one held history under both selectors whose actual release and recorded-cut reopen have equal ledgers but diverge on the same subsequent restart.
+Coder.System.PairRecovery.outcome	L1	definition	integration	Local correction for a completion that was not durable, preserving all other goal statuses.
+Coder.System.PairRecovery.readback	L3	theorem	integration	Links independently supplied normalized input custody to the loaded disk, matching lineage and stamp-based saved equality criterion.
+Coder.System.PairRecovery.release	L3	theorem	integration	Joins writer contention and premature publication refusal to a real live settlement and successful publication from the held pair.
+Coder.System.PairRecovery.reread	L2	theorem	integration	Iterating the closed reader on arbitrary further records preserves the disk and established comparison without another lease action.
+Coder.System.PairRecovery.restart_example	L2	theorem	integration	Computes the same explicit resume on complete and corrected paused candidate snapshots using existing restart admission rules.
+Coder.System.PairRecovery.restore	L3	theorem	integration	Combines the second-call cut, first-entry lineage, charged stamp and restart handoff into the closed reconciliation contract.
+Coder.System.PairRecovery.saved	L0	definition	integration	Encodes the loaded session with the one prior and one current model supplied by the pair profile.
+Coder.System.PairRecovery.scope_counts	L3	theorem	integration	Distinguishes one repaired billing entry and merge from the pair's two cumulative replies, stamped entries and lifetime calls.
+Coder.System.PairRecovery.stopped	L3	theorem	integration	Lifts pair recovery to a reachable stopped lineage and excludes further posts or book changes throughout its suffix.
+Coder.System.PairRecovery.suffix	L3	theorem	integration	Composes lease serialization and publication history for independent continuations without inferring equal spending or permanent cross-namespace retirement.
+Coder.System.PairRecovery.unchanged	L1	theorem	integration	Characterizes exactly when the local goal correction leaves the entire saved projection unchanged.
+Coder.System.PairReplay.example_run	L4	theorem	integration	Join reachable command, writer, contention, release and peer denial on one pair.
+Coder.System.PairReplay.ledger	L0	definition	integration	Name the exact post-dispatch visit ledger for the example.
+Coder.System.PairReplay.plan	L1	definition	integration	Bind asymmetric measured progress and completion to their supplied provider charges.
+Coder.System.PairReplay.profile	L1	definition	integration	Choose the bounded no-shell test with the actual cap and visit budget.
+Coder.System.PairReplay.row	L4	definition	integration	Compute expected controller, request, usage, reminder, retry and reopen projections from the model.
 Coder.System.PartFuel.all_stamps	L2	theorem	integration	Any prefix completing preparation has exactly these summary settlement indices.
 Coder.System.PartFuel.asks_project	L1	theorem	integration	Selecting foreground admissions commutes with prefix projection even on parent failure.
 Coder.System.PartFuel.atSite	L1	definition	integration	Read the root visit identifiers with a selected site and outcome.
@@ -4495,6 +4582,14 @@ Coder.System.RestartIsolation.step_iff	L2	theorem	first	Gives equivalent operati
 Coder.System.RestartIsolation.suffix	L4	theorem	confirmed	Extends any reachable multi-owner prefix through a schedule with per-owner restart and ledger preservation.
 Coder.System.RestartIsolation.two_owners	L4	theorem	confirmed	Links peer framing, both saved histories, send permission and cross-owner post exclusion in the restart product.
 Coder.System.RestartIsolation.witnesses	L4	theorem	confirmed	Exhibits diverging model histories, costs and next admission decisions after actual two-owner recovery and restarts.
+Coder.System.RetryPair.contend	L3	theorem	integration	Relate the pending second visit to contender stutters before any second reservation.
+Coder.System.RetryPair.key	L1	definition	integration	Name the peer acquisition separately from the prior writer.
+Coder.System.RetryPair.no_send	L2	theorem	integration	Relate terminal status to both ticket evaluators and saved submission refusal.
+Coder.System.RetryPair.reload	L1	definition	integration	Replace the incoming peer cache with the confirmed record.
+Coder.System.RetryPair.retry	L3	theorem	integration	Project reacquisition, reload, denial and unchanged release after a two-reply publication.
+Coder.System.RetryPair.terminal	L3	theorem	integration	Derive completion or exhaustion from the matching measured response under the writer.
+Coder.System.RetryPair.unknown	L4	theorem	integration	Show a reachable usage-limited completion request can permit another uncapped run.
+Coder.System.RetryPair.witness	L4	theorem	integration	Exercise one busy contender and later refusal by the completed goal on each controller.
 Coder.System.Revoke.Allowed	L1	predicate	mixed	Effect-specific precondition on latch, phase and history, not an invariant.
 Coder.System.Revoke.Effect	L1	type	mixed	Local relay output describes silence, launch or counted replay.
 Coder.System.Revoke.Input	L1	type	mixed	Input alphabet for a single relay including pairing outcome.
@@ -6207,6 +6302,7 @@ Coder.windowRuler	L3	definition	uniform	Projects window and reserve policy into 
 Coder.withdrawal	L1	definition	uniform	Applies a single queue pop to masked rows and projects the remaining queue and draft.
 Coder.workPlanner	L3	definition	uniform	Exports the integrated planner and provider-cost scenarios without running a real team.
 Coder.writerDispatch	L4	definition	integration	Collect four fixed controller and response selections for replay.
+Coder.writerPair	L4	definition	integration	Collect both independently predicted writer histories for comparison with Rust.
 _private.Coder.0.Coder.codes	L0	definition	uniform	Maps characters to Unicode scalar numbers without interpreting their contents.
 _private.Coder.0.Coder.historyRow	L2	definition	uniform	Combines summary settlement, subsequent main accounting and guarded context replacement in one compaction history.
 _private.Coder.0.Coder.label	L0	definition	uniform	Encodes saved and interrupted journal slots with a default code for other slots.

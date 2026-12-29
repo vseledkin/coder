@@ -5619,3 +5619,398 @@ fn writer_dispatch() {
     }
     design::observe("writerDispatch.json", &rows);
 }
+
+// One submission, not two explicit resumes. Both HTTP waits are real barriers.
+fn writer_pair_case(graph: bool) -> Vec<u64> {
+    use std::os::unix::fs::MetadataExt;
+
+    let f = setup();
+    let mut args = vec![
+        "--no-bash",
+        "--context-policy",
+        "full",
+        "--max-turns",
+        "4",
+        "--timeout-s",
+        "45",
+        "--max-cost-usd",
+        "1.00",
+    ];
+    if graph {
+        args.extend(["--session-program", GRAPH]);
+    }
+    let command = "/goal --budget 100 verify each part";
+    let mut owner = terminal::Terminal::sized(&f, &args, 36, 128);
+    owner.wait("Ask anything");
+    owner.send(command);
+    owner.wait("› /goal --budget 100 verify each part");
+    let dir = session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let record = fork_json(&dir, "session.json");
+    assert!(record["id"] == id && record["cwd"] == json!(f.home.path().canonicalize().unwrap()));
+    let same_record = || {
+        let current = fork_json(&dir, "session.json");
+        current["id"] == record["id"] && current["cwd"] == record["cwd"]
+    };
+    let path = dir.join(".state/session.lock");
+    let lock = fs::File::open(&path).unwrap();
+    let held = || {
+        let original = lock.metadata().unwrap();
+        let current = fs::symlink_metadata(&path).unwrap();
+        assert!(
+            current.is_file() && (current.dev(), current.ino()) == (original.dev(), original.ino())
+        );
+        lease_held(&lock)
+    };
+    let clean = || {
+        [".state/pending.json", ".state/checkpoint.json"]
+            .iter()
+            .all(|p| {
+                fs::symlink_metadata(dir.join(p))
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            })
+    };
+    assert!(!held());
+    args.extend(["--resume", id]);
+    let mut peer = terminal::Terminal::sized(&f, &args, 36, 128);
+    peer.wait("Ask anything");
+    peer.send("/goal\r");
+    peer.wait("No goal is currently set");
+    peer.send("/goal resume");
+    peer.wait("› /goal resume");
+    let seed = metadata(&f);
+    let opened = pending_goal_log(&f);
+    goal_order(&opened, graph, "session session");
+    assert!(opened.iter().all(|e| e["id"] == id));
+    assert!(opened[0]["resumed"] == false && opened[1]["resumed"] == true);
+    let fresh = seed["thread_goal"].is_null()
+        && seed["model_calls"] == 0
+        && seed["turn"] == 0
+        && seed["last_billing_id"].is_null()
+        && seed["billing_receipt"].is_null()
+        && lifecycle_items(&f).is_empty();
+    assert!(fresh && clean() && !held() && f.server.try_recv().unwrap().is_none());
+    assert!(
+        ["task.md", "messages.json"]
+            .iter()
+            .all(|p| !dir.join(p).try_exists().unwrap())
+    );
+    let pin = fs::File::open(dir.join(".state/meta.json")).unwrap();
+
+    let trace_path = f.home.path().join("trace").join(id).join("requests.jsonl");
+    let trace = || {
+        fs::read_to_string(&trace_path)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let files = || {
+        let state = [
+            ".state/meta.json",
+            "messages.json",
+            "transcript.json",
+            "task.md",
+            "session.json",
+        ]
+        .map(|p| fs::read(dir.join(p)).unwrap());
+        (
+            state,
+            fs::read(&trace_path).unwrap(),
+            fs::read(dir.join("log/journal.jsonl")).unwrap(),
+        )
+    };
+    let hash = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    // Read the actual HTTP bytes before parsing. Re-encoding a parsed packet
+    // with ordinary compact JSON need not reproduce the trace's wire format.
+    let post = |n: usize| {
+        let mut req = f.request("/responses");
+        assert!(
+            req.method() == &tiny_http::Method::Post && header(&req, "authorization").is_none()
+        );
+        let mut raw = Vec::new();
+        req.as_reader().read_to_end(&mut raw).unwrap();
+        let packet: Value = serde_json::from_slice(&raw).unwrap();
+        goal_wire_owner(&req, &packet, &seed);
+        assert!(
+            packet["model"] == "local" && packet["store"] == false && packet["stream"] == false
+        );
+        let tools = packet["tools"].as_array().unwrap();
+        assert!(tools.iter().all(|t| t["type"] == "function"));
+        assert!(
+            tools
+                .iter()
+                .map(|t| t["name"].as_str().unwrap())
+                .eq(["get_goal", "update_goal"])
+        );
+        let input = packet["input"].as_array().unwrap();
+        assert!(*input == lifecycle_input(lifecycle_items(&f)));
+        let events = trace();
+        assert_eq!(events.len(), 2 * n - 1);
+        let event = events.last().unwrap();
+        assert!(event["kind"] == "request" && event["n"] == n && event["turn"] == n);
+        assert!(event["bytes"] == raw.len() && event["sha"] == hash(&raw));
+        assert!(event["items"] == input.len() && event["keep"] == n - 1);
+        let meta = metadata(&f);
+        let g = &meta["thread_goal"];
+        assert!(meta["session_id"] == seed["session_id"] && meta["billing_receipt"].is_null());
+        assert!(g["objective"] == "verify each part" && g["token_budget"] == 100);
+        assert!(g["status"] == "active" && g["estimated"] == false);
+        assert!(meta["turn"] == n - 1 && meta["model_calls"] == n - 1 && clean());
+        let busy = held();
+        assert!(busy && same_record() && f.server.try_recv().unwrap().is_none());
+        (req, packet, events, meta, busy)
+    };
+    let tokens = |v: &Value| {
+        [
+            "input_tokens",
+            "cached_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+        ]
+        .map(|key| v[key].as_u64().unwrap())
+    };
+    let charge = |event: &Value, response: &Value, meta: &Value, n: u64| {
+        assert!(response["kind"] == "response" && response["n"] == n && response["ok"] == true);
+        assert!(
+            event["kind"] == "model_call" && event["type"] == "usage" && event["purpose"].is_null()
+        );
+        assert!(event["request"] == response["n"] && event["turn"] == n);
+        assert!(event["usage_complete"] == true && event["cache_measured"] == true);
+        assert!(event["cost_known"] == true && event["cost_usd"] == event["provider_cost_usd"]);
+        assert_eq!(active_micros(&event["cost_usd"]), n * 10_000);
+        let stamp = uuid::Uuid::parse_str(event["billing_id"].as_str().unwrap()).unwrap();
+        let provider = uuid::Uuid::parse_str(meta["session_id"].as_str().unwrap()).unwrap();
+        assert!(!provider.is_nil() && stamp != provider);
+        assert!(!stamp.is_nil() && event["billing_id"] == meta["last_billing_id"]);
+        stamp
+    };
+
+    owner.send("\r");
+    let (one, first, sent, start, locked_one) = post(1);
+    owner.wait("Goal · active · verify each part");
+    owner.wait("esc to interrupt");
+    assert!(start["thread_goal"]["tokens_used"] == 0 && start["last_billing_id"].is_null());
+    let initial = pending_goal_log(&f);
+    goal_order(&initial, graph, "session session user model_call");
+    assert!(initial.starts_with(&opened) && initial[3]["turn"] == 1);
+    let user = &initial[2];
+    assert!(user["recall_text"] == command && user["queued"] == false && user["steered"] == false);
+    let task = fs::read_to_string(dir.join("task.md")).unwrap();
+    let prompt = task.strip_suffix('\n').unwrap();
+    assert!(prompt.starts_with("Pursue this session goal: verify each part\n\n"));
+    assert!(user["text"] == prompt && first["input"] == json!([active_message("user", prompt)]));
+    let messages = fork_json(&dir, "messages.json");
+    assert!(messages.as_array().unwrap().len() == 1 && messages[0]["items"] == 0);
+    assert!(messages[0]["text"] == prompt && messages[0]["recall_text"] == command);
+    let mut progress = measured(text("checked part 1"));
+    progress["usage"]["cost_usd"] = json!(0.01);
+    assert!(held());
+    reply(one, 200, progress.clone());
+
+    let (two, second, waiting, mid, locked_two) = post(2);
+    let wire = [first, second];
+    let reminder = goal_wire_reminders(&wire, 100);
+    assert_eq!(reminder, [2, 73]);
+    let note = "[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. Token budget: 100; remaining: 73.";
+    assert!(wire[1]["input"][2] == active_message("developer", note));
+    let saved = lifecycle_items(&f);
+    assert!(
+        saved.len() == 3 && lifecycle_input(saved.clone()) == *wire[1]["input"].as_array().unwrap()
+    );
+    let prefix = pending_goal_log(&f);
+    goal_order(
+        &prefix,
+        graph,
+        "session session user model_call assistant usage goal_continuation model_call",
+    );
+    assert!(prefix.starts_with(&initial) && prefix[4]["text"] == "checked part 1");
+    assert!(prefix[6]["turn"] == 1 && prefix[7]["turn"] == 2);
+    assert!(waiting.starts_with(&sent) && waiting[1]["usage"] == progress["usage"]);
+    assert!(waiting[1]["response"] == hash(&serde_json::to_vec(&progress).unwrap()));
+    let a = charge(&prefix[5], &waiting[1], &mid, 1);
+    let first_units = mid["thread_goal"]["tokens_used"].as_u64().unwrap();
+    assert_eq!(tokens(&prefix[5]), [100, 80, 5, 7]);
+    assert_eq!(tokens(&mid), tokens(&prefix[5]));
+    assert_eq!(first_units, 27);
+    assert_eq!(active_micros(&mid["cost_usd"]), 10_000);
+    assert!(mid["tool_calls"] == 0 && mid["bash_calls"] == 0);
+
+    // Only the peer submits here; the owner is still awaiting response two.
+    let before = files();
+    peer.send("\r");
+    peer.wait("Session already in use");
+    let denied = peer.visible().contains("Session already in use");
+    peer.send("x");
+    peer.wait("› /goal resumex");
+    peer.send("\x7f");
+    peer.wait_for("› /goal resume", "› /goal resumex");
+    let restored = peer.visible().contains("› /goal resume");
+    let protected = before == files() && clean();
+    let still_locked = held();
+    assert!(
+        denied && restored && protected && still_locked && f.server.try_recv().unwrap().is_none()
+    );
+
+    let mut complete = update("finish", "complete");
+    complete["usage"] = json!({"input_tokens":12,"input_tokens_details":{"cached_tokens":4,"cache_write_tokens":2},"output_tokens":3,"cost_usd":0.02});
+    reply(two, 200, complete.clone());
+    owner.wait_for("Goal · complete · verify each part", "esc to interrupt");
+    owner.wait("? for shortcuts");
+    let released = !held();
+    assert!(released && clean() && f.server.try_recv().unwrap().is_none());
+    let log = pending_goal_log(&f);
+    goal_order(
+        &log,
+        graph,
+        "session session user model_call assistant usage goal_continuation model_call tool_start tool_end usage sigil_graph result",
+    );
+    assert!(log.starts_with(&prefix) && log.last().unwrap()["status"] == "done");
+    if graph {
+        assert!(
+            log[11]["exit"] == "success" && log[11]["revision"] == hash(&fs::read(GRAPH).unwrap())
+        );
+    }
+    let end = metadata(&f);
+    goal_ledger(&f, &log, &end);
+    let accepted = trace();
+    assert!(accepted.starts_with(&waiting) && accepted.len() == 4);
+    assert!(accepted[3]["usage"] == complete["usage"]);
+    assert!(accepted[3]["response"] == hash(&serde_json::to_vec(&complete).unwrap()));
+    let b = charge(&log[10], &accepted[3], &end, 2);
+    let distinct = a != b;
+    assert!(distinct && log[5]["billing_id"] == mid["last_billing_id"]);
+    assert_eq!(tokens(&log[10]), [12, 4, 2, 3]);
+    let totals = tokens(&end);
+    assert_eq!(totals, [112, 84, 7, 10]);
+    let goal = &end["thread_goal"];
+    let units = goal["tokens_used"].as_u64().unwrap();
+    assert_eq!(units, totals[0] - totals[1] + totals[3]);
+    assert_eq!(units - first_units, 11);
+    assert!(goal["objective"] == "verify each part" && goal["status"] == "complete");
+    assert!(goal["estimated"] == false && goal["token_budget"] == 100);
+    assert!(end["session_id"] == seed["session_id"] && end["status"] == "idle");
+    assert!(end["model_calls"] == 2 && end["tool_calls"] == 1 && end["bash_calls"] == 0);
+    assert!(end["usage_complete"] == true && end["transcript_edits"] == 0);
+    assert_eq!(active_micros(&end["cost_usd"]), 30_000);
+    assert!(fork_json(&dir, "messages.json") == messages);
+    let items = lifecycle_items(&f);
+    let Some([call, result]) = items.strip_prefix(saved.as_slice()) else {
+        panic!("expected the saved progress and reminder plus one call and result")
+    };
+    assert!(*call == complete["output"][0]);
+    assert!(log[8]["name"] == "update_goal" && log[8]["call_id"] == "finish");
+    let args_on_disk: Value = serde_json::from_str(log[8]["args"].as_str().unwrap()).unwrap();
+    assert!(args_on_disk == json!({"status":"complete"}) && log[9]["call_id"] == "finish");
+    assert!(
+        *result
+            == json!({"type":"function_call_output","call_id":"finish","output":log[9]["result"]})
+    );
+    let preview: Value = serde_json::from_str(result["output"].as_str().unwrap()).unwrap();
+    for key in [
+        "status",
+        "objective",
+        "tokens_used",
+        "token_budget",
+        "estimated",
+    ] {
+        assert!(preview[key] == goal[key]);
+    }
+    assert_eq!(preview["remaining_tokens"], 62);
+
+    // An editor-only round trip proves the denied draft is still waiting.
+    // Enter must recheck the now-complete goal, not run a third inference.
+    let committed = files();
+    assert!(committed.2.starts_with(&before.2) && committed.1.starts_with(&before.1));
+    assert!(
+        pin.metadata().unwrap().ino() != fs::metadata(dir.join(".state/meta.json")).unwrap().ino()
+    );
+    peer.send("y");
+    peer.wait("› /goal resumey");
+    assert!(!held() && files() == committed && f.server.try_recv().unwrap().is_none());
+    peer.send("\x7f\r");
+    peer.wait("Goal complete. Set a new goal with /goal OBJECTIVE");
+    let retried = peer.visible().contains("Goal complete. Set a new goal");
+    peer.wait("checked part 1");
+    peer.wait("Goal · complete · verify each part");
+    peer.send("/goal\r");
+    peer.wait("Tokens used: 38 / 100");
+    peer.wait("Objective: verify each part");
+    peer.send("z");
+    peer.wait("› z");
+    let read_only = files() == committed && clean();
+    assert!(retried && read_only && !held() && f.server.try_recv().unwrap().is_none());
+    peer.send("\x15");
+    peer.wait_for("Ask anything", "› z");
+    peer.finish();
+    owner.finish();
+    assert!(!held() && files() == committed);
+
+    let display = active_exit(&f, plain(&f, &args, "/goal"), false);
+    assert!(display.contains("Goal · complete") && display.contains("Objective: verify each part"));
+    assert!(display.contains("Tokens used: 38 / 100"));
+    let reopened = pending_goal_log(&f);
+    let Some([open]) = reopened.strip_prefix(log.as_slice()) else {
+        panic!("expected only one new session-open event")
+    };
+    assert!(open["type"] == "session" && open["id"] == id && open["resumed"] == true);
+    let after = metadata(&f);
+    goal_ledger(&f, &reopened, &after);
+    let disk = files();
+    assert!(disk.0 == committed.0 && disk.1 == committed.1 && disk.2.starts_with(&committed.2));
+    let preserved = reopened[5]["billing_id"] == mid["last_billing_id"]
+        && reopened[10]["billing_id"] == after["last_billing_id"]
+        && after == end;
+    assert!(
+        preserved && same_record() && clean() && !held() && f.server.try_recv().unwrap().is_none()
+    );
+    let count =
+        |events: &[Value], kind: &str| events.iter().filter(|e| e["type"] == kind).count() as u64;
+    let num = |v: &Value| v.as_u64().unwrap();
+    vec![
+        graph.into(),
+        fresh.into(),
+        locked_one.into(),
+        num(&start["model_calls"]),
+        locked_two.into(),
+        num(&mid["model_calls"]),
+        first_units,
+        num(&prefix[5]["request"]),
+        saved.len() as u64,
+        reminder[0],
+        reminder[1],
+        denied.into(),
+        restored.into(),
+        protected.into(),
+        still_locked.into(),
+        released.into(),
+        accepted.iter().filter(|e| e["kind"] == "response").count() as u64,
+        num(&log[10]["request"]),
+        distinct.into(),
+        count(&log, "usage"),
+        count(&log, "goal_continuation"),
+        num(&end["tool_calls"]),
+        num(&end["bash_calls"]),
+        (goal["status"] == "complete").into(),
+        units,
+        count(&log, "sigil_graph"),
+        retried.into(),
+        read_only.into(),
+        count(&reopened, "session"),
+        num(&after["model_calls"]),
+        num(&after["thread_goal"]["tokens_used"]),
+        preserved.into(),
+    ]
+}
+
+#[test]
+fn writer_pair() {
+    let rows = [false, true].map(writer_pair_case);
+    assert!(rows.iter().all(|row| row.len() == 32));
+    design::observe("writerPair.json", &rows);
+}

@@ -747,5 +747,6 @@ core design::recorder_fidelity recorderFidelity
 core snapshots::snapshot_rewind_joint snapshotRewindJoint
 core goal::stale_goal_session staleGoalSession
 core goal::writer_dispatch writerDispatch
+core goal::writer_pair writerPair
 core control::channel_sample channelSample
 core goal::foreground_input foregroundInput

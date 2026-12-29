@@ -1053,6 +1053,56 @@ units, and refuses both an empty journal and a stale key. These are model
 proofs under exclusive custody, not evidence of atomic Rust file publication,
 crash safety for the first reply, or uninterrupted lock duration in Rust.
 
+### Busy peer after the first debit
+
+[FreshPair](Coder/System/FreshPair.lean) starts with **no goal**. A valid
+new objective with a representable budget and a permitted first ticket
+reaches the same goal and meter projection as `SecondWriter` at dispatch.
+The paused prehistory of `Bridge` is not attributed to the Rust peer.
+`joined` follows the fresh command through both settlements to the actual
+published ledger. Both local reply keys stay retired across arbitrary later
+`AccountedGoal` proposals, even if a late reply changes its payload.
+
+[RetryPair](Coder/System/RetryPair.lean) places contention after the second
+send but **before** reservation. A busy attempt leaves the desk alone. A
+successful reload after a changed revision uses the published goal, not the
+peer's previous cache. With a known last amount, the completion request
+leaves the goal complete or budget-limited. Neither controller can issue
+another ticket on explicit resume. `unknown` shows why the amount matters:
+an incomplete reading can instead leave a budgeted goal usage-limited,
+which does allow a new explicit run. Missing price is a separate condition.
+
+[PairReplay](Coder/System/PairReplay.lean) predicts the 32 fields per engine
+in [`goal::writer_pair`](../tests/cli/goal.rs) (`writerPair`). Two terminals
+start on one empty session. The first reply uses 27 units; the second request
+contains the original prompt, progress and one reminder with 73 remaining.
+While it waits, the peer sees a busy refusal and retains its editable draft.
+The singleton completion adds 11 units. After release, retry sees the
+completed goal; a separate read-only reopen still shows 38 units and two
+calls. Rust also checks raw request hashes, response and usage associations,
+distinct billing IDs, reported provider charges, transcript and journal order,
+and a pinned lock descriptor at the barriers. These samples are not a proof
+of continuous lock ownership or a refinement of the filesystem.
+
+[PairRecovery](Coder/System/PairRecovery.lean) compares the released record
+with an **alternative** reopen from the same second reservation. It retains
+the first debit. The recovered billing suffix has one entry; the cumulative
+session has two. The saved projections agree except that a completion not
+yet committed reopens paused; usage and budget stops keep precedence. In
+`mismatch` both outcomes have 55 units, but only the paused one accepts a
+restart reaching 82. This is a different stimulus from `writerPair`; see
+[ordinary progress before a reserved completion](#ordinary-progress-before-a-reserved-completion)
+for the existing crash samples.
+
+[PairAuthority](Coder/System/PairAuthority.lean) checks a stricter Full graph
+contract. A trusted enrollment relates the writer and descriptor to the
+terminal, route, grant, run, version and view. New delivery and reservation
+need fresh, matching samples. A missing or changed observation invalidates
+this enrollment even if a later sample matches. Already reserved usage can
+still settle. This does **not** establish that Rust samples every coordinate
+or authenticates the enrollment. The positive live fixture is not evidence
+of rejection for all nineteen model-only changes.
+
 ### Rust receipt integrity before replay
 
 The [implementation gate](check.sh) checks that core output slots are empty,
