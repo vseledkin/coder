@@ -1033,3 +1033,33 @@ write. `produced`, `consumes`, `isolate` and `total` link acceptance to the
 preceding write, reject reuse of the attempt, and leave peers unchanged.
 This is a model contract assuming independently owned slots and trustworthy
 origin binding, **not** a Rust wire format or a replay of acknowledgment loss.
+
+### Two replies under one writer
+
+[SecondWriter](Coder/System/SecondWriter.lean) starts at the actual checked
+`Bridge` dispatch. The first text post produces the state used by delivery;
+`criterion` derives the continuation ticket and checks the exact callback
+order. At the second reservation the first charge is already in the journal.
+`finish` and `second_cut` cover alternative live and recovery paths, not two
+debits for one reply. A single `Refresh.commit` cannot publish both replies:
+`no_single_commit` shows that it can add at most one call.
+
+[PublishPair](Coder/System/PublishPair.lean) instead models a confirmed save
+of the completed segment. The original lease and the exact ordered journal
+are required. The other caches are unchanged. `suffix` shows that arbitrary
+later lease actions retain the model prefix, spending floor and goal usage,
+and cannot reuse the retired key. `witness` reaches two calls and 55 goal
+units, and refuses both an empty journal and a stale key. These are model
+proofs under exclusive custody, not evidence of atomic Rust file publication,
+crash safety for the first reply, or uninterrupted lock duration in Rust.
+
+### Rust receipt integrity before replay
+
+The [implementation gate](check.sh) checks that core output slots are empty,
+then records the names, filesystem identities and content digests of completed
+core and Sigil receipts. Before Lean runs it checks the same batch and the
+exact literal for each registered comparison. The [controls](control_probe.py)
+challenge prefilled slots, equal-byte replacements, in-place changes, altered
+comparisons, symlinks and case-only collisions. This protects the handoff
+from capture to replay, not producer authenticity, earlier substitution,
+hostile filesystem races or the freshness of non-Rust evidence.

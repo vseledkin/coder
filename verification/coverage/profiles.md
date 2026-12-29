@@ -1,9 +1,9 @@
 # 01.2 — reviewed launch profiles (profiles-v1)
 
-[profiles.tsv](profiles.tsv) records **243 selections** in eleven families:
-**121 supported**, **118 rejected**, **4 unreviewed**. This is source review,
-not runtime certification. Of the previous 239 entries, one changed status. Four new rows distinguish
-local decisions from broader questions about the environment.
+[profiles.tsv](profiles.tsv) records **267 selections** in eleven families:
+**138 supported**, **125 rejected**, **4 unreviewed**. This is source review,
+not runtime certification. The 24 additional selections distinguish local decisions from
+four broader outcomes that remain unreviewed.
 
 From the checkout root, with Python 3.11+:
 
@@ -54,6 +54,23 @@ access, ADC, Copilot runtime and delegated agent respectively; `toolchain`,
 `containers`, `brew`, `ci`, `apple`, `trust` native prerequisites, isolation,
 package manager, hosted provenance, platform checks and independent maintainer
 authorization. No assumed service response establishes model truth.
+
+## Local decisions and open outcomes
+
+The checker requires each unresolved question to keep its trust assumptions,
+a supported operation and a separate explicit refusal in the same family.
+These examples do not settle the entire question.
+
+| Open question | Supported local operation | Local refusal | What remains open |
+|---|---|---|---|
+| `route.catalog` | `gateway-post` attempts a configured request | `gateway-list-place` rejects a placeholder | Deployment, account and region compatibility |
+| `scope.reconnect` | `footer-rebind` retries the listener | `listener-path` refuses a conflicting entry | Overlapping switches and restart delivery |
+| `voice.multi` | `multi-map` forwards Cargo features | `cpu-combined` rejects a runtime option | Native linkage with multiple GPU backends |
+| `external.permissions` | `delegated-turn` submits after consent | `restricted` refuses delegation | Tool execution, hooks and billing by the agent |
+
+A local error path can be supported: handling a 403 is not a model veto,
+and handling agent cancellation is not a native fallback. A ready response
+from Scope can precede an inbox refusal. Permission enqueue is not delivery.
 
 ## Decisions that look similar but differ
 
@@ -140,7 +157,7 @@ The fixed family digests bind all fields and the text of **every** cited range.
 The checker never updates pins. Review changed source, anchors, classifications
 and required IDs before separately changing the affected constants.
 
-`--probe` expects the exact diagnostic for each of 88 in-memory mutations,
+`--probe` expects the exact diagnostic for each of 107 in-memory mutations,
 including both promotions of each open question, altered delegation, and source
 changes that leave primary markers intact. It clears mutated source caches and
 rechecks the original rows. Uncited callees and new entry points can still

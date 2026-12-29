@@ -97,7 +97,7 @@ PINS = {
     "scripts/dist.py": "db317343e198e859357c583a701b5729c4bc9698f807f3b93f88449d73a8ee8a",
     "scripts/release_gate.py": "0ff945c09fd5a875b3e52c66c8d49f32dc96e6318dec0c542774437b4113f96d",
     "scripts/verify_release.py": "9e0f691000183cfc9b2de4770a45da860ceb4c573c018ec2d9e3efc4b0ee627e",
-    "shell-links": "8f09b24696bae49feed4aabe5bc810a4ed8632da11874e774964cc7866d04994",
+    "shell-links": "24064314137db0c8c0bf8f86253462fc7eee2fc6e5a5e4a1a716ed87b765218d",
     "sigilLease": "f52935f00a2585cbf5e54d0dee958a5e96156173ea160cd97b034ec8511d2642",
     "sigilLoopback": "ecc624501560f40b40921d42926e060f334556c819795e26f1032bf80d9cbc2a",
     "sigilManual": "61d516b667d5b13bc366e0c83b880dfc04d679b9f21d4296558fb6400f54cd53",
@@ -127,7 +127,7 @@ PINS = {
     "verification/Coder/System/Trial.lean": "9934efdbdc34f49eed56f13c2789f5750d5d3afaa0b53214658107dbf5cbe25f",
     "verification/Coder/TaskRegistry.lean": "7b6013803640c5b37200ac993729e68c077efa285fd0039d81d76c9b463371a3",
     "verification/Coder/Trajectory.lean": "ab07f3c11bf942f807344a94d8e55b3224f5ce0c3f6863249ec4c138fb6c3bb5",
-    "verification/check.sh": "e152e36f5d6af3561d5ac6403b4b6cd177ca6e3083be4a3e8f0eadf450642310",
+    "verification/check.sh": "10affbabb59c55bdf03330657af74170eefe94f8b9e167a8827bb8cd6434ac1b",
     "verification/evidence.py": "1499c2a3672b48e0791568ac7a82eaeb31ed466daa14f4814a408927393ca4f2",
     "verification/harbor_local.py": "81e2bc7884e912bd53a86c6e4abb8d4e299fd2533bc9b022df01708efa9d9bc5",
     "verification/install_probe.py": "fcaec79b87fdbdd7afac3b52cb28424a1e15ccdf58ac4b9afd0874b737cbc905",
@@ -211,7 +211,8 @@ def shell_links(sh):
     need('export CODER_TEST_RECEIPTS="$dir"' in lines and 'cd verification' in lines, 'capture environment')
     # Commands and their ordering, including the check/build and actual Lean replay.
     capture = lines[lines.index('# The release checker consumes Python 3.11+ and OpenSSH, not Cargo. Keep its'):lines.index('printf \'%s\\n\' scopeReplay scopeStream scopeProducer scopeDispatch scopeEdges >> "$dir/observations"')]
-    return '\n'.join(capture + relevant + lines[start:end+4])
+    after_replay = lines.index('cat "$dir/replay.log"', end)
+    return '\n'.join(capture + relevant + lines[start:after_replay])
 
 
 def producer_plan(sources):

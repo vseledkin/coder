@@ -30,23 +30,31 @@ REQUIRED = {
     'editor': ('native agent inactive chat sigil mcp', 'no-optin chat-mcp flag chat-bash sse replaced busy lease capacity', ''),
     'route': (
         'responses plan codex chat messages gateway vertex-chat vertex-claude minimal copilot websocket '
-        'gateway-list deploy-map deploy-shadow deploy-fallback gateway-image gateway-stream gateway-buffered gateway-image-limit',
+        'gateway-list deploy-map deploy-shadow deploy-fallback gateway-image gateway-stream gateway-buffered gateway-image-limit '
+        'gateway-post gateway-forbidden gateway-tool-image gateway-omit',
         'codex-key vertex-off vertex-base vertex-protocol vertex-list copilot-base copilot-options other changed '
-        'gateway-place gateway-hidden gateway-reuse',
+        'gateway-place gateway-hidden gateway-reuse '
+        'gateway-missing gateway-list-place',
         'catalog'),
     'external': (
-        'agy allow-once no-id keep advertised interrupt',
+        'agy allow-once no-id keep advertised interrupt '
+        'delegated-turn permission-repeat writer-loss prompt-cancelled',
         'restricted input login deny-once cancel-once inactive duplicate-option '
-        'method persistent only-deny bad-title local-tools unadvertised queue-full bad-session',
+        'method persistent only-deny bad-title local-tools unadvertised queue-full bad-session '
+        'permission-shape',
         'permissions'),
     'scope': (
         'saved chat agent alias-resume alias-gap alias-append alias-replace repair reopen retap relay-restore '
-        'relay-detach end-loss closed-current',
-        'trust display local flags native alias-zero alias-busy alias-full agent-switch closed closed-pair tap-mismatch',
+        'relay-detach end-loss closed-current '
+        'footer-rebind sidebar-rebind repair-loss repair-drain relay-end relay-expired',
+        'trust display local flags native alias-zero alias-busy alias-full agent-switch closed closed-pair tap-mismatch '
+        'footer-wait listener-path inbox-full',
         'reconnect'),
     'voice': (
-        'composer custom restore cpu metal cuda vulkan serve-cpu serve-auto multi-map split lint install-linux',
-        'plain warmup checksum commands backend-option backend-null',
+        'composer custom restore cpu metal cuda vulkan serve-cpu serve-auto multi-map split lint install-linux '
+        'composer-auto decoder-error isolator-repair',
+        'plain warmup checksum commands backend-option backend-null '
+        'cpu-combined',
         'multi'),
     'offline': ('inspect script loop compact', 'stdin invalid mixed directory command entry steering', ''),
     'bench': ('offline history rehearsal live harbor', 'planned live-guard harbor-reuse', ''),
@@ -62,15 +70,15 @@ ASSUMPTIONS = set('agy apple audio brew ci containers desktop editor fixture goo
 PINS = {
     'bench': 'abff85d441ff345143d879da01247a010c3db3273baf434d564e130d4312b47e',
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
-    'external': '29e1c447d7a787069002f0d08f23f81ddc1dadb623892f13c4b53fddd59b6b3d',
+    'external': '8a475769041109e6d64127379cf6b9b4b2c65921acbbee50cb3318b9237e3200',
     'install': '4bdafd36aa5eae6000475aca2edfb5b74677f5fbbd7601bbe0ace71d21e7efac',
     'native': '6b7a85ce3c3f0e259203ba9e54d619da047cf17b9e931e7cedfb3dd61a0fca81',
     'offline': '70c7a3f24a5613372186ebbc5dccbf468d9029fc38c871bcf7a9dbb50ae3a843',
     'release': 'cebfb6aba70010338eb966983878fc7500d9b49efde2098fd2ce5fd5443b292a',
-    'route': '5fd724027b5e4b6788c5e979ccc1506b6b69f64feca0c300525309bda823cea2',
-    'scope': 'd2149add6f46196dfce8be3985bfb1bc4aaf2f2d017da1f1cbcdb0ea52ee7865',
+    'route': '585bf2643592ec088808e1c126338b73d12c61843527ea0b7627c9e803d1f720',
+    'scope': '8d3a1a59e75261ce154787a831ca43299ba9fcd6eee6782b14a03a770896feb4',
     'sigil': '62c8700924b9e02c17694bfa50aef9b2421bb6af343534b9f85478e70325e7d9',
-    'voice': '62fabb38d6e239ec025af6922b4d053dbe06426949b734cd1d057d250d4f573b',
+    'voice': 'b839e3abb5d94e824589c654cc31cc8a98d73aa467f3d0449e7bf0f8179e372f',
 }
 
 
@@ -100,9 +108,30 @@ def excerpt(ref):
     return '\n'.join(lines[first-1:last])
 
 
+# Each unresolved outcome has a named local operation and a distinct
+# refusal. These are not positive/negative evidence for the broad claim.
+RESIDUAL = {
+    'route.catalog': ({'service'}, 'gateway-post', 'gateway-list-place'),
+    'scope.reconnect': ({'desktop'}, 'footer-rebind', 'listener-path'),
+    'voice.multi': ({'gpu', 'toolchain'}, 'multi-map', 'cpu-combined'),
+    'external.permissions': ({'agy'}, 'delegated-turn', 'restricted'),
+}
+
+
+def residuals(rows, residual):
+    require({k for k, r in rows.items() if r['status'] == 'unreviewed'} == residual.keys(),
+            'wrong residual set')
+    for key, (trust, positive, negative) in residual.items():
+        family = key.split('.')[0]
+        require(trust <= set(rows[key]['assumptions'].split(',')), 'missing residual trust: ' + key)
+        for suffix, status in ((positive, 'supported'), (negative, 'rejected')):
+            companion = rows.get(f'{family}.{suffix}')
+            require(companion and companion['status'] == status, 'wrong residual companion: ' + key)
+
+
 def validate(lines):
     require(lines and lines[0].split('\t') == HEADER, 'wrong schema')
-    seen = set()
+    seen = {}
     groups = defaultdict(list)
     for line in lines[1:]:
         fields = line.split('\t')
@@ -112,7 +141,7 @@ def validate(lines):
         key = row['id']
         require(key in STATUS, 'unexpected ID: ' + key)
         require(key not in seen, 'duplicate ID: ' + key)
-        seen.add(key)
+        seen[key] = row
         require(STATUS[key] == row['status'], 'wrong classification: ' + key)
         assumptions = row['assumptions'].split(',')
         require(set(assumptions) <= ASSUMPTIONS and len(set(assumptions)) == len(assumptions), 'bad assumptions: ' + key)
@@ -136,7 +165,8 @@ def validate(lines):
             raise ValueError(f'{key}: {error}') from error
         require(row['marker'] in spans[0], 'missing primary marker: ' + key)
         groups[key.split('.')[0]].append('\0'.join([line, *spans]))
-    require(seen == STATUS.keys(), 'missing IDs: ' + ','.join(sorted(STATUS.keys() - seen)))
+    require(seen.keys() == STATUS.keys(), 'missing IDs: ' + ','.join(sorted(STATUS.keys() - seen)))
+    residuals(seen, RESIDUAL)
     actual = {family: hashlib.sha256('\0'.join(sorted(records)).encode()).hexdigest()
               for family, records in groups.items()}
     drift = sorted(k for k in actual.keys() | PINS.keys() if actual.get(k) != PINS.get(k))
@@ -153,7 +183,32 @@ def expect_rejection(lines, label, message):
 
 
 def probes(lines):
+    rows = {r[0]: dict(zip(HEADER, r)) for r in (line.split('\t') for line in lines[1:])}
+    faults = [
+        ({k: v for k, v in RESIDUAL.items() if k != 'voice.multi'}, 'wrong residual set'),
+        ({**RESIDUAL, 'route.catalog': RESIDUAL['scope.reconnect']}, 'missing residual trust: route.catalog'),
+        ({**RESIDUAL, 'voice.multi': ({'gpu'}, 'gateway-post', 'cpu-combined')}, 'wrong residual companion: voice.multi'),
+        ({**RESIDUAL, 'scope.reconnect': ({'desktop'}, 'listener-path', 'footer-rebind')}, 'wrong residual companion: scope.reconnect'),
+    ]
+    for broken, message in faults:
+        try:
+            residuals(rows, broken)
+        except ValueError as error:
+            require(str(error) == message, f'wrong rejection: {error}')
+        else:
+            raise ValueError(f'accepted broken residual map: {message}')
     cases = [
+        ('route.gateway-forbidden', 'status', 'rejected', 'wrong classification: route.gateway-forbidden'),
+        ('external.prompt-cancelled', 'status', 'rejected', 'wrong classification: external.prompt-cancelled'),
+        ('voice.decoder-error', 'status', 'rejected', 'wrong classification: voice.decoder-error'),
+        ('scope.inbox-full', 'drop', '', 'missing IDs: scope.inbox-full'),
+        ('scope.inbox-full', 'outcome', 'Delivered after ready', 'review drift: scope'),
+        ('scope.repair-drain', 'outcome', 'Close stops every write', 'review drift: scope'),
+        ('scope.relay-end', 'outcome', 'New grace period on End', 'review drift: scope'),
+        ('external.writer-loss', 'outcome', 'Agent confirmed receipt', 'review drift: external'),
+        ('voice.composer-auto', 'outcome', 'GPU build verified', 'review drift: voice'),
+        ('voice.multi', 'assumptions', 'gpu', 'missing residual trust: voice.multi'),
+        ('external.permissions', 'assumptions', 'terminal,shell', 'missing residual trust: external.permissions'),
         ('native.tui', 'drop', '', 'missing IDs: native.tui'),
         ('sigil.task-bash', 'drop', '', 'missing IDs: sigil.task-bash'),
         ('voice.cuda', 'drop', '', 'missing IDs: voice.cuda'),
@@ -258,6 +313,10 @@ def probes(lines):
     # Exercise the shared stop guard and secondary-only decode and writer
     # ranges. Discard each mutated cache and read the originals again.
     source_cases = [
+        ('src/transport.rs', 736, 'x-api-key', 'x-bad-key', 'review drift: route'),
+        ('crates/coder-scope/src/live.rs', 267, '< 4', '<= 4', 'review drift: scope'),
+        ('voice/src/engine.rs', 24, '= gpu;', '= !gpu;', 'review drift: voice'),
+        ('src/antigravity.rs', 269, 'end_turn', 'early_stop', 'review drift: external'),
         ('src/agent.rs', 1240, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
         ('src/agent/loopback.rs', 640, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
         ('src/antigravity/wire.rs', 45, 'sync_channel::<Vec<u8>>(8)', 'sync_channel::<Vec<u8>>(1)',
@@ -273,7 +332,7 @@ def probes(lines):
         finally:
             source.cache_clear()
     validate(lines)
-    print(f'{len(cases) + len(source_cases)} negative controls rejected for expected reasons; original rechecked')
+    print(f'{len(faults) + len(cases) + len(source_cases)} negative controls rejected for expected reasons; original rechecked')
 
 
 if __name__ == '__main__':

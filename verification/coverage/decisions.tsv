@@ -4195,6 +4195,16 @@ Coder.System.Progress.witnesses	L4	theorem	confirmed	Compares initialized goal-b
 Coder.System.Projection	L3	type	confirmed	Relates two machine models through initialization and simulation, permitting hidden steps only on stutter.
 Coder.System.Projection.compose	L3	definition	confirmed	Composes simulations across three machines including the obligations for hidden events.
 Coder.System.Projection.reachable	L3	theorem	confirmed	Transports reachability along a parent-to-child simulation with possible stutters.
+Coder.System.PublishPair.Allowed	L3	predicate	integration	Require current key, retained authority and exact image of a finished segment.
+Coder.System.PublishPair.Image	L1	type	integration	Combine the candidate session and ordered journal in one logical result.
+Coder.System.PublishPair.Submit	L3	relation	integration	Separate inert refusal from confirmed publication under a valid lease.
+Coder.System.PublishPair.close	L1	definition	integration	Release the lease and refresh only the committing writer's local cache.
+Coder.System.PublishPair.decide_save	L3	theorem	integration	Characterize authorization from the reachable writer and show that refusal preserves the desk.
+Coder.System.PublishPair.image	L1	definition	integration	Build the exact two-post image from the completed segment.
+Coder.System.PublishPair.published	L3	theorem	integration	Relate release, retirement, peer isolation, journal stamps and accounting for the two replies.
+Coder.System.PublishPair.refused	L3	theorem	integration	Changing the writer key or ordered journal precludes successful publication.
+Coder.System.PublishPair.suffix	L3	theorem	integration	Arbitrary subsequent lease actions preserve the session prefix and charge floors while excluding the old writer.
+Coder.System.PublishPair.witness	L4	theorem	integration	Show a two-reply publication and refusals of a dropped journal and stale key on each controller.
 Coder.System.Reachable	L2	relation	second	Initial and successor closure for a single transition system. This generates the domain of runs, not a separate preserved assertion on it.
 Coder.System.ReadOnly.Watch	L0	type	mixed	Four observation-mode tags without operating a viewer.
 Coder.System.ReadOnly.calls	L1	definition	mixed	Applies provider reply visibility to the refusal or answer branch.
@@ -4639,6 +4649,62 @@ Coder.System.Sample.stable	L1	theorem	integration	One readiness check transfers 
 Coder.System.Sample.update	L1	definition	integration	Implement the flat list counterpart of one inbox change.
 Coder.System.Sample.visible	L0	definition	integration	Distinguish the two inbox constructors.
 Coder.System.Sample.witnesses	L4	theorem	integration	Contrast queue, withdrawal and cancellation on the same issued first request and measured receipt.
+Coder.System.SecondWriter.Allowed	L3	predicate	integration	Joint pre-action obligation checks writer, lineage guard and exact send records without granting future permission.
+Coder.System.SecondWriter.Bound	L3	invariant	integration	At the held stage writer evidence, exact visits, delivery order, fresh allocation and one posted debit agree.
+Coder.System.SecondWriter.Continued	L2	predicate	integration	Requires a host execution and exact ticket agreement on the same delivery window, not a global invariant.
+Coder.System.SecondWriter.Event	L0	definition	integration	Label representation combining a lineage action with a callback list.
+Coder.System.SecondWriter.Example.plan	L1	definition	integration	Supplies concrete first ticket, progress receipt and claimed delivery round for the mixed example.
+Coder.System.SecondWriter.Example.profile	L1	definition	integration	Instantiates the bounded mixed fixture with a synthetic descriptor and model under either controller selector.
+Coder.System.SecondWriter.Example.witness	L4	theorem	integration	Builds the two-call writer-held example and identifies its exact reserved node with the mixed repair-loss history.
+Coder.System.SecondWriter.History	L3	invariant	integration	Preserves the first text shape, continuation and singleton update evidence at their respective stages.
+Coder.System.SecondWriter.Launch	L3	invariant	integration	A common bridge prefix, ready owner and initial grant remain available throughout the retained segment.
+Coder.System.SecondWriter.Node	L0	definition	integration	Pair representation of the one retained desk and the current stage.
+Coder.System.SecondWriter.Plan	L1	type	integration	Candidate writer, first ticket, text and response round; admissibility and delivery are separate obligations.
+Coder.System.SecondWriter.Point	L1	type	integration	Local stage tags store the second ticket only after continuation.
+Coder.System.SecondWriter.Posted	L3	invariant	integration	Terminal writer, consistent stopped candidate, call book and ticket usage remain fixed because the segment is closed.
+Coder.System.SecondWriter.Step	L3	relation	integration	Coordinates ready writer, direct progress post, delivery execution and second reservation and posting in order.
+Coder.System.SecondWriter.Trace	L1	predicate	integration	Specializes execution to one observation per segment edge without asserting existence.
+Coder.System.SecondWriter.Valid	L3	invariant	integration	Relates the retained launch desk and history to actual reachability of the associated Lineage node.
+Coder.System.SecondWriter.acquire	L3	theorem	integration	Builds the actual bridge acquisition and forced reload prefix from a first-epoch key and initial grant.
+Coder.System.SecondWriter.answer	L0	definition	integration	Encodes a first direct text event without callbacks.
+Coder.System.SecondWriter.append	L2	theorem	integration	Concatenates two Lineage executions only when indexed by identical intermediate nodes.
+Coder.System.SecondWriter.before	L1	definition	integration	Constructs the initial open-slot bridge node on a proposed desk.
+Coder.System.SecondWriter.binding	L1	definition	integration	Allocates the reservation against the second pending state and the delivery round receipt.
+Coder.System.SecondWriter.bound	L3	theorem	integration	Derives the held invariant including first-visit refusal from any reachable reservation.
+Coder.System.SecondWriter.common	L4	theorem	integration	Reconstructs a continuous fresh profile history to the exact held endpoint and links the executable reservation screen.
+Coder.System.SecondWriter.criterion	L3	theorem	integration	Equates existence of the reservation with the exact shapes, enabled continuation gate and ordered host records.
+Coder.System.SecondWriter.deliver	L0	definition	integration	Encodes a continuation request together with the supplied host records.
+Coder.System.SecondWriter.denied	L3	theorem	integration	A session stop condition prevents a successful delivery and hence excludes every held endpoint of this plan.
+Coder.System.SecondWriter.dispatchedNode	L1	definition	integration	Builds the bridge endpoint of the initial send using the same waiting foreground.
+Coder.System.SecondWriter.enter	L3	theorem	integration	Derives actual bridge dispatch, cache reset alignment and descriptor authority from the launch invariant.
+Coder.System.SecondWriter.excluded	L2	theorem	integration	A nonready key blocks all actions of the segment independent of reachability.
+Coder.System.SecondWriter.final	L1	definition	integration	Computes the second posted foreground session, not a disk write.
+Coder.System.SecondWriter.finish	L3	theorem	integration	Constructs the sole settlement from the held state and establishes its terminal obligations.
+Coder.System.SecondWriter.first_replay	L3	theorem	integration	Identifies the first advance of either controller on that writer cache with the actual post-progress state.
+Coder.System.SecondWriter.forward	L3	theorem	integration	Projects arbitrary segment histories to Lineage and preserves the same writer desk at the endpoint.
+Coder.System.SecondWriter.front	L1	definition	integration	Projects each stage to the corresponding phase, pending image and book; compatibility is proved separately.
+Coder.System.SecondWriter.hold	L3	theorem	integration	Derives the continuation ticket from the delivered window and constructs the mixed path and second reservation.
+Coder.System.SecondWriter.middle	L1	definition	integration	Posts the supplied first receipt to that pending session without claiming permission.
+Coder.System.SecondWriter.no_single_commit	L3	theorem	integration	Shows the single-restart operation of the retained writer cannot publish the two-call candidate snapshot.
+Coder.System.SecondWriter.one	L0	definition	integration	Extracts the initial visit identifier before ticket admission.
+Coder.System.SecondWriter.paid_window	L3	theorem	integration	Extracts delivery readiness at the precise live lineage state reached by the first post.
+Coder.System.SecondWriter.path	L1	definition	integration	Lists the three events leading from a dispatched first call to a held second reply.
+Coder.System.SecondWriter.pending	L1	definition	integration	Computes the second pending session from the exact middle and the supplied continuation ticket.
+Coder.System.SecondWriter.posted_once	L3	theorem	integration	Proves terminal ledger, goal units, ticket consumption, unique stamps and closure for every reachable settled node.
+Coder.System.SecondWriter.prior	L0	definition	integration	Constructs one stamped call entry from the initial allocator slot and text response.
+Coder.System.SecondWriter.progress	L3	theorem	integration	Constructs the direct post and the matching settled delivery window in the same reachable segment.
+Coder.System.SecondWriter.replay	L4	theorem	integration	Replays both replies from the writer input with exact offers and journal under either controller choice.
+Coder.System.SecondWriter.reserve	L0	definition	integration	Labels the reservation with the singleton shape and computed binding.
+Coder.System.SecondWriter.safe	L3	theorem	integration	Establishes preservation and pre-state authorization across the cooperating writer, session and callback mechanisms.
+Coder.System.SecondWriter.second_cut	L3	theorem	integration	Links an alternative second-call interruption to the same held lineage with equal debit, units and cut-sensitive completion.
+Coder.System.SecondWriter.seedTrace	L1	definition	integration	Starts a replay at the reset saved state of the selected writer cache.
+Coder.System.SecondWriter.settle	L0	definition	integration	Names the second posting by its complete binding.
+Coder.System.SecondWriter.simulate	L3	theorem	integration	Each segment transition preserves the entire desk and corresponds to an actual lineage transition.
+Coder.System.SecondWriter.snapshot	L1	definition	integration	Encodes a two-model-entry candidate stop state without publication authority.
+Coder.System.SecondWriter.splice	L3	theorem	integration	Joins the actual projected bridge prefix to the segment through its admitted first send and proves contention remains busy.
+Coder.System.SecondWriter.system	L3	definition	integration	Combines the retained desk, foreground and delivery segment into a safety machine.
+Coder.System.SecondWriter.two	L0	definition	integration	Names the next visit directly from the post-progress call count.
+Coder.System.SecondWriter.waiting	L1	definition	integration	Computes the single dispatched input session using the proposed first ledger.
 Coder.System.Selection.Action	L1	type	mixed	Local sum distinguishes desktop input from an indexed feed event.
 Coder.System.Selection.Aligned	L2	invariant	mixed	Desktop count, selected graph range and catalog membership must hold together across edits.
 Coder.System.Selection.Demo.Checks	L1	predicate	mixed	One proposed host transition check, not a persistent property of states.

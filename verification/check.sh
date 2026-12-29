@@ -101,7 +101,55 @@ fi
 editor=bundled
 if test "${NVIM_BIN+x}" = x; then editor=custom; fi
 if test -d "target/neovim/v1/$editor"; then touch "$dir/neovim-ready"; fi
+# Bind the first completed Rust batch to the exact literals handed to replay.
+# Keep the seal in this shell, never in a prior or user-selected evidence root.
+rust_custody() {
+    python3 -I -B -S - "$dir" "$@" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import json
+import stat
+import sys
+
+root = Path(sys.argv[1])
+mode = sys.argv[2]
+if mode == 'empty':
+    if any(root.glob('*.json')):
+        sys.exit('Unexpected receipt before core tests')
+    sys.exit(0)
+if mode == 'capture':
+    files = [*root.glob('*.json'), *root.glob('sigil/*/*.json')]
+elif mode == 'replay':
+    names = (root / 'observations').read_text().splitlines()
+    if not all(n.isascii() and n.isalpha() for n in names):
+        sys.exit('Invalid final observation name')
+    if len(set(n.casefold() for n in names)) != len(names):
+        sys.exit('Duplicate final observation')
+    files = [root / (n + '.json') for n in names[:int(sys.argv[3])]]
+    lines = set((root / 'Replay.lean').read_bytes().splitlines())
+else:
+    sys.exit('Unknown Rust custody phase')
+
+rows = []
+for file in files:
+    info = file.lstat()
+    if (not stat.S_ISREG(info.st_mode) or not info.st_size
+            or (mode == 'capture' and info.st_nlink != 1)):
+        sys.exit('Invalid Rust receipt slot')
+    raw = file.read_bytes()
+    rows.append((file.name, info.st_dev, info.st_ino, sha256(raw).hexdigest()))
+    if mode == 'replay':
+        prefix = f'theorem {file.stem}Agrees : Coder.{file.stem} = '.encode()
+        if prefix + raw + b' := by decide' not in lines:
+            sys.exit('Missing or changed Rust comparison')
+if not rows:
+    sys.exit('Empty Rust receipt batch')
+print(sha256(json.dumps(sorted(rows)).encode()).hexdigest())
+PY
+}
+rust_custody empty
 run_tests "$dir/all.log" --all-features -- --format pretty --color never
+rust_capture=$(rust_custody capture)
 mkdir "$dir/minimal"
 # POSIX shells may retain assignments made before a shell function. Never
 # let the minimal witness redirect subsequent reference or example receipts.
@@ -115,6 +163,7 @@ if test -d external/FreeHand-main; then
 fi
 cd verification
 lake env lean -DwarningAsError=true --run "$PWD/Suite.lean" "$dir" "$mode"
+rust_count=$(wc -l < "$dir/observations")
 # Dropping one passing test must fail even though all remaining tests passed.
 mkdir "$dir/missing"
 cp "$dir/compiled.log" "$dir/missing/"
@@ -432,6 +481,10 @@ while IFS= read -r name; do
     printf '\ntheorem %sAgrees : Coder.%s = %s := by decide\nrun_cmd Lean.Elab.Command.liftCoreM <| audit [``%sAgrees]\n' \
         "$name" "$name" "$(cat "$file")" "$name" >> "$dir/Replay.lean"
 done < "$dir/observations"
+rust_replay=$(rust_custody replay "$rust_count")
+if test "$rust_capture" != "$rust_replay"; then
+    echo 'Rust receipt changed between capture and replay' >&2; exit 1
+fi
 echo "Checking $(grep -c '^theorem checked.*Source ' "$dir/Replay.lean") source files and $(grep -c '^theorem .*Agrees ' "$dir/Replay.lean") behavior comparisons in Lean..."
 lake env lean -s65536 -DwarningAsError=true "$dir/Replay.lean" > "$dir/replay.log" 2>&1 ||
     { cat "$dir/replay.log"; exit 1; }

@@ -88,7 +88,71 @@ def check_evidence():
             raise RuntimeError(f'invalid evidence published: {second.name}')
 
 
+def check_custody():
+    # Use the actual driver functions, including the final comparison. Do not
+    # duplicate the seal algorithm or rely on an existing evidence directory.
+    script = Path(__file__).with_name('check.sh').read_text()
+    helper = script[script.index('rust_custody() {'):script.index('\nrust_custody empty')]
+    replay = script[script.index('rust_replay=$(rust_custody'):script.index('\necho "Checking $(grep')]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+
+        def run(command, seal='', error=None):
+            program = f'set -eu\ndir=$1; rust_capture=$2; rust_count=2\n{helper}\n{command}'
+            result = subprocess.run(['sh', '-c', program, 'probe', tmp, seal],
+                                    capture_output=True, text=True, timeout=10)
+            if error is None:
+                result.check_returncode()
+            elif not result.returncode or result.stderr.strip() != error:
+                raise RuntimeError(f'expected custody rejection {error}: {result.stderr}')
+            return result.stdout.strip()
+
+        def render():
+            (root / 'Replay.lean').write_text(''.join(
+                f'theorem {name}Agrees : Coder.{name} = {(root / (name + ".json")).read_text()} := by decide\n'
+                for name in ('core', 'library')))
+
+        run('rust_custody empty')
+        core = root / 'core.json'
+        core.write_text('[1]')
+        run('rust_custody empty', error='Unexpected receipt before core tests')
+        library = root / 'sigil/library/library.json'
+        library.parent.mkdir(parents=True)
+        library.write_text('[2]')
+        seal = run('rust_custody capture')
+        (root / 'library.json').hardlink_to(library)
+        names = root / 'observations'
+        names.write_text('core\nlibrary\n')
+        render()
+        run(replay, seal)
+
+        changed = 'Rust receipt changed between capture and replay'
+        # Hold the old inode open so equal bytes cannot reuse its identity.
+        other = root / 'other'
+        other.write_bytes(core.read_bytes())
+        original = root / 'original'
+        core.rename(original)
+        other.replace(core)
+        run(replay, seal, changed)
+        original.replace(core)
+        core.write_text('[3]')
+        render()
+        run(replay, seal, changed)
+        core.write_text('[1]')
+        run(replay, seal, 'Missing or changed Rust comparison')
+        render()
+        core.rename(other)
+        core.symlink_to(other)
+        run(replay, seal, 'Invalid Rust receipt slot')
+        other.replace(core)
+        names.write_text('core\nlibrary\nCORE\n')
+        run(replay, seal, 'Duplicate final observation')
+        names.write_text('core\nlibrary\n')
+        run(replay, seal)
+
+
 if __name__ == '__main__':
     check_diagnostics()
     check_evidence()
+    check_custody()
     print(json.dumps(check_dispatch(), separators=(',', ':')))
