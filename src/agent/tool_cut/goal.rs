@@ -2,6 +2,8 @@
 
 // Rust guideline compliant 2026-08-12
 
+pub(super) mod mixed;
+
 use super::{CUT, Cut, Host, META, MISSING, PENDING, Process, events, journal, read};
 use clap::Parser;
 use serde_json::{Value, json};

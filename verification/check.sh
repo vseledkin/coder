@@ -1163,6 +1163,22 @@ reject_changed_observation foregroundDelivery 'authorizing tools without durable
 reject_changed_observation foregroundDelivery 'changing provider identity during retry' 's/\[0,3,5,18,0,0,0,200,1,1,0,1,1,0,0,0,0,0,1,0,2,0,0\]/[0,3,5,18,0,0,0,200,1,0,0,1,1,0,0,0,0,0,1,0,2,0,0]/'
 reject_changed_observation foregroundDelivery 'omitting the native retry' 's/\[0,3,5,18,0,0,0,200,1,1,0,1,1,0,0,0,0,0,1,0,2,0,0\]/[0,3,5,18,0,0,0,200,1,1,0,1,1,0,0,0,0,0,1,0,1,0,0]/'
 reject_changed_observation foregroundDelivery 'charging the native retry twice' 's/\[0,3,7,9,0,0,0,1,1,1,1,2,1,1,1,1,27,0,1,2,2,2,2\]/[0,3,7,9,0,0,0,1,1,1,1,2,1,1,1,2,27,0,1,2,2,2,2]/'
+reject_changed_observation mixedRecovery 'creating a tool checkpoint for ordinary progress' 's/\[0,1,1,2,3,3,0,0,1,7,27,0,1,0,0,0,0,2,1,1,0,0,0,1\]/[0,1,1,2,3,3,0,0,1,7,27,0,1,0,0,0,1,2,1,1,0,0,0,1]/'
+reject_changed_observation mixedRecovery 'forgetting the durable first reply' 's/\[0,1,2,2,3,3,1,0,1,7,27,0,1,0,1,1,1,2,1,1,0,0,0,1\]/[0,1,2,2,3,1,1,0,1,7,27,0,1,0,1,1,1,2,1,1,0,0,0,1]/'
+reject_changed_observation mixedRecovery 'executing the unrecorded slot on reopen' 's/\[0,1,4,2,5,3,1,0,2,15,55,1,2,0,1,0,0,2,1,12,0,0,1,2\]/[0,1,4,2,5,3,1,1,2,15,55,1,2,0,1,0,0,2,1,12,0,0,1,2]/'
+reject_changed_observation mixedRecovery 'dropping the first journal charge' 's/\[0,1,4,2,5,3,1,0,2,15,55,1,2,0,1,0,0,2,1,12,0,0,1,2\]/[0,1,4,2,5,3,1,0,2,15,55,1,2,0,1,0,0,2,1,2,0,0,1,2]/'
+reject_changed_observation mixedRecovery 'persisting completion before the debit' 's/\[0,4,4,2,5,3,2,1,2,15,55,1,2,0,1,0,0,2,1,12,1,0,1,2\]/[0,4,4,2,5,3,2,1,2,15,55,2,2,0,1,0,0,2,1,12,1,0,1,2]/'
+reject_changed_observation mixedRecovery 'claiming tool_end at the result checkpoint' 's/\[0,4,2,2,3,3,2,0,1,7,27,0,1,0,1,1,1,2,1,1,1,0,0,1\]/[0,4,2,2,3,3,2,0,1,7,27,0,1,0,1,1,1,2,1,1,1,1,0,1]/'
+reject_changed_observation mixedRecovery 'reusing the earlier billing stamp' 's/\[0,8,2,2,3,3,2,1,2,15,55,2,2,2,1,1,1,2,1,1,1,1,0,1\]/[0,8,2,2,3,3,2,1,2,15,55,2,2,2,0,1,1,2,1,1,1,1,0,1]/'
+reject_changed_observation mixedRecovery 'losing the original debit receipt' 's/\[0,8,2,2,3,3,2,1,2,15,55,2,2,2,1,1,1,2,1,1,1,1,0,1\]/[0,8,2,2,3,3,2,1,2,15,55,2,2,0,1,1,1,2,1,1,1,1,0,1]/'
+reject_changed_observation mixedRecovery 'omitting the interrupted repair' 's/\[0,8,3,2,3,3,2,1,2,15,55,2,2,0,1,1,1,2,1,12,1,1,0,2\]/[0,8,3,2,3,3,2,1,2,15,55,2,2,0,1,1,1,2,1,1,1,1,0,2]/'
+reject_changed_observation mixedRecovery 'merging before receipt repair completes' 's/\[0,8,3,2,3,3,2,1,2,15,55,2,2,0,1,1,1,2,1,12,1,1,0,2\]/[0,8,3,2,3,3,2,1,2,15,55,2,2,0,1,0,1,2,1,12,1,1,0,2]/'
+reject_changed_observation mixedRecovery 'relaunching on a second reopen' 's/\[0,8,5,2,5,3,2,1,2,15,55,2,2,0,1,0,0,2,1,12,1,1,1,4\]/[0,8,5,3,5,3,2,1,2,15,55,2,2,0,1,0,0,2,1,12,1,1,1,4]/'
+reject_changed_observation mixedRecovery 'losing the Sigil reminder' 's/\[1,1,1,2,3,3,0,0,1,7,27,0,1,0,0,0,0,2,1,1,0,0,0,1\]/[1,1,1,2,3,3,0,0,1,7,27,0,1,0,0,0,0,2,0,1,0,0,0,1]/'
+reject_changed_observation mixedRecovery 'discarding the pending reply at recovery' 's/\[1,4,4,2,5,3,2,1,2,15,55,1,2,0,1,0,0,2,1,12,1,0,1,2\]/[1,4,4,2,5,3,2,1,2,15,27,1,2,0,1,0,0,2,1,12,1,0,1,2]/'
+reject_changed_observation mixedRecovery 'reversing the usage journal order' 's/\[1,8,3,2,3,3,2,1,2,15,55,2,2,0,1,1,1,2,1,12,1,1,0,2\]/[1,8,3,2,3,3,2,1,2,15,55,2,2,0,1,1,1,2,1,21,1,1,0,2]/'
+reject_changed_observation mixedRecovery 'debiting twice on the final reopen' 's/\[1,8,5,2,5,3,2,1,2,15,55,2,2,0,1,0,0,2,1,12,1,1,1,4\]/[1,8,5,2,5,3,2,1,3,15,55,2,2,0,1,0,0,2,1,12,1,1,1,4]/'
+reject_changed_observation mixedRecovery 'forgetting the second session reopen' 's/\[1,8,5,2,5,3,2,1,2,15,55,2,2,0,1,0,0,2,1,12,1,1,1,4\]/[1,8,5,2,5,3,2,1,2,15,55,2,2,0,1,0,0,2,1,12,1,1,1,3]/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

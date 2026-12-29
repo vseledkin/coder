@@ -456,4 +456,85 @@ theorem no_bypass (t q : Phase) (b : Binding) :
   have deny := fun k => locked cfg j.source sample swap p k diff
   exact ⟨witnesses.2.1,rfl,rfl,(deny .recorded).2.1,fun k => ⟨(deny k).2.2.1,(deny k).2.2.2.2⟩⟩
 
+-- Full, one submitted goal, progress then completion (foregroundDelivery 4).
+-- The coarse live alphabet can post the first ordinary text reply. The
+-- monitored alphabet has no such direct edge. Its alternative is a *logical*
+-- reservation, not evidence of a durable tool checkpoint for the text reply.
+set_option maxHeartbeats 800000 in
+@[coder_level 4] theorem ordinary_boundary :
+    let cfg := {Session.fixture 100 with limit := 3}
+    let s := initial cfg
+    let a : Binding := ⟨key cfg 1,measured .progress,71,⟨9,{},0⟩⟩
+    let t := dispatched s ⟨2,[a.id]⟩
+    let u := posted cfg t a.receipt
+    let b := key cfg 2
+    let w := dispatched u ⟨1,[b,a.id]⟩
+    let z := posted cfg w (measured .complete)
+    (Slice.system cfg).init (.live s) ∧
+    Slice.Trace cfg (.live s) [.accept (.send a.id),.accept a.post,.accept (.send b),
+      .accept (.post b (measured .complete)),.reject (.send (key cfg 3))] (.live z) ∧
+    z.goal.used = 54 ∧ z.bill.calls = 2 ∧ z.goal.status = .complete ∧
+    Reachable (system cfg) (.live t) ∧
+    (∀ q, ¬ Step cfg (.live t) (.accept a.post) q ∧ ¬ Step cfg (.live t) (.reject a.post) q) ∧
+    Trace cfg (.live t) [.reserve a,.settle a] (.live u) := by
+  intro cfg s a t u b w z
+  have init : (machine cfg).init s :=
+    ⟨rfl,by simp [Admissible,cfg,Session.fixture,Option.mem_def]⟩
+  have send : Slice.Step cfg (.live s) (.accept (.send a.id)) (.live t) := .accept rfl
+  have post : Slice.Step cfg (.live t) (.accept a.post) (.live u) := .accept rfl
+  have more : Slice.Step cfg (.live u) (.accept (.send b)) (.live w) := .accept rfl
+  have finish : Slice.Step cfg (.live w) (.accept (.post b (measured .complete))) (.live z) := .accept rfl
+  have deny : Slice.Step cfg (.live z) (.reject (.send (key cfg 3))) (.live z) := .reject rfl
+  have ask : Step cfg (.live s) (.accept (.send a.id)) (.live t) := .accept trivial rfl
+  refine ⟨⟨s,init,rfl⟩,Slice.cons cfg send (Slice.cons cfg post (Slice.cons cfg more
+    (Slice.cons cfg finish (Slice.cons cfg deny .nil)))),rfl,rfl,rfl,
+    .next (.start ⟨s,init,rfl⟩) ask,?_,split_post cfg a post⟩
+  intro q
+  refine ⟨(no_bypass cfg _ q a).1,?_⟩
+  intro hit
+  cases hit with
+  | reject miss =>
+    have ok : step cfg t a.post = some u := rfl
+    rw [ok] at miss
+    contradiction
+
+-- Same profile in the all-logical-reservations interpretation. Locking a
+-- binding *after* selection does not check freshness across selections. This
+-- challenges an overclaim, not the conditional one-stamp recovery theorem.
+set_option maxHeartbeats 800000 in
+@[coder_level 4] theorem reused_origin :
+    let cfg := {Session.fixture 100 with limit := 3}
+    let s := initial cfg
+    let a : Binding := ⟨key cfg 1,measured .progress,71,⟨9,{},0⟩⟩
+    let t := dispatched s ⟨2,[a.id]⟩
+    let u := posted cfg t a.receipt
+    let b : Binding := ⟨key cfg 2,measured .complete,a.stamp,a.base⟩
+    let w := dispatched u ⟨1,[b.id,a.id]⟩
+    let p := Image.capture (b.job cfg w)
+    let j := b.job cfg w
+    let d := settled j .recorded
+    (system cfg).init (.live s) ∧ a.id.serial = 1 ∧ b.id.serial = 2 ∧
+    a.stamp = b.stamp ∧ a.base = b.base ∧ Image.capture (a.job cfg t) = p ∧
+    Trace cfg (.live s) [.accept (.send a.id),.reserve a,.settle a,.accept (.send b.id),
+      .reserve b,.crash b .recorded,.recover,.recover] (.stopped j .recorded d p) ∧
+    Durable j d ∧ d.session.goal.used = 54 ∧ d.session.bill.calls = 2 ∧
+    d.transcript.replies = 1 ∧ d.session.goal.status = .paused := by
+  intro cfg s a t u b w p j d
+  have start : (system cfg).init (.live s) :=
+    ⟨s,⟨rfl,by simp [Admissible,cfg,Session.fixture,Option.mem_def]⟩,rfl⟩
+  have ask : Step cfg (.live s) (.accept (.send a.id)) (.live t) := .accept trivial rfl
+  have save : Step cfg (.live t) (.reserve a) (.held t a (Image.capture (a.job cfg t))) :=
+    .reserve rfl rfl
+  have pay : Step cfg (.held t a (Image.capture (a.job cfg t))) (.settle a) (.live u) := .settle
+  have more : Step cfg (.live u) (.accept (.send b.id)) (.live w) := .accept trivial rfl
+  have res : Step cfg (.live w) (.reserve b) (.held w b p) := .reserve rfl rfl
+  have pre : Trace cfg (.live s) [.accept (.send a.id),.reserve a,.settle a,
+      .accept (.send b.id),.reserve b] (.held w b p) :=
+    .cons ask (.cons save (.cons pay (.cons more (.cons res .nil))))
+  obtain ⟨tail,eq,dur,_⟩ := recovery cfg (s := w) (b := b) (p := p)
+    (Execution.reachable pre (.start start)) .recorded
+  rw [eq] at tail dur
+  exact ⟨start,rfl,rfl,rfl,rfl,rfl,.cons ask (.cons save (.cons pay (.cons more
+    (.cons res tail)))),dur,rfl,rfl,rfl,rfl⟩
+
 end Coder.System.Reservation

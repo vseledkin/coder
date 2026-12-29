@@ -55,6 +55,7 @@ pub(crate) fn boundary(point: Cut) {
     if CUT.get() == point {
         process::exit(80 + i32::from(point));
     }
+    goal::mixed::after_boundary(point);
 }
 
 fn dispatch(cut: u8) {
