@@ -15,6 +15,13 @@ import Coder.System.FailureReport
 import Coder.System.ReportPath
 import Coder.System.ReportFence
 import Coder.System.ReportReplay
+import Coder.System.SocketDebt
+import Coder.System.HeldReplay
+import Coder.System.SocketSlots
+import Coder.System.SocketBatch
+import Coder.System.SocketJoin
+import Coder.System.PaidCut
+import Coder.System.SocketFill
 import Coder.System.UnitHistory
 import Coder.System.RecoveryUnits
 import Coder.System.PartLimit

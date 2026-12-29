@@ -199,7 +199,7 @@ src/trace/wire.rs begin_array_value begin_object_key begin_object_value bytes en
 src/transport.rs attempt chat_request check_credentials check_reasoning configure_request configure_session configure_steering copilot_request credential_description credential_label decode discovery evidence exchange failure failure failure_status fmt fmt fmt fmt fmt fmt fmt fmt google_unavailable heartbeat_deadlines_follow_reply_progress invalid_image key_in_use model_page model_path model_scope network new note notice_fallback overflow packet preflight provider_failure remaining request request_pinned retryable select throttled uses_plan validate_reply with_retries
 src/transport/failure.rs body clean describe parse rejects_history reply terminal visit
 src/transport/faults.rs classify retryable
-src/transport/live.rs acknowledge begin_continuation drop enabled exchange finish pending request
+src/transport/live.rs abandon acknowledge begin_continuation drop enabled exchange finish ingest pending read request response_id without_usage
 src/transport/proxy.rs bypass connect http_client local proxy_bypass_and_authority request setting
 src/transport/retry.rs backoff delay_parses_dates_and_finite_seconds exhausted fallback fmt interrupted network new reconnect_delay reconnection_waits_level_off_after_a_minute retry retry_after
 src/transport/retry/plan.rs next

@@ -22,21 +22,24 @@ use serde_json::Value;
 use serde_json::json;
 use std::{cell::RefCell, time::Duration};
 
-/// A failed session POST owns its report. Never expose the original error
-/// (even through an anyhow context) or format untrusted usage in diagnostics.
+/// Failed session exchange: one HTTP receipt or a socket's ordered reports.
+/// Never retain retry/repair causes or format untrusted usage in diagnostics.
 pub(crate) struct Reported {
-    pub(crate) usage: Value,
+    pub(crate) reports: Vec<Value>,
     pub(crate) plan_limit: bool,
-    status: u16,
+    pub(crate) refusal: Option<crate::agent::Refusal>,
+    status: Option<u16>,
 }
 
 impl std::fmt::Display for Reported {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Model request failed with reported usage (HTTP {})",
-            self.status
-        )
+        match self.status {
+            Some(status) => write!(
+                f,
+                "Model request failed with reported usage (HTTP {status})"
+            ),
+            None => f.write_str("Model stream stopped with reported usage"),
+        }
     }
 }
 
@@ -92,9 +95,10 @@ impl Capture {
     fn failure(self, error: anyhow::Error) -> anyhow::Error {
         match self.usage {
             Some(usage) => Reported {
-                usage,
+                reports: vec![usage],
                 plan_limit: error.is::<PlanLimit>(),
-                status: self.status,
+                refusal: None,
+                status: Some(self.status),
             }
             .into(),
             None => error,
@@ -1363,7 +1367,7 @@ pub(crate) fn failure_status(error: &anyhow::Error) -> Option<u16> {
     error
         .downcast_ref::<Retry>()
         .and_then(|r| r.status)
-        .or_else(|| error.downcast_ref::<Reported>().map(|e| e.status))
+        .or_else(|| error.downcast_ref::<Reported>().and_then(|e| e.status))
         .or_else(|| error.downcast_ref::<InvalidInput>().map(|i| i.0.as_u16()))
         .or_else(|| error.downcast_ref::<InvalidImage>().map(|i| i.0.as_u16()))
 }

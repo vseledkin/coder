@@ -1546,6 +1546,11 @@ and proves that failed exchanges return every sent position without duplication.
 steered and ordinary inputs, the two graph-site counts and the order on the
 second HTTP request (A = 3, B = 4). The [CLI driver](../benchmarks/sigil/steering.rs)
 also checks complete request history, receipt identity and journal order.
+[PaidCut](Coder/System/PaidCut.lean) adds two failed continuations with a
+reported predecessor. Both retain its charge, prevent HTTP fallback and
+return both notes in order. `socketHeld` checks the [earlier cut](system.md#can-a-reply-disappear-and-still-count-toward-usage)
+before acknowledgement against the real interactive terminal. The two
+producers compare 62 and 66 fields respectively.
 Mutations omit delivery, cross the cap, route a cutoff through the final-answer
 site, bill a lost continuation or reorder the recovered queue. These are
 bounded graph comparisons, not a proof of general editor or network behavior.

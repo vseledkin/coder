@@ -235,13 +235,17 @@ when a cost cap is active and in plain, print and ACP modes.
 
 ## Steer a live response
 
-Interactive OpenAI Responses sessions with GPT-6 or newer try live steering
-over WebSocket. Set `"mid_turn_steering": true` for a compatible gateway
-or `false` to use HTTP. If the handshake fails, Coder uses HTTP for the
-rest of the connection. Text follow-ups in sessions with a cost limit
-wait for the next step. A message handed to the live
-transport can no longer be withdrawn with Up. Steering honors `HTTPS_PROXY`,
-`HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`, including lowercase spellings.
+Interactive OpenAI Responses chats try live steering over WebSocket by
+default on `api.openai.com` with GPT-6 or newer. Set `"mid_turn_steering": true`
+for a compatible gateway or `false` to use HTTP. If the service doesn't
+support the upgrade, Coder switches to HTTP for the rest of this run.
+
+A spending limit (`--max-cost-usd` or `max_cost_usd`) or an active `/goal`
+run disables live steering even with `true`. You can still queue follow-ups.
+A message handed to the live transport can no longer be withdrawn with Up.
+
+Steering honors `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`,
+including lowercase spellings.
 The WebSocket and HTTP model transports bypass the proxy for localhost,
 loopback addresses and matching `NO_PROXY` entries. A throttled CONNECT
 request honors the proxy's `Retry-After` delay before retrying the tunnel.
@@ -251,10 +255,21 @@ Coder tracks them by submission order, so identical messages stay separate.
 When a continuation starts, Coder shows the accepted messages together.
 Refused messages and those still waiting at a tool call keep their order
 for the next step. Until the exchange finishes, the replies and follow-ups
-on screen are provisional. If the continuation disconnects or you press
-Escape, the full-screen terminal removes those entries and returns the
-messages to the queue. Output from commands you ran stays visible. If the
-turn stops, the editor restores unsent messages as you typed them.
+on screen are provisional. If a continuation breaks off before it finishes,
+full-screen chat removes those entries and returns the follow-ups to the
+queue in order. Output from commands you ran stays visible.
+
+**A reply can count toward usage even if it disappears.** If Coder reads a
+usage report with a completed reply and the connection drops while waiting
+for an acknowledgement or during the continuation, Coder records that
+usage and stops instead of retrying the request. Without a report, Coder
+may [retry or switch to HTTP](scripting.md#control-retries-and-backoff).
+
+If the connection loss ends the turn, full-screen chat shows `Stopped`.
+If Esc interrupts the turn, it shows `Interrupted`. Neither undoes usage
+or messages already delivered. Review any text returned to the editor
+and check `/usage` before sending it again. In interactive plain mode,
+returned text can start another turn automatically.
 
 If Coder needs credentials before it can send a message, the full-screen
 editor offers sign-in and restores your draft, including any dropped

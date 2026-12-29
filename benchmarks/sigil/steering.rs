@@ -443,30 +443,59 @@ impl QueueCase {
     }
 }
 
-fn first_request(
+// A reported predecessor changes the failure policy only. Exercise the old
+// queue oracle for both unreported fallbacks, not a relaxed success-or-stop.
+fn supersede(
     server: &TcpListener,
     keys: Option<&mut fs::File>,
-    case: QueueCase,
-) -> Result<Value> {
+    predecessor: Value,
+) -> Result<(WebSocket<TcpStream>, Value)> {
     let (mut ws, request) = open(server)?;
     notes(&mut ws, keys)?;
     send(&mut ws, json!({"type":"response.steer.accepted"}))?;
     send(&mut ws, json!({"type":"response.steer.failed"}))?;
     send(&mut ws, json!({"type":"response.steer.accepted"}))?;
-    complete(&mut ws, "first reply")?;
+    send(
+        &mut ws,
+        json!({"type":"response.completed","response":predecessor}),
+    )?;
     send(
         &mut ws,
         json!({"type":"response.created","response":{"id":"middle"}}),
     )?;
+    Ok((ws, request))
+}
+
+fn abandon(server: &TcpListener, keys: Option<&mut fs::File>, predecessor: Value) -> Result<Value> {
+    let (mut ws, request) = supersede(server, keys, predecessor)?;
+    // The fragment depends on the uncommitted steer. Neither answer can
+    // enter history, even if the first answer's usage must be settled.
+    send(
+        &mut ws,
+        json!({"type":"response.output_text.delta","delta":"abandoned fragment"}),
+    )?;
+    // Fence the client's serial decoder before close; this is not a steer ack.
+    ws.send(Message::Ping(vec![121].into()))?;
+    ensure!(
+        matches!(ws.read()?,Message::Pong(bytes) if bytes[..]==[121u8]),
+        "missing fragment fence"
+    );
+    ws.close(None)?;
+    Ok(request)
+}
+
+fn first_request(
+    server: &TcpListener,
+    keys: Option<&mut fs::File>,
+    case: QueueCase,
+) -> Result<Value> {
     if case.interrupted() {
-        // This fragment depends on the uncommitted steer. Neither it nor
-        // the first reply may appear in the HTTP retry or the journal.
-        send(
-            &mut ws,
-            json!({"type":"response.output_text.delta","delta":"abandoned fragment"}),
-        )?;
-        ws.close(None)?;
-    } else if case.cutoff() {
+        let bare = response(&json!("bare-predecessor"))?;
+        ensure!(bare.get("usage").is_none(), "reported fallback predecessor");
+        return abandon(server, keys, bare);
+    }
+    let (mut ws, request) = supersede(server, keys, response(&json!("predecessor"))?)?;
+    if case.cutoff() {
         let data = response(&json!("cutoff"))?;
         send(
             &mut ws,
@@ -822,6 +851,21 @@ fn queue_run(bin: &Path, mode: Mode<'_>, case: QueueCase) -> Result<(Capture, Ve
         let _ = process.wait();
     }
     let (dir, requests, events) = captured?;
+    // Full and loopback have current trace ordinals. Keep the historical
+    // default comparison on the common journal fields in queue_capture.
+    if case.interrupted() && !matches!(mode, Mode::Default) {
+        let mut charges = events.iter().filter(|e| e["type"] == "usage");
+        for turn in [1, 2] {
+            reported_debit(
+                charges.next().context("missing HTTP debit")?,
+                turn + 1,
+                turn,
+                [40, 8, 0, 2],
+                None,
+            )?;
+        }
+        ensure!(charges.next().is_none(), "abandoned bare socket charged");
+    }
     let history = serde_json::from_slice(&fs::read(dir.join("transcript.json"))?)?;
     let mut counts = vec![];
     if graph {
@@ -859,6 +903,10 @@ fn queue_run(bin: &Path, mode: Mode<'_>, case: QueueCase) -> Result<(Capture, Ve
             });
         }
         if case.interrupted() {
+            ensure!(
+                output["pending_notes"] == json!([]),
+                "notes remain after fallback"
+            );
             let input = requests.last().context("no second HTTP request")?["input"]
                 .as_array()
                 .context("fallback input")?;
@@ -915,15 +963,552 @@ pub(super) fn queue(bin: &Path, program: &Path, master: Option<&Path>) -> Result
     )
 }
 
+// A failed SendAttempt has no returned graph call, but the physical
+// exchange still owns one reported receipt. No synthetic retry is allowed.
+fn paid_graph(output: &Value, result: &Value) -> Result<[u64; 2]> {
+    let report = &output["graph"];
+    let visits = report["visits"]
+        .as_array()
+        .context("missing paid graph visits")?;
+    let failures = visits.iter().filter(|v| v["outcome"] == "failed").count();
+    let calls = report["calls"].as_u64().context("graph calls")?;
+    ensure!(
+        report["exit"] == "LoopbackFailure"
+            && calls == 0
+            && report.get("output").is_none()
+            && failures == 1
+            && visits.last().is_some_and(|v| v["agent"] == "Coder"
+                && v["site"] == "ask"
+                && v["outcome"] == "failed"),
+        "wrong paid stop site"
+    );
+    ensure!(
+        !visits.iter().any(|v| v["agent"] == "Coder"
+            && matches!(
+                v["site"].as_str(),
+                Some("queue" | "prior" | "finish" | "final")
+            )),
+        "released failed continuation"
+    );
+    for k in ["type", "status", "summary", "usage"] {
+        ensure!(output[k] == result[k], "graph result mismatch: {k}");
+    }
+    Ok([failures as u64, calls])
+}
+
+fn paid_trace(root: &Path, dir: &Path, graph: bool) -> Result<Vec<Value>> {
+    let trace = if graph {
+        root.join(".task.trace")
+    } else {
+        root.join("trace")
+            .join(dir.file_name().context("session name")?)
+    };
+    fs::read_to_string(trace.join("requests.jsonl"))?
+        .lines()
+        .map(|s| Ok(serde_json::from_str(s)?))
+        .collect()
+}
+
+const REPORTED_COUNTERS: [&str; 4] = [
+    "input_tokens",
+    "cached_tokens",
+    "cache_write_tokens",
+    "output_tokens",
+];
+
+fn event_order(events: &[Value], order: &str) -> bool {
+    events
+        .iter()
+        .map(|e| e["type"].as_str().unwrap_or_default())
+        .eq(order.split_ascii_whitespace())
+}
+
+fn reported_debit(
+    e: &Value,
+    request: u64,
+    turn: u64,
+    counts: [u64; 4],
+    cents: Option<u64>,
+) -> Result<u64> {
+    ensure!(
+        e["type"] == "usage"
+            && e["request"] == request
+            && e["turn"] == turn
+            && e["request_model"] == "local"
+            && e["model"] == "local"
+            && e["purpose"].is_null()
+            && e["ts"].is_number()
+            && e["billing_id"].as_str().is_some_and(|s| !s.is_empty()),
+        "wrong reported receipt identity"
+    );
+    ensure!(
+        e["cache_measured"] == true
+            && e["usage_complete"] == true
+            && e["cost_known"] == cents.is_some(),
+        "wrong reported evidence flags"
+    );
+    for (k, n) in REPORTED_COUNTERS.into_iter().zip(counts) {
+        ensure!(e[k] == n, "wrong reported receipt: {k}");
+    }
+    if let Some(cents) = cents {
+        let cost = e["cost_usd"].as_f64().context("missing charge")?;
+        ensure!(
+            cost == cents as f64 / 100. && e["provider_cost_usd"] == e["cost_usd"],
+            "lost quoted charge"
+        );
+        Ok((cost * 1e6).round() as u64)
+    } else {
+        ensure!(
+            e.get("cost_usd") == Some(&Value::Null) && e.get("provider_cost_usd").is_none(),
+            "invented price"
+        );
+        Ok(0)
+    }
+}
+
+fn paid_ledger(
+    dir: &Path,
+    result: &Value,
+    last: &Value,
+    quoted: bool,
+    recovered: bool,
+) -> Result<Value> {
+    let m: Value = serde_json::from_slice(&fs::read(dir.join(".state/meta.json"))?)?;
+    let u = &result["usage"];
+    let calls = if recovered { 3 } else { 1 };
+    let cents = (if recovered { 7 } else { 0 }) + if quoted { 2 } else { 0 };
+    ensure!(
+        u["turn"] == calls
+            && u["model_calls"] == calls
+            && u["economics"]["calls"] == calls
+            && u["economics"]["summary_calls"] == 0
+            && u["usage_complete"] == true
+            && u["cost_known"] == quoted
+            && u["cost_usd"] == f64::from(cents) / 100.
+            && u["cost_limit_extra_usd"]
+                .as_f64()
+                .is_some_and(|v| v.abs() < 1e-10),
+        "wrong cumulative paid usage"
+    );
+    let counts = if recovered {
+        [75, 18, 4, 12]
+    } else {
+        [40, 8, 0, 2]
+    };
+    for (k, n) in REPORTED_COUNTERS.into_iter().zip(counts) {
+        ensure!(u[k] == n && m[k] == n, "wrong paid totals: {k}");
+    }
+    for k in [
+        "turn",
+        "model_calls",
+        "economics",
+        "usage_complete",
+        "cost_usd",
+        "cost_known",
+        "cost_limit_extra_usd",
+    ] {
+        ensure!(m[k] == u[k], "wrong saved ledger: {k}");
+    }
+    ensure!(
+        m["billing_receipt"].is_null()
+            && m["last_billing_id"] == last["billing_id"]
+            && !dir.join(".state/pending.json").try_exists()?,
+        "stale paid receipt"
+    );
+    Ok(m)
+}
+
+// Plain input immediately starts another task with the first restored A.
+// Hold it until B and the duplicate A are seen in order on this new socket.
+fn reoffer(
+    server: &TcpListener,
+    original: &Value,
+) -> Result<(WebSocket<TcpStream>, Value, Vec<Value>)> {
+    let (mut ws, next) = open(server)?;
+    ensure!(
+        messages(&next["input"])? == [1, 3]
+            && next["input"][0] == original["input"][0]
+            && next["input"][1]
+                == json!({"type":"message","role":"user","content":[{"type":"input_text","text":NOTES[0]}]})
+            && next["prompt_cache_key"] == original["prompt_cache_key"],
+        "unexpected retry instead of editor task"
+    );
+    let mut restored = vec![next["input"][1]["content"][0]["text"].clone()];
+    for text in &NOTES[1..] {
+        let steer = packet(&mut ws)?;
+        ensure!(
+            steer == json!({"type":"response.steer","previous_response_id":"initial","input":text}),
+            "wrong restored steer"
+        );
+        restored.push(steer["input"].clone());
+    }
+    Ok((ws, next, restored))
+}
+
+// Successful steering on the second socket must not repost A from the first.
+fn recover_paid(ws: &mut WebSocket<TcpStream>) -> Result<()> {
+    for _ in 0..2 {
+        send(ws, json!({"type":"response.steer.accepted"}))?;
+    }
+    for (text, input, read, write, output, quote) in [
+        ("middle reply", 13, 0, 3, 4, 0.03),
+        ("answer", 22, 10, 1, 6, 0.04),
+    ] {
+        if text == "answer" {
+            send(
+                ws,
+                json!({"type":"response.created","response":{"id":"recovered"}}),
+            )?;
+        }
+        let mut data = response(&json!("answer"))?;
+        data["output"][0]["content"][0]["text"] = json!(text);
+        data["usage"] = json!({"input_tokens":input,"input_tokens_details":{"cached_tokens":read,"cache_write_tokens":write},"output_tokens":output,"cost_usd":quote});
+        send(ws, json!({"type":"response.completed","response":data}))?;
+    }
+    Ok(())
+}
+
+fn paid_recovery(
+    root: &Path,
+    dir: &Path,
+    start: &[Value],
+    quoted: bool,
+    prior: &[Value],
+) -> Result<Value> {
+    let events = journal(dir)?;
+    let tail = events
+        .strip_prefix(start)
+        .context("paid journal prefix changed")?;
+    ensure!(
+        event_order(
+            tail,
+            "user model_call assistant usage user user model_call assistant usage result"
+        ),
+        "bad recovery order"
+    );
+    ensure!(
+        tail[0]["text"] == NOTES[0]
+            && tail[0]["queued"] == false
+            && tail[0]["steered"] == false
+            && tail[1]["turn"] == 2
+            && tail[1]["steered"] != true
+            && tail[2]["text"] == "middle reply"
+            && tail[6]["steered"] == true
+            && tail[7]["text"] == "answer"
+            && tail[9]["status"] == "done"
+            && tail[9]["summary"] == "answer",
+        "bad editor recovery"
+    );
+    for (e, text) in tail[4..6].iter().zip(&NOTES[1..]) {
+        ensure!(
+            e["text"] == *text && e["queued"] == true && e["steered"] == true,
+            "wrong recovered batch"
+        );
+    }
+    reported_debit(&tail[3], 2, 2, [13, 0, 3, 4], Some(3))?;
+    reported_debit(&tail[8], 2, 3, [22, 10, 1, 6], Some(4))?;
+    let mut stamps = std::collections::HashSet::new();
+    for e in events.iter().filter(|e| e["type"] == "usage") {
+        ensure!(
+            stamps.insert(e["billing_id"].as_str().context("no stamp")?),
+            "reposted receipt"
+        );
+    }
+    paid_ledger(dir, &tail[9], &tail[8], quoted, true)?;
+    let history: Value = serde_json::from_slice(&fs::read(dir.join("transcript.json"))?)?;
+    let mut items = history["items"]
+        .as_array()
+        .context("recovery items")?
+        .clone();
+    let answer = items.pop().context("missing recovery answer")?;
+    ensure!(
+        answer["role"] == "assistant"
+            && answer["content"]
+                .as_array()
+                .is_some_and(|parts| parts.len() == 1)
+            && items.iter().all(|i| i["content"]
+                .as_array()
+                .is_some_and(|parts| parts.len() == 1))
+            && answer["content"][0]["text"] == "answer"
+            && messages(&json!(items))? == [1, 3, 5, 4, 3],
+        "wrong recovered history"
+    );
+    let prompts: Vec<Value> = serde_json::from_slice(&fs::read(dir.join("messages.json"))?)?;
+    ensure!(
+        prompts.len() == 2
+            && prompts[0]["text"] == "begin"
+            && prompts[1]["items"] == 1
+            && prompts[1]["text"] == NOTES[0],
+        "restored new task boundary"
+    );
+    let trace = paid_trace(root, dir, false)?;
+    ensure!(
+        trace.len() == 4
+            && trace.starts_with(prior)
+            && trace[2]["kind"] == "request"
+            && trace[2]["n"] == 2
+            && trace[2]["turn"] == 2
+            && trace[2]["keep"] == 1
+            && trace[2]["items"] == 2
+            && trace[3]["kind"] == "response"
+            && trace[3]["n"] == 2
+            && trace[3]["ok"] == true
+            && trace[3]["usage"]["cost_usd"] == tail[8]["cost_usd"],
+        "unexpected recovery trace"
+    );
+    Ok(history)
+}
+
+// Observe the journal after graph exit or while the native recovery request is
+// held. Only plain mode adds an editor head and a request start after result.
+fn paid_stop(
+    dir: &Path,
+    graph: bool,
+    quoted: bool,
+    mut first: Value,
+    events: &[Value],
+    trace: &[Value],
+) -> Result<Capture> {
+    let kinds = if graph {
+        "session user model_call usage result"
+    } else {
+        "session user model_call usage result user model_call"
+    };
+    ensure!(event_order(events, kinds), "wrong paid stop event sequence");
+    let stop = &events[..5];
+    let result = &stop[4];
+    let debit = &stop[3];
+    let diagnostic = if graph {
+        "Loopback text task failed"
+    } else {
+        "Model stream stopped with reported usage"
+    };
+    ensure!(
+        result["status"] == "error" && result["summary"] == diagnostic,
+        "wrong reported failure"
+    );
+    ensure!(
+        stop[1]["text"] == "begin"
+            && stop[1]["queued"] != true
+            && stop[1]["steered"] != true
+            && stop[2]["turn"] == 1
+            && stop[2]["steered"] != true,
+        "bad paid task prefix"
+    );
+    let price = reported_debit(debit, 1, 1, [40, 8, 0, 2], quoted.then_some(2))?;
+    let meta = paid_ledger(dir, result, debit, quoted, false)?;
+    ensure!(
+        first["prompt_cache_key"] == meta["session_id"]
+            && first["input"][0]
+                == json!({"type":"message","role":"user","content":[{"type":"input_text","text":"begin"}]})
+            && first["prompt_cache_key"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+            && messages(&first["input"])? == [1],
+        "paid cache identity"
+    );
+    ensure!(
+        trace.len() == 2 + usize::from(!graph)
+            && trace[0]["kind"] == "request"
+            && trace[0]["n"] == 1
+            && trace[0]["turn"] == 1
+            && trace[0]["items"] == 1
+            && trace[1]["kind"] == "response"
+            && trace[1]["n"] == 1
+            && trace[1]["ok"] == false
+            && trace[1]["status"].is_null()
+            && trace[1].get("usage").is_none(),
+        "wrong failed exchange trace"
+    );
+    let mut history: Value = serde_json::from_slice(&fs::read(dir.join("transcript.json"))?)?;
+    let items = history["items"]
+        .as_array_mut()
+        .context("missing paid history")?;
+    if graph {
+        ensure!(
+            meta["status"] == "error" && meta["finish_summary"] == diagnostic,
+            "wrong graph metadata"
+        );
+    } else {
+        let head = items.pop().context("missing editor head")?;
+        ensure!(
+            head == json!({"type":"message","role":"user","content":[{"type":"input_text","text":NOTES[0]}]})
+                && events[5]["text"] == NOTES[0]
+                && events[6]["turn"] == 2
+                && trace[2]["n"] == 2,
+            "wrong reoffer boundary"
+        );
+    }
+    ensure!(
+        json!(items) == first["input"],
+        "persisted abandoned text or notes"
+    );
+    let sockets = u64::from(first["type"] == "response.create");
+    let attempts = trace[..2].iter().filter(|v| v["kind"] == "request").count() as u64;
+    let receipts = stop.iter().filter(|e| e["type"] == "usage").count() as u64;
+    let users = |steered: bool| {
+        stop.iter()
+            .filter(|e| e["type"] == "user" && e["queued"] == true && e["steered"] == steered)
+            .count() as u64
+    };
+    // Every connection is checked above or rejected at the listener. Only
+    // the failed trace pair belongs to this task, not a native reoffer.
+    let mut row = vec![
+        sockets,
+        attempts.checked_sub(sockets).context("untraced socket")?,
+        receipts,
+        users(true),
+        users(false),
+        items.len() as u64,
+    ];
+    for k in ["request", "turn"].into_iter().chain(REPORTED_COUNTERS) {
+        row.push(debit[k].as_u64().context("paid counts")?);
+    }
+    for k in ["cache_measured", "usage_complete", "cost_known"] {
+        row.push(debit[k].as_bool().context("paid flags")?.into());
+    }
+    row.push(price);
+    first["prompt_cache_key"] = json!("SESSION");
+    Ok(Capture {
+        row,
+        history: json!([first, history]),
+        events: vec![json!([
+            stop[1]["text"],
+            stop[2]["turn"],
+            debit["request_model"],
+            debit["cost_usd"],
+            result["status"]
+        ])],
+    })
+}
+
+fn paid_exit(server: &TcpListener, process: &mut Child, code: i32) -> Result<()> {
+    let start = Instant::now();
+    loop {
+        let status = process.try_wait()?;
+        ensure!(
+            server
+                .accept()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock),
+            "unexpected paid replay"
+        );
+        if let Some(status) = status {
+            ensure!(status.code() == Some(code), "paid process exit");
+            return Ok(());
+        }
+        ensure!(start.elapsed() < WAIT, "paid process timeout");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+// The second tuple slot belongs only to the graph. The third retains
+// the successful native recovery request and history for default vs Full.
+fn paid_run(
+    bin: &Path,
+    mode: Mode<'_>,
+    quoted: bool,
+) -> Result<(Capture, Option<[u64; 2]>, Value)> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let graph = matches!(mode, Mode::Graph(_));
+    let server = TcpListener::bind("127.0.0.1:0")?;
+    server.set_nonblocking(true)?;
+    let (mut cmd, mut keys) = command(bin, root, mode, server.local_addr()?.port(), false)?;
+    cmd.arg(if graph {
+        "--loopback-turns"
+    } else {
+        "--max-turns"
+    })
+    .arg("2");
+    let log = root.join("stdout");
+    let mut process = cmd.stdout(fs::File::create(&log)?).spawn()?;
+    let captured = (|| -> Result<_> {
+        if let Some(k) = keys.as_mut() {
+            writeln!(k, "begin")?;
+        }
+        let mut data = response(&json!("predecessor"))?;
+        ensure!(
+            data["usage"]["input_tokens"] == 40 && data["usage"].get("cost_usd").is_none(),
+            "missing predecessor counters"
+        );
+        if quoted {
+            data["usage"]["cost_usd"] = json!(0.02);
+        }
+        let first = abandon(&server, keys.as_mut(), data)?;
+        let dir = session_dir(root, graph)?;
+        // The graph has no editor. Plain mode automatically reoffers the
+        // restored head. An HTTP POST or another create for `begin` fails.
+        let recovery = if graph {
+            paid_exit(&server, &mut process, 1)?;
+            None
+        } else {
+            Some(reoffer(&server, &first)?)
+        };
+        let events = journal(&dir)?;
+        let trace = paid_trace(root, &dir, graph)?;
+        let mut common = paid_stop(&dir, graph, quoted, first, &events, &trace)?;
+        let (restored, visits, extra) = if let Some((mut ws, mut next, notes)) = recovery {
+            recover_paid(&mut ws)?;
+            wait_result(&dir, true)?;
+            writeln!(keys.as_mut().context("missing editor")?, "/quit")?;
+            paid_exit(&server, &mut process, 0)?;
+            next["prompt_cache_key"] = json!("SESSION");
+            let saved = paid_recovery(root, &dir, &events[..5], quoted, &trace)?;
+            (notes, None, json!([next, saved]))
+        } else {
+            let output: Value = serde_json::from_slice(&fs::read(&log)?)?;
+            let notes = output["pending_notes"]
+                .as_array()
+                .context("missing graph notes")?
+                .clone();
+            (notes, Some(paid_graph(&output, &events[4])?), Value::Null)
+        };
+        ensure!(
+            json!(restored) == json!(NOTES),
+            "paid input lost or reordered"
+        );
+        common.row.extend(
+            restored
+                .iter()
+                .map(|v| if v.as_str() == Some(NOTES[0]) { 3 } else { 4 }),
+        );
+        Ok((common, visits, extra))
+    })();
+    if captured.is_err() {
+        let _ = process.kill();
+        let _ = process.wait();
+    }
+    captured
+}
+
 pub(super) fn disconnect(
     bin: &Path,
     program: &Path,
     master: Option<&Path>,
 ) -> Result<Vec<Vec<u64>>> {
-    compare_queue(
+    let mut rows = compare_queue(
         bin,
         program,
         master,
         &[QueueCase::Disconnected, QueueCase::DisconnectedCutoff],
-    )
+    )?;
+    // Frozen master predates the no-replay policy. Keep it on both unchanged
+    // fallback schedules above, not as an oracle for this new stop.
+    for quoted in [false, true] {
+        let (full, _, recovery) = paid_run(bin, Mode::Full, quoted).context("paid native Full")?;
+        let (native, _, again) = paid_run(bin, Mode::Default, quoted).context("paid default")?;
+        ensure!(
+            native == full && again == recovery,
+            "native paid recovery mismatch"
+        );
+        let (graph, visits, _) =
+            paid_run(bin, Mode::Graph(program), quoted).context("paid graph")?;
+        ensure!(graph == full, "paid stop or restored notes mismatch");
+        let mut row = graph.row;
+        row.splice(5..5, visits.context("paid stop visits")?);
+        ensure!(row.len() == 21, "wrong paid observation width");
+        rows.push(row);
+    }
+    eprintln!("Full: 2 reported predecessor stops and restored note orders matched");
+    Ok(rows)
 }

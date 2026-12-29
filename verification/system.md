@@ -2682,6 +2682,49 @@ normalized reports and the comparison uses local, nonstreaming Responses
 with successful storage. It does not verify parsing, remote billing, loss
 before publication, SDK adapters or WebSocket continuation ownership.
 
+### Can a reply disappear and still count toward usage?
+
+Yes. Consider an interactive socket with one follow-up awaiting an
+acknowledgement. The first answer reports 40 input tokens (8 cached), 2
+output tokens and a $0.02 quote. A connection loss now has two different
+consequences. The text is still provisional and the message goes back to
+the editor. The report is not provisional: it posts once. A replacement
+HTTP request would risk paying for the same work twice.
+
+| Socket outcome | Queued message | HTTP attempts | Local charges |
+|---|---|---:|---|
+| Disconnect before any report | Returned | 1 (unreported failure) | None |
+| Accept the message and finish the continuation | Delivered | 0 | $0.02 then $0.03 |
+| Disconnect with the first report held | Returned | 0 | $0.02 |
+
+[HeldReplay](Coder/System/HeldReplay.lean) predicts these cuts for
+`steering::disconnect_with_outstanding_steer` → `socketHeld`. Compare all
+three traces, not just the total: the two disconnects restore the same
+message but allow different network effects. [PaidCut](Coder/System/PaidCut.lean)
+adds a second cut to `sigilDisconnect`: the accepted messages are already
+part of a continuation when it breaks. With either a priced or an unpriced
+report the graph stops, keeps one charge and restores the original order.
+An unknown price is not a measured zero.
+
+* [SocketSlots](Coder/System/SocketSlots.lean) keeps distinct explicit
+  response IDs and checks the active ID before accepting a terminal. A
+  stale response cannot create a new continuation. [SocketFill](Coder/System/SocketFill.lean)
+  `once` treats an exact repeated, named, held completion with newly supplied
+  usage as a single bill, not a second successful reply. The exchange stops.
+* [SocketJoin](Coder/System/SocketJoin.lean) `rollback` sends the retained
+  reports to [SocketBatch](Coder/System/SocketBatch.lean) in order while
+  returning all sent positions. On successful `release` the decoded turns
+  own the charges instead. [SocketDebt](Coder/System/SocketDebt.lean)
+  separates a bare interruption from a new dispatch after settlement.
+  Publication, billing and permission to retry are different decisions.
+
+This boundary assumes ordered acknowledgements, normalized receipts,
+serialized local posting and successful storage. Anonymous frames depend
+on ordered dispatch. No report on a failed exchange does not prove that
+the provider did no work. The interactive observations use no active goal
+or spending cap; the model's spending checks do not enable live steering
+in either of those modes.
+
 ### Cancellation between physical attempts
 
 [ResponseInputs](Coder/System/ResponseInputs.lean) distinguishes observed

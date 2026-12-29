@@ -33,4 +33,4 @@ theorem ordered_once (events : List Event) :
 end Coder.SigilDisconnect
 
 open Coder.SigilDisconnect in
-@[coder_level 3] def Coder.sigilDisconnect := [row (.completed "middle reply"), row .cutoff]
+@[coder_level 3] def Coder.SigilDisconnect.unreported := [row (.completed "middle reply"), row .cutoff]

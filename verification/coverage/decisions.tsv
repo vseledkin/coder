@@ -1790,9 +1790,15 @@ Coder.SigilCompaction.rustOverflow	L1	definition	confirmed	Applies the nested ch
 Coder.SigilCompaction.source	L0	definition	lifecycle	Literal source regression text, not an execution or parsing claim.
 Coder.SigilCompaction.update	L1	definition	lifecycle	Changes only the context latch according to one event.
 Coder.SigilDisconnect.chain	L2	definition	confirmed	Runs one steering history on the supplied queue event sequence.
+Coder.SigilDisconnect.disagreement	L3	theorem	integration	Separate zero returned graph calls from one saved charge with and without a quote.
+Coder.SigilDisconnect.opening	L1	definition	integration	Open a dependent continuation after the acknowledged steering prefix.
 Coder.SigilDisconnect.ordered_once	L2	theorem	confirmed	Uses steering rollback to show unique complete returned positions for every history.
+Coder.SigilDisconnect.paidCut	L3	definition	integration	Compute graph failure, original receipt and returned FIFO positions after a paid disconnect.
+Coder.SigilDisconnect.predecessor	L1	definition	integration	Vary price availability independently from reported token counters.
 Coder.SigilDisconnect.provisional	L2	theorem	confirmed	Checks prior, consumed and returned positions after the failed steering chain.
 Coder.SigilDisconnect.row	L3	definition	confirmed	Connects rolled-back steering inputs to fallback reply processing and subsequent queue visits.
+Coder.SigilDisconnect.superseded	L3	theorem	integration	Keep only the original report through supersession and restore every abandoned note.
+Coder.SigilDisconnect.unreported	L3	definition	confirmed	Compares queue delivery after steering rollback for completed and cutoff fallback replies.
 Coder.SigilEditor.Action	L1	type	confirmed	Local connection and prompt action alphabet includes cancellation and completion.
 Coder.SigilEditor.Chat	L2	type	confirmed	Chat state connects live ownership with replay, pending tool, durable history, notifications and observed writes.
 Coder.SigilEditor.Command	L0	type	confirmed	Encodes write, counter and held command payloads.
@@ -5409,6 +5415,17 @@ Coder.System.HandoffReturn.independent	L4	theorem	integration	Compares two disti
 Coder.System.HandoffReturn.late_failure	L3	theorem	integration	Distinguishes an invalidation after replay from the same invalidation while still delegated.
 Coder.System.HandoffReturn.projection	L3	theorem	integration	Eliminates the external data from the native return except for the control cut.
 Coder.System.HandoffReturn.replay	L2	definition	integration	Composes delegated prompt completion, idle refresh and explicit detachment before a command check.
+Coder.System.HeldReplay.Cut	L0	type	integration	Choose provisional loss, late release or interruption of a paid terminal.
+Coder.System.HeldReplay.accepted	L3	theorem	integration	Check the successful two-receipt release and FIFO delivery case.
+Coder.System.HeldReplay.committed	L0	definition	integration	Recognize handoff of the retained response.
+Coder.System.HeldReplay.disconnect	L3	theorem	integration	Distinguish held interruption from loss of a provisional fragment.
+Coder.System.HeldReplay.first	L1	definition	integration	Supply the first measured response and provider quote.
+Coder.System.HeldReplay.frames	L1	definition	integration	Generate the prefix and closure proposals for the selected scenario.
+Coder.System.HeldReplay.last	L1	definition	integration	Supply the final continuation receipt for the release case.
+Coder.System.HeldReplay.observe	L3	definition	integration	Read projected steering outputs and local billing after the selected exit.
+Coder.System.HeldReplay.retired	L0	definition	integration	Select retired receipts without counting requests or lost text.
+Coder.System.HeldReplay.retry	L0	definition	integration	Identify the unreported fallback transition.
+Coder.System.HeldReplay.slots	L1	definition	integration	Expose up to two distinct debit positions and their quoted amounts.
 Coder.System.Hierarchy.Area	L0	type	second	Five navigation labels, not a behavioral relation among the areas.
 Coder.System.Hierarchy.Domain	L1	type	second	Local schema for one ownership record, without checking uniqueness or completeness.
 Coder.System.Hierarchy.defaults	L1	definition	mixed	Registers the local fallback classification for each module, not review of its declarations.
@@ -8802,6 +8819,167 @@ Coder.System.Slice.realize	L3	theorem	confirmed	Projects every accepted and reje
 Coder.System.Slice.safe_slice	L4	theorem	first	Line 66 (integrated 68): Aggregate safety for the named foreground slice across initialization, acceptance, refusal, crash and every reopen; not merely the live-state lemma.
 Coder.System.Slice.system	L3	definition	confirmed	Assembles live session, crash and recovery behavior with their phase-specific validity and permission contracts.
 Coder.System.Slice.witnesses	L4	theorem	confirmed	Runs the initialized foreground submission through normal closure and alternative crash cuts with repeated reopen and refusal.
+Coder.System.SocketBatch.Drain	L1	type	integration	Represent one ownership transfer to the accounting consumer, preserving handoff update eligibility.
+Coder.System.SocketBatch.Drain.exit	L1	definition	integration	Identify the exclusive terminal phase selected by a drain.
+Coder.System.SocketBatch.Drain.rows	L1	definition	integration	Recover the exact ordered debit word for either exit.
+Coder.System.SocketBatch.Frame	L1	type	integration	Pair owner accounting state and the per-objective estimate without introducing a second visit.
+Coder.System.SocketBatch.Frame.bill	L1	definition	integration	Read the existing lifetime ledger.
+Coder.System.SocketBatch.Frame.goal	L1	definition	integration	Read the optional current objective.
+Coder.System.SocketBatch.Held	L1	type	integration	Distinguish no terminal from an ordered superseded prefix plus its latest retained report.
+Coder.System.SocketBatch.Held.rows	L1	definition	integration	Read every report once in producer order without comparing values.
+Coder.System.SocketBatch.Input	L1	type	integration	Accept only validated reports and proposals for the two exits, never a send or admission event.
+Coder.System.SocketBatch.Outcome	L3	invariant	integration	Specify the open, aborted and handed outcomes from the actual endpoint and independently accepted report word.
+Coder.System.SocketBatch.Phase	L1	type	integration	Keep collecting, aborted and handed-off ownership pairwise disjoint.
+Coder.System.SocketBatch.Posted	L3	invariant	integration	Relate the exact ledger and lifetime replay to unchanged lifecycle authority, sticky estimate and inactive-goal preservation.
+Coder.System.SocketBatch.Posted.at_row	L3	theorem	integration	Expose any occurrence at its exact ledger fold position with one increment and quote protection.
+Coder.System.SocketBatch.Posted.balance	L3	theorem	integration	Conserve lifetime units and preserve balance without assuming complete or priced evidence.
+Coder.System.SocketBatch.Posted.capped	L3	theorem	integration	Characterize capped allowance, unknown denial and reached denial using the opening ledger and every retained price.
+Coder.System.SocketBatch.Posted.counts	L3	theorem	integration	Recover exact call increment and independent completeness and price equivalences.
+Coder.System.SocketBatch.Posted.no_cutoff	L3	theorem	integration	Show a veto at an internal accounting cut neither drops suffix charges nor permits later capped spending.
+Coder.System.SocketBatch.Posted.unknown	L3	theorem	integration	Prove one unpriced occurrence permanently prevents capped spending even after further ledger rows.
+Coder.System.SocketBatch.Witness.bills	L3	theorem	integration	Discriminate debit order and show a reached cap and an unknown price cannot erase later charges.
+Coder.System.SocketBatch.Witness.early	L1	definition	integration	Supply a measured superseded completion with an already billed charge and larger quote.
+Coder.System.SocketBatch.Witness.equal_reports	L3	theorem	integration	Charge equal retained occurrences twice without charging the repeated abort or late occurrence.
+Coder.System.SocketBatch.Witness.exits	L3	theorem	integration	Reach open, aborted and successful handoff states with distinct goal statuses but no extra logical issue.
+Coder.System.SocketBatch.Witness.gap	L1	definition	integration	Supply a middle unpriced receipt with missing reads, a quote and a pause request.
+Coder.System.SocketBatch.Witness.last	L1	definition	integration	Supply a measured-zero final receipt with a known charge and completion request.
+Coder.System.SocketBatch.Witness.noise	L1	definition	integration	Challenge a closed socket with repeated abort, handoff and late retention.
+Coder.System.SocketBatch.Witness.reports	L1	definition	integration	Order the two superseded reports and the final report for both exit controls.
+Coder.System.SocketBatch.Witness.seed	L1	definition	integration	Use an existing initialized goal as the accounting projection for supplied reports.
+Coder.System.SocketBatch.Witness.stopped	L3	theorem	integration	Check the exact budget boundary and lifetime posting after pursuit stops before the remaining reports.
+Coder.System.SocketBatch.abort	L3	theorem	integration	Drain even an empty or multi-report abort exactly once, park and reject repeated abort effects.
+Coder.System.SocketBatch.accepted	L1	definition	integration	Accumulate all pre-exit retained inputs with order and multiplicity intact.
+Coder.System.SocketBatch.alternatives	L3	theorem	integration	Compare both exits on the same evidence, with identical bills and estimates but distinct update authority.
+Coder.System.SocketBatch.append	L2	theorem	integration	Compose phase, emitted drains and accepted reports across arbitrary input cuts.
+Coder.System.SocketBatch.applyRow	L3	definition	integration	Use the shared lifetime accounting and estimate rules with a separately selected goal update.
+Coder.System.SocketBatch.check	L2	definition	integration	Observe the future spending policy on the published protected total, without creating a grant.
+Coder.System.SocketBatch.closed	L3	theorem	integration	Connect an arbitrary actual exit to a single preserved drain, filtered price denial and immutable suffix settlement.
+Coder.System.SocketBatch.conservation	L2	theorem	integration	Equate incoming debt and accepted reports to emitted rows followed by residual custody.
+Coder.System.SocketBatch.consume	L3	definition	integration	Fold every report at the drain, parking on abort and selecting only the final update on handoff.
+Coder.System.SocketBatch.drains	L1	definition	integration	Collect the actual drain effects, retaining even an empty abort.
+Coder.System.SocketBatch.emission	L1	theorem	integration	Recover the actual closing proposal, debt and matching exit from an emitted drain.
+Coder.System.SocketBatch.frozen	L2	theorem	integration	Show terminal phases reject every later effect and accept no new occurrences.
+Coder.System.SocketBatch.halted	L3	theorem	integration	Freeze stopped goal and estimate while still charging every remaining receipt including the handoff terminal.
+Coder.System.SocketBatch.handoff	L3	theorem	integration	Transfer one nonempty ordered word with only the last update eligible, then exclude a competing abort.
+Coder.System.SocketBatch.history	L3	theorem	integration	Derive the appropriate exclusive outcome for arbitrary sequences of retain and exit proposals.
+Coder.System.SocketBatch.idle	L3	theorem	integration	Establish the posting invariant for no debits.
+Coder.System.SocketBatch.join	L3	theorem	integration	Compose ordered accounting and lifetime replay at the actual common frame.
+Coder.System.SocketBatch.load	L2	theorem	integration	Accumulate any report list onto existing held evidence without emitting a drain.
+Coder.System.SocketBatch.masked	L3	theorem	integration	Show arbitrary changes to superseded update requests cannot influence either consumer result.
+Coder.System.SocketBatch.move	L1	definition	integration	Accumulate occurrences until the first effective exit, then emit one immutable batch and discard custody.
+Coder.System.SocketBatch.not_visits	L3	theorem	integration	Refute treating multiple debits as ordinary joined session posts under a single unchanged ticket history.
+Coder.System.SocketBatch.once	L2	theorem	integration	Derive no drain while open or exactly one drain containing the whole accepted word at exit.
+Coder.System.SocketBatch.one	L3	theorem	integration	Link a single retained receipt to lifetime accounting and the selected goal update.
+Coder.System.SocketBatch.paid	L3	theorem	integration	Derive the full consumer contract for either single-drain constructor.
+Coder.System.SocketBatch.park	L3	definition	integration	Reopen the goal after abort without changing ledger or estimate.
+Coder.System.SocketBatch.parked	L3	theorem	integration	Establish parking as a zero-debit transition leaving no active goal.
+Coder.System.SocketBatch.pending	L1	definition	integration	Read only the reports still held by an open socket.
+Coder.System.SocketBatch.permission	L3	theorem	integration	Relate spending policy to the existing owner spending predicate only.
+Coder.System.SocketBatch.prefix_paid	L3	theorem	integration	Record every superseded occurrence in order regardless of goal status or spending eligibility.
+Coder.System.SocketBatch.prior	L3	definition	integration	Suppress superseded goal requests while recording original usage as progress.
+Coder.System.SocketBatch.progress	L3	theorem	integration	Recover the existing active or outside posting transition for superseded evidence.
+Coder.System.SocketBatch.retained	L3	theorem	integration	Leave accounting unchanged at every still-open stream cut while holding the entire report word.
+Coder.System.SocketBatch.run	L1	definition	integration	Follow socket phases through every proposal including refusals and repeats.
+Coder.System.SocketBatch.sealed	L3	theorem	integration	Freeze frame and effect word under all post-exit suffixes including duplicate aborts and competing handoffs.
+Coder.System.SocketBatch.settle	L3	definition	integration	Run the consumer solely on actual emitted batches, with no midway cap check.
+Coder.System.SocketBatch.splice	L3	theorem	integration	Compose settlement at a prefix using the actual remaining ownership phase.
+Coder.System.SocketBatch.start	L1	definition	integration	Begin open without a retained report.
+Coder.System.SocketBatch.stream	L1	definition	integration	Embed already validated report lists as retention inputs.
+Coder.System.SocketBatch.take	L1	definition	integration	Observe accepted report occurrences independently of the emitted batch.
+Coder.System.SocketBatch.unknown	L3	theorem	integration	Derive every retained call and deny capped spending for an unpriced occurrence on either exit.
+Coder.System.SocketDebt.Closed	L3	invariant	integration	Combine payment, queue partition and the residual dispatch constraint.
+Coder.System.SocketDebt.Effect	L1	type	integration	Record custody, retirement, unreported retry and subsequent dispatch separately.
+Coder.System.SocketDebt.Exit	L0	type	integration	Separate disconnection from delivery to the normal consumer.
+Coder.System.SocketDebt.Input	L1	type	integration	Expose the post-launch terminal, acknowledgments and possible exit proposals.
+Coder.System.SocketDebt.Paid	L3	invariant	integration	Relate the selected exit to exact billing, goal status and continuation eligibility.
+Coder.System.SocketDebt.Phase	L1	type	integration	Distinguish unreported loss from held, paid and reissued obligations.
+Coder.System.SocketDebt.State	L1	type	integration	Pair steering history with one response slot.
+Coder.System.SocketDebt.Witness.arrival	L1	definition	integration	Attach the valid receipt to the reachable waiting prefix.
+Coder.System.SocketDebt.Witness.contrast	L3	theorem	integration	Contrast the same report under the two legal exits.
+Coder.System.SocketDebt.Witness.dropped	L3	theorem	integration	Show settlement after interrupting a held report.
+Coder.System.SocketDebt.Witness.handed	L3	theorem	integration	Show normal handoff after the outstanding acknowledgment.
+Coder.System.SocketDebt.Witness.lead	L1	definition	integration	Send three notes with only two answers before the terminal report.
+Coder.System.SocketDebt.Witness.pending	L1	definition	integration	Record the exact pre-disconnect steering prefix.
+Coder.System.SocketDebt.Witness.prior	L3	theorem	integration	Check queue recovery with prior accepted steering history.
+Coder.System.SocketDebt.Witness.reached	L3	theorem	integration	Exhibit receipt retention at an incomplete acknowledgment boundary.
+Coder.System.SocketDebt.Witness.refused	L3	theorem	integration	Demonstrate refused handoff and substitution before the last acknowledgment.
+Coder.System.SocketDebt.Witness.start	L1	definition	integration	Seed the focused reading state without earlier note traffic.
+Coder.System.SocketDebt.accepted	L2	theorem	integration	Register a matching terminal at a reachable read position.
+Coder.System.SocketDebt.acknowledgements	L2	theorem	integration	Fold a sequence of acknowledgments starting from held custody.
+Coder.System.SocketDebt.advance	L2	theorem	integration	Update the outstanding acknowledgment count without replacing the report.
+Coder.System.SocketDebt.append	L2	theorem	integration	Decompose a trace at an arbitrary event cut.
+Coder.System.SocketDebt.awaiting	L3	theorem	integration	Relate held custody to the outstanding port obligation.
+Coder.System.SocketDebt.before_send	L3	theorem	integration	Enforce the held payment boundary before a replacement request.
+Coder.System.SocketDebt.close	L1	definition	integration	Allow disconnect immediately and handoff only at the acknowledgment boundary.
+Coder.System.SocketDebt.current	L3	definition	integration	Read the session snapshot carried by each ownership phase.
+Coder.System.SocketDebt.custody	L3	theorem	integration	Match the queued receipt to consumption by the session at its original key.
+Coder.System.SocketDebt.cut	L2	theorem	integration	Locate the first legal closing proposal or retain the original receipt through the suffix.
+Coder.System.SocketDebt.debit	L1	definition	integration	Extract one accounting entry only at retirement.
+Coder.System.SocketDebt.fenced	L1	theorem	integration	Reject new sends, replacements and terminal substitution while held.
+Coder.System.SocketDebt.fragments	L2	theorem	integration	Exclude receipt acquisition from provisional text alone.
+Coder.System.SocketDebt.fresh	L3	definition	integration	Attempt a fresh request through the existing admission decision.
+Coder.System.SocketDebt.history	L2	theorem	integration	Recover every transfer in order from the final phase and starting prefix.
+Coder.System.SocketDebt.inbox	L1	definition	integration	Create a one-key outstanding mailbox before terminal acquisition.
+Coder.System.SocketDebt.joined	L3	theorem	integration	Preserve the joined accounting and steering facts through the exit suffix.
+Coder.System.SocketDebt.later	L2	theorem	integration	After payment permit at most the first authorized replacement dispatch.
+Coder.System.SocketDebt.ledger	L3	theorem	integration	Reconcile ordered retirement effects with the session ledger from a valid launch.
+Coder.System.SocketDebt.locked	L3	theorem	integration	Exclude parallel issue and launch while the response remains queued.
+Coder.System.SocketDebt.mail	L1	definition	integration	Translate report ownership effects into keyed port events.
+Coder.System.SocketDebt.mark	L0	definition	integration	Suppress only non-transferring effects.
+Coder.System.SocketDebt.missing	L3	theorem	integration	Propagate unknown goal units through both exits.
+Coder.System.SocketDebt.next	L3	theorem	integration	Obtain actual admission and a successful handoff before a new session send.
+Coder.System.SocketDebt.once	L3	theorem	integration	Allow only one retirement following a matched answer.
+Coder.System.SocketDebt.origin	L2	theorem	integration	Recover the acquisition prefix from observed custody.
+Coder.System.SocketDebt.partition	L2	theorem	integration	Separate consumed from returned positions without duplication or loss.
+Coder.System.SocketDebt.pay	L3	theorem	integration	Prove session settlement for either exit of a live request.
+Coder.System.SocketDebt.payload	L1	definition	integration	Withdraw goal update authority on disconnect without replacing counters or quote.
+Coder.System.SocketDebt.provisional	L3	theorem	integration	Separate provisional loss and unreported retry from a paid interruption.
+Coder.System.SocketDebt.react	L3	definition	integration	Handle proposals for one existing logical request up to the first replacement send.
+Coder.System.SocketDebt.ready	L1	definition	integration	Compare acknowledged FIFO length with the number sent.
+Coder.System.SocketDebt.recovered	L2	definition	integration	Project returned note positions for either exit.
+Coder.System.SocketDebt.retire	L2	theorem	integration	Describe the single transfer out of a held slot.
+Coder.System.SocketDebt.retired	L3	theorem	integration	Transfer the same keyed receipt to the settled port.
+Coder.System.SocketDebt.run	L3	definition	integration	Compute the residual ownership state over a proposal suffix.
+Coder.System.SocketDebt.settled	L3	definition	integration	Pass the retained receipt to the session and park the goal on disconnect.
+Coder.System.SocketDebt.single	L1	theorem	integration	Derive transfer order from one executed event.
+Coder.System.SocketDebt.spine	L1	definition	integration	Describe the ordered visible ownership transfers of a phase.
+Coder.System.SocketDebt.stopped	L2	theorem	integration	Freeze a history after dispatch of the replacement.
+Coder.System.SocketDebt.taken	L1	theorem	integration	Require both the reading phase and exact key for receipt acquisition.
+Coder.System.SocketDebt.trace	L3	definition	integration	Record every proposal result including refusals.
+Coder.System.SocketDebt.unresolved	L2	theorem	integration	Characterize an incomplete FIFO by a positive outstanding count.
+Coder.System.SocketDebt.wait	L2	theorem	integration	Preserve custody through a non-closing proposal.
+Coder.System.SocketFill.Terminal	L1	type	integration	Separate explicit ID and entire terminal shape from the optional bill.
+Coder.System.SocketFill.idempotent	L2	theorem	integration	Prevent a second enrichment from revising the newly supplied bill.
+Coder.System.SocketFill.immutable	L2	theorem	integration	Preserve any existing report independently of repeated terminal data.
+Coder.System.SocketFill.merge	L2	definition	integration	Fill an absent bill only for the same explicit terminal envelope.
+Coder.System.SocketFill.normalize	L3	theorem	integration	Extend only the ordered payment sequence without changing response ownership or notes.
+Coder.System.SocketFill.once	L3	theorem	integration	Normalize and drain the late report once despite subsequent or repeated exits.
+Coder.System.SocketFill.wrong	L2	theorem	integration	Refuse late bills on anonymous, differently named or changed content.
+Coder.System.SocketJoin.decoded	L1	definition	integration	Turn an unreported but successfully decoded response into an unknown receipt.
+Coder.System.SocketJoin.denied	L3	theorem	integration	Block future capped work after an unpriced retained report anywhere in the abort prefix.
+Coder.System.SocketJoin.interrupt	L3	definition	integration	Route the retained reports to a single abort drain irrespective of later proposals.
+Coder.System.SocketJoin.producer	L3	theorem	integration	Relate the emitted terminal word to the socket state and steering projection.
+Coder.System.SocketJoin.release	L3	theorem	integration	On the successful consumer path charge each response once and retain unique note delivery.
+Coder.System.SocketJoin.rollback	L3	theorem	integration	Return all provisional positions while posting each disclosed report once in order.
+Coder.System.SocketJoin.stop_at	L2	theorem	integration	Stop at the first invalid frame without accepting a later valid suffix.
+Coder.System.SocketSlots.Frame	L1	type	integration	Separate response creation, steer traffic and terminal envelopes.
+Coder.System.SocketSlots.Row	L1	type	integration	Pair the resolved response identity with its optional report.
+Coder.System.SocketSlots.State	L1	type	integration	Track the active response, committed terminal prefix and provisional steering history.
+Coder.System.SocketSlots.Valid	L3	invariant	integration	Connect unique explicit names and terminal count to the superseded steering batches and held slot.
+Coder.System.SocketSlots.bills	L1	definition	integration	Filter retained reports without inventing a charge for a bare envelope.
+Coder.System.SocketSlots.bound	L3	theorem	integration	Prevent a terminal from changing the named active owner.
+Coder.System.SocketSlots.extend	L1	theorem	integration	Extend the ordered response prefix only with a fresh explicit identity.
+Coder.System.SocketSlots.fresh	L1	definition	integration	Reject an explicit identity used by a previous terminal in this socket.
+Coder.System.SocketSlots.guarded	L3	theorem	integration	Require an accepted steering batch to advance a held slot and keep prior reports.
+Coder.System.SocketSlots.history	L3	theorem	integration	Equate retained rows and report order to the independent output word.
+Coder.System.SocketSlots.initial	L3	theorem	integration	Initialize an empty socket before any response is created.
+Coder.System.SocketSlots.locked	L3	theorem	integration	Refuse a second response creation before the first terminal.
+Coder.System.SocketSlots.names	L1	definition	integration	Extract only explicit terminal identities.
+Coder.System.SocketSlots.preserves	L3	theorem	integration	Preserve identity and steering counts through each accepted frame and identify its output.
+Coder.System.SocketSlots.received	L1	definition	integration	Independently project terminal rows resolved against the current owner.
+Coder.System.SocketSlots.run	L2	definition	integration	Run a socket prefix up to the first invalid proposal.
+Coder.System.SocketSlots.same	L1	definition	integration	Require agreement when both sides supply an explicit response ID.
+Coder.System.SocketSlots.step	L3	definition	integration	Validate slot transfer before accepting the next frame.
 Coder.System.SplitLogin.Action	L1	type	integration	Separates attempt begin and completion from atomic logout and renewal without an atomic login bypass.
 Coder.System.SplitLogin.Answer	L1	type	integration	Labels one terminal result by attempt and returned subject with its normalized callback history, grant and independent plan bit.
 Coder.System.SplitLogin.Controls.change	L1	definition	integration	Supplies the synthetic B result for the explicit replacement attempt.
@@ -10441,7 +10619,7 @@ Coder.sigilBilling	L2	definition	confirmed	Compares both resumed states under th
 Coder.sigilCheckpoint	L2	definition	confirmed	Compares resulting frame traces under matched, stale and absent prior measurements.
 Coder.sigilClock	L2	definition	confirmed	Exports the timed reminder sequence without the graph request loop.
 Coder.sigilDeferred	L3	definition	confirmed	Compares native and graph answer outcomes through spending-aware queue dispatch.
-Coder.sigilDisconnect	L3	definition	confirmed	Compares queue delivery after steering rollback for completed and cutoff fallback replies.
+Coder.sigilDisconnect	L4	definition	integration	Compare both abandoned prefixes and both reported-usage cuts with the standalone graph and full host.
 Coder.sigilEditor	L4	definition	confirmed	Exports the two-chat shell and cancellation profile observation.
 Coder.sigilEditorChanged	L3	definition	confirmed	Evaluates both identity loss variants with independent workspace and ledger outcomes.
 Coder.sigilEditorHook	L3	definition	confirmed	Exports a failed hook example combined with tool, controller and accounting decisions.
@@ -10501,6 +10679,7 @@ Coder.sigilWireSummaries	L3	definition	uniform	Reuses the same compaction and sp
 Coder.sigilWorkspace	L4	definition	confirmed	Exports the complete restricted workspace print and resume examples under the modeled successful writes.
 Coder.snapshotPath	L2	definition	uniform	Feeds a path staleness decision through preview and actual collection on the preview result.
 Coder.snapshotRewindJoint	L3	definition	rewind	Predicts the ordered protocol observations combining chat, file, transport and charge projections.
+Coder.socketHeld	L4	definition	integration	Compare the three independent interactive socket histories against the Lean projections.
 Coder.sourceTrust	L1	definition	uniform	Selects a catalog source and stale indication at supplied freshness boundaries.
 Coder.spending	L1	definition	uniform	Predicts one submission and admission verdict per cap and spend case, not three independent clients.
 Coder.spendingData	L1	definition	uniform	Applies the local cost gate to supplied missing or intact totals with fixed malformed-input rows.

@@ -1599,11 +1599,11 @@ adapter	src/transport/faults.rs::classify	Provider code table	Fault recognition	
 adapter	src/transport/faults.rs::retryable	Stream retry policy	Fault gate	Require nonterminal fault and advice for capacity failures
 adapter	src/transport/live.rs::<Chain < \'_ > as Drop>::drop	Steer reservations	Chain drop	Discard dependent stream if prior batches remain and release all unconsumed inputs to control
 adapter	src/transport/live.rs::Chain < \'_ >::acknowledge	Steer cursor	Wire acknowledgement	Advance one outstanding send in order and record index only for acceptance
-adapter	src/transport/live.rs::Chain < \'_ >::begin_continuation	Continuation history	New response	Require accepted batch, decode previous response, notify control and stage prior turn with accepted indices
+adapter	src/transport/live.rs::Chain < \'_ >::begin_continuation	Continuation history	New response	Require accepted batch, decode previous response, move its optional report into the ordered prefix, notify control and stage prior turn with accepted indices
 adapter	src/transport/live.rs::Chain < \'_ >::finish	Continuation output	Exchange completion	Drain staged prior turns and move their indexed inputs into continuation output, not persistent session storage
 adapter	src/transport/live.rs::Chain < \'_ >::pending	Steer readiness	Completion gate	Report outstanding acknowledgements or accepted batch awaiting continuation
 adapter	src/transport/live.rs::enabled	Socket policy	Transport selection	Require Responses and honor explicit switch, otherwise check OpenAI hostname and GPT major at least six
-adapter	src/transport/live.rs::request	Socket operation	Cancellation race	Race exchange against periodic control checks, forwarding result or cancellation
+adapter	src/transport/live.rs::request	Socket operation	Cancellation race	Race exchange against periodic control checks, retaining the report chain until successful handoff or failure drain
 adapter	src/transport/proxy.rs::bypass	Proxy exclusions	Route selection	Match local host, wildcard, IP network, explicit address or normalized domain suffix with optional matching port
 adapter	src/transport/proxy.rs::local	Local host policy	Proxy avoidance	Recognize localhost, canonical loopback and unspecified addresses without DNS lookup
 adapter	src/transport/proxy.rs::request	CONNECT headers	Tunnel preparation	Format host and port with IPv6 brackets and optional Basic proxy credentials, without sending
@@ -1966,8 +1966,13 @@ foreground	src/goal.rs::Run::gate	Run mutex	Stop, retirement and continuation	Se
 adapter	src/terminal/view.rs::Screen::layout_frame	Screen and goal badge	Composer draw or off-screen hit test	Compose the visible panels and record run and completion evidence only on real composer draws
 foreground	src/agent.rs::failed_request	Session meter and goal	Failed model POST	Consume reported usage before cancellation or typed plan limit, no repair
 adapter	src/transport.rs::<Reported as std :: fmt :: Debug>::fmt	Reported error	Debug diagnostics	Delegate to status-only display
-adapter	src/transport.rs::<Reported as std :: fmt :: Display>::fmt	Reported error	Model failure diagnostics	Render HTTP status without echoing usage
-adapter	src/transport.rs::Capture::failure	HTTP response evidence	Session failure	Consume one report, preserve only plan-limit flag and status for diagnostics or pass through error without evidence
+adapter	src/transport.rs::<Reported as std :: fmt :: Display>::fmt	Reported error	Model failure diagnostics	Render HTTP status or generic failure without echoing reported usage
+adapter	src/transport.rs::Capture::failure	HTTP response evidence	Session failure	Wrap one HTTP report as a singleton, retain plan-limit flag and status or pass through an error without evidence
 adapter	src/transport.rs::Capture::note	HTTP response evidence	Session failure fallback	Select recognized counts or quote, preferring nested Responses usage and letting Chat trailers supersede a primary finish
 adapter	src/transport.rs::model_path	Inference route	Session capture and validation	Recognize Responses, Chat and Messages paths including raw prediction variants
 adapter	src/stream.rs::Decoder::message_envelope	Message decoder	Terminal event	Borrow accumulated message for usage at message_stop before tool validation
+adapter	src/transport/live.rs::Chain < \'_ >::abandon	WebSocket failure reports	Exchange failure	Collect reported prior turns and the terminal report in order; keep the original error only if no charge remains
+adapter	src/transport/live.rs::Slot::ingest	WebSocket response identity	Decoded frame	Reject stale or conflicting IDs, hold a terminal across pending acknowledgements, retain one matching late usage report and reject repeated completion
+adapter	src/transport/live.rs::response_id	WebSocket frame identity	Decoded frame	Require matching aliases if both inner and outer response IDs are supplied
+adapter	src/transport/live.rs::response_id::read	WebSocket frame identity	Supplied alias	Reject non-string and blank aliases without normalizing nonblank names
+adapter	src/transport/live.rs::without_usage	WebSocket comparison envelope	Held completion	Remove both usage locations from a copy for exact comparison before enriching a named terminal

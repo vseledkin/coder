@@ -267,11 +267,17 @@ fn failed_request<T>(
     error: anyhow::Error,
 ) -> Result<T> {
     let report = error.downcast::<crate::transport::Reported>()?;
-    s.account(route, &report.usage, None)?;
+    for usage in &report.reports {
+        s.account(route, usage, None)?;
+    }
     s.save_meta("running")?;
     control.check()?;
     if report.plan_limit {
         return Err(crate::transport::PlanLimit.into());
+    }
+    if let Some(refusal) = report.refusal {
+        // Restore the typed stop outside the decoder billing path.
+        return Err(refusal.into());
     }
     bail!("{report}")
 }

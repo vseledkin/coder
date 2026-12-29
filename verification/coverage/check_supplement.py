@@ -21,7 +21,7 @@ SCOPES = set('optional shipped generated build operations verification experimen
 NAMES = set('lean-models verification-data guides journal reports unused-icons docs'.split())
 PINS = {
     "@features": "1e46746acb43ebd5ef3a6b18782b1e9accbec21fabf1032a7437e6848334e582",
-    "@guards": "61899b45557ad43ac4e8cd66e8f66fbb75682fc72a237582859863dcb0a46bb1",
+    "@guards": "b555a7a72725d342a54b79512d6d2e3f369ecb9a14caa9dfb0417eeed2bd28e2",
     "@includes": "54f3329e1fb0428f4e7805b58f7edab8b0a883fea3ccb7e16c4a195a6d4e4546",
     "@selectors": "47015289f34aa8773dd5c211dfbe7081f2416356e44629a364983ce8c0d84da5",
     "@sources": "a77e5e40a47bbfe951f67c6c6ce287da8da886c16342d8965b1e583abb20a4ff",
@@ -30,7 +30,7 @@ PINS = {
     "browser": "1740bde6fc4e004c316f764f97d271464f1aa0140ffcf71944edaab27cdceb02",
     "catalog": "44209305c461f0d6bf14ec4bed6913cb13fc57dea333016b8ea0d1c90f98de09",
     "ci-inline": "4f1f5325146d1c6f4fb515c9827e9260560804c914676389fc64c2a9e2ef1f14",
-    "compiler": "d8b5fc12737ddabc9bd4f48c0f12dfc105e391171c6a4786a1b9237730063ee5",
+    "compiler": "07bcab9fa11ec132a0170700f9d73ba0a3f0166edb6607404ed7aaef79e5517c",
     "copilot": "74f0fe52cfb3d1e2dba189d866f1389b9a1b7b2757641e8114b640d0c13efdef",
     "dependency-switches": "4b9b4fc24a1ced226d6d80854c91492a62ed61a777cb525550c6074713c5ce7e",
     "dev-switches": "53d454c293d70fb152cc0d71da591eae21e82926fe26840f0166f380ccc89c52",
@@ -44,7 +44,7 @@ PINS = {
     "instructions": "05daf658eb30b6e7ed3a2d94927b8e46e36ce49ad33ca4ddf39c51f9ea5a1d07",
     "journal": "0d5b9f411fb94bda9a49d04c3f89795feeae81726a7305dc3bfff6b199520109",
     "journeys": "99e5f92e89306e7668d7138bd852a6eb9c6606c6d2b68daa5c9e8422b28cecb5",
-    "lean-models": "28bb6f093a947b1613df315f7f036bbe19cad0e166c2d2dbac598167778bcec2",
+    "lean-models": "17e896f7de5b310a2957a0c27b70ae6c74e15ef2affb95b5d6ce5bee5855ff90",
     "lean-tools": "fb268adb69b54383c997e5fb52e3540f2de25a3c4a760222452690f318d6b5eb",
     "mcp-daemon": "e08049674d8dcc9e425e3e709d9b9636163e5ab647e2b449de503f678852828d",
     "project": "33d7d5823343597a7124ba678fcf78dc344611fe32fcf5c56fdb6b4c5d83d061",
@@ -67,7 +67,7 @@ PINS = {
     "unused-icons": "bd0fc871813c2e4b23dfbe132651fb31f8d5110c0fd6850595993e693f157b9a",
     "update": "759becef01168d84bccf1cd5a9403c46f3a4d66ad7dc8485e5901259021dd8b8",
     "verification-data": "76370c71a4035a0053bd167c285b42881cb952ded38d54722f21bfab480192ec",
-    "vertex": "fd746e5fa39154c53ee1c2c52bc0d8076811114c089b4ffe951c147970fb137b",
+    "vertex": "d6dc7643d3b348367f0976e769a8d45373b93b6fa816a287b406707597adc7f9",
     "voice-backend": "b9db70a17d060b7563d8f8d109bc841c2d1ff58d5f57be7c0fde1ce2ac609dd2",
     "voice-native": "9711108f5789d2e0ec5434db43619d3945320a4f70e0dbb5c22d9e4daa137262",
     "winc": "c57c75bea02859900fbc149de77cdd2dc813b3cbb48abdcc09c62fd78632e49a"

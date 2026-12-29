@@ -83,16 +83,16 @@ ASSUMPTIONS = set('agy apple audio brew ci containers desktop editor fixture goo
 # Fixed review baselines: all fields and every cited range per family.
 # Never refresh these from the table or checkout during validation.
 PINS = {
-    'bench': '88b4fa634c47c51ac058edf4982d7c4cf7e996d40b4a50426c622108f9cb6c1d',
+    'bench': 'b319a4fc4171d0572ce34f85fa97173a8c721dfe68440f4adab5195d79c95fe4',
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
     'external': '85817cae56bd3fcc544cbfcc765ec5d03eebd1ab5a670262fa43515529018e45',
     'install': '3c9cdf92d905114b683f1266a5c15ec42535758e092b2c0c6f6c7117d5fdaa20',
-    'native': '916bb645da50393523ff56e220c730030b085886d553e672e96048c58ce03839',
+    'native': 'a52b7592d2b4cf6ce2d0518c9922952a8e5b13c76b6795d598d6630caf06d30f',
     'offline': 'a72b7a2ccf5e2a0b0be3a7d185c706661af9c1b4a9cbb62cfb47d890f32d267f',
     'release': '69dc01261dc86f6d9acf167a5685e6fcc2728d263e727905801976bbd51b4ce3',
-    'route': 'a85e37559eec9fd226a343545ea08a9efea668d276f990a2d1b828cbc17e4eed',
+    'route': '596d687acbbf24173652385884c84b9f356c3c41012f39505c075e2652fd4c64',
     'scope': '8e1382f70207a34cfa0ad25ebc69800f1be1e3b5b3dc6bbbeb30a62decb09fe9',
-    'sigil': '18acf1c4642237b5cffa385ac64061bbe6ecb78219e8fdcd81f0faac8d270b25',
+    'sigil': '280286e1c91bfab0f16d830b7dd9a2f9bdca527c522508910b21f894904f44d9',
     'voice': '521e85085da4936966dde593c6c44505f96129d932932355d3bfbb8222e8da11',
 }
 
@@ -343,7 +343,7 @@ def probes(lines):
     # ranges. Discard each mutated cache and read the originals again.
     source_cases = [
         ('crates/coder-scope/src/main.rs', 14, 'is_none()', 'is_some()', 'review drift: scope'),
-        ('benchmarks/sigil_full.rs', 93, 'scripted_batch', 'overhead_observations', 'review drift: bench'),
+        ('benchmarks/sigil_full.rs', 94, 'scripted_batch', 'overhead_observations', 'review drift: bench'),
         ('src/images.rs', 427, 'continue;', 'break;', 'review drift: native'),
         ('src/images.rs', 389, '== 0', '!= 0', 'review drift: native'),
         ('src/console.rs', 1000, 'if s.items', 'if !s.items', 'review drift: native,scope,sigil'),
@@ -356,12 +356,12 @@ def probes(lines):
         ('src/terminal/copy.rs', 174, 'is_some()', 'is_none()', 'review drift: native'),
         ('scripts/dist.py', 67, ' not in own', ' in own', 'review drift: release'),
         ('src/main.rs', 259, 'Doctor,', 'Doctor, AddedAction,', 'review CLI surface'),
-        ('src/transport.rs', 633, '&mut first', '&mut None', 'review drift: route'),
-        ('src/transport.rs', 836, 'x-api-key', 'x-bad-key', 'review drift: route'),
+        ('src/transport.rs', 637, '&mut first', '&mut None', 'review drift: route'),
+        ('src/transport.rs', 840, 'x-api-key', 'x-bad-key', 'review drift: route'),
         ('crates/coder-scope/src/live.rs', 267, '< 4', '<= 4', 'review drift: scope'),
         ('voice/src/engine.rs', 24, '= gpu;', '= !gpu;', 'review drift: voice'),
         ('src/antigravity.rs', 269, 'end_turn', 'early_stop', 'review drift: external'),
-        ('src/agent.rs', 1292, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
+        ('src/agent.rs', 1298, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
         ('src/agent/loopback.rs', 665, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
         ('src/antigravity/wire.rs', 45, 'sync_channel::<Vec<u8>>(8)', 'sync_channel::<Vec<u8>>(1)',
          'review drift: external'),
@@ -397,7 +397,7 @@ def guide_block(lines, label):
 SPLIT_HEADER = 'profile cut precondition axes partition anchors'.split()
 SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
-    'route.catalog': 'd4945d97ff2a8caef64b46ca32e591f869fd1bed703a11446bd1a10688a0f31f',
+    'route.catalog': '9ecc559a1db8c2ed5dc63ba5e3c7b60c131083da66b973ee384dcb043bfa2b48',
     'scope.reconnect': '4fa2e0079f2d1856c635b1537f2c3f52c66cd73377fd044f421b2b121ce4c208',
     'voice.multi': '07d2ce70d9bb054504a1727e8ce7014bf575c4ad15768f924caabaab6403010d',
 }
@@ -592,11 +592,11 @@ EDGE_RULES = {
               'equal:get-shared>same>cache-ok>list changed:get-shared>different>skip-cache>list '
               'error:get-shared>same>cache-error>warn>list'),
     'deployment': ('route.catalog', 'route.gateway-post', 'model,base,accounts,deployment,header',
-                   'src/config.rs:623-638', 'src/agent.rs:586-612',
+                   'src/config.rs:623-638', 'src/agent.rs:592-618',
                    'empty:messages>raw>api-header>post-messages absent:messages>alias>api-header>post-messages '
                    'placeholder:shared>reject-address>no-get'),
     'identity': ('route.catalog', 'route.gateway-stream', 'chat-call,credential,options,pin,recovery',
-                 'src/transport.rs:628-653', 'src/transport.rs:664-687',
+                 'src/transport.rs:632-657', 'src/transport.rs:668-691',
                  'retry:pin-a>post-a>retry-503>same-recovery>select-b>changed>no-second-post '
                  'fallback:pin-a>post-a>options-400>latch>strip>fresh-recovery>keep-pin-a>'
                  'select-b>refuse-change>no-second-post '
@@ -606,7 +606,7 @@ EDGE_RULES = {
                  'fresh-recovery>keep-pin-a>select-a>post-a>retry-503>same-recovery>select-a>post-a '
                  'later:new-chat>empty-pin>latched>strip>fresh-recovery>select-b>pin-b>post-b'),
     'image': ('route.catalog', 'route.gateway-image-limit', 'stream,options,image,status,step,credential,pin,recovery',
-              'src/transport.rs:1045-1067', 'src/agent.rs:1082-1097',
+              'src/transport.rs:1049-1071', 'src/agent.rs:1088-1103',
               'default:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
               'select-a>post-image>image-422>remove>save>discard>turn-limit '
               'changed:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
@@ -690,11 +690,11 @@ EDGE_PINS = {
     'consent': '2b66ad8bae4f78906c5552a16cd57ec50fcd9eeae5e46a0be52a83b502d8e7a3',
     'phase': '35aeb2a73b190e94fa6bcb6ae61b9352af8aa03b30d94c4f5d01caf205758ad5',
     'pressure': 'fa947369cddea0949f218e46881139208cb78bfb4bc4aaf3870898a7813bd061',
-    'discovery': '82285a8bd340a2101533fd3962c6456462afb6feebb45b6f6262668d08c8a3e5',
-    'deployment': '66e1a415993c9694a6939239a658614f89ce924506a58b2137dc5f4340604860',
-    'identity': '312d8e235818b790f44f118982d4bf0a127a5a892af79f7ec15c28559d575d5a',
-    'image': 'ecb15e0c4d9fd743fad4c98f3db2f49bdafe8fc9dac4ebad62caf4e51f4fec37',
-    'acp-open': 'eb6ca7ba6f6f02f9a40ade36e3193858bbe64d498330f8ca0b4ccef4eda355e1',
+    'discovery': '60b547638457e918b3c0ba9c30dd4c27b81cb4ef5c5cafabc32f76111d5814b6',
+    'deployment': 'a638672746a9e30f2b70e255a19dd413522a1d7e45d04212aad44304af043475',
+    'identity': '8dd683ecd0f573af4e3e70100bb9538e6b88d1b0b03ce75e9e66139d6b495b88',
+    'image': 'b1c700c64ec1fc4ba9d787fb3e2a8af8f4c0b390b970647e8d5ae6638e045973',
+    'acp-open': '0e5a317e58e0ce4727eaa977e3e9ecbc0743156667fdac0cd4666dfa74a3b723',
     'acp-refresh': 'ab67d3eeb6464b3b143051d17d7b24587ef68870f448274f51900065f51de69d',
     'return': 'aca984f3c7e6ed9ae3e9cad8f9eb4f48f7bfc04f2a692c0a1af86a0d43299c36',
     'run-mode': 'ae7acbc522bbd61342169c937d79d28a13ac55a8ac57930a890a23b1bc20c847',
@@ -756,7 +756,7 @@ def edge_probes(lines, profiles):
         ('pressure', 'external.queue-full', 'external.inactive', 'wrong edge link'),
         ('phase', 'session,phase,id,option', 'session,id,option', 'wrong edge fields'),
         ('phase', 'src/antigravity.rs:305-319', 'src/antigravity.rs:305-318', 'wrong edge endpoints'),
-        ('deployment', 'src/agent.rs:586-612', 'src/agent.rs:279-312', 'wrong edge endpoints'),
+        ('deployment', 'src/agent.rs:592-618', 'src/agent.rs:285-318', 'wrong edge endpoints'),
         ('phase', ' foreign:prompt>cancel>enqueue', '', 'wrong ordered paths'),
         ('consent', 'open>stale>no-install', 'stale>open>no-install', 'wrong ordered paths'),
         ('phase', 'ask>deny>enqueue', 'ask>allow>enqueue', 'wrong ordered paths'),
@@ -823,7 +823,7 @@ def edge_probes(lines, profiles):
         trial[i] = trial[i].replace(old, new)
         reject(trial, reason + ': ' + edge)
     changes = [('phase', 'src/antigravity.rs', 246, 'false', 'true'),
-               ('image', 'src/agent.rs', 1090, '== 400', '!= 400'),
+               ('image', 'src/agent.rs', 1096, '== 400', '!= 400'),
                ('acp-open', 'src/acp.rs', 155, '!p.accepts_editor_mcp()', 'p.accepts_editor_mcp()'),
                ('acp-open', 'src/sdk/google.rs', 62, 'cfg!(feature = "vertex")', 'true'),
                ('acp-refresh', 'src/config.rs', 594, 'expected.select_model(&next.model);', ''),
@@ -838,7 +838,7 @@ def edge_probes(lines, profiles):
                ('scope-restart', 'src/console.rs', 379, 'if launch', 'if !launch'),
                ('scope-overlap', 'crates/coder-scope/src/live/terminal.rs', 40, 'feed.source.through()', 'feed.cursor()'),
                # Only the stripped send loses the shared pin. Leave the first send intact.
-               ('identity', 'src/transport.rs', 649, 'send(&body)',
+               ('identity', 'src/transport.rs', 653, 'send(&body)',
                 'self.request("/chat/completions", Some(&body), None)')]
     for edge, path, number, old, new in changes:
         cached = source(path)

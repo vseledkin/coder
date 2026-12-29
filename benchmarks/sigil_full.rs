@@ -69,6 +69,7 @@ struct Args {
     checkpoint_observations: Option<PathBuf>,
     #[arg(long)]
     queue_observations: Option<PathBuf>,
+    /// Two unreported fallback rows, then unpriced and quoted predecessor stops.
     #[arg(long)]
     disconnect_observations: Option<PathBuf>,
     #[arg(long)]
@@ -311,6 +312,7 @@ fn response(reply: &Value) -> Result<Value> {
     let text = match reply.as_str() {
         Some("answer") => "answer",
         Some("followup") => "second response",
+        Some("predecessor" | "bare-predecessor") => "first reply",
         Some("refusal" | "invalid" | "tool" | "abort" | "interrupted" | "unreported") => {
             "discarded"
         }
@@ -327,6 +329,13 @@ fn response(reply: &Value) -> Result<Value> {
     match reply.as_str() {
         Some("refusal") => data["refusal"] = json!({"category":"fixture"}),
         Some("invalid") => data["output"][0]["content"] = Value::Null,
+        // Unlike the HTTP decoder-failure control below, A must decode to
+        // real text before a dependent response can supersede it.
+        Some("bare-predecessor") => {
+            data.as_object_mut()
+                .context("missing predecessor")?
+                .remove("usage");
+        }
         Some("interrupted" | "unreported") => {
             data["output"] = Value::Null;
             if reply == "unreported" {

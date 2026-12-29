@@ -104,7 +104,10 @@ at most four idle intervals without progress.
 network connection can restart the request cycle with increasing waits
 up to 60 seconds. Set `unbounded_connection_retries` to `false` to bound
 reconnection attempts. Set both retry counts to zero as well to disable
-transient retries. A failed WebSocket can still fall back to HTTP.
+transient retries. If a [live steering](terminal.md#steer-a-live-response)
+connection drops without a recognized usage report, Coder can still switch
+to HTTP without waiting. Look for `WebSocket unavailable. Continuing over
+HTTP with follow-ups between steps.`
 
 New sessions inherit retry preferences. Changing the home configuration
 leaves earlier sessions on their saved settings or runtime defaults.

@@ -748,6 +748,12 @@ core sigil_task_lease::busy sigilTaskLease
 core sigil_task_guard::selection sigilTaskAdmission
 core sigil_task_guard::stops sigilTaskStops
 core sigil_task_guard::protocol sigilProtocol
+core steering::paid_superseded_steers_require_explicit_resubmission
+core steering::disconnect_with_outstanding_steer socketHeld
+core steering::stale_failure_after_idless_creation_cannot_charge_the_predecessor_twice
+core steering::stale_output_item_after_two_paid_responses_aborts_without_publication
+core steering::paid_predecessor_does_not_hide_an_unpriced_continuation_refusal
+core steering::late_usage_requires_matching_identity_and_content
 core steering::sigil_budget sigilSteerBudget
 core compaction::sigil_summaries sigilWireSummaries
 core sigil_wire::histories sigilWire
