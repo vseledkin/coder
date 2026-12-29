@@ -62,14 +62,14 @@ ASSUMPTIONS = set('agy apple audio brew ci containers desktop editor fixture goo
 PINS = {
     'bench': 'abff85d441ff345143d879da01247a010c3db3273baf434d564e130d4312b47e',
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
-    'external': '74d389ce1b5bcf799ccdfa0a518be2015020e0c4433ee2838ed210f3eb657116',
+    'external': '29e1c447d7a787069002f0d08f23f81ddc1dadb623892f13c4b53fddd59b6b3d',
     'install': '4bdafd36aa5eae6000475aca2edfb5b74677f5fbbd7601bbe0ace71d21e7efac',
-    'native': '4818b6d0299d65c1ce04c6747ecf19eb8a74412244a699d7957b32de954d0f52',
+    'native': '6b7a85ce3c3f0e259203ba9e54d619da047cf17b9e931e7cedfb3dd61a0fca81',
     'offline': '70c7a3f24a5613372186ebbc5dccbf468d9029fc38c871bcf7a9dbb50ae3a843',
     'release': 'cebfb6aba70010338eb966983878fc7500d9b49efde2098fd2ce5fd5443b292a',
-    'route': '004ddf6c980cc0be648ffb5dfeef16588b0b2b110267becc2124eafecdf910e1',
-    'scope': 'e7048d73e6eed137bd88c056a2dbed100640f0f24455b07b0277001b9df43fa9',
-    'sigil': '06cec9e54808ed2bd6fd2e99f5d30eea134b6972f8352c8e49f5438cd4ec05e5',
+    'route': '5fd724027b5e4b6788c5e979ccc1506b6b69f64feca0c300525309bda823cea2',
+    'scope': 'd2149add6f46196dfce8be3985bfb1bc4aaf2f2d017da1f1cbcdb0ea52ee7865',
+    'sigil': '62c8700924b9e02c17694bfa50aef9b2421bb6af343534b9f85478e70325e7d9',
     'voice': '62fabb38d6e239ec025af6922b4d053dbe06426949b734cd1d057d250d4f573b',
 }
 
@@ -258,7 +258,7 @@ def probes(lines):
     # Exercise the shared stop guard and secondary-only decode and writer
     # ranges. Discard each mutated cache and read the originals again.
     source_cases = [
-        ('src/agent.rs', 1224, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
+        ('src/agent.rs', 1240, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
         ('src/agent/loopback.rs', 640, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
         ('src/antigravity/wire.rs', 45, 'sync_channel::<Vec<u8>>(8)', 'sync_channel::<Vec<u8>>(1)',
          'review drift: external'),

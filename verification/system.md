@@ -180,6 +180,39 @@ runs**. They do not establish runtime identity across processes, correctness
 of arbitrary graph rewrites, storage durability, atomic cancellation or
 compiled-Rust refinement.
 
+### Continuation decision and reservation boundary
+
+[Decision](Coder/System/Decision.lean) starts after the reply has posted, at
+a pursued final boundary with successful reminder storage. `sampled_cost`
+proves that **both** engines check spending exactly when a ticket remains,
+the sampled queue is empty, the goal is active and cancellation is clear.
+Native may bypass an inactive goal earlier; Full Sigil may sample input
+before declining it. `intact` preserves FIFO contents either way. With a
+settled window and no unrepresented queue latch, `exact_callback` equates
+a saved reminder with the **existence** of a legal host execution to a
+fresh send. It does not guarantee a send, or make sampling atomic with it.
+
+`agent::loopback::foreground::foreground_decision` observes those same
+reads, the actual admission verdict and reminder result, not an extra
+poll. `foregroundDecision` contains 24 boundaries for eight scripts per
+controller, with an empty plain channel. After three cents of protected
+spending, a four-cent cap permits a reminder; three cents stops the goal.
+Negative controls change the queue, skip a check, roll back the total,
+save despite refusal or misreport the stop. The nonempty channel and
+interruption sanity checks are isolated, not those terminal histories.
+Retry, loop limits and tool completion do not test failed persistence.
+
+[MixedJoin](Coder/System/MixedJoin.lean) links the progress then completion
+script in `foregroundAdmission` to the private-handle and `mixedRuntime`
+models. `joined` uses only the first 27 merged rows to bind the reservation
+coordinates for a supplied origin. A stale generation can still pass local
+post authorization but not the ledger guard, even when both observed clocks
+are shifted together. `plateau` and `no_decoder` expose what the common
+trace **cannot** establish: limits 32 through 38 have the same prefix;
+36 and 37 differ on reservation. Keep the interpreter cutoff as separate
+evidence. These are compatible projections from separate fixtures, not one
+atomic Rust run or a decoder of arbitrary durable state.
+
 ### Pending inputs and terminal handoff
 
 [PendingInputs](Coder/System/PendingInputs.lean) relates an ordered list of enqueue/cancel events to actual `Session.step` executions, at every cut. Each input remains visible. The waiting visit stays exclusive and its pre-reply ledger unchanged. The two latches summarize presence, not a FIFO. There are two distinct exits:

@@ -137,7 +137,10 @@ def workspace(tracked, rows):
     return roots, sources
 
 
-MOD = re.compile(r'(?m)^((?:#\[[^\n]+\]\n)*)(?:pub(?:\(\w+\))? )?mod (\w+);')
+# Use the same visibility grammar for top-level inline and file modules.
+VISIBILITY = r'(?:pub(?:\((?:\w+|in [\w:]+)\))? )?'
+MOD = re.compile(r'(?m)^((?:#\[[^\n]+\]\n)*)' + VISIBILITY + r'mod (\w+);')
+INLINE = re.compile(r'(?m)^' + VISIBILITY + r'mod (\w+) \{')
 CFG = re.compile(r'#\s*!?\s*\[\s*cfg(?:_attr)?\s*\([^\]\n]*\)\s*\]|\bcfg!\s*\([^;\n]*?\)(?=[^\w]|$)')
 
 
@@ -260,8 +263,8 @@ def rust(rows, roots, sources, args):
                 local.update(evidence='excluded', gap='test-only guard')
             rows.append(Row('cfg', 'test' if 'evidence' in local else scope, f'{path}:{line}:{column}',
                             guard, entry=path, **local))
-        for m in re.finditer(r'(?m)^(?:pub )?mod (\w+) \{', text):
-            require(text[:m.start()].rstrip().endswith('#[cfg(test)]'), f'review inline module: {path}')
+        for m in INLINE.finditer(text):
+            require(excluded or text[:m.start()].rstrip().endswith('#[cfg(test)]'), f'review inline module: {path}')
             rows.append(Row('inline', 'test', path + '::' + m[1], 'cfg(test)', target=targets,
                             domain=common['domain'], evidence='excluded', gap='inline test module'))
 

@@ -99,7 +99,7 @@ PINS = {
     "verification/Coder/Sigil/Tools.lean": "82be9a19c4e4f60273561a90e1fb751d05c5168cd8ae187c5474df406bd97056",
     "verification/Coder/TaskRegistry.lean": "7b6013803640c5b37200ac993729e68c077efa285fd0039d81d76c9b463371a3",
     "verification/Coder/Trajectory.lean": "ab07f3c11bf942f807344a94d8e55b3224f5ce0c3f6863249ec4c138fb6c3bb5",
-    "verification/check.sh": "f15e8cb272dfee94d7dfcba0945cf5281e51bd38d320665b76554a8cc2b68880",
+    "verification/check.sh": "66199f7a904b413ff34be8e9b9f713865a10f4ebd7255b337f56256217d8132c",
     "verification/evidence.py": "1499c2a3672b48e0791568ac7a82eaeb31ed466daa14f4814a408927393ca4f2",
     "verification/install_probe.py": "fcaec79b87fdbdd7afac3b52cb28424a1e15ccdf58ac4b9afd0874b737cbc905",
     "verification/release_evidence.py": "13453b22d8c8c880958bb6716a90bea5884bbca9d8c6eed6adcd1dc265099659"

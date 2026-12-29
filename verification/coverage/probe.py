@@ -78,6 +78,9 @@ def verify(text):
               r['guard'] == 'cfg!(feature = "vertex")' for r in rows), 'non-signature feature path')
     check(any(r['subject'].startswith('src/agent/tool_cut/goal.rs::') and r['guard'] == '-'
               and r['evidence'] == 'excluded' for r in functions), 'inherited test guard')
+    check(any(r['subject'] == 'crates/sigil-runtime/src/tests.rs::handles' and r['kind'] == 'inline'
+              and r['scope'] == 'test' and r['evidence'] == 'excluded' for r in rows),
+          'inherited restricted-visibility module')
     check(any(r['subject'] == 'voice/src/spacing.rs' and r['target'] == 'bin:coder,bin:coder-voice'
               for r in rows), 'shared module lost')
     tracked = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
@@ -238,6 +241,9 @@ def exercise(directory, indexes):
     mutate('removed operational script', 'matrix.tsv', lambda s: '\tscripts/mbx-cargo\t' in s,
            drop, 'matrix drift', *compare)
     mutate('removed test exclusion', 'matrix.tsv', lambda s: '\tmodule\ttest\tsrc/receipts.rs\t' in s,
+           drop, 'matrix drift', *compare)
+    mutate('lost pub(crate) test namespace', 'matrix.tsv',
+           lambda s: '\tinline\ttest\tcrates/sigil-runtime/src/tests.rs::handles\t' in s,
            drop, 'matrix drift', *compare)
     mutate('removed feature', 'matrix.tsv', lambda s: '\tfeature\tworkspace\tcoder:vertex\t' in s,
            drop, 'matrix drift', *compare)

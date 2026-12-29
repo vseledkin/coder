@@ -19,7 +19,21 @@ use std::{
     time::{Duration, Instant},
 };
 
+// One continue_goal call, explicitly armed only by the decision fixture.
+// No extra poll, queue lock, clock read or cancellation load for observation.
+#[cfg(test)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GoalProbe {
+    pub queue: Option<[u64; 5]>,
+    pub active: Option<bool>,
+    pub check: u64,
+    pub price: Option<(u64, Option<f64>, Option<f64>)>,
+    pub saved: Option<bool>,
+}
+
 pub struct Control {
+    #[cfg(test)]
+    pub(crate) goal_probe: Cell<Option<GoalProbe>>,
     pub(crate) scope: Option<crate::coderscope::terminal::Tap>,
     pub(crate) session_program: Option<crate::program::SessionProgram>,
     pub(crate) context_policy: crate::agent::context::Policy,
@@ -175,6 +189,8 @@ impl Control {
 
     fn base(cancelled: Arc<AtomicBool>) -> Self {
         Self {
+            #[cfg(test)]
+            goal_probe: Cell::new(None),
             scope: None,
             task: None,
             session_program: None,
@@ -301,13 +317,35 @@ impl Control {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn observe_goal(&self, update: impl FnOnce(&mut GoalProbe)) {
+        if let Some(mut p) = self.goal_probe.get() {
+            update(&mut p);
+            self.goal_probe.set(Some(p));
+        }
+    }
+
     pub fn check(&self) -> Result<()> {
-        if self.cancelled.load(Ordering::Relaxed) || self.stopping() {
+        #[cfg(test)]
+        let record = |code| {
+            self.observe_goal(|p| {
+                assert_eq!(p.check, 0);
+                p.check = code;
+            })
+        };
+        let cancelled = self.cancelled.load(Ordering::Relaxed);
+        if cancelled || self.stopping() {
+            #[cfg(test)]
+            record(if cancelled { 2 } else { 3 });
             bail!("Interrupted");
         }
         if self.deadline.get().is_some_and(|t| Instant::now() >= t) {
+            #[cfg(test)]
+            record(4);
             bail!("Task time limit reached");
         }
+        #[cfg(test)]
+        record(1);
         Ok(())
     }
     pub fn line(&self) -> Option<String> {
@@ -354,15 +392,48 @@ impl Control {
     /// Yield to queued user input before another autonomous continuation.
     pub(crate) fn goal_waiting(&self) -> bool {
         if let Some(q) = self.queue() {
-            return !q.lines().is_empty();
+            let lines = q.lines();
+            let waiting = !lines.is_empty();
+            #[cfg(test)]
+            let len = lines.len() as u64;
+            drop(lines);
+            #[cfg(test)]
+            self.observe_goal(|p| {
+                assert!(
+                    p.queue
+                        .replace([1, len, len, 0, 1 + u64::from(waiting)])
+                        .is_none()
+                );
+            });
+            return waiting;
         }
         let mut pending = self.pending.borrow_mut();
+        #[cfg(test)]
+        let before = pending.len() as u64;
+        #[cfg(test)]
+        let mut stashed = false;
         if pending.is_empty()
             && let Some(input) = self.input.as_ref().and_then(|rx| rx.try_recv().ok())
         {
             pending.push_back(input);
+            #[cfg(test)]
+            {
+                stashed = true;
+            }
         }
-        !pending.is_empty()
+        let waiting = !pending.is_empty();
+        #[cfg(test)]
+        self.observe_goal(|p| {
+            let values = [
+                2,
+                before,
+                pending.len() as u64,
+                stashed.into(),
+                1 + u64::from(waiting),
+            ];
+            assert!(p.queue.replace(values).is_none());
+        });
+        waiting
     }
 
     pub fn can_steer(&self) -> bool {
@@ -521,6 +592,34 @@ impl Control {
         }
         self.check()
     }
+}
+
+// Isolated sanity controls for nonempty and interrupted paths. No reader
+// thread, terminal input, extra probe on the live controller or receipt rows.
+#[cfg(test)]
+pub(crate) fn verify_goal_probe() {
+    let mut c = Control::base(Arc::new(AtomicBool::new(false)));
+    let (tx, rx) = mpsc::channel();
+    tx.send(Input::from(String::from("first"))).unwrap();
+    tx.send(Input::from(String::from("second"))).unwrap();
+    drop(tx);
+    c.input = Some(rx);
+    for expected in [[2, 0, 1, 1, 2], [2, 1, 1, 0, 2]] {
+        c.goal_probe.set(Some(GoalProbe::default()));
+        assert!(c.goal_waiting());
+        let p = c.goal_probe.take().unwrap();
+        assert_eq!(p.queue, Some(expected));
+        assert_eq!(p.check, 0);
+    }
+    // Consume each occurrence once to expose any extra receive by the tap.
+    assert!(c.pending.get_mut().pop_front().unwrap().text == "first");
+    assert!(c.pending.get_mut().is_empty());
+    assert!(c.input.take().unwrap().try_recv().unwrap().text == "second");
+    c.cancelled.store(true, Ordering::Relaxed);
+    c.goal_probe.set(Some(GoalProbe::default()));
+    assert!(c.check().is_err());
+    assert_eq!(c.goal_probe.take().unwrap().check, 2);
+    assert!(c.cancelled.load(Ordering::Relaxed));
 }
 
 #[test]

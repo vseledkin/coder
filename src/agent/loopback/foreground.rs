@@ -34,6 +34,7 @@ struct Trace {
     events: Vec<Event>,
     report: Option<Value>,
     admission: Option<Vec<Sample>>,
+    decisions: Option<Vec<(u64, crate::control::GoalProbe)>>,
 }
 
 // Aliases of reviewed sites. In particular 'final' is not 'finish', and 'auto'
@@ -356,6 +357,7 @@ struct Case {
     replies: usize,
     retry: bool,
     complete: bool,
+    usd: Option<&'static str>,
 }
 fn scenario(n: u64) -> Case {
     let (cap, limit, replies, retry, complete) = match n {
@@ -365,6 +367,8 @@ fn scenario(n: u64) -> Case {
         3 => (54, 3, 2, true, false),
         4 => (100, 3, 2, false, true),
         5 => (100, 3, 1, false, true),
+        6 => (100, 3, 2, false, true),
+        7 => (100, 3, 1, false, false),
         _ => panic!("unknown schedule"),
     };
     Case {
@@ -373,6 +377,11 @@ fn scenario(n: u64) -> Case {
         replies,
         retry,
         complete,
+        usd: match n {
+            6 => Some("0.04"),
+            7 => Some("0.03"),
+            _ => None,
+        },
     }
 }
 fn command(c: Case) -> String {
@@ -397,6 +406,7 @@ fn wire_items(s: &State) -> Vec<Value> {
 }
 
 struct Wire {
+    decision: bool,
     events: Vec<Event>,
     first: Option<Value>,
     replies: usize,
@@ -449,6 +459,24 @@ impl Wire {
             prompt.contains("verify the ledger")
                 && prompt.ends_with(&format!("Token budget: {}; remaining: {}.", c.cap, c.cap))
         );
+        if self.decision {
+            assert!(body["model"] == "local" && body["store"] == false);
+            assert!(body["tools"] == json!(crate::goal::tools()));
+            let exact = |role: &str, text: String| json!({"type":"message","role":role,"content":[{"type":"input_text","text":text}]});
+            let opening = format!(
+                "Pursue this session goal: verify the ledger\n\nKeep the full objective intact. Verify each requirement against current evidence before calling update_goal with status complete. Report concrete progress; unfinished work continues automatically. Use get_goal after compaction. Only use blocked after the same unavoidable blocker persists for three consecutive goal turns. Explain the outcome before updating status. Token budget: {}; remaining: {}.",
+                c.cap, c.cap
+            );
+            assert!(input[0] == exact("user", opening));
+            if self.replies != 0 {
+                let note = format!(
+                    "[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. Token budget: {}; remaining: {}.",
+                    c.cap,
+                    c.cap - 27
+                );
+                assert!(input[2] == exact("developer", note));
+            }
+        }
         if let Some(first) = &self.first {
             assert!(input.starts_with(first["input"].as_array().unwrap()));
             assert!(
@@ -477,7 +505,7 @@ impl Wire {
         assert_eq!(s.meta["thread_goal"]["tokens_used"], 27 * self.replies);
         e.state = Some(s);
         let busy = c.retry && self.events.is_empty();
-        let response = if busy {
+        let mut response = if busy {
             json!({"error":{"message":"busy"}})
         } else {
             self.replies += 1;
@@ -488,6 +516,10 @@ impl Wire {
             };
             json!({"status":"completed","output":[output],"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7}})
         };
+        if c.usd.is_some() {
+            assert!(!busy);
+            response["usage"]["cost_usd"] = json!(if self.replies == 1 { 0.03 } else { 0.01 });
+        }
         let status: u16 = if busy { 503 } else { 200 };
         let mut reply = Response::from_string(response.to_string())
             .with_status_code(status)
@@ -1015,6 +1047,7 @@ fn sample(
 
 pub(in crate::agent) fn cost(
     s: &Session,
+    control: &crate::control::Control,
     cap: Option<f64>,
     spent: Option<f64>,
     decision: &crate::agent::admission::Decision,
@@ -1025,6 +1058,10 @@ pub(in crate::agent) fn cost(
         Decision::Unknown => 2,
         Decision::Reached(_) => 3,
     };
+    control.observe_goal(|p| {
+        assert!(p.active == Some(true) && p.check == 1 && p.price.is_none());
+        p.price = Some((outcome, cap, spent));
+    });
     sample(
         s,
         Stage::Cost,
@@ -1222,6 +1259,358 @@ fn admission_rows(
     rows
 }
 
+// Per-Control, armed strictly inside one real continue_goal call. Drop also
+// collects the short circuit and the two ? exits; never sample a second time.
+pub(in crate::agent) struct Watch<'a>(&'a crate::control::Control, u64);
+pub(in crate::agent) fn watch(control: &crate::control::Control) -> Option<Watch<'_>> {
+    LOG.with_borrow(|slot| {
+        let trace = slot.as_ref()?;
+        trace.decisions.as_ref()?;
+        let enter = trace.events.last().unwrap();
+        assert_eq!(enter.point, Consider);
+        assert!(control.interactive && !control.allow_bash && control.acp.is_none());
+        assert!(
+            control
+                .goal_probe
+                .replace(Some(Default::default()))
+                .is_none()
+        );
+        Some(Watch(control, enter.seq))
+    })
+}
+impl Drop for Watch<'_> {
+    fn drop(&mut self) {
+        let probe = self.0.goal_probe.take().unwrap();
+        LOG.with_borrow_mut(|slot| {
+            slot.as_mut()
+                .unwrap()
+                .decisions
+                .as_mut()
+                .unwrap()
+                .push((self.1, probe))
+        });
+    }
+}
+
+fn decision_status(s: &State) -> u64 {
+    match s.meta["thread_goal"]["status"].as_str().unwrap() {
+        "active" => 1,
+        "budget_limited" => 2,
+        "complete" => 3,
+        "paused" => 4,
+        "usage_limited" => 5,
+        _ => panic!("unexpected decision status"),
+    }
+}
+
+// The success projector forbids failed visits. Keep it strict and validate
+// the separate post-answer spending failure, including the exact failing site.
+fn reached(log: &Trace, graph: bool) {
+    let points: Vec<_> = log
+        .events
+        .iter()
+        .filter(|e| e.state.is_some())
+        .map(|e| e.point)
+        .collect();
+    let mut expected = Vec::new();
+    if graph {
+        expected.push(Open);
+    }
+    expected.extend([Begin, Prepared, Send, Peer, Received, Settled, Checked]);
+    if graph {
+        expected.push(Deliver);
+    }
+    expected.push(Consider);
+    if graph {
+        expected.push(GraphExit);
+    }
+    expected.push(DispatchExit);
+    assert_eq!(points, expected);
+    let fail: Vec<_> = log.events.iter().filter(|e| e.point == Failed).collect();
+    assert_eq!(fail.len(), usize::from(graph));
+    if graph {
+        let r = log.report.as_ref().unwrap();
+        assert!(r["exit"] == "LoopbackFailure" && r["calls"] == 1 && r.get("output").is_none());
+        let visits = r["visits"].as_array().unwrap();
+        assert_eq!(visits.len(), 20);
+        assert!(visits[19]["site"] == "queue" && visits[19]["outcome"] == "failed");
+        assert_eq!(
+            (fail[0].id, fail[0].frame, fail[0].site),
+            (20, 0, site("Coder", "queue"))
+        );
+        assert_eq!(log.events[fail[0].seq as usize - 2].point, Consider);
+        assert_eq!(log.events[fail[0].seq as usize].point, GraphExit);
+    }
+    let s = log.events.last().unwrap().state.as_ref().unwrap();
+    let mut kinds = vec!["session", "user", "model_call", "assistant", "usage"];
+    if graph {
+        kinds.push("sigil_graph");
+        assert!(
+            s.journal[5]["exit"] == "LoopbackFailure"
+                && s.journal[5]["revision"] == crate::program::FULL_REVISION
+        );
+    }
+    kinds.push("result");
+    assert!(
+        s.journal
+            .iter()
+            .map(|e| e["type"].as_str().unwrap())
+            .eq(kinds)
+    );
+    assert!(
+        s.journal[1]["recall_text"] == command(scenario(7))
+            && s.journal[1]["text"] == s.items[0]["content"][0]["text"]
+    );
+    assert!(wire_items(s)[1] == message(1) && s.items.len() == 2);
+    assert!(
+        s.transport.len() == 2
+            && s.transport[0]["kind"] == "request"
+            && s.transport[1]["kind"] == "response"
+            && s.transport[1]["ok"] == true
+            && s.transport[1]["n"] == 1
+    );
+    let usage = &s.journal[4];
+    assert!(usage["request"] == 1 && usage["turn"] == 1 && usage["provider_cost_usd"] == 0.03);
+    for (key, n) in [
+        ("input_tokens", 100),
+        ("cached_tokens", 80),
+        ("cache_write_tokens", 5),
+        ("output_tokens", 7),
+    ] {
+        assert_eq!(usage[key], n);
+        assert_eq!(s.meta[key], n);
+    }
+    assert!(
+        s.meta["status"] == "stopped_max_cost"
+            && decision_status(s) == 5
+            && s.meta["thread_goal"]["tokens_used"] == 27
+    );
+}
+
+fn decision_rows(log: &mut Trace, graph: bool, n: u64, c: Case) -> Vec<Vec<u64>> {
+    log.events.sort_unstable_by_key(|e| e.seq);
+    let mut probes = log.decisions.take().unwrap().into_iter();
+    let events = &log.events;
+    for (i, e) in events.iter().enumerate() {
+        assert_eq!(e.seq, i as u64 + 1);
+    }
+    let last = events.last().unwrap();
+    assert_eq!((last.point, last.result), (DispatchExit, 1));
+    let end = last.state.as_ref().unwrap();
+    let result = end.journal.last().unwrap();
+    assert!(result["type"] == "result" && result["session"] == end.record);
+    let status = match result["status"].as_str().unwrap() {
+        "done" => 1,
+        "stopped_max_cost" => 2,
+        _ => panic!("unexpected console exit"),
+    };
+    assert_eq!(status, if n == 7 { 2 } else { 1 });
+    assert!(end.meta["bash_calls"] == 0 && end.meta["tool_calls"] == u64::from(c.complete));
+    for key in [
+        "model_calls",
+        "turn",
+        "cost_known",
+        "cost_usd",
+        "cost_limit_extra_usd",
+        "economics_scope",
+        "economics_checksum",
+    ] {
+        assert!(!end.meta[key].is_null() && result["usage"][key] == end.meta[key]);
+    }
+    let admission = log.admission.as_ref().unwrap();
+    assert_eq!(
+        admission
+            .iter()
+            .filter(|p| p.stage == Stage::Request && p.bound)
+            .count(),
+        c.replies
+    );
+    for p in admission {
+        assert!(
+            p.state.record == end.record
+                && p.state.directory == end.directory
+                && p.state.provider == end.provider
+                && p.state.cwd == end.cwd
+        );
+        assert!(p.state.meta["economics_scope"] == end.meta["economics_scope"]);
+    }
+    if c.usd.is_some() {
+        use Stage::{Cost, Request as Issue, Settlement, Submit};
+        let mut stages = vec![Cost, Cost, Submit, Cost, Cost, Issue, Settlement, Cost];
+        if n == 6 {
+            stages.extend([Cost, Cost, Issue, Settlement]);
+        }
+        assert!(admission.iter().map(|p| p.stage).eq(stages));
+        for p in admission.iter().filter(|p| p.stage == Cost) {
+            assert_eq!(p.money, [true, true]);
+            let stop = n == 7 && p.state.count("usage") == 1;
+            assert_eq!(p.outcome, if stop { 3 } else { 1 });
+        }
+        let total = if n == 7 { 0.03 } else { 0.04 };
+        assert!(end.meta["cost_known"] == true && end.meta["cost_usd"] == total);
+        assert!(end.meta["thread_goal"]["objective"] == "verify the ledger");
+        assert_eq!(end.meta["thread_goal"]["token_budget"], c.cap);
+        assert_eq!(end.meta["model_calls"], c.replies);
+    }
+    if n == 7 {
+        reached(log, graph);
+    }
+    let mut rows = vec![];
+    for e in events.iter().filter(|e| e.point == Checked) {
+        let s = e.state.as_ref().unwrap();
+        let charges = s.count("usage");
+        let posts = events[..e.seq as usize]
+            .iter()
+            .filter(|e| e.point == Peer)
+            .count() as u64;
+        let usage = s.journal.last().unwrap();
+        assert!(
+            usage["type"] == "usage"
+                && usage["request"] == posts
+                && usage["billing_id"].is_string()
+                && usage["billing_id"] == s.meta["last_billing_id"]
+        );
+        let tail = &events[e.seq as usize..];
+        let next = tail
+            .iter()
+            .find(|v| matches!(v.point, Begin | DispatchExit))
+            .unwrap();
+        let after = next.state.as_ref().unwrap();
+        let window = &events[e.seq as usize..next.seq as usize - 1];
+        let has = |point| window.iter().filter(|v| v.point == point).count();
+        let enter = window.iter().find(|v| v.point == Consider);
+        assert_eq!(has(Consider), usize::from(enter.is_some()));
+        let p = if let Some(enter) = enter {
+            let (tick, p) = probes.next().unwrap();
+            assert_eq!(tick, enter.seq);
+            assert_eq!(p.queue, Some([2, 0, 0, 0, 1]));
+            assert_eq!(p.active, Some(decision_status(s) == 1));
+            assert_eq!(p.check, u64::from(p.active == Some(true)));
+            assert_eq!(p.price.is_some(), p.check == 1);
+            assert_eq!(
+                admission
+                    .iter()
+                    .filter(|a| a.stage == Stage::Cost && a.tick == tick)
+                    .count(),
+                usize::from(p.check == 1)
+            );
+            p
+        } else {
+            Default::default()
+        };
+        let (price, cap, spent) = p.price.unwrap_or((0, None, None));
+        if price != 0 {
+            assert_eq!(cap, c.usd.map(|v| v.parse::<f64>().unwrap()));
+            assert_eq!(s.meta["cost_known"], spent.is_some());
+            if let Some(value) = spent {
+                assert_eq!(
+                    value,
+                    s.meta["cost_usd"].as_f64().unwrap()
+                        + s.meta["cost_limit_extra_usd"].as_f64().unwrap()
+                );
+            }
+        }
+        if c.usd.is_some() && charges == 1 {
+            assert_eq!(spent, Some(0.03));
+            assert!(usage["provider_cost_usd"] == 0.03);
+            assert_eq!(price, if n == 7 { 3 } else { 1 });
+        }
+        let saved = p.saved == Some(true);
+        assert_eq!(p.saved.is_some(), price == 1);
+        if c.usd.is_some() && charges == 2 {
+            assert!(usage["provider_cost_usd"] == 0.01);
+        }
+        assert_eq!(has(Saved), usize::from(saved));
+        assert_eq!(saved, next.point == Begin);
+        assert_eq!(has(Declined), usize::from(p.active == Some(false)));
+        let edge = if next.point == Begin {
+            1
+        } else if has(NativeStop) == 1 {
+            2
+        } else if has(Skipped) == 1 {
+            3
+        } else if status == 2 {
+            5
+        } else {
+            assert!(has(GraphExit) == 1 && has(Deliver) == 0 && enter.is_none());
+            4
+        };
+        assert_eq!(edge == 5, price == 3);
+        assert_eq!(edge == 4, graph && c.limit == 1);
+        assert!(after.items.starts_with(&s.items) && after.journal.starts_with(&s.journal));
+        assert!(
+            after.record == s.record
+                && after.provider == s.provider
+                && s.directory == after.directory
+        );
+        for key in [
+            "last_billing_id",
+            "turn",
+            "cost_usd",
+            "cost_limit_extra_usd",
+            "economics_checksum",
+        ] {
+            assert!(s.meta[key] == after.meta[key]);
+        }
+        let reminders = s.count("goal_continuation");
+        let total = after.count("goal_continuation");
+        let advance = after.meta["generation"]
+            .as_u64()
+            .unwrap()
+            .checked_sub(s.meta["generation"].as_u64().unwrap())
+            .unwrap();
+        assert_eq!(
+            (total - reminders, advance),
+            (u64::from(saved), u64::from(saved))
+        );
+        let cents = |x: Option<f64>| {
+            x.map_or(0, |v| {
+                let n = (v * 100.).round() as u64;
+                assert_eq!(v, n as f64 / 100.);
+                n
+            })
+        };
+        let mut row = vec![
+            graph.into(),
+            n,
+            charges,
+            posts,
+            decision_status(s),
+            s.meta["thread_goal"]["tokens_used"].as_u64().unwrap(),
+            enter.is_some().into(),
+        ];
+        row.extend(p.queue.unwrap_or_default());
+        row.extend([
+            p.active.map_or(0, |b| 1 + u64::from(b)),
+            p.check,
+            price,
+            cap.is_some().into(),
+            cents(cap),
+            spent.is_some().into(),
+            cents(spent),
+            p.saved.map_or(0, |b| if b { 1 } else { 2 }),
+            reminders,
+            total,
+            advance,
+            edge,
+            decision_status(end),
+            status,
+        ]);
+        assert_eq!(row.len(), 26);
+        rows.push(row);
+    }
+    assert_eq!(rows.len(), c.replies);
+    assert!(probes.next().is_none());
+    rows
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Capture {
+    Delivery,
+    Admission,
+    Decision,
+}
+
 const CHILD: &str = "CODER_TEST_TRACE_DELIVERY";
 const ARGS: [&str; 3] = [
     "--exact",
@@ -1229,7 +1618,8 @@ const ARGS: [&str; 3] = [
     "--nocapture",
 ];
 
-fn isolated(graph: bool, n: u64, admission: bool) -> Vec<Vec<u64>> {
+fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
+    let decision = capture == Capture::Decision;
     let c = scenario(n);
     let server = Server::http("127.0.0.1:0").unwrap();
     let cfg = json!({"provider":"openai-responses","api_base":format!("http://{}",server.server_addr()),
@@ -1264,6 +1654,9 @@ fn isolated(graph: bool, n: u64, admission: bool) -> Vec<Vec<u64>> {
                 "--timeout-s",
                 "10",
             ];
+            if let Some(usd) = c.usd {
+                args.extend(["--max-cost-usd", usd]);
+            }
             if graph {
                 args.extend(["--session-program", "coder.sgl"]);
             }
@@ -1271,7 +1664,8 @@ fn isolated(graph: bool, n: u64, admission: bool) -> Vec<Vec<u64>> {
             LOG.set(Some(Trace {
                 events: Vec::with_capacity(160),
                 report: None,
-                admission: admission.then(Vec::new),
+                admission: (capture != Capture::Delivery).then(Vec::new),
+                decisions: decision.then(Vec::new),
             }));
             let code = crate::dispatch(cli).unwrap();
             let mut e = Event::new(DispatchExit, u64::from(code == ExitCode::SUCCESS));
@@ -1283,6 +1677,7 @@ fn isolated(graph: bool, n: u64, admission: bool) -> Vec<Vec<u64>> {
         .unwrap();
     let start = Instant::now();
     let mut wire = Wire {
+        decision,
         events: Vec::new(),
         first: None,
         replies: 0,
@@ -1303,22 +1698,42 @@ fn isolated(graph: bool, n: u64, admission: bool) -> Vec<Vec<u64>> {
     );
     assert_eq!(wire.replies, c.replies);
     log.events.extend(wire.events);
+    if decision {
+        let rows = decision_rows(&mut log, graph, n, c);
+        if n != 7 {
+            if c.usd.is_some() {
+                log.admission = None;
+            }
+            let _ = project(log, graph, n, c);
+        }
+        return rows;
+    }
     project(log, graph, n, c)
 }
 
 #[test]
 fn foreground_delivery() {
-    replay(false);
+    replay(Capture::Delivery);
 }
 
 #[test]
 fn foreground_admission() {
-    replay(true);
+    replay(Capture::Admission);
 }
 
-fn replay(admission: bool) {
+#[test]
+fn foreground_decision() {
+    replay(Capture::Decision);
+}
+
+fn replay(capture: Capture) {
+    let admission = capture == Capture::Admission;
+    let decision = capture == Capture::Decision;
+    let count = if decision { 8 } else { 6 };
     let mut args = ARGS;
-    if admission {
+    if decision {
+        args[1] = "agent::loopback::foreground::foreground_decision";
+    } else if admission {
         args[1] = "agent::loopback::foreground::foreground_admission";
     }
     if let Ok(index) = env::var(CHILD) {
@@ -1328,14 +1743,14 @@ fn replay(admission: bool) {
                 .eq(args.map(std::ffi::OsString::from))
         );
         let i = index.parse::<u64>().unwrap();
-        assert!(i < 12);
-        let rows = isolated(i >= 6, i % 6, admission);
+        assert!(i < 2 * count);
+        let rows = isolated(i >= count, i % count, capture);
         let mut file = fs::File::create_new("foreground.json").unwrap();
         serde_json::to_writer(&mut file, &rows).unwrap();
         return;
     }
     let mut rows = Vec::new();
-    for i in 0..12u64 {
+    for i in 0..2 * count {
         let root = tempfile::tempdir().unwrap();
         let mut child = Command::new(env::current_exe().unwrap())
             .args(args)
@@ -1350,7 +1765,12 @@ fn replay(admission: bool) {
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
-        writeln!(child.stdin.take().unwrap(), "{}", command(scenario(i % 6))).unwrap();
+        writeln!(
+            child.stdin.take().unwrap(),
+            "{}",
+            command(scenario(i % count))
+        )
+        .unwrap();
         let Some(status) = child.wait_timeout(Duration::from_secs(24)).unwrap() else {
             let _ = child.kill();
             let _ = child.wait();
@@ -1361,13 +1781,30 @@ fn replay(admission: bool) {
         let case: Vec<Vec<u64>> = serde_json::from_slice(&data).unwrap();
         assert!(
             !case.is_empty()
-                && case
-                    .iter()
-                    .all(|r| (r.len() == 23 || (admission && r.len() == 24))
-                        && r[0] == i / 6
-                        && r[1] == i % 6)
+                && case.iter().all(|r| (if decision {
+                    r.len() == 26
+                } else {
+                    r.len() == 23 || (admission && r.len() == 24)
+                }) && r[0] == i / count
+                    && r[1] == i % count)
         );
         rows.extend(case);
+    }
+    if decision {
+        crate::control::verify_goal_probe();
+        assert_eq!(rows.len(), 24);
+        let (native, sigil) = rows.split_at(12);
+        for (a, b) in native.iter().zip(sigil) {
+            // Never equate a graph's inactive poll with a native bypass.
+            assert_eq!(a[1..6], b[1..6]);
+            assert_eq!(a[20..23], b[20..23]);
+            assert_eq!(a[24..], b[24..]);
+            if a[4] == 1 && a[1] != 2 {
+                assert_eq!(a[6..24], b[6..24]);
+            }
+        }
+        crate::receipts::observe("foregroundDecision.json", &rows);
+        return;
     }
     if admission {
         // Check the admission payload separately from the engine-specific

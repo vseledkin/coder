@@ -43,7 +43,7 @@ src/agent/context/core/cache.rs can_recall choose finish prepare prices protect 
 src/agent/context/core/cache/controller.rs pressure price project raw tails
 src/agent/context/core/tests.rs native_results observed pair
 src/agent/loopback.rs account_pending apply compact_session directory drain_continuations due new new observe open perform permissions progress_clock queued resolve run run_session session tool_grant
-src/agent/loopback/foreground.rs admission_rows armed attempt before_request check_path command completion cost count execute foreground_admission foreground_delivery isolated join_visits live mark message new observe perform project read replay sample scenario session site snapshot submitted tool_grant wire_items
+src/agent/loopback/foreground.rs admission_rows armed attempt before_request check_path command completion cost count decision_rows decision_status drop execute foreground_admission foreground_decision foreground_delivery isolated join_visits live mark message new observe perform project reached read replay sample scenario session site snapshot submitted tool_grant watch wire_items
 src/agent/options.rs allowed
 src/agent/planner.rs choose deduct price quote replay run step
 src/agent/tool_cut.rs boundary call directory dispatch drop effects events exercise interrupted_tool journal print read submit tool_free_handoff user workspace_interruptions
@@ -80,7 +80,7 @@ src/console/bash.rs fingerprint grant resolve tools
 src/console/goal.rs goal replace save show
 src/console/live.rs new run supported
 src/console/rewind.rs age label overwrite rewind undo
-src/control.rs base begin build can_steer cancellable channel_sample check complete configure continue_response delta detached discard_stream finish_text fixture_notes full_screen goal_waiting line line_with new partial policy preview queue reserve reset_stream set_bash start steering stopping task unreserve wait
+src/control.rs base begin build can_steer cancellable channel_sample check complete configure continue_response delta detached discard_stream finish_text fixture_notes full_screen goal_waiting line line_with new observe_goal partial policy preview queue reserve reset_stream set_bash start steering stopping task unreserve verify_goal_probe wait
 src/control/retries.rs configure count number
 src/conversion.rs anthropic call_id chat convert expand image image_detail_and_missing_image_notes_survive_chat_conversion is_result nested_tool_media_follows_the_result_and_preserves_next_user_offset normalized_id parallel_calls_and_inline_images_survive_all_six_directions parts plain portable_response response_images result_images text
 src/conversion/continuity.rs a_summary_and_tool_history_must_survive_switching_and_returning carries context fragments preserved

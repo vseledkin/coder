@@ -179,6 +179,10 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/agent/loopback.rs::run_session", "-", "System.Common.certified", "foregroundAdmission"),
   ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.Chronology.joined", "foregroundAdmission"),
   ("src/transport.rs::Transport < \\'a >::with_retries", "-", "System.Admission.preserve", "foregroundAdmission"),
+  ("src/control.rs::Control::goal_waiting", "-", "System.Decision.intact", "foregroundDecision"),
+  ("src/control.rs::Control::check", "-", "System.Decision.sampled_cost", "foregroundDecision"),
+  ("src/agent.rs::check_cost", "-", "System.Decision.sampled_cost", "foregroundDecision"),
+  ("src/agent.rs::continue_goal", "-", "System.Decision.exact_callback", "foregroundDecision"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

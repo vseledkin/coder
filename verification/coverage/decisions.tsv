@@ -2937,6 +2937,21 @@ Coder.System.Custody.no_alias	L1	theorem	mixed	Derives pairwise key separation a
 Coder.System.Custody.produce	L3	theorem	mixed	Turns an inventory binding into a valid first write preserved through later writer events.
 Coder.System.Custody.provenance	L3	theorem	mixed	Uses checked inventory membership and writer history to identify the successful creator and immutable bytes.
 Coder.System.Custody.single	L1	theorem	mixed	Unique second coordinates force the same registered owner in one table.
+Coder.System.Decision.Outcome	L0	type	integration	Represent decision branches and encode saved goal status.
+Coder.System.Decision.boundary	L3	definition	integration	Project one host decision with attempt and reminder counters.
+Coder.System.Decision.checked	L1	definition	integration	Identify branches which invoked the spending policy.
+Coder.System.Decision.choose	L2	definition	integration	Resolve the actual host bypass, poll, cancellation and monetary policy in order.
+Coder.System.Decision.codes	L1	definition	integration	Encode selected terminal branches and pre-guard evidence.
+Coder.System.Decision.controls	L3	theorem	integration	A reachable paid response distinguishes waiting, cost denial and available headroom.
+Coder.System.Decision.edge	L1	definition	integration	Encode selected terminal branches and pre-guard evidence.
+Coder.System.Decision.exact_callback	L3	theorem	integration	Characterize availability of an authorized send in the sampled host window.
+Coder.System.Decision.grants	L3	theorem	integration	Connect post-reply host decision to native and graph logical admission.
+Coder.System.Decision.histories	L4	definition	integration	Predict live continuation observations for both controllers including cap equality.
+Coder.System.Decision.intact	L2	theorem	integration	Track the channel or queue contents after short circuit or one poll.
+Coder.System.Decision.remaining	L1	definition	integration	Track the channel or queue contents after short circuit or one poll.
+Coder.System.Decision.run	L4	definition	integration	Predict live continuation observations for both controllers including cap equality.
+Coder.System.Decision.sampled_cost	L2	theorem	integration	Characterize when spending was sampled and which policy error occurred.
+Coder.System.Decision.status	L0	definition	integration	Represent decision branches and encode saved goal status.
 Coder.System.Delivery.Action	L1	type	second	Local operation alphabet with turn, view and owner payloads; no acceptance rule here.
 Coder.System.Delivery.Event	L0	definition	second	Pair encoding of a proposed action and result, including failures.
 Coder.System.Delivery.Past	L3	invariant	confirmed	Maintains an upper bound on used activation serials from accounted calls plus the pending reservation.
@@ -3592,6 +3607,55 @@ Coder.System.Mixed.start	L1	definition	mixed	Constructs the live starting node w
 Coder.System.Mixed.text	L0	definition	mixed	Chooses a fixed measured progress receipt.
 Coder.System.Mixed.waiting	L1	definition	mixed	Applies the first dispatch update with a supplied ticket list.
 Coder.System.Mixed.witness	L4	theorem	mixed	Reaches the complete stopped outcome through crash, lost repair and two opens with exact charge and transcript totals.
+Coder.System.MixedJoin.Anchor	L0	type	integration	Encode three observed coordinates.
+Coder.System.MixedJoin.Anchor.bind	L1	definition	integration	Instantiate one binding under the origin and supplied reply.
+Coder.System.MixedJoin.Booking	L4	predicate	integration	Specify the mixed authority, cut and accounting contract.
+Coder.System.MixedJoin.Controls.counterexample	L4	theorem	integration	Detect that coordinated stale shift via the reserve guard.
+Coder.System.MixedJoin.Controls.malformed	L4	theorem	integration	Check ten prefix corruptions against the mixed chronology.
+Coder.System.MixedJoin.Controls.receipt_boundary	L4	theorem	integration	Distinguish pre-booking alternatives from held receipt substitution.
+Coder.System.MixedJoin.Controls.shift	L1	definition	integration	Move the two local clock readings in lockstep.
+Coder.System.MixedJoin.actions	L3	definition	integration	Project runtime cut onto lineage participants.
+Coder.System.MixedJoin.beforeReserve	L4	definition	integration	Extract a specific mixed foreground chronology prefix.
+Coder.System.MixedJoin.booking	L4	theorem	integration	Identify the shared pending node and prove that contract.
+Coder.System.MixedJoin.callbacks	L4	theorem	integration	Recover and match checked notifications from each foreground clock.
+Coder.System.MixedJoin.cfg	L0	definition	integration	Instantiate its fixture and limit.
+Coder.System.MixedJoin.coordinates	L4	theorem	integration	Characterize all admitted coordinate triples at this booking.
+Coder.System.MixedJoin.cuts	L4	theorem	integration	Derive exact outcomes at every mixed budget after ask two.
+Coder.System.MixedJoin.done	L3	definition	integration	Apply continuation admission and posting.
+Coder.System.MixedJoin.edges	L3	theorem	integration	Relate concrete selective reservation to lineage settlement.
+Coder.System.MixedJoin.enabled	L4	theorem	integration	Discharge actual second admission from the scheduled saved sample.
+Coder.System.MixedJoin.endAt	L3	definition	integration	Combine the posted continuation and two-entry book.
+Coder.System.MixedJoin.events	L1	definition	integration	Generate model notifications for the chosen report.
+Coder.System.MixedJoin.exclusive	L3	theorem	integration	Derive binding uniqueness from allocation and post permission.
+Coder.System.MixedJoin.functional	L1	theorem	integration	One fixed Lineage action has at most one successor.
+Coder.System.MixedJoin.held	L2	definition	integration	Construct the held job and saved image.
+Coder.System.MixedJoin.invert	L0	theorem	integration	Establish the encoding round trip on lists.
+Coder.System.MixedJoin.joined	L4	theorem	integration	Bind observed prefix, handle issuance, exact cuts and authority.
+Coder.System.MixedJoin.localize	L3	theorem	integration	Identify the lineage prefix from the issued session run.
+Coder.System.MixedJoin.no_decoder	L4	theorem	integration	Exclude neutral-only reconstruction of held state.
+Coder.System.MixedJoin.no_future	L2	theorem	integration	Preserve the read result under every future suffix.
+Coder.System.MixedJoin.node	L2	definition	integration	Locate the expected ledger phase by cut.
+Coder.System.MixedJoin.observed	L4	theorem	integration	Derive the coordinates for either controller and any future.
+Coder.System.MixedJoin.paid	L3	definition	integration	First controller and ledger settlement.
+Coder.System.MixedJoin.plan	L0	definition	integration	Select the existing mixed schedule.
+Coder.System.MixedJoin.plateau	L4	theorem	integration	Prove the pre-debit observations remain constant across cuts.
+Coder.System.MixedJoin.prior	L0	definition	integration	Encode the origin-indexed first charge.
+Coder.System.MixedJoin.read	L2	definition	integration	Check an ordered two-clock observation window.
+Coder.System.MixedJoin.recoverVisits	L2	definition	integration	Invert a complete observation sequence to graph callbacks.
+Coder.System.MixedJoin.reject	L2	theorem	integration	Invert a one-rejection history as a stutter.
+Coder.System.MixedJoin.reject_stale	L4	theorem	integration	Separate allowed session post from forbidden stale reservation.
+Coder.System.MixedJoin.round	L1	definition	integration	Instantiate the canonical delivery window.
+Coder.System.MixedJoin.snoc	L2	theorem	integration	Append one legal participant step.
+Coder.System.MixedJoin.stale	L0	definition	integration	Decrement only the booking generation.
+Coder.System.MixedJoin.start	L1	definition	integration	Instantiate submitted lineage state.
+Coder.System.MixedJoin.submitted	L1	theorem	integration	Establish the launch node by initialization.
+Coder.System.MixedJoin.tag	L0	definition	integration	Decode type, milestone and result.
+Coder.System.MixedJoin.text	L0	definition	integration	Select normalized progress sample.
+Coder.System.MixedJoin.through	L4	definition	integration	Crop the mixed graph chronology at admitted IDs.
+Coder.System.MixedJoin.tool	L0	definition	integration	Select normalized completion sample.
+Coder.System.MixedJoin.unique	L2	theorem	integration	Lift determinism to any participant history.
+Coder.System.MixedJoin.untag	L0	definition	integration	Decode the delivery component of a tagged row.
+Coder.System.MixedJoin.waiting	L1	definition	integration	Pair pending phase with the first charge.
 Coder.System.MultiWindow.Action	L1	type	mixed	Defines the local scheduler alphabet of control, goal window and ordinary receipt proposals.
 Coder.System.MultiWindow.Control	L1	type	mixed	Restricts boundary inputs to commands, stop and reopen, excluding raw dispatch or reply.
 Coder.System.MultiWindow.Demo.actions	L0	definition	mixed	Concatenates the three supplied action lists in order.
@@ -5485,6 +5549,7 @@ Coder.fixtureOrder	L0	definition	uniform	Repeats a fixed identifier sequence thr
 Coder.folderTrust	L1	definition	uniform	Updates a single workspace approval and compares lookups for exact and whitespace-distinct keys.
 Coder.followups	L3	definition	uniform	Combines spending admission and agent status with dispatch, resumed budget and restored prompts.
 Coder.foregroundAdmission	L4	definition	integration	Bind both row families to the same live Full callback clock.
+Coder.foregroundDecision	L4	definition	integration	Predict live continuation observations for both controllers including cap equality.
 Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and graph foreground histories for the six specified schedules.
 Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
 Coder.forkBilling	L2	definition	uniform	Folds pending and replayed receipts through duplicate suppression and report time filtering.

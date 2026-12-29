@@ -644,7 +644,7 @@ pub fn check_cost(session: &Session, control: &Control) -> Result<()> {
     let spent = session.meter.limit_cost();
     let decision = admission::decide(cap, spent);
     #[cfg(test)]
-    loopback::foreground::cost(session, cap, spent, &decision);
+    loopback::foreground::cost(session, control, cap, spent, &decision);
     match decision {
         Decision::Allow => Ok(()),
         Decision::Unknown => bail!("Cannot enforce a cost limit without pricing and usage"),
@@ -814,7 +814,17 @@ fn deliver_queue(
 fn continue_goal(session: &mut Session, route: &Route, control: &Control) -> Result<bool> {
     #[cfg(test)]
     trace_mark(session, TracePoint::Consider, 0);
-    if control.goal_waiting() || !session.goal.as_ref().is_some_and(crate::goal::Goal::active) {
+    #[cfg(test)]
+    let _decision = loopback::foreground::watch(control);
+    let waiting = control.goal_waiting();
+    let active = !waiting && session.goal.as_ref().is_some_and(crate::goal::Goal::active);
+    #[cfg(test)]
+    control.observe_goal(|p| {
+        assert_eq!(p.queue.unwrap()[4], 1 + u64::from(waiting));
+        assert_eq!(p.check, 0);
+        p.active = (!waiting).then_some(active);
+    });
+    if !active {
         #[cfg(test)]
         trace_mark(session, TracePoint::Declined, 0);
         return Ok(false);
@@ -826,7 +836,13 @@ fn continue_goal(session: &mut Session, route: &Route, control: &Control) -> Res
         .as_mut()
         .context("Missing active goal")?
         .continuation();
-    session.reminder(route, &note, json!({"type":"goal_continuation"}))?;
+    let saved = session.reminder(route, &note, json!({"type":"goal_continuation"}));
+    #[cfg(test)]
+    control.observe_goal(|p| {
+        assert!(matches!(p.price, Some((1, _, _))));
+        p.saved = Some(saved.is_ok());
+    });
+    saved?;
     #[cfg(test)]
     trace_mark(session, TracePoint::Saved, 0);
     Ok(true)
