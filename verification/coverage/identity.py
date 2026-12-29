@@ -14,7 +14,7 @@ HEADER = ('axis owner scope generation reuse fork invalidation preservation rust
 AXES = ('workspace session revision goal_version grant_epoch turn sigil_visit logical_request '
         'physical_attempt tool_slot billing_receipt').split()
 # Independently pin the reviewed manifest: replacing a row and its digest is not approval.
-REVIEW = '163c5a476458842ad39cb4f2e03a2162aa1423c784e35059365171836d792105'
+REVIEW = '50559c7ff71dafa4e2d4b50904c891a4aa99d354459f1a05c811e3e6325ca3ab'
 PATH = re.compile(r'(?:src|crates/sigil-runtime/src)/(?:[a-z_][a-z_0-9]*/)*[a-z_][a-z_0-9]*\.rs')
 NUMBER = r'[1-9][0-9]{0,8}'
 SPAN = re.compile(rf'({NUMBER})(?:-({NUMBER}))?')

@@ -39,6 +39,10 @@ stopping does not undo earlier changes. If the reply exhausts a goal token
 budget or lacks the usage needed to check it, Coder skips **all** Bash
 commands in that reply.
 
+If a saved connection changes after the model replies, Coder can refuse to
+start the command. The reply still counts toward your goal. Check `/goal`
+before resuming; reopening the chat does not retry the refused command.
+
 | Command | Effect |
 |---|---|
 | `/goal` | Show the objective, status, active time and token usage locally, even during a full-screen reply. |

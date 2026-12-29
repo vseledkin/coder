@@ -997,6 +997,34 @@ The [Rust fixture](../src/agent/tool_cut/goal.rs) forks before the parent recove
 
 Scope: a single goal update, stable checked bindings, supplied transport outcomes, normalized billing data and successful child publication. The model does not prove allocator freshness, OS locking, a live Sigil producer from a visit label, tool consent from a slot, retry budgets, progress after uncertainty, arbitrary storage failures or compiled refinement. The replay tests four cuts, not all six. The full store, concurrent observers and external effects remain outside this machine.
 
+### Who pays when a goal loses permission to launch?
+
+A tool refusal does not undo the model reply. In a borrowed Sigil terminal,
+`Reserve` has already stored interrupted placeholders. If the saved connection
+changes before `Perform` takes the reservation, **do not start the command**.
+Settle those original placeholders with the original usage while the goal is
+still active. Preserve the error. Previously the console paused the goal first:
+reopening posted the lifetime charge once but left the goal counter at zero.
+Another reopen did not repair it. In the regression, 40 input tokens (8 cached)
+and 2 output tokens consume **34 goal units**, with no Bash execution. This
+is local accounting, not a claim about a provider invoice.
+
+| Check | Composition and limit |
+| --- | --- |
+| Before borrowing | [QuietCycles.history](Coder/System/QuietCycles.lean) and [BorrowTrace.safe](Coder/System/BorrowTrace.lean) connect acquisition, admission, idle release, unchanged-record refresh and renewal. A locally rejected input may consume another lease. Selection authority is withdrawn at idle. The same process and descriptor do not revive the old key. No intervening peer writes or reloads in this path. |
+| At dispatch | [BoundRequest.execute](Coder/System/BorrowRun.lean) and [source](Coder/System/PrefixSafety.lean) connect closed-menu borrowing, two console reads, four host guards, current offer, reservation and physical send to one answer. An identical policy rotation still blocks a stale send ([regrant](Coder/System/RetiredGrant.lean)). Checkpoints are samples, not an atomic check-and-spawn guarantee. |
+| After a refused Perform | [interrupted](Coder/System/DeferredBridge.lean) relates the response to the writer, stamp and original session. [DeferredGoal.detects](Coder/System/DeferredGoal.lean) distinguishes early parking even with a durable lifetime entry. [RefusedPost.conserve](Coder/System/RefusedPost.lean) relates five abstract publication cuts, separating the repair count from the semantic result. Clean opens preserve the settled image. No arbitrary partial writes, competing recovery, performed tools or arbitrary reply batches. |
+
+Reproduce with `sigil_tty_guard::goal_prefix` (two schedules, 53 fields each)
+and `sigil_tty_guard::goal_park` (seven cuts, 52 fields each). The first varies
+the last connection read **after** Perform; the second varies it **before**
+Perform. Check both against `ttyPrefix` and `ttyPark`, including lock probes,
+no extra POST, result order, goal units and journal deltas. The first version
+of the post-fix forecast incorrectly expected a clean reopen to reset error
+status. A clean open records a session event but does not rewrite that status;
+the test requires the original error on both opens. The fixtures use local
+peers, not real credentials. They do not prove all Rust executions refine Lean.
+
 ### Which request paid for this entry?
 
 **A request number is local to its trace.** A child can issue request 1 after inheriting usage for request 1. The [two-controller test](../src/agent/tool_cut/goal.rs) makes the child send a new prompt, holds the request while checking its owner and input, then returns HTTP 400. It observes the parent's files, the child journal, request trace, metadata and `coder stats`. The denied request is on turn 2. It creates a call start, but no usage, new stamp or tool invocation.

@@ -88,11 +88,11 @@ PINS = {
     'external': 'dbe57ac5199cbb488719471808b94684736976542f62ac6e0faa0ea25f634b60',
     'install': '3c9cdf92d905114b683f1266a5c15ec42535758e092b2c0c6f6c7117d5fdaa20',
     'native': 'dad8ce4f02386428b49d808ac5e7ecabac3055ce612b914d67c2db276ffc9d22',
-    'offline': '7509b6bf041992d935b7cbe1cf20d53fdaa2aa9cc3b93924a4b5d748df5c1135',
+    'offline': '314bb5893d618126bfa9ef5daf5fe5ff9b98ebe3e9cc4c2d71418210997cf235',
     'release': '69dc01261dc86f6d9acf167a5685e6fcc2728d263e727905801976bbd51b4ce3',
     'route': '2ba3063e94938cd4bf8f2201f274e353740834c4715a6bcab051c815864fb08e',
-    'scope': '4e8613e4d0a10671aa831569956a2cc3b4632319625515104f7b8ab043d25ec0',
-    'sigil': '93c81828b60cfdd29a89197ee6b041e1a0b3f71fdb16b95ae1b7c1e91ffcdf21',
+    'scope': '6fb45f03e5a39c3c4a195302aa41590829ee84f19e75d527456a867a30bcf51f',
+    'sigil': '6b92624a5d61fae0586d9bdac5abe5fc6384752b89419e02fc9a61e6433ae506',
     'voice': 'bc35a5354d85a78406f0ed991d21b08341a2a36e78a0d97fc578016ec6b3c606',
 }
 
@@ -316,7 +316,7 @@ def probes(lines):
         ('voice.multi-map', 'outcome', 'Combined backend linked', 'review drift: voice'),
         ('voice.split', 'features', 'gpu-mix', 'review drift: voice'),
         ('native.goal-stopped', 'marker', 'Shell granted after stop', 'missing primary marker: native.goal-stopped'),
-        ('sigil.terminal-mixed', 'anchors', 'src/agent/loopback.rs:797-810', 'review drift: sigil'),
+        ('sigil.terminal-mixed', 'anchors', 'src/agent/loopback.rs:807-820', 'review drift: sigil'),
         ('external.queue-full', 'anchors', 'src/antigravity/wire.rs:84-96;src/antigravity/wire.rs:0-1',
          'external.queue-full: invalid anchor span'),
     ]
@@ -362,7 +362,7 @@ def probes(lines):
         ('voice/src/engine.rs', 24, '= gpu;', '= !gpu;', 'review drift: voice'),
         ('src/antigravity.rs', 269, 'end_turn', 'early_stop', 'review drift: external'),
         ('src/agent.rs', 1240, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
-        ('src/agent/loopback.rs', 640, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
+        ('src/agent/loopback.rs', 650, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
         ('src/antigravity/wire.rs', 45, 'sync_channel::<Vec<u8>>(8)', 'sync_channel::<Vec<u8>>(1)',
          'review drift: external'),
     ]
@@ -398,7 +398,7 @@ SPLIT_HEADER = 'profile cut precondition axes partition anchors'.split()
 SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
     'route.catalog': 'd6f59d62e23e0fdfc35316d53b90b993bd65182d918d2a5496bf3591d60d9552',
-    'scope.reconnect': '0f0ef81fe2a609004b257f83aedc9ea4494224ea6441e5804cb4247d9a6cd563',
+    'scope.reconnect': '430e0e5aed532c6a818b619e8d96e6eeadd8da54f0d8988cccde422d2f5db4ec',
     'voice.multi': '07d2ce70d9bb054504a1727e8ce7014bf575c4ad15768f924caabaab6403010d',
 }
 
@@ -876,7 +876,7 @@ TASK_SITES = {
              'crates/sigil-runtime/src/text.rs:16-18',
     'grant': 'src/program.rs:395-406 src/program.rs:435-457 src/control.rs:157-161 '
              'src/control.rs:168-185 src/control.rs:196-205 src/session/task.rs:111-125 '
-             'src/session/task.rs:172-190 src/agent/loopback.rs:228-241 src/agent/loopback.rs:948-983 '
+             'src/session/task.rs:172-190 src/agent/loopback.rs:228-241 src/agent/loopback.rs:958-993 '
              'crates/sigil-runtime/src/text.rs:24-36',
 }
 TASK_PINS = {
@@ -885,7 +885,7 @@ TASK_PINS = {
     'route': '4d32e33537947dc8bef1fd3c1bd259561e041320e452031c89b84b0a135540fd',
     'policy': '080a37412dc33ee2b0d6321887e53f2f5cd4761a99b070fb993dc9fb03cc2e79',
     'limit': 'ff25c5ad374619be7dc14d68d1a83edee960e5934dacf543bf22cc68bede8bde',
-    'grant': '452ce581a77964b048b0f1da099cadafcedb3f8fd4035265fc7997652126940d',
+    'grant': 'c9c1300bce298c144f6317ad0c3f690f29c0701a98fb9796f144b1827a007a4c',
 }
 
 

@@ -371,6 +371,18 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/console.rs::Console < \\'_ >::new_session", "-", "System.PickReplace.removed", "repairPick"),
   ("src/terminal/input.rs::Screen::prepare_submission", "-", "System.RepairReplay.restored", "repairPick"),
   ("src/console.rs::Console < \\'_ >::slash", "-", "System.RepairReplay.restored", "repairPick"),
+  ("src/session/shared.rs::Session::idle", "-", "System.Authority.EnrolledWriter.drop", "ttyPrefix"),
+  ("src/session/shared.rs::Session::reclaim", "-", "System.Authority.EnrolledWriter.handoff", "ttyPrefix"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.Authority.QuietCycles.history", "ttyPrefix"),
+  ("src/console.rs::run", "-", "System.Authority.BoundRequest.availability", "ttyPrefix"),
+  ("src/console/goal.rs::Console < \\'_ >::goal", "-", "System.Authority.BoundRequest.source", "ttyPrefix"),
+  ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.Authority.BoundRequest.atGate", "ttyPrefix"),
+  ("src/agent/loopback.rs::run_session", "-", "System.Authority.BoundRequest.reconcile", "ttyPrefix"),
+  ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.Authority.BoundRequest.interrupted", "ttyPark"),
+  ("src/agent/loopback.rs::Local < \\'a >::account_pending", "-", "System.Authority.ParkReplay.contrast", "ttyPark"),
+  ("src/session.rs::Session::finish_turn", "-", "System.RefusedPost.live", "ttyPark"),
+  ("src/agent/loopback.rs::run_session", "-", "System.RefusedPost.conserve", "ttyPark"),
+  ("src/session.rs::Session::open_locked", "-", "System.RefusedPost.repeated", "ttyPark"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

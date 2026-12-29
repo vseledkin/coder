@@ -540,7 +540,7 @@ src/agent/context/core/tests.rs::pair	-	ecd7354c6b308279b687617516e66418536bdcb8
 src/agent/loopback.rs::<Local < \'_ > as Adapter>::perform	-	fac04f05ad496fdd51718e1147b51c619237759d83ebd8bf30298aa7e4b74253
 src/agent/loopback.rs::<Local < \'_ > as Adapter>::tool_grant	-	d77a0c1aebc169be355a60bf018470e2647151c380b3e6893629edfe0bc1aa36
 src/agent/loopback.rs::Binding < \'_ >::session	-	52b65cd9c408fc510a3f4f6fa4f0a5aad5cccdc899ca634d84ba146100b73508
-src/agent/loopback.rs::Local < \'a >::account_pending	-	08bb71c7535f67d451295687b142c358dfdf9a67c4fd3992f6ad007a252c9e84
+src/agent/loopback.rs::Local < \'a >::account_pending	-	629aaeff61a67c7598a69349e6229965e97db6bf54a0bf9b44c6f56d1526a52f
 src/agent/loopback.rs::Local < \'a >::apply	-	cb9b680289d82fe320a182af37c1319d2bbac8c0db58ec500c7aead6ca909bda
 src/agent/loopback.rs::Local < \'a >::drain_continuations	-	369b1f51dadf7cd8cbbdab61f225a04873e83a9f7925ccc3a640d53d4aa8dc49
 src/agent/loopback.rs::Local < \'a >::new	-	8b65b97375b90b50160f560188e3ff13b7f8e766158783e8ff4336b88dca30d1

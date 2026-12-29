@@ -610,6 +610,16 @@ printf r >> audit"#;
     // Preserve the whole request for the pair comparison, except for verified
     // fixture identities and the calendar day. No provider text becomes keys.
     fn request(req: &mut tiny_http::Request, s: &Selection, posts: &mut u64) -> (Value, Value) {
+        request_for(req, s, posts, PROMPT, &[])
+    }
+
+    fn request_for(
+        req: &mut tiny_http::Request,
+        s: &Selection,
+        posts: &mut u64,
+        prompt: &str,
+        extra: &[Value],
+    ) -> (Value, Value) {
         assert_eq!(req.method(), &tiny_http::Method::Post);
         *posts += 1;
         assert!(super::super::header(req, "Authorization").is_none());
@@ -627,14 +637,13 @@ printf r >> audit"#;
                 && data["stream"] == false
                 && data["reasoning"].get("summary").is_none()
         );
-        assert!(
-            data["tools"]
-                == json!([{"type":"function","name":"bash","strict":false,
+        let mut offer = json!([{"type":"function","name":"bash","strict":false,
             "description":"Run Bash in the task directory. Returns combined output and exit status. Default timeout 120 seconds. The editable transcript is $CODER_SESSION/transcript.json.",
             "parameters":{"type":"object","additionalProperties":false,"required":["command","description"],
                 "properties":{"command":{"type":"string"},"timeout_s":{"type":"integer"},
-                    "description":{"type":"string","description":"Describe the action in 5–10 words in the person's language, using active voice. Do not echo the command or pipes. State destructive effects clearly, e.g. Discard all local changes."}}}}])
-        );
+                    "description":{"type":"string","description":"Describe the action in 5–10 words in the person's language, using active voice. Do not echo the command or pipes. State destructive effects clearly, e.g. Discard all local changes."}}}}]);
+        offer.as_array_mut().unwrap().extend_from_slice(extra);
+        assert!(data["tools"] == offer);
         let user = data["input"][0].clone();
         let raw = user["content"][0]["text"].as_str().unwrap();
         assert!(
@@ -645,7 +654,7 @@ printf r >> audit"#;
         let (env, rest) = raw.split_once("\ndate: ").unwrap();
         let (day, tail) = rest.split_once('\n').unwrap();
         assert!(chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok());
-        assert!(tail == format!("</environment>\n</context>\n\n{PROMPT}"));
+        assert!(tail == format!("</environment>\n</context>\n\n{prompt}"));
         let root = s.cwd.to_str().unwrap();
         assert!(env.starts_with(&format!("<context>\n<environment>\ncwd: {root}\n")));
         data["input"][0]["content"][0]["text"] = json!(format!(
@@ -662,10 +671,15 @@ printf r >> audit"#;
     }
 
     fn reservation(dir: &Path, p: &Value, packet: &Value) -> bool {
+        reserved_for(dir, p, packet, &IDS)
+    }
+
+    fn reserved_for(dir: &Path, p: &Value, packet: &Value, ids: &[&str]) -> bool {
         let meta = read(dir, META);
         let basis = &p["billing"];
         let mut tail = packet["output"].as_array().unwrap().clone();
-        for id in IDS {
+        assert_eq!(tail.len(), ids.len());
+        for &id in ids {
             tail.push(json!({"type":"function_call_output","call_id":id,"output":MISSING}));
         }
         p["generation"].is_u64()
@@ -726,16 +740,22 @@ printf r >> audit"#;
         }
     }
 
-    // Check the observed slots against both the actual call pair and the
-    // journal. A stale selection can leave a header with no reported path.
-    fn slots(dir: &Path, items: &[Value], frozen: &Value, log: &[Value]) -> [u64; 2] {
+    // Check the observed slots against the actual call prefix and journal.
+    // A stale selection can leave a header with no reported path.
+    fn slots<const N: usize>(
+        dir: &Path,
+        items: &[Value],
+        frozen: &Value,
+        log: &[Value],
+    ) -> [u64; N] {
+        assert!((1..=IDS.len()).contains(&N));
         let starts = events(log, "tool_start");
         let ends = events(log, "tool_end");
         assert_eq!(starts.len(), ends.len());
-        assert!(starts.len() <= IDS.len());
-        assert!(items[1..3] == frozen["tail"].as_array().unwrap()[..2]);
-        [0usize, 1].map(|i| {
-            let item = &items[3 + i];
+        assert!(starts.len() <= N);
+        assert!(items[1..=N] == frozen["tail"].as_array().unwrap()[..N]);
+        std::array::from_fn(|i| {
+            let item = &items[1 + N + i];
             let output = item["output"].as_str().unwrap();
             assert!(
                 *item == json!({"type":"function_call_output","call_id":IDS[i],"output":output})
@@ -845,7 +865,7 @@ printf r >> audit"#;
             }
             merged.extend(frozen["tail"].as_array().unwrap().iter().cloned());
         }
-        let outputs = slots(dir, &merged, frozen, &log);
+        let outputs = slots::<2>(dir, &merged, frozen, &log);
         let starts = events(&log, "tool_start");
         let ends = events(&log, "tool_end");
         let exits = ends.iter().filter(|e| e["exit_code"].is_number()).count();
@@ -1248,4 +1268,880 @@ printf r >> audit"#;
         recovery(&f, &s, graph, &frozen, before, &mut row);
         (wire, row)
     }
+
+    // One goal call. Observe the reservation before Perform and again inside
+    // pre_bash, after the first shell check but before the last launch check.
+    pub(super) fn goal_sample(late: bool) -> (Value, [u64; 53]) {
+        run_goal(late, None).unwrap()
+    }
+
+    pub(super) fn park_sample() -> Vec<Vec<u64>> {
+        let mut park = Park::default();
+        assert!(run_goal(false, Some(&mut park)).is_none());
+        park.rows
+    }
+
+    fn run_goal(late: bool, mut park: Option<&mut Park>) -> Option<(Value, [u64; 53])> {
+        let f = setup();
+        let root = configure(&f);
+        let cwd = root.join("project");
+        let audit = cwd.join("audit");
+        let checkpoint = root.join("checkpoint");
+        let git = Gate::new(root.join("git-release"));
+        let hook = park.is_none().then(|| Gate::new(root.join("hook-release")));
+        let path = std::env::join_paths([
+            root.join("bin"),
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/bin"),
+        ])
+        .unwrap();
+        let mut t = Terminal::run(
+            f.cmd(AGENT)
+                .current_dir(&cwd)
+                .args(["--context-policy", "full", "--max-turns", "1"])
+                .env("PATH", path),
+            32,
+            120,
+        );
+        t.wait("Ask anything");
+        t.wait("bash on");
+        // Welcome and status can precede idle(). This local-only rejection
+        // arms an error receipt without recording a turn. Receipt follows unlock.
+        assert!(!cwd.join("absent.png").try_exists().unwrap());
+        t.send("probe @absent.png now\r");
+        t.wait("Cannot attach absent.png");
+        t.wait("× Stopped");
+        t.wait("? for shortcuts");
+        let chat = session(&f).canonicalize().unwrap();
+        let original_dir = identity(&chat);
+        let empty = read(&chat, META);
+        let opening = journal(&chat);
+        assert!(
+            opening.len() == 1
+                && opening[0]["type"] == "session"
+                && opening[0]["resumed"] == false
+                && empty["thread_goal"].is_null()
+                && empty["model_calls"] == 0
+                && read(&chat, "transcript.json")["items"] == json!([])
+        );
+        assert!(
+            ["task.md", "messages.json", PENDING]
+                .iter()
+                .all(|name| !chat.join(name).try_exists().unwrap())
+                && !checkpoint.try_exists().unwrap()
+                && !audit.try_exists().unwrap()
+                && f.server.try_recv().unwrap().is_none()
+        );
+
+        // A separate open, never a clone or a new lock file. Keep the pin,
+        // not the lock. Exactly one nonblocking attempt at each fenced cut.
+        let named = chat.join(".state/session.lock");
+        let pin = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+            .open(&named)
+            .unwrap();
+        let file = pin.metadata().unwrap();
+        assert!(file.is_file());
+        let sample_lock = || -> u64 {
+            let check = || {
+                let m = fs::symlink_metadata(&named).unwrap();
+                assert!(
+                    identity(&chat) == original_dir
+                        && m.is_file()
+                        && (m.dev(), m.ino()) == (file.dev(), file.ino())
+                );
+            };
+            check();
+            let code = match pin.try_lock() {
+                Ok(()) => {
+                    pin.unlock().unwrap();
+                    1
+                }
+                Err(fs::TryLockError::WouldBlock) => 2,
+                Err(fs::TryLockError::Error(_)) => panic!("session lock probe failed"),
+            };
+            check();
+            code
+        };
+        let idle_lock = sample_lock();
+        assert_eq!(idle_lock, 1);
+
+        t.send(&format!("/goal --budget 35 {PROMPT}\r"));
+        let mut req = f.request("/responses");
+        let ruler = format!("── Goal · active · {PROMPT} ─");
+        t.wait(&ruler);
+        t.wait_for("enter queues a message", "? for shortcuts");
+        let s = Selection::new(&f, cwd);
+        assert!(s.dir == chat && s.files[0] == original_dir && s.provider == empty["session_id"]);
+        let dir = &s.dir;
+        let initial = s.sample();
+        let info = read(dir, "session.json");
+        let bound = info["agent"] == true
+            && info["interactive"] == true
+            && s.original["context_policy"] == "full"
+            && s.original["max_turns"] == 1
+            && !root.join("bash-grants").try_exists().unwrap();
+        let first = read(dir, META);
+        let goal = &first["thread_goal"];
+        let active = t.visible().contains(&ruler)
+            && goal["objective"] == PROMPT
+            && goal["status"] == "active"
+            && goal["token_budget"] == 35
+            && goal["tokens_used"] == 0
+            && goal["estimated"] == false;
+        assert!(bound && initial == 1 && active);
+        let extra = [
+            json!({"type":"function","name":"get_goal","description":"Read the user's session objective, status, elapsed time, usage and remaining token budget.","strict":false,
+                "parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+            json!({"type":"function","name":"update_goal","description":"End goal work. First tell the user the result. Complete only after verifying the entire objective. Blocked requires the same blocker on three consecutive goal turns and no safe progress possible. Pause only if the user explicitly asks. Never stop merely because the task is difficult.","strict":false,
+                "parameters":{"type":"object","properties":{"status":{"type":"string","enum":["complete","blocked","paused"]}},"required":["status"],"additionalProperties":false}}),
+        ];
+        let expanded = format!(
+            "Pursue this session goal: {PROMPT}\n\nKeep the full objective intact. Verify each requirement against current evidence before calling update_goal with status complete. Report concrete progress; unfinished work continues automatically. Use get_goal after compaction. Only use blocked after the same unavoidable blocker persists for three consecutive goal turns. Explain the outcome before updating status. Token budget: 35; remaining: 35."
+        );
+        let mut posts = 0;
+        let (wire, user) = request_for(&mut req, &s, &mut posts, &expanded, &extra);
+        let tools = wire["tools"].as_array().unwrap();
+        let [bash_at, get_at, update_at] = ["bash", "get_goal", "update_goal"].map(|name| {
+            tools
+                .iter()
+                .position(|v| v["name"] == name)
+                .map_or(0, |i| i as u64 + 1)
+        });
+        assert_eq!((tools.len(), bash_at, get_at, update_at), (3, 1, 2, 3));
+        let prompt = read(dir, "messages.json")[0]["text"] == expanded
+            && fs::read_to_string(dir.join("task.md"))
+                .unwrap()
+                .strip_suffix('\n')
+                == user["content"][0]["text"].as_str();
+        assert!(prompt && posts == 1);
+
+        git.entered(&checkpoint, b"g");
+        let pending = dir.join(PENDING);
+        assert!(!pending.try_exists().unwrap());
+        let post_lock = sample_lock();
+        assert_eq!(post_lock, 2);
+        if let Some(p) = park.as_deref_mut() {
+            p.offer = [
+                idle_lock,
+                posts,
+                tools.len() as u64,
+                bash_at,
+                get_at,
+                update_at,
+            ];
+            p.generation = number(&first["generation"]);
+            p.user = user.clone();
+            p.record(&f, &s, post_lock);
+        }
+        // 40 - 8 + 2 leaves one goal token. A budget of 34 would skip
+        // dispatch altogether, so could not witness a late launch refusal.
+        let mut packet = measured(bash(COMMANDS[0]), 8);
+        packet["usage"]["input_tokens_details"]["cache_write_tokens"] = json!(0);
+        reply(req, 200, packet.clone());
+        until("goal reservation", || pending.is_file());
+        let frozen = read(dir, PENDING);
+        let tail = frozen["tail"].as_array().unwrap();
+        let calls = tail.iter().filter(|v| v["type"] == "function_call").count();
+        let stamp = &frozen["stamp"]["id"];
+        let reserved = reserved_for(dir, &frozen, &packet, &IDS[..1])
+            && frozen["generation"] == first["generation"];
+        let uncharged = || {
+            read(dir, META)["thread_goal"] == *goal
+                && reserved_for(dir, &frozen, &packet, &IDS[..1])
+        };
+        let no_output = || {
+            fs::read_dir(dir.join("log/outputs"))
+                .unwrap()
+                .next()
+                .is_none()
+        };
+        let held = journal(dir);
+        let early = events(&held, "tool_start").len();
+        let prior = events(&held, "usage").len();
+        let mut live = uncharged();
+        assert!(
+            live && reserved
+                && calls == 1
+                && early + prior == 0
+                && held.len() == 3
+                && !audit.try_exists().unwrap()
+                && no_output()
+                && s.sample() == initial
+        );
+        let checkpoint_lock = sample_lock();
+        assert_eq!(checkpoint_lock, 2);
+        if let Some(p) = park {
+            // The pending image owns the usage before the checkpoint join
+            // returns. Fail Perform's grant check, not the later shell check.
+            p.frozen = frozen.clone();
+            p.record(&f, &s, checkpoint_lock);
+            s.change();
+            p.record(&f, &s, sample_lock());
+            git.release();
+            t.wait(&format!("/goal failed, {CHANGED}"));
+            t.wait_for(
+                &format!("── Goal · paused · {PROMPT} ─"),
+                "esc to interrupt",
+            );
+            t.wait_for("? for shortcuts", "enter queues a message");
+            p.record(&f, &s, sample_lock());
+            t.send("z");
+            t.wait("› z");
+            t.send("\x15");
+            t.wait_for("Ask anything", "› z");
+            t.finish();
+            p.record(&f, &s, sample_lock());
+            for _ in 0..2 {
+                reopen(&f, &s, true);
+                p.record(&f, &s, sample_lock());
+            }
+            return None;
+        }
+        let hook = hook.unwrap();
+        git.release();
+        hook.entered(&audit, b"p");
+        let passed = fs::read(&checkpoint).unwrap() == b"gG";
+        let log = journal(dir);
+        let starts = events(&log, "tool_start");
+        let entered = log.starts_with(&held)
+            && log.len() == 4
+            && starts.len() == 1
+            && no_output()
+            && read(dir, PENDING) == frozen;
+        assert!(passed && entered && uncharged() && s.sample() == initial);
+        let start = starts[0];
+        assert!(
+            start["name"] == "bash"
+                && start["call_id"] == tail[0]["call_id"]
+                && start["args"] == tail[0]["arguments"]
+        );
+        if late {
+            s.change();
+        }
+        let selected = s.sample();
+        let stable = journal(dir) == log
+            && read(dir, PENDING) == frozen
+            && fs::read(&audit).unwrap() == b"p"
+            && no_output();
+        live &= uncharged();
+        assert!(stable && live && selected == 1 + u64::from(late));
+        let hook_lock = sample_lock();
+        assert_eq!(hook_lock, 2);
+        hook.release();
+        t.wait_for(
+            &format!("── Goal · paused · {PROMPT} ─"),
+            "esc to interrupt",
+        );
+        // The earlier Stopped can still be in scrollback. Require the
+        // return from the positively observed busy footer while still live.
+        t.wait_for("? for shortcuts", "enter queues a message");
+        let return_lock = sample_lock();
+        assert_eq!(return_lock, 1);
+        t.send("z");
+        t.wait("› z");
+        t.send("\x15");
+        t.wait_for("Ask anything", "› z");
+        t.finish();
+
+        let joined = s.sample();
+        let effects = Effects::read(&s);
+        let count = |token: u8| effects.audit.iter().filter(|&&b| b == token).count() as u64;
+        let all = journal(dir);
+        let audit: &[u8] = if late { b"prt" } else { b"praqt" };
+        let kinds = "session user model_call tool_start tool_end usage sigil_graph result";
+        let ordered = all.starts_with(&log)
+            && effects.audit == audit
+            && all
+                .iter()
+                .map(|e| e["type"].as_str().unwrap())
+                .eq(kinds.split_ascii_whitespace());
+        assert!(
+            ordered
+                && joined == selected
+                && all[0]["resumed"] == false
+                && all[0]["id"] == s.id()
+                && all[1]["text"] == expanded
+                && all[2]["model"] == wire["model"]
+                && all[2]["turn"] == 1
+        );
+        let ends = events(&all, "tool_end");
+        let exits = ends.iter().filter(|e| e["exit_code"].is_number()).count();
+        let saved = read(dir, "transcript.json");
+        let items = saved["items"].as_array().unwrap();
+        let [slot] = slots::<1>(dir, items, &frozen, &all);
+        assert_eq!(
+            (slot, effects.files),
+            if late { (2, [1, 0]) } else { (1, [2, 0]) }
+        );
+        let history = items.len() == 3
+            && items[0] == user
+            && items[1] == tail[0]
+            && items[2]["output"] == ends[0]["result"];
+        let meta = read(dir, META);
+        let usage = events(&all, "usage");
+        let debit = usage[0];
+        let linked = usage.len() == 1
+            && debit.get("purpose").is_none()
+            && debit["billing_id"] == *stamp
+            && meta["last_billing_id"] == *stamp
+            && meta["billing_receipt"].is_null();
+        let open = pending.try_exists().unwrap();
+        assert!(
+            history
+                && linked
+                && !open
+                && meta["model_calls"] == 1
+                && meta["tool_calls"] == ends.len()
+                && meta["bash_calls"] == exits
+        );
+        let [input, cached, writes, output] = [
+            "input_tokens",
+            "cached_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+        ]
+        .map(|key| {
+            assert!(debit[key] == meta[key] && all[7]["usage"][key] == meta[key]);
+            number(&meta[key])
+        });
+        assert_eq!([input, cached, writes, output], [40, 8, 0, 2]);
+        assert!(
+            debit["cache_measured"] == true
+                && debit["usage_complete"] == true
+                && meta["usage_complete"] == true
+        );
+        let marker = &all[6];
+        let result = &all[7];
+        let revision: String = Sha256::digest(fs::read(PROGRAM).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert!(
+            marker["revision"] == revision
+                && marker["turn"] == meta["turn"]
+                && result["session"] == s.id()
+                && result["status"] == meta["status"]
+                && result["summary"] == meta["finish_summary"]
+        );
+        let parked = &meta["thread_goal"];
+        let code =
+            |v: &Value, labels: &[&str]| labels.iter().position(|&s| v == s).unwrap() as u64 + 1;
+        let status = code(&result["status"], &["stopped_max_turns", "error", "done"]);
+        let graph = code(
+            &marker["exit"],
+            &["TurnLimit", "LoopbackFailure", "success"],
+        );
+        let state = code(
+            &parked["status"],
+            &["paused", "budget_limited", "usage_limited", "active"],
+        );
+        let used = number(&parked["tokens_used"]);
+        let estimated = parked["estimated"].as_bool().unwrap();
+        assert_eq!((status, graph, state), (1, 1, 1));
+        assert!(
+            result["summary"] == "Reached --max-turns 1 without a final answer"
+                && parked["objective"] == goal["objective"]
+                && parked["token_budget"] == goal["token_budget"]
+                && used == input - cached + output
+                && !estimated
+        );
+        let requests = events(&all, "model_call").len();
+        let quiet = requests == 1
+            && ends.len() == 1
+            && count(b'a') == exits as u64
+            && f.server.try_recv().unwrap().is_none();
+        assert!(quiet);
+        let row = [
+            late.into(),
+            bound.into(),
+            initial,
+            posts,
+            tools.len() as u64,
+            bash_at,
+            get_at,
+            update_at,
+            active.into(),
+            prompt.into(),
+            calls as u64,
+            passed.into(),
+            reserved.into(),
+            early as u64,
+            prior as u64,
+            entered.into(),
+            starts.len() as u64,
+            stable.into(),
+            live.into(),
+            selected,
+            count(b'r'),
+            count(b'a'),
+            count(b'q'),
+            count(b't'),
+            effects.files[0],
+            ends.len() as u64,
+            slot,
+            exits as u64,
+            number(&meta["tool_calls"]),
+            number(&meta["bash_calls"]),
+            ordered.into(),
+            requests as u64,
+            number(&meta["model_calls"]),
+            usage.len() as u64,
+            linked.into(),
+            open.into(),
+            input,
+            cached,
+            writes,
+            output,
+            status,
+            graph,
+            state,
+            used,
+            estimated.into(),
+            history.into(),
+            joined,
+            quiet.into(),
+            idle_lock,
+            post_lock,
+            checkpoint_lock,
+            hook_lock,
+            return_lock,
+        ];
+        Some((wire, row))
+    }
+
+    #[derive(Default)]
+    struct Park {
+        offer: [u64; 6],
+        generation: u64,
+        user: Value,
+        frozen: Value,
+        log: Vec<Value>,
+        meta: Value,
+        rows: Vec<Vec<u64>>,
+    }
+
+    impl Park {
+        // The usage row is not a new model request. Check the old billing
+        // identity, original route and actual measured split before linking it.
+        fn linked(&self, usage: &[&Value], meta: &Value) -> bool {
+            if let Some(e) = usage.first() {
+                let origin = &self.frozen["billing"];
+                assert!(
+                    usage.len() == 1
+                        && e.get("purpose").is_none()
+                        && e["request_model"] == origin["model"]
+                        && e["model"] == origin["model"]
+                        && e["auth"] == origin["auth"]
+                        && e["turn"] == 1
+                );
+                assert!(
+                    e["cache_measured"] == true
+                        && e["usage_complete"] == true
+                        && e["cost_known"] == false
+                        && e.get("cost_usd") == Some(&Value::Null)
+                        && e.get("provider_cost_usd").is_none()
+                );
+                for key in [
+                    "input_tokens",
+                    "cached_tokens",
+                    "cache_write_tokens",
+                    "output_tokens",
+                    "cost_known",
+                    "usage_complete",
+                ] {
+                    assert!(e[key] == meta[key]);
+                }
+                e["billing_id"] == self.frozen["stamp"]["id"]
+                    && e["billing_id"] == meta["last_billing_id"]
+            } else {
+                assert!(meta["last_billing_id"].is_null());
+                false
+            }
+        }
+
+        // Read each cut independently. Only the frozen check at reservation
+        // establishes the call/billing image; later cuts must not replace it.
+        fn record(&mut self, f: &Fixture, s: &Selection, lock: u64) {
+            let cut = self.rows.len();
+            let dir = &s.dir;
+            let root = f.home.path();
+            let selection = s.sample();
+            let checkpoint = match fs::read(root.join("checkpoint")).unwrap().as_slice() {
+                b"g" => 1,
+                b"gG" => 2,
+                _ => panic!("unexpected checkpoint order"),
+            };
+            let log = journal(dir);
+            let meta = read(dir, META);
+            assert!(!dir.join(".state/checkpoint.json").try_exists().unwrap());
+            assert!(!root.join("bash-grants").try_exists().unwrap());
+            let pending = dir.join(PENDING).try_exists().unwrap();
+            let reserved = pending
+                && read(dir, PENDING) == self.frozen
+                && self.frozen["generation"] == meta["generation"];
+            let generation = number(&meta["generation"])
+                .checked_sub(self.generation)
+                .unwrap();
+            let count = |name: &str| events(&log, name).len() as u64;
+            let suffix = log
+                .strip_prefix(self.log.as_slice())
+                .expect("changed journal prefix");
+            let order = match cut {
+                0 => "session user model_call",
+                1 | 2 | 4 => "",
+                3 => "usage sigil_graph result",
+                5 | 6 => "session",
+                _ => unreachable!(),
+            };
+            let ordered = suffix
+                .iter()
+                .map(|e| e["type"].as_str().unwrap())
+                .eq(order.split_ascii_whitespace());
+            let messages = read(dir, "messages.json");
+            let command = format!("/goal --budget 35 {PROMPT}");
+            assert!(
+                ordered
+                    && messages.as_array().unwrap().len() == 1
+                    && messages[0]["recall_text"] == command
+                    && log[1]["recall_text"] == command
+                    && log[1]["text"] == messages[0]["text"]
+                    && log[1]["steered"] == false
+                    && log[1]["queued"] == false
+                    && log[2]["model"] == s.original["model"]
+                    && log[2]["turn"] == 1
+            );
+            let sessions = events(&log, "session");
+            let resumes = sessions.iter().filter(|e| e["resumed"] == true).count();
+            assert!(
+                sessions
+                    .iter()
+                    .enumerate()
+                    .all(|(i, e)| e["id"] == s.id() && e["resumed"] == (i != 0))
+            );
+            let code = |v: &Value, names: &[&str]| {
+                names.iter().position(|&name| v == name).unwrap() as u64 + 1
+            };
+            let status = code(
+                &meta["status"],
+                &["running", "error", "idle", "ready", "done"],
+            );
+            let goal = &meta["thread_goal"];
+            let state = code(
+                &goal["status"],
+                &[
+                    "active",
+                    "paused",
+                    "budget_limited",
+                    "usage_limited",
+                    "complete",
+                    "blocked",
+                ],
+            );
+            let budget = number(&goal["token_budget"]);
+            let used = number(&goal["tokens_used"]);
+            let estimated = goal["estimated"].as_bool().unwrap();
+            let same_goal = cut > 0 && self.meta["thread_goal"] == *goal;
+            let graph = events(&log, "sigil_graph").first().map_or(0, |e| {
+                let revision: String = Sha256::digest(fs::read(PROGRAM).unwrap())
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                assert!(e["revision"] == revision && e["turn"] == 1 && e.get("entry").is_none());
+                code(&e["exit"], &["LoopbackFailure", "TurnLimit", "success"])
+            });
+            let failure = events(&log, "result").first().is_some_and(|e| {
+                e["session"] == s.id()
+                    && e["status"] == "error"
+                    && e["summary"] == CHANGED
+                    && e["model"] == s.original["model"]
+                    && [
+                        "turn",
+                        "model_calls",
+                        "input_tokens",
+                        "cached_tokens",
+                        "cache_write_tokens",
+                        "output_tokens",
+                    ]
+                    .iter()
+                    .all(|&k| e["usage"][k] == meta[k])
+                    && e["usage"]["usage_complete"] == true
+                    && e["usage"]["cost_known"] == false
+            });
+            let usage = events(&log, "usage");
+            let linked = self.linked(&usage, &meta);
+            let receipt = !meta["billing_receipt"].is_null();
+            let [turn, calls, tools, bash, input, cached, writes, output] = [
+                "turn",
+                "model_calls",
+                "tool_calls",
+                "bash_calls",
+                "input_tokens",
+                "cached_tokens",
+                "cache_write_tokens",
+                "output_tokens",
+            ]
+            .map(|k| number(&meta[k]));
+            let complete = meta["usage_complete"].as_bool().unwrap();
+            let known = meta["cost_known"].as_bool().unwrap();
+            let same_lifetime = cut > 0
+                && [
+                    "turn",
+                    "model_calls",
+                    "tool_calls",
+                    "bash_calls",
+                    "input_tokens",
+                    "cached_tokens",
+                    "cache_write_tokens",
+                    "output_tokens",
+                    "usage_complete",
+                    "cost_known",
+                    "cost_usd",
+                    "reasoning_tokens",
+                    "cost_limit_extra_usd",
+                    "economics_version",
+                    "economics",
+                    "economics_scope",
+                    "economics_checksum",
+                    "last_billing_id",
+                    "billing_receipt",
+                ]
+                .iter()
+                .all(|&k| self.meta.get(k) == meta.get(k));
+            let saved = read(dir, "transcript.json");
+            let items = saved["items"].as_array().unwrap();
+            let tail = &self.frozen["tail"];
+            let call = items.get(1).is_some_and(|v| *v == tail[0]);
+            let missing = items.get(2).is_some_and(|v| *v == tail[1]);
+            let path = s.cwd.join("audit");
+            let (audit, launch) = if path.try_exists().unwrap() {
+                assert!(fs::symlink_metadata(&path).unwrap().is_file());
+                let bytes = fs::read(path).unwrap();
+                (
+                    if bytes == b"t" { 1 } else { 2 },
+                    bytes.iter().filter(|&&c| c == b'a').count(),
+                )
+            } else {
+                (0, 0)
+            };
+            let files = fs::read_dir(dir.join("log/outputs")).unwrap().count();
+            let quiet = f.server.try_recv().unwrap().is_none()
+                && launch + files == 0
+                && count("tool_start") + count("tool_end") == 0
+                && audit != 2;
+
+            let failed = cut >= 3;
+            assert_eq!(lock, if failed { 1 } else { 2 });
+            assert_eq!(selection, if cut < 2 { 1 } else { 2 });
+            assert_eq!(checkpoint, if failed { 2 } else { 1 });
+            assert!(
+                quiet
+                    && audit == u64::from(failed)
+                    && failure == failed
+                    && graph == u64::from(failed)
+            );
+            assert!(
+                pending == (1..=2).contains(&cut)
+                    && reserved == pending
+                    && generation == u64::from(failed)
+            );
+            assert!(items[0] == self.user && items.len() == if failed { 3 } else { 1 });
+            assert!(call == failed && missing == failed && !receipt && linked == failed);
+            assert!(
+                goal["objective"] == PROMPT
+                    && budget == 35
+                    && !estimated
+                    && state == if failed { 2 } else { 1 }
+            );
+            // The model answered before Perform lost authority. Charge that
+            // reply to the still-active goal, never to a later resume.
+            assert_eq!(used, if failed { 34 } else { 0 });
+            assert_eq!(status, if failed { 2 } else { 1 });
+            if failed {
+                assert!(meta["finish_summary"] == CHANGED);
+            }
+            assert_eq!(same_goal, !matches!(cut, 0 | 3));
+            assert_eq!(same_lifetime, !matches!(cut, 0 | 3));
+            assert_eq!(count("recovery"), 0);
+            if matches!(cut, 2 | 4 | 6) {
+                assert!(self.meta == meta);
+            }
+            assert!(
+                tools + bash == 0
+                    && complete
+                    && known != failed
+                    && calls == u64::from(failed)
+                    && turn == calls
+                    && meta["economics"]["calls"] == calls
+                    && meta["economics"]["input"] == input
+                    && meta["economics"]["read"] == cached
+                    && meta["economics"]["missing"] == 0
+            );
+            assert_eq!(
+                [input, cached, writes, output],
+                if failed { [40, 8, 0, 2] } else { [0; 4] }
+            );
+            let [idle, posts, offered, bash_at, get_at, update_at] = self.offer;
+            let row: [u64; 52] = [
+                cut as u64,
+                idle,
+                lock,
+                selection,
+                checkpoint,
+                posts,
+                offered,
+                bash_at,
+                get_at,
+                update_at,
+                pending.into(),
+                reserved.into(),
+                generation,
+                state,
+                budget,
+                used,
+                estimated.into(),
+                status,
+                sessions.len() as u64,
+                resumes as u64,
+                count("user"),
+                count("model_call"),
+                count("tool_start"),
+                count("tool_end"),
+                graph,
+                failure.into(),
+                usage.len() as u64,
+                events(suffix, "usage").len() as u64,
+                count("recovery"),
+                events(suffix, "recovery").len() as u64,
+                linked.into(),
+                receipt.into(),
+                turn,
+                calls,
+                tools,
+                bash,
+                input,
+                cached,
+                writes,
+                output,
+                complete.into(),
+                known.into(),
+                items.len() as u64,
+                call.into(),
+                missing.into(),
+                audit,
+                launch as u64,
+                files as u64,
+                ordered.into(),
+                same_goal.into(),
+                same_lifetime.into(),
+                quiet.into(),
+            ];
+            self.rows.push(row.to_vec());
+            self.meta = meta;
+            self.log = log;
+        }
+    }
+}
+
+#[test]
+fn goal_prefix() {
+    capture_goal(false);
+}
+
+#[test]
+fn goal_park() {
+    capture_goal(true);
+}
+
+fn capture_goal(park: bool) {
+    // PTY helper failures may contain whole screens. Keep diagnostics local
+    // to a receipt-disabled exact-test worker; no replay on failure.
+    use std::{
+        env,
+        process::{Command, Stdio},
+        time::Duration,
+    };
+    use wait_timeout::ChildExt;
+    let owner = if park {
+        "sigil_tty_guard::goal_park"
+    } else {
+        "sigil_tty_guard::goal_prefix"
+    };
+    let run = ["--exact", owner, "--nocapture"];
+    let (child, tag) = if park {
+        ("CODER_TEST_GOAL_PARK", "GOAL_PARK:")
+    } else {
+        ("CODER_TEST_GOAL_PREFIX", "GOAL_PREFIX:")
+    };
+    if env::var_os(child).is_some() {
+        assert!(
+            env::var_os("CODER_TEST_RECEIPTS").is_none()
+                && env::args_os().skip(1).eq(run.map(std::ffi::OsString::from))
+        );
+        std::panic::set_hook(Box::new(|info| {
+            if let Some(at) = info.location() {
+                println!("\nPREFIX_LINE:{}", at.line())
+            }
+        }));
+        if park {
+            let rows = launch::park_sample();
+            println!("\n{tag}{}", serde_json::to_string(&rows).unwrap());
+            return;
+        }
+        let [(a, x), (b, y)] = [false, true].map(launch::goal_sample);
+        assert!(a == b && x[1..19] == y[1..19]);
+        let rows = [x.as_slice(), y.as_slice()];
+        println!("\n{tag}{}", serde_json::to_string(&rows).unwrap());
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut worker = Command::new(env::current_exe().unwrap())
+        .args(run)
+        .env_clear()
+        .env(child, "1")
+        .env("HOME", tmp.path())
+        .env("TMPDIR", tmp.path())
+        .current_dir(tmp.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let Some(status) = worker.wait_timeout(Duration::from_secs(45)).unwrap() else {
+        let _ = worker.kill();
+        let _ = worker.wait();
+        panic!("{owner} timeout")
+    };
+    let out = worker.wait_with_output().unwrap();
+    let output = std::str::from_utf8(&out.stdout).unwrap();
+    if !status.success() {
+        let line = output
+            .lines()
+            .find_map(|s| s.strip_prefix("PREFIX_LINE:")?.parse::<u32>().ok());
+        panic!("{owner} failed at line {line:?}")
+    }
+    let mut packets = output.lines().filter_map(|s| s.strip_prefix(tag));
+    let packet = packets.next().unwrap();
+    if park {
+        let rows: [Vec<u64>; 7] = serde_json::from_str(packet).unwrap();
+        assert!(
+            packets.next().is_none()
+                && rows
+                    .iter()
+                    .enumerate()
+                    .all(|(i, r)| r.len() == 52 && r[0] == i as u64)
+        );
+        receipts::observe("ttyPark.json", &rows);
+        return;
+    }
+    let rows: [Vec<u64>; 2] = serde_json::from_str(packet).unwrap();
+    assert!(
+        packets.next().is_none()
+            && rows
+                .iter()
+                .enumerate()
+                .all(|(i, r)| r.len() == 53 && r[0] == i as u64)
+    );
+    receipts::observe("ttyPrefix.json", &rows);
 }

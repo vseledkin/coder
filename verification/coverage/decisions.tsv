@@ -2813,6 +2813,82 @@ Coder.System.Attempts.session	L2	definition	first	Instantiates the evaluator for
 Coder.System.Attempts.sound	L2	theorem	first	Establishes Sound for the reachable decision of one safe machine; this theorem is not itself the invariant.
 Coder.System.Attempts.witnesses	L4	theorem	confirmed	Runs the initialized foreground send, repeated queue, post and two refusals to exact validated observations and final debit.
 Coder.System.Authority.Active	L2	predicate	integration	Identifies a live tool permission at a particular route fingerprint.
+Coder.System.Authority.BorrowTrace.Edge	L3	relation	integration	Defines legal transitions crossing setup, release, refresh and work with a closed-menu guard.
+Coder.System.Authority.BorrowTrace.Label	L2	type	integration	Separates setup and refresh paths, input history, borrow and authority operations.
+Coder.System.Authority.BorrowTrace.Permitted	L3	predicate	integration	Checks phase-specific evidence and effect permission in the pre-state.
+Coder.System.Authority.BorrowTrace.Phase	L1	type	integration	Distinguishes setup, admission, release, dialog and the fixed busy borrow.
+Coder.System.Authority.BorrowTrace.Run	L2	predicate	integration	Observes every label of a joined execution without hiding refusals.
+Coder.System.Authority.BorrowTrace.Sound	L3	invariant	integration	Couples authority validity to phase-specific writer and environment frames.
+Coder.System.Authority.BorrowTrace.boot	L2	definition	integration	Selects the initial writer under the original lease context.
+Coder.System.Authority.BorrowTrace.checked	L3	theorem	integration	Reconstructs the complete grant and dialog evidence available in the busy phase.
+Coder.System.Authority.BorrowTrace.context	L2	definition	integration	Uses the first key before renewal and the final key throughout the loan.
+Coder.System.Authority.BorrowTrace.current	L3	theorem	integration	Derives authentication and exact authority at every reachable busy state.
+Coder.System.Authority.BorrowTrace.dialog	L3	definition	integration	Processes one authenticated input and rotates only on a committed decision.
+Coder.System.Authority.BorrowTrace.enter	L3	theorem	integration	Composes the busy execution with actual enrollment and dialog transitions through a closed menu.
+Coder.System.Authority.BorrowTrace.frame	L3	theorem	integration	Shows each local work event preserves environment and selection exactly.
+Coder.System.Authority.BorrowTrace.inputs	L3	theorem	integration	Prepends a concrete dialog suffix to an execution starting at its final screen.
+Coder.System.Authority.BorrowTrace.localOnly	L1	predicate	integration	Excludes authority-changing lock and trust transitions while borrowed.
+Coder.System.Authority.BorrowTrace.machine	L3	definition	integration	Uses the cold writer and explicit enrollment edges as a single transition system.
+Coder.System.Authority.BorrowTrace.path	L3	definition	integration	Orders cold setup, graph admission, release, refresh, menu input, borrow and work.
+Coder.System.Authority.BorrowTrace.safe	L3	theorem	integration	Proves preservation and pre-effect permission across all phases including borrow and renewal.
+Coder.System.Authority.BorrowTrace.setup	L2	definition	integration	Supplies the ordered lease and visibility establishment events.
+Coder.System.Authority.BoundRequest.Aligned	L3	predicate	integration	Compares observed paths and monitor selection with the current grant under explicit ghost labels.
+Coder.System.Authority.BoundRequest.Job	L2	type	integration	Binds one quiet interactive goal request, progress-only Bash reply and channel to a profile.
+Coder.System.Authority.BoundRequest.Outcome	L0	type	integration	Separates early console refusal, failed dispatch and response processing.
+Coder.System.Authority.BoundRequest.Probe	L1	type	integration	Distinguishes the two console eligibility reads from four host reads and the later response observations.
+Coder.System.Authority.BoundRequest.Reads	L1	type	integration	Separates raw eligibility, binding, opening and physical send samples.
+Coder.System.Authority.BoundRequest.Stop	L0	type	integration	Distinguishes refusal points before dispatch from actual modeled send.
+Coder.System.Authority.BoundRequest.Synced	L3	invariant	integration	Relates the booked, sent and settled projections to the corresponding goal session and posting.
+Coder.System.Authority.BoundRequest.accepts	L3	theorem	integration	Characterizes the request offer using selected tools and the actual frame sequence.
+Coder.System.Authority.BoundRequest.advance	L3	theorem	integration	Establishes the six-event authority trace with the current grant and unmodified environment.
+Coder.System.Authority.BoundRequest.aligned	L3	theorem	integration	Derives alignment from a validated sample without assuming its untagged epoch is correct.
+Coder.System.Authority.BoundRequest.atGate	L3	theorem	integration	Combines the spawn decision with the joined writer projection, aligned reads and goal preview.
+Coder.System.Authority.BoundRequest.augment	L1	definition	integration	Checks a workspace read against the goal-capable host projection.
+Coder.System.Authority.BoundRequest.availability	L3	theorem	integration	Derives both available observations and all three conflicting peer attempts from lock state.
+Coder.System.Authority.BoundRequest.book	L3	definition	integration	Projects the reserved logical request before physical launch.
+Coder.System.Authority.BoundRequest.budget	L2	theorem	integration	Identifies the pending goal cap with the original writer turn budget.
+Coder.System.Authority.BoundRequest.chain	L3	theorem	integration	Identifies the writer projection at each live transition through settlement.
+Coder.System.Authority.BoundRequest.checks	L1	definition	integration	Lists all console and host samples preceding the provider send.
+Coder.System.Authority.BoundRequest.closed	L3	definition	integration	Projects the settled writer after consuming the received answer.
+Coder.System.Authority.BoundRequest.debt	L3	definition	integration	Projects receipt retention before settlement and local posting.
+Coder.System.Authority.BoundRequest.edit	L1	definition	integration	Names the opening goal update to the selected writer.
+Coder.System.Authority.BoundRequest.enabled	L2	theorem	integration	Produces the exact live selection authority for this job.
+Coder.System.Authority.BoundRequest.execute	L3	theorem	integration	Constructs a full cold-to-settled execution and derives authority at the final state.
+Coder.System.Authority.BoundRequest.gate	L3	theorem	integration	Derives both path checks, clear cancellation and aligned samples from a successful spawn gate.
+Coder.System.Authority.BoundRequest.history	L3	definition	integration	Names the six live work events for one pending goal and supplied reply.
+Coder.System.Authority.BoundRequest.interrupted	L3	theorem	integration	Links pre-Perform failure to the exact reserved disk, writer journal, lifetime meter and original goal units.
+Coder.System.Authority.BoundRequest.issue	L3	definition	integration	Implements the short-circuit host and offer checks before the physical request.
+Coder.System.Authority.BoundRequest.lifted	L1	definition	integration	Reuses the raw sample as a workspace goal check only after checking the original action.
+Coder.System.Authority.BoundRequest.observe	L3	definition	integration	Runs the ordered console checks before dispatch and launch decisions.
+Coder.System.Authority.BoundRequest.offered	L3	theorem	integration	Transfers host success to writer authority, shell provenance and the concrete tool offer.
+Coder.System.Authority.BoundRequest.origin	L3	definition	integration	Projects the borrowed job into the terminal launch monitor.
+Coder.System.Authority.BoundRequest.paid	L2	definition	integration	Pairs the supplied reply and stamp with the issued physical attempt.
+Coder.System.Authority.BoundRequest.pending	L3	theorem	integration	Derives the running goal precondition and progress-only reply for deferred recovery.
+Coder.System.Authority.BoundRequest.phases	L1	definition	integration	Enumerates all four independently sampled send guards in order.
+Coder.System.Authority.BoundRequest.posted	L2	definition	integration	Computes the matching session posting from the identical receipt.
+Coder.System.Authority.BoundRequest.preview	L3	theorem	integration	Equates the pre-execution goal preview with the eventual progress-only session posting.
+Coder.System.Authority.BoundRequest.probe	L1	definition	integration	Encodes held versus available lock samples at one descriptor cut.
+Coder.System.Authority.BoundRequest.reconcile	L3	theorem	integration	Reconciles both late outcomes with one posting on recovery and stability across further reopens.
+Coder.System.Authority.BoundRequest.recovery	L2	definition	integration	Reuses the receipt and stamp from the granted request at the interrupted disk cut.
+Coder.System.Authority.BoundRequest.regrant	L3	theorem	integration	Preserves the booked request but denies its physical send after an identical policy rotation.
+Coder.System.Authority.BoundRequest.request	L2	definition	integration	Pairs the current permit with one logical request identifier and channel.
+Coder.System.Authority.BoundRequest.response	L3	theorem	integration	Characterizes reaching a terminal result by all preceding decisions and the response run.
+Coder.System.Authority.BoundRequest.result	L3	definition	integration	Refuses response processing without a preceding accepted send.
+Coder.System.Authority.BoundRequest.right	L2	definition	integration	Names the exact authority used by this job rather than accepting a callback permit.
+Coder.System.Authority.BoundRequest.room	L2	theorem	integration	Transfers the session configuration bound to the writer turn admission guard.
+Coder.System.Authority.BoundRequest.samples	L3	definition	integration	Projects the idle, submitted, reserved, held-hook and returned lock observations.
+Coder.System.Authority.BoundRequest.sel	L2	definition	integration	Reads the selection after the supplied input history.
+Coder.System.Authority.BoundRequest.sent	L3	theorem	integration	Proves success requires and suffices for every sampled check and available offer.
+Coder.System.Authority.BoundRequest.sentAt	L3	definition	integration	Projects the submitted request waiting for a matching reply.
+Coder.System.Authority.BoundRequest.source	L3	theorem	integration	Derives current authority and exact tool offer for a dispatch reached through both console reads.
+Coder.System.Authority.BoundRequest.start	L3	definition	integration	Projects the pre-goal authority state from the job's authenticated dialog.
+Coder.System.Authority.BoundRequest.sync	L3	theorem	integration	Derives writer and session agreement and exact retained journal from the shared transition chain.
+Coder.System.Authority.BoundRequest.through	L3	theorem	integration	Derives the exact earlier action kinds and aligned reads from a later response.
+Coder.System.Authority.BoundRequest.turn	L2	definition	integration	Constructs the pending goal session from the writer turn parameters.
+Coder.System.Authority.BoundRequest.unlock	L3	theorem	integration	Shows the completed writer retains one posting when returning a lease whose key stays retired.
+Coder.System.Authority.BoundRequest.unlocked	L2	definition	integration	Projects the returned lease after work without claiming a new transcript write.
+Coder.System.Authority.BoundRequest.wire	L2	definition	integration	Names physical attempt zero for that admitted logical request.
+Coder.System.Authority.BoundRequest.workspace	L2	definition	integration	Requires the original workspace action and a valid augmented sample.
 Coder.System.Authority.Cases.act	L2	definition	integration	Runs the existing owner evaluator while leaving observations fixed.
 Coder.System.Authority.Cases.answer	L1	definition	integration	Assigns a retained reply to the selected physical attempt.
 Coder.System.Authority.Cases.begin	L1	definition	integration	Supplies the plain goal replacement initiating the example.
@@ -2845,10 +2921,173 @@ Coder.System.Authority.Driver.safe	L3	theorem	integration	Lifts the two-projecti
 Coder.System.Authority.Driver.view	L3	definition	integration	Forwards only admitted transitions to the underlying authority system.
 Coder.System.Authority.Effects	L3	predicate	integration	Requires semantic authorization at inspection, logical reservation and physical launch.
 Coder.System.Authority.Enables	L2	predicate	integration	Names a successful authenticated request to enable shell tools.
+Coder.System.Authority.Enroll.Check	L2	type	integration	Collects the current bound dialog profile, live agent sample and saved workspace readings at command handling.
+Coder.System.Authority.Enroll.Checked	L3	predicate	integration	Requires the host check for every picker opening in the actual pre-state of a command list.
+Coder.System.Authority.Enroll.Controls.again	L3	theorem	integration	Shows explicit launch, disable, ignored nonterminal answers and genuine re-enable with an arbitrary unchanged grant table.
+Coder.System.Authority.Enroll.Controls.answer	L2	definition	integration	Packages a tagged dialog answer without manufacturing an opening check.
+Coder.System.Authority.Enroll.Controls.ask	L2	definition	integration	Supplies a submitted short paste representing the tools picker with the corresponding host sample.
+Coder.System.Authority.Enroll.Controls.host	L2	definition	integration	Constructs a synthetic fresh direct terminal profile over arbitrary durable grants.
+Coder.System.Authority.Enroll.Controls.rejected	L3	theorem	integration	Checks out-of-profile launch, missing consent, incompatible controller or service and different workspace, independent of later events.
+Coder.System.Authority.Enroll.Controls.sample	L2	definition	integration	Supplies a matching check with a saved agent flag opposite to the in-memory permission.
+Coder.System.Authority.Enroll.Controls.stale	L3	theorem	integration	Contrasts unguarded activation with refusal on unbound program, arguments, wrong live bit, saved connection or directory replacement.
+Coder.System.Authority.Enroll.Dialog	L3	predicate	integration	Identifies the specific picker command and successful host check behind an open menu with unchanged chat through spurious answers.
+Coder.System.Authority.Enroll.Host	L2	type	integration	Combines supplied terminal launch request, selected identity, direct connection and durable table before graph enrollment.
+Coder.System.Authority.Enroll.Input	L2	type	integration	Pairs a CommandText event with an optional sample used only when a tools command opens the dialog.
+Coder.System.Authority.Enroll.Live	L2	predicate	integration	Requires active Bash at every cut of an event interval rather than just at its endpoints.
+Coder.System.Authority.Enroll.Provenance	L3	invariant	integration	An enrolled environment keeps the original grants and any active Bash has uninterrupted launch or a checked terminal rising edge.
+Coder.System.Authority.Enroll.Rise	L3	predicate	integration	Locates an authenticated affirmative pick while off with an open menu and an uninterrupted active suffix.
+Coder.System.Authority.Enroll.activation	L3	theorem	integration	Transfers the existing graph command activation iff to one host-guarded step starting off.
+Coder.System.Authority.Enroll.admitted	L3	theorem	integration	Extracts all explicit terminal conditions from eligibility through SigilTerminalGuard.explicit, including Bash, Full and Responses.
+Coder.System.Authority.Enroll.allows	L2	definition	integration	Checks slash arguments, bound graph, live profile, selection and paths; the off branch need not pass the live launch check.
+Coder.System.Authority.Enroll.borrowed	L3	theorem	integration	Connects the enrolled environment and provenance to the same TerminalRecheck site and ToolOrigin selection for arbitrary later samples.
+Coder.System.Authority.Enroll.choice	L2	definition	integration	Extracts only terminal picks made with an already open menu, retaining redundant choices.
+Coder.System.Authority.Enroll.commands	L3	theorem	integration	Checked histories agree with the entire unmodified CommandText graph fold on their event list.
+Coder.System.Authority.Enroll.eligible	L2	definition	integration	Checks actual terminal admission alongside fresh launch, interactivity, direct protocol and matching workspace evidence.
+Coder.System.Authority.Enroll.enable	L3	theorem	integration	An affirmative terminal answer immediately after text can activate only and exactly on a checked picker opening.
+Coder.System.Authority.Enroll.enroll	L3	definition	integration	Constructs the optional fresh Authority environment using the supplied lock and trust and the guarded graph chat.
+Coder.System.Authority.Enroll.extend	L3	theorem	integration	Extends one enrollment by an arbitrary suffix without resetting consent and locates a rise when the suffix changes off to on.
+Coder.System.Authority.Enroll.frame	L3	theorem	integration	Admission, supplied lock and trust, fresh route, saved grants and selected graph chat are recovered from the same successful result.
+Coder.System.Authority.Enroll.isolated	L3	theorem	integration	Relates the exact projected picks to the last effective value and pointwise unchanged durable grant store.
+Coder.System.Authority.Enroll.last	L3	theorem	integration	Any active endpoint has uninterrupted initial permission or a real off-to-on menu edge with a live suffix.
+Coder.System.Authority.Enroll.menu	L3	theorem	integration	Traces an open menu to an eligible terminal or submitted paste command and the matching permission sample at that occurrence.
+Coder.System.Authority.Enroll.one	L3	theorem	integration	One guarded step has exactly the graph CommandText chat effect, reproduced by folding just its extracted choice.
+Coder.System.Authority.Enroll.opened	L3	theorem	integration	An admitted empty history starts live without writing a durable grant or relying on a previous transcript.
+Coder.System.Authority.Enroll.picks	L3	definition	integration	Threads the actual screen state to extract the accepted dialog choices in order for ToolOrigin.
+Coder.System.Authority.Enroll.policyAt	L3	theorem	integration	Under matching owner, supplied descriptor evidence and project visibility, policy uses precisely the enrolled route and live Bash bit.
+Coder.System.Authority.Enroll.project	L3	theorem	integration	The graph tools fold of extracted choices equals the chat reached by any guarded command history.
+Coder.System.Authority.Enroll.provenance	L3	theorem	integration	Derives the admission and permission-source invariant from the enrollment result without requiring a native persistence edge.
+Coder.System.Authority.Enroll.refusal	L3	theorem	integration	No event list can turn failed eligibility into a successful enrollment.
+Coder.System.Authority.Enroll.screen	L3	definition	integration	Computes the guarded screen projection from the fresh graph state, not a stand-alone admission decision.
+Coder.System.Authority.Enroll.selected	L3	theorem	integration	The borrowed terminal site's initial ToolOrigin selection equals the guarded command chat.
+Coder.System.Authority.Enroll.site	L3	definition	integration	Builds the borrowed-turn terminal site from an eligible host and the derived picks, with enclosing declarations supplied.
+Coder.System.Authority.Enroll.snoc	L3	theorem	integration	Decomposes a guarded screen history at its last event for locating the opening command.
+Coder.System.Authority.Enroll.start	L2	definition	integration	Initializes the component screen with SigilTerminalAgent.fresh in graph mode for the selected record.
+Coder.System.Authority.Enroll.staysOff	L3	theorem	integration	Any suffix without an affirmative terminal answer leaves a disabled graph chat off.
+Coder.System.Authority.Enroll.step	L3	definition	integration	Invokes CommandText.step in graph mode and filters only picker opening by the actual host conditions.
+Coder.System.Authority.EnrolledWriter.Profile	L2	type	integration	Relates the admitted host and latest writer key to one fresh session and policy.
+Coder.System.Authority.EnrolledWriter.admitted	L3	definition	integration	Rotates the initial writer selection at successful terminal enrollment.
+Coder.System.Authority.EnrolledWriter.append	L2	theorem	integration	Factors the final dialog decision from the earlier input prefix.
+Coder.System.Authority.EnrolledWriter.authorized	L3	theorem	integration	Derives current permission and dialog provenance from enrollment rather than raw readiness.
+Coder.System.Authority.EnrolledWriter.base	L3	definition	integration	Projects the writer after visibility setup but before graph admission.
+Coder.System.Authority.EnrolledWriter.ctx	L2	definition	integration	Uses the selected host binding for the current writer context.
+Coder.System.Authority.EnrolledWriter.decisions	L2	definition	integration	Extracts committed choices rather than counting all dialog inputs.
+Coder.System.Authority.EnrolledWriter.different	L2	theorem	integration	Separates pre-idle and renewed lease keys despite identical process and file.
+Coder.System.Authority.EnrolledWriter.drop	L3	theorem	integration	Proves the idle withdrawal is a legal authority lock transition.
+Coder.System.Authority.EnrolledWriter.enrolled	L3	theorem	integration	Transfers terminal admission through the lock projection and existing trust source.
+Coder.System.Authority.EnrolledWriter.environment	L2	definition	integration	Combines the unchanged trust record with the last claim and replayed dialog.
+Coder.System.Authority.EnrolledWriter.epoch	L2	definition	integration	Counts setup, admission, release, rebind and committed choice rotations.
+Coder.System.Authority.EnrolledWriter.erase	L3	theorem	integration	Proves the ghost epochs cannot alter the terminal launch outcome.
+Coder.System.Authority.EnrolledWriter.firstEnv	L2	definition	integration	Installs terminal authority from the starting screen without a persistent menu choice.
+Coder.System.Authority.EnrolledWriter.grant	L2	definition	integration	Reifies the particular permit for the resulting writer selection.
+Coder.System.Authority.EnrolledWriter.handoff	L3	theorem	integration	Links withdrawal, every intermediate idle cycle and the new valid ready lock.
+Coder.System.Authority.EnrolledWriter.joint	L3	definition	integration	Couples the replayed environment to an idle writer of that selection.
+Coder.System.Authority.EnrolledWriter.key	L2	theorem	integration	Identifies the acquired ticket using the profile rejection count.
+Coder.System.Authority.EnrolledWriter.label	L2	definition	integration	Annotates both reserve and perform reads while preserving their different paths.
+Coder.System.Authority.EnrolledWriter.monitor_eq	L3	theorem	integration	Reconstructs the current selection from a successful sample tagged at the borrow epoch.
+Coder.System.Authority.EnrolledWriter.no_substitute	L3	theorem	integration	Characterizes exactly when an untagged successful sample recovers the original grant.
+Coder.System.Authority.EnrolledWriter.offer	L3	theorem	integration	Connects tool advertisement for an active goal to the selected writer tool bit.
+Coder.System.Authority.EnrolledWriter.opening	L3	theorem	integration	Derives initial visibility and graph admission from the cold boot without writing a saved consent.
+Coder.System.Authority.EnrolledWriter.permits	L3	theorem	integration	Characterizes acceptance by the current grant and clean frame sequence for a pending goal.
+Coder.System.Authority.EnrolledWriter.policy_eq	L3	theorem	integration	Identifies selected authority with the policy derived from current lease and shell state.
+Coder.System.Authority.EnrolledWriter.pre	L2	definition	integration	Replaces the current lease with the first acquisition on the same process.
+Coder.System.Authority.EnrolledWriter.rebind	L3	definition	integration	Changes the monitor policy and owner binding without replacing the ledger or queued work.
+Coder.System.Authority.EnrolledWriter.reclaimed	L2	definition	integration	Names the last held descriptor and its exact ticket.
+Coder.System.Authority.EnrolledWriter.rejoined	L3	theorem	integration	Equates the rebound writer with the fresh dialog origin, not an arbitrary new writer.
+Coder.System.Authority.EnrolledWriter.release	L2	definition	integration	Records an idle lease return withdrawing the writer policy.
+Coder.System.Authority.EnrolledWriter.renewals	L2	definition	integration	Records the entire lock-only stuttering suffix before a new writer can borrow.
+Coder.System.Authority.EnrolledWriter.renewed	L2	definition	integration	Uses the refresh state reached by the final claim and ready check.
+Coder.System.Authority.EnrolledWriter.retired	L3	theorem	integration	Proves first-lease authority absent at idle and unusable after all later dialog decisions.
+Coder.System.Authority.EnrolledWriter.seed	L2	definition	integration	Supplies an unchanged lock-cache projection rather than a claim about transcript contents.
+Coder.System.Authority.EnrolledWriter.selection	L2	definition	integration	Pins route, shell permission and selection epoch to the selected binding.
+Coder.System.Authority.EnrolledWriter.site	L3	definition	integration	Uses the replayed dialog and frame observations as the terminal check origin.
+Coder.System.Authority.EnrolledWriter.tag	L2	definition	integration	Adds the borrowed writer epoch to an independently supplied host sample.
+Coder.System.Authority.EnrolledWriter.update	L3	theorem	integration	Proves exact agreement between the incremental writer change and complete input replay.
+Coder.System.Authority.EnrolledWriter.valid	L3	theorem	integration	Transfers lock validity and replayed policy to the joined writer at every dialog cut.
+Coder.System.Authority.EnrolledWriter.waiting	L3	definition	integration	Projects the writer with neither lock evidence nor selection authority.
 Coder.System.Authority.Environment	L2	type	integration	Carries the four observed sources separately so that trust is not a shell grant.
 Coder.System.Authority.Event	L2	type	integration	Records authorization choices, lock outcomes, grant checks and ordinary writer proposals.
+Coder.System.Authority.IdleClaim.acquired_iff	L2	theorem	integration	Characterizes every sample and key that can succeed at the free epoch-one cut.
+Coder.System.Authority.IdleClaim.after_peer	L3	theorem	integration	Derives the epoch-three caller lease after a peer takes and releases epoch two.
+Coder.System.Authority.IdleClaim.blank	L1	definition	integration	Instantiates a clean saved state with the supplied configuration.
+Coder.System.Authority.IdleClaim.blank_iff	L2	theorem	integration	Identifies the exact remaining admissibility condition for the blank disk.
+Coder.System.Authority.IdleClaim.busy	L3	theorem	integration	Projects a peer acquisition and failed caller retry with no check or commit rights for the caller.
+Coder.System.Authority.IdleClaim.checking	L1	definition	integration	Describes the new writer awaiting the second acquisition's refresh.
+Coder.System.Authority.IdleClaim.current	L2	theorem	integration	Derives refresh coherence for any unforced metadata check yielding current.
+Coder.System.Authority.IdleClaim.current_step	L2	theorem	integration	Instantiates the current transition with unchanged default checks.
+Coder.System.Authority.IdleClaim.distinct	L1	theorem	integration	Same process has strictly increasing lease epochs and unequal keys.
+Coder.System.Authority.IdleClaim.events	L1	definition	integration	Enumerates the two acquisitions, intervening release and final refresh.
+Coder.System.Authority.IdleClaim.first	L1	definition	integration	Names the checking state reached by the first acquisition.
+Coder.System.Authority.IdleClaim.first_current	L3	theorem	integration	Permits an extra initial current check while preserving the release cut and projection.
+Coder.System.Authority.IdleClaim.frames	L3	theorem	integration	Derives reachability, validity and equal disk and cache frames at every cut of the positive prefix.
+Coder.System.Authority.IdleClaim.fresh	L0	definition	integration	Names the second acquisition key for a process.
+Coder.System.Authority.IdleClaim.fresh_run	L3	theorem	integration	Derives valid reachable lock and refresh endpoints from an admissible blank seed.
+Coder.System.Authority.IdleClaim.gate	L3	theorem	integration	Separates the checking and ready gates on identical locks and admits only the second key.
+Coder.System.Authority.IdleClaim.history	L2	theorem	integration	Constructs the four-step refresh execution from the actual initializer.
+Coder.System.Authority.IdleClaim.idle	L1	definition	integration	Describes unlocked input wait with no writer, evidence or checking owner.
+Coder.System.Authority.IdleClaim.idle_eq	L2	theorem	integration	Exposes the released epoch and disk and cache frame at the wait.
+Coder.System.Authority.IdleClaim.invalid	L3	theorem	integration	Contrasts the same projected lock history with invalid configuration, forced reload and denied commitment.
+Coder.System.Authority.IdleClaim.labels	L1	definition	integration	Lists the projected acquisition, idle and reacquisition actions with exact lock verdicts.
+Coder.System.Authority.IdleClaim.old	L0	definition	integration	Names the first acquisition key for a process.
+Coder.System.Authority.IdleClaim.owned	L1	definition	integration	Pairs the held writer snapshot and epoch with the matching descriptor evidence.
+Coder.System.Authority.IdleClaim.projected	L3	theorem	integration	Obtains the exact lock execution by forwarding the same refresh history.
+Coder.System.Authority.IdleClaim.projection	L1	theorem	integration	Computes the ordered lock observations and erasure of the refresh event.
+Coder.System.Authority.IdleClaim.ready	L1	definition	integration	Names the epoch-two ready endpoint with unchanged local images.
+Coder.System.Authority.IdleClaim.ready_eq	L2	theorem	integration	Exposes the complete ready lock, held snapshot, evidence, epoch and unchanged cache function.
+Coder.System.Authority.IdleClaim.reclaim	L2	theorem	integration	Computes the exact second successful lock acquisition at the same descriptor.
+Coder.System.Authority.IdleClaim.reclaim_step	L2	theorem	integration	Establishes checking rather than readiness after the second acquisition.
+Coder.System.Authority.IdleClaim.release	L2	theorem	integration	Computes release of the first writer while preserving the allocation epoch.
+Coder.System.Authority.IdleClaim.release_step	L2	theorem	integration	Derives the free refresh endpoint by abandoning the first writer.
+Coder.System.Authority.IdleClaim.replaced	L3	theorem	integration	Rejects changed device or inode without consuming the next epoch or permitting refresh.
+Coder.System.Authority.IdleClaim.resume	L2	theorem	integration	Composes the second acquisition and current check from the free wait cut.
+Coder.System.Authority.IdleClaim.retired	L3	theorem	integration	Excludes old evidence, gate, commit and release along every refresh suffix from the free cut.
+Coder.System.Authority.IdleClaim.run	L3	theorem	integration	Derives valid reachable refresh and lock endpoints for any consistent saved image.
+Coder.System.Authority.IdleClaim.stale	L2	theorem	integration	Preserves the second writer and evidence under stale first-key release and commit.
+Coder.System.Authority.IdleClaim.take	L2	theorem	integration	Computes the exact first matched lock acquisition from generation zero.
+Coder.System.Authority.IdleClaim.take_step	L2	theorem	integration	Establishes the first checking gate from the refresh initializer.
+Coder.System.Authority.IdleClaim.vacant	L1	definition	integration	Names an unlocked state retaining the allocated generation and disk only.
+Coder.System.Authority.IdleClaim.waiting	L2	theorem	integration	Establishes the unlocked cut by actual acquisition and release from the initializer.
 Coder.System.Authority.Join	L2	predicate	integration	Matches the fixed binding and current policy across the environment and writer.
 Coder.System.Authority.Joint	L3	type	integration	Pairs the current observations with a persistent writer and its outstanding debt.
+Coder.System.Authority.LeaseEnroll.acquire	L2	theorem	integration	Evaluates the first descriptor match and constructs the exact held writer and snapshot.
+Coder.System.Authority.LeaseEnroll.basePolicy	L1	definition	integration	Withholds the project policy while allowing a plain route without tools.
+Coder.System.Authority.LeaseEnroll.blank	L1	definition	integration	Wraps an initial session as a zero-history lock seed.
+Coder.System.Authority.LeaseEnroll.blank_iff	L2	theorem	integration	Characterizes clean seed consistency by admissibility of the optional budget.
+Coder.System.Authority.LeaseEnroll.boot	L2	definition	integration	Starts the joint monitor with empty trust, shell grants, route history and writer.
+Coder.System.Authority.LeaseEnroll.cold	L2	theorem	integration	Confirms no initially held evidence, project decision, writer authority or debt.
+Coder.System.Authority.LeaseEnroll.decline_step	L3	theorem	integration	Checks an authenticated refusal rotates to no policy rather than stuttering.
+Coder.System.Authority.LeaseEnroll.declined	L2	definition	integration	Describes the project-refusal endpoint with a retained lock and second epoch.
+Coder.System.Authority.LeaseEnroll.early	L3	theorem	integration	Proves even terminal trust cannot be installed before acquisition.
+Coder.System.Authority.LeaseEnroll.enroll	L3	theorem	integration	Joins initialization, reachability, validity, exact writer and semantic current grant.
+Coder.System.Authority.LeaseEnroll.environment_eq	L2	theorem	integration	Preserves the full fresh route, isolates trust and computes the tool-free policy.
+Coder.System.Authority.LeaseEnroll.epoch	L1	definition	integration	Counts the acquisition and optional trust rotations separately from lease generation.
+Coder.System.Authority.LeaseEnroll.events	L2	definition	integration	Lists exactly the required acquisition and conditional authenticated trust labels.
+Coder.System.Authority.LeaseEnroll.first_iff	L2	theorem	integration	Characterizes all samples and process choices yielding the fixed first key.
+Coder.System.Authority.LeaseEnroll.fresh	L1	definition	integration	Initializes a supplied route with no items, calls, connection rotations or draft.
+Coder.System.Authority.LeaseEnroll.fresh_enroll	L3	theorem	integration	Exhibits a consistent fresh family with zero lock and writer call counts.
+Coder.System.Authority.LeaseEnroll.grant	L1	definition	integration	Names the exact owner, policy generation, route fingerprint and disabled tools bit.
+Coder.System.Authority.LeaseEnroll.held_locked	L2	theorem	integration	Checks descriptor evidence against the fixed owner at the acquisition target.
+Coder.System.Authority.LeaseEnroll.history	L3	theorem	integration	Produces the successful prefix without assuming any suffix action.
+Coder.System.Authority.LeaseEnroll.ignored	L3	theorem	integration	Proves nonterminal trust input stutters even with real ownership.
+Coder.System.Authority.LeaseEnroll.init_iff	L3	theorem	integration	Identifies consistency as the exact remaining authority initializer condition.
+Coder.System.Authority.LeaseEnroll.inspect_iff	L3	theorem	integration	Characterizes successful inspection by equality with the computed grant.
+Coder.System.Authority.LeaseEnroll.lock_eq	L2	theorem	integration	Exposes the actual snapshot, descriptor, held key and evidence at handoff.
+Coder.System.Authority.LeaseEnroll.lock_step	L3	theorem	integration	Synchronizes the positive lock verdict with the actual first writer rotation.
+Coder.System.Authority.LeaseEnroll.locked	L2	definition	integration	Gives the post-acquisition normal form before any trust choice.
+Coder.System.Authority.LeaseEnroll.no_shell	L3	theorem	integration	Excludes every tools-enabled inspection and current grant at handoff.
+Coder.System.Authority.LeaseEnroll.owned	L2	definition	integration	Describes the target lock state with an unchanged seed and first generation.
+Coder.System.Authority.LeaseEnroll.plain	L2	theorem	integration	Identifies the plain handoff directly with acquisition without a trust write.
+Coder.System.Authority.LeaseEnroll.prepend	L3	theorem	integration	Prepends the exact enrollment events to an arbitrary continuation on the same joint.
+Coder.System.Authority.LeaseEnroll.reachable	L3	theorem	integration	Derives authority reachability solely from seed consistency and the first epoch.
+Coder.System.Authority.LeaseEnroll.ready	L2	definition	integration	Supplies an explicit normal form for the joint immediately before admission.
+Coder.System.Authority.LeaseEnroll.refused	L3	theorem	integration	Contrasts a reachable refusal with the same lease and epoch but no grant.
+Coder.System.Authority.LeaseEnroll.replaced	L3	theorem	integration	Rejects changed device or inode and any subsequent premature trust and inspection.
+Coder.System.Authority.LeaseEnroll.selected	L1	definition	integration	Computes the checkpoint-zero selection for the given route without tools.
+Coder.System.Authority.LeaseEnroll.take	L2	definition	integration	Encodes the descriptor-matched acquisition and computed initial policy label.
+Coder.System.Authority.LeaseEnroll.trust	L2	definition	integration	Encodes the authenticated positive project choice and tool-free route rotation.
+Coder.System.Authority.LeaseEnroll.trust_iff	L3	theorem	integration	Proves necessity and sufficiency of terminal approval at the one-trust cut.
+Coder.System.Authority.LeaseEnroll.trust_step	L3	theorem	integration	Derives the second writer rotation using the authenticated project action.
+Coder.System.Authority.LeaseEnroll.untrusted	L3	theorem	integration	Separates held evidence from visibility and authority for an undecided project.
+Coder.System.Authority.LeaseEnroll.writer_eq	L2	theorem	integration	Exposes the initial goal, lifecycle key, journal, debt and launch equations.
 Coder.System.Authority.Limits.differentReturn	L4	theorem	integration	Exhibits the exact native restoration omitted by a conservative writer on a round trip.
 Coder.System.Authority.Limits.fixed	L3	theorem	integration	A live bit implies matching durable consent only for selections reachable without peer writes.
 Coder.System.Authority.Limits.localPosting	L4	theorem	integration	Distinguishes retained debt settlement from disk publication after lease release.
@@ -2861,6 +3100,16 @@ Coder.System.Authority.LiveChoice.interval	L3	definition	integration	Restricts t
 Coder.System.Authority.LiveChoice.last	L3	theorem	integration	Searches backward across the very same history and excludes redundant already-active choices from the rising edge.
 Coder.System.Authority.LockMove	L1	type	integration	Limits lock traffic to acquisition samples and idle releases, not disk publication.
 Coder.System.Authority.Origin	L0	type	integration	Classifies the authenticated terminal separately from five untrusted text sources.
+Coder.System.Authority.ParkReplay.atCut	L2	definition	integration	Models passive recovery with early versus late parking for the counterexample only.
+Coder.System.Authority.ParkReplay.contrast	L3	theorem	integration	Links the concrete mismatch to an authorized origin and refutes early parking despite durable lifetime accounting.
+Coder.System.Authority.ParkReplay.difference	L3	theorem	integration	Exposes unequal goal usage despite the same lifetime debit after the second reopen.
+Coder.System.Authority.ParkReplay.mismatch	L2	definition	integration	Changes the saved connection at Perform rather than at the final fork check.
+Coder.System.Authority.ParkReplay.pending	L2	definition	integration	Computes the original unperformed reservation with only a turn marker.
+Coder.System.Authority.ParkReplay.record	L2	definition	integration	Carries the original reply and identifier into the synthetic fresh session.
+Coder.System.Authority.ParkReplay.row	L3	definition	integration	Encodes the seven refusal cuts including held and free lock probes and per-phase journal deltas.
+Coder.System.Authority.ParkReplay.settledAt	L3	definition	integration	Projects the live posting and any subsequent passive opens.
+Coder.System.Authority.ParkReplay.stable	L3	theorem	integration	Derives lifetime and local usage conservation with no new repairs through every clean reopen.
+Coder.System.Authority.ParkReplay.status	L1	definition	integration	Encodes goal state independently from session metadata status.
 Coder.System.Authority.PeerGrant.forget	L2	definition	integration	Models only the peer's removal of a durable entry, without taking a writer lock.
 Coder.System.Authority.PeerGrant.local_only	L3	theorem	integration	Separates a peer store change from authorization in an already selected chat.
 Coder.System.Authority.PeerGrant.manual	L1	definition	integration	Feeds current live selection and interpreter availability to the manual guard.
@@ -2944,6 +3193,34 @@ Coder.System.Authority.PeerSessions.other	L2	theorem	integration	An open or refr
 Coder.System.Authority.PeerSessions.pool	L2	definition	integration	Folds ordered selections over one shared durable entry.
 Coder.System.Authority.PeerSessions.update	L2	definition	integration	Recomputes live permission only for an actual open on the selected alias.
 Coder.System.Authority.Policy	L0	definition	integration	Names a missing grant or a route with its observed tool bit.
+Coder.System.Authority.PrefixReplay.contrast	L4	theorem	integration	Checks both launch and final refusal, retained charges and guard preconditions on the concrete job.
+Coder.System.Authority.PrefixReplay.copied	L3	theorem	integration	Rejects copied selection at idle and after rebinding even with the same descriptor and tool permission.
+Coder.System.Authority.PrefixReplay.cuts	L2	definition	integration	Varies only the last saved-connection read before spawning.
+Coder.System.Authority.PrefixReplay.disk	L3	definition	integration	Runs the terminal launch bridge at the supplied last-check cut.
+Coder.System.Authority.PrefixReplay.earlier	L3	theorem	integration	Rejects each isolated earlier sample mismatch despite restored later reads and a passing control.
+Coder.System.Authority.PrefixReplay.host	L1	definition	integration	Instantiates a synthetic graph terminal on its third same-process lease.
+Coder.System.Authority.PrefixReplay.job	L2	definition	integration	Instantiates the singleton progress reply and fresh goal used by the two schedules.
+Coder.System.Authority.PrefixReplay.message	L2	definition	integration	Projects the matching physical answer used by both schedules.
+Coder.System.Authority.PrefixReplay.origin	L3	definition	integration	Selects the concrete job's terminal projection.
+Coder.System.Authority.PrefixReplay.point	L2	definition	integration	Fixes an unchanged connection, program and current selection sample.
+Coder.System.Authority.PrefixReplay.profile	L2	definition	integration	Supplies the admitted terminal configuration with one local attachment refusal.
+Coder.System.Authority.PrefixReplay.rank	L1	definition	integration	Encodes first tool positions without equating tool count and order.
+Coder.System.Authority.PrefixReplay.raw	L1	definition	integration	Uses a workspace action at the original console and raw host reads.
+Coder.System.Authority.PrefixReplay.reads	L2	definition	integration	Supplies both eligibility checks, the host phases and independent launch samples.
+Coder.System.Authority.PrefixReplay.row	L3	definition	integration	Projects observed schedule, offered tools, lock cuts, authorization and accounting evidence.
+Coder.System.Authority.PrefixReplay.stale	L2	definition	integration	Names the same host sample with a mismatched saved connection.
+Coder.System.Authority.PrefixReplay.text	L1	definition	integration	Uses one fixed short goal with no user content.
+Coder.System.Authority.PrefixReplay.turn	L2	definition	integration	Uses the concrete job's pending session state and measured reply.
+Coder.System.Authority.QuietCycles.claims	L1	definition	integration	Pairs a successful reclaim sample with the unchanged-record refresh.
+Coder.System.Authority.QuietCycles.enter	L2	theorem	integration	Derives the ready gate at each free cut without a reload or intervening write.
+Coder.System.Authority.QuietCycles.events	L1	definition	integration	Orders a finite number of idle releases and final reacquisition.
+Coder.System.Authority.QuietCycles.exit	L2	theorem	integration	Returns the refreshed lock to idle at the incremented epoch.
+Coder.System.Authority.QuietCycles.free	L1	definition	integration	Represents an idle descriptor with a fixed record and no held key.
+Coder.System.Authority.QuietCycles.history	L2	theorem	integration	Constructs the actual refresh path from the first idle state for every rejection count.
+Coder.System.Authority.QuietCycles.last	L2	theorem	integration	Excludes every earlier retry key from both in-memory holder and descriptor evidence.
+Coder.System.Authority.QuietCycles.owned	L1	definition	integration	Captures the refreshed foreground ticket with unchanged cache contents.
+Coder.System.Authority.QuietCycles.ticket	L0	definition	integration	Names the claim after a supplied count of local input rejections.
+Coder.System.Authority.QuietCycles.valid	L3	theorem	integration	Transfers refresh safety along initial acquisition and the entire idle history.
 Coder.System.Authority.RouteSelection.inherited	L3	theorem	integration	Locates the matching durable Enable in the prefix before a cross-route restoration.
 Coder.System.Authority.RouteSelection.project	L2	definition	integration	Maps eligible terminal choices to the corresponding native menu operations.
 Coder.System.Authority.RouteSelection.rotate	L3	theorem	integration	Preserves liabilities and denies a stale launch even under a restored permission.
@@ -2955,6 +3232,61 @@ Coder.System.Authority.RouteSelection.switched	L3	theorem	integration	Isolates r
 Coder.System.Authority.Step	L3	predicate	integration	Couples verdicts to both child transitions and their pre-state authority checks.
 Coder.System.Authority.Trace	L2	predicate	integration	Specializes ordered executions to unhidden authority events.
 Coder.System.Authority.Valid	L3	invariant	integration	Ties the selection to both child invariants and the exact observed grant policy.
+Coder.System.Authority.WorkChain.Chain	L3	relation	integration	Ties six positive authority labels and all live cut frames to one deterministic trajectory.
+Coder.System.Authority.WorkChain.Cut	L3	invariant	integration	Maintains authority validity, semantic currency and complete environment and selection frames relative to entry.
+Coder.System.Authority.WorkChain.Posting	L3	relation	integration	Records exact debt, source, journal and ledger observations across the joint suffix.
+Coder.System.Authority.WorkChain.Success	L2	relation	integration	Requires five writer attempt bits evaluated at their own deterministic pre-states.
+Coder.System.Authority.WorkChain.activity	L3	theorem	integration	Identifies the sole edit verdict, sent dispatch, silent transport and settled goal impact.
+Coder.System.Authority.WorkChain.carry	L3	theorem	integration	Preserves the full authority cut by projecting a successful ordinary writer action.
+Coder.System.Authority.WorkChain.chain	L3	theorem	integration	Derives inspection, all steps and cut invariants from validity, grant alignment and the successful attempts.
+Coder.System.Authority.WorkChain.chain_iff	L3	theorem	integration	Characterizes the local input obligations exactly without requiring an initial execution.
+Coder.System.Authority.WorkChain.collected	L3	theorem	integration	Computes the actual paid and booked singleton lists using writer pre-state collection.
+Coder.System.Authority.WorkChain.editLabel	L1	definition	integration	Projects only a processed edit label to its command intent.
+Coder.System.Authority.WorkChain.events	L2	definition	integration	Names the inspection and five consecutive positive work labels in their actual order.
+Coder.System.Authority.WorkChain.exclusive	L3	theorem	integration	Locates the only postable state and excludes repeat settlement or relaunch of a due exchange.
+Coder.System.Authority.WorkChain.from_exchange	L3	theorem	integration	Accepts exchange grant alignment instead of question alignment by recovering request identity.
+Coder.System.Authority.WorkChain.hit	L3	theorem	integration	Recovers the full writer attempt result from an accepted joint label.
+Coder.System.Authority.WorkChain.move	L2	definition	integration	Updates only the writer by its existing deterministic next operation.
+Coder.System.Authority.WorkChain.posting	L3	theorem	integration	Derives idle start, binding, exchange identity, fresh stamp, exact single append and single bill update.
+Coder.System.Authority.WorkChain.reject	L3	theorem	integration	Separates response permission from actual acceptance of an incorrect source or previously booked stamp.
+Coder.System.Authority.WorkChain.s0	L0	definition	integration	Retains the original joint at the stuttering inspection cut.
+Coder.System.Authority.WorkChain.s1	L2	definition	integration	Applies the single edit to the inspected writer.
+Coder.System.Authority.WorkChain.s2	L2	definition	integration	Reserves the supplied question without a dispatch cap at the edited cut.
+Coder.System.Authority.WorkChain.s3	L2	definition	integration	Sends the exchange from the reservation result.
+Coder.System.Authority.WorkChain.s4	L2	definition	integration	Applies the paid response to the actual send result.
+Coder.System.Authority.WorkChain.s5	L2	definition	integration	Settles from the response result without supplying a second answer.
+Coder.System.Authority.WorkChain.single	L3	theorem	integration	Recovers the unique singleton tool position and excludes journal aliases of that exact address.
+Coder.System.Authority.WorkChain.trace	L3	theorem	integration	Packages the exact joint steps as an authority execution independent of seed initialization.
+Coder.System.Authority.WorkChain.work	L3	theorem	integration	Lifts a successful ordinary writer attempt to the corresponding positive authority step.
+Coder.System.Authority.WorkChain.writer	L3	theorem	integration	Projects the accepted joint step into the existing ownership machine.
+Coder.System.Authority.WriterTurn.Agrees	L3	invariant	integration	Relates writer owner, full goal, pending and issued state, lifetime meter and journal cardinality to one Session cut.
+Coder.System.Authority.WriterTurn.Controls.rotated	L3	theorem	integration	A reachable reservation sends before same-policy rotation but cannot send any exchange after that rotation, despite unchanged outstanding work.
+Coder.System.Authority.WriterTurn.Controls.wrongChannel	L2	theorem	integration	Rejects a reply for a different waiting channel and a paid answer with only its source replaced while accepting the actual reply.
+Coder.System.Authority.WriterTurn.address	L3	theorem	integration	Binds the first lifecycle turn to the session ticket coordinates while retaining separate invocation, exchange, stamp and single tool slot.
+Coder.System.Authority.WriterTurn.answer	L1	definition	integration	Packages a supplied receipt with its actual waiting exchange, stamp and singleton external call label, without inferring tool execution.
+Coder.System.Authority.WriterTurn.begin	L1	definition	integration	Builds the initial plain goal replacement intent using successful local checks and no spend cap.
+Coder.System.Authority.WriterTurn.cfg	L2	definition	integration	Projects the writer record, objective, budget, limit and external invocation to an uncapped Session configuration.
+Coder.System.Authority.WriterTurn.done	L3	definition	integration	Advances the accounted goal using the retained answer, appends exactly its one journal entry and clears outstanding work.
+Coder.System.Authority.WriterTurn.due	L2	definition	integration	Describes the matched answer held as an unpaid obligation with no journal append yet.
+Coder.System.Authority.WriterTurn.exchange	L0	definition	integration	Labels the first physical exchange by the supplied channel and ordinal zero.
+Coder.System.Authority.WriterTurn.finalGoal	L3	theorem	integration	A first-key retained answer advances the writer goal and meter to the full corresponding posted Session state projection.
+Coder.System.Authority.WriterTurn.flight	L2	definition	integration	Describes the writer waiting for the exact exchange with no preceding rejections.
+Coder.System.Authority.WriterTurn.joined	L3	theorem	integration	Combines reachable writer and Session cuts with shared pending goal, single retained reply, exact final goal and lifetime ledger, and no repost.
+Coder.System.Authority.WriterTurn.limits	L3	theorem	integration	Transfers status agreement, unknown-usage stop and budget exhaustion at or above the bound for the supplied receipt.
+Coder.System.Authority.WriterTurn.pending	L2	definition	integration	Specifies the concrete dispatched Session endpoint with exactly one spent ticket and decremented allowance.
+Coder.System.Authority.WriterTurn.question	L1	definition	integration	Uses the authorized record and first local revision, run and turn with no claimed VM visit and journal occurrence zero.
+Coder.System.Authority.WriterTurn.reached	L2	theorem	integration	Lifts a successful writer attempt to its actual accepted machine transition from a reachable state.
+Coder.System.Authority.WriterTurn.ready	L2	definition	integration	Specifies the started writer endpoint with an active goal, no issued requests, empty meter and empty journal.
+Coder.System.Authority.WriterTurn.receive	L2	theorem	integration	The exact matching paid return transitions from the waiting channel to retained debt without posting.
+Coder.System.Authority.WriterTurn.reserve	L3	theorem	integration	Uses the selected grant to issue the exact first turn under the accounted-goal and writer reservation checks.
+Coder.System.Authority.WriterTurn.reserved	L2	definition	integration	Specifies a writer with the issued pending goal and a ready channel for one question.
+Coder.System.Authority.WriterTurn.returns	L3	theorem	integration	The first ticket permits the actual Session posting, balanced usage and one call; any immediate duplicate post is refused.
+Coder.System.Authority.WriterTurn.send	L3	theorem	integration	The prepared question launches its first exchange under the same selected authority.
+Coder.System.Authority.WriterTurn.session	L3	theorem	integration	Positive budget and allowance establish admissible initialization, actual first Session.send and reachable active pending state.
+Coder.System.Authority.WriterTurn.started	L3	theorem	integration	Valid text and positive in-range budget produce a started verdict and the exact ready writer, not only a processed edit.
+Coder.System.Authority.WriterTurn.steps	L3	theorem	integration	Exhibits all five successful writer attempts in sequence using the exact same grant, exchange and retained answer.
+Coder.System.Authority.WriterTurn.waiting	L3	theorem	integration	Reservation, send and receipt retention agree with the same pending Session projection before either posting.
+Coder.System.Authority.WriterTurn.writer	L3	theorem	integration	Proves reachability of each of the five explicit writer endpoints from the selected initial state.
 Coder.System.Authority.bridge	L3	theorem	integration	Discharges every pre-state effect obligation while maintaining the cross-child relation.
 Coder.System.Authority.consent	L3	definition	integration	Gates local decisions by terminal origin and actual ownership evidence.
 Coder.System.Authority.current_iff	L3	theorem	integration	Equates computed authority with the semantic check under the cross-component invariant.
@@ -3602,6 +3934,47 @@ Coder.System.Decision.remaining	L1	definition	integration	Track the channel or q
 Coder.System.Decision.run	L4	definition	integration	Predict live continuation observations for both controllers including cap equality.
 Coder.System.Decision.sampled_cost	L2	theorem	integration	Characterize when spending was sampled and which policy error occurred.
 Coder.System.Decision.status	L0	definition	integration	Represent decision branches and encode saved goal status.
+Coder.System.DeferredGoal.Examples.calls	L1	definition	integration	Gives the nonempty command batch stable before and final samples.
+Coder.System.DeferredGoal.Examples.changed	L0	definition	integration	Alters only the sampled connection identity at Perform.
+Coder.System.DeferredGoal.Examples.control	L4	theorem	integration	Compares a failed graph Perform with the unchanged executed-model twin at the same cumulative bill.
+Coder.System.DeferredGoal.Examples.counterexamples	L4	theorem	integration	Supplies reachable examples with one known stamp, identical bills, durable but unbalanced early recovery and unequal final images.
+Coder.System.DeferredGoal.Examples.held	L0	definition	integration	Names the synthetic terminal identity for the reservation.
+Coder.System.DeferredGoal.Examples.image	L2	definition	integration	Evaluates the graph terminal finish on the changed Perform identity.
+Coder.System.DeferredGoal.Examples.job	L2	definition	integration	Prepares a fresh single-session dispatch, usage stamp and transcript generation for a given token budget.
+Coder.System.DeferredGoal.Examples.matrix	L4	theorem	integration	Computes exact status, units, estimate and ledger completeness below, at and missing the goal token bound.
+Coder.System.DeferredGoal.Examples.pending	L3	theorem	integration	Establishes first dispatch reachability by the real session transition for any positive example budget.
+Coder.System.DeferredGoal.Examples.receipt	L1	definition	integration	Supplies normalized telemetry, cache partitions and a previously billed charge without estimating prices.
+Coder.System.DeferredGoal.Examples.row	L1	definition	integration	Observes goal status, used units, estimate and cumulative ledger completeness separately.
+Coder.System.DeferredGoal.Examples.zero	L4	theorem	integration	Proves full equality for a measured zero increment while still appending one all-hit call.
+Coder.System.DeferredGoal.Orders	L3	relation	integration	Packages joint exact disk agreement outside the goal and uncertainty bit.
+Coder.System.DeferredGoal.Pending	L3	relation	integration	Requires a reachable session with an outstanding model response, not an assumed active goal.
+Coder.System.DeferredGoal.Settled	L3	invariant	integration	Maintains a single recovered stamp, cumulative ledger, token conservation, exact parked goal and stable reopened disk.
+Coder.System.DeferredGoal.active	L2	theorem	integration	Derives active status from reachability and outstanding debt using session balance.
+Coder.System.DeferredGoal.agree_iff	L3	theorem	integration	Characterizes full disk equality by the parked goal and per-session uncertainty bit.
+Coder.System.DeferredGoal.authorization	L3	theorem	integration	Establishes a permitted original post and excludes reachability of the prematurely parked pending session.
+Coder.System.DeferredGoal.below	L3	theorem	integration	Shows equal paused statuses but exact positive-unit loss below the token budget.
+Coder.System.DeferredGoal.commute_iff	L3	theorem	integration	Characterizes equality of the complete bounded recovery disks exactly by a known zero amount.
+Coder.System.DeferredGoal.correct	L2	definition	integration	Applies the original reserved-cut recovery including settlement before parking.
+Coder.System.DeferredGoal.deficit	L3	theorem	integration	Computes lost known units and shows the early order violates conservation when telemetry is complete.
+Coder.System.DeferredGoal.detects	L3	theorem	integration	Characterizes satisfaction of the stronger ordering invariant by the early image.
+Coder.System.DeferredGoal.early	L2	definition	integration	Parks only the pending source session before applying otherwise identical recovery.
+Coder.System.DeferredGoal.equality	L3	theorem	integration	Shows exact exhaustion becomes a paused resumable goal if the increment is suppressed.
+Coder.System.DeferredGoal.failed	L3	theorem	integration	Connects failed Perform and its actual pending reservation to the stamped recovery ledger and one passive repair.
+Coder.System.DeferredGoal.flags_iff	L3	theorem	integration	Isolates the role of measured cache reads or an already recorded estimate at zero units.
+Coder.System.DeferredGoal.lifetime	L3	theorem	integration	Separates recovered lifetime ledger partitions from goal increments and characterizes when incomplete telemetry masks a deficit.
+Coder.System.DeferredGoal.missing	L3	theorem	integration	Preserves incomplete ledger data but distinguishes usage limitation and estimate from a premature pause.
+Coder.System.DeferredGoal.normal	L2	theorem	integration	Normalizes both disk orders using the existing reserved-cut recovery theorem.
+Coder.System.DeferredGoal.once	L3	theorem	integration	Establishes the complete correct-once ordering specification from pending reachability.
+Coder.System.DeferredGoal.orders	L3	theorem	integration	Proves both orders agree on every field except goal and estimate through an exact record update.
+Coder.System.DeferredGoal.repeat_open	L2	theorem	integration	Extends stability of both results to an arbitrary number of further reopens.
+Coder.System.DeferredGoal.reply	L2	theorem	integration	Specifies replay of progress rather than an uncommitted volatile update.
+Coder.System.DeferredGoal.reserve	L2	definition	integration	Freezes a single receipt and its stamp with the supplied batch.
+Coder.System.DeferredGoal.restore	L3	definition	integration	Reads receipt, stamp and cumulative ledger from an actual pending launch image using the surrounding session generation.
+Coder.System.DeferredGoal.room	L2	theorem	integration	Derives strict prior budget room from source validity and activity.
+Coder.System.DeferredGoal.separation	L3	theorem	integration	Shows exact stamped payment agreement with opposite settlement verdicts after failed Perform.
+Coder.System.DeferredGoal.stable	L2	theorem	integration	Proves reopening once more fixes both results, including the defective order.
+Coder.System.DeferredGoal.weak	L3	theorem	integration	Proves the original recovery durability conditions alone also accept the defective order.
+Coder.System.DeferredGoal.zero_reads	L2	theorem	integration	Shows normalized zero implies measured-cache semantics even with unavailable raw read counts.
 Coder.System.Delivery.Action	L1	type	second	Local operation alphabet with turn, view and owner payloads; no acceptance rule here.
 Coder.System.Delivery.Event	L0	definition	second	Pair encoding of a proposed action and result, including failures.
 Coder.System.Delivery.Past	L3	invariant	confirmed	Maintains an upper bound on used activation serials from accounted calls plus the pending reservation.
@@ -3912,6 +4285,7 @@ Coder.System.Exchanges.static_fields	L1	theorem	mixed	Follows directly from goal
 Coder.System.Exchanges.units	L0	definition	mixed	Extracts measured units with a zero default for this sum.
 Coder.System.Exchanges.update	L2	definition	mixed	Extracts the decision of the executed goal batch, not a raw packet field.
 Coder.System.Execution	L2	relation	second	One machine's finite-step history with an observation function. It is the trace relation used by refinement, not a simulation between machines itself.
+Coder.System.Execution.append	L1	theorem	integration	Composes executions on the same observation function and intermediate state without erasing steps.
 Coder.System.Execution.reachable	L1	theorem	mixed	Induction on one machine execution extends reachability without a second machine or observation law.
 Coder.System.FailureSites.Mark	L0	type	mixed	Encodes one site, outcome and optional action number.
 Coder.System.FailureSites.Probe	L0	type	mixed	Enumerates scenario identifiers without performing the probes.
@@ -6505,6 +6879,13 @@ Coder.System.Refresh.until_reloaded	L2	theorem	writer	Induction on one refresh t
 Coder.System.Refresh.updated	L1	definition	writer	Local state update for an already chosen outcome. Copying the disk on reload or setting force on failure does not validate the choice or justify a commit.
 Coder.System.Refresh.witnesses	L4	theorem	writer	Session profile combining refresh, contention or controller restart with saved accounting.
 Coder.System.Refresh.writer	L3	theorem	integration	Bind every reachable commit to its descriptor, saved ledger, own successful identity checks and intervening refusals.
+Coder.System.RefusedPost.Cut	L0	type	integration	Distinguishes unposted, locally posted, logged, merged and parked cuts for refused dispatch.
+Coder.System.RefusedPost.conserve	L3	theorem	integration	Preserves the stamp, usage, transcript, call count and non-running goal through all refusal cuts.
+Coder.System.RefusedPost.eq	L3	theorem	integration	Equates reopening every publication cut with settlement before parking, except the explicit repair counter.
+Coder.System.RefusedPost.image	L2	definition	integration	Models publication of a reserved interrupted placeholder with no physical action.
+Coder.System.RefusedPost.live	L3	theorem	integration	Identifies the parked image with the same session, stamp and transcript as recovery without an extra repair.
+Coder.System.RefusedPost.repairs	L1	definition	integration	Separates transcript recovery from an already merged live posting.
+Coder.System.RefusedPost.repeated	L3	theorem	integration	Shows an arbitrary number of clean reopens preserve the live refusal image exactly.
 Coder.System.RepairReplay.Cut	L0	type	integration	Control, invalid session settings and removed chat with distinct observable outcomes.
 Coder.System.RepairReplay.again	L2	definition	integration	Select the third model after a separate idle cycle.
 Coder.System.RepairReplay.attempt	L2	definition	integration	Run the initial selected row through lock, refresh and replacement handling.
@@ -9092,6 +9473,8 @@ Coder.transcript	L1	definition	uniform	Chooses pending rows and scans the transc
 Coder.trialCustody	L4	definition	integration	Project the two four-policy scripts and the cross-batch refusal and publication checks.
 Coder.ttyLaunch	L3	definition	integration	Enumerates native and graph histories for unchanged, checkpoint, hook and Escape cuts.
 Coder.ttyOrigin	L3	definition	integration	Exports paired command-origin predictions for native and reviewed graph terminals.
+Coder.ttyPark	L3	definition	integration	Orders the measured Perform failure from the initial offer through two clean reopens.
+Coder.ttyPrefix	L3	definition	integration	Orders the unchanged and late-replacement terminal schedules for independent comparison.
 Coder.uniqueUsage	L2	definition	uniform	Accumulates import totals through repeated counters, a carried last entry and revised per-message usage.
 Coder.unusable	L3	definition	uniform	Feeds main-call measurement and cost availability into subsequent spending and prompt admission.
 Coder.usageQuotes	L1	definition	uniform	Compares the local accounting update under alternative protected quote amounts.

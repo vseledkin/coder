@@ -21,6 +21,10 @@ For `/goal`, check [resume identity](../verification/system.md#identity-at-idle-
 separately from `System.Session.engines_agree`. Test both an identity-only edit
 and a peer edit that forces reload; the latter can hide a stale fast path.
 
+For a [refused goal launch](../verification/system.md#who-pays-when-a-goal-loses-permission-to-launch),
+run `sigil_tty_guard::goal_park` as well as `goal_prefix`. Check usage **before**
+reopen and after two reopens. A single lifetime charge can hide lost goal units.
+
 For [Chat retries](../verification/system.md#credential-changes-during-chat-retries),
 keep one credential selection per `chat_request`, not per body. Check both
 `gateway::retry_identity` and `System.ChatAttempts.bridge`. A local trace slot

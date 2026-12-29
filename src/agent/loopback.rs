@@ -361,9 +361,19 @@ impl<'a> Local<'a> {
         if !self.http.continued.borrow().is_empty() {
             self.drain_continuations()?;
         }
-        // A durable reservation owns its usage until settlement or recovery,
-        // including loss of authority before the first physical launch.
         if self.reservation.is_some() {
+            // Perform takes the reservation before dispatch. If we still own
+            // it, no tool ran. Settle the original interrupted placeholders
+            // before the console parks the goal, or passive recovery would
+            // charge the session but miss the now-inactive goal.
+            if self.grant.has_goal() && matches!(self.binding, Binding::Borrowed(_)) {
+                let s = self.binding.session().context("Session not open")?;
+                let turn = self.turn.take().context("Missing reserved turn")?;
+                let usage = self.usage.take().context("Missing reserved receipt")?;
+                self.reservation = None;
+                s.finish_turn(self.http.route, turn.items, &usage, false)?;
+            }
+            // Non-goal reservations retain the existing recovery path.
             return Ok(());
         }
         if let Some(usage) = self.usage.take() {
