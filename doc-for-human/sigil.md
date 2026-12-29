@@ -97,13 +97,11 @@ that run. They do not grant workspace access. The `--session-program`
 profile rejects a batch containing a shell call, including one mixed with a
 goal update. A terminal agent keeps its separately authorized Bash policy.
 
-The reviewed graph finalizes each progress reply before `DeliverNext` can
-request a continuation. `queue.delivered` goes back through `BeginTurn`,
-context preparation and spending checks. There is no second controller or
-unmetered fallback. A finished or paused goal, a waiting message, or the
-turn limit stops automatic delivery. If you have [built the experimental
-Coder Scope viewer from source](coder-scope.md#install-the-viewer), use
-`/coderscope` to observe the graph.
+The graph finalizes each reply before `DeliverNext` can request another turn.
+`queue.delivered` repeats `BeginTurn`, context preparation and spending checks.
+There is no second controller or unmetered fallback. A finished or paused goal,
+a waiting message or the turn limit stops automatic delivery. To watch, install
+[experimental Coder Scope from source](coder-scope.md#install-the-viewer) and run `/coderscope`.
 
 ## Standalone tasks
 
