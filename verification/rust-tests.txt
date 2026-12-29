@@ -167,6 +167,7 @@ core goal::goal_continuation_cannot_reset_session_spending goalSpending
 core goal::goal_quote_boundary goalQuoteBoundary
 core goal::goal_cache_evidence goalCacheEvidence
 core goal::goal_resume_model goalResumeModel
+core goal::goal_resume_summary_parts goalResumeParts
 core goal::workspace_goal_rechecks_permissions_and_stops_after_completion goalWorkspace
 core goal::ordered_goal_batch goalBatch
 core goal::pause_edit_restart_resume_and_clear_are_local goalControls
@@ -803,6 +804,7 @@ core goal::goal_blocker goalBlocker
 core goal::goal_confirmation goalConfirmation
 core goal::goal_window_unknown goalWindowUnknown
 core goal::goal_summary_active goalSummaryActive
+core goal::goal_summary_mixed goalSummaryMixed
 core goal::goal_summary_interrupted goalSummaryInterrupted
 core agent::tool_cut::goal::mixed::mixed_recovery mixedRecovery
 core agent::tool_cut::goal::mixed::mixed_restart mixedRestart

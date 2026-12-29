@@ -430,6 +430,117 @@ terminal outcomes, normalized non-overflowing units and successful storage;
 control, space and plan checks are inputs. It does not establish arbitrary
 transport grouping, summary truth, crash atomicity or live ID freshness.
 
+### Why not recover goal units from the session counters?
+
+Two legal histories can have the **same six-call ledger**. On both, input
+minus cache reads plus output gives 83. But an invalid split leaves partial
+counters without a countable goal amount. In one history the counted units
+are 39 retired, 12 ordinary and 7 current (58 total); in the other they are
+27 retired, 12 ordinary and 32 current (71 total). The active goal needs
+its own durable counter. See [UnitHistory](Coder/System/UnitHistory.lean)
+`Witness.contrast` for the reachable pair, not just two fabricated ledgers.
+
+`UnitHistory.history` follows the accepted receipts of any legal modeled
+history. Current, retired and ordinary units together increase by the sum
+of the countable amounts even when the initial ledger is incomplete. No
+amount means no increment, not evidence of zero use. `difference` isolates
+the residual counters that prevent reconstruction from a raw total.
+[RecoveryUnits](Coder/System/RecoveryUnits.lean) `splice` starts the suffix
+at recovery, including any pending summary. The same ordered receipts drive
+units, call count, completeness and spending. It also preserves the estimate
+across an unchanged objective and rejects callbacks for closed reservations.
+This is a logical checkpoint, not a claim about torn storage or integer
+overflow in a concrete implementation.
+
+### Why can equal goal totals have different cache evidence?
+
+A local summary reports 200 input tokens, including 10 short writes, and 16
+output tokens. Its provider quote is $0.03. After a bare 429, the retry
+keeps the original submission ID. Only the successful reply posts a charge.
+The wire trace is already on turn two, but the summary debit belongs to
+turn one. The next main answer, if admitted, is the second turn's debit.
+
+| Read evidence | Summary charge | Goal after summary | After a measured completion |
+|---|---|---|---|
+| Explicit zero | $0.0258 at the configured rates | 243 | 277, measured |
+| Omitted | $0.03 quote | 243, estimated | 277, still estimated |
+| 191 reads plus 10 writes exceeds 200 | $0.03 quote | 27, usage limited | No completion request |
+
+The first reply contributes 27 units. The two valid summaries add 216 each:
+short writes are already in input. The final reply adds 34. For both valid
+histories, protected spending reaches **$0.09**. At a budget of 277, the
+goal is budget limited even when that reply requests completion. At 278,
+it completes. A subtotal alone cannot identify the source of the price;
+even the correct token total cannot identify the estimate.
+
+* [QuotedPart](Coder/System/QuotedPart.lean) derives the receipt from
+  the shared cache meter and a supplied quote. `invalid` keeps the charge
+  but excludes a main dispatch, including after Sigil preparation.
+* [SummarySignal](Coder/System/SummarySignal.lean) `joined` composes a
+  permitted retry prefix with the first terminal report and the reservation
+  owner. Later packets cannot replace it. [EstimatedTrail](Coder/System/EstimatedTrail.lean)
+  `history` and `resume` reconstruct the estimate from physical deliveries
+  and accepted parts across legal histories, rather than supplying a new
+  flag on each turn. [MixedReach](Coder/System/MixedReach.lean) `bound`,
+  `completion` and `refusal` start at initialization, including the opening
+  dispatch, and check both sides of the continuation boundary.
+* [EstimateRestart](Coder/System/EstimateRestart.lean) `joined` proves a
+  separate restart result. Restore parks the goal; an explicit resume can
+  use a new tariff without repricing the closed summary. `only_replace`
+  identifies a committed replacement if a surviving objective loses its
+  estimate. `Witness.insufficient` shows why a checkpoint omitting that
+  field is insufficient even with the summary archive intact.
+
+[MixedReplay](Coder/System/MixedReplay.lean) predicts `goalSummaryMixed`.
+`goal::goal_summary_mixed` checks ten native and Sigil histories, including
+both pending attempts and a separate process inspecting the saved goal.
+The comparison covers 48 snapshots of 36 fields. Its 42 controls include
+moving the debit to the retry's trace turn, losing the estimate on reopen
+and sending after a malformed split. The replay uses a single configured
+model and one summary part, not the separate tariff-change theorem. The
+proofs assume normalized counters, supplied rates, serialized delivery and
+successful logical saves; they do not verify provider invoices, torn writes
+or arbitrary WebSocket failures.
+
+### Can a stopped summary resume under a spending limit?
+
+A paused goal has used 27 units on the saved model. On a temporary model,
+the first of two summary parts returns usable text. What happens next
+depends on two different questions: can we count the tokens, and can we
+bound spending? The amount tested against a cap includes protected price
+differences, not just the displayed subtotal.
+
+| First part | Goal | Recorded subtotal | Protected total | Next request |
+|---|---|---|---|---|
+| 10 input, 8 reads, 2 writes, 7 output | 36 | $0.00798 | $0.03 | Second part |
+| Same, but 3 writes overlap reads | 27, estimated | $0.0254 | $0.03 | No second part; explicit restart denied at $0.028, allowed at $0.04 |
+| No usage | 27, estimated | $0.0054 | Unknown | No second part; explicit restart denied at $0.04, allowed uncapped |
+
+Both stopped histories have **a receipt**, not an interrupted intent. The
+unpriced one retains its known subtotal, not a zero-price measurement.
+The allowed restarts return to the saved model; their last replies add 17
+units without clearing the estimate. The uninterrupted histories add five
+units on part two and three more on the temporary model's completion.
+All four end at 44. With budget 44 the completion reply exhausts the
+budget; with budget 45 the uninterrupted goal completes. A later restart
+must not produce another request in either state.
+
+[PartLimit](Coder/System/PartLimit.lean) `usage_stop` proves the stop,
+settlement and restart test together for any valid pending budgeted part
+with a usable reply but unusable units. [PartReach](Coder/System/PartReach.lean)
+`schedule` derives legal physical sends from initialization, including
+the capped return. [PartWitness](Coder/System/PartWitness.lean) `effects`,
+`exactBills` and `settled` relate the ordered receipts to the lifetime
+fold, turn keys, goal version, terminal status and estimate. The model
+uses supplied quotas and rates; it does not prove the chunking algorithm.
+
+[ResumeParts](Coder/System/ResumeParts.lean) predicts `goalResumeParts`.
+`goal::goal_resume_summary_parts` compares five cuts in each of eight
+native and reviewed Sigil schedules. The 42 controls include losing the
+second receipt, charging a refused restart, using the temporary model on
+return and turning a missing price into a known total. These are local
+same-provider runs with no concurrent edit, not cross-provider recovery.
+
 ### Interrupted automatic summary and capped restart
 
 [SummaryIntent](Coder/System/SummaryIntent.lean) joins the spending gate,

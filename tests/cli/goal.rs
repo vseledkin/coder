@@ -838,6 +838,606 @@ fn goal_resume_model() {
     design::observe("goalResumeModel.json", &rows);
 }
 
+// A temporary model can summarize the previous run before its first main
+// request. A summary is a charge, not a new ordinary turn or a saved model.
+#[derive(Default)]
+struct ResumePost {
+    counts: [u64; 4],
+    price: Option<u64>,
+    model: u64,
+    summary: bool,
+    intent: Value,
+    usage: Value,
+}
+
+fn resume_model_code(v: &Value) -> u64 {
+    match v.as_str().unwrap() {
+        "local" => 1,
+        "local-next" => 2,
+        _ => panic!("unexpected resume model"),
+    }
+}
+
+struct ResumeCut {
+    posts: usize,
+    cap: u64,
+    meta: Value,
+    log: Vec<Value>,
+}
+
+// A held successor fences the preceding receipt, but isn't in that prefix.
+fn resume_parts_rows(
+    graph: bool,
+    case: u64,
+    wire: &[ResumePost],
+    cuts: &[ResumeCut],
+) -> Vec<Vec<u64>> {
+    fn tokens(v: &Value) -> [u64; 4] {
+        [
+            "input_tokens",
+            "cached_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+        ]
+        .map(|k| v[k].as_u64().unwrap())
+    }
+    let mut rows: Vec<Vec<u64>> = vec![];
+    let mut stamps = std::collections::HashSet::new();
+    let mut totals = [0u64; 4];
+    let (mut charged, mut floor, mut prior) = (0u64, 0u64, 0usize);
+    let mut summary_cost = Some(0u64);
+    let mut previous: &[Value] = &[];
+    for (i, cut) in cuts.iter().enumerate() {
+        assert!(cut.log.starts_with(previous));
+        previous = &cut.log;
+        let debits: Vec<_> = cut.log.iter().filter(|v| v["type"] == "usage").collect();
+        let posts = cut.posts;
+        assert_eq!(debits.len(), posts);
+        let m = &cut.meta;
+        let g = &m["thread_goal"];
+        let econ = &m["economics"];
+        let last = debits.last().unwrap();
+        let mut entry = [0; 5];
+        if posts != prior {
+            assert_eq!(posts, prior + 1);
+            let p = &wire[prior];
+            let id = uuid::Uuid::parse_str(last["billing_id"].as_str().unwrap()).unwrap();
+            assert!(!id.is_nil() && stamps.insert(id));
+            let model = resume_model_code(&last["request_model"]);
+            let request = last["request"].as_u64().unwrap();
+            assert!(model == p.model && last["model"] == last["request_model"]);
+            assert!(
+                request == posts as u64
+                    && last["turn"] == if p.summary || prior == 0 { 1 } else { 2 }
+            );
+            let complete = !(prior == 1 && case >= 2);
+            assert!(last["cache_measured"] == complete && last["usage_complete"] == complete);
+            assert_eq!(tokens(last), p.counts);
+            for (total, v) in totals.iter_mut().zip(p.counts) {
+                *total += v;
+            }
+            let paid = last["cost_usd"]
+                .as_f64()
+                .map(|_| active_micros(&last["cost_usd"]));
+            assert_eq!(paid, p.price);
+            assert!(last["cost_known"] == paid.is_some());
+            if let Some(amount) = paid {
+                assert!(last["provider_cost_usd"] == p.usage["cost_usd"]);
+                // Every priced reply in this fixture quotes above or at its local price.
+                floor += active_micros(&last["provider_cost_usd"]);
+                charged += amount;
+            } else {
+                assert!(
+                    last.get("cost_usd") == Some(&Value::Null)
+                        && last.get("provider_cost_usd").is_none()
+                );
+            }
+            if p.summary {
+                assert!(last["purpose"] == "compaction" && last["billing_id"] == p.intent["id"]);
+                assert!(last["ts"] == p.intent["ts"]);
+                summary_cost = summary_cost.zip(paid).map(|(s, n)| s + n * 1_000_000);
+            } else {
+                assert!(last["purpose"].is_null());
+            }
+            entry = [
+                p.model,
+                1 + u64::from(p.summary),
+                request,
+                model,
+                paid.unwrap_or_default(),
+            ];
+            prior = posts;
+        }
+        let partial = case >= 2 && i > 0;
+        let known = m["cost_known"].as_bool().unwrap();
+        let subtotal = active_micros(&m["cost_usd"]);
+        let spent = m["cost_usd"].as_f64().unwrap() + m["cost_limit_extra_usd"].as_f64().unwrap();
+        let protected = active_micros(&json!(spent));
+        assert_eq!((subtotal, protected), (charged, floor));
+        assert_eq!(known, !(case == 3 && i > 0));
+        assert!(
+            m["model_calls"] == posts
+                && m["turn"] == last["turn"]
+                && m["usage_complete"] == !partial
+        );
+        assert!(m["last_billing_id"] == last["billing_id"] && m["billing_receipt"].is_null());
+        assert_eq!(tokens(m), totals);
+        let summaries = econ["summary_calls"].as_u64().unwrap();
+        let turns = m["turn"].as_u64().unwrap();
+        assert!(econ["calls"] == posts && summaries + turns == posts as u64);
+        assert!(
+            econ["compacted"] == usize::from(case < 2 && i >= 2)
+                && econ["summaries"] == json!(summary_cost)
+        );
+        let status: u64 = match g["status"].as_str().unwrap() {
+            "active" => 1,
+            "paused" => 2,
+            "usage_limited" => 3,
+            "budget_limited" => 4,
+            "complete" => 5,
+            _ => panic!("unexpected goal state"),
+        };
+        let used = g["tokens_used"].as_u64().unwrap();
+        let budget = g["token_budget"].as_u64().unwrap();
+        let estimated = g["estimated"].as_bool().unwrap();
+        assert!(g["objective"] == "verify the ledger" && budget == 44 + u64::from(case == 1));
+        assert_eq!(estimated, partial);
+        assert_eq!(
+            (used, status),
+            match i {
+                0 => (27, 2),
+                1 | 2 if partial => (27, 3),
+                1 => (36, 1),
+                2 => (41, 1),
+                _ => (44, if case == 1 { 5 } else { 4 }),
+            }
+        );
+        let [send, kind, request, model, paid] = entry;
+        let mut row: Vec<u64> = vec![
+            graph.into(),
+            case,
+            budget,
+            i as u64 + 1,
+            posts as u64,
+            send,
+            kind,
+            cut.cap,
+        ];
+        row.extend([
+            debits.len() as u64,
+            request,
+            model,
+            paid,
+            turns,
+            summaries,
+            used,
+        ]);
+        row.extend([
+            estimated.into(),
+            status,
+            known.into(),
+            subtotal,
+            if known { protected } else { 0 },
+        ]);
+        rows.push(row);
+    }
+    assert_eq!((rows.len(), prior), (5, wire.len()));
+    rows
+}
+
+// All replies have usable text or a single completion call. X overlaps reads
+// and writes by one. M omits usage entirely (not an unpriced measured zero).
+fn resume_answer(step: usize, j: usize, case: u64, progress: &str, post: &mut ResumePost) -> Value {
+    let (mut answer, counts, cents, price) = match (step, j) {
+        (1, 0) => (text(progress), [100, 80, 5, 7], 1, 5400),
+        (2, 0) if case == 2 => (text("part one"), [10, 8, 3, 7], 2, 20000),
+        (2, 0) if case == 3 => return text("part one"),
+        (2, 0) => (text("part one"), [10, 8, 2, 7], 2, 2580),
+        (2, 1) => (text("part two"), [20, 18, 1, 3], 3, 1380),
+        (2, 2) => (update("finish", "complete"), [10, 9, 1, 2], 4, 890),
+        (4, 0) => (update("finish", "complete"), [10, 0, 2, 7], 4, 3300),
+        _ => unreachable!(),
+    };
+    let [input, reads, writes, output] = counts;
+    post.counts = if reads + writes > input {
+        [input, 0, 0, output]
+    } else {
+        counts
+    };
+    post.price = Some(price);
+    post.usage = json!({"input_tokens":input,"output_tokens":output,"cost_usd":f64::from(cents)/100.,
+        "input_tokens_details":{"cached_tokens":reads,"cache_write_tokens":writes,
+            "cache_write_tokens_details":{"ttl_30m_tokens":writes,"ttl_12h_tokens":0}}});
+    answer["usage"] = post.usage.clone();
+    answer
+}
+
+fn resume_parts_case(graph: bool, case: u64) -> Vec<Vec<u64>> {
+    use wait_timeout::ChildExt;
+    struct Run(Child);
+    impl Drop for Run {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let f = setup();
+    let mut cfg = f.read("config.json");
+    cfg["context_window"] = json!(32768);
+    cfg["pricing_per_token"] =
+        json!({"per_million":[100,10,200,300],"long_above":4096,"long":[200,10,200,300]});
+    cfg["compaction"] = json!({"enabled":true,"keep_recent_tokens":1,"model_overrides":{"openai-responses/local":{"threshold_tokens":20000}}});
+    cfg["request_max_retries"] = json!(0);
+    cfg["stream_max_retries"] = json!(0);
+    cfg["unbounded_connection_retries"] = json!(false);
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let valid = case < 2;
+    let budget = 44 + u64::from(case == 1);
+    let opening = format!("/goal --budget {budget} verify the ledger");
+    let progress = "x".repeat(6500) + &"y".repeat(6500);
+    let mut source = String::new();
+    let mut held = Vec::new();
+    let mut wire: Vec<ResumePost> = Vec::new();
+    let mut cuts: Vec<ResumeCut> = vec![];
+    let mut owner = Value::Null;
+    // Each entry is a separate CLI. Only B has a model override. In particular
+    // the 0.04 cap admits X and refuses M, despite identical goal state.
+    for (step, limit, count) in [
+        (1, None, 1),
+        (2, None, if valid { 3 } else { 1 }),
+        (3, Some(if case == 2 { "0.028" } else { "0.04" }), 0),
+        (4, (case == 2).then_some("0.04"), 1),
+        (5, None, 0),
+    ] {
+        if valid && matches!(step, 3 | 4) {
+            continue;
+        }
+        let mut args = vec![
+            "--no-bash",
+            "--timeout-s",
+            "12",
+            "--max-turns",
+            if step == 1 { "1" } else { "4" },
+        ];
+        if graph {
+            args.extend(["--session-program", GRAPH]);
+        } else {
+            args.extend(["--context-policy", "full"]);
+        }
+        if step > 1 {
+            args.push("--continue");
+        }
+        if step == 2 {
+            args.extend(["--model", "local-next"]);
+        }
+        if let Some(s) = limit {
+            args.extend(["--max-cost-usd", s]);
+        }
+        let cap = limit.map_or(0, |v| active_micros(&serde_json::from_str(v).unwrap()));
+        let command = if step == 1 {
+            opening.as_str()
+        } else {
+            "/goal\n/usage\n/goal resume"
+        };
+        let before = wire.len();
+        let prior = (step > 1).then(|| lifecycle_items(&f));
+        let messages = || fs::read(session(&f).join("messages.json")).unwrap();
+        let unchanged = (count == 0).then(|| {
+            let id = cuts.last().unwrap().log[0]["id"].as_str().unwrap();
+            (messages(), foreground_trace(&f, id))
+        });
+        let mut run = Run(plain(&f, &args, command));
+        let stdout = run.0.stdout.take().unwrap();
+        let stderr = run.0.stderr.take().unwrap();
+        let out = std::thread::spawn(move || std::io::read_to_string(stdout).unwrap());
+        let err = std::thread::spawn(move || std::io::read_to_string(stderr).unwrap());
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        loop {
+            assert!(std::time::Instant::now() < deadline, "resume step stalled");
+            if let Some(exit) = run.0.wait_timeout(Duration::from_millis(15)).unwrap() {
+                assert!(exit.success());
+                break;
+            }
+            let Some(mut req) = f.server.try_recv().unwrap() else {
+                continue;
+            };
+            let j = wire.len() - before;
+            assert!(j < count, "unexpected POST at step {step}");
+            assert!(
+                req.method() == &tiny_http::Method::Post
+                    && req.url() == "/responses"
+                    && header(&req, "authorization").is_none()
+            );
+            let packet = body(&mut req);
+            let m = metadata(&f);
+            goal_wire_owner(&req, &packet, &m);
+            if step == 1 {
+                owner = m["session_id"].clone();
+            }
+            assert!(
+                m["session_id"] == owner && packet["stream"] == false && packet["store"] == false
+            );
+            let model = resume_model_code(&packet["model"]);
+            assert_eq!(model, if step == 2 { 2 } else { 1 });
+            let summary = packet["tools"] == json!([]);
+            assert_eq!(summary, step == 2 && j < 2);
+            let intent = m["summary_submission"].clone();
+            let items = lifecycle_items(&f);
+            if summary {
+                assert!(
+                    packet["instructions"] == ACTIVE_SUMMARY_SYSTEM
+                        && packet["max_output_tokens"].as_u64().unwrap() >= 256
+                );
+                if j == 0 {
+                    assert!(items.len() == 3 && items.starts_with(prior.as_ref().unwrap()));
+                    assert!(
+                        items[2]["content"][0]["text"]
+                            .as_str()
+                            .unwrap()
+                            .ends_with(&format!("remaining: {}.", budget - 27))
+                    );
+                    held = items;
+                } else {
+                    assert!(items == held);
+                }
+                let chunk = &source[8192 * j..source.len().min(8192 * (j + 1))];
+                let prompt = packet["input"][0]["content"][0]["text"].as_str().unwrap();
+                assert!(prompt.starts_with(&format!("<conversation>\n{chunk}\n</conversation>\n\nSummarize this part of the conversation.\nProduce a concise checkpoint")));
+                let hash: String = Sha256::digest(prompt.as_bytes())
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                assert!(
+                    intent["prompt_hash"] == hash
+                        && intent["model"] == packet["model"]
+                        && intent["ts"].is_number()
+                        && intent["id"] != m["last_billing_id"]
+                );
+            } else {
+                assert!(intent.is_null() && packet["input"] == json!(lifecycle_input(items)));
+                let tools = packet["tools"].as_array().unwrap();
+                assert!(
+                    tools.len() == 2
+                        && tools[0]["name"] == "get_goal"
+                        && tools[1]["name"] == "update_goal"
+                );
+                if step == 1 {
+                    goal_opening(&f, &packet, "verify the ledger", Some(budget), false);
+                    let prompt = packet["input"][0]["content"][0]["text"].as_str().unwrap();
+                    source = format!("[User]: {prompt}\n\n[Assistant]: {progress}");
+                    assert!((8193..=16384).contains(&source.len()));
+                } else if step == 2 {
+                    let input = packet["input"].as_array().unwrap();
+                    assert!(
+                        input.len() == 2
+                            && input[0]["content"][0]["text"]
+                                .as_str()
+                                .unwrap()
+                                .contains("<summary>\npart one\n\npart two\n</summary>")
+                    );
+                    assert!(
+                        input[1]["content"][0]["text"]
+                            .as_str()
+                            .unwrap()
+                            .contains("verify the ledger")
+                    );
+                } else {
+                    let input = packet["input"].as_array().unwrap();
+                    assert!(
+                        input.len() == held.len() + 1
+                            && input.starts_with(&lifecycle_input(held.clone()))
+                    );
+                    assert!(
+                        input.last().unwrap()["content"][0]["text"]
+                            .as_str()
+                            .unwrap()
+                            .ends_with("remaining: 17.")
+                    );
+                }
+            }
+            if j == 0 {
+                assert!(
+                    m["thread_goal"]["status"] == "active"
+                        && m["thread_goal"]["tokens_used"] == if step == 1 { 0 } else { 27 }
+                );
+                if let Some(last) = cuts.last() {
+                    assert!(
+                        m["last_billing_id"] == last.meta["last_billing_id"]
+                            && m["model_calls"] == last.meta["model_calls"]
+                    );
+                }
+            } else {
+                cuts.push(ResumeCut {
+                    posts: wire.len(),
+                    cap,
+                    meta: m,
+                    log: pending_goal_log(&f),
+                });
+            }
+            let mut post = ResumePost {
+                model,
+                summary,
+                intent,
+                ..Default::default()
+            };
+            let answer = resume_answer(step, j, case, &progress, &mut post);
+            assert_eq!(answer.get("usage").is_none(), case == 3 && summary);
+            wire.push(post);
+            reply(req, 200, answer);
+        }
+        let out = out.join().unwrap();
+        let err = err.join().unwrap();
+        assert!(f.server.try_recv().unwrap().is_none());
+        assert_eq!(wire.len() - before, count);
+        let meta = metadata(&f);
+        let log = pending_goal_log(&f);
+        let dir = session(&f);
+        let cfg: Value =
+            serde_json::from_slice(&fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert!(
+            cfg["model"] == "local"
+                && meta["session_id"] == owner
+                && meta["summary_submission"].is_null()
+        );
+        assert!(
+            meta["uncertain_summaries"]
+                .as_object()
+                .is_none_or(|m| m.is_empty())
+        );
+        let failed = step == 2 && !valid;
+        if count == 0 {
+            let saved = cuts.last().unwrap();
+            let added = log.strip_prefix(saved.log.as_slice()).unwrap();
+            assert!(
+                added.len() == 1 && added[0]["type"] == "session" && added[0]["resumed"] == true
+            );
+            let id = saved.log[0]["id"].as_str().unwrap();
+            assert!(added[0]["id"] == id && lifecycle_items(&f) == prior.unwrap());
+            assert!((messages(), foreground_trace(&f, id)) == unchanged.unwrap());
+            for k in [
+                "thread_goal",
+                "last_billing_id",
+                "cost_usd",
+                "cost_limit_extra_usd",
+                "economics",
+            ] {
+                assert!(meta[k] == saved.meta[k]);
+            }
+            let why = match (step, case) {
+                (3, 2) => "Reached cost limit of $0.028",
+                (3, 3) => "Cannot enforce a cost limit without pricing and usage",
+                (5, 1) => "Goal complete.",
+                _ => "Goal token budget exhausted",
+            };
+            assert_eq!(err.matches("/goal failed,").count(), 1);
+            assert!(err.contains(&format!("/goal failed, {why}")));
+        } else {
+            let result = log.last().unwrap();
+            assert!(
+                result["type"] == "result"
+                    && result["status"] == if failed && graph { "error" } else { "done" }
+            );
+            for k in [
+                "model_calls",
+                "turn",
+                "cost_known",
+                "cost_usd",
+                "cost_limit_extra_usd",
+                "usage_complete",
+                "economics",
+            ] {
+                assert!(result["usage"][k] == meta[k]);
+            }
+            if graph {
+                assert!(
+                    log[log.len() - 2]["exit"]
+                        == if failed { "LoopbackFailure" } else { "success" }
+                );
+            }
+        }
+        if failed {
+            assert!(lifecycle_items(&f) == held);
+            if graph {
+                assert!(log.last().unwrap()["summary"] == ACTIVE_GRANT_ERROR);
+            }
+            let starts = log.iter().filter(|e| e["type"] == "model_call").count();
+            assert_eq!(starts, 1 + usize::from(graph));
+            assert!(!fs::read_dir(dir.join("log/outputs")).unwrap().any(|e| {
+                e.unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("compaction-")
+            }));
+            assert!(log.iter().any(|e| e["type"] == "compaction_failed"
+                && e["error"] == "Goal stopped before the next summary part"));
+            assert!(!log.iter().any(|e| e["type"] == "compaction"));
+        }
+        if matches!(step, 3 | 5) {
+            let goal = &meta["thread_goal"];
+            let status = goal["status"].as_str().unwrap().replace('_', " ");
+            assert!(
+                out.contains(&format!("Goal · {status}"))
+                    && out.contains(&format!("Tokens used: {} / {budget}", goal["tokens_used"]))
+            );
+            assert_eq!(out.contains("usage estimated or incomplete"), !valid);
+            assert_eq!(out.contains("total tokens unknown"), !valid);
+            assert_eq!(out.contains("cost unknown"), case == 3);
+            assert!(out.contains(match case {
+                2 => "Summary cost $0.020",
+                3 => "Summary cost unknown",
+                _ => "Summary cost $0.004",
+            }));
+            assert!(out.contains(if valid {
+                "Compactions 1 / 1 attempt · 2 summary calls"
+            } else {
+                "Compactions 0 / 1 attempt · 1 summary call"
+            }));
+        }
+        cuts.push(ResumeCut {
+            posts: wire.len(),
+            cap,
+            meta,
+            log,
+        });
+    }
+    let end = cuts.last().unwrap();
+    let items = lifecycle_items(&f);
+    let result = items.last().unwrap();
+    assert!(end.meta["tool_calls"] == 1 && end.meta["bash_calls"] == 0);
+    let tool = end.log.iter().find(|e| e["type"] == "tool_end").unwrap();
+    assert!(
+        result["type"] == "function_call_output"
+            && result["call_id"] == "finish"
+            && tool["result"] == result["output"]
+    );
+    let preview: Value = serde_json::from_str(result["output"].as_str().unwrap()).unwrap();
+    for k in [
+        "objective",
+        "status",
+        "tokens_used",
+        "token_budget",
+        "estimated",
+    ] {
+        assert!(preview[k] == end.meta["thread_goal"][k]);
+    }
+    assert!(preview["remaining_tokens"] == budget - 44);
+    let trace = foreground_trace(&f, end.log[0]["id"].as_str().unwrap());
+    let mut trace = trace.iter();
+    for (i, p) in wire.iter().enumerate() {
+        if valid && i == 3 {
+            let edit = trace.next().unwrap();
+            assert!(edit["kind"] == "edit" && edit["when"] == "compaction");
+        }
+        let req = trace.next().unwrap();
+        let response = trace.next().unwrap();
+        assert!(
+            req["kind"] == "request"
+                && req["n"] == i + 1
+                && req["turn"] == if i == 0 { 1 } else { 2 }
+        );
+        assert!(
+            response["kind"] == "response"
+                && response["n"] == i + 1
+                && response["ok"] == true
+                && response["usage"] == p.usage
+        );
+    }
+    assert!(trace.next().is_none());
+    resume_parts_rows(graph, case, &wire, &cuts)
+}
+
+#[test]
+fn goal_resume_summary_parts() {
+    let mut rows: Vec<Vec<u64>> = vec![];
+    for graph in [false, true] {
+        for case in 0..4 {
+            rows.extend(resume_parts_case(graph, case));
+        }
+    }
+    assert!(rows.len() == 40 && rows.iter().all(|r| r.len() == 20));
+    design::observe("goalResumeParts.json", &rows);
+}
+
 // Respond until the CLI exits, not until an expected number of calls has arrived.
 // A zero completion turn means every reply reports more work to do.
 fn capture_goal_turns(f: &Fixture, mut child: Child, complete_at: u64) -> Vec<Value> {
@@ -4102,6 +4702,406 @@ fn goal_summary_active() {
         }
     }
     design::observe("goalSummaryActive.json", &rows);
+}
+
+const MIXED_COUNTERS: [&str; 4] = [
+    "input_tokens",
+    "cached_tokens",
+    "cache_write_tokens",
+    "output_tokens",
+];
+
+// Session meter, goal estimate and summary expense have different evidence rules.
+fn mixed_snapshot(m: &Value, charges: &[&Value], cap: u64, reads: u64) -> [u64; 11] {
+    let calls = charges.len();
+    let stamp = &m["last_billing_id"];
+    let last = charges
+        .iter()
+        .position(|e| e["billing_id"] == *stamp)
+        .unwrap()
+        + 1;
+    assert_eq!(last, calls);
+    let after = calls >= 2;
+    let invalid = after && reads == 2;
+    let g = &m["thread_goal"];
+    assert!(g["token_budget"] == cap && g["objective"] == "verify the ledger");
+    let status = match g["status"].as_str().unwrap() {
+        "active" => 1,
+        "complete" => 2,
+        "budget_limited" => 3,
+        "usage_limited" => 4,
+        _ => panic!("unexpected mixed summary status"),
+    };
+    let units = g["tokens_used"].as_u64().unwrap();
+    let estimate = g["estimated"].as_bool().unwrap();
+    let expected = match calls {
+        1 => (27, 1),
+        2 if invalid => (27, 4),
+        2 => (243, 1),
+        3 if cap == 277 => (277, 3),
+        3 => (277, 2),
+        _ => unreachable!(),
+    };
+    assert_eq!((units, status), expected);
+    assert_eq!(estimate, after && reads != 0);
+    let known = m["cost_known"].as_bool().unwrap();
+    let complete = m["usage_complete"].as_bool().unwrap();
+    let cost = active_micros(&m["cost_usd"]);
+    let extra = active_micros(&m["cost_limit_extra_usd"]);
+    let expense = m["economics"]["summaries"].as_u64().unwrap();
+    assert!(known && complete != invalid && m["billing_receipt"].is_null());
+    assert!(m["model_calls"] == calls && m["turn"] == [1, 1, 2][calls - 1]);
+    assert!(m["economics"]["calls"] == calls && m["economics"]["attempts"] == 1);
+    assert!(m["economics"]["summary_calls"] == u64::from(after));
+    assert!(m["economics"]["compacted"] == u64::from(after));
+    let missing = (!invalid).then_some(if after && reads == 1 { 200 } else { 0 });
+    assert!(m["economics"].get("missing") == Some(&json!(missing)));
+    assert!(m["last_context_tokens"] == if calls == 3 { 321 } else { 1000 });
+    assert_eq!(m["summary_submission"].is_null(), after);
+    let price = if reads == 0 { 25_800u64 } else { 30_000 };
+    assert_eq!(expense, if after { price * 1_000_000 } else { 0 });
+    assert_eq!(cost, [14_400, 14_400 + price, 23_700 + price][calls - 1]);
+    assert_eq!(cost + extra, [20_000, 50_000, 90_000][calls - 1]);
+    for k in MIXED_COUNTERS {
+        let sum: u64 = charges.iter().map(|e| e[k].as_u64().unwrap()).sum();
+        assert!(m[k] == sum, "cumulative {k}");
+    }
+    [
+        m["turn"].as_u64().unwrap(),
+        m["model_calls"].as_u64().unwrap(),
+        units,
+        estimate.into(),
+        status,
+        known.into(),
+        complete.into(),
+        cost,
+        extra,
+        last as u64,
+        expense,
+    ]
+}
+
+fn mixed_debit(e: &Value, i: usize, reads: u64) -> [u64; 11] {
+    let request = e["request"].as_u64().unwrap();
+    let turn = e["turn"].as_u64().unwrap();
+    assert_eq!((request, turn), [(1, 1), (3, 1), (4, 2)][i]);
+    assert!(e["kind"] == "model_call" && e["cost_known"] == true);
+    assert!(e["request_model"] == "local" && e["model"] == "local");
+    assert!(e["purpose"].as_str() == (i == 1).then_some("compaction"));
+    let measured = e["cache_measured"].as_bool().unwrap();
+    let complete = e["usage_complete"].as_bool().unwrap();
+    assert_eq!(measured, i != 1 || reads == 0);
+    assert_eq!(complete, i != 1 || reads != 2);
+    let [input, read, write, output] = MIXED_COUNTERS.map(|k| e[k].as_u64().unwrap());
+    let quote = active_micros(&e["provider_cost_usd"]);
+    let paid = active_micros(&e["cost_usd"]);
+    let expected = match (i, reads) {
+        (1, 0) => [200, 0, 10, 16, 30_000, 25_800],
+        (1, 1) => [200, 0, 10, 16, 30_000, 30_000],
+        (1, 2) => [200, 0, 0, 16, 30_000, 30_000],
+        _ => ACTIVE_USAGE[i],
+    };
+    assert_eq!([input, read, write, output, quote, paid], expected);
+    [
+        request,
+        turn,
+        i as u64 + 1,
+        input,
+        read,
+        write,
+        output,
+        measured.into(),
+        complete.into(),
+        quote,
+        paid,
+    ]
+}
+
+// A summary retry owns one intent. Only the successful attempt may post it.
+fn mixed_summary_case(graph: bool, reads: u64, cap: u64) -> Vec<Vec<u64>> {
+    use wait_timeout::ChildExt;
+    const OK: u16 = 200;
+    let f = setup();
+    let mut cfg = f.read("config.json");
+    // An advised HTTP 429 spends stream allowance even on nonstreaming JSON.
+    cfg["stream_max_retries"] = json!(1);
+    cfg["request_max_retries"] = json!(0);
+    cfg["unbounded_connection_retries"] = json!(false);
+    cfg["compaction"] = json!({"enabled":true,"threshold_tokens":1050,"keep_recent_tokens":1});
+    cfg["context_window"] = json!(32768);
+    cfg["parallel_tool_calls"] = json!(false);
+    cfg["pricing_per_token"] =
+        json!({"input":0.0001,"cached_input":0.00001,"cache_write":0.0002,"output":0.0003});
+    fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+    let mut args = vec!["--max-turns", "4", "--timeout-s", "15"];
+    args.extend(if graph {
+        ["--session-program", GRAPH]
+    } else {
+        ["--context-policy", "full"]
+    });
+    let command = format!("/goal --budget {cap} verify the ledger");
+    let mut child = plain(&f, &args, &command);
+    let mut wire = Vec::new();
+    let first = unknown_post(&f, &mut wire);
+    goal_wire_owner(&first, &wire[0], &metadata(&f));
+    goal_opening(&f, &wire[0], "verify the ledger", Some(cap), false);
+    let progress = active_reply(text("first section checked"), 0);
+    reply(first, OK, progress.clone());
+
+    // Hold both physical attempts until the same durable prefix is observed.
+    let summary_post = || {
+        let mut req = f.request("/responses");
+        assert!(
+            req.method() == &tiny_http::Method::Post && header(&req, "authorization").is_none()
+        );
+        let mut raw = Vec::new();
+        req.as_reader().read_to_end(&mut raw).unwrap();
+        let packet: Value = serde_json::from_slice(&raw).unwrap();
+        let meta = metadata(&f);
+        goal_wire_owner(&req, &packet, &meta);
+        active_state(&meta, cap, "active", 1);
+        (req, raw, packet, meta)
+    };
+    let (summary, raw, packet, one) = summary_post();
+    let prompt = wire[0]["input"][0]["content"][0]["text"].as_str().unwrap();
+    let task =
+        format!("<conversation>\n[User]: {prompt}\n</conversation>\n\n{ACTIVE_SUMMARY_FORMAT}");
+    assert!(packet["instructions"] == ACTIVE_SUMMARY_SYSTEM && packet["tools"] == json!([]));
+    assert!(packet["input"] == json!([active_message("user", &task)]) && packet["stream"] == false);
+    assert!(
+        packet["model"] == "local" && packet["prompt_cache_key"] == wire[0]["prompt_cache_key"]
+    );
+    wire.push(packet);
+    let digest = |bytes: &[u8]| {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let intent = &one["summary_submission"];
+    assert!(intent["ts"].is_number() && intent["model"] == "local");
+    assert!(
+        intent["prompt_hash"] == digest(task.as_bytes()) && intent["id"] != one["last_billing_id"]
+    );
+    let prefix = pending_goal_log(&f);
+    goal_order(
+        &prefix,
+        graph,
+        "session user model_call assistant usage goal_continuation compaction_start",
+    );
+    assert!(
+        prefix[4]["billing_id"] == one["last_billing_id"] && prefix[6]["reason"] == "threshold"
+    );
+    summary
+        .respond(Response::empty(429).with_header(Header::from_bytes("Retry-After", "0").unwrap()))
+        .unwrap();
+    let (retry, again, resent, held) = summary_post();
+    assert!(again == raw && resent == wire[1]);
+    assert!(held == one && pending_goal_log(&f) == prefix);
+    wire.push(resent);
+    let mut checkpoint = active_reply(text("ledger checkpoint"), 1);
+    let details = &mut checkpoint["usage"]["input_tokens_details"];
+    if reads == 1 {
+        details.as_object_mut().unwrap().remove("cached_tokens");
+    } else {
+        details["cached_tokens"] = json!(if reads == 0 { 0 } else { 191 });
+    }
+    reply(retry, OK, checkpoint.clone());
+    let invalid = reads == 2;
+    let fault = graph && invalid;
+    let finish = active_reply(update("finish", "complete"), 2);
+    let mid = if invalid {
+        None
+    } else {
+        let last = unknown_post(&f, &mut wire);
+        let mid = metadata(&f);
+        goal_wire_owner(&last, &wire[3], &mid);
+        assert!(mid["last_billing_id"] == intent["id"] && mid["summary_submission"].is_null());
+        reply(last, OK, finish.clone());
+        Some(mid)
+    };
+    if child
+        .wait_timeout(Duration::from_secs(7))
+        .unwrap()
+        .is_none()
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("stalled or unauthorized post-summary request");
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success() && f.server.try_recv().unwrap().is_none());
+    let err = std::str::from_utf8(&out.stderr).unwrap();
+    let retries = err.matches("stream retry 1/1 in 0.0s").count();
+    assert_eq!(retries, 1);
+    assert_eq!(err.matches(" retry ").count(), retries);
+    assert_eq!(err.matches("/goal failed,").count(), usize::from(fault));
+    let end = metadata(&f);
+    let log = pending_goal_log(&f);
+    assert!(log.starts_with(&prefix));
+    let tail = if !invalid {
+        "usage compaction model_call tool_start tool_end usage sigil_graph result"
+    } else if fault {
+        "usage compaction model_call sigil_graph result"
+    } else {
+        "usage compaction result"
+    };
+    goal_order(&log[prefix.len()..], graph, tail);
+    let result = log.last().unwrap();
+    assert!(result["status"] == if fault { "error" } else { "done" });
+    assert!(result["summary"] == if fault { ACTIVE_GRANT_ERROR } else { "" });
+    assert!(end["status"] == if fault { "error" } else { "idle" });
+    assert!(end["finish_summary"].as_str() == fault.then_some(ACTIVE_GRANT_ERROR));
+    assert!(end["throttle_waits"] == 1 && end["throttle_wait_s"] == 0.0);
+    assert!(result["usage"]["model_calls"] == end["model_calls"]);
+    for (key, value) in result["usage"].as_object().unwrap() {
+        assert!(
+            key == "elapsed_s" || end[key.as_str()] == *value,
+            "meter mismatch: {key}"
+        );
+    }
+    let graph_exit = if graph {
+        let marker = &log[log.len() - 2];
+        assert!(marker["revision"] == digest(&fs::read(GRAPH).unwrap()));
+        match marker["exit"].as_str().unwrap() {
+            "success" if !fault => 1,
+            "LoopbackFailure" if fault => 2,
+            _ => panic!("unexpected summary graph exit"),
+        }
+    } else {
+        0
+    };
+    let starts = log.iter().filter(|e| e["type"] == "model_call").count();
+    assert!(log[2]["turn"] == 1 && (starts == 1 || log[9]["turn"] == 2));
+    if !invalid {
+        let preview: Value = serde_json::from_str(log[11]["result"].as_str().unwrap()).unwrap();
+        assert!(log[10]["name"] == "update_goal" && log[11]["call_id"] == "finish");
+        for k in ["status", "tokens_used", "estimated", "token_budget"] {
+            assert!(preview[k] == end["thread_goal"][k]);
+        }
+    }
+
+    // Reopen through a separate process and inspect without issuing a prompt.
+    let id = log[0]["id"].as_str().unwrap();
+    let trace = foreground_trace(&f, id);
+    args.push("--continue");
+    let reopened = active_exit(&f, plain(&f, &args, "/goal"), false);
+    let saved = metadata(&f);
+    let after = pending_goal_log(&f);
+    assert!(after.starts_with(&log) && after.len() == log.len() + 1);
+    assert!(
+        after[log.len()]["type"] == "session"
+            && after[log.len()]["resumed"] == true
+            && after[log.len()]["id"] == id
+    );
+    assert!(foreground_trace(&f, id) == trace && saved["thread_goal"] == end["thread_goal"]);
+    let goal = &end["thread_goal"];
+    let label = goal["status"].as_str().unwrap().replace('_', " ");
+    let tokens = format!("Tokens used: {} / {cap}", goal["tokens_used"]);
+    for screen in [std::str::from_utf8(&out.stdout).unwrap(), &reopened] {
+        assert!(screen.contains(&format!("Goal · {label}")));
+        assert!(screen.contains(&tokens));
+        assert_eq!(screen.contains("usage estimated or incomplete"), reads != 0);
+    }
+
+    // Join physical request turns to charge turns; an edit is not a request.
+    let charges: Vec<_> = log.iter().filter(|e| e["type"] == "usage").collect();
+    let posts = wire.len();
+    assert_eq!(charges.len(), posts - 1);
+    let mut ids = std::collections::HashSet::new();
+    for e in &charges {
+        let id = uuid::Uuid::parse_str(e["billing_id"].as_str().unwrap()).unwrap();
+        assert!(!id.is_nil() && ids.insert(id));
+    }
+    let owner = charges
+        .iter()
+        .position(|e| e["billing_id"] == intent["id"])
+        .unwrap()
+        + 1;
+    assert_eq!(owner, 2);
+    assert!(charges[1]["ts"] == intent["ts"] && charges[1]["request_model"] == intent["model"]);
+    assert_eq!(trace.len(), 2 * posts + 1);
+    let edit = &trace[6];
+    assert!(edit["kind"] == "edit" && edit["when"] == "compaction" && edit["turn"] == 2);
+    let calls: Vec<_> = trace.iter().filter(|e| e["kind"] != "edit").collect();
+    assert_eq!(calls.len(), 2 * posts);
+    // Recover the evidence class from the actual response, including absence.
+    let details = &calls[5]["usage"]["input_tokens_details"];
+    let evidence = match details.get("cached_tokens").map(|v| v.as_u64().unwrap()) {
+        Some(0) => 0,
+        None => 1,
+        Some(191) => 2,
+        _ => panic!("unexpected read count"),
+    };
+    assert_eq!(evidence, reads);
+    let route = [
+        posts as u64,
+        starts as u64,
+        charges.len() as u64,
+        graph_exit,
+        (result["status"] == "error").into(),
+        retries as u64,
+    ];
+    let mut settled = 0;
+    let mut rows = Vec::new();
+    let mut snapshots = vec![(1usize, &one), (2, &held)];
+    if let Some(m) = &mid {
+        snapshots.push((3, m));
+    }
+    snapshots.extend([(posts, &end), (5, &saved)]);
+    for (cut, m) in snapshots {
+        let mut row = vec![(graph_exit != 0).into(), evidence, cap, cut as u64];
+        if cut == 5 {
+            row.extend([0; 15]); // local inspection only
+        } else {
+            let [req, rsp] = calls.as_chunks::<2>().0[cut - 1];
+            assert!(req["kind"] == "request" && req["n"] == cut && req["turn"] == cut.min(2));
+            assert!(rsp["kind"] == "response" && rsp["n"] == cut && rsp["ok"] == (cut != 2));
+            let summary = matches!(cut, 2 | 3);
+            if summary {
+                assert!(req["sha"] == digest(&raw));
+            }
+            let code = if cut == 2 {
+                rsp["status"].as_u64().unwrap()
+            } else {
+                u64::from(OK)
+            };
+            row.extend([
+                req["n"].as_u64().unwrap(),
+                req["turn"].as_u64().unwrap(),
+                code,
+                if summary { owner as u64 } else { 0 },
+            ]);
+            if cut == 2 {
+                assert!(code == 429 && rsp.get("usage").is_none());
+                assert!(charges.iter().all(|e| e["request"] != 2));
+                row.extend([0; 11]);
+            } else {
+                let answer = [&progress, &checkpoint, &finish][settled];
+                assert!(rsp["usage"] == answer["usage"]);
+                row.extend(mixed_debit(charges[settled], settled, reads));
+                settled += 1;
+            }
+        }
+        row.extend(mixed_snapshot(m, &charges[..settled], cap, reads));
+        row.extend(route);
+        assert_eq!(row.len(), 36);
+        rows.push(row);
+    }
+    assert_eq!(settled, charges.len());
+    rows
+}
+
+#[test]
+fn goal_summary_mixed() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for (reads, cap) in [(0, 277), (0, 278), (1, 277), (1, 278), (2, 278)] {
+            rows.extend(mixed_summary_case(graph, reads, cap));
+        }
+    }
+    assert_eq!(rows.len(), 48);
+    design::observe("goalSummaryMixed.json", &rows);
 }
 
 // Stop the actual foreground process with a submitted automatic summary.

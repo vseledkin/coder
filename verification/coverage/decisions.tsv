@@ -4532,6 +4532,98 @@ Coder.System.EditorWitness.joined	L4	theorem	integration	Applies the general cor
 Coder.System.EditorWitness.larger	L4	theorem	integration	Constructs the successful suffix on both controllers and tests denial at exact spending.
 Coder.System.EditorWitness.order	L4	theorem	integration	The next request carries the saved batch in transcript order rather than notification order.
 Coder.System.EditorWitness.savedItems	L2	definition	integration	Describes both tool calls before the two saved outputs and interruption note.
+Coder.System.EstimateRestart.Disk	L1	type	integration	Retain lifecycle, meter, closure archive, outstanding reservation and one estimate without process tariff or raw history.
+Coder.System.EstimateRestart.Disk.read	L1	definition	integration	Reconstruct the intent state solely from logical checkpoint fields.
+Coder.System.EstimateRestart.Live	L1	type	integration	Pair a durable image with the process tariff independently selected on restart.
+Coder.System.EstimateRestart.Replaced	L3	predicate	integration	Require the actual started verdict at a replacement command occurrence, not a new run or changed text.
+Coder.System.EstimateRestart.Sealed	L3	invariant	integration	Relate a saved image to the selected rich closure, exact original posting and estimate contribution.
+Coder.System.EstimateRestart.Witness.captured	L3	theorem	integration	Derive the original sealed checkpoint, retained usage and estimate from the actual progress and retry prefix.
+Coder.System.EstimateRestart.Witness.completed	L3	theorem	integration	Verify parked status, identical measured completion, exact original summary charge and sticky estimate across another restore.
+Coder.System.EstimateRestart.Witness.contrast	L3	theorem	integration	Exclude recovery of the final estimate from equal post-summary books despite equal final goals and bills.
+Coder.System.EstimateRestart.Witness.copy	L3	definition	integration	Save each actual physical prefix followed by its identical summary flight.
+Coder.System.EstimateRestart.Witness.current	L1	definition	integration	Name the active post-summary goal for the initialized mixed control.
+Coder.System.EstimateRestart.Witness.detail	L1	definition	integration	Vary measured zero versus missing reads for the same synthetic summary counters and writes.
+Coder.System.EstimateRestart.Witness.done	L3	definition	integration	Restore with a distinct tariff and finish on fresh measured evidence from the saved image.
+Coder.System.EstimateRestart.Witness.fresh	L1	definition	integration	Specify measured fresh usage independently of any price or old summary.
+Coder.System.EstimateRestart.Witness.insufficient	L3	theorem	integration	Rule out even the full remaining owner and closure archive as a substitute for the saved estimate after tariff change.
+Coder.System.EstimateRestart.Witness.lead	L1	definition	integration	Supply the launch and alternate progress segment as one raw owner span.
+Coder.System.EstimateRestart.Witness.opening	L3	definition	integration	Build the alternate first physical segment from the initialized launch and actual send producer.
+Coder.System.EstimateRestart.Witness.part	L1	definition	integration	Obtain the original summary receipt from the existing quoted-part and selected-tier producers.
+Coder.System.EstimateRestart.Witness.prefix_ok	L3	theorem	integration	Reach the same admitted owner with opposite estimates from two legal physical histories.
+Coder.System.EstimateRestart.Witness.produced	L3	theorem	integration	Establish legal checkpoints with identical full readback and no pending debt but opposite estimate bits.
+Coder.System.EstimateRestart.Witness.progress	L1	definition	integration	Vary only the read flag in one synthetic physical progress receipt with supplied charge and quote.
+Coder.System.EstimateRestart.Witness.sameFlight	L3	definition	integration	Run the same quoted retry script on the reached owner for either physical prefix.
+Coder.System.EstimateRestart.Witness.saved	L3	definition	integration	Checkpoint the physical prefix and first eligible rich report before a later invalid packet.
+Coder.System.EstimateRestart.Witness.shared	L3	definition	integration	Name the intent state reached before the identical summary in the stronger erasure control.
+Coder.System.EstimateRestart.Witness.tariffs	L3	theorem	integration	Use the shared provider-cache kernel to separate old and new charges while confirming equal old calls under unequal read evidence.
+Coder.System.EstimateRestart.archive	L3	theorem	integration	Derive sealed checkpoint evidence from the retry flight after a legal raw prefix and actual reservation.
+Coder.System.EstimateRestart.checkpoint	L3	theorem	integration	Recover owner validity, threaded physical executions and the estimate law at every legal save cut.
+Coder.System.EstimateRestart.clean	L3	theorem	integration	Reopen a settled owner with its exact meter, archive and estimate while parking through the lifecycle rule.
+Coder.System.EstimateRestart.deleted	L3	theorem	integration	Identify retirement other than replacement as actual goal deletion at this cut.
+Coder.System.EstimateRestart.delivery	L3	theorem	integration	Establish admitted dispatch, held goal, real send and physical closure from the ready fresh run.
+Coder.System.EstimateRestart.empty	L3	theorem	integration	Show that absent goals cannot reappear at any mixed cut without a committed replacement.
+Coder.System.EstimateRestart.finish	L3	definition	integration	Read the resumed goal and current tariff to submit the existing main receipt only when active.
+Coder.System.EstimateRestart.follow	L3	theorem	integration	Bind new-tariff physical completion to the saved estimate, exact ledger, unchanged archive and full legal raw continuation.
+Coder.System.EstimateRestart.frozen	L3	theorem	integration	Retain all original closures and ordered charges, reject later duplicate IDs and fold only fresh debits over the old bill.
+Coder.System.EstimateRestart.joined	L3	theorem	integration	Combine the original quoted summary, terminal retry selection, checkpoint, restart and fresh measured charge in one history.
+Coder.System.EstimateRestart.locked	L3	theorem	integration	Preserve the selected charge and stamp through arbitrary later legal input while billing only new evidence.
+Coder.System.EstimateRestart.loss	L3	theorem	integration	Recover an exact replacement position from loss of evidence on a later present goal, including intervening clears.
+Coder.System.EstimateRestart.measured	L3	theorem	integration	Keep either saved estimate over arbitrary measured same-lifetime suffixes of the restored owner.
+Coder.System.EstimateRestart.measured_call	L1	theorem	integration	Extract read and usage completeness from the existing tariff receipt partition on valid measured input.
+Coder.System.EstimateRestart.only_replace	L3	theorem	integration	Apply loss inversion to the true recovery and continuation trace starting with a saved estimate.
+Coder.System.EstimateRestart.owed	L3	theorem	integration	Settle an outstanding summary as uncertain against its original reservation, setting the bit without repricing earlier calls.
+Coder.System.EstimateRestart.read_save	L2	theorem	integration	Factor the intent readback of a concatenated word at an arbitrary prefix.
+Coder.System.EstimateRestart.relaunch	L3	theorem	integration	Derive a fresh run with retained objective, revision, budget, usage, charges and bit from valid active pre-crash state.
+Coder.System.EstimateRestart.repeated	L3	theorem	integration	Prove another restore under any tariff cannot change the recovered image or settle a second time.
+Coder.System.EstimateRestart.replacement	L3	theorem	integration	Show that a started replacement drops the old estimate regardless of its prior value.
+Coder.System.EstimateRestart.restart	L3	theorem	integration	Identify split load and continuation with one legal raw history containing the real recovery input.
+Coder.System.EstimateRestart.restore	L3	definition	integration	Process the existing recovery input with the saved estimate before exposing the new tariff.
+Coder.System.EstimateRestart.resumed	L3	definition	integration	Save the effect of resuming a restored process with its inherited estimate.
+Coder.System.EstimateRestart.save	L3	definition	integration	Capture the executed owner and the exact cumulative estimate of its raw decision trace.
+Coder.System.EstimateRestart.splice	L3	theorem	integration	Compose two legal checkpoints without losing any owner, archive or estimate field.
+Coder.System.EstimateRestart.turn	L3	definition	integration	Build a physical send and completion packet using the resumed owner and actual disk estimate.
+Coder.System.EstimateRestart.wake	L1	definition	integration	Supply the explicit uncapped lifecycle resume input separately from recovery.
+Coder.System.EstimatedTrail.Event	L1	type	integration	Distinguish one owner cut, one admitted summary result and a refusal before reservation.
+Coder.System.EstimatedTrail.Linked	L3	predicate	integration	Require one admitted turn with matching logical goal and meter, closed physical endpoint and exact opening and closing bits.
+Coder.System.EstimatedTrail.Same	L3	invariant	integration	Require that no reached command retires the goal accounting lifetime anywhere in this interval.
+Coder.System.EstimatedTrail.Thread	L3	invariant	integration	Require every physical segment to realize the preceding estimate and every summary part to have active admission.
+Coder.System.EstimatedTrail.Witness.completed	L3	theorem	integration	Carry the summary distinction through identical measured completion and exclude spurious callbacks from the ordered goal debits.
+Coder.System.EstimatedTrail.Witness.contrast	L3	theorem	integration	Exclude any estimator of the required final bit from the shared intermediate joint despite equal calls and equal final books.
+Coder.System.EstimatedTrail.Witness.first	L3	definition	integration	Instantiate the initial measured physical progress turn on the launched goal.
+Coder.System.EstimatedTrail.Witness.front	L1	definition	integration	Schedule one physical turn and a summary with a wrong-ID callback and a duplicate.
+Coder.System.EstimatedTrail.Witness.last	L3	definition	integration	Close the shared post-summary book by a measured physical completion on turn two.
+Coder.System.EstimatedTrail.Witness.legal	L3	theorem	integration	Establish actual physical delivery and raw intent legality on both sides of the read-availability contrast.
+Coder.System.EstimatedTrail.Witness.main	L3	definition	integration	Build a physical send from an actual held book with a fixed untrusted waiting bit.
+Coder.System.EstimatedTrail.Witness.middle	L3	definition	integration	Name the actual post-summary owner book for the measured-zero branch.
+Coder.System.EstimatedTrail.Witness.receipt	L1	definition	integration	Vary only positive-input read availability with identical synthetic counters and supplied charge.
+Coder.System.EstimatedTrail.Witness.rejected	L3	theorem	integration	Reject reuse of the false waiting snapshot after an earlier missing read while exhibiting the correctly threaded execution.
+Coder.System.EstimatedTrail.Witness.start	L1	definition	integration	Place the existing valid live goal in an empty intent state.
+Coder.System.EstimatedTrail.Witness.word	L1	definition	integration	Append the identical closing segment to either synthetic input sequence.
+Coder.System.EstimatedTrail.append	L2	theorem	integration	Decompose a scan and its history certificate at any internal cut with the reached accumulator.
+Coder.System.EstimatedTrail.blocks	L3	theorem	integration	Lift admitted summary blocks and physical spans together while retaining the sequence endpoint.
+Coder.System.EstimatedTrail.carry	L3	definition	integration	Join physical payments, summary estimation and owner retirement at one boundary.
+Coder.System.EstimatedTrail.contribution	L3	theorem	integration	Identify each nonretiring update with the exact disjunction over its goal debits under actual summary admission.
+Coder.System.EstimatedTrail.events	L1	definition	integration	Expand spans in order without introducing new decisions or receipts.
+Coder.System.EstimatedTrail.evidence	L1	definition	integration	Select only goal debits from posted physical packets and terminal summary results, never ordinary receipts.
+Coder.System.EstimatedTrail.exact_or	L3	theorem	integration	Derive the whole lifetime estimate from the opening bit and every physical and summary goal receipt in order.
+Coder.System.EstimatedTrail.forced	L3	theorem	integration	Rule out any different final bit for a linked physical turn from a ready owner book.
+Coder.System.EstimatedTrail.gap	L1	definition	integration	Apply the existing physical packet estimate to one normalized receipt, ignoring the tool list.
+Coder.System.EstimatedTrail.history	L3	theorem	integration	Join an arbitrary legal intent trace to the threaded physical and summary estimate, actual endpoint, accounting and distinct paid IDs.
+Coder.System.EstimatedTrail.measured	L3	theorem	integration	Preserve both possible opening values through a fully measured closing turn and its linked physical execution.
+Coder.System.EstimatedTrail.move	L3	definition	integration	Use the original owner or summary settlement to advance the joint state at one estimate observation.
+Coder.System.EstimatedTrail.opening	L3	theorem	integration	Identify the physical opener at an arbitrary delivered occurrence from the entire preceding mixed history.
+Coder.System.EstimatedTrail.rebase	L2	theorem	integration	Change the initial estimate of an attempt path without changing any event, effect or other physical state field.
+Coder.System.EstimatedTrail.replay	L3	theorem	integration	Use the physical history law to recover the exact final estimate on the same stamped attempt word.
+Coder.System.EstimatedTrail.reset	L3	definition	integration	Identify accounting retirement from the actual authorized lifecycle effect.
+Coder.System.EstimatedTrail.restart	L3	theorem	integration	Discard exactly the retired prefix at the final successful reset and retain every later goal debit.
+Coder.System.EstimatedTrail.resume	L3	theorem	integration	Continue at any raw input cut using its reached joint and estimate, including cuts with a pending summary.
+Coder.System.EstimatedTrail.retained	L3	theorem	integration	Factor an arbitrary earlier estimate out of all subsequent nonretiring events.
+Coder.System.EstimatedTrail.retirement	L3	theorem	integration	Equate the estimate reset with saved clear or started replacement using the actual accounted command verdict.
+Coder.System.EstimatedTrail.scan	L3	definition	integration	Pass one estimate through the successive joint states and their observed cuts.
+Coder.System.EstimatedTrail.segment	L3	theorem	integration	Lift a delivered scheduled segment to the prescribed incoming bit and original paid receipt sequence.
+Coder.System.EstimatedTrail.span	L3	theorem	integration	Transport a scheduled span to threaded physical executions with identical logical endpoint.
+Coder.System.EstimatedTrail.terminal	L3	theorem	integration	Preserve even in-turn tool uncertainty through a measured final callback after any mixed prefix.
+Coder.System.EstimatedTrail.trail	L3	definition	integration	Observe only realized blocks from raw intent decisions, preserving their full owner cuts and rich outcomes.
 Coder.System.EvidenceReplay.answer	L1	definition	integration	Selects omitted usage or measured counters priced by the shared tariff kernel.
 Coder.System.EvidenceReplay.pay	L3	definition	integration	Projects a single answered request under the common token and spending caps.
 Coder.System.EvidenceReplay.row	L4	definition	integration	Projects the native or graph sampling order, meter, ticket and publication relations of one answer.
@@ -5917,6 +6009,23 @@ Coder.System.MixedJoin.tool	L0	definition	integration	Select normalized completi
 Coder.System.MixedJoin.unique	L2	theorem	integration	Lift determinism to any participant history.
 Coder.System.MixedJoin.untag	L0	definition	integration	Decode the delivery component of a tagged row.
 Coder.System.MixedJoin.waiting	L1	definition	integration	Pair pending phase with the first charge.
+Coder.System.MixedReplay.actions	L3	definition	integration	Select the actual winning report through the bounded flight.
+Coder.System.MixedReplay.before	L3	definition	integration	Launch the goal and dispatch its first physical turn.
+Coder.System.MixedReplay.bound	L3	theorem	integration	Derive a single stamped payment and the estimate bit after one refused attempt from a legal prefix.
+Coder.System.MixedReplay.close	L3	definition	integration	Build a measured completion turn using the actual estimate left by the summary.
+Coder.System.MixedReplay.completion	L3	theorem	integration	Preserve estimate provenance at the physical opener and through the completion reply even at exact budget exhaustion.
+Coder.System.MixedReplay.debit	L1	definition	integration	Observe posting ownership, split evidence and reported versus charged money.
+Coder.System.MixedReplay.delivery	L3	theorem	integration	Join the physical completion with the logical job, terminal goal and exact protected spending.
+Coder.System.MixedReplay.intent	L0	definition	integration	Identify the summary independently of the wire attempt.
+Coder.System.MixedReplay.opening	L3	theorem	integration	Reach the starting ledger from initialization with actual authorization to reserve the summary.
+Coder.System.MixedReplay.part	L1	definition	integration	Use the shared estimate or the supplied quote for the automatic part.
+Coder.System.MixedReplay.refusal	L3	theorem	integration	Derive the usage barrier and still-paid quote from a reachable invalid summary.
+Coder.System.MixedReplay.row	L4	definition	integration	Compare the physical trace, saved ledger, goal evidence and permission to send at one replay cut.
+Coder.System.MixedReplay.rows	L4	definition	integration	Include a final main reply only for the two admissible evidence classes.
+Coder.System.MixedReplay.sample	L0	definition	integration	Vary measured zero, absent reads and invalid read/write overlap at the configured tariff.
+Coder.System.MixedReplay.script	L1	definition	integration	Follow an advised rate refusal with one reported retry.
+Coder.System.MixedReplay.settled	L3	definition	integration	Execute the resulting submission and callback.
+Coder.System.MixedReplay.start	L3	definition	integration	Retain the opening charged turn in the intent state.
 Coder.System.MultiWindow.Action	L1	type	mixed	Defines the local scheduler alphabet of control, goal window and ordinary receipt proposals.
 Coder.System.MultiWindow.Control	L1	type	mixed	Restricts boundary inputs to commands, stop and reopen, excluding raw dispatch or reply.
 Coder.System.MultiWindow.Demo.actions	L0	definition	mixed	Concatenates the three supplied action lists in order.
@@ -6655,6 +6764,42 @@ Coder.System.PartFuel.size	L2	theorem	integration	Relate the admitted prefix to 
 Coder.System.PartFuel.stamps	L1	theorem	integration	Ordered settlement IDs increase by five visits for each successive part.
 Coder.System.PartFuel.units	L1	definition	integration	Sum only goal-eligible receipt amounts, not the pre-goal seed.
 Coder.System.PartFuel.witnesses	L4	theorem	integration	Two concrete near-bound routes distinguish an accepted Begin from an allocated second edit or send.
+Coder.System.PartLimit.priced	L3	theorem	integration	Require a complete price below the cap including protected differences.
+Coder.System.PartLimit.resume	L1	definition	integration	Request explicit goal restart under the supplied cap.
+Coder.System.PartLimit.usage_stop	L3	theorem	integration	Settle a usable but uncountable summary once, refuse the next part and gate an explicit restart on protected spending independently of token certainty.
+Coder.System.PartReplay.Stage	L1	type	integration	Keep current route and process cap alongside the owner's actual input sequence.
+Coder.System.PartReplay.applyInputs	L3	definition	integration	Derive the durable goal and estimate after one input list.
+Coder.System.PartReplay.begin	L3	definition	integration	Issue and park the measured opening turn.
+Coder.System.PartReplay.begun	L3	theorem	integration	Derive legality of the opening physical turn from initialization.
+Coder.System.PartReplay.bills	L1	definition	integration	Specify ordered original receipts across the model switch and return.
+Coder.System.PartReplay.budget	L0	definition	integration	Compare exact exhaustion with one unit of headroom.
+Coder.System.PartReplay.closing	L0	definition	integration	Distinguish completion samples on temporary and restored models.
+Coder.System.PartReplay.complete	L3	definition	integration	Attempt the controller's completion after optional recovery and explicit restart.
+Coder.System.PartReplay.dispatch	L3	definition	integration	Emit a physical delivery only for an admitted main packet.
+Coder.System.PartReplay.effects	L3	theorem	integration	Prove validity, unique goal turn keys and exact lifetime ledger fold from the legal schedule.
+Coder.System.PartReplay.exactBills	L3	theorem	integration	Match physical main and summary deliveries to their original receipts in order.
+Coder.System.PartReplay.exactForecast	L4	theorem	integration	Check that every row and field of the reified projection is the original executable model result.
+Coder.System.PartReplay.finalDisk	L3	definition	integration	Persist the complete multipart history including the final refused restart.
+Coder.System.PartReplay.forecast	L4	definition	integration	Run the eight authorized multipart histories to derive the independent forecast.
+Coder.System.PartReplay.history	L3	definition	integration	Preserve the order of all commands, summary requests, callbacks and turns.
+Coder.System.PartReplay.intent	L0	definition	integration	Key the two summary parts independently inside one prompt.
+Coder.System.PartReplay.launch	L1	definition	integration	Replace the empty goal with the tested budget.
+Coder.System.PartReplay.observe	L4	definition	integration	Compare per-cut wire and receipt ownership, spending, estimate and goal state.
+Coder.System.PartReplay.opening	L0	definition	integration	Supply the measured paused-run sample and its provider quote.
+Coder.System.PartReplay.part	L1	definition	integration	Submit one named part and return its reported answer.
+Coder.System.PartReplay.reply	L1	definition	integration	Separate measured, overlapping and absent evidence on the opening summary.
+Coder.System.PartReplay.returned	L3	theorem	integration	Derive legality after model restoration and explicit capped restart.
+Coder.System.PartReplay.rows	L4	definition	integration	Observe the full restart schedule including the final refused restart.
+Coder.System.PartReplay.saved	L0	definition	integration	Assign the original saved route and configured rates.
+Coder.System.PartReplay.schedule	L3	theorem	integration	Establish legal owner and physical histories in all branches of the generator.
+Coder.System.PartReplay.seed	L1	definition	integration	Start from an empty serialized owner.
+Coder.System.PartReplay.segment	L3	definition	integration	Carry the current estimate into a single physical dispatch under its own run key.
+Coder.System.PartReplay.send	L3	theorem	integration	Realize an admitted goal packet by a permitted physical send and closed response.
+Coder.System.PartReplay.settled	L3	theorem	integration	Verify the surviving goal version, exact stamp sequence, terminal status and independent evidence bits in each exercised case.
+Coder.System.PartReplay.stages	L3	definition	integration	Use the first part's actual stop decision to branch to explicit capped restart or the remaining summary.
+Coder.System.PartReplay.status	L0	definition	integration	Encode saved goal status without conflating usage and budget limits.
+Coder.System.PartReplay.temporary	L0	definition	integration	Use the temporary same-provider route without rewriting the saved preference.
+Coder.System.PartReplay.wakeAt	L1	definition	integration	Supply a fresh restart command with a spending limit.
 Coder.System.PendingDestination.Answer	L0	type	integration	Distinguishes affirmative destination adoption from keeping the current connection or dismissing the prompt.
 Coder.System.PendingDestination.Chain	L2	relation	integration	Threads actual cursor successors through a list of externally authorized outer checks.
 Coder.System.PendingDestination.Context	L1	type	integration	Encodes resumed status, nonempty title and messages-file presence independently of item count.
@@ -7239,6 +7384,11 @@ Coder.System.PublishPair.published	L3	theorem	integration	Relate release, retire
 Coder.System.PublishPair.refused	L3	theorem	integration	Changing the writer key or ordered journal precludes successful publication.
 Coder.System.PublishPair.suffix	L3	theorem	integration	Arbitrary subsequent lease actions preserve the session prefix and charge floors while excluding the old writer.
 Coder.System.PublishPair.witness	L4	theorem	integration	Show a two-reply publication and refusals of a dropped journal and stale key on each controller.
+Coder.System.QuotedPart.invalid	L3	theorem	integration	A bad split charges the quote once without inventing goal progress or admitting another turn in either engine.
+Coder.System.QuotedPart.measured	L2	theorem	integration	Recover the shared cache estimate on valid measured reads without changing goal units.
+Coder.System.QuotedPart.missing	L2	theorem	integration	Keep the provider quote and estimate flag even when zero reads yield the same goal units.
+Coder.System.QuotedPart.raw	L1	definition	integration	Retain cache evidence before normalization, including a missing read count.
+Coder.System.QuotedPart.receipt	L1	definition	integration	Prefer the configured cache-aware meter only on measured splits, otherwise retain the provider quote.
 Coder.System.RawChronology.Controls.clock	L0	definition	integration	Read that row's identity prefix and tick.
 Coder.System.RawChronology.Controls.displaced	L3	theorem	integration	Reject a different interleaving hidden by stripped track equality.
 Coder.System.RawChronology.Controls.shifted	L0	definition	integration	Replace one clock field in the thirteenth raw row.
@@ -7413,6 +7563,7 @@ Coder.System.Recovery.snapshot	L0	definition	second	Serializes disk fields and c
 Coder.System.Recovery.tail	L1	definition	second	Constructs a single journal checkpoint with a supplied saved flag, not a merge or a recovery proof.
 Coder.System.Recovery.usage_once	L3	theorem	confirmed	Matches recovered goal debit with one accounting record and the billing meter knowledge bit.
 Coder.System.Recovery.witnesses	L4	theorem	second	The foreground fixture actually reaches an admitted pending call and exercises two interruption and reopen paths with contrasting paused and complete statuses.
+Coder.System.RecoveryUnits.splice	L3	theorem	integration	Use the same ordered suffix for spending, active and retired goal units and estimate evidence starting at recovery, while excluding previously closed callbacks.
 Coder.System.Reentry.Spent	L2	invariant	integration	Require closed turn and exhausted delivery and finalization tokens together.
 Coder.System.Reentry.Try	L1	type	integration	Distinguish private handle attempts without a new turn producer.
 Coder.System.Reentry.apply	L1	definition	integration	Record successes and invalid outcomes including failed direct asks.
@@ -8944,6 +9095,63 @@ Coder.System.SummarySequence.posted	L3	theorem	mixed	Maps summary settlement int
 Coder.System.SummarySequence.replay	L3	theorem	mixed	Uses retirement in the mixed history to exclude new window work and billing for an old key.
 Coder.System.SummarySequence.split	L2	theorem	mixed	Splits recursive sequence legality at the intermediate folded state without a new cross-system claim.
 Coder.System.SummarySequence.unknown	L3	theorem	mixed	An uncertain summary keeps the joint ledger unknown and closes future capped admission.
+Coder.System.SummarySignal.Closed	L3	invariant	integration	Require a single original intent closure, exact settlement, one trail part and permanent replay exclusion.
+Coder.System.SummarySignal.First	L1	predicate	integration	Specify the stopping position by permission throughout its prefix, sufficient fuel and the stopping guard.
+Coder.System.SummarySignal.Packet	L1	type	integration	Pair a summary transport observation with its retry advice, without carrying a replacement owner.
+Coder.System.SummarySignal.Pass	L1	predicate	integration	Combine billing permission and offered retry at one packet, separately from fuel.
+Coder.System.SummarySignal.Posted	L3	invariant	integration	Couple original intent closure with one unique charged receipt, lifecycle identity, goal settlement and exact bill update.
+Coder.System.SummarySignal.Signal	L1	type	integration	Distinguish no send, a bare status and a report with its original normalized receipt and usability.
+Coder.System.SummarySignal.Witness.after	L3	definition	integration	Execute the entire mixed raw owner history through its rich closure.
+Coder.System.SummarySignal.Witness.before	L1	definition	integration	Group launch and delivered progress into one raw owner span.
+Coder.System.SummarySignal.Witness.block	L3	definition	integration	Submit the retry script through the actual owner selection and callback projection.
+Coder.System.SummarySignal.Witness.checkpoint	L3	definition	integration	Name the common post-summary book for measured zero and omitted reads.
+Coder.System.SummarySignal.Witness.completed	L3	theorem	integration	Prove both estimates survive the identical physical completion reached after the selected retry report.
+Coder.System.SummarySignal.Witness.contrast	L3	theorem	integration	Distinguish active and usage-limited goals under identical retry-control words with reversed rich reports.
+Coder.System.SummarySignal.Witness.delivered	L3	theorem	integration	Verify physical delivery and actual complete status for the measured terminal turn.
+Coder.System.SummarySignal.Witness.finish	L3	definition	integration	Construct the shared measured completion turn against the reached owner checkpoint.
+Coder.System.SummarySignal.Witness.invalid	L1	definition	integration	Describe overlapping reads and writes with the supplied quote and no numeric charge.
+Coder.System.SummarySignal.Witness.launch	L1	definition	integration	Use one replacement command with a synthetic budget at the initial boundary.
+Coder.System.SummarySignal.Witness.main	L3	definition	integration	Instantiate the physical progress segment using the original intent replay receipt.
+Coder.System.SummarySignal.Witness.mixed	L3	theorem	integration	Check two stable-stamp visits, one summary debit and the exact estimate independently of a later report.
+Coder.System.SummarySignal.Witness.overlap	L1	theorem	integration	Use the normalized receipt operations to exclude cache and token measurement on the overlapping sample.
+Coder.System.SummarySignal.Witness.owner	L3	definition	integration	Name the owner reached by executing that initial span.
+Coder.System.SummarySignal.Witness.reached	L3	theorem	integration	Reach the intent replay start and reservation from initialized physical progress with known opening estimate.
+Coder.System.SummarySignal.Witness.retry	L1	definition	integration	Use a bare offered rejection before any rich response.
+Coder.System.SummarySignal.Witness.sample	L1	definition	integration	Supply a positive-input summary with the same charge and quote under two read-availability flags.
+Coder.System.SummarySignal.Witness.script	L1	definition	integration	Put two reports behind one rejection with retry advice still enabled.
+Coder.System.SummarySignal.Witness.seed	L1	definition	integration	Initialize an empty summary-intent owner with an existing joint start.
+Coder.System.SummarySignal.Witness.turn	L3	definition	integration	Build a physical send from the actual held book and a supplied terminal packet.
+Coder.System.SummarySignal.Witness.word	L3	definition	integration	Append the admitted flight inputs to the original physical progress prefix.
+Coder.System.SummarySignal.answer	L1	definition	integration	Select the rich summary result directly from the original signal rather than reconstructing it from billing.
+Coder.System.SummarySignal.bare	L1	theorem	integration	Recover the existing billing rejection test for a bare status with retry advice.
+Coder.System.SummarySignal.busy	L3	theorem	integration	Exclude any callback, state change or estimate event from a busy submission even on ID reuse.
+Coder.System.SummarySignal.close	L3	theorem	integration	Derive the closure certificate and reject all later duplicate payloads from the actual reservation and selected packet.
+Coder.System.SummarySignal.compatible	L3	theorem	integration	Derive the prior disk model correspondence at committed cuts from the same selected priced and read-measured report.
+Coder.System.SummarySignal.control	L1	definition	integration	Project retry control only, retaining reported cost and justified reads exactly when representable.
+Coder.System.SummarySignal.denied	L3	theorem	integration	Prevent rejected submissions from emitting transport results into the intent machine.
+Coder.System.SummarySignal.emitted	L3	theorem	integration	Bind the sole callback to the original stamp ID and first terminal payload of the physical retry word.
+Coder.System.SummarySignal.encodable	L1	theorem	integration	Identify the exact subdomain where the control projection also represents a rich report for disk accounting.
+Coder.System.SummarySignal.first_report	L1	theorem	integration	Show that the first report after a permitted prefix stops independently of status, advice and usability.
+Coder.System.SummarySignal.flight	L2	definition	integration	Run the existing fuel-limited retry machine on the projected packet word at the saved stamp.
+Coder.System.SummarySignal.inputs	L3	definition	integration	Bind at most one terminal callback to the actual reserved intent behind a submission.
+Coder.System.SummarySignal.joined	L3	theorem	integration	Extend arbitrary legal intent prefixes by the actual retry flight and derive its rich posting, trail and cumulative estimate.
+Coder.System.SummarySignal.later	L3	theorem	integration	Prove invariance of the flight and owner inputs under arbitrary changes after the stopping occurrence.
+Coder.System.SummarySignal.origin	L3	theorem	integration	Characterize emitted rich responses by the true reservation, ID and first report after the allowed retry prefix.
+Coder.System.SummarySignal.outstanding	L3	theorem	integration	Preserve the pending owner and empty estimate trail when only authorized retry visits have occurred.
+Coder.System.SummarySignal.pending	L2	theorem	integration	Exclude any terminal evidence or selected occurrence when retrying could continue but the script ends.
+Coder.System.SummarySignal.posted	L3	theorem	integration	Recover active goal, retained key and exact one-call posting from the first rich report at the admitted owner.
+Coder.System.SummarySignal.report_stops	L1	theorem	integration	Rule out retry on every report even when the status, read evidence or price alone would mislead.
+Coder.System.SummarySignal.reserved	L3	theorem	integration	Recover the exact owner state and pending intent installed by an actual reserve decision.
+Coder.System.SummarySignal.response	L1	definition	integration	Supply one control outcome and the actual offer to the existing attempt model.
+Coder.System.SummarySignal.retry_iff	L1	theorem	integration	Characterize billing retry eligibility exactly by absence of a rich summary debit, independently of advice and fuel.
+Coder.System.SummarySignal.selected	L2	theorem	integration	Identify the ordered visits, control result and exact original packet at the first stopping occurrence.
+Coder.System.SummarySignal.skip	L2	theorem	integration	Relate the projected terminal outcome to continuation after the whole safe prefix with the correct residual fuel.
+Coder.System.SummarySignal.source	L2	theorem	integration	Invert actual terminal selection to an ordered rich packet split and prove the converse.
+Coder.System.SummarySignal.split	L2	theorem	integration	Classify arbitrary packet words as unfinished retry prefixes or words with a first stop under the supplied fuel.
+Coder.System.SummarySignal.unbilled	L3	theorem	integration	Show that a terminal nondebit closes without changing the joint, summary charges or estimate.
+Coder.System.SummarySignal.unique	L2	theorem	integration	Show that two first-stop splits of one script agree on complete prefix, packet and suffix, not merely billing value.
+Coder.System.SummarySignal.visits	L2	theorem	integration	Count exactly the visits consumed by any permitted prefix of the real retry execution.
+Coder.System.SummarySignal.winner	L2	definition	integration	Recover a terminal packet by the actual number of visits, suppressing a callback for an unfinished flight.
 Coder.System.TaskCommit.Compatible	L1	predicate	integration	Tests the possible local transcript identities against staged old and new images.
 Coder.System.TaskCommit.Cut	L0	type	integration	Partitions attempts at encoding, staging, installation, both data files, unlink and completion.
 Coder.System.TaskCommit.Disk	L1	type	integration	Separates transcript, backup, published metadata and staged transaction identities.
@@ -9136,6 +9344,71 @@ Coder.System.Turns.replay	L3	theorem	confirmed	Relates supplied host continuatio
 Coder.System.Turns.row	L4	definition	confirmed	Drives an initialized bounded foreground goal to completion, exhaustion or parking and reports journals, turns and actual reminders.
 Coder.System.Turns.split	L2	theorem	first	Structural decomposition of the round history at a cut, threading the fold and view offset; it derives no new ledger or permission fact.
 Coder.System.Turns.witnesses	L4	theorem	confirmed	Executes initial foreground submission and two delivered windows to completion and excludes any further delivery.
+Coder.System.UnitHistory.Link	L3	invariant	integration	Require exact meter and usage replay and equality of the ordered receipt word to independent billed evidence.
+Coder.System.UnitHistory.Split	L2	invariant	integration	Assign opening counters and original receipt subtotals to current, retired and ordinary endpoint partitions.
+Coder.System.UnitHistory.Witness.book	L1	definition	integration	Use the existing receipt ledger fold for a common incomplete six-call readback.
+Coder.System.UnitHistory.Witness.buckets	L3	theorem	integration	Derive the differing retired and current counters and identical ordinary contribution from the generic split.
+Coder.System.UnitHistory.Witness.contrast	L3	theorem	integration	Refute every function from the ledger alone to conserved usage using the equal-ledger 58 versus 71 pair.
+Coder.System.UnitHistory.Witness.counted	L3	theorem	integration	Connect the six-call calculations to the actual valid incomplete owner endpoints.
+Coder.System.UnitHistory.Witness.estimate	L1	definition	integration	Supply a report with missing cache-read telemetry and a usable conservative amount.
+Coder.System.UnitHistory.Witness.evidence	L3	theorem	integration	Recover the outstanding reservation, paid summary identities, six billed receipts and separate lifetime evidence.
+Coder.System.UnitHistory.Witness.large	L1	definition	integration	Alternate between measured zero reads and an overlapping cache split on a larger report.
+Coder.System.UnitHistory.Witness.launch	L1	definition	integration	Start an uncapped objective using the same label for two independent lifetimes.
+Coder.System.UnitHistory.Witness.lead	L1	definition	integration	Submit the first summary after a command and delivered physical progress turn.
+Coder.System.UnitHistory.Witness.legal	L3	theorem	integration	Verify both full raw input histories with the actual owner schedule and ordinary admission.
+Coder.System.UnitHistory.Witness.reached	L3	theorem	integration	Reach the existing held intent from initialization through a legal physical send and callback worth 27 units.
+Coder.System.UnitHistory.Witness.readback	L3	theorem	integration	Show the two histories agree on the complete ledger structure, not just input, cached and output fields.
+Coder.System.UnitHistory.Witness.readings	L1	theorem	integration	Distinguish malformed, absent, measured-zero and missing-read evidence by normalized amount and residual.
+Coder.System.UnitHistory.Witness.result	L3	definition	integration	Read each endpoint from the full raw word, not a hand-built incomplete meter.
+Coder.System.UnitHistory.Witness.seeded	L3	theorem	integration	Specialize validity, ledger folding and conserved units to any legal history from the empty seed.
+Coder.System.UnitHistory.Witness.small	L1	definition	integration	Alternate between measured zero reads and an overlapping cache split on a small report.
+Coder.System.UnitHistory.Witness.tail	L1	definition	integration	Mix a reported summary, interrupted reservation, stale callback, clear, ordinary call, relaunch and later summaries.
+Coder.System.UnitHistory.Witness.totals	L2	theorem	integration	Calculate both conserved subtotals and refute the shared raw counter reconstruction on the six-receipt fold.
+Coder.System.UnitHistory.Witness.turn	L3	definition	integration	Build a physical progress segment with the actual launch stamp and waiting window.
+Coder.System.UnitHistory.Witness.word	L1	definition	integration	Join initialized progress to the alternative mixed continuations.
+Coder.System.UnitHistory.action	L3	definition	integration	Project a boundary, proposed turn or ordinary call through the existing admission and receipt selectors.
+Coder.System.UnitHistory.billed	L3	definition	integration	Use the existing ordered block receipt projection independently of lifetime change classification.
+Coder.System.UnitHistory.block	L3	definition	integration	Read the lifetime changes of a physical span, terminal summary or refusal.
+Coder.System.UnitHistory.blocks	L3	definition	integration	Project actual selected decisions from the raw intent history onto the owner block alphabet.
+Coder.System.UnitHistory.boundary	L3	theorem	integration	Connect the accounted goal projection to a single receipt-free lifetime change.
+Coder.System.UnitHistory.changes	L3	definition	integration	Follow actual summary-sequence intermediate joints while concatenating lifetime changes.
+Coder.System.UnitHistory.changes_append	L2	theorem	integration	Compose lifetime projections at the actual intermediate summary block endpoint.
+Coder.System.UnitHistory.command	L3	definition	integration	Read lifetime impact only after the owner authorizes the boundary proposal.
+Coder.System.UnitHistory.committed	L3	definition	integration	Identify saved clears and started replacements by actual owner verdict, not merely by command type.
+Coder.System.UnitHistory.cons	L1	theorem	integration	Unfold the existing per-receipt subtotal on a single head receipt.
+Coder.System.UnitHistory.difference	L3	theorem	integration	Relate raw counter and partition changes on any legal history and characterize equality for a complete opening bill.
+Coder.System.UnitHistory.discrepancy	L2	theorem	integration	Explain the aggregate excess over the normalized subtotal using original uncounted rows and the opening counters.
+Coder.System.UnitHistory.exact_units	L3	theorem	integration	Derive the unconditional total increment from receipt identity and exact meter replay.
+Coder.System.UnitHistory.goals	L2	theorem	integration	Replay a word of goal changes using existing ledger recording and the unconditional receipt subtotal.
+Coder.System.UnitHistory.history	L3	theorem	integration	Prove exact three-part conservation, balance, ordered bill, outside units, calls and completeness on one legal intent history.
+Coder.System.UnitHistory.join	L2	theorem	integration	Compose lifetime replays and ordered receipt equality at a shared joint cut.
+Coder.System.UnitHistory.last	L2	theorem	integration	Separate all earlier goal receipts from those after the last retirement, including inside one owner span.
+Coder.System.UnitHistory.lifetimes	L3	theorem	integration	At the last retirement, move opening usage and all prior pursuit receipts to retired while preserving outside calls.
+Coder.System.UnitHistory.linked	L3	theorem	integration	Recover exact billed evidence from a legal block using the physical schedule or active summary authorization.
+Coder.System.UnitHistory.objective	L1	definition	integration	Classify goal receipts by whether they precede a later retirement, without comparing objective labels.
+Coder.System.UnitHistory.outside	L0	definition	integration	Select only outside-goal receipts from the lifetime word.
+Coder.System.UnitHistory.pair	L1	definition	integration	Read the complete lifetime meter and the actual optional-goal used counter together.
+Coder.System.UnitHistory.partition	L2	theorem	integration	Conserve the whole ordered receipt subtotal across disjoint current, earlier and outside contributions.
+Coder.System.UnitHistory.post	L3	theorem	integration	Apply one summary to the active goal with the exact original receipt and no assistant-requested goal update.
+Coder.System.UnitHistory.pursuit	L0	definition	integration	Select only goal receipts from the lifetime word.
+Coder.System.UnitHistory.raw	L0	definition	integration	Compute the disputed input minus cached reads plus output expression on ledger counters.
+Coder.System.UnitHistory.receipt	L1	definition	integration	Retain each original goal or outside receipt rather than reconstructing it from a call.
+Coder.System.UnitHistory.receipts	L1	theorem	integration	Recover the unchanged original receipt list from the goal change word.
+Coder.System.UnitHistory.replay	L3	theorem	integration	Relate the actual raw intent endpoint and ordered billed receipts to the derived lifetime word.
+Coder.System.UnitHistory.reset	L0	definition	integration	Recognize a committed retirement in the projected lifetime alphabet.
+Coder.System.UnitHistory.residual	L1	definition	integration	Isolate retained input and output not represented by a normalized amount, without estimating missing work.
+Coder.System.UnitHistory.retained	L3	theorem	integration	Keep opening usage and all later pursuit receipts in the current lifetime until retirement.
+Coder.System.UnitHistory.retirement	L3	theorem	integration	Show the authorized boundary impact is retirement exactly for the two committed cases and keep otherwise.
+Coder.System.UnitHistory.row	L1	theorem	integration	Derive the exact raw counter discrepancy from receipt balance and the amount-presence branch.
+Coder.System.UnitHistory.same	L2	theorem	integration	Recover all pursuit receipts as current when there is no retirement.
+Coder.System.UnitHistory.separate	L2	theorem	integration	Prove separate endpoint partitions over every lifetime change list without assuming any amount exists.
+Coder.System.UnitHistory.sequence	L3	theorem	integration	Lift one-block replay to arbitrary authorized mixed block sequences.
+Coder.System.UnitHistory.single	L3	theorem	integration	Replay any one multi-window action including refused turns and ordinary calls.
+Coder.System.UnitHistory.splice	L3	theorem	integration	Split raw intent words and the conserved increment at arbitrary legal cuts, including pending or incomplete prefixes.
+Coder.System.UnitHistory.total	L1	definition	integration	Sum the current, retired and ordinary counters without using aggregate ledger token fields.
+Coder.System.UnitHistory.trail	L3	definition	integration	Generate an ordered lifetime word from selected blocks, without requiring caller-provided lifetime boundaries.
+Coder.System.UnitHistory.window	L3	theorem	integration	Use admitted exchange history to replay every physical packet, even when an amount is missing.
+Coder.System.UnitHistory.windows	L3	theorem	integration	Compose the meter and used-counter replay across an arbitrary action list.
 Coder.System.UnknownWindow.Demo.again	L0	definition	mixed	Replaces the tool list of the partial packet with a read.
 Coder.System.UnknownWindow.Demo.commands	L1	definition	mixed	Supplies a replacement and dispatch script, without computing its outcome.
 Coder.System.UnknownWindow.Demo.counterexample	L3	theorem	mixed	Contrasts physical goal settlement with aggregate and final-only lifecycle projections and any decoder.
@@ -10020,6 +10293,7 @@ Coder.goalQuoteBoundary	L4	definition	confirmed	Evaluates both controller profil
 Coder.goalRecovery	L3	definition	confirmed	Exports the same recovery computation under both controller labels across selected crash points.
 Coder.goalRequestRetry	L4	definition	integration	Enumerate four independent controller and retry schedules in observation order.
 Coder.goalResumeModel	L4	definition	confirmed	Compares native and graph saved-goal restarts at three budget and spending boundaries.
+Coder.goalResumeParts	L4	definition	integration	Exercise both controllers on both budgets and both unusable token reports.
 Coder.goalRetryScreen	L4	definition	integration	Exports the twelve screen histories in producer order.
 Coder.goalRetryUsage	L4	definition	integration	Enumerate both report choices in native and reviewed Sigil order.
 Coder.goalRule	L1	definition	uniform	Computes available goal title and objective space for supplied widths and status sizes.
@@ -10027,6 +10301,7 @@ Coder.goalRuns	L4	definition	lifecycle	The named native versus reviewed Full fix
 Coder.goalSpending	L3	definition	confirmed	Compares the two continuation gates and capped resubmission on supplied settled quotes.
 Coder.goalSummaryActive	L4	definition	mixed	Exercises that complete Full replay across graph and budget variants.
 Coder.goalSummaryInterrupted	L4	definition	mixed	Enumerates budgeted and unbudgeted lost-summary histories for graph and native flags.
+Coder.goalSummaryMixed	L4	definition	integration	Exercise both engines at budget equality, one spare unit and invalid overlap.
 Coder.goalWindowUnknown	L4	definition	mixed	Enumerates complete Full replay rows over controller labels, budgets, missing readings and progress choices.
 Coder.goalWorkspace	L3	definition	confirmed	Exports both controller grant and goal settlement comparisons without modeling workspace effects.
 Coder.handoff	L2	definition	uniform	Compares completed and interrupted journal slots alongside saved counters, with API and order labels only.
