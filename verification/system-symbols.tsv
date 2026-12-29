@@ -571,6 +571,8 @@ src/agent/loopback/foreground.rs::execute	-	529913ca9c211ef8aaf70b871b4eaed1fb80
 src/agent/loopback/foreground.rs::foreground_admission	test	9d23d46e84dacfbe126f63c9c10a29a96398889c84b4ce95f24dd2ce841485b9
 src/agent/loopback/foreground.rs::foreground_decision	test	7476ed0d220e5fcfee1f72ea6c05784c74650b520e375fcebd73519acafc2239
 src/agent/loopback/foreground.rs::foreground_delivery	test	01cff367b5a531045bc7c83d3fd459a9fd89062b0b3b3a326dd2e31b6bcd3002
+src/agent/loopback/foreground.rs::foreground_fuel	test	f0a176f748abdb61338f55c06378ae7794d6fc9fe0bba18d98b8a6a2c4bb8890
+src/agent/loopback/foreground.rs::fuel_child	-	ec3bb07a34d3243101d522da2cd9a24c7641925cbda66fea2acfd7d9021126fe
 src/agent/loopback/foreground.rs::isolated	-	c8e6e3bf9cdb1a6796ef73ac7cfe55acf20dbe0669b8ac1957c8e956affffabe
 src/agent/loopback/foreground.rs::join_visits	-	5aa8ca4e2b8e2b26444aa51ec399f663e99a9c609f13c5842ddca3d996964310
 src/agent/loopback/foreground.rs::mark	-	d2148225e6e35000753e8f44856f06df7e133b45a985d7140e100ff2369f7d28

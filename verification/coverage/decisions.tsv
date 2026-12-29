@@ -3169,6 +3169,20 @@ Coder.System.FailureSites.sites	L0	definition	mixed	Fixed name ordering encodes 
 Coder.System.FailureSites.stop	L1	theorem	mixed	Characterizes that truncation for any clean prefix and failed mark.
 Coder.System.FailureSites.superseded	L2	theorem	mixed	Connects regeneration of a view to stopping a route at stale fit while a fresh fit succeeds.
 Coder.System.FailureSites.witnesses	L3	theorem	mixed	Compares exact route prefixes and counts across view, session and delivery perturbations, not CLI runs.
+Coder.System.Fence.Accept	L2	predicate	integration	Admission tests the target incarnation, current writer, pending attempt and result payload.
+Coder.System.Fence.Address	L0	type	integration	Scope-local slot and incarnation identity independent of process number or attempt.
+Coder.System.Fence.Deliver	L3	relation	integration	A routed refusal stutters; accepted results perform a local acknowledgment under interleaving.
+Coder.System.Fence.Matches	L1	predicate	integration	A successful response must match the reservation in the current phase.
+Coder.System.Fence.Packet	L1	type	integration	Group a scoped return address, local lease, write attempt and acknowledgment.
+Coder.System.Fence.Packet.event	L0	definition	integration	Project a packet to the corresponding local result event.
+Coder.System.Fence.collision	L4	theorem	integration	Two concrete reachable writers have colliding local receipts; the scoped guard rejects misdelivery.
+Coder.System.Fence.consumes	L3	theorem	integration	Every accepted acknowledgment retires the attempt against every subsequent result in the same incarnation.
+Coder.System.Fence.exact_route	L3	theorem	integration	At a reachable writer the routing guard is equivalent to address agreement and an enabled acknowledgment.
+Coder.System.Fence.exclusive	L2	theorem	integration	Acceptance of one packet at two destinations forces equal slots and incarnations.
+Coder.System.Fence.family	L3	definition	integration	Compose independently addressed writer machines over disjoint logical sessions.
+Coder.System.Fence.isolate	L3	theorem	integration	A valid delivery preserves peer state and reachability, and refusal protects every slot.
+Coder.System.Fence.produced	L3	theorem	integration	Recover a preceding write of the exact held binding, with only inert events before delivery.
+Coder.System.Fence.total	L3	theorem	integration	Every packet has a decision for each reachable destination, including permitted non-stutters.
 Coder.System.Focus.Event	L1	type	integration	Names only the local operation to process, not its authorization or effect.
 Coder.System.Focus.Lease	L1	type	integration	Local window lock protocol: describe validation, owner notification or the CLI response, not browser scan state.
 Coder.System.Focus.Probe	L1	type	integration	Local window lock protocol: describe validation, owner notification or the CLI response, not browser scan state.
@@ -4025,6 +4039,37 @@ Coder.System.Observe.shown_bound	L2	theorem	mixed	Derives source and reader curs
 Coder.System.Observe.stop	L1	definition	mixed	One local shutdown update seals the link and closes the reader.
 Coder.System.Observe.sync	L3	definition	mixed	Carries producer retention loss into the stream snapshot reader.
 Coder.System.Observe.sync_safe	L2	theorem	mixed	Only needs snapshot acceptance or prior prefix for accuracy, independent of the loss bit.
+Coder.System.PartFuel.all_stamps	L2	theorem	integration	Any prefix completing preparation has exactly these summary settlement indices.
+Coder.System.PartFuel.asks_project	L1	theorem	integration	Selecting foreground admissions commutes with prefix projection even on parent failure.
+Coder.System.PartFuel.atSite	L1	definition	integration	Read the root visit identifiers with a selected site and outcome.
+Coder.System.PartFuel.charged	L3	theorem	integration	Join visit cutoffs to session-call and goal-unit conservation with a nonempty prior ledger allowed.
+Coder.System.PartFuel.child	L0	definition	integration	Select nested settlements under the first automatic compaction.
+Coder.System.PartFuel.children	L1	definition	integration	Schedule five compaction callbacks per chunk and the closing validation sequence.
+Coder.System.PartFuel.children_size	L1	theorem	integration	Count nested visits by structural recursion on chunk count.
+Coder.System.PartFuel.compact	L1	definition	integration	Group the initial measurement and children in one automatic-compaction block.
+Coder.System.PartFuel.finalView	L1	definition	integration	Finish the second answer at the turn limit.
+Coder.System.PartFuel.gap	L1	definition	integration	First answer and continuation into second preparation.
+Coder.System.PartFuel.ids	L1	definition	integration	Collect summary settlements and foreground send identities on this successful-response projection.
+Coder.System.PartFuel.ledger	L1	definition	integration	Fold normalized receipts over the lifetime accounting seed.
+Coder.System.PartFuel.limits	L2	theorem	integration	Characterize the two-turn live budget separately for successful completion and admission of each request.
+Coder.System.PartFuel.offset	L3	theorem	integration	When metering is complete the cache-aware suffix debit balances the lifetime ledger difference.
+Coder.System.PartFuel.pre	L1	definition	integration	First foreground preflight with a multi-part compaction.
+Coder.System.PartFuel.pre_quiet	L1	theorem	integration	No root request occurs in the first preparation sequence.
+Coder.System.PartFuel.pre_size	L1	theorem	integration	Compute the preflight length before the first root request.
+Coder.System.PartFuel.pre_stamps	L1	theorem	integration	The preparation phase settles every part exactly once in chunk order.
+Coder.System.PartFuel.queue	L0	definition	integration	Index the first handoff by the number of summary parts.
+Coder.System.PartFuel.quiet	L1	theorem	integration	Summary child requests never appear as foreground sends.
+Coder.System.PartFuel.quiet_take	L1	theorem	integration	Every prefix of a request-free list remains request-free.
+Coder.System.PartFuel.route	L1	definition	integration	Assemble a two-answer path with compaction and a fitting second measurement.
+Coder.System.PartFuel.row	L4	definition	integration	Project the compacted Full goal fixture to admission, handoff, ledger and output observations.
+Coder.System.PartFuel.run	L1	definition	integration	Apply the existing activation-admission rule at a chosen allowance.
+Coder.System.PartFuel.sends	L2	theorem	integration	Determine both admitted foreground sends at every activation cutoff.
+Coder.System.PartFuel.settled	L1	definition	integration	Select the IDs of reported compaction settlements.
+Coder.System.PartFuel.singleton	L1	theorem	integration	One-part layout agrees with the scripted interpreter summary.
+Coder.System.PartFuel.size	L2	theorem	integration	Relate the admitted prefix to the entire two-turn schedule and its fuel bound.
+Coder.System.PartFuel.stamps	L1	theorem	integration	Ordered settlement IDs increase by five visits for each successive part.
+Coder.System.PartFuel.units	L1	definition	integration	Sum only goal-eligible receipt amounts, not the pre-goal seed.
+Coder.System.PartFuel.witnesses	L4	theorem	integration	Two concrete near-bound routes distinguish an accepted Begin from an allocated second edit or send.
 Coder.System.PendingInputs.Blocked	L3	invariant	confirmed	Records exclusion of both ticket producers, all session sends and successful host callbacks for inhibited settled states.
 Coder.System.PendingInputs.Case	L0	type	first	Four scenario labels encode external inputs; they are not four behavioral witnesses.
 Coder.System.PendingInputs.Case.arrivals	L0	definition	first	Lookup of the ordered input list for each label, before running either engine.
@@ -4238,6 +4283,28 @@ Coder.System.ReceiptWriter.submit_keeps	L1	theorem	mixed	A submission preserves 
 Coder.System.ReceiptWriter.successful	L2	theorem	mixed	Recovers the registered owner and exact encoded bytes retained through any suffix after success.
 Coder.System.ReceiptWriter.write	L1	definition	mixed	Specializes one submission to immediate closure rather than a deferred finish.
 Coder.System.ReceiptWriter.written_iff	L1	theorem	mixed	Necessary and sufficient ordered conditions for one successful write verdict.
+Coder.System.Reconcile.Custody	L3	predicate	integration	External read-back correspondence requires the whole held record and a disk from the same reservation, not a preserved state fact.
+Coder.System.Reconcile.Opened	L3	relation	integration	Bundles a specific acquisition history and transition capabilities across Refresh and LockIdentity, not an invariant of all later states.
+Coder.System.Reconcile.Settled	L3	invariant	integration	Closed disk links exact billed usage, goal status, denial of unattended tickets and unique lineage entries across later loads.
+Coder.System.Reconcile.acquire	L3	theorem	integration	Derives a reload trace, old-key refusal and new writer transition from a consistent seed and distinct numerical key.
+Coder.System.Reconcile.alias_key	L2	theorem	integration	Shows a reset namespace can accept reused numeric coordinates through the lock evaluator; names alone provide no enduring fence.
+Coder.System.Reconcile.ambiguous	L3	theorem	integration	For a reachable reservation the same pending record yields equal billing but different goal statuses across two disk cuts when budget permits.
+Coder.System.Reconcile.capped	L3	theorem	integration	Uses the recovered transfer floor to distinguish a fresh lease close from a denied native and graph submission.
+Coder.System.Reconcile.down	L3	theorem	integration	Lifts any reachable held bridge node into a Lineage crash at the chosen modeled disk cut.
+Coder.System.Reconcile.event	L0	definition	integration	Erases desk-only events and translates the remaining foreground labels without a simulation claim.
+Coder.System.Reconcile.fresh_run	L3	theorem	integration	Pairs an admitted new visit with refusal of the prior run reply and one additional lifetime entry under the new writer.
+Coder.System.Reconcile.handoff	L4	theorem	integration	Connects the frozen uncertain writer across any suffix to a separately initialized, reloaded writer under explicit disk custody.
+Coder.System.Reconcile.load	L3	theorem	integration	Composes Reservation recovery, Lineage history and transfer consistency at each cut, including a second reload.
+Coder.System.Reconcile.partial_identity	L2	theorem	integration	A fixed normalized pending mutation retains generation and stamp yet changes the loader result and violates exact custody.
+Coder.System.Reconcile.read	L1	definition	integration	Invokes the existing loader on normalized persisted inputs only, with no agreement or persistence guarantee.
+Coder.System.Reconcile.reconcile	L3	theorem	integration	Relates independently supplied custody evidence to the exact loaded result and the matching projected crash history.
+Coder.System.Reconcile.reloaded	L1	definition	integration	Constructs the first refreshed writer snapshot in a fresh lock namespace; does not prove eligibility.
+Coder.System.Reconcile.repair_loss	L3	theorem	integration	Joins the journal repair-loss edge to the ordinary recovery result without another accounting entry or transcript change.
+Coder.System.Reconcile.reservation	L3	definition	integration	Simulates the restricted bridge alphabet into Reservation including stutters; direct ordinary text prevents this for general Lineage.
+Coder.System.Reconcile.source	L3	theorem	integration	Projects reachable held state into both children and recovers its full image, authorized visit, allocation basis and empty prior book.
+Coder.System.Reconcile.stable	L2	theorem	integration	The closed reader leaves the recovered disk unchanged under every finite sequence of later pending records.
+Coder.System.Reconcile.stopped	L3	theorem	integration	The stopped Lineage continuation can only recover again and keeps both disk and stamped book unchanged.
+Coder.System.Reconcile.witness	L4	theorem	integration	Exercises an uncertain retry through actual image load, stale-writer exclusion, cap refusal and alternative successful fresh run for both controller selectors.
 Coder.System.RecorderReplay.Probe	L1	type	mixed	Holds a proposed thread, name, payload and creation failure flag for the recorder adapter.
 Coder.System.RecorderReplay.Probe.request	L1	definition	mixed	Maps the thread and failure flags into an enabled writer request and owner spelling.
 Coder.System.RecorderReplay.a	L0	definition	mixed	Encodes the first fixed payload for the initial claim.
@@ -5799,6 +5866,7 @@ Coder.followups	L3	definition	uniform	Combines spending admission and agent stat
 Coder.foregroundAdmission	L4	definition	integration	Bind both row families to the same live Full callback clock.
 Coder.foregroundDecision	L4	definition	integration	Predict live continuation observations for both controllers including cap equality.
 Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and graph foreground histories for the six specified schedules.
+Coder.foregroundFuel	L4	definition	integration	Pair a completed and interrupted local Full goal for the real foreground replay.
 Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
 Coder.forkBilling	L2	definition	uniform	Folds pending and replayed receipts through duplicate suppression and report time filtering.
 Coder.forkCustody	L4	definition	integration	Predict branch custody observations on two controllers and four price and cap cases.

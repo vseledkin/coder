@@ -22,6 +22,7 @@ core agent::loopback::progress_clock sigilClock
 core agent::loopback::foreground::foreground_delivery foregroundDelivery
 core agent::loopback::foreground::foreground_admission foregroundAdmission
 core agent::loopback::foreground::foreground_decision foregroundDecision
+core agent::loopback::foreground::foreground_fuel foregroundFuel
 core agent::conformance::chat_effort_and_replay_follow_the_service_and_tagged_model
 reference agent::conformance::reference_parity_offline_model_catalog
 reference agent::conformance::reference_parity_pricing_and_rounding

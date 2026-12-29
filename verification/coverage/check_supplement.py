@@ -22,7 +22,7 @@ NAMES = set('lean-models verification-data guides journal reports unused-icons d
 PINS = {
     "@features": "1e46746acb43ebd5ef3a6b18782b1e9accbec21fabf1032a7437e6848334e582",
     "@guards": "b5de15b36039ac5636d2aa48546a20f0572b51e9f9202da7c8001a5dc2d77708",
-    "@includes": "218d6e482e9d210548c2b4fcbfe7d54097f3a250b692f3152aaa58a08000e7a2",
+    "@includes": "934731829810749dab1c5b99745bdd304bb6ad3d380b5a1c01481d25f812e4b1",
     "@selectors": "47015289f34aa8773dd5c211dfbe7081f2416356e44629a364983ce8c0d84da5",
     "@sources": "a77e5e40a47bbfe951f67c6c6ce287da8da886c16342d8965b1e583abb20a4ff",
     "agent-children": "072371287ba41b6fa02c69098892ebccd3dcbd744d5cdc34e56282bd6bfb518e",
@@ -44,7 +44,7 @@ PINS = {
     "instructions": "3a62cd4e744911f7cede01527e13e87d2c5f7f4276bd7964de06b664afc98361",
     "journal": "0d5b9f411fb94bda9a49d04c3f89795feeae81726a7305dc3bfff6b199520109",
     "journeys": "99e5f92e89306e7668d7138bd852a6eb9c6606c6d2b68daa5c9e8422b28cecb5",
-    "lean-models": "81bf181ca4ff2efdf1e9ce021133379fe4f45c788806ca05dd68b7716a5f6b07",
+    "lean-models": "c9e054caabf20824f96b3d078c0685d7e5e19e00ab66f9b66a7c687be2d84ecb",
     "lean-tools": "fb268adb69b54383c997e5fb52e3540f2de25a3c4a760222452690f318d6b5eb",
     "mcp-daemon": "e08049674d8dcc9e425e3e709d9b9636163e5ab647e2b449de503f678852828d",
     "project": "33d7d5823343597a7124ba678fcf78dc344611fe32fcf5c56fdb6b4c5d83d061",

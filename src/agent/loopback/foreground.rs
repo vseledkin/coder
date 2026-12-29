@@ -1821,3 +1821,439 @@ fn replay(capture: Capture) {
     }
     crate::receipts::observe("foregroundDelivery.json", &rows);
 }
+
+// A real prior reply supplies enough history to spend the normal visit budget.
+fn fuel_child(parts: usize) -> Vec<u64> {
+    assert!(matches!(parts, 42 | 46));
+    let home = PathBuf::from(env::var_os("CODER_HOME").unwrap())
+        .canonicalize()
+        .unwrap();
+    assert!(env::current_dir().unwrap().canonicalize().unwrap() == home);
+    assert!(fs::read_dir(&home).unwrap().next().is_none());
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let cfg = json!({"provider":"openai-responses","api_base":format!("http://{}",server.server_addr()),
+        "auth":"none","model":"local","stream":false,"session_titles":"off","project_instructions":false,
+        "context_window":262144,"request_max_retries":0,"compaction":{"enabled":true,"keep_recent_tokens":1},
+        "pricing_per_token":{"per_million":[1,1,1,1],"long_above":4096,"long":[2,1,1,1]}});
+    fs::File::create_new("config.json")
+        .unwrap()
+        .write_all(cfg.to_string().as_bytes())
+        .unwrap();
+    fs::File::create_new("coder.sgl")
+        .unwrap()
+        .write_all(include_bytes!("../../../benchmarks/sigil/coder.sgl"))
+        .unwrap();
+    let run = thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            let dispatch = |args: &[&str]| {
+                let cli = crate::Cli::try_parse_from(args.iter().copied()).unwrap();
+                assert!(crate::dispatch(cli).unwrap() == ExitCode::SUCCESS);
+            };
+            dispatch(&[
+                "coder",
+                "--plain",
+                "--no-bash",
+                "--context-policy",
+                "full",
+                "-p",
+                "seed",
+            ]);
+            LOG.set(Some(Trace {
+                events: Vec::with_capacity(600),
+                ..Default::default()
+            }));
+            dispatch(&[
+                "coder",
+                "--plain",
+                "--no-bash",
+                "--continue",
+                "--context-policy",
+                "full",
+                "--session-program",
+                "coder.sgl",
+                "--max-turns",
+                "2",
+                "--timeout-s",
+                "45",
+            ]);
+            LOG.take().unwrap()
+        })
+        .unwrap();
+
+    // A rising price break, not an explicit compaction threshold, partitions
+    // history into (4096 - 2048) * 4 bytes. Use distinguishable ASCII blocks.
+    let seed = (0..parts - 1)
+        .map(|i| format!("{i:02}").repeat(4096))
+        .collect::<String>()
+        + "end";
+    let prior = format!("[User]: seed\n\n[Assistant]: {seed}");
+    let offers = json!([
+        {"type":"function","name":"get_goal","description":"Read the user's session objective, status, elapsed time, usage and remaining token budget.","strict":false,
+        "parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}},
+        {"type":"function","name":"update_goal","description":"End goal work. First tell the user the result. Complete only after verifying the entire objective. Blocked requires the same blocker on three consecutive goal turns and no safe progress possible. Pause only if the user explicitly asks. Never stop merely because the task is difficult.","strict":false,
+        "parameters":{"type":"object","properties":{"status":{"type":"string","enum":["complete","blocked","paused"]}},"required":["status"],"additionalProperties":false}}
+    ]);
+    let input = |role: &str, text: &str| json!({"type":"message","role":role,"content":[{"type":"input_text","text":text}]});
+    let opening = input(
+        "user",
+        "Pursue this session goal: verify the ledger\n\nKeep the full objective intact. Verify each requirement against current evidence before calling update_goal with status complete. Report concrete progress; unfinished work continues automatically. Use get_goal after compaction. Only use blocked after the same unavoidable blocker persists for three consecutive goal turns. Explain the outcome before updating status. Token budget: 2000; remaining: 2000.",
+    );
+    let reminder = format!(
+        "[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. Token budget: 2000; remaining: {}.",
+        2000 - 27 * (parts + 1)
+    );
+    let mut notes = vec![];
+    let mut main = Vec::<Value>::new();
+    let mut hashes = Vec::new();
+    let mut sid = None;
+    let start = Instant::now();
+    while !run.is_finished() {
+        assert!(start.elapsed() < Duration::from_secs(55));
+        let Some(mut req) = server.recv_timeout(Duration::from_millis(10)).unwrap() else {
+            continue;
+        };
+        assert_eq!(req.method(), &tiny_http::Method::Post);
+        assert_eq!(req.url(), "/responses");
+        let id = req
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("session_id"))
+            .unwrap();
+        let id = uuid::Uuid::parse_str(id.value.as_str()).unwrap();
+        assert!(*sid.get_or_insert(id) == id);
+        assert!(!req.headers().iter().any(|h| h.field.equiv("authorization")));
+        let mut raw = vec![];
+        req.as_reader().read_to_end(&mut raw).unwrap();
+        let b: Value = serde_json::from_slice(&raw).unwrap();
+        hashes.push(crate::session::hex(&Sha256::digest(&raw)));
+        assert!(
+            b["prompt_cache_key"] == id.simple().to_string()
+                && b["model"] == "local"
+                && b["stream"] == false
+                && b["store"] == false
+        );
+        let output = if hashes.len() == 1 {
+            assert!(b["tools"] == json!([]) && b["input"] == json!([input("user", "seed")]));
+            json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":seed}]})
+        } else if b["tools"] == json!([]) {
+            let i = notes.len();
+            assert!(
+                i < parts && main.is_empty() && b["max_output_tokens"].as_u64().unwrap() >= 256
+            );
+            let chunk = &prior[8192 * i..prior.len().min(8192 * (i + 1))];
+            let task = b["input"][0]["content"][0]["text"].as_str().unwrap();
+            assert!(task.starts_with(&format!("<conversation>\n{chunk}\n</conversation>\n\nSummarize this part of the conversation.\nProduce a concise checkpoint")));
+            assert!(b["input"] == json!([input("user", task)]));
+            notes.push(format!("part {i}"));
+            json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":notes[i]}]})
+        } else {
+            assert!(notes.len() == parts && main.len() < 2 && b["tools"] == offers);
+            let compacted = format!(
+                "The conversation history before this point was compacted into the following summary:\n\n<summary>\n{}\n</summary>",
+                notes.join("\n\n")
+            );
+            let mut expected = vec![input("user", &compacted), opening.clone()];
+            if let Some(first) = main.first() {
+                assert!(first["instructions"] == b["instructions"] && first["tools"] == b["tools"]);
+                expected.extend([message(1), input("developer", &reminder)]);
+            }
+            assert!(b["input"] == json!(expected) && wire_items(&State::read()) == expected);
+            main.push(b);
+            message(main.len())
+        };
+        let reply = json!({"status":"completed","output":[output],"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7}});
+        req.respond(
+            Response::from_string(reply.to_string())
+                .with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
+        )
+        .unwrap();
+    }
+    let trace = run.join().unwrap();
+    assert!(server.try_recv().unwrap().is_none());
+    let report = trace.report.as_ref().unwrap();
+    let cut = report["exit"] == "ActivationLimit";
+    assert_eq!(cut, parts == 46);
+    assert!(cut || report["exit"] == "success");
+    assert_eq!(report.get("output").is_none(), cut);
+    assert_eq!(
+        report["summary"],
+        json!({"sent":parts,"reported":parts,"archives":1})
+    );
+    assert_eq!(report["calls"], main.len());
+    assert_eq!(main.len(), if cut { 1 } else { 2 });
+    let visits = report["visits"].as_array().unwrap();
+    assert_eq!(visits.len(), if cut { 256 } else { 254 });
+    let mut stack = Vec::<usize>::new();
+    let mut next = 1;
+    let mut handoff = vec![];
+    let mut posts = vec![];
+    let mut begins = vec![];
+    for (i, e) in trace.events.iter().enumerate() {
+        assert_eq!(e.seq, i as u64 + 1);
+        match e.point {
+            Running | Returned => {
+                let v = &visits[e.id - 1];
+                assert!(v["id"] == e.id && v["frame"] == e.frame && v["outcome"] != "failed");
+                assert_eq!(
+                    e.site,
+                    site(v["agent"].as_str().unwrap(), v["site"].as_str().unwrap())
+                );
+                // Older foreground aliases do not name the compaction work sites.
+                if e.site == 0 {
+                    assert!(v["agent"] == "CompactContext" && e.frame == 7);
+                    assert!(matches!(
+                        v["site"].as_str().unwrap(),
+                        "plan"
+                            | "check"
+                            | "chunk"
+                            | "admit"
+                            | "send"
+                            | "settle"
+                            | "append"
+                            | "validate"
+                            | "commit"
+                    ));
+                }
+                if e.point == Running {
+                    assert_eq!(e.id, next);
+                    next += 1;
+                    assert_eq!(e.frame, stack.last().copied().unwrap_or(0));
+                    stack.push(e.id);
+                } else {
+                    assert_eq!(stack.pop(), Some(e.id));
+                }
+            }
+            Failed => panic!("fuel rejection has no allocated visit here"),
+            GraphExit => assert!(stack.is_empty() && e.result == u64::from(!cut)),
+            _ => {
+                let id = *stack.last().unwrap();
+                let s = e.state.as_ref().unwrap();
+                assert!(Some(s.provider) == sid);
+                match e.point {
+                    Begin => {
+                        assert!(
+                            visits[id - 1]["site"] == "turn"
+                                && visits[id - 1]["outcome"] == "ready"
+                        );
+                        begins.push(id);
+                    }
+                    Send => {
+                        assert!(visits[id - 1]["site"] == "ask");
+                        assert!(main[posts.len()]["input"] == json!(wire_items(s)));
+                        posts.push(id);
+                    }
+                    Deliver | Consider | Saved | Delivered => {
+                        assert!(
+                            visits[id - 1]["site"] == "queue"
+                                && visits[id - 1]["outcome"] == "delivered"
+                        );
+                        handoff.push((id, e.point));
+                    }
+                    Declined | Skipped => panic!("last turn must bypass the callback"),
+                    _ => (),
+                }
+            }
+        }
+    }
+    assert!(stack.is_empty() && next == visits.len() + 1);
+    let q = 25 + 5 * parts;
+    assert_eq!(
+        handoff,
+        [Deliver, Consider, Saved, Delivered].map(|p| (q, p))
+    );
+    assert_eq!(begins, [2, q + 1]);
+    assert!(visits[q - 2]["site"] == "final" && visits[q - 2]["outcome"] == "ready");
+    assert_eq!(posts.len(), main.len());
+    assert_eq!(posts[0], q - 7);
+    if !cut {
+        assert_eq!(posts[1], q + 12);
+        assert!(visits[253]["site"] == "queue" && visits[253]["outcome"] == "done");
+    }
+    let end = State::read();
+    let usage: Vec<_> = end
+        .journal
+        .iter()
+        .filter(|e| e["type"] == "usage")
+        .collect();
+    let requests: Vec<_> = end
+        .transport
+        .iter()
+        .filter(|e| e["kind"] == "request")
+        .collect();
+    assert_eq!(usage.len(), hashes.len());
+    assert_eq!(requests.len(), hashes.len());
+    let mut ids = std::collections::HashSet::new();
+    for (i, (u, r)) in usage.iter().zip(requests).enumerate() {
+        assert!(r["sha"] == hashes[i] && r["n"] == i + 1 && u["request"] == r["n"]);
+        assert_eq!(u["purpose"] == "compaction", (1..=parts).contains(&i));
+        let id = u["billing_id"].as_str().unwrap();
+        assert!(!id.is_empty() && ids.insert(id));
+        assert!(
+            u["input_tokens"] == 100
+                && u["cached_tokens"] == 80
+                && u["cache_write_tokens"] == 5
+                && u["output_tokens"] == 7
+        );
+    }
+    let m = &end.meta;
+    assert!(
+        m["last_billing_id"] == usage.last().unwrap()["billing_id"]
+            && m["model_calls"] == usage.len()
+    );
+    assert!(m["turn"] == main.len() + 1 && m["summary_submission"].is_null());
+    assert!(
+        m["economics"]["summary_calls"] == parts
+            && m["economics"]["compacted"] == 1
+            && m["usage_complete"] == true
+    );
+    assert!(m["bash_calls"] == 0 && m["tool_calls"] == 0 && end.count("goal_continuation") == 1);
+    let units = m["thread_goal"]["tokens_used"].as_u64().unwrap();
+    assert!(m["thread_goal"]["status"] == "paused" && units == 27 * (usage.len() as u64 - 1));
+    let [exit, result] = end.journal.last_chunk::<2>().unwrap();
+    assert!(
+        exit["type"] == "sigil_graph"
+            && exit["revision"] == crate::program::FULL_REVISION
+            && exit["exit"] == report["exit"]
+            && result["type"] == "result"
+    );
+    for k in [
+        "turn",
+        "model_calls",
+        "input_tokens",
+        "cached_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "economics_checksum",
+    ] {
+        assert!(!m[k].is_null() && m[k] == result["usage"][k]);
+    }
+    if cut {
+        assert!(
+            result["status"] == "error"
+                && result["summary"] == "Coder graph failed: ActivationLimit"
+        );
+    } else {
+        assert!(
+            result["status"] == "done"
+                && report["output"]["answer"] == "section 2 checked"
+                && result["summary"] == report["output"]["answer"]
+        );
+    }
+    let saved = trace
+        .events
+        .iter()
+        .find(|e| e.point == Saved)
+        .unwrap()
+        .state
+        .as_ref()
+        .unwrap();
+    let second = trace
+        .events
+        .iter()
+        .filter(|e| e.point == Begin)
+        .nth(1)
+        .unwrap()
+        .state
+        .as_ref()
+        .unwrap();
+    assert!(
+        saved.items == second.items
+            && saved.journal == second.journal
+            && saved.meta["generation"] == second.meta["generation"]
+    );
+    let mut delivered = main[0]["input"].as_array().unwrap().clone();
+    delivered.extend([message(1), input("developer", &reminder)]);
+    assert!(
+        wire_items(saved) == delivered
+            && saved.count("goal_continuation") == 1
+            && saved.count("usage") == parts as u64 + 2
+    );
+    let messages: Vec<Value> =
+        serde_json::from_slice(&fs::read(end.dir.join("messages.json")).unwrap()).unwrap();
+    assert!(
+        messages.len() == 2
+            && messages[0]["text"] == "seed"
+            && messages[1]["recall_text"] == "/goal --budget 2000 verify the ledger"
+    );
+    assert!(messages[1]["text"] == opening["content"][0]["text"]);
+    if !cut {
+        delivered.push(message(2));
+    }
+    assert!(wire_items(&end) == delivered && end.count("model_call") == 1 + main.len() as u64);
+    assert!(
+        end.count("sigil_graph") == 1 && end.count("compaction") == 1 && end.count("result") == 2
+    );
+    vec![
+        notes.len() as u64,
+        visits.len() as u64,
+        cut.into(),
+        report.get("output").is_some().into(),
+        handoff[3].0 as u64,
+        begins[1] as u64,
+        posts[0] as u64,
+        posts.get(1).copied().unwrap_or(0) as u64,
+        saved.items.len() as u64,
+        main[0]["tools"].as_array().unwrap().len() as u64,
+        main.len() as u64,
+        end.count("goal_continuation"),
+        end.count("model_call"),
+        usage.len() as u64,
+        units,
+        (result["status"] == "error").into(),
+    ]
+}
+
+#[test]
+fn foreground_fuel() {
+    const SELECT: &str = "CODER_TEST_FOREGROUND_FUEL";
+    let args = [
+        "--exact",
+        "agent::loopback::foreground::foreground_fuel",
+        "--nocapture",
+    ];
+    if let Ok(value) = env::var(SELECT) {
+        assert!(
+            env::args_os()
+                .skip(1)
+                .eq(args.map(std::ffi::OsString::from))
+        );
+        let row = fuel_child(value.parse().unwrap());
+        serde_json::to_writer(fs::File::create_new("fuel.json").unwrap(), &row).unwrap();
+        return;
+    }
+    let mut rows = vec![];
+    for n in [42_u64, 46] {
+        let root = tempfile::tempdir().unwrap();
+        let mut child = Command::new(env::current_exe().unwrap())
+            .args(args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root.path())
+            .env("CODER_HOME", root.path())
+            .env("TMPDIR", root.path())
+            .env(SELECT, n.to_string())
+            .current_dir(root.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        writeln!(
+            child.stdin.take().unwrap(),
+            "/goal --budget 2000 verify the ledger"
+        )
+        .unwrap();
+        let Some(status) = child.wait_timeout(Duration::from_secs(65)).unwrap() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("fuel child timeout")
+        };
+        assert!(status.success());
+        let row: Vec<u64> =
+            serde_json::from_slice(&fs::read(root.path().join("fuel.json")).unwrap()).unwrap();
+        assert_eq!((row[0], row.len()), (n, 16));
+        rows.push(row);
+    }
+    crate::receipts::observe("foregroundFuel.json", &rows);
+}

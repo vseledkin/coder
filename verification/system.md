@@ -985,3 +985,51 @@ prompt, tool offers, the actual billing ID and timestamp, pending deletion
 and unchanged journal on reopen. Neither fixture tests cancellation between
 receipt and persistence, recovery after loss of the lock, arbitrary prior
 usage, asynchronous retries, or whether the provider billed an aborted POST.
+
+### Multipart visit exhaustion
+
+[PartFuel](Coder/System/PartFuel.lean) builds the Full route for two ordinary
+answers after a successful automatic compaction. With `p` parts, the first
+queue is visit `25 + 5p`. The two sends are seven visits earlier and twelve
+visits later. `sends` derives both positions from the admitted prefix, even
+if the interpreter runs out of visits during a nested call. The complete
+route needs `44 + 5p` visits. At the live two-turn allowance of 256 visits,
+42 parts fit; 43 still admit both sends but not a complete route. With 44–47
+parts only the first send fits. These are **visit** limits, not token limits.
+
+[PartBill](Coder/System/PartBill.lean) derives the ordered summary settlement
+IDs after preparation and joins them to the admitted sends. When each such
+reply is posted, `charged` conserves lifetime calls and, for complete usage,
+cache-adjusted units **since** the pre-goal seed. An accepted Begin is not a
+charge. [PartReplay](Coder/System/PartReplay.lean) predicts `foregroundFuel`
+for `agent::loopback::foreground::foreground_fuel` with 20 negative controls:
+
+| Parts | First queue | Second Begin | Main sends | Lifetime charges | Goal units | Result |
+|---:|---:|---:|---|---:|---:|---|
+| 42 | 235 | 236 | 228, 247 | 45 | 1,188 | queue done at 254 |
+| 46 | 255 | 256 | 248 | 48 | 1,269 | edit 257 not allocated |
+
+The Rust test creates the seed over local HTTP, checks chunk text, offers,
+request order, saved reminder, usage identities and final status. Both runs
+park the goal. This is an approved no-shell graph, with synthetic measured
+usage and a fitting second measurement. No general claim about selection of
+chunks, interrupted settlements, provider usage accuracy or native parity.
+
+### Recovery custody and acknowledgment routing
+
+[Reconcile](Coder/System/Reconcile.lean) projects a held singleton goal update
+from the writer to reservation and lineage. Under `Custody`, the pending
+image and disk belong to that same reservation. `reconcile` and `repair_loss`
+recover one stamped logical debit and repair its journal. `handoff` keeps the
+uncertain old writer frozen: its last confirmed snapshot is not the recovered
+ledger. A **separate** acquisition needs exclusive reopen custody and a
+fresh writer identity. This does not prove storage durability or add a retry
+transition to an uncertain writer.
+
+[Fence](Coder/System/Fence.lean) shows why the distinction matters: `collision`
+constructs reachable writers with the same local key, attempt and receipt.
+The routing guard checks a slot and incarnation in addition to the local
+write. `produced`, `consumes`, `isolate` and `total` link acceptance to the
+preceding write, reject reuse of the attempt, and leave peers unchanged.
+This is a model contract assuming independently owned slots and trustworthy
+origin binding, **not** a Rust wire format or a replay of acknowledgment loss.

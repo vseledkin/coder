@@ -195,6 +195,10 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/agent.rs::reserve", "-", "System.WriterStop.frozen", "writerDispatch"),
   ("src/session.rs::Session::account", "-", "System.WriterStop.stop", "writerDispatch"),
   ("src/session/shared.rs::Session::idle", "-", "System.WriterStop.histories", "writerDispatch"),
+  ("crates/sigil-runtime/src/lib.rs::Run < \\'a , \\'_ >::invoke", "-", "System.PartFuel.size", "foregroundFuel"),
+  ("crates/sigil-runtime/src/text.rs::execute_observed", "-", "System.PartFuel.limits", "foregroundFuel"),
+  ("src/agent/loopback.rs::run_session", "-", "System.PartFuel.witnesses", "foregroundFuel"),
+  ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.PartFuel.charged", "foregroundFuel"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
