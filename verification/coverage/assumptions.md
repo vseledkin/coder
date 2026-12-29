@@ -6,14 +6,14 @@ conditions under which a claim can be used, not extra Lean axioms or a new
 support decision. The profile review includes local permission, feed, delegated agent,
 gateway, helper and Copilot recovery SDK decisions. The integrated
 `profiles.tsv` digest (SHA-256) is
-`140c2e786ba17ffd50e133072623ce6d969995e55e6fc2e2895658c183c04adc`.
+`002518bb64e4330509cd9c0ad8befafe852a04cfbda5a44229ac78614c42bb5b`.
 
 ## Reading a claim
 
 1. Look up the exact profile ID, status, selection, outcome and source ranges
    in `profiles.tsv`. Split `assumptions` on commas. Each token joins to one
    `scope=profile` row by `key`. Its `profiles` field lists the exact reverse
-   links, sorted by ID. There are 22 such keys and 506 links across 267 rows,
+   links, sorted by ID. There are 22 such keys and 587 links across 312 rows,
    including rejected and unreviewed rows. These are direct annotations, not
    a transitive dependency analysis. Follow other boundaries actually entered.
 2. Consider all 12 `scope=global` rows (`profiles=*`) for **every** profile,

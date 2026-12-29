@@ -1,9 +1,9 @@
 # 01.2 — reviewed launch profiles (profiles-v1)
 
-[profiles.tsv](profiles.tsv) records **267 selections** in eleven families:
-**138 supported**, **125 rejected**, **4 unreviewed**. This is source review,
-not runtime certification. The 24 additional selections distinguish local decisions from
-four broader outcomes that remain unreviewed.
+[profiles.tsv](profiles.tsv) records **312 selections** in eleven families:
+**162 supported**, **146 rejected**, **4 unreviewed**. This is source review,
+not runtime certification. Local decisions are distinct from the four broader
+outcomes that remain unreviewed.
 
 From the checkout root, with Python 3.11+:
 
@@ -147,6 +147,37 @@ assuming the respective SDK. `voice.multi-map` covers manifest declarations
 only. CPU and automatic helper options are runtime selections, not Cargo
 features or guarantees that backend initialization succeeds.
 
+## Additional local entry points
+
+* `plan-work` replays numeric scenarios without worker dispatch. Refusing a
+  settlement inside replay is not refusing to parse the input. `models` has a
+  separate sync/metadata conflict. `check` uses a restricted command and a
+  local stream test, neither of which decides provider compatibility.
+* The checkout viewer has its own parser before browser or relay admission.
+  `benchmark-scope` and `benchmark-sigil-overhead` select different local
+  fixtures from the default benchmark. No completed measurement is implied.
+* Standalone `mcp add` stores a server specification, not a broker grant
+  or a running tool. `trust` and `untrust` record project policy. Excluding
+  project roots from `skills` need not prevent listing personal skills.
+* Empty interactive `/branch` and `/fork` differ from CLI `--fork` with no
+  prior selection. A successful branch constructs a new record; the source
+  of route settings need not be the active override.
+* For Ctrl-V in a normal native chat, Linux tests a **nonempty** Wayland
+  variable. Failed type listing can try the next helper; failure of the
+  selected PNG transfer cannot. macOS attempts TIFF only after a successful
+  empty PNG capture. Scope's Linux check instead tests display **presence**.
+  Explicit `/copy` also tests presence, not nonemptiness; an SSH marker
+  selects terminal output even when the value is empty.
+  These are local dispatch rules, not a clipboard, display or upload result.
+  No Bash grant is needed for the selected key handler; platform helpers are
+  external processes, not provider tools. Assume trusted helper resolution,
+  staging and responses where specified.
+* `update` can return guidance without invoking Cargo. Reaching the signed
+  copy branch assumes earlier checks passed, including the license report.
+  The root depends on `scope-window`, but the local-manifest allowlist in
+  `dist.py` omits it. A source-null package with that distinct manifest is
+  refused. Review actual report inputs before inferring archive feasibility.
+
 ## Checker and change review
 
 [check_profiles.py](check_profiles.py) declares required IDs and statuses
@@ -157,10 +188,11 @@ The fixed family digests bind all fields and the text of **every** cited range.
 The checker never updates pins. Review changed source, anchors, classifications
 and required IDs before separately changing the affected constants.
 
-`--probe` expects the exact diagnostic for each of 107 in-memory mutations,
+`--probe` expects the exact diagnostic for each of 128 in-memory mutations,
 including both promotions of each open question, altered delegation, and source
 changes that leave primary markers intact. It clears mutated source caches and
-rechecks the original rows. Uncited callees and new entry points can still
-change undetected. These controls do not establish completeness, a Lean proof
+rechecks the original rows. A separate pin covers the top-level CLI declarations and dispatch
+(`src/main.rs:74-627`) and invocation decisions. It does not cover new binaries,
+nested commands or uncited callees, or classify every action. These controls do not establish completeness, a Lean proof
 or runtime conformance. Review [trust links](assumptions.md) and
 [resource links](resources.md) separately when changing profiles.

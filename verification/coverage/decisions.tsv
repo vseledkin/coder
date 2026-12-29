@@ -2641,6 +2641,9 @@ Coder.System.Admission.sent	L1	definition	integration	Advance physical attempts 
 Coder.System.Admission.settle	L3	definition	integration	Connect a granted logical ticket to the matching post independently of rejected physical attempts.
 Coder.System.Admission.start	L2	theorem	integration	Relate settled tickets and the latest billed physical marker at a reachable boundary.
 Coder.System.Admission.turns	L3	definition	integration	Compare native and graph admission, retry and continuation order through successful scripts.
+Coder.System.AfterCut.commit	L3	theorem	integration	Prove the reacquired holder posts exactly the third charge on admission or releases without a change.
+Coder.System.AfterCut.gate_after	L3	theorem	integration	Combine saved completion, projected spend and reset admission across every crash cut.
+Coder.System.AfterCut.reset_ticket	L2	theorem	integration	Derive first-ticket eligibility and compare controllers on reset.
 Coder.System.Attempts.Evaluator	L1	type	first	Local evaluator interface for one machine: exact one-step answers and decidable pre-state permission.
 Coder.System.Attempts.Linked	L1	invariant	first	Pure adjacency and endpoint invariant of a local log, parameterized by no Machine, permission predicate or second subsystem.
 Coder.System.Attempts.Observation	L1	type	first	Local record of one proposal and its endpoints. Sound supplies its semantic conditions.
@@ -3048,6 +3051,11 @@ Coder.System.Custody.no_alias	L1	theorem	mixed	Derives pairwise key separation a
 Coder.System.Custody.produce	L3	theorem	mixed	Turns an inventory binding into a valid first write preserved through later writer events.
 Coder.System.Custody.provenance	L3	theorem	mixed	Uses checked inventory membership and writer history to identify the successful creator and immutable bytes.
 Coder.System.Custody.single	L1	theorem	mixed	Unique second coordinates force the same registered owner in one table.
+Coder.System.CutReplay.again	L1	definition	integration	Use a new run and the third measured reply for explicit restart.
+Coder.System.CutReplay.desk	L1	definition	integration	Construct the reloaded writer after the second crash.
+Coder.System.CutReplay.history	L4	theorem	integration	Witness an admitted third call or completion refusal, a subsequent refusal and missing-price cap denial.
+Coder.System.CutReplay.ledger	L0	definition	integration	Name the consumed logical visits rather than billing IDs.
+Coder.System.CutReplay.rows	L4	definition	integration	Project the three interruption and repeated-open schedules including the held third request.
 Coder.System.Decision.Outcome	L0	type	integration	Represent decision branches and encode saved goal status.
 Coder.System.Decision.boundary	L3	definition	integration	Project one host decision with attempt and reminder counters.
 Coder.System.Decision.checked	L1	definition	integration	Identify branches which invoked the spending policy.
@@ -4450,6 +4458,15 @@ Coder.System.Recovery.snapshot	L0	definition	second	Serializes disk fields and c
 Coder.System.Recovery.tail	L1	definition	second	Constructs a single journal checkpoint with a supplied saved flag, not a merge or a recovery proof.
 Coder.System.Recovery.usage_once	L3	theorem	confirmed	Matches recovered goal debit with one accounting record and the billing meter knowledge bit.
 Coder.System.Recovery.witnesses	L4	theorem	second	The foreground fixture actually reaches an admitted pending call and exercises two interruption and reopen paths with contrasting paused and complete statuses.
+Coder.System.Reentry.Spent	L2	invariant	integration	Require closed turn and exhausted delivery and finalization tokens together.
+Coder.System.Reentry.Try	L1	type	integration	Distinguish private handle attempts without a new turn producer.
+Coder.System.Reentry.apply	L1	definition	integration	Record successes and invalid outcomes including failed direct asks.
+Coder.System.Reentry.attempt	L1	definition	integration	Preserve the actual next host even after an invalid delivery.
+Coder.System.Reentry.challenges	L4	theorem	integration	Exercise the delivery suffix after success, wrong index or cancellation, contrasting wrong value type.
+Coder.System.Reentry.consume	L2	theorem	integration	Include wrong index, cancellation, scope limits and success in consumption.
+Coder.System.Reentry.dead	L2	theorem	integration	Show each private attempt fails after consumption.
+Coder.System.Reentry.single	L3	theorem	integration	Join actual pending reply, input sampling, protected spend, gate and private frame decision.
+Coder.System.Reentry.suffix	L2	theorem	integration	Prove repeated invalid attempts cannot restore the slot.
 Coder.System.Refinement	L3	type	confirmed	Requires reachable-step simulation between machines, matching observations and backward permission transfer even for silent steps.
 Coder.System.Refinement.compose	L3	definition	confirmed	Chains two simulations through reachable middle states while composing observations, silence and permission transfer.
 Coder.System.Refinement.dispatch	L3	theorem	confirmed	Derives concrete pre-state permission from simulation and abstract safety, including the silent branch.
@@ -6082,6 +6099,7 @@ Coder.markedProjection	L1	definition	uniform	Tests note acceptance on individual
 Coder.milestoneBudget	L0	definition	uniform	Tabulates division for example totals and prompt counts.
 Coder.milestoneGrades	L1	definition	uniform	Exports the local grading examples without modeling coordinator execution.
 Coder.mixedRecovery	L4	definition	mixed	Enumerates the staged mixed recovery profile for both controller labels and three loss cuts.
+Coder.mixedRestart	L4	definition	integration	Compare explicit restart outcomes for each real controller and cut.
 Coder.mixedRuntime	L2	definition	integration	Project runtime callbacks for each interpreter allowance and a large-limit control.
 Coder.modelSwitch	L3	definition	uniform	Feeds live discovery membership into route selection and examines credential use and session content after switching.
 Coder.nativePolicies	L1	definition	uniform	Exports modeled first, economic and hybrid choices rather than network or checkpoint histories.

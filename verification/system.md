@@ -1103,6 +1103,58 @@ still settle. This does **not** establish that Rust samples every coordinate
 or authenticates the enrollment. The positive live fixture is not evidence
 of rejection for all nineteen model-only changes.
 
+### Explicit resume after a crash between replies and publication
+
+[AfterCut](Coder/System/AfterCut.lean) asks whether a **new command** can
+spend the next ticket after recovering the second reply. For any held pair
+whose live outcome would be complete, `gate_after` proves that on reset
+both controllers agree: admission requires an uncommitted completion and
+an allowing policy on the recovered **lifetime** spend. A committed outcome
+remains complete. This is not a rule for missing usage or an exhausted
+budget. `commit` takes the current holder of the reloaded snapshot. A
+successful lease operation releases it even when the command is denied.
+Only admission records the supplied third reply. The run-local counter starts
+over, but the lifetime count, models, charged amounts and objective usage do not.
+
+[CutReplay](Coder/System/CutReplay.lean) compares the actual restart outcomes
+at three crash points on each controller. The Rust owner is
+[`agent::tool_cut::goal::mixed::mixed_restart`](../src/agent/tool_cut/goal/mixed.rs)
+(`mixedRestart`). Each history uses one disposable home and server from first
+submission to last refusal. Two clean opens, with no unattended POST, precede
+explicit `/goal resume` commands. At reservation or result persistence, usage
+is 55 and the goal is paused. A new request includes the recovered five-item
+prefix and 45 units remaining. Its measured reply adds 29 units; another resume
+is refused. At the metadata debit the goal stays complete, even when the
+session marker says running. Neither command sends. A pending-only repair
+has no live request number on the repaired usage event; a recovered debit
+receipt keeps request 2. Billing identity and request attribution are distinct.
+
+`CutReplay.history` also rejects **all** spending caps on this unpriced
+fixture, a model conclusion separate from the uncapped restart replay.
+The logical lease step abstracts successful persistence and a returned
+third response. These cuts are not tests of arbitrary storage loss, network
+ambiguity, or evidence that a reported completion is true.
+
+### Reentry after consuming a finalized view
+
+[Reentry](Coder/System/Reentry.lean) connects settlement, queue sampling,
+ledger protection and the logical activation budget to the private Full
+frame for the same turn. `single` derives an exact delivery condition and
+an ordered callback trace for a successful ask. The frame is the canonical
+one for that call count, not arbitrary host memory. `Handles.through_prefix`
+produces these frames on the reviewed text path. The queue check is a
+sample, not atomic with physical dispatch.
+
+`consume`, `suffix` and `challenges` cover unsuccessful paths as well.
+After a sealed frame receives a session value, even a wrong index consumes
+the slot. A wrong value **variant** fails before consumption. Between
+consumption and another turn, no finite sequence of seal, queue or send
+attempts can resurrect the slot even with another state supplied to queue.
+The real interpreter stops on invalid operations; the longer adversarial
+suffix is a model test, not a successful script or a cross-host guarantee.
+See `privateHandles`, `deliveryWindow` and `channelSample` for separate
+interpreter, runtime and input observations.
+
 ### Rust receipt integrity before replay
 
 The [implementation gate](check.sh) checks that core output slots are empty,

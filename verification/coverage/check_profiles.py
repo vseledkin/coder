@@ -14,10 +14,13 @@ HEADER = 'id status platform host controller provider features permission select
 # Per family: supported, explicitly rejected, unreviewed.
 REQUIRED = {
     'native': (
-        'tui plain grant pipe revoke trust print print-agent resume task task-agent task-zero goal context context-mix '
-        'plain-restore pipe-switch pipe-revoke tools tools-print goal-agent gateway-switch plain-manual trust-cancel',
-        'locked plain-tools blank conflict fork auth busy cap hook '
-        'mismatch suppress flags tools-write tools-remove tools-text goal-mixed goal-stopped manual-off busy-tools',
+        'tui plain grant pipe revoke trust print print-agent resume task task-agent task-zero goal '
+        'context context-mix plain-restore pipe-switch pipe-revoke tools tools-print goal-agent '
+        'gateway-switch plain-manual trust-cancel paste-tiff paste-list paste-x11 branch-saved '
+        'copy-wayland copy-mac copy-ssh mcp-stdio mcp-http project-trust project-untrust',
+        'locked plain-tools blank conflict fork auth busy cap hook mismatch suppress flags tools-write '
+        'tools-remove tools-text goal-mixed goal-stopped manual-off busy-tools paste-command '
+        'paste-format paste-read branch-empty copy-empty mcp-persist mcp-header skills-excluded',
         ''),
     'sigil': (
         'tui plain print gateway goal task task-chat task-messages task-cap workspace terminal terminal-switch terminal-goal '
@@ -31,10 +34,10 @@ REQUIRED = {
     'route': (
         'responses plan codex chat messages gateway vertex-chat vertex-claude minimal copilot websocket '
         'gateway-list deploy-map deploy-shadow deploy-fallback gateway-image gateway-stream gateway-buffered gateway-image-limit '
-        'gateway-post gateway-forbidden gateway-tool-image gateway-omit',
+        'gateway-post gateway-forbidden gateway-tool-image gateway-omit check-command',
         'codex-key vertex-off vertex-base vertex-protocol vertex-list copilot-base copilot-options other changed '
         'gateway-place gateway-hidden gateway-reuse '
-        'gateway-missing gateway-list-place',
+        'gateway-missing gateway-list-place check-other check-stream sync-metadata',
         'catalog'),
     'external': (
         'agy allow-once no-id keep advertised interrupt '
@@ -46,9 +49,9 @@ REQUIRED = {
     'scope': (
         'saved chat agent alias-resume alias-gap alias-append alias-replace repair reopen retap relay-restore '
         'relay-detach end-loss closed-current '
-        'footer-rebind sidebar-rebind repair-loss repair-drain relay-end relay-expired',
+        'footer-rebind sidebar-rebind repair-loss repair-drain relay-end relay-expired display-empty display-mac standalone resume-args view-args',
         'trust display local flags native alias-zero alias-busy alias-full agent-switch closed closed-pair tap-mismatch '
-        'footer-wait listener-path inbox-full',
+        'footer-wait listener-path inbox-full sessions-extra resume-arity resume-range',
         'reconnect'),
     'voice': (
         'composer custom restore cpu metal cuda vulkan serve-cpu serve-auto multi-map split lint install-linux '
@@ -56,10 +59,22 @@ REQUIRED = {
         'plain warmup checksum commands backend-option backend-null '
         'cpu-combined',
         'multi'),
-    'offline': ('inspect script loop compact', 'stdin invalid mixed directory command entry steering', ''),
-    'bench': ('offline history rehearsal live harbor', 'planned live-guard harbor-reuse', ''),
-    'install': ('checkout mac linux', 'glibc intel windows', ''),
-    'release': ('linux mac review', 'other signed-linux flags draft approval voice-member', ''),
+    'offline': (
+        'inspect script loop compact plan-work',
+        'stdin invalid mixed directory command entry steering plan-schema plan-ticket',
+        ''),
+    'bench': (
+        'offline history rehearsal live harbor overhead scope-pressure',
+        'planned live-guard harbor-reuse overhead-parallel',
+        ''),
+    'install': (
+        'checkout mac linux update-source update-copy update-bins',
+        'glibc intel windows update-missing',
+        ''),
+    'release': (
+        'linux mac review signed-copy',
+        'other signed-linux flags draft approval voice-member local-scope signed-link signed-status',
+        ''),
 }
 STATUS = {f'{family}.{name}': status for family, groups in REQUIRED.items()
           for status, group in zip(('supported', 'rejected', 'unreviewed'), groups, strict=True)
@@ -68,15 +83,15 @@ ASSUMPTIONS = set('agy apple audio brew ci containers desktop editor fixture goo
 # Fixed review baselines: all fields and every cited range per family.
 # Never refresh these from the table or checkout during validation.
 PINS = {
-    'bench': 'abff85d441ff345143d879da01247a010c3db3273baf434d564e130d4312b47e',
+    'bench': '615b6db0947f753dd94916a96931054c0daf2c97591e6d6e22a3f5c78c139dc7',
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
     'external': '8a475769041109e6d64127379cf6b9b4b2c65921acbbee50cb3318b9237e3200',
-    'install': '4bdafd36aa5eae6000475aca2edfb5b74677f5fbbd7601bbe0ace71d21e7efac',
-    'native': '6b7a85ce3c3f0e259203ba9e54d619da047cf17b9e931e7cedfb3dd61a0fca81',
-    'offline': '70c7a3f24a5613372186ebbc5dccbf468d9029fc38c871bcf7a9dbb50ae3a843',
-    'release': 'cebfb6aba70010338eb966983878fc7500d9b49efde2098fd2ce5fd5443b292a',
-    'route': '585bf2643592ec088808e1c126338b73d12c61843527ea0b7627c9e803d1f720',
-    'scope': '8d3a1a59e75261ce154787a831ca43299ba9fcd6eee6782b14a03a770896feb4',
+    'install': '3c9cdf92d905114b683f1266a5c15ec42535758e092b2c0c6f6c7117d5fdaa20',
+    'native': 'be1a4cd74c696564d2bf8ac6257f4809b3b75481bacffa318e8b1ce0c9abb7fa',
+    'offline': '7509b6bf041992d935b7cbe1cf20d53fdaa2aa9cc3b93924a4b5d748df5c1135',
+    'release': '69dc01261dc86f6d9acf167a5685e6fcc2728d263e727905801976bbd51b4ce3',
+    'route': '106a66cf9927fbc95fa35bab104358bd043d4fd353046098489aa55e2bc8fff1',
+    'scope': '63a8dd9cd5cf48f0ff6b515780e2cc8c6cc3e11a2c98e78422fc111747ee8a7c',
     'sigil': '62c8700924b9e02c17694bfa50aef9b2421bb6af343534b9f85478e70325e7d9',
     'voice': 'b839e3abb5d94e824589c654cc31cc8a98d73aa467f3d0449e7bf0f8179e372f',
 }
@@ -130,6 +145,12 @@ def residuals(rows, residual):
 
 
 def validate(lines):
+    # Pin the top-level declarations and dispatch, including actions without
+    # reviewed profiles. A change requires review; omission is not refusal.
+    surface = ('\n'.join(source('src/main.rs')[73:627]),
+               '\n'.join(source('src/invocation.rs')))
+    require(hashlib.sha256('\0'.join(surface).encode()).hexdigest() ==
+            '0da984dde897732daf0347a39744b1712649f3d1ce71aa1430f005bb2fd5d2e1', 'review CLI surface')
     require(lines and lines[0].split('\t') == HEADER, 'wrong schema')
     seen = {}
     groups = defaultdict(list)
@@ -198,6 +219,13 @@ def probes(lines):
         else:
             raise ValueError(f'accepted broken residual map: {message}')
     cases = [
+        ('install.update-copy', 'status', 'rejected', 'wrong classification: install.update-copy'),
+        ('release.local-scope', 'drop', '', 'missing IDs: release.local-scope'),
+        ('native.paste-read', 'outcome', 'Fall back to xclip after transfer failure', 'review drift: native'),
+        ('scope.display-empty', 'outcome', 'Viewer is visible', 'review drift: scope'),
+        ('offline.plan-ticket', 'outcome', 'Reject at parse time', 'review drift: offline'),
+        ('route.check-command', 'permission', 'workspace', 'review drift: route'),
+        ('release.signed-copy', 'outcome', 'Publication approved', 'review drift: release'),
         ('route.gateway-forbidden', 'status', 'rejected', 'wrong classification: route.gateway-forbidden'),
         ('external.prompt-cancelled', 'status', 'rejected', 'wrong classification: external.prompt-cancelled'),
         ('voice.decoder-error', 'status', 'rejected', 'wrong classification: voice.decoder-error'),
@@ -313,6 +341,20 @@ def probes(lines):
     # Exercise the shared stop guard and secondary-only decode and writer
     # ranges. Discard each mutated cache and read the originals again.
     source_cases = [
+        ('crates/coder-scope/src/main.rs', 14, 'is_none()', 'is_some()', 'review drift: scope'),
+        ('benchmarks/sigil_full.rs', 93, 'scripted_batch', 'overhead_observations', 'review drift: bench'),
+        ('src/images.rs', 427, 'continue;', 'break;', 'review drift: native'),
+        ('src/images.rs', 389, '== 0', '!= 0', 'review drift: native'),
+        ('src/console.rs', 887, 'if s.items', 'if !s.items', 'review drift: native,scope,sigil'),
+        ('src/coderscope.rs', 118, ' || ', ' && ', 'review drift: scope'),
+        ('src/agent/planner.rs', 245, 'Self::Stopped', 'Self::Passed', 'review drift: offline'),
+        ('src/maintenance.rs', 331, 'bin ==', 'bin !=', 'review drift: install'),
+        ('src/shell.rs', 341, 'args.command ==', 'args.command !=', 'review drift: route'),
+        ('src/mcp.rs', 280, '&& !persistent', '&& persistent', 'review drift: native'),
+        ('src/project/trust.rs', 10, 'Some(false)', 'Some(true)', 'review drift: native'),
+        ('src/terminal/copy.rs', 174, 'is_some()', 'is_none()', 'review drift: native'),
+        ('scripts/dist.py', 67, ' not in own', ' in own', 'review drift: release'),
+        ('src/main.rs', 259, 'Doctor,', 'Doctor, AddedAction,', 'review CLI surface'),
         ('src/transport.rs', 736, 'x-api-key', 'x-bad-key', 'review drift: route'),
         ('crates/coder-scope/src/live.rs', 267, '< 4', '<= 4', 'review drift: scope'),
         ('voice/src/engine.rs', 24, '= gpu;', '= !gpu;', 'review drift: voice'),

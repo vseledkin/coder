@@ -639,3 +639,413 @@ fn mixed_recovery() {
     assert_eq!(rows.len(), 32);
     crate::receipts::observe("mixedRecovery.json", &rows);
 }
+
+// Append at module scope after mixed_recovery. Its existing exact-test child
+// is the dispatch adapter; only this new parent emits the restart receipt.
+fn restart_post(before: &Image, live: &Image, req: &mut Request) {
+    assert_eq!(req.method(), &Method::Post);
+    assert_eq!(req.url(), "/responses");
+    assert!(!req.headers().iter().any(|h| h.field.equiv("authorization")));
+    let header = req
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("session_id"))
+        .unwrap();
+    let provider = uuid::Uuid::parse_str(header.value.as_str()).unwrap();
+    assert!(!provider.is_nil() && before.meta["session_id"] == provider.simple().to_string());
+    let mut raw = Vec::new();
+    req.as_reader().read_to_end(&mut raw).unwrap();
+    let packet: Value = serde_json::from_slice(&raw).unwrap();
+    assert!(packet["prompt_cache_key"] == before.meta["session_id"]);
+    assert!(packet["model"] == "local" && packet["stream"] == false && packet["store"] == false);
+    assert!(packet["tools"] == json!(crate::goal::tools()));
+    assert!(
+        packet["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .eq(["get_goal", "update_goal"])
+    );
+    assert!(live.record == before.record && live.directory == before.directory);
+    assert!(live.transport.starts_with(&before.transport) && live.log.starts_with(&before.log));
+    assert!(live.meta["session_id"] == before.meta["session_id"]);
+    live.check_transport(3, true);
+    let post = &live.transport[4];
+    assert!(
+        post["bytes"] == raw.len() && post["sha"] == crate::session::hex(&Sha256::digest(&raw))
+    );
+    // Transport reuses the preceding request's three items. The old pair
+    // has been merged by recovery but has not previously appeared on wire.
+    assert!(post["keep"] == 3 && post["items"] == 6 && post["add"].as_array().unwrap().len() == 3);
+    let input = packet["input"].as_array().unwrap();
+    let prefix = before.wire_items();
+    let Some([last]) = input.strip_prefix(prefix.as_slice()) else {
+        panic!("restart must append one user to the recovered five-item history")
+    };
+    assert!(prefix.len() == 5 && *input == live.wire_items());
+    let original = prefix[0]["content"][0]["text"].as_str().unwrap();
+    let lead = original
+        .strip_suffix("Token budget: 100; remaining: 100.")
+        .unwrap();
+    let prompt = format!("{lead}Token budget: 100; remaining: 45.");
+    assert!(
+        *last
+            == json!({"type":"message","role":"user","content":[{"type":"input_text","text":prompt}]})
+    );
+    let [open, user, call] = &live.log[before.log.len()..] else {
+        panic!("unexpected journal at restart POST")
+    };
+    assert!(open["type"] == "session" && open["resumed"] == true && open["id"] == before.record);
+    assert!(
+        user["type"] == "user" && user["text"] == prompt && user["recall_text"] == "/goal resume"
+    );
+    assert!(user["steered"] == false && user["queued"] == false);
+    assert!(call["type"] == "model_call" && call["turn"] == post["turn"]);
+    assert_eq!(live.generation(), before.generation() + 1);
+    assert_eq!(live.meta["thread_goal"]["status"], "active");
+    assert_eq!(live.meta["thread_goal"]["tokens_used"], 55);
+    for key in [
+        "model_calls",
+        "turn",
+        "last_billing_id",
+        "tool_calls",
+        "input_tokens",
+        "cached_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+    ] {
+        assert!(
+            live.meta[key] == before.meta[key],
+            "premature change: {key}"
+        );
+    }
+}
+
+// Unlike History::dispatch stages 4 and 5, send an explicit user command.
+// A completed goal must reject the command, not just exit with no traffic.
+fn restart_attempt(
+    root: &Path,
+    server: &Server,
+    graph: bool,
+    before: &Image,
+) -> (Option<Image>, Image, bool) {
+    use std::io::Read;
+    let admit = match before.meta["thread_goal"]["status"].as_str().unwrap() {
+        "paused" => true,
+        "complete" => false,
+        _ => panic!("unexpected restart state"),
+    };
+    let messages = || read(&Host::NativePrint.directory(root).join("messages.json"));
+    let prior = messages();
+    assert_eq!(
+        prior.as_array().unwrap().len(),
+        before.count("user") as usize
+    );
+    assert_eq!(prior[0]["recall_text"], INPUT);
+    let mut process = Process(
+        Command::new(env::current_exe().unwrap())
+            .args(ARGS)
+            .current_dir(root)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root)
+            .env("CODER_HOME", root)
+            .env("TMPDIR", root)
+            .env(CHILD, "0")
+            .env(GRAPH, graph.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut errors = process.0.stderr.take().unwrap();
+    let diagnostic = std::thread::spawn(move || {
+        let mut text = String::new();
+        errors.read_to_string(&mut text).unwrap();
+        let denial = "/goal failed, Goal complete. Set a new goal with /goal OBJECTIVE";
+        (
+            text.matches("/goal failed,").count(),
+            text.matches(denial).count(),
+        )
+    });
+    writeln!(process.0.stdin.take().unwrap(), "/goal resume").unwrap();
+    let mut next = update();
+    next["call_id"] = json!("restart");
+    let reply = json!({"status":"completed","output":[next],"usage":usage(9)});
+    let mut held = None;
+    let clock = Instant::now();
+    loop {
+        if let Some(exit) = process.0.try_wait().unwrap() {
+            assert!(exit.success());
+            break;
+        }
+        assert!(
+            clock.elapsed() < Duration::from_secs(16),
+            "restart child watchdog"
+        );
+        let Some(mut req) = server.recv_timeout(Duration::from_millis(10)).unwrap() else {
+            continue;
+        };
+        assert!(admit && held.is_none(), "unexpected restart POST");
+        let live = Image::capture(root);
+        restart_post(before, &live, &mut req);
+        held = Some(live);
+        req.respond(
+            Response::from_string(reply.to_string())
+                .with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
+        )
+        .unwrap();
+    }
+    assert!(
+        server.try_recv().unwrap().is_none(),
+        "POST left after child exit"
+    );
+    let (failures, denials) = diagnostic.join().unwrap();
+    assert_eq!(failures, denials);
+    assert_eq!(denials, usize::from(!admit));
+    assert_eq!(held.is_some(), admit);
+    let after = Image::capture(root);
+    let added = after.log.strip_prefix(before.log.as_slice()).unwrap();
+    assert!(
+        added[0]["type"] == "session"
+            && added[0]["id"] == before.record
+            && added[0]["resumed"] == true
+    );
+    let saved = messages();
+    if let Some(live) = &held {
+        let mut kinds = vec![
+            "session",
+            "user",
+            "model_call",
+            "tool_start",
+            "tool_end",
+            "usage",
+        ];
+        if graph {
+            kinds.push("sigil_graph");
+        }
+        kinds.push("result");
+        assert!(added.iter().map(|e| e["type"].as_str().unwrap()).eq(kinds));
+        let Some([message]) = saved
+            .as_array()
+            .unwrap()
+            .strip_prefix(prior.as_array().unwrap().as_slice())
+        else {
+            panic!("missing explicit restart message")
+        };
+        assert!(
+            message["items"] == 5
+                && message["recall_text"] == "/goal resume"
+                && message["text"] == added[1]["text"]
+        );
+        let Some([call, result]) = after.items.strip_prefix(live.items.as_slice()) else {
+            panic!("expected a new singleton tool pair")
+        };
+        assert!(
+            *call == next
+                && added[3]["call_id"] == next["call_id"]
+                && added[3]["name"] == next["name"]
+        );
+        assert!(added[3]["args"] == next["arguments"] && added[4]["call_id"] == next["call_id"]);
+        assert!(
+            *result
+                == json!({"type":"function_call_output","call_id":"restart","output":added[4]["result"]})
+        );
+        let preview: Value = serde_json::from_str(result["output"].as_str().unwrap()).unwrap();
+        assert!(
+            preview["status"] == "complete"
+                && preview["tokens_used"] == 84
+                && preview["remaining_tokens"] == 16
+        );
+        assert!(preview["objective"] == "check the receipt" && preview["estimated"] == false);
+        assert_eq!(after.generation(), live.generation() + 1);
+        assert_eq!(after.meta["status"], "idle");
+        assert_eq!(after.meta["thread_goal"]["status"], "complete");
+        assert_eq!(after.meta["thread_goal"]["tokens_used"], 84);
+        after.check_transport(3, false);
+        let response = &after.transport[5];
+        assert!(
+            response["response"]
+                == crate::session::hex(&Sha256::digest(serde_json::to_vec(&reply).unwrap()))
+        );
+        assert!(
+            added[5]["request"] == response["n"]
+                && added[5]["billing_id"] == after.meta["last_billing_id"]
+        );
+        if graph {
+            assert!(
+                added[6]["exit"] == "success"
+                    && added[6]["revision"] == crate::program::FULL_REVISION
+            );
+        }
+        let end = added.last().unwrap();
+        assert!(end["status"] == "done" && end["session"] == before.record);
+        for key in [
+            "turn",
+            "model_calls",
+            "input_tokens",
+            "cached_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+            "cost_known",
+            "usage_complete",
+        ] {
+            assert!(
+                end["usage"][key] == after.meta[key],
+                "restart result mismatch: {key}"
+            );
+        }
+    } else {
+        assert_eq!(added.len(), 1);
+        assert!(after.meta == before.meta && after.items == before.items && saved == prior);
+        assert!(after.transport == before.transport);
+    }
+    (held, after, denials == 1)
+}
+
+#[test]
+fn mixed_restart() {
+    let mut rows: Vec<[u64; 28]> = Vec::new();
+    for graph in [false, true] {
+        for cut in [RESERVED, RECORDED, DEBITED] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            let server = Server::http("127.0.0.1:0").unwrap();
+            configure(root, &server, graph);
+            let mut history = History {
+                graph,
+                cut,
+                ..History::default()
+            };
+            history.dispatch(root, &server, 2);
+            if cut == DEBITED {
+                history.dispatch(root, &server, 3);
+            }
+            history.dispatch(root, &server, 4);
+            history.dispatch(root, &server, 5);
+            let base = history.samples.last().unwrap();
+            let frozen = history.samples[2].pending.as_ref().unwrap();
+            let first = &history.samples[1].meta["last_billing_id"];
+            let second = &frozen["stamp"]["id"];
+            let (held, end, denied) = restart_attempt(root, &server, graph, base);
+            assert_eq!(denied, cut == DEBITED);
+            let (extra, final_image, refused) = restart_attempt(root, &server, graph, &end);
+            assert!(extra.is_none() && refused);
+            let merged = &history.samples[history.samples.len() - 2];
+            let mut prior = merged;
+            for (stage, image, denial) in [
+                (4, Some(merged), false),
+                (5, Some(base), false),
+                (6, held.as_ref(), false),
+                (7, Some(&end), denied),
+                (8, Some(&final_image), refused),
+            ] {
+                let Some(s) = image else { continue };
+                assert!(s.directory == prior.directory && s.record == prior.record);
+                assert!(s.meta["session_id"] == prior.meta["session_id"]);
+                assert!(s.items.starts_with(&prior.items) && s.log.starts_with(&prior.log));
+                assert!(s.transport.starts_with(&prior.transport));
+                assert!(s.pending.is_none() && s.meta["billing_receipt"].is_null());
+                let goal = &s.meta["thread_goal"];
+                let status = match goal["status"].as_str().unwrap() {
+                    "active" => 0,
+                    "paused" => 1,
+                    "complete" => 2,
+                    _ => panic!("unexpected goal state"),
+                };
+                assert!(
+                    goal["objective"] == "check the receipt"
+                        && goal["token_budget"] == 100
+                        && goal["estimated"] == false
+                );
+                let charges = events(&s.log, "usage");
+                let posted = cut != DEBITED && stage >= 7;
+                let calls = 2 + u64::from(posted);
+                assert_eq!(charges.len() as u64, calls);
+                let mut order = 0;
+                let mut requests = [0; 3];
+                for (i, e) in charges.iter().enumerate() {
+                    charge(e, i as u64 + 1);
+                    let id = &e["billing_id"];
+                    let class = if id == first {
+                        1
+                    } else if id == second {
+                        2
+                    } else {
+                        3
+                    };
+                    assert_eq!(class, i as u64 + 1);
+                    order = order * 10 + class;
+                    if i == 1 && cut != DEBITED {
+                        // No open transport during pending-only recovery.
+                        assert!(e.get("request").is_none());
+                    } else {
+                        requests[i] = e["request"].as_u64().unwrap();
+                        assert_eq!(requests[i], i as u64 + 1);
+                        assert!(e["request"] == s.transport[2 * i + 1]["n"]);
+                    }
+                }
+                let m = &s.meta;
+                let running = m["status"] == "running";
+                assert!(running || m["status"] == "idle");
+                assert_eq!(running, cut == DEBITED || stage == 6);
+                assert_eq!(s.count("model_call"), calls + u64::from(stage == 6));
+                assert!(m["last_billing_id"] == charges.last().unwrap()["billing_id"]);
+                assert!(m["turn"] == calls && m["model_calls"] == calls);
+                assert!(m["usage_complete"] == true && m["cost_known"] == false);
+                assert!(m["input_tokens"] == 100 * calls && m["cached_tokens"] == 80 * calls);
+                assert!(
+                    m["cache_write_tokens"] == 5 * calls
+                        && m["output_tokens"] == if posted { 24 } else { 15 }
+                );
+                assert!(
+                    m["bash_calls"] == 0
+                        && m["tool_calls"] == u64::from(cut != RESERVED) + u64::from(posted)
+                );
+                let pair_kind = pair(&s.items[3..5]);
+                assert!(s.items[3..5] == frozen["tail"].as_array().unwrap()[..]);
+                let n =
+                    |kind: &str| s.transport.iter().filter(|e| e["kind"] == kind).count() as u64;
+                let resumes = events(&s.log, "user")
+                    .iter()
+                    .filter(|e| e["recall_text"] == "/goal resume")
+                    .count();
+                rows.push([
+                    graph.into(),
+                    cut.into(),
+                    stage,
+                    n("request"),
+                    n("response"),
+                    resumes as u64,
+                    s.count("session"),
+                    s.items.len() as u64,
+                    s.generation() - base.generation(),
+                    pair_kind,
+                    m["model_calls"].as_u64().unwrap(),
+                    goal["tokens_used"].as_u64().unwrap(),
+                    status,
+                    m["tool_calls"].as_u64().unwrap(),
+                    charges.len() as u64,
+                    requests[0],
+                    requests[1],
+                    requests[2],
+                    order,
+                    s.count("goal_continuation"),
+                    s.count("tool_start"),
+                    s.count("tool_end"),
+                    s.count("recovery"),
+                    s.count("sigil_graph"),
+                    s.count("result"),
+                    denial.into(),
+                    running.into(),
+                    s.count("model_call"),
+                ]);
+                prior = s;
+            }
+        }
+    }
+    assert_eq!(rows.len(), 28);
+    crate::receipts::observe("mixedRestart.json", &rows);
+}

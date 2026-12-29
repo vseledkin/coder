@@ -740,6 +740,7 @@ core goal::goal_window_unknown goalWindowUnknown
 core goal::goal_summary_active goalSummaryActive
 core goal::goal_summary_interrupted goalSummaryInterrupted
 core agent::tool_cut::goal::mixed::mixed_recovery mixedRecovery
+core agent::tool_cut::goal::mixed::mixed_restart mixedRestart
 core delivery::full_activation_limit fullActivationLimit
 core delivery::delivery_failure_sites deliveryFailureSites
 core pairs::pending_billing_basis pendingBillingBasis
