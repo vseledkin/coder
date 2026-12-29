@@ -99,6 +99,28 @@ impl Terminal {
         self.screen.screen().contents()
     }
 
+    // Wait for a fresh, complete screen predicate. In particular the busy
+    // picker probe must observe both old and new outcomes before retrying;
+    // waiting only for the new notice would mask the actual peer request.
+    pub(super) fn wait_reclaim_frame(&mut self, ready: impl Fn(&str) -> bool) -> String {
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            let view = self.visible();
+            if self.changed && ready(&view) {
+                return view;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(!left.is_zero(), "reclaim frame timeout");
+            let chunk = self
+                .output
+                .recv_timeout(left)
+                .expect("missing reclaim frame");
+            self.screen.process(&chunk);
+            self.raw.extend(chunk);
+            self.changed = true;
+        }
+    }
+
     /// Report only state flags, never the screen, paths, or draft text.
     pub(super) fn missing_drop(&mut self, case: usize) -> ! {
         // A rejection can flash and disappear while the server waits.

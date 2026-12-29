@@ -293,6 +293,7 @@ core progress::default_headless_and_old_sessions_keep_the_original_prompt
 core progress::invalid_progress_flag_fails_before_sending_a_prompt
 core progress::invisible_final_replies_retry_without_losing_formatted_answers
 core progress::only_visible_assistant_updates_reset_silent_tool_reminders progressNotes
+core progress::repair_pick repairPick
 core progress::six_silent_tools_produce_one_note_without_an_extra_call_on_each_api
 core progress::terminal_stays_open_after_three_invisible_first_replies
 core progress::tests::long_tools_count_but_only_after_a_silent_response timedNotes
@@ -752,6 +753,7 @@ core antigravity::permission_receipt permissionReceipt
 core antigravity::permission_phase permissionPhase
 core antigravity::handoff_cut handoffCut
 core antigravity::return_cut returnCut
+core antigravity::busy_pick busyPick
 core antigravity::failed_google_login_does_not_publish_credentials_or_models
 core antigravity::agent_only_rechecks_consent_and_never_falls_back_after_failure
 core goal::goal_lifecycle goalLifecycle

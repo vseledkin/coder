@@ -6004,6 +6004,85 @@ Coder.System.Physical.safe	L3	theorem	mixed	Uses legal exchange payment to prove
 Coder.System.Physical.serials	L2	theorem	mixed	Derives consecutive stamp numbering from callback acceptance and counter increments without needing exchange legality.
 Coder.System.Physical.stamp	L0	definition	mixed	Pairs the turn key with the incremented bill count.
 Coder.System.Physical.stopped	L2	theorem	mixed	Tracks the local closure rule when the goal ceases to be active across physical transitions.
+Coder.System.PickLock.Decision	L2	type	integration	Distinguish busy and recoverable refusal from failure and keyed validation.
+Coder.System.PickLock.acquired	L3	theorem	integration	Readiness requires exact lock identity and assigns the next lease epoch.
+Coder.System.PickLock.claim	L2	definition	integration	Consult writer contention before testing the path and refreshing the local session.
+Coder.System.PickLock.conflict	L3	theorem	integration	A competing writer blocks the chosen row without touching the screen or writer.
+Coder.System.PickLock.forwarded	L3	theorem	integration	A reachable coherent refresh hands off the original structured submission under the current writer with up-to-date saved state.
+Coder.System.PickLock.handle	L2	definition	integration	Route accepted text to validation only after successful reclaim and refresh.
+Coder.System.PickReclaim.Alone	L1	predicate	integration	Requires identity cleaning of this submitted line and no other queued or unfinished text at restoration.
+Coder.System.PickReclaim.Choice	L1	type	integration	Distinguishes a native target and discovery row from an external revision and model independently of display spelling.
+Coder.System.PickReclaim.Controls.sameDraft	L2	theorem	integration	Checks a matching parked command, earlier recall text, selective merge, replacement history and later native raw handoff.
+Coder.System.PickReclaim.Controls.sharedName	L2	theorem	integration	Compares two failed picks, a bypass producing external raw text and two new successful equal-looking but differently bound choices.
+Coder.System.PickReclaim.Failure	L1	type	integration	Separates busy reclaim, invalid non-help refresh and successful interactive replacement with supplied history.
+Coder.System.PickReclaim.Input	L1	type	integration	Projects submitted text and optional choice at the eligible console recovery sites, not keystroke provenance.
+Coder.System.PickReclaim.Miss	L2	type	integration	Supplies an accepted Alt-P choice, a failed console cut and rendering observations for that submission.
+Coder.System.PickReclaim.Parked	L2	invariant	integration	Relates the initial parked text to the post-prefix text and requires no emitted handoffs from these failed picks.
+Coder.System.PickReclaim.Render	L1	type	integration	Supplies cleaning and any other text fragments present when a restore update is actually processed.
+Coder.System.PickReclaim.Screen	L1	type	integration	Projects only active side, text and local text history at the sampled cut, excluding undo and pending completions.
+Coder.System.PickReclaim.Side	L0	type	integration	Names the currently active console side independently of a requested model target.
+Coder.System.PickReclaim.Source	L1	type	integration	Restricts modeled picker gestures to accepted separate Alt-P prompt selections.
+Coder.System.PickReclaim.blank	L0	definition	integration	Recognizes whitespace-only input in the ASCII text slice.
+Coder.System.PickReclaim.blocked	L2	definition	integration	Iterates new ordinary Enter submissions encountering lock contention, projecting the resulting screen each time.
+Coder.System.PickReclaim.bypass	L2	theorem	integration	At any single failed cut omitting the console guard can expose a raw command on a later Enter, unlike the empty guarded path.
+Coder.System.PickReclaim.command	L0	definition	integration	Renders the shared model-ID command spelling without encoding the target.
+Coder.System.PickReclaim.contention	L2	theorem	integration	Alt-P failure does not update the restored underlying draft; removal separately replaces the active side and supplied history.
+Coder.System.PickReclaim.discarded	L2	theorem	integration	Every submitted structured choice at any eligible failure requests no restore and emits no handoff regardless of text or render state.
+Coder.System.PickReclaim.driver	L2	definition	integration	Combines console guard, optional terminal update and session replacement or forwards the original input for further validation.
+Coder.System.PickReclaim.enter	L2	definition	integration	Ordinary idle unbound Enter on nonblank text appends recall and submits before the console result; no inline completion model.
+Coder.System.PickReclaim.failedPrefix	L2	theorem	integration	Arbitrary serial failed Alt-P submissions yield only the fold of recovery effects and no handoffs.
+Coder.System.PickReclaim.failures	L2	definition	integration	Threads failures on the Alt-P path and collects all optional handoffs in occurrence order.
+Coder.System.PickReclaim.forward	L2	theorem	integration	A handoff occurs exactly for a usable cut with the unchanged submitted input and current console side.
+Coder.System.PickReclaim.guard	L1	theorem	integration	For each covered failure the console requests restore exactly when the submitted choice is absent.
+Coder.System.PickReclaim.isolated	L1	theorem	integration	An isolated unchanged line renders exactly as submitted.
+Coder.System.PickReclaim.lossy	L1	theorem	integration	The unguarded terminal restore cannot distinguish any choice from an equal manual spelling.
+Coder.System.PickReclaim.manual	L2	theorem	integration	Failed untyped input takes the ordinary merge path for every eligible cut, without any target ticket.
+Coder.System.PickReclaim.manualBusy	L2	theorem	integration	Repeated isolated manual retries under contention preserve editable text but append one text recall entry per Enter.
+Coder.System.PickReclaim.merged	L1	definition	integration	Joins cleaned submitted text, queued lines and optional unfinished text with blank-line separators.
+Coder.System.PickReclaim.nextEnter	L2	theorem	integration	A later ready ordinary Enter after failures hands off exactly the nonblank parked text without a choice, or nothing if blank.
+Coder.System.PickReclaim.notBlank	L0	theorem	integration	Every synthetic model command spelling is nonblank.
+Coder.System.PickReclaim.parked	L2	theorem	integration	Proves parked-text equality and empty handoff list after any failed Alt-P prefix without interleaved editor activity.
+Coder.System.PickReclaim.pick	L2	definition	integration	Submits a separate structured choice after the accepted Alt-P prompt has returned the underlying text.
+Coder.System.PickReclaim.replacement	L2	theorem	integration	Following new-chat recovery of an isolated ordinary line, a later Enter can hand it off on native without an old target.
+Coder.System.PickReclaim.requestsRestore	L1	definition	integration	Guards each of the three console restore sites on the submitted choice tag before any merging.
+Coder.System.PickReclaim.reselect	L2	theorem	integration	After failures a newly accepted Alt-P pick on a ready cut forwards that precise newly selected choice.
+Coder.System.PickReclaim.restored	L2	theorem	integration	An isolated nonblank manual line is restored with normal local append or supplied replacement replay history.
+Coder.System.PickReclaim.resume	L1	definition	integration	Projects successful chat replacement to native with supplied history, separate from any text restore request.
+Coder.System.PickReclaim.submitted	L2	theorem	integration	A successful ordinary Enter consumes the line, appends its text and hands off the raw input on the current side.
+Coder.System.PickReclaim.update	L1	definition	integration	The unchanged terminal performs text restoration with no defense against a choice-bearing update.
+Coder.System.PickRepair.afterRepair	L3	theorem	integration	Reacquire on the next epoch with only the fresh row and disk image, without borrowing fast-path coherence.
+Coder.System.PickRepair.idle	L2	definition	integration	Release without modifying the current saved image.
+Coder.System.PickRepair.invalid	L3	theorem	integration	A recoverable configuration failure drops the choice and requires a new load.
+Coder.System.PickRepair.key	L1	definition	integration	Name the next acquisition by submitting process and writer epoch.
+Coder.System.PickRepair.released	L3	theorem	integration	Acquire, block and return the terminal to an idle reachable writer state on invalid configuration.
+Coder.System.PickRepair.retry	L3	theorem	integration	After a forced check, dispatch needs a reload, not merely matching file metadata.
+Coder.System.PickReplace.Replacement	L1	type	integration	Separate interactive status, directory absence and successful new-session replay.
+Coder.System.PickReplace.busy	L3	theorem	integration	A holder takes precedence over any supplied directory or replacement observation.
+Coder.System.PickReplace.missing	L2	theorem	integration	Missing lock path alone is insufficient to switch sessions.
+Coder.System.PickReplace.original	L3	theorem	integration	A successful handoff even in the presence of replacement options still uses the original lease and exact input.
+Coder.System.PickReplace.recover	L2	definition	integration	Select between the replacement chat and the original refresh outcome before validation.
+Coder.System.PickReplace.removed	L3	theorem	integration	A missing lock leaves the old writer untouched while the new native screen drops the choice.
+Coder.System.PickReplace.replacement	L2	definition	integration	Permit replacement only on a reclaim error, never on lock contention or a later refresh failure.
+Coder.System.PickReplay.Case	L0	type	integration	Distinguish the failed choice, failed draft and successful typed command controls.
+Coder.System.PickReplay.back	L3	definition	integration	Join a fresh native choice to reacquisition and explicit handoff return.
+Coder.System.PickReplay.cfg	L1	definition	integration	Use the fixed native session configuration for the busy picker case.
+Coder.System.PickReplay.distinction	L3	theorem	integration	The rejected picker must not cause the alias request that explicit text can cause.
+Coder.System.PickReplay.empty	L1	definition	integration	Start the native session at a free refresh gate.
+Coder.System.PickReplay.fd	L1	definition	integration	Identify the lock shared by the terminal and competing writer.
+Coder.System.PickReplay.first	L2	definition	integration	Evaluate initial lock reclaim and refresh.
+Coder.System.PickReplay.nextInput	L2	definition	integration	Recover the next submission under a new lease, if any.
+Coder.System.PickReplay.normal	L1	definition	integration	Represent the voluntary ordinary prompt.
+Coder.System.PickReplay.owner	L2	definition	integration	Give only the contended cases a second writer.
+Coder.System.PickReplay.probe	L3	definition	integration	Check the ordinary prompt under the post-retry external model and session.
+Coder.System.PickReplay.raw	L1	definition	integration	Use the same model command with no picker binding.
+Coder.System.PickReplay.restore	L2	definition	integration	Contrast text-only and structured rejection at the actual busy cut.
+Coder.System.PickReplay.row	L3	definition	integration	Record ordered peer traffic, lock and composer evidence through native reselection.
+Coder.System.PickReplay.screen	L1	definition	integration	Park an empty draft while the external controller is active.
+Coder.System.PickReplay.select	L2	definition	integration	Issue a live model change only for the unbound alias command.
+Coder.System.PickReplay.setup	L2	definition	integration	Distinguish peer default, active model and alias in the negotiated route.
+Coder.System.PickReplay.submit	L1	definition	integration	Vary only the initial submission across picker and text cases.
+Coder.System.PickReplay.target	L1	definition	integration	Designate the native row with the shared model name.
+Coder.System.PickReplay.unlocked	L2	definition	integration	Release the contending writer without changing saved state.
 Coder.System.PinRenew.Call	L2	type	integration	Distinguishes an externally authorized outer call with preselection actions from an eligible inner 401 with only a pre-mint gap.
 Coder.System.PinRenew.Controls.changed	L3	theorem	integration	Places the same replacement before or after selection and contrasts a fresh invocation, logout, and the old invocation's inner check.
 Coder.System.PinRenew.Controls.deny	L1	definition	integration	Supplies a terminal fallback at the synthetic time when the initial cached access has 301 seconds left.
@@ -6426,6 +6505,23 @@ Coder.System.Refresh.until_reloaded	L2	theorem	writer	Induction on one refresh t
 Coder.System.Refresh.updated	L1	definition	writer	Local state update for an already chosen outcome. Copying the disk on reload or setting force on failure does not validate the choice or justify a commit.
 Coder.System.Refresh.witnesses	L4	theorem	writer	Session profile combining refresh, contention or controller restart with saved accounting.
 Coder.System.Refresh.writer	L3	theorem	integration	Bind every reachable commit to its descriptor, saved ledger, own successful identity checks and intervening refusals.
+Coder.System.RepairReplay.Cut	L0	type	integration	Control, invalid session settings and removed chat with distinct observable outcomes.
+Coder.System.RepairReplay.again	L2	definition	integration	Select the third model after a separate idle cycle.
+Coder.System.RepairReplay.attempt	L2	definition	integration	Run the initial selected row through lock, refresh and replacement handling.
+Coder.System.RepairReplay.check	L1	definition	integration	Change only the session config check in the invalid branch.
+Coder.System.RepairReplay.contrast	L3	theorem	integration	Show distinct successful, invalid and missing-directory paths including forced reload.
+Coder.System.RepairReplay.deliver	L2	definition	integration	Pass edited text through ordinary Enter and the new check.
+Coder.System.RepairReplay.input	L1	definition	integration	Pair the generated command and its explicit destination.
+Coder.System.RepairReplay.next	L2	definition	integration	Release or start the replacement with a free gate.
+Coder.System.RepairReplay.path	L1	definition	integration	Remove the named original lock only in the removal schedule.
+Coder.System.RepairReplay.ready	L2	definition	integration	Reclaim with good settings before deliberate submission.
+Coder.System.RepairReplay.replaced	L2	definition	integration	Distinguish a fresh local chat from a repaired original under the same route.
+Coder.System.RepairReplay.restored	L3	theorem	integration	All schedules allow the same deliberate draft and subsequently a fresh selection.
+Coder.System.RepairReplay.revised	L2	definition	integration	Insert a space at the assumed parked ASCII cursor position.
+Coder.System.RepairReplay.row	L3	definition	integration	Predict session continuity, parked draft, model publication and exact simple conversation counts.
+Coder.System.RepairReplay.rowChoice	L1	definition	integration	Give each model choice a fixed native target and route.
+Coder.System.RepairReplay.screen	L1	definition	integration	Start in a native chat with a parked text draft and an older history entry.
+Coder.System.RepairReplay.site	L1	definition	integration	Supply a successful empty replacement only for a removed directory.
 Coder.System.RequestPin.Chat	L1	type	integration	Groups the omission flag, body state, typed outcome and summary gate inputs.
 Coder.System.RequestPin.Chat.permits	L1	definition	integration	Applies the guard to the grouped Chat inputs.
 Coder.System.RequestPin.Controls.exceptions	L2	theorem	integration	Checks anonymous versus absent selection, guard branches and retained pin on refusal.
@@ -8677,6 +8773,7 @@ Coder.branch	L3	definition	uniform	Relates session fork or fresh destination pol
 Coder.budgets	L3	definition	uniform	Feeds selected target or CLI limits into an agent run and measures call exhaustion.
 Coder.buildReuse	L1	definition	uniform	Exports the reuse evidence truth table without executing a build or cache lookup.
 Coder.busyDrops	L2	definition	uniform	Follows busy entry, restoration and resubmission of files through draft and outbound projections.
+Coder.busyPick	L3	definition	integration	Predict the three independent terminal histories with structured recovery enabled.
 Coder.cacheChoices	L1	definition	uniform	Exports the single-step rewrite cases rather than executing a provider cache.
 Coder.cachePrices	L3	definition	uniform	Exercises pricing and quote fallback through accounting publication and capped spending, not just rate arithmetic.
 Coder.cacheWire	L1	definition	uniform	Exports the forecast evidence rows without a transport or provider execution.
@@ -8832,6 +8929,7 @@ Coder.recovery	L2	definition	uniform	Pairs journal slot interruption with separa
 Coder.refresh	L2	definition	uniform	Compares effective and stored preferences after resume, disk refresh and submission.
 Coder.refreshIdentity	L4	definition	writer	Encodes the refresh and reconnect product journeys, including the subsequent saved balances.
 Coder.releaseGate	L1	definition	uniform	Evaluates the same Boolean readiness predicate over the probe list, not an external gate result.
+Coder.repairPick	L3	definition	integration	Observe all three native picker cuts in order.
 Coder.replyFaults	L1	definition	uniform	Uses error class and supplied retry advice to compute one bounded retry decision per case.
 Coder.resolvedCatalog	L3	definition	uniform	Applies compaction threshold policy to catalog limits and exports the resulting trigger and rates.
 Coder.restartIsolation	L4	definition	confirmed	Exports the complete disjoint restart schedule under both native and graph controllers.

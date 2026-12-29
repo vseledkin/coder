@@ -24,6 +24,11 @@ it later. If another process removed the conversation, Coder keeps the
 draft in a new session and waits for you to send it. Each process keeps
 its own Bash permission.
 
+A [model picker selection](models.md#which-models-appear-in-the-picker) is
+not a draft. If Coder cannot reclaim the chat or reload its configuration,
+check which chat is open and choose the model again with Alt+P. Review any
+unsent text before pressing Enter.
+
 ## Find the right session
 
 The session list and `-c` skip empty chats and include untitled conversations.

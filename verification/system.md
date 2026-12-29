@@ -1826,11 +1826,9 @@ negotiation replies with permission state, refresh, successful preliminary
 configuration on reload and the return decision. It requires all samples
 to describe the same acquisition, the ledger **after** any recovery and
 a still-typed choice with a nonempty local model command. Checking a key
-does not establish those premises. A failed busy reclaim is outside the
-proof: restoring a choice as `/model NAME` text can lose the destination.
-A later Enter can select a name on the active agent instead of returning.
-This requires another submission, not an automatic retry. Removal of the
-parked directory can instead lead to a new native session.
+does not establish those premises. The proof requires a successful
+reclaim. See [rejected choices](#what-happens-to-a-rejected-model-choice)
+for the separate failure paths.
 
 [ReturnDisplay](Coder/System/ReturnDisplay.lean) separates the refreshed
 inference items from the independent journal read for terminal replay.
@@ -1862,6 +1860,43 @@ probe (false) and checks two reopens, exact prefix, owner-bound suffix,
 unchanged transcript and messages, and no new work (345 fields in all).
 That correction is informed by observation, not an independent prediction.
 The fixtures and proofs exclude pending recovery on these two reopens.
+
+### What happens to a rejected model choice?
+
+A picker choice names a connection as well as a model. The text
+`/model m` can name a different destination. On `1f97859`, a terminal
+with a delegated agent active and an empty draft could select native
+`m`, lose the session lock race, then select **delegated** `m` by
+pressing Enter after release. That second input was necessary. The
+[console](../src/console.rs) now cancels the choice on contention,
+invalid configuration or removal with a successful new chat. It leaves
+the draft alone; Enter can still submit that draft. Use Alt+P to choose
+again. Manually typed commands retain their ordinary behavior.
+
+* [PickReclaim](Coder/System/PickReclaim.lean) (L2) separates restoring
+  text from discarding picker metadata. Repeated failed choices cannot
+  inject commands into the parked text. [PickLock](Coder/System/PickLock.lean)
+  and [PickReplace](Coder/System/PickReplace.lean) (L3) tie forwarding the
+  original input to the sampled descriptor, a reachable ready lease and a
+  refreshed view, assuming coherent refresh checks. Lock failure alone
+  does not establish directory absence. Replacement uses the supplied new
+  history, not a copy operation from the old chat.
+* [PickRepair](Coder/System/PickRepair.lean) (L3) follows invalidation,
+  release and a separate choice on the same lock without intervening
+  writers. Forwarding requires an actual reload with the next lease key,
+  even if ordinary metadata checks would have allowed reuse.
+
+Two independent PTY comparisons exercise these decisions.
+[busyPick](Coder/System/PickReplay.lean) checks three schedules (144 fields):
+a shared model label under contention, ordinary text under contention and
+an uncontended typed command. The old checkout matched the separate legacy
+forecast and failed the new regression. [repairPick](Coder/System/RepairReplay.lean)
+checks a normal selection, invalid settings followed by repair, and removal
+through the CLI (108 fields). In each case the test edits the draft at its
+original cursor, inspects the actual request and saved history, then makes
+a fresh choice. These are synthetic local peers and an idle text editor,
+not a proof of arbitrary widget behavior, durable drafts, principal identity
+or atomic filesystem observations.
 
 ### Which login did this request use?
 

@@ -42,6 +42,17 @@ the description starts with the login method, for example `API key · Google Gem
 or `Google login · Antigravity`. You can also filter by login method. Esc cancels.
 Alt+P keeps your unsent draft.
 
+If the session is busy, its configuration needs repair, or the chat was
+removed, Coder cancels the selection. Wait for the other turn to finish,
+fix the configuration, or check the new chat. **Press Alt+P and choose the
+connection again.** Enter alone can send the draft behind the picker. A
+manually typed `/model NAME` can select the same name on the current
+connection instead.
+
+![Busy session: reopen /model with Alt+P when the turn ends. The composer is empty.](screenshots/model-busy.png)
+
+*Re-rendered from a test terminal with an empty draft.*
+
 The picker asks the current connection and other configured connections for
 model lists in the background. It can also use a saved login or a recognized
 environment key for a built-in service with an unambiguous endpoint. Configure

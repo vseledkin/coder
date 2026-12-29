@@ -85,15 +85,15 @@ ASSUMPTIONS = set('agy apple audio brew ci containers desktop editor fixture goo
 PINS = {
     'bench': '615b6db0947f753dd94916a96931054c0daf2c97591e6d6e22a3f5c78c139dc7',
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
-    'external': '8a475769041109e6d64127379cf6b9b4b2c65921acbbee50cb3318b9237e3200',
+    'external': 'dbe57ac5199cbb488719471808b94684736976542f62ac6e0faa0ea25f634b60',
     'install': '3c9cdf92d905114b683f1266a5c15ec42535758e092b2c0c6f6c7117d5fdaa20',
-    'native': 'be1a4cd74c696564d2bf8ac6257f4809b3b75481bacffa318e8b1ce0c9abb7fa',
+    'native': 'dad8ce4f02386428b49d808ac5e7ecabac3055ce612b914d67c2db276ffc9d22',
     'offline': '7509b6bf041992d935b7cbe1cf20d53fdaa2aa9cc3b93924a4b5d748df5c1135',
     'release': '69dc01261dc86f6d9acf167a5685e6fcc2728d263e727905801976bbd51b4ce3',
-    'route': '09fba85015ac0eb3dcd66e17c1663b2bec70f051f5c854998e89a7c8a7a31bf0',
-    'scope': '63a8dd9cd5cf48f0ff6b515780e2cc8c6cc3e11a2c98e78422fc111747ee8a7c',
-    'sigil': '62c8700924b9e02c17694bfa50aef9b2421bb6af343534b9f85478e70325e7d9',
-    'voice': 'b839e3abb5d94e824589c654cc31cc8a98d73aa467f3d0449e7bf0f8179e372f',
+    'route': '2ba3063e94938cd4bf8f2201f274e353740834c4715a6bcab051c815864fb08e',
+    'scope': '4e8613e4d0a10671aa831569956a2cc3b4632319625515104f7b8ab043d25ec0',
+    'sigil': '93c81828b60cfdd29a89197ee6b041e1a0b3f71fdb16b95ae1b7c1e91ffcdf21',
+    'voice': 'bc35a5354d85a78406f0ed991d21b08341a2a36e78a0d97fc578016ec6b3c606',
 }
 
 
@@ -346,7 +346,7 @@ def probes(lines):
         ('benchmarks/sigil_full.rs', 93, 'scripted_batch', 'overhead_observations', 'review drift: bench'),
         ('src/images.rs', 427, 'continue;', 'break;', 'review drift: native'),
         ('src/images.rs', 389, '== 0', '!= 0', 'review drift: native'),
-        ('src/console.rs', 887, 'if s.items', 'if !s.items', 'review drift: native,scope,sigil'),
+        ('src/console.rs', 899, 'if s.items', 'if !s.items', 'review drift: native,scope,sigil'),
         ('src/coderscope.rs', 118, ' || ', ' && ', 'review drift: scope'),
         ('src/agent/planner.rs', 245, 'Self::Stopped', 'Self::Passed', 'review drift: offline'),
         ('src/maintenance.rs', 331, 'bin ==', 'bin !=', 'review drift: install'),
@@ -398,7 +398,7 @@ SPLIT_HEADER = 'profile cut precondition axes partition anchors'.split()
 SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
     'route.catalog': 'd6f59d62e23e0fdfc35316d53b90b993bd65182d918d2a5496bf3591d60d9552',
-    'scope.reconnect': '6cba50e9605a88112642a7935600da6a2a05652cd7f4f36dbc20f48c3d527f7b',
+    'scope.reconnect': '0f0ef81fe2a609004b257f83aedc9ea4494224ea6441e5804cb4247d9a6cd563',
     'voice.multi': '07d2ce70d9bb054504a1727e8ce7014bf575c4ad15768f924caabaab6403010d',
 }
 
@@ -687,23 +687,23 @@ EDGE_RULES = {
 # Only these joins use supported parents. EDGE_RULES fixes the exact IDs.
 LOCAL_EDGES = {'acp-open', 'acp-refresh', 'return', 'run-mode', 'run-isolation', 'run-match'}
 EDGE_PINS = {
-    'consent': '22f9712bf769942fbfb5099304bb6e037c9d8c7d527f81a85dc31a88a465275f',
+    'consent': 'c27b10f73e11db64f436e6748d93e8578a408b3fc5b5ace8cf29579179414768',
     'phase': '35aeb2a73b190e94fa6bcb6ae61b9352af8aa03b30d94c4f5d01caf205758ad5',
-    'pressure': 'd10dccb5c9ff6499ecf038a985db6e0dd2b31e6a189850f9647b1b252563f64e',
+    'pressure': '7072e42661fcd9239fb06f329195b5c37609834d2eee20bd55a58e7e3111e6a1',
     'discovery': '8f772df49cfdecd16f2a7fd14859729fd6bfd5a4602674e237ac5444e408870b',
     'deployment': '6713c518323ab117f6d2de93a1a0b4ae523436b9f66a3ea16c5db424fec417aa',
     'identity': '44fbc5d4dc3eaaa4ff63527331f17364a1c18464d0c72c2c61f7cc231e85ceda',
     'image': '5d108408d1fa9d96ea8933f94be22aba544dffd9453a18fe96efc45c6475b902',
     'acp-open': 'c152a75f754d6c792bdc94c50827c845c5224104051f88e883a8cc7702b888d4',
     'acp-refresh': '7d39c5872009ccdaa5d77b0dfd87444b9e73f8e8c36ea12e6bee5d1a8d9184c4',
-    'return': '4f1682dd236c0b1bab3d6d9ff8454ae9ac08b09af66381f46f7ab41d44868b39',
+    'return': '5d6f44ab960cdf8a64807a8ac8925c2ba8b4e5d432b07c21ed9e71d68d3bf4f2',
     'run-mode': 'ae7acbc522bbd61342169c937d79d28a13ac55a8ac57930a890a23b1bc20c847',
     'run-isolation': '61619e8c44952b0523544ce9a24adf3c8da7b17e2596f5a1fd69225a5715cc8c',
     'run-match': 'f4b56b06d757dd154eb0dc149aa0abf773b8a0c13ad7f1ea41171f3a92131970',
-    'scope-handoff': '9581e775399eaee2a31f7ffe3d85e9dbd12273555809306394d09a3793ae484c',
+    'scope-handoff': 'c2700f8cc0d44aa7b858757005f01567c16349043ff90e0e37ea136f54382bbf',
     'scope-overlap': '409256d8feb73f190d701d65e3d43be609d501cb53470ac96a3f50dde290d03d',
-    'scope-order': '9133af6f2bbe4ee896775ce89f95d73081d99d2e06c1eb39c6dcc2a18fcf0d84',
-    'scope-restart': '6a8157a59f1e7659bea409d36a6c25f3e310ee3f58e6b2640149b157935e3f08',
+    'scope-order': '6fbab347563491b03774ec17c7dc28d745add229fb38107dc488f23899c20116',
+    'scope-restart': 'a60fd80e8942e7a478fb12bfe5d4fff95f74547a14f79b94301fd2617e4a96ad',
 }
 
 

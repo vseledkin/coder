@@ -437,14 +437,24 @@ pub fn run(
                                 &driver.settings,
                                 session.record.turn_limit(),
                             )?;
-                            crate::terminal::restore(input);
-                            setup_message = Some(
+                            let message = if input.model_choice.is_some() {
+                                "The previous session was removed. New chat: choose a model with Alt+P."
+                            } else {
+                                crate::terminal::restore(input);
                                 "The previous session was removed. Your draft is in a new session."
-                                    .into(),
-                            );
+                            };
+                            setup_message = Some(message.into());
                             continue 'chat;
                         }
                         Err(e) => return Err(e),
+                    }
+                    // Restoring a picker row as text loses its connection and can
+                    // merge the command with an unrelated draft. Ask for a new pick.
+                    if input.model_choice.is_some() {
+                        ui_eprintln!(
+                            "Session already in use. Reopen /model with Alt+P when the turn ends."
+                        );
+                        continue;
                     }
                     crate::terminal::restore(input);
                     ui_eprintln!(
@@ -459,7 +469,9 @@ pub fn run(
                 if let Refresh::InvalidConfig(error) = refresh {
                     ui_eprintln!("Cannot reload session: {error:#}");
                     if input.local_text() != Some("/help") {
-                        if !matches!(input.origin, crate::terminal::Origin::Context(_)) {
+                        if input.model_choice.is_some() {
+                            ui_eprintln!("Fix the configuration, then choose a model with Alt+P.");
+                        } else if !matches!(input.origin, crate::terminal::Origin::Context(_)) {
                             crate::terminal::restore(input);
                         }
                         continue;

@@ -570,6 +570,11 @@ fn return_cut() {
     handoff::capture_return();
 }
 
+#[test]
+fn busy_pick() {
+    handoff::capture_busy();
+}
+
 mod handoff {
     use super::*;
     use std::{
@@ -1197,6 +1202,673 @@ publish('entry')
             rows.push(row);
         }
         receipts::observe("handoffCut.json", &rows);
+    }
+
+    pub(super) fn capture_busy() {
+        busy::capture();
+    }
+
+    mod busy {
+        use super::*;
+        use std::io::Read;
+
+        const ROLE: &str = "CODER_TEST_BUSY_PICK";
+        const RUN: [&str; 3] = ["--exact", "antigravity::busy_pick", "--nocapture"];
+        const PACKET: &str = "BUSY_ROW:";
+        const SETUP: &[u64] = &[1, 2, 3, 4, 5, 6];
+        const TWIN: &[u64] = &[1, 2, 3, 4, 5, 6, 7, 8, 8, 9];
+        const ALIAS: &[u64] = &[1, 2, 3, 4, 5, 6, 10, 11, 7, 8, 8, 9];
+        const REOPEN: &str = "Reopen /model";
+        const EXTERNAL: &str = "Coder does not meter this session.";
+        const LOCK: &str = ".state/session.lock";
+
+        // Keep SERVER's ordinary dispatch and live model selection. The peer
+        // MUST accept m. Rejecting it, or returning the old model, would hide
+        // the very switch this regression is meant to catch. Use the handoff
+        // probe's numeric publisher, holds, environment and frame counter.
+        const EXCHANGE: &str = r#"
+def receive():
+    try:
+        packet = original_read()
+    except SystemExit:
+        publish('closed')
+        raise
+    seq, method, p = packet['id'], packet['method'], packet['params']
+    assert type(seq) is int and seq == 1 + sum(k in [1,3,5,7,10] for k in frames)
+    assert packet == dict(jsonrpc='2.0',id=seq,method=method,params=p)
+    if method == 'initialize':
+        info = dict(name='coder',version=(probe/'version').read_text())
+        assert p==dict(protocolVersion=1,clientCapabilities={},clientInfo=info)
+        frames.append(1)
+    elif method == 'session/new':
+        flags[2] = pathlib.Path(p['cwd']).resolve()==actual==workspace
+        flags[3] = p['mcpServers']==[]
+        assert flags[2] and flags[3] and set(p)=={'cwd','mcpServers'}
+        frames.append(3)
+        hold('new')
+    elif method == 'session/set_config_option':
+        value=p['value']
+        assert issued and p==dict(sessionId=issued,configId='model',value=value)
+        if value=='twin':
+            frames.append(5)
+            hold('set')
+        else:
+            assert value=='m'
+            frames.append(10)
+            publish('alias')
+    elif method == 'session/prompt':
+        flags[7] = issued and p['sessionId']==issued
+        flags[8] = p==dict(sessionId=issued,prompt=[dict(type='text',text='delegate check')])
+        flags[9] = (probe/'voluntary').is_file()
+        flags[10] = {'twin':1,'m':2}[model]
+        frames.append(7)
+        hold('prompt')
+        assert flags[7] and flags[8] and flags[9]
+    else: raise AssertionError()
+    return packet
+
+def send(**packet):
+    global issued
+    if packet.get('method')=='session/update':
+        assert method=='session/prompt'
+        text='agent reply ' if frames[-1]==7 else model
+        update=dict(sessionUpdate='agent_message_chunk',content=dict(type='text',text=text))
+        assert packet['params']==dict(sessionId=issued,update=update)
+        code=8
+    else:
+        assert packet['id']==msg['id']
+        result=packet['result']
+        if method=='initialize':
+            assert result==dict(protocolVersion=1)
+            code=2
+        elif method=='session/new':
+            issued=result['sessionId']
+            option=result['configOptions'][0]
+            assert issued and option['currentValue']=='other'
+            offered=[o['value'] for o in option['options']]
+            flags[4]='twin' in offered
+            flags[5]='m' in offered
+            code=4
+        elif method=='session/set_config_option':
+            current=result['configOptions'][0]['currentValue']
+            assert current==msg['params']['value']==model
+            flags[6]={'twin':1,'m':2}[current]
+            code=6 if current=='twin' else 11
+        else:
+            assert method=='session/prompt' and result==dict(stopReason='end_turn')
+            code=9
+    original_send(**packet)
+    frames.append(code)
+    name={6:'active',11:'selected',9:'end'}.get(code)
+    if name: publish(name)
+
+publish('entry')
+"#;
+
+        fn configure(home: &Path) -> Value {
+            install(home, 6);
+            let mut config = read(home, "config.json");
+            config["connections"]["native"]["models"] = json!(["parked", "m"]);
+            fs::write(home.join("config.json"), config.to_string()).unwrap();
+            fs::write(home.join(LIST), r#"["other","twin","m"]"#).unwrap();
+            let path = home.join("agy");
+            let source = fs::read_to_string(&path).unwrap();
+            let (helpers, _) = PROBE.split_once("def receive():").unwrap();
+            let dup = "dict(value='twin'),dict(value='twin')";
+            assert_eq!(source.matches(PROBE).count(), 1);
+            assert_eq!(source.matches(dup).count(), 1);
+            let script = source
+                .replace(PROBE, &format!("{helpers}{EXCHANGE}"))
+                .replace(dup, "dict(value='twin'),dict(value='m')");
+            fs::write(path, script).unwrap();
+            config
+        }
+
+        fn exists(probe: &Path, name: &str) -> bool {
+            probe.join(name).try_exists().unwrap()
+        }
+
+        fn chat(home: &Path) -> std::path::PathBuf {
+            let mut dirs = fs::read_dir(home.join("sessions")).unwrap();
+            let path = dirs.next().unwrap().unwrap().path();
+            assert!(dirs.next().is_none());
+            path
+        }
+
+        fn start(t: &mut Terminal, work: &Path, probe: &Path) -> Receipt {
+            t.wait("Ask anything");
+            t.send("\x1bp");
+            t.wait("/model parked");
+            t.wait("/model twin");
+            assert!(show(t, work));
+            assert_eq!(opens(probe), 0);
+            t.send("\x1b[B");
+            t.wait_for("❯ Start Antigravity in this folder", "❯ Keep current model");
+            t.send("\r");
+            for (gate, n) in [("new", 3), ("set", 5)] {
+                let r = Receipt::wait(probe, gate);
+                assert!(r.0 == SETUP[..n] && r.1[..4] == [1; 4]);
+                marker(probe, &format!("{gate}.go"));
+            }
+            let active = Receipt::wait(probe, "active");
+            t.wait("Google manages this chat");
+            t.wait("twin · Antigravity");
+            t.wait("? for shortcuts");
+            assert!(active.0 == SETUP && active.1[..7] == [1; 7] && opens(probe) == 1);
+            active
+        }
+
+        fn command(home: &Path, role: &str) -> Command {
+            let mut cmd = Command::new(env::current_exe().unwrap());
+            cmd.args(RUN)
+                .current_dir(home)
+                .env_clear()
+                .env("HOME", home)
+                .env("TMPDIR", home)
+                .env(ROLE, role)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            cmd
+        }
+
+        fn same_file(path: &Path, file: &fs::File) -> bool {
+            let m = file.metadata().unwrap();
+            m.is_file() && inode(path) == (m.dev(), m.ino())
+        }
+
+        fn blocked(file: &fs::File) -> bool {
+            match file.try_lock() {
+                Ok(()) => {
+                    file.unlock().unwrap();
+                    false
+                }
+                Err(fs::TryLockError::WouldBlock) => true,
+                Err(fs::TryLockError::Error(_)) => panic!("lock probe failed"),
+            }
+        }
+
+        // A distinct process with its own open file description holds the
+        // exact existing lock until the PTY driver explicitly releases it.
+        fn hold() {
+            let home = env::current_dir().unwrap();
+            let probe = home.join("cut");
+            let path = chat(&home).join(LOCK);
+            let file = fs::File::open(&path).unwrap();
+            file.lock().unwrap();
+            assert!(same_file(&path, &file));
+            marker(&probe, "holding");
+            let mut release = [0u8; 1];
+            std::io::stdin().read_exact(&mut release).unwrap();
+            assert!(release == [1] && same_file(&path, &file));
+            file.unlock().unwrap();
+            marker(&probe, "released");
+        }
+
+        struct Holder(Child);
+        impl Holder {
+            fn acquire(home: &Path, probe: &Path) -> Self {
+                let mut child = Self(command(home, "hold").stdin(Stdio::piped()).spawn().unwrap());
+                let deadline = Instant::now() + Duration::from_secs(6);
+                while !exists(probe, "holding") {
+                    assert!(
+                        Instant::now() < deadline && child.live(),
+                        "missing lock holder"
+                    );
+                    std::thread::yield_now();
+                }
+                child
+            }
+            fn live(&mut self) -> bool {
+                self.0.try_wait().unwrap().is_none()
+            }
+            fn release(mut self, probe: &Path) -> bool {
+                self.0.stdin.take().unwrap().write_all(&[1]).unwrap();
+                self.0
+                    .wait_timeout(Duration::from_secs(6))
+                    .unwrap()
+                    .is_some_and(|s| s.success())
+                    && exists(probe, "released")
+            }
+        }
+        impl Drop for Holder {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        fn composer(view: &str) -> u64 {
+            // All three fixture drafts are single-line. Use only the input
+            // between the two horizontal rules, never the echoed user row.
+            let lines: Vec<_> = view.lines().collect();
+            let Some(frame) = lines.windows(3).rev().find(|rows| {
+                rows[0].starts_with("────")
+                    && rows[2].starts_with("────")
+                    && rows[1].starts_with("› ")
+            }) else {
+                return 0;
+            };
+            match frame[1].strip_prefix("› ").map(str::trim_end) {
+                Some("Ask anything · / commands · @ files") => 1,
+                Some("delegate check") => 2,
+                Some("/model m") => 3,
+                _ => 0,
+            }
+        }
+
+        // Count only menu rows; the query and any command echo can also
+        // contain the same text. Never use rendered text as input.
+        fn rows(view: &str) -> (u64, bool, bool) {
+            let mut count = 0;
+            let mut native = false;
+            let mut google = false;
+            for line in view.lines().map(str::trim_start) {
+                let row = line.strip_prefix("❯ ").unwrap_or(line);
+                if !row.starts_with("/model m ") {
+                    continue;
+                }
+                count += 1;
+                native |= line.starts_with("❯ ") && row.contains("No API key · Parked");
+                google |= row.contains("Google login · Antigravity");
+            }
+            (count, native, google)
+        }
+
+        fn pick(t: &mut Terminal) -> (u64, bool, bool) {
+            t.send("\x1bp");
+            t.wait("/model twin");
+            t.wait("/model parked");
+            t.send("m");
+            let view = t.wait_reclaim_frame(|v| {
+                composer(v) == 3 && rows(v) == (2, true, true) && !v.contains("/model twin")
+            });
+            rows(&view)
+        }
+
+        fn retry(view: &str) -> bool {
+            view.contains("Session already in use") && view.contains("submit again.")
+        }
+
+        fn rejection(t: &mut Terminal) -> String {
+            t.wait_reclaim_frame(|v| {
+                let state = composer(v);
+                // A flash may occupy the shortcut footer. Require a visible
+                // notice and composer together, not an elapsed quiet period.
+                !v.contains("❯ /model")
+                    && ((v.contains(REOPEN) && state != 0) || (retry(v) && matches!(state, 2 | 3)))
+            })
+        }
+
+        fn quiet(probe: &Path) -> bool {
+            opens(probe) == 1
+                && ["alias", "selected", "prompt", "end", "closed"]
+                    .iter()
+                    .all(|name| !exists(probe, name))
+        }
+
+        fn status(t: &mut Terminal, probe: &Path) -> (u64, u64, u64) {
+            assert!(!t.visible().contains(EXTERNAL));
+            t.send("/status\r");
+            t.wait(EXTERNAL);
+            t.wait("? for shortcuts");
+            let s = t.visible();
+            let model = match (
+                s.contains("Google login · twin. /model changes"),
+                s.contains("Google login · m. /model changes"),
+            ) {
+                (true, false) => 1,
+                (false, true) => 2,
+                _ => panic!("ambiguous active model"),
+            };
+            let alias = if exists(probe, "alias") {
+                Receipt::wait(probe, "alias").count(10)
+            } else {
+                0
+            };
+            let prompts = if exists(probe, "prompt") {
+                Receipt::wait(probe, "prompt").count(7)
+            } else {
+                0
+            };
+            assert_eq!(alias, u64::from(model == 2));
+            (model, alias, prompts)
+        }
+
+        fn ordinary(t: &mut Terminal, probe: &Path, lock: &fs::File) -> (u64, bool, bool, u64) {
+            let received = Receipt::wait(probe, "prompt");
+            let f = received.1;
+            let bound = f[7..10] == [1, 1, 1] && f[6] == f[10] && received.count(7) == 1;
+            let busy = blocked(lock);
+            assert!(busy && bound);
+            marker(probe, "prompt.go");
+            let done = Receipt::wait(probe, "end");
+            assert!(done.0.starts_with(&received.0) && done.count(9) == 1);
+            let s = t.wait_reclaim_frame(|v| {
+                v.contains("? for shortcuts")
+                    && (v.contains("agent reply twin") || v.contains("agent reply m"))
+            });
+            let reply = match (s.contains("agent reply twin"), s.contains("agent reply m")) {
+                (true, false) => 1,
+                (false, true) => 2,
+                _ => panic!("ambiguous peer reply"),
+            };
+            assert_eq!(reply, f[10]);
+            (f[10], bound, busy, reply)
+        }
+
+        fn fresh(t: &mut Terminal, probe: &Path) -> (u64, bool, bool, u64, bool) {
+            assert!(!exists(probe, "closed"));
+            let (n, focused, duplicate) = pick(t);
+            t.send("\r");
+            t.wait("Leave Antigravity?");
+            t.wait("Return to Coder");
+            let screen = t.visible();
+            let leave =
+                screen.contains("❯ Keep Antigravity") && screen.contains("without importing them?");
+            assert!(leave && !exists(probe, "closed"));
+            t.send("\x1b[B");
+            t.wait_for("❯ Return to Coder", "❯ Keep Antigravity");
+            t.send("\r");
+            t.wait_for("m · high", "Leave Antigravity?");
+            t.wait("? for shortcuts");
+            t.send("/status\r");
+            t.wait("model calls 0 · tool calls 0 · context edits 0");
+            let view = t.visible();
+            let native = view.lines().any(|line| {
+                line.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .windows(6)
+                    .any(|w| w == ["Model", "m", "·", "high", "·", "openai-responses"])
+            });
+            let returned = if native && !view.contains(EXTERNAL) {
+                3
+            } else {
+                0
+            };
+            let eof = exists(probe, "closed");
+            assert!(returned == 3 && eof);
+            (n, focused && duplicate, leave, returned, eof)
+        }
+
+        fn exercise(case: u64) -> Vec<u64> {
+            let busy = case != 2;
+            let picker = case == 0;
+            let root = tempfile::tempdir().unwrap();
+            let base = root.path().canonicalize().unwrap();
+            let home = base.join("home");
+            let work = base.join("work");
+            let probe = home.join("cut");
+            fs::create_dir(&home).unwrap();
+            fs::create_dir(&work).unwrap();
+            let profile = configure(&home);
+            let config = home.join("config.json");
+            let listing = home.join(LIST);
+            let mut t = terminal(&home, &work, &[]);
+            let active = start(&mut t, &work, &probe);
+            let dir = chat(&home);
+            let path = dir.join(LOCK);
+            let lock = fs::File::open(&path).unwrap();
+            let chat_file = dir.join("config.json");
+            let revision = (inode(&config), inode(&chat_file), inode(&listing));
+            let baseline = Parked::load(&dir);
+            assert!(
+                same_file(&path, &lock)
+                    && baseline.starts() == 0
+                    && baseline.meta["model_calls"] == 0
+                    && baseline.transcript["items"] == json!([])
+                    && baseline.messages.is_none()
+                    && baseline.config["model"] == "parked"
+                    && baseline.config["connection_id"] == "native"
+                    && baseline.info["cwd"] == work.to_str().unwrap()
+                    && baseline.meta["session_id"].is_string()
+            );
+            let parked = || {
+                Parked::load(&dir) == baseline
+                    && read(&home, "config.json") == profile
+                    && revision == (inode(&config), inode(&chat_file), inode(&listing))
+            };
+            let (duplicates, focus, other) = if picker {
+                pick(&mut t)
+            } else {
+                if busy {
+                    t.send("delegate check");
+                    t.wait_reclaim_frame(|v| composer(v) == 2);
+                } else {
+                    // Deliberately typed command, no selected destination.
+                    t.send("/model m");
+                    t.wait_reclaim_frame(|v| composer(v) == 3 && rows(v).0 == 2);
+                    t.send("\x1b");
+                    t.wait_reclaim_frame(|v| composer(v) == 3 && rows(v).0 == 0);
+                }
+                (0, false, false)
+            };
+            assert!(quiet(&probe) && parked() && !t.visible().contains(REOPEN));
+            let mut holder = busy.then(|| Holder::acquire(&home, &probe));
+            let ready = holder.as_mut().is_some_and(Holder::live);
+            let conflict = busy && same_file(&path, &lock) && blocked(&lock);
+            assert!(ready == busy && conflict == busy);
+            t.send("\r");
+            let mut reopen = false;
+            let mut ordinary_retry = false;
+            let mut restored = 0;
+            let mut held = false;
+            let mut no_leave = false;
+            let mut held_quiet = false;
+            let mut joined = false;
+            let mut free = false;
+            let mut second = false;
+            if let Some(mut holder) = holder {
+                let rejected = rejection(&mut t);
+                reopen = rejected.contains(REOPEN);
+                ordinary_retry = retry(&rejected);
+                restored = composer(&rejected);
+                held = holder.live() && same_file(&path, &lock) && blocked(&lock);
+                no_leave = !rejected.contains("Leave Antigravity?");
+                held_quiet = quiet(&probe) && parked();
+                assert!(held && no_leave && held_quiet && !exists(&probe, "released"));
+                joined = holder.release(&probe);
+                free = same_file(&path, &lock) && !blocked(&lock);
+                assert!(joined && free && quiet(&probe) && parked());
+                if !picker {
+                    marker(&probe, "voluntary");
+                }
+                // This is the entire retry, even on the old text-only path.
+                t.send("\r");
+                second = true;
+            }
+            if !busy || restored == 3 {
+                // Drain a real model change before asking status. Do not let a
+                // failed notice check mask the unsafe path on the old host.
+                let request = Receipt::wait(&probe, "alias");
+                let selected = Receipt::wait(&probe, "selected");
+                assert!(request.0 == ALIAS[..7] && request.1[6] == 1);
+                assert!(selected.0 == ALIAS[..8] && selected.1[6] == 2);
+                t.wait("m · Antigravity");
+                t.wait("? for shortcuts");
+            }
+            let (controller, turn) = if case == 1 {
+                let turn = ordinary(&mut t, &probe, &lock);
+                (status(&mut t, &probe), turn)
+            } else {
+                let state = status(&mut t, &probe);
+                assert!(!exists(&probe, "prompt"));
+                marker(&probe, "voluntary");
+                t.send("delegate check\r");
+                (state, ordinary(&mut t, &probe, &lock))
+            };
+            let (model, at_status, prior) = controller;
+            let (at_prompt, bound, prompt_busy, reply) = turn;
+            assert_eq!(prior, u64::from(case == 1));
+            assert_eq!(model, at_prompt);
+            let unchanged = parked();
+            assert!(unchanged);
+            let (fresh_rows, fresh_focus, leave, returned, early) = fresh(&mut t, &probe);
+            let drained = fs::read(probe.join("closed")).unwrap();
+            let raw = t.finish();
+            assert!(!raw.contains("must-not-persist") && !raw.contains("inert-fixture-marker"));
+            let peer = Receipt::wait(&probe, "closed");
+            let count = opens(&probe);
+            let exact = peer.0 == (if model == 1 { TWIN } else { ALIAS })
+                && peer.1[..6] == [1; 6]
+                && peer.1[6] == model
+                && peer.1[7..10] == [1; 3]
+                && peer.1[10] == at_prompt
+                && peer.count(10) == at_status
+                && peer.count(11) == at_status
+                && fs::read(probe.join("closed")).unwrap() == drained;
+            let end = Parked::load(&dir);
+            let starts = end.starts() - baseline.starts();
+            let settled = end.meta["model_calls"].as_u64().unwrap()
+                - baseline.meta["model_calls"].as_u64().unwrap();
+            let history = end.transcript == baseline.transcript
+                && end.messages == baseline.messages
+                && end.log == baseline.log
+                && !end.log.iter().any(|r| r["type"] == "usage");
+            let same = same_file(&path, &lock)
+                && !blocked(&lock)
+                && end.directory == baseline.directory
+                && end.info["id"] == baseline.info["id"]
+                && end.info["cwd"] == baseline.info["cwd"]
+                && end.meta["session_id"] == baseline.meta["session_id"]
+                && [
+                    "connection_id",
+                    "provider",
+                    "api_base",
+                    "auth",
+                    "gateway",
+                    "api_key_env",
+                ]
+                .iter()
+                .all(|&k| end.config[k] == baseline.config[k]);
+            let mut expected = profile.clone();
+            expected["model"] = json!("m");
+            expected["connections"]["native"]["config"]["model"] = json!("m");
+            let saved = end.config["model"] == "m"
+                && read(&home, "config.json") == expected
+                && inode(&config) != revision.0
+                && inode(&chat_file) != revision.1;
+            let clean = count == 1
+                && chat(&home) == dir
+                && inode(&listing) == revision.2
+                && read(&home, LIST) == json!(["other", "twin", "m"])
+                && ["auth.json", "models.json", "rpc"]
+                    .iter()
+                    .all(|n| !exists(&home, n));
+            assert!(exact && starts == 0 && settled == 0 && history && same && saved && clean);
+            vec![
+                case,
+                busy.into(),
+                picker.into(),
+                active.1[6],
+                active.1[5],
+                duplicates,
+                focus.into(),
+                other.into(),
+                ready.into(),
+                conflict.into(),
+                reopen.into(),
+                ordinary_retry.into(),
+                restored,
+                held.into(),
+                no_leave.into(),
+                held_quiet.into(),
+                joined.into(),
+                free.into(),
+                second.into(),
+                model,
+                at_status,
+                prior,
+                at_prompt,
+                bound.into(),
+                prompt_busy.into(),
+                reply,
+                unchanged.into(),
+                fresh_rows,
+                fresh_focus.into(),
+                leave.into(),
+                returned,
+                early.into(),
+                count,
+                peer.count(3),
+                peer.count(5),
+                peer.count(10),
+                peer.position(10),
+                peer.position(7),
+                peer.count(7),
+                peer.count(9),
+                peer.0.len() as u64,
+                exact.into(),
+                starts,
+                settled,
+                history.into(),
+                same.into(),
+                saved.into(),
+                clean.into(),
+            ]
+        }
+
+        pub(super) fn capture() {
+            if let Some(role) = env::var_os(ROLE) {
+                assert!(
+                    env::args_os().skip(1).eq(RUN.map(std::ffi::OsString::from))
+                        && env::var_os("CODER_TEST_RECEIPTS").is_none()
+                );
+                if role == "hold" {
+                    return hold();
+                }
+                let case: u64 = role.to_str().unwrap().parse().unwrap();
+                assert!(case < 3);
+                let row = exercise(case);
+                println!("\n{PACKET}{}", serde_json::to_string(&row).unwrap());
+                return;
+            }
+            let mut rows = Vec::new();
+            for case in 0u64..3 {
+                let tmp = tempfile::tempdir().unwrap();
+                let mut child = command(tmp.path(), &case.to_string())
+                    .process_group(0)
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let Ok(Some(status)) = child.wait_timeout(Duration::from_secs(45)) else {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("busy pick {case} timeout");
+                };
+                assert!(status.success(), "busy pick {case} failed");
+                let out = child.wait_with_output().unwrap();
+                let mut packets = std::str::from_utf8(&out.stdout)
+                    .unwrap()
+                    .lines()
+                    .filter_map(|s| s.strip_prefix(PACKET));
+                let row: Vec<u64> =
+                    serde_json::from_str(packets.next().expect("missing busy row")).unwrap();
+                assert!(row.len() == 48 && row[0] == case && packets.next().is_none());
+                rows.push(row);
+            }
+            // Assert policy only after the peer has actually drained and the
+            // recovery path and positive controls have completed. No receipt
+            // is published on a misrouted retry.
+            let [picked, draft, raw] = rows.as_slice() else {
+                unreachable!()
+            };
+            assert_eq!(
+                (
+                    draft[10], draft[11], draft[12], draft[19], draft[35], draft[38]
+                ),
+                (0, 1, 2, 1, 0, 1)
+            );
+            assert_eq!((raw[19], raw[35], raw[36], raw[37]), (2, 1, 7, 9));
+            assert_eq!(
+                (
+                    picked[10], picked[12], picked[19], picked[35], picked[36], picked[37]
+                ),
+                (1, 1, 1, 0, 0, 7),
+                "picker retry: reopen, composer, active, m requests, m position, prompt position"
+            );
+            receipts::observe("busyPick.json", &rows);
+        }
     }
 
     pub(super) fn capture_return() {

@@ -19,7 +19,7 @@
 /quit;/exit	terminal#interrupt-a-turn-or-exit	src/console.rs	gap	cli
 /git;coder git;coder git status;coder git diff;coder git commit;coder git push	git#create-and-list-worktrees	src/git.rs	gap	cli
 /worktree;coder worktree;coder worktree list;coder worktree add;coder worktree merge;coder worktree remove;--worktree;--base	git#create-and-list-worktrees	src/git.rs	Worktree.protects	cli
-/model	models#which-models-appear-in-the-picker	src/terminal/picker.rs	AgentPicker.distinct	variable
+/model	models#which-models-appear-in-the-picker	src/console.rs	System.PickReclaim.parked	image
 /model-info	models#inspect-the-current-model	src/catalog.rs	Catalog.fresh_iff	variable
 /effort;--model;--effort	models#set-the-model-and-effort	src/catalog/effort.rs	Preferences.choices_independent	variable
 /usage	context#read-the-context-ruler	src/usage.rs	Accounting.complete_iff	image

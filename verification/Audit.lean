@@ -104,6 +104,42 @@ end SourceCheck
 -- module-wide trust check above also covers all unlisted theorems.
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.PickReclaim.notBlank,
+  ``System.PickReclaim.guard,
+  ``System.PickReclaim.forward,
+  ``System.PickReclaim.discarded,
+  ``System.PickReclaim.manual,
+  ``System.PickReclaim.contention,
+  ``System.PickReclaim.failedPrefix,
+  ``System.PickReclaim.parked,
+  ``System.PickReclaim.nextEnter,
+  ``System.PickReclaim.reselect,
+  ``System.PickReclaim.isolated,
+  ``System.PickReclaim.restored,
+  ``System.PickReclaim.submitted,
+  ``System.PickReclaim.manualBusy,
+  ``System.PickReclaim.replacement,
+  ``System.PickReclaim.lossy,
+  ``System.PickReclaim.bypass,
+  ``System.PickReclaim.Controls.sharedName,
+  ``System.PickReclaim.Controls.sameDraft,
+  ``System.PickLock.conflict,
+  ``System.PickLock.acquired,
+  ``System.PickLock.forwarded,
+  ``System.PickRepair.invalid,
+  ``System.PickRepair.released,
+  ``System.PickRepair.retry,
+  ``System.PickRepair.afterRepair,
+  ``System.PickReplace.missing,
+  ``System.PickReplace.removed,
+  ``System.PickReplace.busy,
+  ``System.PickReplace.original,
+  ``System.PickReplay.distinction,
+  ``System.RepairReplay.contrast,
+  ``System.RepairReplay.restored]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.HandoffOpen.allowed,
   ``System.HandoffOpen.ordered,
   ``System.HandoffOpen.exposed,

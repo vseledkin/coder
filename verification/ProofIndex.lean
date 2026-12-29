@@ -357,6 +357,20 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/history/timeline.rs::timeline", "-", "System.ReturnReplay.distinct", "returnCut"),
   ("src/session.rs::Session::open_locked", "-", "System.ReturnJournal.suffix", "returnCut"),
   ("src/session.rs::Session::log", "-", "System.ReturnJournal.stable", "returnCut"),
+  ("src/terminal/input.rs::Screen::key_with_clipboard", "-", "System.PickReclaim.Controls.sharedName", "busyPick"),
+  ("src/terminal/editing.rs::Screen::close_prompt", "-", "System.PickReclaim.parked", "busyPick"),
+  ("src/session/shared.rs::Session::reclaim", "-", "System.PickLock.conflict", "busyPick"),
+  ("src/console.rs::run", "-", "System.PickReclaim.contention", "busyPick"),
+  ("src/terminal/draft.rs::Screen::restore_queue", "-", "System.PickReclaim.manualBusy", "busyPick"),
+  ("src/console/antigravity.rs::Console < \\'_ >::external", "-", "System.PickReplay.distinction", "busyPick"),
+  ("src/antigravity.rs::Agent::select", "-", "System.PickReplay.distinction", "busyPick"),
+  ("src/terminal/editing.rs::Screen::close_prompt", "-", "System.PickReclaim.parked", "repairPick"),
+  ("src/session/shared.rs::Session::reclaim", "-", "System.PickReplace.original", "repairPick"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.PickRepair.afterRepair", "repairPick"),
+  ("src/console.rs::run", "-", "System.RepairReplay.contrast", "repairPick"),
+  ("src/console.rs::Console < \\'_ >::new_session", "-", "System.PickReplace.removed", "repairPick"),
+  ("src/terminal/input.rs::Screen::prepare_submission", "-", "System.RepairReplay.restored", "repairPick"),
+  ("src/console.rs::Console < \\'_ >::slash", "-", "System.RepairReplay.restored", "repairPick"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
