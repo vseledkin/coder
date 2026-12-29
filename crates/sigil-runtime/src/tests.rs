@@ -1020,3 +1020,84 @@ fn mixed_runtime() {
         file.write_all(&bytes).expect("write mixed runtime receipt");
     }
 }
+
+// Independent private control, NOT the CLI run. Stop on either side of the
+// second FinishView, then let DeliverNext consume the authorization and fail.
+#[test]
+fn late_delivery_error() {
+    struct Late(usize);
+    impl Adapter for Late {
+        fn tool_grant(&self) -> text::ToolGrant {
+            text::ToolGrant::Goal
+        }
+        fn perform(&mut self, action: Action<'_>) -> Result<Observation, &'static str> {
+            use Observation::*;
+            Ok(match action {
+                Action::Open("")
+                | Action::Begin
+                | Action::PrepareEdit
+                | Action::CheckCost
+                | Action::DrainSteering { .. }
+                | Action::AutomaticGate
+                | Action::BeforeRequest
+                | Action::Prepare
+                | Action::ProjectionGuard
+                | Action::Send {
+                    grant: text::ToolGrant::Goal,
+                }
+                | Action::DrainContinuations
+                | Action::Accept
+                | Action::FinishView => Ready,
+                Action::Summary(text::SummaryOp::Measure) => Blocked,
+                Action::Decode => Final,
+                Action::Finish => Answer("progress".into()),
+                Action::DeliverNext => {
+                    self.0 += 1;
+                    if self.0 == 2 {
+                        return Err("LoopbackFailure");
+                    }
+                    Delivered
+                }
+                _ => panic!("unexpected action"),
+            })
+        }
+    }
+    let program = sigil_lang::load(MIXED_GRAPH).unwrap();
+    for cap in [37, 38, 39] {
+        let mut adapter = Late(0);
+        let script = Script {
+            profile: crate::Profile::Full,
+            grants: vec!["model".into()],
+            turn_limit: 3,
+            activation_limit: cap,
+            ..Script::default()
+        };
+        let report = crate::with_host(&program, script, Some(&mut adapter), None, |run| {
+            let result = run.start(Some("Coder"), Input::Prompt(String::new()));
+            let h = &run.host;
+            assert_eq!(
+                (h.turns, h.turn_limit, h.views, h.calls, h.active),
+                (2, 3, 2, 2, None)
+            );
+            assert_eq!(h.pending_view, (cap == 37).then_some(2));
+            assert_eq!(h.pending_delivery, (cap < 39).then_some(0));
+            assert_eq!(h.delivered_through, 1);
+            result
+        });
+        assert_eq!(
+            report.exit(),
+            if cap == 39 {
+                "LoopbackFailure"
+            } else {
+                "ActivationLimit"
+            }
+        );
+        assert_eq!(report.visits.len(), cap);
+        assert_eq!(adapter.0, 1 + usize::from(cap == 39));
+        let v = report.visits.last().unwrap();
+        assert_eq!(
+            (v.site, v.outcome),
+            [("finish", "final"), ("final", "ready"), ("queue", "failed")][cap - 37]
+        );
+    }
+}

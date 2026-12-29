@@ -2644,6 +2644,38 @@ Coder.System.Admission.turns	L3	definition	integration	Compare native and graph 
 Coder.System.AfterCut.commit	L3	theorem	integration	Prove the reacquired holder posts exactly the third charge on admission or releases without a change.
 Coder.System.AfterCut.gate_after	L3	theorem	integration	Combine saved completion, projected spend and reset admission across every crash cut.
 Coder.System.AfterCut.reset_ticket	L2	theorem	integration	Derive first-ticket eligibility and compare controllers on reset.
+Coder.System.AttemptScope.Cursor	L1	type	integration	Carries authority state and current physical progress for one flight.
+Coder.System.AttemptScope.Event	L1	type	integration	Defines the physical monitor vocabulary with typed return labels.
+Coder.System.AttemptScope.Pair	L3	relation	integration	Threads two monitored flights through one scoped delivery and reservation.
+Coder.System.AttemptScope.Phase	L1	type	integration	Local state discriminator including a frozen normalized receipt.
+Coder.System.AttemptScope.Request	L0	type	integration	Encodes a logical visit, lifecycle slot, stable stamp coordinate and enrollment.
+Coder.System.AttemptScope.Run	L2	relation	integration	Composes these transitions into one ordered physical history.
+Coder.System.AttemptScope.Step	L1	relation	integration	Defines the local monitor transitions including exact tag matching.
+Coder.System.AttemptScope.Tag	L0	type	integration	Adds a pair-wide physical ordinal to the stable request identity.
+Coder.System.AttemptScope.append	L2	theorem	integration	Concatenates executions of the same authority subsystem.
+Coder.System.AttemptScope.armed	L2	theorem	integration	Locates the fresh matching probe immediately preceding an armed cut.
+Coder.System.AttemptScope.authority	L3	theorem	integration	Joins each send prefix to reachable enrollment, ownership and lock evidence.
+Coder.System.AttemptScope.boundary	L3	theorem	integration	Compares rejected retry and matching late-return branches on a reachable scoped writer.
+Coder.System.AttemptScope.conserve	L2	theorem	integration	Balances physical receipts across a run, including incomplete prefixes.
+Coder.System.AttemptScope.debt	L1	definition	integration	Projects the singleton outstanding response from a cursor.
+Coder.System.AttemptScope.eligible	L1	theorem	integration	Gives a local necessary and sufficient launch test.
+Coder.System.AttemptScope.first	L1	definition	integration	Builds the submitted request interpretation from existing writer projections.
+Coder.System.AttemptScope.identities	L3	theorem	integration	Separates normalized tickets, lifecycle keys, wire identities and stamps in the same pair.
+Coder.System.AttemptScope.invalid	L3	theorem	integration	Uses retained authority history to exclude every later physical retry.
+Coder.System.AttemptScope.joined	L3	theorem	integration	Combines physical projection, scoped dispatch and peer contention at one writer.
+Coder.System.AttemptScope.observe	L1	definition	integration	Records one observation and arms a waiting flight only.
+Coder.System.AttemptScope.order	L2	theorem	integration	Derives the exact cumulative ordinal schedule from physical events.
+Coder.System.AttemptScope.posting	L3	theorem	integration	Identifies the actual physical winners with Admission and the writer debit book after loss.
+Coder.System.AttemptScope.project	L3	theorem	integration	Projects a physical history into PairAuthority without changing its writer.
+Coder.System.AttemptScope.receipt	L0	definition	integration	Selects full tagged returns from individual events.
+Coder.System.AttemptScope.retained	L2	theorem	integration	Proves the recorded return cannot be replaced or replayed in the flight.
+Coder.System.AttemptScope.room	L1	predicate	integration	Selects initial or request-layer retry room in a fixed server-error profile.
+Coder.System.AttemptScope.room_iff	L1	theorem	integration	Characterizes the local retry budget including zero and exhaustion.
+Coder.System.AttemptScope.sample	L0	definition	integration	Projects scope probes to their shared observer labels.
+Coder.System.AttemptScope.second	L1	definition	integration	Builds the continuation request interpretation from the pending binding.
+Coder.System.AttemptScope.sent	L0	definition	integration	Projects send tags without counting probes or responses.
+Coder.System.AttemptScope.twice	L2	theorem	integration	Constructs a successful two-attempt physical history within one request budget.
+Coder.System.AttemptScope.witness	L4	theorem	integration	Realizes two retrying requests and exact debit producers in the acquired Full profile.
 Coder.System.Attempts.Evaluator	L1	type	first	Local evaluator interface for one machine: exact one-step answers and decidable pre-state permission.
 Coder.System.Attempts.Linked	L1	invariant	first	Pure adjacency and endpoint invariant of a local log, parameterized by no Machine, permission predicate or second subsystem.
 Coder.System.Attempts.Observation	L1	type	first	Local record of one proposal and its endpoints. Sound supplies its semantic conditions.
@@ -3191,6 +3223,10 @@ Coder.System.Fence.family	L3	definition	integration	Compose independently addres
 Coder.System.Fence.isolate	L3	theorem	integration	A valid delivery preserves peer state and reachability, and refusal protects every slot.
 Coder.System.Fence.produced	L3	theorem	integration	Recover a preceding write of the exact held binding, with only inert events before delivery.
 Coder.System.Fence.total	L3	theorem	integration	Every packet has a decision for each reachable destination, including permitted non-stutters.
+Coder.System.Flight.activation	L4	theorem	integration	Align both physical retry histories with produced private frames, activation fuel and irrevocable delivery consumption.
+Coder.System.Flight.atPaid	L3	theorem	integration	Produce the second dispatch pre-state using the original sample history and first response.
+Coder.System.Flight.range	L3	theorem	integration	Derive the VM limit domain and positive cap from actual enrollment and initial authorization.
+Coder.System.Flight.three	L4	theorem	integration	Exhibit matching logical and physical winners and the reduced activation boundary on one mixed Full history.
 Coder.System.Focus.Event	L1	type	integration	Names only the local operation to process, not its authorization or effect.
 Coder.System.Focus.Lease	L1	type	integration	Local window lock protocol: describe validation, owner notification or the CLI response, not browser scan state.
 Coder.System.Focus.Probe	L1	type	integration	Local window lock protocol: describe validation, owner notification or the CLI response, not browser scan state.
@@ -3422,6 +3458,34 @@ Coder.System.GoalResume.submit_eq	L3	theorem	confirmed	Reduces either controller
 Coder.System.GoalResume.unpriced_history	L2	theorem	first	Preserves a single saved price-knowledge bit over arbitrary restart steps. No recovery cut or subsequent cap decision in the conclusion.
 Coder.System.GoalResume.valid	L3	theorem	confirmed	Reestablishes goal, ticket and joined validity and accounting balance after an idle reset.
 Coder.System.GoalResume.witnesses	L4	theorem	confirmed	Contrasts completed, budget-limited and refused model-change restarts and their saved model histories.
+Coder.System.HandlePath.Controls.errors	L4	theorem	integration	Exercises wrong private session arguments, skipped delivery and controlled fault in the same profile.
+Coder.System.HandlePath.Controls.reset	L4	theorem	integration	Exercises reset, abandonment and stale producer splicing on the positive Full profile.
+Coder.System.HandlePath.Fits	L3	invariant	integration	Maintained correspondence between the milestone prefix, private position and logical admission.
+Coder.System.HandlePath.Mark	L0	type	integration	Encodes successful milestones with private values and the logical ask identity.
+Coder.System.HandlePath.Node	L1	type	integration	Carries the restricted program position, actual host and possible logical successor.
+Coder.System.HandlePath.Run	L2	relation	integration	Threads the same private execution through successive host states.
+Coder.System.HandlePath.Step	L3	relation	integration	Binds private primitives and the sampled session to graph successors, including failed logical joins.
+Coder.System.HandlePath.Stop	L0	type	integration	Names terminal outcomes without equating faults and skips.
+Coder.System.HandlePath.abandon	L2	theorem	integration	Terminates an open history without restoring any prior host.
+Coder.System.HandlePath.beforeSend	L0	definition	integration	Projects the expected private counters immediately before the send.
+Coder.System.HandlePath.cases_cut	L3	theorem	integration	Separates strict prefixes from the completed private and logical send endpoint.
+Coder.System.HandlePath.cut	L2	theorem	integration	Splits an arbitrary successful-mark prefix retaining its actual suffix source.
+Coder.System.HandlePath.emit	L0	definition	integration	Maps successful private milestones to the logical callback alphabet.
+Coder.System.HandlePath.history	L3	theorem	integration	Lifts the correspondence across arbitrary partial executions.
+Coder.System.HandlePath.liveHost	L0	definition	integration	Selects the host at an open position.
+Coder.System.HandlePath.no_reset	L3	theorem	integration	Excludes replay of a complete aligned window at any nonempty milestone prefix.
+Coder.System.HandlePath.partial_cut	L3	theorem	integration	Extracts the strict prefix bound at each open aligned position.
+Coder.System.HandlePath.phase	L0	definition	integration	Encodes the delivery phase for simulating a live program position.
+Coder.System.HandlePath.possible	L3	theorem	integration	Equates completed private execution with the actual sampled session ticket.
+Coder.System.HandlePath.preflight	L3	theorem	integration	Obtains pre-send permission, produced handles and executable successor from a reachable cut.
+Coder.System.HandlePath.preserve	L3	theorem	integration	Preserves the position and ledger correspondence using actual private operations.
+Coder.System.HandlePath.produced	L4	theorem	integration	Joins the reviewed Full text producer to a resampled private continuation or denial.
+Coder.System.HandlePath.project	L3	theorem	integration	Simulates the successful portion of any aligned history on the shared delivery host.
+Coder.System.HandlePath.script	L1	definition	integration	Specifies the expected one-answer milestone sequence independently of the transition relation.
+Coder.System.HandlePath.single	L3	theorem	integration	Bounds reminders and sends and recovers exact private order and pending ticket on any send.
+Coder.System.HandlePath.slot	L3	theorem	integration	Relates real queue consumption, denial, terminal behavior and raw reentry challenges.
+Coder.System.HandlePath.splice	L2	theorem	integration	Composes histories at an identical cut under fixed inputs.
+Coder.System.HandlePath.terminal	L2	theorem	integration	Excludes all extensions of send and halt endpoints.
 Coder.System.Handles.Aligned	L3	invariant	integration	Link settled calls, prefix length and current VM frame.
 Coder.System.Handles.Begin	L0	type	integration	Encode begin outcomes.
 Coder.System.Handles.Completion.Stage	L0	type	integration	Encode fixed completion stages and final frame.
@@ -4256,6 +4320,8 @@ Coder.System.Posting.initial	L3	theorem	mixed	Transfers accounted goal validity 
 Coder.System.Posting.missing	L3	theorem	mixed	Relates a physical packet trace with missing terminal usage to logical retirement, incomplete accounting and closed dispatch.
 Coder.System.Posting.settle	L3	theorem	mixed	Aligns a closing stamped callback with exchange legality, idempotent lifecycle settlement and the accounting fold.
 Coder.System.Posting.snoc	L2	theorem	mixed	Extends an existing physical run with one successful transition equation.
+Coder.System.PrivateGate.coupled	L3	theorem	integration	Relate every sampled writer cut to its produced private host, exact successor ticket and fresh authority requirement, including partial prefixes.
+Coder.System.PrivateGate.vetoed	L4	theorem	integration	Carry the real spent host through the second active but price-denied callback and rule out a continuation or reset.
 Coder.System.PrivateReplay.Registers	L1	type	integration	Track source handles and choose current or substituted inputs for one primitive.
 Coder.System.PrivateReplay.cases_checked	L4	theorem	integration	Exercise ten Full variants including a spare object and superseded prepared view.
 Coder.System.PrivateReplay.complete	L3	definition	integration	Join selected interpreter dispatches with session and goal settlement in the scripted adapter.
@@ -5403,6 +5469,12 @@ Coder.System.UnknownWindow.sticky	L3	theorem	mixed	Carries missing packet eviden
 Coder.System.UnknownWindow.still_room	L2	theorem	mixed	Threads token room through successive active goal settlements without relying on billing.
 Coder.System.UnknownWindow.terminal	L2	definition	mixed	Constructs a keyed receipt from the final goal batch decision without performing lifecycle settlement.
 Coder.System.UnknownWindow.unbudgeted	L3	theorem	mixed	Allows the final goal update without a token budget while preserving the incomplete physical ledger.
+Coder.System.Veto.cfg	L0	definition	integration	Choose one synthetic budget, spending cap and turn bound.
+Coder.System.Veto.initialPost	L3	definition	integration	Settle measured progress and the first supplied charge on the initial session.
+Coder.System.Veto.late	L3	theorem	integration	Combine denied spending, private delivery consumption, both controllers and refusal on every subsequent proposal sequence.
+Coder.System.Veto.nextPost	L3	definition	integration	Advance the reminded session with a second progress response and supplied charge.
+Coder.System.Veto.observation	L4	definition	integration	Derive the two live Full decision windows from the visit schedule, posted ledger and callback outcome.
+Coder.System.Veto.witness	L4	theorem	integration	Realize a successful first reminder and a second active but exact-cap decision with a spare turn.
 Coder.System.VisitBridge.Entry	L0	type	mixed	Stores visit ID, parent, site and outcome without a frame well-formedness condition.
 Coder.System.VisitBridge.Path	L3	invariant	mixed	History invariant aligning routed continuation, ledger-derived gating, round progression and report windows ending in a clean stop.
 Coder.System.VisitBridge.after	L1	definition	mixed	Chooses post-response classification and reservation or ordinary completion sites by tool flag.
@@ -6113,6 +6185,7 @@ Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and gr
 Coder.foregroundFuel	L4	definition	integration	Pair a completed and interrupted local Full goal for the real foreground replay.
 Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
 Coder.foregroundProducer	L4	definition	integration	Predicts the ordered three-attempt receipt of the submitted Full fixture.
+Coder.foregroundVeto	L4	definition	integration	Collect both successful and refused observation rows for the live text profile.
 Coder.forkBilling	L2	definition	uniform	Folds pending and replayed receipts through duplicate suppression and report time filtering.
 Coder.forkCustody	L4	definition	integration	Predict branch custody observations on two controllers and four price and cap cases.
 Coder.frameWrites	L2	definition	uniform	Accumulates requested and actual writes, cells and time across repeated frames and cursor changes.

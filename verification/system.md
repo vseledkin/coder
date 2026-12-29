@@ -1216,3 +1216,59 @@ no concurrent changes, and successful local writes. The callback stream is
 not a private VM store dump. A pending attempt does not prove remote billing,
 atomic dispatch, or cancellation behavior. Arbitrary interrupted prefixes,
 real per-attempt authority checks and other graphs need separate evidence.
+
+### Private delivery, physical attempts and a late spending veto
+
+For one finalized text answer, can two successful callbacks be pasted
+back to back? [HandlePath](Coder/System/HandlePath.lean) tracks the
+actual host and the next legal operation. `single` projects every prefix:
+at most one reminder and one logical send. A send requires a successful
+seal, delivery, fresh begin and preparation, consumes one ticket and
+leaves the matching post enabled. Wrong arguments retain **their actual
+post-host**: the wrong session index consumes permission, a wrong value
+variant need not. Both halt. Abandoning a saved reminder stops this
+execution even if the old session still offers a ticket. `Controls.reset`
+rejects a copied prefix, an old attempt handle and restart after abandonment.
+This is graph order, not a claim that the raw host enforces that order.
+
+[PrivateGate.coupled](Coder/System/PrivateGate.lean) takes a reachable
+paid writer and one history of input actions. For either controller,
+saving is equivalent to existence of the private continuation path. The
+writer edge for **that same successor ledger** additionally requires a
+fresh intact authority sample and the matching callback sequence. A
+possible path does not promise execution. The sample is fixed at this
+cut; failure after saving need not create another request.
+
+| Live Full text run | Usage | Protected spend | Result |
+|---|---:|---:|---|
+| First `finish` / `final` / `queue` (18–20) | 27 / 100 | 3 / 4 cents | One saved reminder, begin at visit 21 |
+| Second (37–39) | 54 / 100 | 4 / 4 cents | Failed callback; no save or third begin |
+
+`foregroundVeto` compares [the prediction](Coder/System/Veto.lean) with
+[the live fixture](../src/agent/loopback/foreground.rs). It distinguishes
+`Checked` inside finalization from the subsequent successful VM return.
+The second cost check sees an active goal, empty channel and a spare turn.
+The graph fails and the console records usage-limited status. `late` and
+`PrivateGate.vetoed` exclude a new send or reset on that cut. The live
+observer sees passage of private guards, **not** the slots themselves.
+The separate [library control](../crates/sigil-runtime/src/tests.rs)
+`late_delivery_error` inspects the pending view, pending delivery and
+watermark at activation caps 37–39 using a scripted host error, not a
+live price decision. The two executions do not share identity.
+
+[AttemptScope](Coder/System/AttemptScope.lean) distinguishes a physical
+retry after a receipt-free server rejection from a new turn or a peer
+reclaim. The two successful flights share one writer and retain previous
+samples. Within each flight, POST ordinals advance without changing the
+logical request, visit or stamp coordinate. An observed mismatch blocks
+future retries, not a matching outstanding return; that return remains
+owed, not necessarily durable. [Flight.three](Coder/System/Flight.lean)
+connects the `foregroundProducer` winners (requests 2 and 3) to the two
+stamp coordinates, produced frames and interpreter visit budget. A cap of
+20 refuses visit 21 even though the reminder was permitted.
+
+**Limits:** the per-attempt scope probe and return tags are parent-model
+obligations, not attested Rust fields. Control and credential checks on
+retry are not a full workspace or grant resample. Neither receipt proves
+continuous authority, unobserved replacement detection, uncertain billing,
+stream retries, general tool branches or arbitrary interpreter execution.

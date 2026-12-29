@@ -1913,8 +1913,256 @@ fn producer_rows(log: &Trace, cuts: &[StampCut]) -> Vec<Vec<u64>> {
     rows
 }
 
+// One authorized reminder, then a post-answer cost veto with a spare turn.
+#[test]
+fn foreground_veto() {
+    replay(Capture::Veto);
+}
+
+// A failure-only projector: join_visits and project still require success.
+fn veto_rows(mut trace: Trace) -> Vec<Vec<u64>> {
+    trace.events.sort_unstable_by_key(|e| e.seq);
+    let events = &trace.events;
+    assert!(
+        events
+            .iter()
+            .enumerate()
+            .all(|(i, e)| e.seq == i as u64 + 1)
+    );
+    let report = trace.report.as_ref().unwrap();
+    let visits = report["visits"].as_array().unwrap();
+    assert!(report["exit"] == "LoopbackFailure" && report.get("output").is_none());
+    assert!(visits.len() == 39 && report["calls"] == 2 && report["summary"]["sent"] == 0);
+    let count = |point| events.iter().filter(|e| e.point == point).count();
+    for point in [
+        Begin, Send, Peer, Received, Settled, Checked, Deliver, Consider,
+    ] {
+        assert_eq!(count(point), 2);
+    }
+    for point in [Saved, Delivered, Failed] {
+        assert_eq!(count(point), 1);
+    }
+    assert_eq!(count(Declined) + count(Skipped), 0);
+    let end = events.last().unwrap().state.as_ref().unwrap();
+    assert!(end.meta["status"] == "stopped_max_cost" && decision_status(end) == 5);
+    assert!(end.meta["bash_calls"] == 0 && end.meta["tool_calls"] == 0);
+    assert!(end.journal.iter().map(|e| e["type"].as_str().unwrap()).eq([
+        "session",
+        "user",
+        "model_call",
+        "assistant",
+        "usage",
+        "goal_continuation",
+        "model_call",
+        "assistant",
+        "usage",
+        "sigil_graph",
+        "result"
+    ]));
+    assert!(
+        end.journal[9]["exit"] == report["exit"]
+            && end.journal[9]["revision"] == crate::program::FULL_REVISION
+    );
+    assert!(
+        end.journal[10]["status"] == end.meta["status"] && end.journal[10]["session"] == end.record
+    );
+    assert!(
+        end.transport.len() == 4 && end.journal[4]["billing_id"] != end.journal[8]["billing_id"]
+    );
+    let admissions = trace.admission.as_ref().unwrap();
+    let decisions = trace.decisions.as_ref().unwrap();
+    assert_eq!(decisions.len(), 2);
+    let mut rows = Vec::new();
+    for (i, &(tick, p)) in decisions.iter().enumerate() {
+        // Checked is INSIDE the callback. Require the subsequent VM return
+        // and actual entry into DeliverNext, not just the local view check.
+        let [
+            finish,
+            settled,
+            done,
+            view,
+            checked,
+            ready,
+            queue,
+            deliver,
+            consider,
+            tail @ ..,
+        ] = &events[tick as usize - 9..]
+        else {
+            panic!("missing finalization")
+        };
+        assert_eq!(
+            (
+                settled.point,
+                settled.result,
+                checked.point,
+                deliver.point,
+                consider.point,
+                consider.seq
+            ),
+            (Settled, 1, Checked, Deliver, Consider, tick)
+        );
+        let (closed, after, next) = if i == 0 {
+            let [save, delivered, returned, turn, begin, ..] = tail else {
+                panic!("lost continuation")
+            };
+            assert_eq!(
+                (
+                    save.point,
+                    delivered.point,
+                    turn.point,
+                    turn.site,
+                    begin.point
+                ),
+                (Saved, Delivered, Running, site("Coder", "turn"), Begin)
+            );
+            assert!(turn.id == queue.id + 1 && turn.frame == 0);
+            (returned, begin.state.as_ref().unwrap(), turn.id)
+        } else {
+            let [failed, graph, exit] = tail else {
+                panic!("action after late veto")
+            };
+            assert_eq!(
+                (graph.point, graph.result, exit.point, exit.result),
+                (GraphExit, 0, DispatchExit, 1)
+            );
+            (failed, end, 0)
+        };
+        for (start, stop, name, outcome) in [
+            (finish, done, "finish", "final"),
+            (view, ready, "final", "ready"),
+            (
+                queue,
+                closed,
+                "queue",
+                if i == 0 { "delivered" } else { "failed" },
+            ),
+        ] {
+            let visit = &visits[start.id - 1];
+            assert_eq!(
+                (start.point, start.frame, start.site),
+                (Running, 0, site("Coder", name))
+            );
+            assert_eq!((stop.id, stop.frame, stop.site), (start.id, 0, start.site));
+            assert_eq!(
+                stop.point,
+                if outcome == "failed" {
+                    Failed
+                } else {
+                    Returned
+                }
+            );
+            assert!(
+                visit["id"] == start.id
+                    && visit["agent"] == "Coder"
+                    && visit["site"] == name
+                    && visit["frame"] == 0
+                    && visit["outcome"] == outcome
+            );
+        }
+        assert_eq!(queue.id, 20 + 19 * i);
+        assert!(view.id == finish.id + 1 && queue.id == view.id + 1);
+        let mut matching = admissions
+            .iter()
+            .filter(|a| a.stage == Stage::Cost && a.tick == tick);
+        let price = matching.next().unwrap();
+        assert!(
+            matching.next().is_none()
+                && price.active
+                && price.ledger
+                && price.money == [true, true]
+        );
+        assert!(p.queue == Some([2, 0, 0, 0, 1]) && p.active == Some(true) && p.check == 1);
+        let Some((decision, Some(cap), Some(spent))) = p.price else {
+            panic!("missing price evidence")
+        };
+        assert_eq!(decision, price.outcome);
+        assert_eq!(
+            (cap, spent, decision, p.saved),
+            if i == 0 {
+                (0.04, 0.03, 1, Some(true))
+            } else {
+                (0.04, 0.04, 3, None)
+            }
+        );
+        let s = &price.state;
+        let m = &s.meta;
+        assert!(m["model_calls"] == i + 1 && s.count("goal_continuation") == i as u64);
+        let generation = m["generation"].as_u64().unwrap();
+        assert!(after.meta["generation"] == generation + u64::from(p.saved == Some(true)));
+        let usage = s.journal.last().unwrap();
+        assert!(usage["type"] == "usage" && usage["request"] == i + 1 && usage["turn"] == i + 1);
+        assert!(usage["billing_id"].is_string() && usage["billing_id"] == m["last_billing_id"]);
+        assert!(usage["provider_cost_usd"] == if i == 0 { 0.03 } else { 0.01 });
+        assert!(
+            m["cost_known"] == true
+                && m["cost_usd"] == spent
+                && m["cost_limit_extra_usd"].as_f64() == Some(0.0)
+        );
+        let goal = &m["thread_goal"];
+        assert!(
+            goal["token_budget"] == 100
+                && goal["tokens_used"] == 27 * (i + 1)
+                && goal["status"] == "active"
+        );
+        assert!(
+            s.directory == end.directory && s.record == end.record && s.provider == end.provider
+        );
+        let response = &end.transport[2 * i + 1];
+        assert!(response["kind"] == "response" && end.transport[2 * i]["n"] == response["n"]);
+        assert!(
+            response["ok"] == true
+                && response["n"] == usage["request"]
+                && response["usage"]["cost_usd"] == usage["provider_cost_usd"]
+        );
+        for event in [settled, checked, deliver, consider] {
+            let d = event.state.as_ref().unwrap();
+            assert!(d.directory == s.directory && d.record == s.record && d.provider == s.provider);
+            assert!(d.items == s.items && d.journal == s.journal && d.meta == *m);
+            assert!(d.transport == end.transport[..2 * (i + 1)]);
+        }
+        assert!(after.items.starts_with(&s.items) && after.journal.starts_with(&s.journal));
+        assert!(
+            after.count("goal_continuation") == 1
+                && after.items.len() == s.items.len() + usize::from(i == 0)
+        );
+        for k in [
+            "last_billing_id",
+            "model_calls",
+            "cost_usd",
+            "economics_checksum",
+        ] {
+            assert!(after.meta[k] == m[k]);
+        }
+        rows.push(vec![
+            usage["turn"].as_u64().unwrap(),
+            finish.id as u64,
+            view.id as u64,
+            queue.id as u64,
+            checked.seq,
+            ready.seq,
+            deliver.seq,
+            consider.seq,
+            closed.seq,
+            usage["request"].as_u64().unwrap(),
+            goal["tokens_used"].as_u64().unwrap(),
+            (cap * 100.).round() as u64,
+            (spent * 100.).round() as u64,
+            decision,
+            u64::from(p.saved == Some(true)),
+            s.count("goal_continuation"),
+            after.count("goal_continuation"),
+            next as u64,
+            u64::from(closed.point == Failed),
+            decision_status(after),
+        ]);
+    }
+    rows
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Capture {
+    Veto,
     Producer,
     Delivery,
     Admission,
@@ -1929,9 +2177,14 @@ const ARGS: [&str; 3] = [
 ];
 
 fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
-    let decision = capture == Capture::Decision;
+    let veto = capture == Capture::Veto;
+    let decision = capture == Capture::Decision || veto;
     let producer = capture == Capture::Producer;
     let mut c = scenario(n);
+    if veto {
+        assert!(graph && n == 6);
+        c.complete = false;
+    }
     if producer {
         assert!(graph && n == 4);
         c.retry = true;
@@ -1969,7 +2222,7 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
                 "--timeout-s",
                 "10",
             ];
-            if producer {
+            if producer || veto {
                 args.push("--no-bash");
             }
             if let Some(usd) = c.usd {
@@ -2017,6 +2270,9 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
     );
     assert_eq!(wire.replies, c.replies);
     log.events.extend(wire.events);
+    if veto {
+        return veto_rows(log);
+    }
     if decision {
         let rows = decision_rows(&mut log, graph, n, c);
         if n != 7 {
@@ -2051,17 +2307,22 @@ fn foreground_producer() {
 }
 
 fn replay(capture: Capture) {
+    let veto = capture == Capture::Veto;
     let producer = capture == Capture::Producer;
     let admission = capture == Capture::Admission;
     let decision = capture == Capture::Decision;
-    let count = if decision { 8 } else { 6 };
+    let count = if decision || veto { 8 } else { 6 };
     let mut args = ARGS;
-    let cases = if producer {
+    let cases = if veto {
+        count + 6..count + 7
+    } else if producer {
         count + 4..count + 5
     } else {
         0..2 * count
     };
-    if producer {
+    if veto {
+        args[1] = "agent::loopback::foreground::foreground_veto";
+    } else if producer {
         args[1] = "agent::loopback::foreground::foreground_producer";
     } else if decision {
         args[1] = "agent::loopback::foreground::foreground_decision";
@@ -2111,6 +2372,11 @@ fn replay(capture: Capture) {
         assert!(status.success(), "failed child {i}");
         let data = fs::read(root.path().join("foreground.json")).unwrap();
         let case: Vec<Vec<u64>> = serde_json::from_slice(&data).unwrap();
+        if veto {
+            assert!(case.len() == 2 && case.iter().all(|r| r.len() == 20));
+            crate::receipts::observe("foregroundVeto.json", &case);
+            return;
+        }
         if producer {
             assert!(case.len() == 3 && case.iter().all(|r| r.len() == 21));
             crate::receipts::observe("foregroundProducer.json", &case);
