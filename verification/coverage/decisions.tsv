@@ -5247,6 +5247,11 @@ Coder.System.Reservation.system	L3	definition	writer	Combines foreground actions
 Coder.System.Reservation.underlying	L1	definition	writer	Translates one monitored action to a Slice proposal or stutter. It establishes no step correspondence and is not the refinement observation.
 Coder.System.Reservation.view	L1	definition	writer	Phase projection to a Slice phase and optional binding drops pending data. Its correctness on executions is asserted by simulate, not this function.
 Coder.System.Reservation.witnesses	L4	theorem	writer	Concrete foreground reservation journeys checking successful or rejected steps and their persisted origins.
+Coder.System.ResponseCustody.Held	L3	predicate	integration	Requires a session opening and its exact transport path to one queued answer; consumed evidence, not preserved.
+Coder.System.ResponseCustody.consume	L3	theorem	integration	Derives unique port consumption and the matching live session post from custody.
+Coder.System.ResponseCustody.origin	L3	theorem	integration	Links the queued result to its producer, physical ordinal, authority and single ledger update.
+Coder.System.ResponseCustody.possible	L3	theorem	integration	Realizes measured custody from an actual send through any admissible retry prefix.
+Coder.System.ResponseCustody.release	L1	definition	integration	Computes the local post and retired slot state without proving authorization.
 Coder.System.ResponseInputs.Allowed	L3	predicate	integration	Requires both projected permissions and independent pre-state launch authority.
 Coder.System.ResponseInputs.Armed	L3	invariant	integration	Maintains the link between an arm, its issued key and the uncancelled live session.
 Coder.System.ResponseInputs.Compatible	L2	predicate	integration	Specifies sufficient replay agreement relative to a particular suffix, not an invariant.
@@ -5302,6 +5307,31 @@ Coder.System.ResponseInputs.system	L3	definition	integration	Hosts the pending o
 Coder.System.ResponseInputs.transport	L0	definition	integration	Erases only parent input and poll events from the transport word.
 Coder.System.ResponseInputs.waiting	L3	theorem	integration	Binds a pending cut to the original logical send and the actual input word.
 Coder.System.ResponseInputs.witness	L4	theorem	integration	Checks the Responses retry profile with an otherwise enabled continuation and separate inhibitors.
+Coder.System.ResponseSeries.Block	L1	type	integration	Retains one logical visit and all ordered ResponseInputs labels.
+Coder.System.ResponseSeries.Run	L3	relation	integration	Threads one session through asynchronous request traces and subsequent sends.
+Coder.System.ResponseSeries.at_launch	L3	theorem	integration	Requires the same request-local poll, live visit and physical attempt ordinal.
+Coder.System.ResponseSeries.at_post	L3	theorem	integration	Lifts the existing absolute logical and physical payment position theorem.
+Coder.System.ResponseSeries.blocked	L3	theorem	integration	Excludes graph sends and any subsequent series after either sampled inhibitor.
+Coder.System.ResponseSeries.checked	L1	definition	integration	Decorates one physical block with the existing per-launch poll encoder.
+Coder.System.ResponseSeries.clear	L1	theorem	integration	Inverts two false latches to an empty sample word.
+Coder.System.ResponseSeries.cut	L3	theorem	integration	Derives the clean paid boundary and absolute call count at each proper prefix.
+Coder.System.ResponseSeries.erase	L1	definition	integration	Projects the block to the existing physical book alphabet.
+Coder.System.ResponseSeries.exact_iff	L3	theorem	integration	Characterizes literal endpoint preservation under transport erasure.
+Coder.System.ResponseSeries.extend	L3	theorem	integration	Appends an arbitrary asynchronous block to an existing clean book.
+Coder.System.ResponseSeries.handoff	L3	theorem	integration	Derives empty arm, slot and mailbox plus one post at every nonfinal handoff.
+Coder.System.ResponseSeries.history	L3	theorem	integration	Binds actual VisitBook balance, unique ordered visits, ledger fold and remaining debt.
+Coder.System.ResponseSeries.lift	L3	theorem	integration	Lifts clean physical histories to fresh checked blocks with exact erasure.
+Coder.System.ResponseSeries.locate	L3	theorem	integration	Locates an actual block with absolute fresh serial and its live successor.
+Coder.System.ResponseSeries.missing_poll	L3	theorem	integration	Refutes inherited authorization even when removing polls preserves both projections.
+Coder.System.ResponseSeries.payments	L1	definition	integration	Extracts ordered billed visit and receipt pairs using the existing book selector.
+Coder.System.ResponseSeries.project	L3	theorem	integration	Builds the VisitBook session trace from the live projections.
+Coder.System.ResponseSeries.readings	L1	theorem	integration	Shows sample and poll erasure preserves all issue and payment labels.
+Coder.System.ResponseSeries.ready	L3	theorem	integration	Recovers the three admission inhibitors from a succeeding dispatch.
+Coder.System.ResponseSeries.reduce	L3	theorem	integration	Erases the initialized transport histories while retaining final latches separately.
+Coder.System.ResponseSeries.sampled	L3	theorem	integration	Constructs final measured settlement with arbitrary prior blocks, retries and sampled inputs.
+Coder.System.ResponseSeries.samples	L0	definition	integration	Selects ordered samples, including repetitions.
+Coder.System.ResponseSeries.split	L2	theorem	integration	Decomposes a series at any block boundary without changing the residual.
+Coder.System.ResponseSeries.word	L1	definition	integration	Includes one actual send and the projected live Session steps.
 Coder.System.ResponsesBook.Block	L1	type	integration	Associate one logical dispatch with its unabridged attempt history.
 Coder.System.ResponsesBook.Run	L3	relation	integration	Require dispatch and retry transitions to thread the same session across consecutive operations.
 Coder.System.ResponsesBook.at_post	L3	theorem	integration	Join any paid cut to the visit serial, the global physical position and the last observed launch through all earlier blocks.
@@ -5423,6 +5453,18 @@ Coder.System.RetryPair.retry	L3	theorem	integration	Project reacquisition, reloa
 Coder.System.RetryPair.terminal	L3	theorem	integration	Derive completion or exhaustion from the matching measured response under the writer.
 Coder.System.RetryPair.unknown	L4	theorem	integration	Show a reachable usage-limited completion request can permit another uncapped run.
 Coder.System.RetryPair.witness	L4	theorem	integration	Exercise one busy contender and later refusal by the completed goal on each controller.
+Coder.System.RetryScreen.Schedule	L0	type	integration	Names six choices of input and delivery timing.
+Coder.System.RetryScreen.cfg	L0	definition	integration	Fixes numeric limits for the goal fixture.
+Coder.System.RetryScreen.cut	L1	definition	integration	Projects sampled latches on the waiting session.
+Coder.System.RetryScreen.delay	L0	definition	integration	Selects the literal advice duration in milliseconds.
+Coder.System.RetryScreen.events	L1	definition	integration	Encodes proposed checked operations for one screen schedule.
+Coder.System.RetryScreen.histories	L4	theorem	integration	Realizes the six concrete asynchronous schedules and their live cuts.
+Coder.System.RetryScreen.req	L1	definition	integration	Constructs one initial pending visit and its retry allowance.
+Coder.System.RetryScreen.result	L2	definition	integration	Selects interrupted disposal or one matching local post.
+Coder.System.RetryScreen.retry	L0	definition	integration	Constructs the second physical request key.
+Coder.System.RetryScreen.row	L4	definition	integration	Predicts observable transport, screen and accounting fields across controller choices.
+Coder.System.RetryScreen.samples	L1	definition	integration	Encodes actual enqueue and cancellation rather than unsent editor text.
+Coder.System.RetryScreen.waits	L1	definition	integration	Selects the two countdown interventions.
 Coder.System.Revoke.Allowed	L1	predicate	mixed	Effect-specific precondition on latch, phase and history, not an invariant.
 Coder.System.Revoke.Effect	L1	type	mixed	Local relay output describes silence, launch or counted replay.
 Coder.System.Revoke.Input	L1	type	mixed	Input alphabet for a single relay including pairing outcome.
@@ -5867,6 +5909,20 @@ Coder.System.Selective.singleton	L0	definition	mixed	Literal singleton batch con
 Coder.System.Selective.system	L3	definition	mixed	Combines selective transitions and validity with the projected slice permission interface.
 Coder.System.Selective.target	L2	definition	mixed	Computes normal posted state or interrupted job and image for the two reservation exit paths.
 Coder.System.Selective.view	L0	definition	mixed	Selects the first component of the reservation observation.
+Coder.System.SeriesExit.accounting	L3	theorem	integration	Links final-block payment, outstanding visit and ordered cumulative accounting.
+Coder.System.SeriesExit.draft	L3	theorem	integration	Routes the paid draft once and keeps ordinary usage off the goal.
+Coder.System.SeriesExit.drain	L3	theorem	integration	Constructs the exact remaining mailbox transitions for an answered operation.
+Coder.System.SeriesExit.held	L3	theorem	integration	Extends the actual unpaid series with one authorized consumption under the original visit.
+Coder.System.SeriesExit.interrupt	L3	theorem	integration	Parks an interrupted unanswered request with the prior saved ledger and draft.
+Coder.System.SeriesExit.last	L3	theorem	integration	Derives the real final send, initial bill and zero-or-one receipt alternatives.
+Coder.System.SeriesExit.no_post	L3	theorem	integration	Rules out payment without a corresponding producer output in the final operation.
+Coder.System.SeriesExit.paid	L3	theorem	integration	Combines a sampled paid return with denial of further pursuit and idle attempts.
+Coder.System.SeriesExit.posted_word	L1	theorem	integration	Identifies payment labels in one projected session word.
+Coder.System.SeriesExit.produced	L1	definition	integration	Collects the measured outputs of one operation, independently of consumption.
+Coder.System.SeriesExit.residual	L3	theorem	integration	Conserves producer outputs as payments plus still answered channel slots.
+Coder.System.SeriesExit.screen	L1	definition	integration	Selects a controller and parks after the proposed continuation.
+Coder.System.SeriesExit.stopped	L2	theorem	integration	Both controller refusals preserve the parked state on advance.
+Coder.System.SeriesExit.success	L0	definition	integration	Selects a successful visit and receipt from a physical reply.
 Coder.System.Session.Admissible	L1	predicate	second	Positive optional budget is an initialization guard, not a preserved property of a session execution.
 Coder.System.Session.Balanced	L3	invariant	confirmed	Links active pending work to ledger cache bounds, goal token conservation when complete and estimation when incomplete.
 Coder.System.Session.Config	L1	type	second	Local parameter record for one session, without any condition on a reachable configuration.
@@ -6545,6 +6601,38 @@ Coder.System.WriterGate.result	L3	definition	integration	Runs the private queue 
 Coder.System.WriterGate.saved	L4	theorem	integration	Joins the checked report and scoped dispatch to held debt, confirmed publication and fresh objective accounting.
 Coder.System.WriterGate.send	L3	theorem	integration	Proves agreement on a fresh ticket and exact ordering with no second dispatch in any suffix of this segment.
 Coder.System.WriterGate.test	L3	theorem	integration	Derives both ticket outcomes, irreversibility and frame progress from launch and input histories.
+Coder.System.WriterPort.Allowed	L3	predicate	integration	Requires desk ownership and applicable child permissions at the effect source.
+Coder.System.WriterPort.Event	L1	type	integration	Defines the parent alphabet distinguishing wire movement, reservation and posting.
+Coder.System.WriterPort.From	L2	predicate	integration	Names the current operation history from its request start.
+Coder.System.WriterPort.History	L3	invariant	integration	Maintains the phase-indexed decomposition of the growing parent word into physical histories and writer cuts.
+Coder.System.WriterPort.Policy	L1	type	integration	Groups the per-request retry count and wait cap.
+Coder.System.WriterPort.Queued	L2	predicate	integration	Hides a single operation's queued endpoint while retaining its witnessed physical prefix.
+Coder.System.WriterPort.State	L1	type	integration	Stores one desk, phase and current request port without asserting consistency.
+Coder.System.WriterPort.Step	L3	relation	integration	Synchronizes writer progression, live delivery and physical mailbox custody.
+Coder.System.WriterPort.Trace	L2	predicate	integration	Specializes ordered execution to the unfiltered writer machine alphabet.
+Coder.System.WriterPort.Valid	L3	invariant	integration	Maintains writer reachability, request history, live equality and held debt together.
+Coder.System.WriterPort.attach	L3	theorem	integration	Lifts a post-free child trace at an open writer point onto the exact residual suffix.
+Coder.System.WriterPort.block	L0	definition	integration	Encodes a book block by appending the designated successful consume.
+Coder.System.WriterPort.debt	L3	theorem	integration	Connects the unpaid reservation and queued key to a unique terminal writer settlement.
+Coder.System.WriterPort.first	L1	definition	integration	Builds the initial request from the prescribed first dispatch and policy.
+Coder.System.WriterPort.history	L3	theorem	integration	Derives physical-prefix decomposition from an initialized joint execution.
+Coder.System.WriterPort.live	L1	definition	integration	Computes the expected live session projection for each writer point.
+Coder.System.WriterPort.openPort	L1	predicate	integration	Locally selects phases admitting wire movement.
+Coder.System.WriterPort.opening	L3	theorem	integration	Derives the actual initial Session send from the writer launch.
+Coder.System.WriterPort.paid	L3	theorem	integration	Joins writer settlement to the two chronological book blocks and their last launch keys.
+Coder.System.WriterPort.possible	L3	theorem	integration	Builds physical held and settled paths from logical writer reachability and independent retry windows.
+Coder.System.WriterPort.prefixOf	L0	definition	integration	Encodes the first wire word followed by answer and delivery labels.
+Coder.System.WriterPort.record	L3	theorem	integration	Preserves the history relation when appending one actual joint step.
+Coder.System.WriterPort.request	L1	definition	integration	Selects the active request by writer point.
+Coder.System.WriterPort.safe	L3	theorem	integration	Establishes pre-effect permissions and preservation across both requests and the reservation.
+Coder.System.WriterPort.second	L1	definition	integration	Builds the continuation request from the paid session and chosen ticket.
+Coder.System.WriterPort.start	L1	definition	integration	Constructs the first pending port on a supplied desk.
+Coder.System.WriterPort.system	L3	definition	integration	Packages writer-rooted initialization and joint transition, validity and permission contracts.
+Coder.System.WriterPort.witness	L4	theorem	integration	Realizes the named paired profile with a retry, three launches, two local calls and 38 units.
+Coder.System.WriterRetryReplay.Cut	L0	type	integration	Names the three held requests and post-exit inspection.
+Coder.System.WriterRetryReplay.launches	L1	definition	integration	Lists request-local attempt identifiers under the two distinct visits.
+Coder.System.WriterRetryReplay.path	L4	theorem	integration	Realizes the zero-delay retry and binds both posted projections to the saved image.
+Coder.System.WriterRetryReplay.row	L4	definition	integration	Predicts writer, payment, attempt and terminal observations at each named cut.
 Coder.System.WriterStop.Boundary	L1	type	integration	Local transport, receipt, pending persistence and Bash entry phases.
 Coder.System.WriterStop.Move	L3	relation	integration	Relate call state, pending capture and Bash launch without mutating the held reply.
 Coder.System.WriterStop.Prefix	L2	relation	integration	Finite histories of accepted boundaries, not a global inductive invariant.
@@ -7032,6 +7120,7 @@ Coder.goalQuoteBoundary	L4	definition	confirmed	Evaluates both controller profil
 Coder.goalRecovery	L3	definition	confirmed	Exports the same recovery computation under both controller labels across selected crash points.
 Coder.goalRequestRetry	L4	definition	integration	Enumerate four independent controller and retry schedules in observation order.
 Coder.goalResumeModel	L4	definition	confirmed	Compares native and graph saved-goal restarts at three budget and spending boundaries.
+Coder.goalRetryScreen	L4	definition	integration	Exports the twelve screen histories in producer order.
 Coder.goalRule	L1	definition	uniform	Computes available goal title and objective space for supplied widths and status sizes.
 Coder.goalRuns	L4	definition	lifecycle	The named native versus reviewed Full fixture observes progress, gated continuation and final goal usage or stopping status across five schedules.
 Coder.goalSpending	L3	definition	confirmed	Compares the two continuation gates and capped resubmission on supplied settled quotes.
@@ -7294,6 +7383,7 @@ Coder.withdrawal	L1	definition	uniform	Applies a single queue pop to masked rows
 Coder.workPlanner	L3	definition	uniform	Exports the integrated planner and provider-cost scenarios without running a real team.
 Coder.writerDispatch	L4	definition	integration	Collect four fixed controller and response selections for replay.
 Coder.writerPair	L4	definition	integration	Collect both independently predicted writer histories for comparison with Rust.
+Coder.writerRetry	L4	definition	integration	Exports the paired writer observations for both controllers.
 _private.Coder.0.Coder.codes	L0	definition	uniform	Maps characters to Unicode scalar numbers without interpreting their contents.
 _private.Coder.0.Coder.historyRow	L2	definition	uniform	Combines summary settlement, subsequent main accounting and guarded context replacement in one compaction history.
 _private.Coder.0.Coder.label	L0	definition	uniform	Encodes saved and interrupted journal slots with a default code for other slots.

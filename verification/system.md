@@ -1690,3 +1690,46 @@ alone. These are model results. The clean transport receipt does not test
 those sampled orders. Cancellation may abandon a socket before the client
 obtains a normalized reply. There is no atomic check and write, remote
 billing guarantee, eventual completion or restart theorem here.
+
+### Retry, keyboard input and a held writer
+
+[ResponseSeries](Coder/System/ResponseSeries.lean) threads one live session
+through any number of serial nonstreaming Responses requests. A new block
+needs a real send. Each launch needs its own check; `missing_poll` rejects
+removing the checks even when both projected logs still agree. Every
+nonfinal block has settled with empty channels and no sampled inhibitor.
+`exact_iff` explains why simply erasing input can give the wrong final state.
+
+[SeriesExit](Coder/System/SeriesExit.lean) splits the last request by what
+actually arrived. With no measured return, interruption preserves earlier
+postings. A produced but unposted reply is still due: `held` constructs the
+remaining enqueue if needed and the single consume, even after cancellation.
+This is a possible local settlement, not a fairness or persistence guarantee.
+After payment, sampled input prevents further pursuit. Cancelling restores
+text; queue-only delivery can add an ordinary call without goal usage.
+[RetryScreen](Coder/System/RetryScreen.lean) and `goal::goal_retry_screen`
+compare six PTY schedules per controller. Esc at the countdown and Esc at
+the unanswered retry have different POST counts. Submitted text pauses at
+27 units; leaving it in the editor lets the goal reach its limit of 54.
+The PTY does not observe the instant of the private control check.
+
+[ResponseCustody](Coder/System/ResponseCustody.lean) and
+[WriterPort](Coder/System/WriterPort.lean) synchronize two measured replies
+on one held desk. The progress text is consumed directly. Reservation of
+the completion tool retains its mailbox and does not charge again. `debt`
+in [WriterRetry](Coder/System/WriterRetry.lean) gives its unique settlement
+and rules out another step afterwards. `Valid` maintains agreement of the
+writer and port; `History` in [WriterHistory](Coder/System/WriterHistory.lean)
+binds each released endpoint to its own queued predecessor. The actual word,
+not the final bill, identifies both physical histories. A mismatched reply
+can stall before reservation; permission alone does not imply progress.
+
+[WriterRetryReplay](Coder/System/WriterRetryReplay.lean) and
+`goal::writer_retry` check three POSTs and the post-exit state in two
+terminals. The retry keeps the first body and turn. Usage names POSTs 2
+and 3, with distinct stamps, 27 then 38 cumulative goal units and one tool
+completion. A conflicting resume is refused; an explicit retry reloads the
+completed goal. The stamped save is a separate successful publication step.
+Directory identity, raw bytes and lock samples are additional Rust checks,
+not proofs of continuous OS exclusion. Neither profile covers process loss,
+partial streams, provider invoices or arbitrary overlapping writers.

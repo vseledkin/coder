@@ -107,10 +107,48 @@ def dispatch(count, jobs, check):
         return list(pool.map(check, range(count)))
 
 
+def checked_equations(root: Path, tasks: list[Control], joint: Path) -> dict[str, str]:
+    # The reviewed edges set the floor independently of the jobs we received.
+    # Several edges can share one receipt; never infer a target from a label.
+    lines = joint.read_text(encoding='utf8').splitlines()
+    header = 'resource edge lean test receipt hypotheses_and_claim gap'.split()
+    if len(lines) < 2 or lines[0].split('\t') != header:
+        raise ValueError('invalid joint inventory')
+    required = set()
+    for line in lines[1:]:
+        row = line.split('\t')
+        if len(row) != len(header) or not row[4].isascii() or not row[4].isalpha():
+            raise ValueError('invalid joint receipt')
+        required.add(row[4])
+
+    equations = {}
+    for line in (root / 'Replay.lean').read_text().splitlines():
+        if line.startswith('theorem '):
+            theorem = line.split(' ', 2)[1]
+            if theorem in equations:
+                raise ValueError(f'duplicate replay theorem: {theorem}')
+            equations[theorem] = line
+
+    observed = (root / 'observations').read_text().splitlines()
+    # complete() below requires an actual semantic rejection for every job.
+    targets = {t.name for t in tasks if t.kind == 'observation'}
+    for name in sorted(required):
+        if observed.count(name) != 1:
+            raise ValueError(f'expected one joint observation: {name}')
+        # Match the literal used by check.sh, including its command substitution.
+        value = (root / f'{name}.json').read_bytes().rstrip(b'\n').decode('ascii')
+        theorem = f'{name}Agrees'
+        expected = f'theorem {theorem} : Coder.{name} = {value} := by decide'
+        if not value or not set(value) <= set('0123456789,[]') or equations.get(theorem) != expected:
+            raise ValueError(f'missing or changed joint comparison: {name}')
+        if name not in targets:
+            raise ValueError(f'missing joint control: {name}')
+    return equations
+
+
 def run(root: Path, jobs: int) -> None:
     tasks = read_plan(root / 'controls.plan')
-    equations = {line.split(' ', 2)[1]: line for line in (root / 'Replay.lean').read_text().splitlines()
-                 if line.startswith('theorem ')}
+    equations = checked_equations(root, tasks, Path(__file__).resolve().parent / 'coverage' / 'joint.tsv')
     output = Path(tempfile.mkdtemp(dir=root, prefix='controls.'))
     start = time.monotonic()
     print(f'Checking {len(tasks)} mutations with {jobs} workers in {output.name}', flush=True)

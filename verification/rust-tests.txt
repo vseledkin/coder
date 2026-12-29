@@ -756,7 +756,9 @@ core snapshots::snapshot_rewind_joint snapshotRewindJoint
 core goal::stale_goal_session staleGoalSession
 core goal::writer_dispatch writerDispatch
 core goal::writer_pair writerPair
+core goal::writer_retry writerRetry
 core goal::foreground_screen foregroundScreen
 core goal::goal_request_retry goalRequestRetry
+core goal::goal_retry_screen goalRetryScreen
 core control::channel_sample channelSample
 core goal::foreground_input foregroundInput

@@ -256,6 +256,16 @@ private def requiredBindings : List (String × String × String × String) := [
   ("crates/coder-scope/src/lib.rs::Desktop::draw", "-", "System.DrawOrder.Demo.orders", "scopeAttachOrder"),
   ("crates/coder-scope/src/live.rs::Feed::poll", "-", "System.DrawOrder.race", "scopeAttachOrder"),
   ("crates/coder-scope/src/live/terminal.rs::Incoming::resume", "-", "System.DrawOrder.history", "scopeAttachOrder"),
+  ("src/control.rs::Control::wait", "-", "System.RetryScreen.histories", "goalRetryScreen"),
+  ("src/control.rs::Control::goal_waiting", "-", "System.ResponseSeries.blocked", "goalRetryScreen"),
+  ("src/transport.rs::Transport < \\'a >::with_retries", "-", "System.ResponseSeries.at_launch", "goalRetryScreen"),
+  ("src/agent.rs::continue_goal", "-", "System.SeriesExit.draft", "goalRetryScreen"),
+  ("src/session.rs::Session::account", "-", "System.ResponseSeries.at_post", "goalRetryScreen"),
+  ("src/transport.rs::Transport < \\'a >::with_retries", "-", "System.WriterPort.witness", "writerRetry"),
+  ("src/trace/shared.rs::Trace::account", "-", "System.WriterPort.paid", "writerRetry"),
+  ("src/session.rs::Session::account", "-", "System.WriterPort.debt", "writerRetry"),
+  ("src/session/shared.rs::Session::idle", "-", "System.WriterRetryReplay.path", "writerRetry"),
+  ("src/session/shared.rs::Session::reclaim", "-", "System.RetryPair.contend", "writerRetry"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

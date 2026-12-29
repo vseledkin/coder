@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from threading import Event
 
-from controls import Control, complete, dispatch
+from controls import Control, checked_equations, complete, dispatch, read_plan
 from evidence import Producer, collect
 
 
@@ -61,6 +61,60 @@ def check_diagnostics():
                            (1, diagnostic + '\n' + diagnostic)]:
         if control.rejected(status, path, output):
             raise RuntimeError('unrelated failure counted as a refutation')
+
+
+def check_joint():
+    # Two edges share discovery. Another receipt, even with the same bytes,
+    # and a source check with the right name cannot discharge its obligation.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        joint = root / 'joint.tsv'
+        joint.write_text('resource\tedge\tlean\ttest\treceipt\thypotheses_and_claim\tgap\n'
+                         'route\tfirst\tp\tt\tdiscovery\tclaim\tgap\n'
+                         'route\tsecond\tq\tt\tdiscovery\tclaim\tgap\n'
+                         'other\tthird\tr\tu\tother\tclaim\tgap\n')
+        plan = root / 'controls.plan'
+        other = b'observation\0other\0\0s/1/0/\0discovery\0\0'
+        target = b'observation\0discovery\0\0s/1/0/\0header\0\0'
+        plan.write_bytes(other + target)
+        names = root / 'observations'
+        names.write_text('discovery\nother\n')
+        replay = root / 'Replay.lean'
+        for name in ('discovery', 'other'):
+            (root / f'{name}.json').write_text('[1]')
+        first = 'theorem discoveryAgrees : Coder.discovery = [1] := by decide\n'
+        second = 'theorem otherAgrees : Coder.other = [1] := by decide\n'
+        replay.write_text(first + second)
+
+        def check(error=None):
+            try:
+                checked_equations(root, read_plan(plan), joint)
+            except ValueError as exc:
+                if str(exc) != error:
+                    raise
+            else:
+                if error is not None:
+                    raise RuntimeError(f'accepted joint mutation: {error}')
+
+        check()
+        plan.write_bytes(target)
+        check('missing joint control: other')
+        plan.write_bytes(other)
+        check('missing joint control: discovery')
+        plan.write_bytes(other + b'source\0discovery\0fixture\0s/1/0/\0header\0rs\0')
+        check('missing joint control: discovery')
+        plan.write_bytes(other + target)
+        for line in ('', first.replace('Coder.discovery', 'Coder.other'), first.replace('[1]', '[0]')):
+            replay.write_text(line + second)
+            check('missing or changed joint comparison: discovery')
+        replay.write_text(first + first + second)
+        check('duplicate replay theorem: discoveryAgrees')
+        replay.write_text(first + second)
+        for invalid in ('other\n', 'discovery\nother\ndiscovery\n'):
+            names.write_text(invalid)
+            check('expected one joint observation: discovery')
+        names.write_text('discovery\nother\n')
+        check()
 
 
 def check_evidence():
@@ -153,6 +207,7 @@ def check_custody():
 
 if __name__ == '__main__':
     check_diagnostics()
+    check_joint()
     check_evidence()
     check_custody()
     print(json.dumps(check_dispatch(), separators=(',', ':')))
