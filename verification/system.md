@@ -944,3 +944,44 @@ after moving the executable, then requests it again after restoration.
 Path selection and byte comparisons are harness checks, **not** authentication
 performed by `update`. No helper installation, successful upgrade, package
 provenance, concurrent replacement or cross-platform result follows.
+
+### Contested cancellation
+
+[Bridge](Coder/System/Bridge.lean) joins an exclusive writer and a fresh
+foreground on one checked resume, starting with a paused, zero-debit ledger.
+`dispatch_link` identifies the refreshed cache that supplied the ticket.
+`safe` projects a common execution onto `Refresh` and `Lineage` and keeps
+`Joined`: before publication the saved projection is the seed; afterwards
+it equals the settled book. Two separately reachable projections can still
+violate this relation (`torn`). The saved projection is a **logical ledger**,
+not the whole on-disk directory. Rust can already show an active goal.
+
+The singleton goal-update branch distinguishes a save attempt, a definite
+failure that permits a new attempt, and uncertainty that forbids retry.
+Attempts and epochs are ghost identities. A `Session.Permit` for a reply
+alone accepts a substituted stamp (`wrong_stamp`); `reserve_exact` requires
+allocation and a live phase as well. `cancel_exact` refers to this branch's
+live cancel event, not cancellation of an already running shell command.
+The acknowledgment model is not an assertion that an I/O error means no
+write or that the application implements a distributed protocol.
+
+[WriterStop](Coder/System/WriterStop.lean) and
+[WriterReplay](Coder/System/WriterReplay.lean) instead follow a checked send
+into **two** sampled interruptions. No returned reply means no local charge.
+For Bash, `exposed` derives receipt → persistence → launch, the exact held
+binding and exclusion of any other settlement. A received but unpersisted
+reply cannot be discharged by either case. `discharge` uses the unique
+sample to derive a parked goal, billing, lock release and stale-key rejection
+even after arbitrary later lease actions. The summary commit encodes the
+same debit, not an extra request. It does not report goal completion.
+
+`goal::writer_dispatch` captures four two-terminal histories (`writerDispatch`,
+20 mutation controls). A failed attachment supplies the initial paused goal;
+a peer edit forces a compatible reload. During the real POST a peer cannot
+send, loses no draft and changes none of the checked files. Both controllers
+reopen at zero calls after unanswered cancellation, or one posted call and
+27 goal units after interrupting Bash. The Rust fixture separately checks
+prompt, tool offers, the actual billing ID and timestamp, pending deletion
+and unchanged journal on reopen. Neither fixture tests cancellation between
+receipt and persistence, recovery after loss of the lock, arbitrary prior
+usage, asynchronous retries, or whether the provider billed an aborted POST.

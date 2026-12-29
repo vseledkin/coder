@@ -5293,3 +5293,329 @@ fn fork_custody() {
         .collect();
     design::observe("forkCustody.json", &rows);
 }
+
+fn writer_dispatch_case(graph: bool, tool: bool) -> Vec<u64> {
+    use std::os::unix::fs::MetadataExt;
+
+    let f = setup();
+    // Only the fresh launch can acquire the terminal graph's workspace grant.
+    let mut owner = workspace(&f, graph);
+    owner.wait("Ask anything");
+    let dir = session(&f);
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let lock_path = dir.join(".state/session.lock");
+    let lock = fs::File::open(&lock_path).unwrap();
+    let held = || {
+        let a = lock.metadata().unwrap();
+        let b = fs::symlink_metadata(&lock_path).unwrap();
+        assert!(b.is_file() && (a.dev(), a.ino()) == (b.dev(), b.ino()));
+        lease_held(&lock)
+    };
+    let missing = |name: &str| {
+        fs::symlink_metadata(dir.join(name))
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    let pending = ".state/pending.json";
+    let meta_path = dir.join(".state/meta.json");
+    let initial = metadata(&f);
+    assert!(initial["thread_goal"].is_null());
+    let info = fork_json(&dir, "session.json");
+    assert!(info["id"] == id && info["cwd"] == json!(f.home.path().canonicalize().unwrap()));
+    owner.send("/goal\r");
+    owner.wait("No goal is currently set");
+    owner.send("/goal res");
+    owner.wait("› /goal res");
+    assert!(!held());
+    let pin = fs::File::open(&meta_path).unwrap();
+
+    // The unused session is addressable by exact ID, not latest-session listing.
+    let mut peer = terminal::Terminal::sized(&f, &["--resume", id, "--allow-bash"], 36, 128);
+    peer.wait("Ask anything");
+    assert!(!f.home.path().join("absent.png").try_exists().unwrap());
+    peer.send("/goal --budget 100 inspect @absent.png now\r");
+    peer.wait("Cannot attach");
+    peer.wait_for("Goal · paused · inspect", "esc to interrupt");
+    peer.wait("? for shortcuts");
+    let failed = metadata(&f);
+    assert_eq!(failed["status"], "error");
+    assert_eq!(
+        failed["thread_goal"]["objective"],
+        "inspect @absent.png now"
+    );
+    assert_eq!(failed["thread_goal"]["status"], "paused");
+    assert_eq!(failed["thread_goal"]["tokens_used"], 0);
+    assert!(!held() && missing("task.md") && missing("messages.json"));
+    peer.send("/goal edit inspect bridge\r");
+    peer.wait("Objective: inspect bridge");
+    peer.wait("Goal · paused · inspect bridge");
+    let parked = metadata(&f);
+    let goal = &parked["thread_goal"];
+    assert!(goal["objective"] == "inspect bridge" && goal["status"] == "paused");
+    assert!(goal["token_budget"] == 100 && goal["tokens_used"] == 0);
+    assert!(parked["status"] == "idle" && parked["turn"] == 0 && parked["model_calls"] == 0);
+    assert!(parked["last_billing_id"].is_null() && parked["billing_receipt"].is_null());
+    assert!(parked["session_id"] == initial["session_id"]);
+    assert!(parked["generation"] == initial["generation"]);
+    let empty = lifecycle_items(&f);
+    assert!(empty.is_empty() && missing("messages.json") && missing("task.md") && missing(pending));
+    let opened = pending_goal_log(&f);
+    goal_order(&opened, graph, "session session");
+    assert!(opened.iter().all(|e| e["id"] == id));
+    assert!(opened[0]["resumed"] == false && opened[1]["resumed"] == true);
+    // Pinned inode: no inference from wall time or from sleeping for a refresh.
+    let changed = pin.metadata().unwrap().ino() != fs::metadata(&meta_path).unwrap().ino();
+    owner.send("ume");
+    owner.wait("› /goal resume");
+    let idle = !held();
+    assert!(changed && idle && f.server.try_recv().unwrap().is_none());
+    assert!(metadata(&f) == parked && pending_goal_log(&f) == opened);
+
+    owner.send("\r");
+    let mut wire = Vec::new();
+    let req = pending_goal_request(&f, &mut wire);
+    let locked = held();
+    assert!(locked);
+    let packet = &wire[0];
+    goal_wire_owner(&req, packet, &parked);
+    assert!(
+        packet["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["type"] == "function")
+    );
+    assert!(
+        packet["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .eq(["bash", "get_goal", "update_goal"])
+    );
+    let sent = metadata(&f);
+    assert!(sent["session_id"] == parked["session_id"]);
+    let current = fork_json(&dir, "session.json");
+    assert!(current["id"] == info["id"] && current["cwd"] == info["cwd"]);
+    assert!(
+        sent["thread_goal"]["status"] == "active"
+            && sent["thread_goal"]["objective"] == goal["objective"]
+    );
+    let prefix = pending_goal_log(&f);
+    goal_order(&prefix, graph, "session session user model_call");
+    assert!(prefix.starts_with(&opened));
+    let user = &prefix[2];
+    let resume = user["recall_text"] == "/goal resume";
+    assert!(resume && user["images"] == 0 && user["steered"] == false && user["queued"] == false);
+    let prompt = user["text"].as_str().unwrap();
+    assert!(prompt.starts_with("Pursue this session goal: inspect bridge\n\n"));
+    assert!(prompt.ends_with("Token budget: 100; remaining: 100."));
+    let task = fs::read_to_string(dir.join("task.md")).unwrap();
+    let task = task.strip_suffix('\n').unwrap();
+    assert!(
+        task.starts_with("<context>\n") && task.split_once("</context>\n\n").unwrap().1 == prompt
+    );
+    assert!(packet["input"] == json!([active_message("user", task)]));
+    let messages = fork_json(&dir, "messages.json");
+    assert!(messages.as_array().unwrap().len() == 1 && messages[0]["items"] == 0);
+    assert!(messages[0]["text"] == prompt && messages[0]["recall_text"] == "/goal resume");
+    owner.wait("Goal · active · inspect bridge");
+    owner.wait("esc to interrupt");
+
+    // A real second claimant, not a lock held by the test. Keep POST #1 open.
+    let files = || {
+        [
+            ".state/meta.json",
+            "log/journal.jsonl",
+            "messages.json",
+            "transcript.json",
+            "task.md",
+            "session.json",
+        ]
+        .map(|name| fs::read(dir.join(name)).unwrap())
+    };
+    let before = files();
+    assert!(missing(pending));
+    peer.send("/goal resume\r");
+    peer.wait("Session already in use");
+    peer.send("x");
+    peer.wait("› /goal resumex");
+    let restored = peer.visible().contains("› /goal resumex");
+    peer.send("\x15");
+    peer.wait_for("Ask anything", "› /goal resumex");
+    let unchanged = files() == before && missing(pending);
+    assert!(restored && unchanged && held() && f.server.try_recv().unwrap().is_none());
+
+    let mut unanswered = Some(req);
+    let gate = tool.then(|| pending_goal_tool(&f, &mut owner, unanswered.take().unwrap()));
+    let reserved = !missing(pending);
+    assert_eq!(reserved, tool);
+    let stamp = reserved.then(|| {
+        let p = fork_json(&dir, pending);
+        assert!(p["usage"] == measured(text(""))["usage"]);
+        assert!(p["tail"][0]["name"] == "bash" && p["tail"][0]["call_id"] == "edit");
+        assert!(
+            p["stamp"]["id"].as_str().is_some_and(|s| !s.is_empty())
+                && p["stamp"]["ts"].is_number()
+        );
+        p["stamp"].clone()
+    });
+    let barrier = pending_goal_log(&f);
+    assert!(barrier.starts_with(&prefix));
+    goal_order(
+        &barrier,
+        graph,
+        if tool {
+            "session session user model_call tool_start"
+        } else {
+            "session session user model_call"
+        },
+    );
+    let live = metadata(&f);
+    let at_cancel = held();
+    assert!(at_cancel && live["model_calls"] == 0 && live["turn"] == 0);
+    assert!(live["thread_goal"]["status"] == "active" && live["thread_goal"]["tokens_used"] == 0);
+    assert!(live["last_billing_id"].is_null() && live["billing_receipt"].is_null());
+    owner.send("\x1b");
+    owner.wait("Interrupted");
+    owner.wait_for("Goal · paused · inspect bridge", "esc to interrupt");
+    owner.wait("? for shortcuts");
+    let released = !held();
+    assert!(released && missing(pending));
+    let log = pending_goal_log(&f);
+    assert!(log.starts_with(&barrier));
+    pending_goal_order(
+        &log,
+        if tool {
+            PendingGoal::CancelTool
+        } else {
+            PendingGoal::Abort
+        },
+    );
+    goal_order(
+        &log,
+        graph,
+        if tool {
+            "session session user model_call tool_start tool_end usage sigil_graph interrupt result"
+        } else {
+            "session session user model_call sigil_graph interrupt result"
+        },
+    );
+    let end = metadata(&f);
+    goal_ledger(&f, &log, &end);
+    assert!(end["session_id"] == parked["session_id"] && end["status"] == "idle");
+    let paused = &end["thread_goal"];
+    assert!(paused["status"] == "paused" && paused["objective"] == goal["objective"]);
+    assert!(paused["estimated"] == false && paused["token_budget"] == 100);
+    let events = |kind: &str| log.iter().filter(|e| e["type"] == kind).collect::<Vec<_>>();
+    let interrupted = log.last().unwrap()["status"] == "interrupted";
+    assert!(interrupted);
+    if graph {
+        assert_eq!(events("sigil_graph")[0]["exit"], "LoopbackFailure");
+    }
+    let usage = events("usage");
+    let count = usage.len() as u64;
+    assert_eq!(count, u64::from(tool));
+    let mut matched = false;
+    if let Some(stamp) = stamp {
+        assert_eq!(events("tool_start")[0]["call_id"], "edit");
+        assert_eq!(events("tool_end")[0]["call_id"], "edit");
+        assert_eq!(events("tool_end")[0]["result"], "bash: Interrupted");
+        let e = usage[0];
+        matched = e["billing_id"] == stamp["id"]
+            && e["ts"] == stamp["ts"]
+            && end["last_billing_id"] == stamp["id"];
+        assert!(matched && e["usage_complete"] == true && e["cache_measured"] == true);
+    } else {
+        assert!(end["last_billing_id"].is_null());
+    }
+    let totals = [
+        "input_tokens",
+        "cached_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+    ]
+    .map(|key| {
+        let n = end[key].as_u64().unwrap();
+        if let Some(e) = usage.first() {
+            assert_eq!(e[key], n);
+        }
+        n
+    });
+    assert_eq!(totals, [100, 80, 5, 7].map(|v| v * count));
+    assert_eq!(paused["tokens_used"], totals[0] - totals[1] + totals[3]);
+    assert_eq!(end["model_calls"], count);
+    owner.finish();
+    peer.finish();
+    // Neither a released FIFO nor tiny_http's implicit reply on drop may win the race.
+    drop(gate);
+    drop(unanswered);
+    assert!(pending_goal_log(&f) == log && !held());
+    use wait_timeout::ChildExt;
+    let mut child = plain(&f, &["--resume", id], "/goal");
+    if child
+        .wait_timeout(Duration::from_secs(7))
+        .unwrap()
+        .is_none()
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("read-only reopen timed out");
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let display = std::str::from_utf8(&output.stdout).unwrap();
+    assert!(display.contains("Goal · paused") && display.contains("Objective: inspect bridge"));
+    assert!(display.contains(&format!("Tokens used: {} / 100", paused["tokens_used"])));
+    let replay = pending_goal_log(&f);
+    assert!(replay.starts_with(&log) && replay.len() == log.len() + 1);
+    let open = replay.last().unwrap();
+    assert!(open["type"] == "session" && open["resumed"] == true && open["id"] == id);
+    let after = metadata(&f);
+    goal_ledger(&f, &replay, &after);
+    assert!(after["thread_goal"] == *paused && after["session_id"] == end["session_id"]);
+    assert!(after["last_billing_id"] == end["last_billing_id"] && missing(pending));
+    assert!(!held() && f.server.try_recv().unwrap().is_none());
+    let mut row: Vec<u64> = vec![
+        graph.into(),
+        tool.into(),
+        (goal["status"] == "paused").into(),
+        empty.len() as u64,
+        parked["model_calls"].as_u64().unwrap(),
+        goal["tokens_used"].as_u64().unwrap(),
+        changed.into(),
+        idle.into(),
+        resume.into(),
+        locked.into(),
+        wire.len() as u64,
+        restored.into(),
+        unchanged.into(),
+        reserved.into(),
+        at_cancel.into(),
+        live["model_calls"].as_u64().unwrap(),
+        events("tool_end").len() as u64,
+        count,
+        matched.into(),
+    ];
+    row.extend(totals);
+    row.extend([
+        paused["tokens_used"].as_u64().unwrap(),
+        interrupted.into(),
+        released.into(),
+        events("goal_continuation").len() as u64,
+        after["model_calls"].as_u64().unwrap(),
+        after["thread_goal"]["tokens_used"].as_u64().unwrap(),
+    ]);
+    assert_eq!(row.len(), 29);
+    row
+}
+
+#[test]
+fn writer_dispatch() {
+    let mut rows = Vec::new();
+    for graph in [false, true] {
+        for tool in [false, true] {
+            rows.push(writer_dispatch_case(graph, tool));
+        }
+    }
+    design::observe("writerDispatch.json", &rows);
+}

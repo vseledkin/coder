@@ -2815,6 +2815,91 @@ Coder.System.BlockReplay.play	L3	definition	mixed	Connects dispatch, physical ba
 Coder.System.BlockReplay.row	L0	definition	mixed	Encodes an existing trace as numbers including a graph flag and unit conversion; no replay or checks.
 Coder.System.BlockReplay.rows	L4	definition	mixed	Runs launch, three-turn blocker drive, stop, reopen and resume for the selected budget.
 Coder.System.BlockReplay.text	L0	definition	mixed	Single fixed billed packet with an empty tool list, before exchange processing.
+Coder.System.Bridge.Ack	L1	type	integration	Local outcome alphabet for failure, uncertainty and success with a candidate binding.
+Coder.System.Bridge.Ack.event	L0	definition	integration	Encodes an acknowledgment as its event with supplied owner and attempt; no authorization.
+Coder.System.Bridge.Agree	L1	predicate	integration	Compares the fields selected by a footprint without requiring either state reachable.
+Coder.System.Bridge.Authority	L3	predicate	integration	Per-event permission combines writer custody and session dispatch with live phase and checked receipt allocation or held payload as applicable.
+Coder.System.Bridge.EffectAllowed	L3	predicate	integration	Conjoins scheduling and participant authority before an effect; does not guarantee an edge exists.
+Coder.System.Bridge.Event	L1	type	integration	Vocabulary of management, foreground and attempt outcomes; no effect follows from a label alone.
+Coder.System.Bridge.Example.acquired	L1	definition	integration	Computes reacquisition under the second epoch for the same process.
+Coder.System.Bridge.Example.checked	L1	definition	integration	Builds the local refreshed desk state for the replacement owner.
+Coder.System.Bridge.Example.controls	L4	theorem	integration	Contrasts noncancelled success with stale and changed responses, late success after uncertainty and duplicate success after close.
+Coder.System.Bridge.Example.exampleProfile	L1	definition	integration	Instantiates the admissible fixture, model and injective allocator for either graph selector.
+Coder.System.Bridge.Example.first	L1	definition	integration	Constructs the first acquisition snapshot without proving that the claim is enabled.
+Coder.System.Bridge.Example.frozen	L1	definition	integration	Applies the existing allocator to bind the first visit and supplied normalized response.
+Coder.System.Bridge.Example.key	L0	definition	integration	Literal replacement writer with incremented synthetic epoch.
+Coder.System.Bridge.Example.other	L0	definition	integration	Literal earlier writer identity for the same synthetic process.
+Coder.System.Bridge.Example.path	L1	definition	integration	Lists fixture events through a failed write and retry with optional cancellation, not a proof of execution.
+Coder.System.Bridge.Example.prior	L1	definition	integration	Computes the old owner's current refresh state in the fixture.
+Coder.System.Bridge.Example.productive	L4	theorem	integration	Constructs both uncertain and successful profile outcomes after retry with exact accounting and lock release on success.
+Coder.System.Bridge.Example.progress	L3	theorem	integration	Constructs a synchronized prefix through reacquisition, send, optional cancellation, reservation and retry.
+Coder.System.Bridge.Example.released	L1	definition	integration	Constructs a release retaining the original saved snapshot.
+Coder.System.Bridge.Example.visit	L0	definition	integration	Obtains the fixture's fresh visit identifier without asserting ticket admission.
+Coder.System.Bridge.Example.waiting	L1	definition	integration	Assembles a synthetic held node with the retry outstanding; reachability is proved independently.
+Coder.System.Bridge.Example.witnesses	L4	theorem	integration	Runs the cancelled model profile to one stamped settlement with supplied quote, goal debit and call count.
+Coder.System.Bridge.IOState	L1	type	integration	Local save phases index next, outstanding and uncertain attempts; not a billing stamp.
+Coder.System.Bridge.Init	L1	predicate	integration	Tests equality to the designated initial state and ceases to hold after work begins.
+Coder.System.Bridge.Joined	L3	invariant	integration	Preserved cross-state relation pins open and owed snapshots and equates closed disk to the durable foreground.
+Coder.System.Bridge.Owns	L3	predicate	integration	Requires gate, descriptor evidence, current lease and refreshed cache for this key; released on close.
+Coder.System.Bridge.Part	L0	type	integration	Three participant names for footprint indexing with no operational semantics.
+Coder.System.Bridge.Profile	L1	type	integration	Parameters for one fresh resume including admissibility, allocator and model; does not assert writer authority.
+Coder.System.Bridge.Retired	L1	invariant	integration	Suffix lower bound for a failed attempt persists across all later phases, not an initial assumption.
+Coder.System.Bridge.Running	L3	invariant	integration	Owed-phase clause of Joined keeps the live or held foreground tied to the original ticket and empty book until settlement.
+Coder.System.Bridge.Same	L0	predicate	integration	Compares one selected participant in two states with no preservation assertion.
+Coder.System.Bridge.Stage	L1	predicate	integration	Checks one event against the local phase and exact outstanding attempt before acting.
+Coder.System.Bridge.State	L1	type	integration	Groups writer, lineage and scheduling slot; their agreement belongs to Joined.
+Coder.System.Bridge.Step	L3	relation	integration	Synchronizes refresh, session admission, held reservations and ledger posting through an indexed writer window.
+Coder.System.Bridge.Terminal	L1	invariant	integration	Closed and uncertain windows form an absorbing region, established only after the respective outcome.
+Coder.System.Bridge.Trace	L1	predicate	integration	Specializes execution to the local alphabet with one observation per event; not a preserved condition.
+Coder.System.Bridge.Valid	L3	invariant	integration	Combines the two existing machine invariants with the phase-dependent writer and debit agreement.
+Coder.System.Bridge.Window	L1	type	integration	Tracks the single owned slot, its save phase and closure without enforcing transitions.
+Coder.System.Bridge.advances	L1	theorem	integration	Each local scheduling change preserves an established lower bound on retry identities.
+Coder.System.Bridge.both	L3	theorem	integration	Projects arbitrary reachable states through Lineage, Refresh and nested Lease while keeping the join.
+Coder.System.Bridge.bridge	L3	theorem	integration	Establishes participant guards and the cross-invariant for each synchronized step using both component contracts.
+Coder.System.Bridge.cancel_exact	L3	theorem	integration	Cancellation requires a live call, not merely an idle writer after reservation.
+Coder.System.Bridge.collapse	L3	theorem	integration	Equates coarse restart execution with the durable projection of the granted session post for the frozen reply.
+Coder.System.Bridge.desk	L3	definition	integration	Supplies a simulation to Refresh with one summarized commit and no independent settlement.
+Coder.System.Bridge.deskEvent	L0	definition	integration	Encodes a management or commit label for Refresh without checking writer eligibility.
+Coder.System.Bridge.dispatch_link	L3	theorem	integration	Connects the reset writer cache at send to the actual foreground source and session permission.
+Coder.System.Bridge.durable	L1	definition	integration	Defines a one-model saved view by clearing the volatile bit, without claiming persistence.
+Coder.System.Bridge.durable_book	L3	theorem	integration	Identifies closed disk ledger and goal with the foreground book fold and proves distinct stamps.
+Coder.System.Bridge.enabled	L3	theorem	integration	Derives the exact held binding and constructs retry, uncertainty and successful ledger posting for every reachable outstanding write.
+Coder.System.Bridge.flight	L1	definition	integration	Builds the dispatched session with the run-local cancellation bit.
+Coder.System.Bridge.frame	L3	theorem	integration	Each joint step preserves all nonwritten participants across writer and foreground effects.
+Coder.System.Bridge.front	L3	definition	integration	Supplies a simulation to Lineage including exact stutters for save-only steps.
+Coder.System.Bridge.frontEvent	L0	definition	integration	Translates a bridge label into an optional lineage action, dropping save-only events.
+Coder.System.Bridge.holding	L3	theorem	integration	Links a held reservation to owner evidence, permitted posting and an unused book stamp.
+Coder.System.Bridge.initial	L1	definition	integration	Builds the initial desk, live node and open slot before any validation.
+Coder.System.Bridge.no_replay	L2	theorem	integration	An uncertain outcome freezes confirmed snapshots across all continuations and excludes every write or acknowledgment.
+Coder.System.Bridge.no_reuse	L2	theorem	integration	From one definite failure through any finite suffix, that attempt cannot be submitted or acknowledged again.
+Coder.System.Bridge.owns	L3	theorem	integration	Derives descriptor, lease epoch and cache agreement from valid ready writer state.
+Coder.System.Bridge.payment	L0	definition	integration	Encodes a supplied binding as restart arguments; neither validates nor charges the receipt.
+Coder.System.Bridge.permissionReads	L1	definition	integration	Adds the desk dependency needed by permission checks to a local footprint.
+Coder.System.Bridge.permission_support	L3	theorem	integration	Equates joint permission under agreement on the declared authority and phase dependencies.
+Coder.System.Bridge.projectTrace	L3	theorem	integration	Lifts a participant simulation to an execution on the same filtered parent history.
+Coder.System.Bridge.provenance	L4	theorem	integration	For this fresh resume profile follows the initial prefix through refresh and exact reservation to a single durable debit.
+Coder.System.Bridge.reads	L2	definition	integration	Assigns step dependencies across the complete scheduler alphabet separately from permission reads.
+Coder.System.Bridge.replay	L3	theorem	integration	Reconstructs a joint edge on equal read inputs and equates all written participant projections.
+Coder.System.Bridge.reserve_exact	L3	theorem	integration	The pre-state guard including tool, journal allocation and live phase agrees exactly with reservation on reachable states.
+Coder.System.Bridge.reset_seed	L2	theorem	integration	Identifies restart reset with the initial session under positive optional budgets, without dispatching.
+Coder.System.Bridge.routeAck	L1	definition	integration	Executable phase and identity check routes only an outstanding response and does not validate the payload.
+Coder.System.Bridge.safe	L3	theorem	integration	Combines the component safety proofs with staging and preservation; no end-to-end outcome or progress assertion.
+Coder.System.Bridge.screened	L3	theorem	integration	Relates the bridge reservation edge to the executable selective admission result and exact captured phase.
+Coder.System.Bridge.seed	L1	definition	integration	Constructs the paused zero-history restart input from a session initializer.
+Coder.System.Bridge.seeded	L2	theorem	integration	Checks saved-session accounting, goal and empty history consistency at the restart boundary.
+Coder.System.Bridge.settled	L4	theorem	integration	From profile initialization to any suffix after success, the last matching write yields one stamped debit and no replay.
+Coder.System.Bridge.setup	L0	predicate	integration	Excludes one commit tag from the management alphabet, not a persistent property.
+Coder.System.Bridge.setup_frame	L2	theorem	integration	Every noncommit Refresh transition preserves the saved disk, including refusals and release.
+Coder.System.Bridge.stale_ack	L2	theorem	integration	A mismatched window excludes routing, permission and every transition for all three acknowledgment kinds.
+Coder.System.Bridge.stale_block	L3	theorem	integration	Uses the actual lease epoch to rule out writing and committing under a superseded owner key.
+Coder.System.Bridge.start	L1	definition	integration	Prepares the live session and empty lineage book without a reachability claim.
+Coder.System.Bridge.substituted	L3	theorem	integration	Reservation view equality prevents an otherwise current success from posting a different binding.
+Coder.System.Bridge.system	L3	definition	integration	Packages the synchronized transition relation with its joint validity and pre-effect checks.
+Coder.System.Bridge.terminal	L2	theorem	integration	Across any suffix from a terminal window only stale-key stutters remain and the entire state stays fixed.
+Coder.System.Bridge.torn	L3	theorem	integration	Independently reachable released and owed projections cannot coexist in a reachable joint state.
+Coder.System.Bridge.write_origin	L2	theorem	integration	Recovers the exact pending attempt and payload from the last non-refusal or an unchanged trace start.
+Coder.System.Bridge.writes	L2	definition	integration	Bounds participant updates for every action including failure and inert rejection.
+Coder.System.Bridge.wrong_stamp	L3	theorem	integration	A substituted stamp passes ordinary visit permission but fails allocation on every actual reservation.
 Coder.System.Challenges.allowed_fake	L2	theorem	second	A reinstated receipt separates local permission from reachability for a single stopped-phase step; no valid execution reaches this input.
 Coder.System.Challenges.arbitrary_payload	L4	theorem	confirmed	Follows reachable pending work through authorized crash and recovery despite unconstrained receipt, stamp and base.
 Coder.System.Challenges.completed_live	L3	theorem	confirmed	Combines posted session completion and progress denial with live slice acceptance of new queued input.
@@ -5285,6 +5370,39 @@ Coder.System.WindowReplay.reading	L0	definition	mixed	Encodes measured counts an
 Coder.System.WindowReplay.snapshot	L0	definition	mixed	Encodes stored goal and meter fields and summed packet writes without advancing state.
 Coder.System.WindowReplay.status	L0	definition	mixed	Numeric encoding of goal status alternatives.
 Coder.System.WindowReplay.trace	L4	definition	mixed	Computes the Full window scenario from goal launch to conditional redispatch; graph is only a row label here.
+Coder.System.WriterStop.Boundary	L1	type	integration	Local transport, receipt, pending persistence and Bash entry phases.
+Coder.System.WriterStop.Move	L3	relation	integration	Relate call state, pending capture and Bash launch without mutating the held reply.
+Coder.System.WriterStop.Prefix	L2	relation	integration	Finite histories of accepted boundaries, not a global inductive invariant.
+Coder.System.WriterStop.Retired	L3	predicate	integration	Postcondition combines current freedom and exclusion of a later stale commit; freedom need not persist.
+Coder.System.WriterStop.Sample	L1	relation	integration	Only the two sampled interruption phases have modeled outcomes.
+Coder.System.WriterStop.Signal	L1	type	integration	Separate response, persistence with payload, and tool launch observations.
+Coder.System.WriterStop.busy	L1	definition	integration	Encode a busy contender, before path inspection, for the lock projection.
+Coder.System.WriterStop.change	L1	definition	integration	Changed metadata revision selects the slow path.
+Coder.System.WriterStop.checked	L3	theorem	integration	Recover the successful refresh, unchanged seed and permitted dispatch from the same prefix.
+Coder.System.WriterStop.contend	L3	theorem	integration	Every sequence of busy contenders leaves the checked writer and saved snapshot intact.
+Coder.System.WriterStop.desk	L1	definition	integration	Instantiate the claimed and reloaded view of the parked snapshot.
+Coder.System.WriterStop.discharge	L3	theorem	integration	The uniquely sampled slot determines the parked goal, post count and retired writer under contention.
+Coder.System.WriterStop.events	L1	definition	integration	Fixture prefix obtains a lease and refreshes it.
+Coder.System.WriterStop.exposed	L3	theorem	integration	Derive the actual reservation, input order, immutable payload and exclusive settlement from Bash launch.
+Coder.System.WriterStop.finish	L1	definition	integration	Choose release versus a summarized save from presence of an accepted reply.
+Coder.System.WriterStop.frozen	L3	theorem	integration	Derive pre-cancellation visit, journal basis and stamp and later posting permission from the same send.
+Coder.System.WriterStop.histories	L4	theorem	integration	Exercise abort and held Bash outcomes from forced reload through a competing terminal and release.
+Coder.System.WriterStop.includes_extended	L1	theorem	integration	Nonzero extended writes distinguish subset from addition.
+Coder.System.WriterStop.incomplete	L2	theorem	integration	Intermediate phases do not justify either interruption outcome in this profile.
+Coder.System.WriterStop.key	L0	definition	integration	Fixed process and logical acquisition number for the forced-reload example.
+Coder.System.WriterStop.park	L1	theorem	integration	A progress debit followed by parking has the status and amount of a pause debit.
+Coder.System.WriterStop.posted_eq	L3	theorem	integration	The restart summary preserves the goal and exact ledger of the cancelled live posting.
+Coder.System.WriterStop.realize	L3	theorem	integration	Reach both modeled interruption samples after any admitted dispatch of this profile.
+Coder.System.WriterStop.recorded	L1	definition	integration	Compute the one-reply ledger, leaving absent usage unposted when there was no reply.
+Coder.System.WriterStop.reload	L4	theorem	integration	Show the exact profile prefix reaches a send but a claim without refresh cannot.
+Coder.System.WriterStop.reserve	L1	definition	integration	Freeze the returned reply only when the request remains pending.
+Coder.System.WriterStop.retire	L3	theorem	integration	Construct a release or commit and derive exclusion of the retired writer across arbitrary lease suffixes.
+Coder.System.WriterStop.row	L4	definition	integration	Compute one normalized local writer, contention, interruption and readback observation.
+Coder.System.WriterStop.sentState	L1	definition	integration	Assemble both participants and the outstanding writer after a grant.
+Coder.System.WriterStop.start	L1	definition	integration	Assemble both participants before the example send.
+Coder.System.WriterStop.stop	L3	theorem	integration	Join checked dispatch, arbitrary busy peers, cancellation, charge custody and stale-key exclusion over a fresh resume.
+Coder.System.WriterStop.summary	L1	definition	integration	Encode the parked outcome of one reply, not a new request or goal tool.
+Coder.System.WriterStop.written	L1	definition	integration	Read included writes from a validated partition, not an extra extended bucket.
 Coder.System.combine	L3	theorem	confirmed	Derives parent safety from independent child guarantees, projections and a relational permission bridge.
 Coder.System.commute	L3	theorem	confirmed	Reorders two distinct-index machine transitions to the same final product state using their mutual frames.
 Coder.System.dispatch_authorized	L4	theorem	confirmed	Requires local send authority and preservation of every other owner in a reachable foreground dispatch.
@@ -5954,6 +6072,7 @@ Coder.windowFocus	L3	definition	integration	Trace commands through the validated
 Coder.windowRuler	L3	definition	uniform	Projects window and reserve policy into UI ruler geometry over supplied context configurations.
 Coder.withdrawal	L1	definition	uniform	Applies a single queue pop to masked rows and projects the remaining queue and draft.
 Coder.workPlanner	L3	definition	uniform	Exports the integrated planner and provider-cost scenarios without running a real team.
+Coder.writerDispatch	L4	definition	integration	Collect four fixed controller and response selections for replay.
 _private.Coder.0.Coder.codes	L0	definition	uniform	Maps characters to Unicode scalar numbers without interpreting their contents.
 _private.Coder.0.Coder.historyRow	L2	definition	uniform	Combines summary settlement, subsequent main accounting and guarded context replacement in one compaction history.
 _private.Coder.0.Coder.label	L0	definition	uniform	Encodes saved and interrupted journal slots with a default code for other slots.

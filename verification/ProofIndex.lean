@@ -190,6 +190,11 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::open_locked", "-", "System.Fork.Custody.cases_checked", "forkCustody"),
   ("src/stats.rs::Report < \\'_ >::coder", "-", "System.Fork.Custody.child_only", "forkCustody"),
   ("src/stats.rs::Report < \\'_ >::add", "-", "System.Fork.statistics", "forkCustody"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.WriterStop.checked", "writerDispatch"),
+  ("src/session/shared.rs::Session::reclaim", "-", "System.WriterStop.contend", "writerDispatch"),
+  ("src/agent.rs::reserve", "-", "System.WriterStop.frozen", "writerDispatch"),
+  ("src/session.rs::Session::account", "-", "System.WriterStop.stop", "writerDispatch"),
+  ("src/session/shared.rs::Session::idle", "-", "System.WriterStop.histories", "writerDispatch"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
