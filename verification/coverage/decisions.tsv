@@ -904,6 +904,41 @@ Coder.Paste.roundtrip	L1	theorem	uniform	Cutting then yanking restores the draft
 Coder.Paste.shell	L1	definition	uniform	Requires a bang form not already resolved as literal input.
 Coder.Paste.source	L0	definition	uniform	Renders numeric limits and guard expressions into a fixed Rust template without verifying execution.
 Coder.Paste.yank	L1	definition	uniform	Appends the ring to the draft while retaining the saved block.
+Coder.PermissionChoice.Action	L1	type	integration	Local pre-send outputs distinguish permission replies, unsupported requests, updates and ignored notifications.
+Coder.PermissionChoice.Callback	L1	type	integration	Normalizes one parsed method event, preserving request ID presence, claimed session and permission fields.
+Coder.PermissionChoice.Decision	L0	type	integration	Encodes cancellation or selection with the side retained as a logical annotation.
+Coder.PermissionChoice.Example.alternatives	L1	theorem	integration	One menu with persistent and invalid distractors distinguishes both choices, inactivity, session mismatches and routing guards.
+Coder.PermissionChoice.Example.bad_first	L1	theorem	integration	Malformed first allow or reject IDs prevent later same-kind options from rescuing a selection.
+Coder.PermissionChoice.Example.duplicate	L1	theorem	integration	Duplicate identities across persistent, repeated, unknown and opposite-side rows cannot supply a usable choice.
+Coder.PermissionChoice.Example.malformed	L1	theorem	integration	Bad titles and absent option arrays cancel instead of choosing either side.
+Coder.PermissionChoice.Example.offer	L0	definition	integration	Wraps a synthetic ordered option list in a normalized callback.
+Coder.PermissionChoice.Field	L0	type	integration	Distinguishes missing or nonstring, empty, otherwise invalid and validated string atoms.
+Coder.PermissionChoice.Kind	L0	type	integration	Encodes the recognized one-shot and persistent kinds plus every other kind.
+Coder.PermissionChoice.Method	L0	type	integration	Encodes parsed method classes relevant to local event routing.
+Coder.PermissionChoice.Offered	L1	predicate	integration	Relates a well-shaped menu and valid title to the unique first offer for one side.
+Coder.PermissionChoice.Qualifies	L1	predicate	integration	Requires no earlier same-kind row and a singleton exact-ID fiber over the original list.
+Coder.PermissionChoice.Request	L1	type	integration	Groups normalized tool title and array shape without filtering rows.
+Coder.PermissionChoice.Row	L0	type	integration	Pairs the kind and option identity of one array element.
+Coder.PermissionChoice.Side	L0	type	integration	Distinguishes affirmative and negative option provenance.
+Coder.PermissionChoice.affirmative_iff	L1	theorem	integration	Characterizes exact approval at one callback by method, echoed ID, ownership, processing phase, qualifying offer and explicit yes.
+Coder.PermissionChoice.answer_matters	L1	theorem	integration	Switching the supplied answer changes the action exactly on callbacks that ask.
+Coder.PermissionChoice.approve_iff	L1	theorem	integration	Identifies the exact affirmative option selected by an active approved choice.
+Coder.PermissionChoice.asks	L1	definition	integration	Identifies the local guard for consulting the one-shot dialog.
+Coder.PermissionChoice.asks_iff	L1	theorem	integration	Relates consulting the dialog to the possibility of approval under an explicit yes.
+Coder.PermissionChoice.cancel_iff	L1	theorem	integration	Specifies cancellation for inactivity or the absence of both an approved offer and fallback rejection.
+Coder.PermissionChoice.candidate	L1	definition	integration	Applies shape and title gates before exposing a one-shot ID.
+Coder.PermissionChoice.candidate_iff	L1	theorem	integration	Connects candidate extraction to an exact offer in a well-shaped request.
+Coder.PermissionChoice.deny_iff	L1	theorem	integration	Characterizes selection of a usable one-shot rejection in the absence of an approved allow.
+Coder.PermissionChoice.event	L1	definition	integration	Constructs the method-specific local action, guarding permission evaluation by ownership and turn.
+Coder.PermissionChoice.exclusive	L1	theorem	integration	A qualifying ID cannot denote both sides of the same menu.
+Coder.PermissionChoice.owned	L0	definition	integration	Compares a bound session identity with the callback session atom.
+Coder.PermissionChoice.owned_iff	L0	theorem	integration	Expands local equality into an actual bound matching session witness.
+Coder.PermissionChoice.permission	L1	definition	integration	Selects approved allow over one-shot rejection, with cancellation as the fallback.
+Coder.PermissionChoice.pick	L1	definition	integration	Finds the first row by kind before ID validation and checks exact multiplicity over every row.
+Coder.PermissionChoice.pick_iff	L1	theorem	integration	Equates executable first-match selection with prefix exclusion and a singleton exact-ID fiber.
+Coder.PermissionChoice.picker	L2	theorem	integration	Projects the detailed callback result to AgentPicker authorization with explicit outer method and request-ID guards.
+Coder.PermissionChoice.reply_iff	L1	theorem	integration	Characterizes permission response construction including the exact request identity and decision.
+Coder.PermissionChoice.selected_iff	L1	theorem	integration	Erasing the side cannot make a rejection select a qualifying allow ID.
 Coder.Playback.Call	L0	type	uniform	Encodes serial, reusable optional ID and tool for a call.
 Coder.Playback.Clause	L0	type	uniform	Two tags identify ID and tool-name comparisons.
 Coder.Playback.Clause.eval	L0	definition	uniform	Computes a single equality or optional-name check.
@@ -4407,6 +4442,143 @@ Coder.System.PendingInputs.row	L4	definition	confirmed	Runs native or graph admi
 Coder.System.PendingInputs.settlement	L3	theorem	confirmed	Connects pending prefix execution to the matching post and reconciles accounting, goal usage, latched inputs and subsequent denial.
 Coder.System.PendingInputs.waiting	L3	theorem	confirmed	Derives the pending prefix invariant after an admitted send using the ticket, dispatch and actual input execution.
 Coder.System.PendingInputs.witnesses	L4	theorem	confirmed	Runs the measured foreground continuation and compares the enabled followup to repeated queue and cancellation schedules.
+Coder.System.PermissionChallenge.Trace	L2	predicate	integration	Names full singleton-event executions of the permission machine.
+Coder.System.PermissionChallenge.Weak	L3	predicate	integration	Compares the two component histories under a deliberately reduced sent-log relation.
+Coder.System.PermissionChallenge.actual	L3	theorem	integration	Constructs synchronized histories and the matching read for each question and answer bit.
+Coder.System.PermissionChallenge.answer	L1	definition	integration	Evaluates the local packet constructor for this dialog.
+Coder.System.PermissionChallenge.ask	L1	definition	integration	Constructs an ordered local offer with fixed RPC and session identifiers.
+Coder.System.PermissionChallenge.collision	L4	theorem	integration	Constructs equal nonempty replay rows for distinct selected atoms in actual joint histories.
+Coder.System.PermissionChallenge.dialog	L1	definition	integration	Installs the current permission question at the open prompt.
+Coder.System.PermissionChallenge.done	L1	definition	integration	Forms the cut after both receivers advance together.
+Coder.System.PermissionChallenge.flip	L4	theorem	integration	Exercises an isolated dialog-bit change with the exact same question on the Antigravity route.
+Coder.System.PermissionChallenge.frame	L0	definition	integration	Tags one synthetic packet at outbound index zero.
+Coder.System.PermissionChallenge.initial	L1	definition	integration	Pairs the fixture's starting client with an empty channel.
+Coder.System.PermissionChallenge.live	L1	definition	integration	Constructs the prompt-open state with its actual picker update.
+Coder.System.PermissionChallenge.nonempty	L4	theorem	integration	Checks both named replay fixtures and the width of every emitted receipt row.
+Coder.System.PermissionChallenge.observed	L3	theorem	integration	Produces an observed joined run and exact wire receipt under the early schedule.
+Coder.System.PermissionChallenge.offline	L3	theorem	integration	Joins an interrupted client and failed writer to an authorized prior reply read.
+Coder.System.PermissionChallenge.opposite	L4	theorem	integration	Instantiates the named Antigravity route with opposite meanings for one selected option atom.
+Coder.System.PermissionChallenge.ready	L1	definition	integration	Forms the intermediate cut with a complete emitted frame awaiting read.
+Coder.System.PermissionChallenge.sent	L1	definition	integration	Forms the immediate client and wire enqueue cut.
+Coder.System.PermissionChallenge.supply	L3	theorem	integration	Separates self-authorization and child transitions from exact joint response binding.
+Coder.System.PermissionChallenge.torn	L3	theorem	integration	Shows separate child reachability plus weak log agreement cannot establish safe joint receipt.
+Coder.System.PermissionChallenge.turn	L1	definition	integration	Constructs a cooperative early-stop replay input for one callback.
+Coder.System.PermissionChallenge.weak	L0	definition	integration	Projects only occurrence, prompt, RPC echo and selected atom for a deliberately incomplete comparison.
+Coder.System.PermissionJoin.Allowed	L3	predicate	integration	Require local checks and bind each attempted answer to the pre-state callback and actual dialog bit.
+Coder.System.PermissionJoin.Event	L1	type	integration	Represent the two participants with shared reply and receipt events.
+Coder.System.PermissionJoin.Frame	L1	definition	integration	Specialize the accepted wire frame to a client reply and its logical provenance.
+Coder.System.PermissionJoin.Linked	L3	invariant	integration	Require the wire send and read histories to match the client reply log and received prefix.
+Coder.System.PermissionJoin.LocalChecks	L3	predicate	integration	Combine child permissions with packet self-authorization and exact FIFO receipt, before binding the actual dialog.
+Coder.System.PermissionJoin.State	L1	type	integration	Represent the two participants with shared reply and receipt events.
+Coder.System.PermissionJoin.Step	L3	predicate	integration	Synchronize sends and reads on child steps without assuming the receive identity.
+Coder.System.PermissionJoin.Supply	L2	predicate	integration	Limit outbound payloads to the response constructed from the current callback.
+Coder.System.PermissionJoin.Trace	L2	predicate	integration	Keep full synchronized labels for a permission execution, including all wire-only transitions.
+Coder.System.PermissionJoin.Valid	L3	invariant	integration	Maintain both local invariants together with cross-participant agreement.
+Coder.System.PermissionJoin.align	L3	theorem	integration	Derive matching client head, occurrence and approval provenance from the pipe before a read.
+Coder.System.PermissionJoin.clientEvent	L1	definition	integration	Project a joined label to its local participant, exposing failed sends as disconnections to the client.
+Coder.System.PermissionJoin.cut	L2	theorem	integration	Split a full-label execution without changing either subhistory.
+Coder.System.PermissionJoin.enqueue	L2	theorem	integration	Recover a successful answer label from membership in the filtered stream of accepted payloads.
+Coder.System.PermissionJoin.idle	L1	predicate	integration	Identify a drained, working writer ready for the next serial reply.
+Coder.System.PermissionJoin.late	L4	theorem	integration	Contrast the very same offer before local result consumption, after disconnect and during idle processing.
+Coder.System.PermissionJoin.lift	L3	theorem	integration	Realize serial client histories with distinct enqueue, acquisition, complete output and peer consumption.
+Coder.System.PermissionJoin.localOnly	L1	definition	integration	Identify a serial schedule with each answer immediately followed by a peer read.
+Coder.System.PermissionJoin.loop	L3	definition	integration	Connect joined transitions to the client and wire contracts, retaining visible events of each participant.
+Coder.System.PermissionJoin.observe	L1	definition	integration	Keep the client-visible label of a joined operation.
+Coder.System.PermissionJoin.opened	L3	theorem	integration	Locate the actual issue on this joint path and exclude every intervening answer or reissue.
+Coder.System.PermissionJoin.origin	L3	theorem	integration	Recover matching acquisition, output, open dialog, answer and positive authorization on a single joint read prefix.
+Coder.System.PermissionJoin.preserve	L3	theorem	integration	Preserve accepted and read log equality across all joint operations, including writer failure and refusal.
+Coder.System.PermissionJoin.quiet	L1	predicate	integration	Identify events that cannot consume or replace an open question.
+Coder.System.PermissionJoin.safe	L3	theorem	integration	Preserve accepted and read log equality across all joint operations, including writer failure and refusal.
+Coder.System.PermissionJoin.serial	L1	definition	integration	Identify a serial schedule with each answer immediately followed by a peer read.
+Coder.System.PermissionJoin.silent	L2	theorem	integration	Lift a client-only label without moving the writer.
+Coder.System.PermissionJoin.slot	L2	theorem	integration	Distinguish a new question from a retained one on one joint step.
+Coder.System.PermissionJoin.snoc	L2	theorem	integration	Extend an execution by one joint transition, retaining its label.
+Coder.System.PermissionJoin.system	L3	definition	integration	Connect joined transitions to the client and wire contracts, retaining visible events of each participant.
+Coder.System.PermissionJoin.transport	L3	theorem	integration	Project the same joint history to a wire execution preserving every pipe transition.
+Coder.System.PermissionJoin.wire	L3	definition	integration	Connect joined transitions to the client and wire contracts, retaining visible events of each participant.
+Coder.System.PermissionJoin.wireEvent	L1	definition	integration	Project a joined label to its local participant, exposing failed sends as disconnections to the client.
+Coder.System.PermissionJoin.witnessed	L4	theorem	integration	Execute both fixture schedules through the joint machine, retaining the parked transcript after detach.
+Coder.System.PermissionLoop.Allowed	L3	predicate	integration	Guard prompt admission, live approval and the specific FIFO head before a read.
+Coder.System.PermissionLoop.Authorized	L2	predicate	integration	Connect client packet construction with the permission decision for that exact occurrence.
+Coder.System.PermissionLoop.Event	L1	type	integration	Separate client routing and processing from accepted replies and peer consumption.
+Coder.System.PermissionLoop.Packet	L1	type	integration	Record the answer occurrence, prompt at processing, request and returned identity with decision provenance.
+Coder.System.PermissionLoop.Phase	L0	type	integration	Distinguish a result published by the peer from one already consumed locally.
+Coder.System.PermissionLoop.Question	L1	type	integration	Preserve the permission ID, claimed session and ordered offers for one method callback.
+Coder.System.PermissionLoop.Route	L1	type	integration	Parameterize the parked history, selected model and external session separately.
+Coder.System.PermissionLoop.State	L1	type	integration	Separate client routing and processing from accepted replies and peer consumption.
+Coder.System.PermissionLoop.Valid	L3	invariant	integration	Relate parked state and disconnection to authorized replies and consecutive accepted ordinals.
+Coder.System.PermissionLoop.accepted	L1	definition	integration	Reconstruct the accepted reply log as the received prefix followed by outstanding work.
+Coder.System.PermissionLoop.append	L2	theorem	integration	Compose successful executable client histories with all their event labels.
+Coder.System.PermissionLoop.at_read	L3	theorem	integration	Locate issue and answer cuts of the next peer receipt in the same history, even for repeated RPC IDs.
+Coder.System.PermissionLoop.authentic	L2	theorem	integration	Connect client packet construction with the permission decision for that exact occurrence.
+Coder.System.PermissionLoop.callback	L0	definition	integration	Preserve the permission ID, claimed session and ordered offers for one method callback.
+Coder.System.PermissionLoop.detached	L3	theorem	integration	Disconnected suffixes may drain old packets but cannot issue more or change the parked conversation.
+Coder.System.PermissionLoop.emitted	L2	theorem	integration	Trace new accepted packets to the client answer that consumed the matching pending slot.
+Coder.System.PermissionLoop.execution	L2	theorem	integration	Compose successful executable client histories with all their event labels.
+Coder.System.PermissionLoop.grows	L2	theorem	integration	Trace new accepted packets to the client answer that consumed the matching pending slot.
+Coder.System.PermissionLoop.head	L2	theorem	integration	Identify the first unread occurrence from the whole accepted log.
+Coder.System.PermissionLoop.initial	L1	definition	integration	Start with a fresh, offered, consented external choice and parked native text.
+Coder.System.PermissionLoop.make	L1	definition	integration	Construct the current answer from local phase and ownership, not peer completion status.
+Coder.System.PermissionLoop.next	L2	definition	integration	Update selection history, pending callback, phase and FIFO separately, without fallback to native inference.
+Coder.System.PermissionLoop.pending_source	L2	theorem	integration	Find the opening of the actual pending slot or show it was already open.
+Coder.System.PermissionLoop.processing	L0	definition	integration	Distinguish a result published by the peer from one already consumed locally.
+Coder.System.PermissionLoop.provenance	L2	theorem	integration	Derive echo identity and exact one-shot approval conditions from packet authorization.
+Coder.System.PermissionLoop.run	L1	definition	integration	Execute the client projection, failing on an inadmissible event.
+Coder.System.PermissionLoop.safe	L3	theorem	integration	Require pre-state permissions and preserve routing, reply provenance and order across client transitions.
+Coder.System.PermissionLoop.system	L3	definition	integration	Require pre-state permissions and preserve routing, reply provenance and order across client transitions.
+Coder.System.PermissionPhase.contrast	L4	theorem	integration	Reach the cancelled idle reply and live one-shot approval in one joint client and transport execution.
+Coder.System.PermissionPhase.events	L4	definition	integration	Schedule idle drain, one prompt and a repeated live question.
+Coder.System.PermissionPhase.question	L1	definition	integration	Use an identical normalized callback for two distinct occurrences.
+Coder.System.PermissionPhase.row	L4	definition	integration	Derive frame numbers and option position from each received packet in the serial phase schedule.
+Coder.System.PermissionReplay.Close	L0	type	integration	Encode peer frame ordinals and distinguish remote and local stopping.
+Coder.System.PermissionReplay.Stimulus	L1	type	integration	Describe one synthetic external selection and its cooperative peer inputs.
+Coder.System.PermissionReplay.Timing	L0	type	integration	Encode peer frame ordinals and distinguish remote and local stopping.
+Coder.System.PermissionReplay.Turn	L1	type	integration	Describe one synthetic external selection and its cooperative peer inputs.
+Coder.System.PermissionReplay.interrupted	L4	definition	integration	Choose the peer-stop and local-interruption fixtures respectively.
+Coder.System.PermissionReplay.offer	L1	definition	integration	Build callback alternatives with scoped option identities, distractors and one reused request ID.
+Coder.System.PermissionReplay.peer	L4	definition	integration	Choose the peer-stop and local-interruption fixtures respectively.
+Coder.System.PermissionReplay.position	L0	definition	integration	Encode an option location independently of the transmitted ID.
+Coder.System.PermissionReplay.predict	L4	definition	integration	Project actual modeled reads and peer schedule into numeric permission receipt rows for independent comparison.
+Coder.System.PermissionReplay.route	L1	definition	integration	Describe one synthetic external selection and its cooperative peer inputs.
+Coder.System.PermissionReplay.row	L4	definition	integration	Project actual modeled reads and peer schedule into numeric permission receipt rows for independent comparison.
+Coder.System.PermissionReplay.script	L1	definition	integration	Expand peer stimuli to client and receipt events in processing order.
+Coder.System.PermissionReplay.times	L1	definition	integration	Count serialized peer-side frames including handshakes, updates and the early result.
+Coder.System.PermissionWire.Allowed	L2	predicate	integration	Relates local stage access to the original accepted history and read frontier.
+Coder.System.PermissionWire.Controls.Follows	L2	predicate	integration	Specifies optional ordered action continuations over a quiescent read history.
+Coder.System.PermissionWire.Controls.ambiguous	L2	theorem	integration	Constructs indistinguishable sends with different peer histories and a permanently unread branch.
+Coder.System.PermissionWire.Controls.burst	L2	theorem	integration	Builds the actual repeated enqueue execution within available capacity.
+Coder.System.PermissionWire.Controls.fill	L1	definition	integration	Iterates the one-message queue update for a bounded burst.
+Coder.System.PermissionWire.Controls.inaction	L2	theorem	integration	Exhibits a real read admitting both immediate action and perpetual inaction.
+Coder.System.PermissionWire.Controls.pressure	L2	theorem	integration	Exercises the busy-writer eight-slot boundary, ninth refusal and reopening after a take.
+Coder.System.PermissionWire.Controls.repeated	L2	theorem	integration	Rejects early and repeated reads of identical synthetic payloads at distinct occurrences.
+Coder.System.PermissionWire.Event	L1	type	integration	Defines the six local outbound transport observations.
+Coder.System.PermissionWire.Frame	L0	type	integration	Encodes the accepted occurrence number and generic payload.
+Coder.System.PermissionWire.Next	L1	predicate	integration	Connects one frame to its precise slot in the accepted stream.
+Coder.System.PermissionWire.State	L1	type	integration	Holds the outbound queue, writer, abstract pipe and progress histories.
+Coder.System.PermissionWire.Step	L1	relation	integration	Specifies each local send, writer, failure or peer-read transition.
+Coder.System.PermissionWire.Trace	L1	predicate	integration	Specializes singleton event execution to the transport machine.
+Coder.System.PermissionWire.Valid	L2	invariant	integration	Maintains queue capacity, exact ordered residuals and ghost numbering across the transport history.
+Coder.System.PermissionWire.accepted	L0	definition	integration	Extracts accepted payloads without counting rejected attempts.
+Coder.System.PermissionWire.acquired	L0	definition	integration	Extracts writer acquisitions from events.
+Coder.System.PermissionWire.admission	L1	theorem	integration	Characterizes local try-send acceptance and rejection and proves rejection stutters.
+Coder.System.PermissionWire.capacity	L2	theorem	integration	Bounds the outstanding accepted but not yet written frames over the whole machine.
+Coder.System.PermissionWire.emitted	L0	definition	integration	Extracts whole frame emissions from events.
+Coder.System.PermissionWire.feedback	L0	definition	integration	Encodes what sender-side acceptance and refusal expose.
+Coder.System.PermissionWire.history	L2	theorem	integration	Relates all four cumulative histories to the exact execution segment.
+Coder.System.PermissionWire.indexed	L1	theorem	integration	Recovers the exact indexed frame at a local list cut.
+Coder.System.PermissionWire.ordered	L2	theorem	integration	Orders the read, whole-write and accepted streams at every reachable state.
+Coder.System.PermissionWire.permanent	L2	theorem	integration	Freezes failed writer state and conserves the remaining pipe across all later events.
+Coder.System.PermissionWire.provenance	L2	theorem	integration	Locates a read's exact earlier payload, writer acquisition and emission in the execution prefix.
+Coder.System.PermissionWire.push	L1	definition	integration	Updates the accepted and pending lists on one successful enqueue.
+Coder.System.PermissionWire.readable	L2	theorem	integration	Characterizes peer read availability from the complete-frame history and current read length.
+Coder.System.PermissionWire.received	L0	definition	integration	Extracts peer reads from events.
+Coder.System.PermissionWire.safe	L2	theorem	integration	Establishes permission and preservation for the entire FIFO transport.
+Coder.System.PermissionWire.source	L2	theorem	integration	Recovers the exact accepted frame from a reachable peer read step.
+Coder.System.PermissionWire.split	L1	theorem	integration	Separates a single machine execution at a given list cut.
+Coder.System.PermissionWire.streams	L2	theorem	integration	Orders all event projections and excludes duplicate read indices for initialized traces.
+Coder.System.PermissionWire.system	L2	definition	integration	Packages transport rules with the ordered-history contract.
+Coder.System.PermissionWire.taken	L0	definition	integration	Encodes the acquired list including any currently busy writer.
+Coder.System.PermissionWire.unknown	L2	theorem	integration	Separates sender-visible feedback from peer delivery across two possible failure continuations.
 Coder.System.Physical.Effect	L0	type	mixed	Send, post, park and refusal result data without defining when they occur.
 Coder.System.Physical.Event	L0	type	mixed	Ask, tagged callback or stop input without a permission test.
 Coder.System.Physical.Permit	L3	predicate	mixed	Specifies allowed event and effect pairs against exchange openness and outstanding identity, not state validity.
@@ -6510,6 +6682,8 @@ Coder.pastedReports	L0	definition	uniform	Projects paste bytes, replies and keys
 Coder.pendingBilling	L2	definition	uniform	Follows interrupted debit, logging and clearing stages through first and repeated recovery.
 Coder.pendingBillingBasis	L4	definition	mixed	Exports the end-to-end interrupted billing schedules for a supplied offline change, not arbitrary live tariff switching.
 Coder.pendingImage	L3	definition	confirmed	Compares pending-image recovery and repeated loading at three cuts without executing different controllers.
+Coder.permissionPhase	L4	definition	integration	Project both peer reads of the repeated identical callback.
+Coder.permissionReceipt	L4	definition	integration	Project actual modeled reads and peer schedule into numeric permission receipt rows for independent comparison.
 Coder.pickerActions	L1	definition	uniform	Maps busy and confirmation flags to one move-to-trash decision and its complement.
 Coder.pickerScope	L1	definition	uniform	Filters supplied results by connection and login revision including pending and empty listings.
 Coder.playback	L2	definition	uniform	Follows pair selection across starts, candidate outputs and boundary marks with differing identifiers.

@@ -46,7 +46,14 @@ only a progress claim needs eventual scheduling and suitable service behavior.
 
 UTF-8, one header, literal tabs, no quoting. Lists are comma-separated except
 `anchors` (semicolon-separated checkout-relative `path:first-last`, inclusive,
-1-based). `-` means no direct foreground mapping or no named Rust test receipt,
+1-based, or `test:first..last` for an inclusive range of registered test IDs;
+use `test:id` for one). Test anchors resolve by the full second token of
+`verification/rust-tests.txt`, never by line number. The checker hashes the
+whole resolved range, including receipt names and any intervening entries.
+Moving the range intact preserves its identity; missing, ambiguous, reversed
+or shortened ranges fail resolution or the reviewed digest. Receipts are
+independent links: a related receipt need not occur in a cited range.
+`-` means no direct foreground mapping or no named Rust test receipt,
 only in `foreground` or `receipts`. Each CLI receipt is the third token of a unique
 `verification/rust-tests.txt` entry; resolve the second token for its test ID.
 The two `sigil-runtime` library receipt owners are pinned separately in

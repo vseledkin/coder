@@ -225,6 +225,15 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::checkpoint", "-", "System.SaveReturn.normalize_return", "saveReturn"),
   ("src/session.rs::Session::merge_turn", "-", "System.SaveReturn.normalize_return", "saveReturn"),
   ("src/session.rs::Session::open", "-", "System.SaveReturn.returned", "saveReturn"),
+  ("src/antigravity.rs::permission", "-", "PermissionChoice.affirmative_iff", "permissionReceipt"),
+  ("src/antigravity.rs::Agent::event", "-", "System.PermissionLoop.provenance", "permissionReceipt"),
+  ("src/antigravity.rs::Agent::call", "-", "System.PermissionJoin.late", "permissionReceipt"),
+  ("src/antigravity.rs::Agent::prompt", "-", "System.PermissionJoin.witnessed", "permissionReceipt"),
+  ("src/antigravity/wire.rs::Wire::send", "-", "System.PermissionJoin.align", "permissionReceipt"),
+  ("src/console/antigravity.rs::Console < \\'_ >::external", "-", "System.PermissionLoop.detached", "permissionReceipt"),
+  ("src/antigravity.rs::Agent::prepare", "-", "System.PermissionPhase.contrast", "permissionPhase"),
+  ("src/antigravity.rs::Agent::event", "-", "System.PermissionPhase.contrast", "permissionPhase"),
+  ("src/antigravity.rs::permission", "-", "System.PermissionJoin.late", "permissionPhase"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

@@ -55,10 +55,15 @@ class Evidence:
                 self.owners[row['symbol']].append(row)
         self.receipts = {'mixedRuntime': 'tests::mixed_runtime',
                          'privateHandles': 'tests::handles::private_handles'}
-        for line in Path('verification/rust-tests.txt').read_text().splitlines():
+        self.registry = Path('verification/rust-tests.txt').read_bytes().splitlines()
+        self.positions = {}
+        for index, raw in enumerate(self.registry):
+            line = raw.decode('utf8')
             if not line.strip() or line.startswith('#'):
                 continue
             _, test, *names = line.split()
+            require(test not in self.positions, f'ambiguous test anchor: {test}')
+            self.positions[test] = index
             for name in names:
                 require(name not in self.receipts, f'duplicate receipt: {name}')
                 self.receipts[name] = test
@@ -96,6 +101,26 @@ def tokens(field, sep=','):
     return set(values)
 
 
+def excerpt(e, ref):
+    if ref.startswith('test:'):
+        endpoints = ref[5:].split('..')
+        require(len(endpoints) <= 2 and all(test in e.positions for test in endpoints),
+                f'unknown test anchor: {ref}')
+        start, end = e.positions[endpoints[0]], e.positions[endpoints[-1]]
+        require(start < end or len(endpoints) == 1, f'invalid test range: {ref}')
+        return e.registry[start:end+1]
+    hit = re.fullmatch(r'([^:]+):(\d+)-(\d+)', ref)
+    require(hit, f'bad trust anchor: {ref}')
+    path = Path(hit[1])
+    require(path.is_file() and path.resolve().is_relative_to(ROOT), f'bad source: {ref}')
+    require(path.resolve() != (ROOT/'verification/rust-tests.txt').resolve(),
+            f'use named test anchor: {ref}')
+    lines = path.read_bytes().splitlines()
+    start, end = int(hit[2]), int(hit[3])
+    require(1 <= start <= end <= len(lines), f'missing source lines: {ref}')
+    return lines[start-1:end]
+
+
 def check_trust(e, rows):
     require(set(rows) == GLOBAL | set(e.trust), 'trust boundary inventory')
     fg = set(re.findall(r'^\| (A\d+) \|', Path('verification/system.md').read_text(), re.M))
@@ -118,14 +143,7 @@ def check_trust(e, rows):
         refs = tokens(r['anchors'], ';')
         require(refs, f'unanchored trust claim: {key}')
         for ref in refs:
-            hit = re.fullmatch(r'([^:]+):(\d+)-(\d+)', ref)
-            require(hit, f'bad trust anchor: {ref}')
-            path = Path(hit[1])
-            require(path.is_file() and path.resolve().is_relative_to(ROOT), f'bad source: {ref}')
-            lines = path.read_bytes().splitlines()
-            start, end = int(hit[2]), int(hit[3])
-            require(1 <= start <= end <= len(lines), f'missing source lines: {ref}')
-            digest = hashlib.sha256(b'\n'.join(lines[start-1:end])).hexdigest()
+            digest = hashlib.sha256(b'\n'.join(excerpt(e, ref))).hexdigest()
             anchors.add(f'{key}:{ref}:{digest}')
     require(covered == fg and covered, 'foreground assumption lost')
     return anchors
@@ -298,6 +316,11 @@ def probe(e, trust, graph, joint, expected):
         ('unlinked claim', 'network', 'claims', '88.1'),
         ('unknown foreground', 'reports', 'foreground', 'A88'),
         ('unknown trust receipt', 'capture', 'receipts', 'absent'),
+        ('use named test anchor', 'locks', 'anchors', 'verification/rust-tests.txt:1-2'),
+        ('unknown test anchor', 'locks', 'anchors', 'test:goal::nonexistent'),
+        ('invalid test range', 'agy', 'anchors',
+         'test:antigravity::permission_phase..antigravity::permission_receipt'),
+        ('reviewed pins', 'agy', 'anchors', 'test:antigravity::permission_phase'),
         ('missing source lines', 'rust', 'anchors', 'verification/check.sh:1-99999'),
         ('reviewed pins', 'reports', 'receipts', 'goalRecovery'),
         ('reviewed pins', 'lean', 'enforced', 'Kernel trust silently assumed.'),

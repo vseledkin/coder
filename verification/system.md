@@ -1387,3 +1387,80 @@ trusted enrollment, a stable input sample through the decision, no address
 reuse or second initialization, and truthful outcomes. It does not establish
 physical revocation timing, uninterrupted OS custody, recovery from ambiguous
 writes or eventual delivery.
+
+### External permission replies and peer receipt
+
+**What did the selected agent receive?** A permission dialog is not a
+receipt. The writer can fail after Coder accepts a reply, or the complete
+frame can reach the pipe before failure. In either case the sender can see
+the same successful enqueue followed by a refusal.
+
+1. [PermissionChoice](Coder/System/PermissionChoice.lean) checks the first
+   row of each one-shot kind, not the first *usable* row. Its ID must be
+   valid and unique across **all** rows, including persistent options. An
+   invalid first row cannot be repaired by a later one. `affirmative_iff`
+   requires an ID-bearing permission request, an owned session, local prompt
+   processing, an eligible one-shot offer and explicit approval. A selected
+   rejection cannot name that approval. A missing rejection can mean
+   cancellation, not consent.
+2. [PermissionLoop](Coder/System/PermissionLoop.lean) starts with a selected,
+   consented external route. `safe` preserves the parked native history and
+   the exact order of accepted replies. A reported peer stop is distinct
+   from local consumption of that stop. A disconnected selection can drain
+   pending output but cannot silently send another prompt to either route.
+   [PermissionHistory](Coder/System/PermissionHistory.lean) locates the
+   question and answer cuts in the actual client history before each read.
+3. [PermissionWire](Coder/System/PermissionWire.lean) separates acceptance,
+   acquisition by a writer, complete frame output and peer consumption. The
+   queue bounds eight pending frames, not the frame already held by the
+   writer. `Controls.ambiguous` contrasts sender-indistinguishable failures;
+   `repeated` rules out reading a later identical payload first or reading
+   the same occurrence twice. `inaction` allows a peer to do nothing forever.
+4. [PermissionJoin](Coder/System/PermissionJoin.lean) requires the actual
+   callback at enqueue. `align` derives the matching receive slot from FIFO
+   order and agreement on accepted and read histories. It does not assume
+   the matching packet at the read transition. [PermissionPath](Coder/System/PermissionPath.lean)
+   realizes the [serial schedules](Coder/System/PermissionReplay.lean) through
+   both machines, with acquisition and complete output between send and read.
+5. [PermissionOrigin](Coder/System/PermissionOrigin.lean) traces **any** read
+   on a joint execution to its exact send, writer acquisition and output slot.
+   Before that send, the question was issued into an empty slot. Only reports
+   and wire progress or failure can intervene during that dialog, not a second
+   issue or answer. Positive decisions require a live processing phase, the
+   selected session, an offered one-shot option and a positive dialog bit at
+   the answer, not continued activity at receipt.
+
+[Counterexamples](Coder/System/PermissionChallenge.lean) show why the effect
+contract includes the pending question and dialog bit even on a failed enqueue.
+A flipped bit passes separate local checks. Two reachable histories can select
+option 7 with opposite meanings; splicing their states preserves a reduced
+log but violates the full link. Distinct options at the same position also
+produce identical replay rows. The fixture checks the exact option against the
+current offer before reducing it to a position. A complete frame can still be
+read after local interruption and writer failure.
+
+[CLI fixtures](../tests/cli/antigravity.rs) use a local synthetic stdio peer
+and real terminal controls. `permissionReceipt` compares seven decisions in
+**two fresh connections**. An ID reused within one prompt first gets an
+approval and then a rejection on different offers. On the final prompt of
+the first connection, the peer flushes cancellation at frame 28 and reads
+an approval at 29. The client is still handling the dialog; it has **not**
+consumed that cancellation. The second connection ends with a client cancel
+notification after a read, not a peer result. The fixture requires the
+parsed reply envelope, the option in that occurrence, and a disconnected
+follow-up refusal. Numeric aliases preserve repetitions without storing RPC
+logs. `permissionPhase` [repeats one identical question](Coder/System/PermissionPhase.lean):
+a local unadvertised command lets `prepare` drain it before any prompt. The
+peer must read cancellation before the driver sends the prompt; during
+prompt processing the identical callback gets explicit approval. A wait or
+local queue count cannot substitute for the peer's first read.
+
+**Limits.** The ID, title and option normalization, trusted selection and
+cooperative peer ordering are assumptions. The model concerns a reply stream,
+not a capacity guarantee for mixed RPC traffic. Peer frame numbers, updates
+and local interruption are schedule projections, not a proof of JSON parsing,
+OS pipe behavior or timing. The two tests do not force backpressure or writer
+loss. There is no authenticated origin-prompt nonce and no guarantee against
+an idle callback racing a prompt. Neither receipt nor approval proves command
+execution, enforcement by the external agent, termination, hooks, billing or
+privacy inside the agent. `external.permissions` remains open.
