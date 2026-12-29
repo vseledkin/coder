@@ -56,6 +56,7 @@ pub(crate) fn boundary(point: Cut) {
         process::exit(80 + i32::from(point));
     }
     goal::mixed::after_boundary(point);
+    super::loopback::foreground::billing_cut(point);
 }
 
 fn dispatch(cut: u8) {

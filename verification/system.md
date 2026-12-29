@@ -1165,3 +1165,54 @@ challenge prefilled slots, equal-byte replacements, in-place changes, altered
 comparisons, symlinks and case-only collisions. This protects the handoff
 from capture to replay, not producer authenticity, earlier substitution,
 hostile filesystem races or the freshness of non-Rust evidence.
+
+### Request ownership through publication
+
+A retry and a continuation have different producers. The [Full fixture](../src/agent/loopback/foreground.rs)
+`foreground_producer` submits one plain goal with a 100-unit budget, no Bash
+and one retry. All three requests belong to **one execution**. The server,
+request trace, adapter, messages and saved journal are checked before emitting
+`foregroundProducer`. Equal usage alone cannot identify a response.
+
+| POST | Input source | Begin / ask visits | Result | Debit / cumulative goal units |
+|---|---|---|---|---|
+| 1 | submitted user | 2 / 13 | HTTP 503 | none / 0 |
+| 2 | same input | 2 / 13 | progress | stamp 1 at finish 18 / 27 |
+| 3 | reminder saved at 20 | 21 / 32 | complete | stamp 2 at finish 39 / 54 |
+
+The first alias names the first saved debit. The second names the **pending**
+stamp at reserve 37, before result recording at 38. Test-only disk reads
+inside the current host action check generation, placeholder, usage, billing
+basis, result and stamp continuity. The debit must extend the preceding
+journal by exactly its own usage entry. The receipt exports only ordinals,
+counts and status codes, not payloads, paths or UUIDs.
+
+* [WriterVisits](Coder/System/WriterVisits.lean) cuts the checked observer
+  stream **before** each selected root action. `flow` recovers earlier
+  completed visits (including nested measurements), lineage and delivery
+  states, then checks the corresponding permissions. Ask 32 is both a host
+  callback and a logical send. It is not a posting. `Controls.blind` shows
+  that identical callback labels cannot recover the receipt or view label.
+* [InputSource](Coder/System/InputSource.lean) derives inhibition and the
+  sampled inbox from one history. Without `Valid`, retaining a plain enqueue
+  while splicing in an empty inbox gives a false admission. A screen line
+  withdrawn before sampling does not latch that enqueue. `choice` checks both
+  controllers, conditional on reaching the decision; earlier failure is not
+  a successful finalization.
+* [WriterGate](Coder/System/WriterGate.lean) intersects this decision with
+  the writer's current authority and required callback order. `send` rules
+  out another dispatch in every suffix of this writer segment. `saved`
+  connects the second reservation, loss of a later scope sample, settlement
+  of the debt and a confirmed save to the original objective and its meter.
+  Loss of scope here is a model case, not a live revocation experiment.
+* [Producer.captured](Coder/System/Producer.lean) joins the prefix to the
+  retry schedule. Requests 2 and 3 own the two posted stamps. The prediction
+  keeps physical request numbers, visit IDs, event clocks and stamp aliases
+  separate. Controls change each independently, including the saved input
+  producer and the second stamp between reservation and publication.
+
+This witness assumes a stable Full program and session, normalized receipts,
+no concurrent changes, and successful local writes. The callback stream is
+not a private VM store dump. A pending attempt does not prove remote billing,
+atomic dispatch, or cancellation behavior. Arbitrary interrupted prefixes,
+real per-attempt authority checks and other graphs need separate evidence.

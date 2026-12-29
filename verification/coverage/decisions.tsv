@@ -3527,6 +3527,18 @@ Coder.System.Image.rows	L3	definition	confirmed	Combines captured pending usage,
 Coder.System.Image.stale	L2	theorem	confirmed	A generation mismatch restricts the loader to receipt repair, clearing pending and parking the session.
 Coder.System.Image.sufficient	L2	theorem	confirmed	At every modeled interruption the retained record and disk determine the canonical settled recovery result.
 Coder.System.Image.unique	L2	theorem	confirmed	Equal configuration, interrupted disk and captured record determine equal settlement without requiring equal jobs or cuts.
+Coder.System.InputSource.Controls.distinguish	L4	theorem	integration	Challenges false positive and false negative decisions on a spliced unrealizable input history.
+Coder.System.InputSource.Controls.edits	L0	definition	integration	Lists the same three synthetic actions for both input sources.
+Coder.System.InputSource.Controls.outcome	L1	definition	integration	Runs the local decision on generated inbox and latch values.
+Coder.System.InputSource.Event	L0	type	integration	Identifies input occurrence and action labels without choosing a gate.
+Coder.System.InputSource.Valid	L2	invariant	integration	Maintains the obligation that latched line occurrences remain present in the plain source.
+Coder.System.InputSource.admission	L3	theorem	integration	Equates dispatch with the conjunction of a saved decision, fresh matching scope and host order.
+Coder.System.InputSource.choice	L3	theorem	integration	Derives both controller decisions and refusal across arbitrary delivery paths from input coherence and settlement.
+Coder.System.InputSource.history	L2	theorem	integration	Relates folded occurrence histories to the actual sampled queue and preserves source kind.
+Coder.System.InputSource.posted	L2	definition	integration	Reuses latched pending state for the matching first post.
+Coder.System.InputSource.preserve	L2	theorem	integration	Checks latch and inbox coherence on every input action.
+Coder.System.InputSource.start	L1	definition	integration	Begins one empty channel or screen history.
+Coder.System.InputSource.update	L1	definition	integration	Derives queue changes and pending signals from one occurrence.
 Coder.System.Installed.Action	L0	type	integration	Enumerate mutually exclusive response labels.
 Coder.System.Installed.Record	L1	type	integration	One well-formed Cargo path record, optional binary list and local checkout guard.
 Coder.System.Installed.Request	L1	type	integration	Map a command and selectors to the shared invocation input.
@@ -4257,6 +4269,12 @@ Coder.System.PrivateReplay.replay	L4	definition	integration	Exercise ten Full va
 Coder.System.PrivateReplay.run	L2	definition	integration	Thread interpreter registers through an ordered script, truncating at rejection or skip.
 Coder.System.PrivateReplay.script	L2	definition	integration	Transform a mixed visit script by changing selected producer sites.
 Coder.System.PrivateReplay.snapshot	L1	definition	integration	Project active slots and compare private return values to producer counters.
+Coder.System.Producer.Row	L0	definition	integration	Names or reads fields of the numeric event schema.
+Coder.System.Producer.captured	L4	theorem	integration	Ties the ordered observer prefix and writer settlement to two charged requests and distinct stamp aliases despite a failed initial attempt.
+Coder.System.Producer.field	L0	definition	integration	Names or reads fields of the numeric event schema.
+Coder.System.Producer.rows	L4	definition	integration	Predicts the ordered three-attempt receipt of the submitted Full fixture.
+Coder.System.Producer.summary	L1	definition	integration	Selects producer identities and stamp aliases by event kind and matching request number.
+Coder.System.Producer.timeline	L4	definition	integration	Selects the live two-reply schedule with a failed physical attempt before the first reply.
 Coder.System.Profile	L0	definition	confirmed	Function type indexing session configurations by natural keys.
 Coder.System.Progress.Denial	L3	relation	confirmed	Classifies reasons to refuse a new dispatch across goal, queue, turns and spending, not the stopped-state guarantee.
 Coder.System.Progress.Fair	L2	relation	first	Two conditional eventual-event premises on one session schedule. They do not model another machine or give a prefix invariant.
@@ -5615,6 +5633,20 @@ Coder.System.WindowReplay.reading	L0	definition	mixed	Encodes measured counts an
 Coder.System.WindowReplay.snapshot	L0	definition	mixed	Encodes stored goal and meter fields and summed packet writes without advancing state.
 Coder.System.WindowReplay.status	L0	definition	mixed	Numeric encoding of goal status alternatives.
 Coder.System.WindowReplay.trace	L4	definition	mixed	Computes the Full window scenario from goal launch to conditional redispatch; graph is only a row label here.
+Coder.System.WriterGate.Controls.blocked	L1	definition	integration	Constructs synthetic pending and withdrawn input schedules.
+Coder.System.WriterGate.Controls.challenge	L4	theorem	integration	Distinguishes delivery from queue and authority denial on one acquired desk with confirmed save.
+Coder.System.WriterGate.Controls.cleared	L1	definition	integration	Constructs synthetic pending and withdrawn input schedules.
+Coder.System.WriterGate.Inputs	L1	type	integration	Groups signal occurrences with a queue source and its ordered changes.
+Coder.System.WriterGate.Send	L3	predicate	integration	Intersects delivery at the private host with the scope-checked writer transition.
+Coder.System.WriterGate.criterion	L3	theorem	integration	Derives the exact intersection from reachable scope history, host order, goal settlement and sampled inhibitors.
+Coder.System.WriterGate.lines	L1	definition	integration	Computes remaining lines under the source-specific withdrawal rule.
+Coder.System.WriterGate.observed	L3	definition	integration	Combines pending latches with posting and the actual queue sample.
+Coder.System.WriterGate.once	L2	theorem	integration	Inducts over the authority trace to rule out repeat delivery after the first dispatch.
+Coder.System.WriterGate.past	L1	predicate	integration	Classifies writer points after dispatch for suffix induction.
+Coder.System.WriterGate.result	L3	definition	integration	Runs the private queue operation on the sampled paid writer and finalized frame.
+Coder.System.WriterGate.saved	L4	theorem	integration	Joins the checked report and scoped dispatch to held debt, confirmed publication and fresh objective accounting.
+Coder.System.WriterGate.send	L3	theorem	integration	Proves agreement on a fresh ticket and exact ordering with no second dispatch in any suffix of this segment.
+Coder.System.WriterGate.test	L3	theorem	integration	Derives both ticket outcomes, irreversibility and frame progress from launch and input histories.
 Coder.System.WriterStop.Boundary	L1	type	integration	Local transport, receipt, pending persistence and Bash entry phases.
 Coder.System.WriterStop.Move	L3	relation	integration	Relate call state, pending capture and Bash launch without mutating the held reply.
 Coder.System.WriterStop.Prefix	L2	relation	integration	Finite histories of accepted boundaries, not a global inductive invariant.
@@ -5648,6 +5680,40 @@ Coder.System.WriterStop.start	L1	definition	integration	Assemble both participan
 Coder.System.WriterStop.stop	L3	theorem	integration	Join checked dispatch, arbitrary busy peers, cancellation, charge custody and stale-key exclusion over a fresh resume.
 Coder.System.WriterStop.summary	L1	definition	integration	Encode the parked outcome of one reply, not a new request or goal tool.
 Coder.System.WriterStop.written	L1	definition	integration	Read included writes from a validated partition, not an extra extended bucket.
+Coder.System.WriterVisits.At	L3	predicate	integration	Relates an observation prefix to both lineage and delivery source executions and permissions.
+Coder.System.WriterVisits.Controls.actual	L4	theorem	integration	Constructs acquired graph-profile joins for varying external views and completion receipts.
+Coder.System.WriterVisits.Controls.blind	L4	theorem	integration	Exhibits multiple joined product histories under identical typed visits and one acquired desk.
+Coder.System.WriterVisits.Controls.negative	L4	theorem	integration	Checks profile-specific event order, truncation and wrapper identity discriminators.
+Coder.System.WriterVisits.Controls.plan	L1	definition	integration	Builds the local synthetic writer proposal from view and reply inputs.
+Coder.System.WriterVisits.Controls.second	L0	definition	integration	Names the fixture continuation ledger.
+Coder.System.WriterVisits.Controls.swapped	L4	theorem	integration	Separates outcome-label blindness from callback reordering refusal on an actual launch.
+Coder.System.WriterVisits.Controls.trace	L1	definition	integration	Generates a synthetic closed notification slice from the report.
+Coder.System.WriterVisits.Controls.witness	L4	theorem	integration	Identifies the measured profile image across runtime and writer and excludes a stale booking.
+Coder.System.WriterVisits.Cut	L2	predicate	integration	Describes the raw observation history before one running event.
+Coder.System.WriterVisits.Events	L0	definition	integration	Names the raw event list type without adding transition rules.
+Coder.System.WriterVisits.Flow	L4	relation	integration	Specifies eight coupled cuts of the selected two-reply Full profile.
+Coder.System.WriterVisits.Joined	L4	relation	integration	Specifies the graph profile join of one desk, observer slice, host execution and held endpoint.
+Coder.System.WriterVisits.action	L3	definition	integration	Specializes the visit to lineage mapping with actual writer inputs.
+Coder.System.WriterVisits.align	L3	theorem	integration	Identifies replayed session and binding from Bridge acquisition and writer dispatch.
+Coder.System.WriterVisits.atRoot	L3	theorem	integration	Transfers reachable pre-state authority through both subsystem simulations.
+Coder.System.WriterVisits.booking	L4	theorem	integration	Fixes the exact sent source and next writer edge at the selected profile booking cut.
+Coder.System.WriterVisits.callback	L1	definition	integration	Local interpretation of selected roots as host labels with externally supplied arguments.
+Coder.System.WriterVisits.callbacks	L2	definition	integration	Projects the ordered host callback schedule from a visit history.
+Coder.System.WriterVisits.exclusive	L3	theorem	integration	Equates writer booking authority and existence with exact lineage binding for fixed receipt.
+Coder.System.WriterVisits.flow	L4	theorem	integration	Proves the coupled cuts for the submitted progress and reserved completion profile.
+Coder.System.WriterVisits.joined	L4	theorem	integration	Proves the product profile join and uniqueness of the spliced lineage endpoint.
+Coder.System.WriterVisits.ledger	L3	definition	integration	Projects a raw observer history through the writer-specific lineage interpretation.
+Coder.System.WriterVisits.locate	L2	theorem	integration	Uses stack history and report pairing to prove closed predecessors and unique visit identity.
+Coder.System.WriterVisits.ports	L3	theorem	integration	Identifies private ports and admissible samples from the reachable held writer.
+Coder.System.WriterVisits.possible	L4	theorem	integration	Derives exact joint existence conditions at an acquired graph-profile launch.
+Coder.System.WriterVisits.producers	L3	theorem	integration	Matches both tagged projections to actual writer path and delivery events.
+Coder.System.WriterVisits.root	L0	definition	integration	Encodes a top-level producer address for the supplied owner and run.
+Coder.System.WriterVisits.slice	L1	definition	integration	Selects the closed graph segment through the reserve return.
+Coder.System.WriterVisits.stage	L3	definition	integration	Runs private handle primitives through reservation using the posted session gate and grant.
+Coder.System.WriterVisits.submit	L0	definition	integration	Encodes the first accepted request label without granting permission.
+Coder.System.WriterVisits.tagged	L0	definition	integration	Keeps full producer metadata when selecting optional values.
+Coder.System.WriterVisits.visits	L0	definition	integration	Projects ordered wrapper identities from report entries.
+Coder.System.WriterVisits.window	L1	definition	integration	Packages the paid state and externally named view into a host input.
 Coder.System.combine	L3	theorem	confirmed	Derives parent safety from independent child guarantees, projections and a relational permission bridge.
 Coder.System.commute	L3	theorem	confirmed	Reorders two distinct-index machine transitions to the same final product state using their mutual frames.
 Coder.System.dispatch_authorized	L4	theorem	confirmed	Requires local send authority and preservation of every other owner in a reachable foreground dispatch.
@@ -6046,6 +6112,7 @@ Coder.foregroundDecision	L4	definition	integration	Predict live continuation obs
 Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and graph foreground histories for the six specified schedules.
 Coder.foregroundFuel	L4	definition	integration	Pair a completed and interrupted local Full goal for the real foreground replay.
 Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
+Coder.foregroundProducer	L4	definition	integration	Predicts the ordered three-attempt receipt of the submitted Full fixture.
 Coder.forkBilling	L2	definition	uniform	Folds pending and replayed receipts through duplicate suppression and report time filtering.
 Coder.forkCustody	L4	definition	integration	Predict branch custody observations on two controllers and four price and cap cases.
 Coder.frameWrites	L2	definition	uniform	Accumulates requested and actual writes, cells and time across repeated frames and cursor changes.

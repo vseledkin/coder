@@ -31,6 +31,7 @@ thread_local! {
 }
 #[derive(Default)]
 struct Trace {
+    cuts: Option<Vec<StampCut>>,
     events: Vec<Event>,
     report: Option<Value>,
     admission: Option<Vec<Sample>>,
@@ -97,6 +98,7 @@ pub(in crate::agent) enum Point {
 use Point::*;
 
 struct Event {
+    reply: Option<Value>,
     seq: u64,
     point: Point,
     site: u64,
@@ -109,6 +111,7 @@ struct Event {
 impl Event {
     fn new(point: Point, result: u64) -> Self {
         Self {
+            reply: None,
             seq: CLOCK.fetch_add(1, Ordering::SeqCst) + 1,
             point,
             site: 0,
@@ -319,6 +322,21 @@ impl Adapter for Bound<'_, '_> {
                 _ => panic!("unexpected foreground host outcome"),
             };
             mark(self.session(), p, outcome);
+            if p == Received {
+                LOG.with_borrow_mut(|slot| {
+                    let log = slot.as_mut().unwrap();
+                    if log.cuts.is_some() {
+                        let Some(crate::agent::ProviderReply::Responses(body)) = &self.0.received
+                        else {
+                            panic!("missing native Responses reply")
+                        };
+                        assert!(self.0.usage.as_ref() == body.get("usage"));
+                        let event = log.events.last_mut().unwrap();
+                        assert_eq!(event.point, Received);
+                        event.reply = Some(body.clone());
+                    }
+                });
+            }
         }
         Ok(observed)
     }
@@ -531,6 +549,7 @@ impl Wire {
         // an attempt on successful respond, not a timer or a client-side counter.
         e.result = u64::from(status);
         req.respond(reply).unwrap();
+        e.reply = Some(response);
         self.events.push(e);
     }
 }
@@ -722,6 +741,7 @@ fn project(mut log: Trace, graph: bool, n: u64, c: Case) -> Vec<Vec<u64>> {
     log.events.sort_unstable_by_key(|e| e.seq);
     join_visits(&mut log, graph, c);
     check_path(&log.events, graph, c);
+    let produced = log.cuts.as_ref().map(|cuts| producer_rows(&log, cuts));
     let first = log.events.iter().find_map(|e| e.state.as_ref()).unwrap();
     assert!(first.transport.is_empty());
     let base = first.meta["generation"].as_u64().unwrap();
@@ -962,7 +982,7 @@ fn project(mut log: Trace, graph: bool, n: u64, c: Case) -> Vec<Vec<u64>> {
             }
         }
         assert!(extra.next().is_none());
-        return both;
+        return produced.unwrap_or(both);
     }
     rows
 }
@@ -1604,8 +1624,298 @@ fn decision_rows(log: &mut Trace, graph: bool, n: u64, c: Case) -> Vec<Vec<u64>>
     rows
 }
 
+// Read on the dispatch thread, inside the live host action, never in the VM
+// callback. State::snapshot deliberately rejects these transient disk states.
+struct StampCut {
+    received_seq: u64,
+    visit: usize,
+    meta: Value,
+    pending: Option<Value>,
+    journal: Vec<Value>,
+}
+
+pub(in crate::agent) fn billing_cut(point: u8) {
+    use crate::agent::tool_cut::Cut;
+    LOG.with_borrow_mut(|slot| {
+        let Some(log) = slot else { return };
+        let Some(cuts) = &mut log.cuts else { return };
+        let name = match point {
+            p if p == Cut::Reserved as u8 => "reserve",
+            p if p == Cut::Recorded as u8 => "tools",
+            p if p == Cut::Debited as u8 => "finish",
+            _ => return,
+        };
+        let running = log.events.last().unwrap();
+        assert_eq!(
+            (running.point, running.site, running.frame),
+            (Running, site("Coder", name), 0)
+        );
+        assert_eq!(CLOCK.load(Ordering::SeqCst), running.seq);
+        let received = log
+            .events
+            .iter()
+            .rev()
+            .find(|e| e.point == Received)
+            .unwrap();
+        let state = received.state.as_ref().unwrap();
+        let stat = fs::metadata(&state.dir).unwrap();
+        assert!(state.directory == (stat.dev(), stat.ino()));
+        let read = |file: &str| {
+            serde_json::from_slice::<Value>(&fs::read(state.dir.join(file)).unwrap()).unwrap()
+        };
+        let meta = read(".state/meta.json");
+        assert!(
+            read("session.json")["id"] == state.record
+                && meta["session_id"] == state.meta["session_id"]
+        );
+        assert!(meta["generation"] == state.meta["generation"]);
+        let pending = state
+            .dir
+            .join(".state/pending.json")
+            .try_exists()
+            .unwrap()
+            .then(|| read(".state/pending.json"));
+        let journal = fs::read_to_string(state.dir.join("log/journal.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        // join_visits has not yet decorated Received: retain its clock, not its id.
+        cuts.push(StampCut {
+            received_seq: received.seq,
+            visit: running.id,
+            meta,
+            pending,
+            journal,
+        });
+    });
+}
+
+// One row per physical POST, including the unbilled attempt. No raw identities
+// leave this child. The two aliases originate before journal publication.
+fn producer_rows(log: &Trace, cuts: &[StampCut]) -> Vec<Vec<u64>> {
+    let [first, reserve, recorded, second] = cuts else {
+        panic!("unexpected stamp cuts")
+    };
+    let samples = log.admission.as_ref().unwrap();
+    let submit = samples.iter().find(|p| p.stage == Stage::Submit).unwrap();
+    assert!(submit.tick == 0 && submit.ledger && submit.active);
+    let user = &submit.state.journal[1];
+    assert!(user["type"] == "user" && user["steered"] == false && user["queued"] == false);
+    assert!(user["text"] == submit.state.items[0]["content"][0]["text"]);
+    let messages: Vec<Value> =
+        serde_json::from_slice(&fs::read(submit.state.dir.join("messages.json")).unwrap()).unwrap();
+    assert!(
+        messages.len() == 1 && messages[0]["items"] == 0 && messages[0]["text"] == user["text"]
+    );
+    assert!(messages[0]["recall_text"] == user["recall_text"]);
+    let saved = log.events.iter().find(|e| e.point == Saved).unwrap();
+    let end = log.events.last().unwrap().state.as_ref().unwrap();
+    assert!(end.count("user") == 1 && end.journal.starts_with(&submit.state.journal));
+    let frozen = reserve.pending.as_ref().unwrap();
+    let filled = recorded.pending.as_ref().unwrap();
+    assert!(first.pending.is_none() && second.pending.as_ref() == Some(filled));
+    assert!(
+        reserve.meta["billing_receipt"].is_null() && recorded.meta["billing_receipt"].is_null()
+    );
+    assert!(
+        filled["generation"] == frozen["generation"]
+            && frozen["generation"] == reserve.meta["generation"]
+            && frozen["tool_calls"] == 0
+            && filled["tool_calls"] == 1
+    );
+    assert!(
+        frozen["stamp"] == filled["stamp"]
+            && frozen["billing"] == filled["billing"]
+            && frozen["usage"] == filled["usage"]
+    );
+    assert!(frozen["tail"][0] == completion() && frozen["tail"][1]["call_id"] == "finish");
+    assert!(
+        frozen["tail"][1]["output"]
+            == "[harness] Interrupted before a result was recorded. Check side effects before retrying."
+    );
+    assert!(filled["tail"].as_array().unwrap().as_slice() == &end.items[3..]);
+    let a = &first.meta["billing_receipt"]["billing_id"];
+    let b = &frozen["stamp"]["id"];
+    assert!(
+        a != b && reserve.meta["last_billing_id"] == *a && recorded.meta["last_billing_id"] == *a
+    );
+    for id in [a, b] {
+        assert!(
+            !uuid::Uuid::parse_str(id.as_str().unwrap())
+                .unwrap()
+                .is_nil()
+        );
+    }
+    let alias = |id: &Value| {
+        if id == a {
+            1u64
+        } else if id == b {
+            2
+        } else {
+            panic!("unbound stamp")
+        }
+    };
+    assert!(
+        second.meta["billing_receipt"]["ts"] == frozen["stamp"]["ts"]
+            && frozen["stamp"]["ts"].is_number()
+    );
+    assert!(end.meta["last_billing_id"] == *b);
+    let mut rows = Vec::new();
+    for peer in log.events.iter().filter(|e| e.point == Peer) {
+        let state = peer.state.as_ref().unwrap();
+        let request = state.transport.last().unwrap();
+        let n = request["n"].as_u64().unwrap();
+        let turn = request["turn"].as_u64().unwrap();
+        let send = log
+            .events
+            .iter()
+            .find(|e| e.point == Send && e.id == peer.id)
+            .unwrap();
+        let issue = samples
+            .iter()
+            .find(|s| s.stage == Stage::Request && s.tick == send.seq)
+            .unwrap();
+        assert!(issue.bound && peer.wire_bound && send.seq < peer.seq);
+        let begin = log
+            .events
+            .iter()
+            .rev()
+            .find(|e| e.point == Begin && e.seq < send.seq)
+            .unwrap();
+        let mut sources = [
+            (0, &submit.state),
+            (saved.id, saved.state.as_ref().unwrap()),
+        ]
+        .into_iter()
+        .filter(|(_, s)| {
+            s.items == state.items
+                && s.meta["generation"] == state.meta["generation"]
+                && state.journal.starts_with(&s.journal)
+        });
+        let (source, base) = sources.next().unwrap();
+        assert!(sources.next().is_none() && (source == 0) == (turn == 1));
+        assert!(
+            begin.state.as_ref().unwrap().items == base.items && issue.state.items == base.items
+        );
+        assert!(state.journal == issue.state.journal);
+        let call = state.journal.last().unwrap();
+        assert!(call["type"] == "model_call" && call["turn"] == turn);
+        let response = &end.transport[state.transport.len()];
+        assert!(response["n"] == n && response["kind"] == "response");
+        let mut row = vec![
+            n,
+            turn,
+            peer.result,
+            state.count("user"),
+            source as u64,
+            begin.id as u64,
+            state.items.len() as u64,
+            peer.id as u64,
+            send.seq,
+            peer.seq,
+        ];
+        if peer.result == 503 {
+            assert!(response["ok"] == false && response["status"] == 503);
+            assert!(
+                end.journal
+                    .iter()
+                    .all(|e| e["type"] != "usage" || e["request"] != n)
+            );
+            row.extend([0; 11]);
+        } else {
+            let reply = peer.reply.as_ref().unwrap();
+            assert!(
+                response["usage"] == reply["usage"]
+                    && response["response"]
+                        == crate::session::hex(&Sha256::digest(serde_json::to_vec(reply).unwrap()))
+            );
+            let received = log
+                .events
+                .iter()
+                .find(|e| e.point == Received && e.id == peer.id)
+                .unwrap();
+            assert!(
+                received.reply.as_ref() == Some(reply)
+                    && received.seq > peer.seq
+                    && received.state.as_ref().unwrap().transport.last() == Some(response)
+            );
+            let tool = reply["output"][0] == completion();
+            let debit = if tool { second } else { first };
+            let settled = log
+                .events
+                .iter()
+                .find(|e| e.point == Settled && e.id == debit.visit)
+                .unwrap();
+            assert!(debit.received_seq == received.seq && received.seq < settled.seq);
+            let after = settled.state.as_ref().unwrap();
+            let [usage] = after
+                .journal
+                .strip_prefix(debit.journal.as_slice())
+                .unwrap()
+            else {
+                panic!("not one new posting")
+            };
+            let receipt = &debit.meta["billing_receipt"];
+            assert!(
+                receipt["request"] == n && receipt["turn"] == turn && receipt["type"] == "usage"
+            );
+            assert!(
+                receipt["billing_id"] == debit.meta["last_billing_id"]
+                    && receipt["billing_id"] == after.meta["last_billing_id"]
+            );
+            assert!(
+                receipt
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .all(|(k, v)| usage.get(k.as_str()) == Some(v))
+            );
+            assert!(after.meta["thread_goal"] == debit.meta["thread_goal"]);
+            let (reserve_id, record_id, pending) = if tool {
+                assert!(
+                    reserve.received_seq == debit.received_seq
+                        && recorded.received_seq == debit.received_seq
+                );
+                assert!(
+                    reserve.journal == state.journal
+                        && recorded.journal.starts_with(&reserve.journal)
+                );
+                assert!(debit.journal.starts_with(&recorded.journal));
+                assert!(recorded.journal.last().unwrap()["type"] == "tool_start");
+                assert!(debit.journal.last().unwrap()["result"] == filled["tail"][1]["output"]);
+                assert!(frozen["usage"] == reply["usage"] && receipt["billing_id"] == *b);
+                (
+                    reserve.visit as u64,
+                    recorded.visit as u64,
+                    alias(&filled["stamp"]["id"]),
+                )
+            } else {
+                assert!(reply["output"][0] == message(1) && receipt["billing_id"] == *a);
+                (0, 0, 0)
+            };
+            row.extend([
+                received.seq,
+                reserve_id,
+                record_id,
+                debit.visit as u64,
+                settled.seq,
+                pending,
+                alias(&receipt["billing_id"]),
+                receipt["request"].as_u64().unwrap(),
+                alias(&usage["billing_id"]),
+                usage["request"].as_u64().unwrap(),
+                debit.meta["thread_goal"]["tokens_used"].as_u64().unwrap(),
+            ]);
+        }
+        rows.push(row);
+    }
+    rows
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Capture {
+    Producer,
     Delivery,
     Admission,
     Decision,
@@ -1620,7 +1930,12 @@ const ARGS: [&str; 3] = [
 
 fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
     let decision = capture == Capture::Decision;
-    let c = scenario(n);
+    let producer = capture == Capture::Producer;
+    let mut c = scenario(n);
+    if producer {
+        assert!(graph && n == 4);
+        c.retry = true;
+    }
     let server = Server::http("127.0.0.1:0").unwrap();
     let cfg = json!({"provider":"openai-responses","api_base":format!("http://{}",server.server_addr()),
         "model":"local","stream":false,"auth":"none","session_titles":"off","project_instructions":false,
@@ -1654,6 +1969,9 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
                 "--timeout-s",
                 "10",
             ];
+            if producer {
+                args.push("--no-bash");
+            }
             if let Some(usd) = c.usd {
                 args.extend(["--max-cost-usd", usd]);
             }
@@ -1662,6 +1980,7 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
             }
             let cli = crate::Cli::try_parse_from(args).unwrap();
             LOG.set(Some(Trace {
+                cuts: producer.then(Vec::new),
                 events: Vec::with_capacity(160),
                 report: None,
                 admission: (capture != Capture::Delivery).then(Vec::new),
@@ -1677,7 +1996,7 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
         .unwrap();
     let start = Instant::now();
     let mut wire = Wire {
-        decision,
+        decision: decision || producer,
         events: Vec::new(),
         first: None,
         replies: 0,
@@ -1726,12 +2045,25 @@ fn foreground_decision() {
     replay(Capture::Decision);
 }
 
+#[test]
+fn foreground_producer() {
+    replay(Capture::Producer);
+}
+
 fn replay(capture: Capture) {
+    let producer = capture == Capture::Producer;
     let admission = capture == Capture::Admission;
     let decision = capture == Capture::Decision;
     let count = if decision { 8 } else { 6 };
     let mut args = ARGS;
-    if decision {
+    let cases = if producer {
+        count + 4..count + 5
+    } else {
+        0..2 * count
+    };
+    if producer {
+        args[1] = "agent::loopback::foreground::foreground_producer";
+    } else if decision {
         args[1] = "agent::loopback::foreground::foreground_decision";
     } else if admission {
         args[1] = "agent::loopback::foreground::foreground_admission";
@@ -1743,14 +2075,14 @@ fn replay(capture: Capture) {
                 .eq(args.map(std::ffi::OsString::from))
         );
         let i = index.parse::<u64>().unwrap();
-        assert!(i < 2 * count);
+        assert!(cases.contains(&i));
         let rows = isolated(i >= count, i % count, capture);
         let mut file = fs::File::create_new("foreground.json").unwrap();
         serde_json::to_writer(&mut file, &rows).unwrap();
         return;
     }
     let mut rows = Vec::new();
-    for i in 0..2 * count {
+    for i in cases {
         let root = tempfile::tempdir().unwrap();
         let mut child = Command::new(env::current_exe().unwrap())
             .args(args)
@@ -1779,6 +2111,11 @@ fn replay(capture: Capture) {
         assert!(status.success(), "failed child {i}");
         let data = fs::read(root.path().join("foreground.json")).unwrap();
         let case: Vec<Vec<u64>> = serde_json::from_slice(&data).unwrap();
+        if producer {
+            assert!(case.len() == 3 && case.iter().all(|r| r.len() == 21));
+            crate::receipts::observe("foregroundProducer.json", &case);
+            return;
+        }
         assert!(
             !case.is_empty()
                 && case.iter().all(|r| (if decision {
