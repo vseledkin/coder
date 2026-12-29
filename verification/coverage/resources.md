@@ -12,13 +12,15 @@ UTF-8, header, literal tabs, one resource partition per line. Split list fields 
 
 [Joint edges](joint.tsv) pairs individual producer decisions with downstream effects or refusals. Each row specifies the model hypotheses, theorem(s), exact Rust test and receipt, and residual gap. [The checker](boundaries.py) requires the declarations and ordered receipt owner to belong to that resource and pins the reviewed associations. Membership does not prove that two projections agree. For example, `providerSwitch` changes credentials **between** requests, not in a retry, and `sigilEditorHook` joins a refusal to a skipped write, not arbitrary subprocess behavior. The editor's busy control does not establish terminal writer epochs.
 
-These 46 mappings include Scope closure, delivery and headless execution, and the direct-route change after peer reconnect. Nine still lack a paired **core** theorem in the map: snapshot, offline, fixture, trial, harbor, candidate, installed, evidence and desktop. Standalone Python and benchmark captures must be reviewed on their own terms; do not substitute a similar core name. Other mapped resources also have open edges.
+These 47 mappings include Scope closure, delivery and headless execution, and the direct-route change after peer reconnect. Nine still lack a paired **core** theorem in the map: snapshot, offline, fixture, trial, harbor, candidate, installed, evidence and desktop. Standalone Python and benchmark captures must be reviewed on their own terms; do not substitute a similar core name. Other mapped resources also have open edges.
 
 The [Full foreground observer](../system.md#full-visits-host-actions-and-wire-attempts) joins runtime starts and exits to the returned report and maps logical sends to physical requests. A saved reminder, not just a queue visit, precedes the next request. The 503 case is a counterexample to equating visit, logical ticket and physical attempt serials.
 
 [Visit capacity and failure sites](../system.md#visit-capacity-and-failure-sites) distinguish the live bound from a reduced scripted allowance. The scripted adapter compares a second open using the original versus a foreign handle, and two preparations using the current versus a superseded view. Handle replacement and view replacement are **not** the same revocation rule.
 
 [Mixed recovery](../system.md#ordinary-progress-before-a-reserved-completion) adds five paired edges: reply, tail, stamp, receipt and journal. A held second POST establishes the prefix before the loss. A second loss after receipt repair leaves two ordered usage IDs but no second transcript merge yet.
+
+[Pending billing](../system.md#pending-model-charges-across-a-settings-change) joins the tool checkpoint to recovery under changed settings and the next live charge. Separate the preserved tariff cases from the edited legacy controls. The current model label alone cannot reconstruct the first price.
 
 ## Joint witnesses to inspect
 

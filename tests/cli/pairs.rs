@@ -721,3 +721,533 @@ fn pending_usage_keeps_its_original_model_and_rates() {
     assert_eq!(events[1]["cost_usd"], 0.09);
     assert_eq!(events[2]["request_model"], "local");
 }
+
+// Exercise actual checkpoint capture; the only legacy edit is removal of the
+// optional billing object. Never manufacture a stamp, a charge or a transcript.
+const BASIS_GATE: &str = "{ printf x >> entered; read -r release; } < basis-gate";
+
+fn basis_model(v: &Value) -> u64 {
+    match v.as_str().unwrap() {
+        "temporary" => 1,
+        "local" => 2,
+        other => panic!("unexpected billing model {other}"),
+    }
+}
+
+fn basis_micros(v: &Value) -> u64 {
+    let dollars = v.as_f64().unwrap();
+    let micros = (dollars * 1_000_000.0).round() as u64;
+    assert_eq!(dollars, micros as f64 / 1_000_000.0);
+    micros
+}
+
+fn basis_usage(cache: u64) -> Value {
+    let mut usage = json!({"input_tokens":10000,"output_tokens":1000,
+        "input_tokens_details":{"cache_write_tokens":1000}});
+    if cache != 2 {
+        usage["input_tokens_details"]["cached_tokens"] = json!(if cache == 0 { 5000 } else { 0 });
+    }
+    usage
+}
+
+fn basis_wait(mut child: std::process::Child) -> String {
+    use wait_timeout::ChildExt;
+    if child
+        .wait_timeout(std::time::Duration::from_secs(12))
+        .unwrap()
+        .is_none()
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("stalled basis child or unexpected request");
+    }
+    success(child)
+}
+
+fn basis_post(f: &Fixture, wire: &mut Vec<Value>) -> tiny_http::Request {
+    let mut req = f.request(Responses.path());
+    assert_eq!(req.method(), &tiny_http::Method::Post);
+    assert!(super::header(&req, "Authorization").is_none());
+    let id = uuid::Uuid::parse_str(super::header(&req, "session_id").unwrap()).unwrap();
+    let packet = body(&mut req);
+    assert_eq!(packet["prompt_cache_key"], id.simple().to_string());
+    assert_eq!(packet["stream"], false);
+    if wire.is_empty() {
+        assert_eq!(packet["model"], "temporary");
+        assert_eq!(packet["tools"].as_array().unwrap().len(), 1);
+        assert_eq!(packet["tools"][0]["name"], "bash");
+    } else {
+        assert_eq!(wire.len(), 1);
+        assert_eq!(packet["model"], "local");
+        assert_eq!(packet["tools"], json!([]));
+        assert_eq!(packet["prompt_cache_key"], wire[0]["prompt_cache_key"]);
+    }
+    wire.push(packet);
+    req
+}
+
+fn basis_interrupt(f: &Fixture, wire: &mut Vec<Value>, cache: u64) {
+    use nix::{sys::stat::Mode, unistd::mkfifo};
+    use std::{
+        os::unix::{fs::OpenOptionsExt, process::ExitStatusExt},
+        time::{Duration, Instant},
+    };
+    let root = f.home.path();
+    fs::write(
+        root.join("config.json"),
+        json!({"provider":Responses.provider(),"model":"temporary",
+        "api_base":f.base,"auth":"none","stream":false,"session_titles":"off",
+        "project_instructions":false,"mid_turn_steering":false,"status_line":false,
+        "request_max_retries":0,"stream_max_retries":0,"unbounded_connection_retries":false,
+        "pricing_per_token":{"per_million":[10,2,12,30]}})
+        .to_string(),
+    )
+    .unwrap();
+    let mut child = f
+        .cmd(&[
+            "--context-policy",
+            "full",
+            "--allow-bash",
+            "-p",
+            "start billing",
+        ])
+        .spawn()
+        .unwrap();
+    let req = basis_post(f, wire);
+    // The shell opens its read end before writing the marker. Keep a writer
+    // open with no data until the CLI has died; no timed command race.
+    let gate = root.join("basis-gate");
+    mkfifo(&gate, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(&gate)
+        .unwrap();
+    let writer = fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(&gate)
+        .unwrap();
+    let mut response = super::bash(BASIS_GATE);
+    response["usage"] = basis_usage(cache);
+    reply(req, 200, response);
+    let start = Instant::now();
+    while !fs::metadata(root.join("entered")).is_ok_and(|m| m.len() > 0) {
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "CLI exited before entering command"
+        );
+        if start.elapsed() > Duration::from_secs(12) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("shell never reached the gate");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.kill().unwrap();
+    assert_eq!(child.wait().unwrap().signal(), Some(nix::libc::SIGKILL));
+    drop(writer);
+    drop(reader);
+    fs::remove_file(gate).unwrap();
+    assert!(f.server.try_recv().unwrap().is_none());
+}
+
+struct BasisTrial {
+    case: u64,
+    keep: bool,
+    cache: u64,
+    early: bool,
+    f: Fixture,
+    dir: std::path::PathBuf,
+    pending: Value,
+    wire: Vec<Value>,
+    log: Vec<Value>,
+    items: Vec<Value>,
+    rows: Vec<Vec<u64>>,
+}
+
+impl BasisTrial {
+    fn read(&self, path: &str) -> Value {
+        serde_json::from_slice(&fs::read(self.dir.join(path)).unwrap()).unwrap()
+    }
+
+    fn start(case: u64, keep: bool, cache: u64, early: bool) -> Self {
+        let f = Fixture::new();
+        let mut wire = Vec::new();
+        basis_interrupt(&f, &mut wire, cache);
+        let dir = super::runtime::session(&f);
+        let mut trial = Self {
+            case,
+            keep,
+            cache,
+            early,
+            f,
+            dir,
+            pending: Value::Null,
+            wire,
+            log: Vec::new(),
+            items: Vec::new(),
+            rows: Vec::new(),
+        };
+        let path = trial.dir.join(".state/pending.json");
+        let raw = fs::read(&path).unwrap();
+        let mut p: Value = serde_json::from_slice(&raw).unwrap();
+        let meta = trial.read(".state/meta.json");
+        assert_eq!(p["generation"], meta["generation"]);
+        assert_eq!(p["usage"], basis_usage(cache));
+        assert_eq!(p["tool_calls"], 0);
+        assert_eq!(p["bash_calls"], 0);
+        assert!(p["stamp"]["id"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(p["stamp"]["ts"].is_number());
+        assert_eq!(p["tail"].as_array().unwrap().len(), 2);
+        assert_eq!(p["tail"][0], super::bash(BASIS_GATE)["output"][0]);
+        assert_eq!(
+            p["tail"][1],
+            json!({"type":"function_call_output","call_id":"edit",
+            "output":"[harness] Interrupted before a result was recorded. Check side effects before retrying."})
+        );
+        let mut config = trial.read("config.json");
+        let origin = &p["billing"];
+        assert_eq!(origin["provider"], Responses.provider());
+        assert_eq!(origin["model"], "temporary");
+        assert_eq!(origin["auth"], "none");
+        assert_eq!(origin["fallback"], false);
+        assert_eq!(origin["pricing"], json!({"per_million":[10,2,12,30]}));
+        assert_eq!(origin["window"], meta["context_window"]);
+        assert_eq!(config["model"], origin["model"]);
+        assert_eq!(config["pricing_per_token"], origin["pricing"]);
+        // Explicit offline preference change, NOT a model-switch transaction.
+        config["model"] = json!("local");
+        config["pricing_per_token"] = json!({"per_million":[20,5,27,40]});
+        fs::write(trial.dir.join("config.json"), config.to_string()).unwrap();
+        if keep {
+            assert_eq!(fs::read(&path).unwrap(), raw);
+        } else {
+            p.as_object_mut().unwrap().remove("billing").unwrap();
+            fs::write(&path, p.to_string()).unwrap();
+        }
+        trial.pending = p;
+        trial.sample(0);
+        trial
+    }
+
+    fn opens(&mut self) {
+        for stage in [1, 2] {
+            let before = self.read(".state/meta.json");
+            let old = self.log.len();
+            let id = self.dir.file_name().unwrap().to_str().unwrap();
+            basis_wait(self.f.cmd(&["--plain", "--resume", id]).spawn().unwrap());
+            self.sample(stage);
+            if !self.early || stage == 2 {
+                assert_eq!(self.read(".state/meta.json"), before);
+                assert_eq!(self.log.len(), old + 1);
+                assert_eq!(self.log[old]["type"], "session");
+            }
+        }
+    }
+
+    fn follow(&mut self) {
+        let id = self.dir.file_name().unwrap().to_str().unwrap();
+        let child = self
+            .f
+            .cmd(&["--resume", id, "-p", "continue billing"])
+            .spawn()
+            .unwrap();
+        let req = basis_post(&self.f, &mut self.wire);
+        self.sample(3);
+        let mut answer = text("charged");
+        answer["usage"] = json!({"input_tokens":2000,"output_tokens":100,
+            "input_tokens_details":{"cached_tokens":800,"cache_write_tokens":200}});
+        reply(req, 200, answer);
+        assert_eq!(basis_wait(child), "charged\n");
+        self.sample(4);
+    }
+
+    // Compare published usage deltas and stored cumulative totals separately.
+    // Reads and ordinary writes are already included in total input.
+    fn sample(&mut self, stage: u64) {
+        let recovered = stage != 0;
+        let submitted = stage >= 3 || (recovered && !self.early);
+        let settled = submitted && stage != 3;
+        let quiet = if stage < 3 {
+            stage
+        } else {
+            2 * u64::from(self.early)
+        };
+        let first = u64::from(recovered);
+        let second = u64::from(settled);
+        let dir = &self.dir;
+        assert_eq!(super::runtime::session(&self.f), *dir);
+        assert_eq!(fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
+        assert_eq!(fs::read(self.f.home.path().join("entered")).unwrap(), b"x");
+        assert!(self.f.server.try_recv().unwrap().is_none());
+        assert_eq!(self.wire.len(), 1 + usize::from(submitted));
+        let config = self.read("config.json");
+        assert_eq!(config["model"], "local");
+        assert_eq!(
+            config["pricing_per_token"],
+            json!({"per_million":[20,5,27,40]})
+        );
+        let meta = self.read(".state/meta.json");
+        let number = |k: &str| meta[k].as_u64().unwrap();
+        assert_eq!(meta["session_id"], self.wire[0]["prompt_cache_key"]);
+        let present = dir.join(".state/pending.json").try_exists().unwrap();
+        assert_eq!(present, !recovered);
+        if present {
+            assert_eq!(self.read(".state/pending.json"), self.pending);
+            assert_eq!(self.pending.get("billing").is_some(), self.keep);
+        }
+        assert!(meta["billing_receipt"].is_null());
+        // The command entered, but its blocked result never advanced either
+        // counter. Recovery must not manufacture a tool end or a shell exit.
+        assert_eq!(number("tool_calls"), 0);
+        assert_eq!(number("bash_calls"), 0);
+        assert_eq!(
+            number("generation"),
+            self.pending["generation"].as_u64().unwrap() + first + u64::from(submitted) + second
+        );
+        let items = self.read("transcript.json")["items"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert!(items.starts_with(&self.items));
+        assert_eq!(
+            items.len(),
+            1 + 2 * usize::from(recovered) + usize::from(submitted) + usize::from(settled)
+        );
+        assert_eq!(items[0]["role"], "user");
+        assert_eq!(self.wire[0]["input"], json!([items[0]]));
+        if recovered {
+            assert_eq!(
+                &items[1..3],
+                self.pending["tail"].as_array().unwrap().as_slice()
+            );
+        }
+        if submitted {
+            assert_eq!(items[3]["role"], "user");
+            assert_eq!(items[3]["content"][0]["text"], "continue billing");
+            assert_eq!(
+                self.wire[1]["input"].as_array().unwrap().as_slice(),
+                &items[..4]
+            );
+        }
+        if settled {
+            assert_eq!(items[4]["role"], "assistant");
+            assert_eq!(items[4]["content"][0]["text"], "charged");
+        }
+        let log: Vec<Value> = fs::read_to_string(dir.join("log/journal.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(log.starts_with(&self.log));
+        let mut order = vec!["session", "user", "model_call", "tool_start"];
+        if recovered {
+            order.extend(["session", "usage", "recovery"]);
+        }
+        if self.early && submitted {
+            order.extend(["session", "session"]);
+        } else if self.early && stage == 2 {
+            order.push("session");
+        }
+        if submitted {
+            order.extend(["user", "model_call"]);
+        }
+        if settled {
+            order.extend(["assistant", "usage", "result"]);
+        }
+        if !self.early {
+            order.extend(std::iter::repeat_n("session", quiet as usize));
+        }
+        let kinds: Vec<_> = log.iter().map(|e| e["type"].as_str().unwrap()).collect();
+        assert_eq!(kinds, order, "case={} stage={stage}", self.case);
+        let count = |kind: &str| kinds.iter().filter(|&&k| k == kind).count() as u64;
+        assert_eq!(count("session"), 1 + quiet + u64::from(submitted));
+        let record = self.read("session.json");
+        assert_eq!(record["id"], dir.file_name().unwrap().to_str().unwrap());
+        for (i, e) in log.iter().filter(|v| v["type"] == "session").enumerate() {
+            assert_eq!(e["id"], record["id"]);
+            assert_eq!(e["resumed"], i != 0);
+        }
+        for (i, e) in log.iter().filter(|v| v["type"] == "model_call").enumerate() {
+            assert_eq!(e["kind"], "request_start");
+            assert_eq!(e["model"], self.wire[i]["model"]);
+            assert_eq!(e["turn"], i + 1);
+        }
+        assert_eq!(log[3]["name"], "bash");
+        assert_eq!(log[3]["call_id"], self.pending["tail"][0]["call_id"]);
+        assert_eq!(log[3]["args"], self.pending["tail"][0]["arguments"]);
+        if recovered {
+            assert_eq!(log[6]["reason"], "interrupted tool call");
+        }
+        let usage: Vec<_> = log.iter().filter(|e| e["type"] == "usage").collect();
+        assert_eq!(usage.len() as u64, first + second);
+        let stamp = &self.pending["stamp"];
+        let identity = |id: &Value| -> u64 {
+            if id.is_null() {
+                return 0;
+            }
+            assert!(id.as_str().is_some_and(|s| !s.is_empty()));
+            if id == &stamp["id"] { 1 } else { 2 }
+        };
+        let reads = if self.cache == 0 { 5000 } else { 0 };
+        let recovered_cost = match (self.keep, self.cache == 0) {
+            (true, true) => 92_000,
+            (true, false) => 132_000,
+            (false, true) => 172_000,
+            (false, false) => 247_000,
+        };
+        let mut sequence = 0;
+        let mut latest = [0; 8];
+        for (i, &e) in usage.iter().enumerate() {
+            assert_eq!(e["kind"], "model_call");
+            assert_eq!(e["turn"], i + 1);
+            assert_eq!(e["usage_complete"], true);
+            assert_eq!(e["cost_known"], true);
+            assert!(e.get("provider_cost_usd").is_none() && e["purpose"].is_null());
+            let id = identity(&e["billing_id"]);
+            assert_eq!(id, i as u64 + 1);
+            sequence = sequence * 10 + id;
+            let value = |k: &str| e[k].as_u64().unwrap();
+            latest = [
+                basis_model(&e["request_model"]),
+                basis_model(&e["model"]),
+                e["cache_measured"].as_bool().unwrap().into(),
+                value("input_tokens"),
+                value("cached_tokens"),
+                value("cache_write_tokens"),
+                value("output_tokens"),
+                basis_micros(&e["cost_usd"]),
+            ];
+            if i == 0 {
+                assert_eq!(e["ts"], stamp["ts"]);
+                assert!(e.get("request").is_none());
+                let model = if self.keep { 1 } else { 2 };
+                assert_eq!(
+                    latest,
+                    [
+                        model,
+                        model,
+                        u64::from(self.cache != 2),
+                        10000,
+                        reads,
+                        1000,
+                        1000,
+                        recovered_cost
+                    ]
+                );
+            } else {
+                assert_eq!(e["request"], 2);
+                assert_eq!(latest, [2, 2, 1, 2000, 800, 200, 100, 33_400]);
+            }
+        }
+        if let Some(last) = usage.last() {
+            assert_eq!(meta["last_billing_id"], last["billing_id"]);
+        } else {
+            assert!(meta["last_billing_id"].is_null());
+        }
+        let scope = &meta["economics_scope"];
+        assert_eq!(scope[0], Responses.provider());
+        assert_eq!(scope[1], if recovered { "local" } else { "temporary" });
+        let econ = &meta["economics"];
+        assert_eq!(econ["calls"], meta["model_calls"]);
+        assert_eq!(econ["input"], meta["input_tokens"]);
+        assert_eq!(econ["read"], meta["cached_tokens"]);
+        let totals = [
+            number("turn"),
+            number("model_calls"),
+            number("input_tokens"),
+            number("cached_tokens"),
+            number("cache_write_tokens"),
+            number("output_tokens"),
+            econ["missing"].as_u64().unwrap(),
+            meta["usage_complete"].as_bool().unwrap().into(),
+            meta["cost_known"].as_bool().unwrap().into(),
+            basis_micros(&meta["cost_usd"]),
+        ];
+        assert_eq!(
+            totals,
+            [
+                first + second,
+                first + second,
+                10000 * first + 2000 * second,
+                reads * first + 800 * second,
+                1000 * first + 200 * second,
+                1000 * first + 100 * second,
+                10000 * first * u64::from(self.cache == 2),
+                1,
+                1,
+                recovered_cost * first + 33_400 * second
+            ]
+        );
+        if settled {
+            let result = log.iter().find(|e| e["type"] == "result").unwrap();
+            assert_eq!(result["session"], record["id"]);
+            assert_eq!(result["model"], "local");
+            assert_eq!(result["status"], "replied");
+            for k in [
+                "model_calls",
+                "cost_usd",
+                "input_tokens",
+                "output_tokens",
+                "cached_tokens",
+                "cache_write_tokens",
+                "economics_scope",
+            ] {
+                assert_eq!(result["usage"][k], meta[k]);
+            }
+        }
+        let mut row = vec![
+            self.case,
+            self.pending.get("billing").is_some().into(),
+            self.cache,
+            self.early.into(),
+            stage,
+            self.wire.len() as u64,
+            present.into(),
+            count("session"),
+            count("recovery"),
+            count("model_call"),
+            count("usage"),
+            sequence,
+            identity(&meta["last_billing_id"]),
+            (!meta["billing_receipt"].is_null()).into(),
+            basis_model(&config["model"]),
+            basis_model(&scope[1]),
+        ];
+        row.extend(totals);
+        row.extend(latest);
+        assert_eq!(row.len(), 34);
+        self.rows.push(row);
+        self.items = items;
+        self.log = log;
+    }
+}
+
+#[test]
+fn pending_billing_basis() {
+    let mut rows = Vec::new();
+    for (case, keep, cache, early) in [
+        (0, true, 0, false),
+        (1, true, 1, false),
+        (2, true, 2, false),
+        (3, false, 0, false),
+        (4, false, 1, false),
+        (5, false, 2, false),
+        (6, true, 0, true),
+        (7, true, 2, true),
+    ] {
+        let mut trial = BasisTrial::start(case, keep, cache, early);
+        if early {
+            trial.opens();
+        }
+        trial.follow();
+        if !early {
+            trial.opens();
+        }
+        assert_eq!(trial.rows.len(), 5);
+        rows.extend(trial.rows);
+    }
+    assert_eq!(rows.len(), 40);
+    observe("pendingBillingBasis.json", &rows);
+}

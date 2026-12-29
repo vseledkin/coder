@@ -402,6 +402,24 @@ control. The dialog shows the old goal summary, not a saved replacement ID.
 
 `goal::goal_resume_model` pauses after 27 units and a one-cent charge, reopens with another local model, then checks the remaining budget on the wire. At a two-cent cap, the next two-cent reply can bring spending to three cents: the cap governs admission, not final cost. A 55-unit budget permits completion; 54 units makes the same completion budget-limited. A one-cent cap denies the second request. `goalResumeModel.json` records engine, budget, cap in cents, saved and final goal units, calls, subtotal in cents, status (0 paused, 1 complete, 2 budget-limited), and journal model IDs in order. Scope: one normalized reply per admitted resume, same provider, no unrelated charges, no storage failure. Prices are supplied, not inferred from the model name.
 
+### Pending model charges across a settings change
+
+[Billing basis](Coder/System/Basis.lean) composes one unpaid tool checkpoint, a change of current settings, recovery and a fresh authorized charge. A **basis** is a snapshot of the model and pricing settings. It is not the billing ID. `compatible` supplies the consumer's `Ready` predicate from a fresh stamp, a coherent paid prefix and usable counts. For a matching generation `selected` uses the saved basis, while `legacy` must use the current one if the snapshot is missing. `return_scope` restores the current settings even when accounting returns an error. It does not undo a committed charge.
+
+`Within` allows the original image, one committed debit awaiting merge, or the merged state. `at_most_once` covers finite schedules of errors before or after commit and successful opens. An ID already at the tail skips charging, even if the offered timestamp has changed; a stale generation skips accounting. `latest` allows settings to change again across retries **when the snapshot exists**. `image_bridge` relates the normalized debit to the six recovery cuts for a matching goal source. The paid rows are proof history, not a claim that the Rust journal retains every tariff field.
+
+[The replay](Coder/System/BasisReplay.lean) and [the native print fixture](../tests/cli/pairs.rs) compare eight local Responses histories. The fixture stops a CLI after a gated Bash command has entered, checks the actual checkpoint, then edits the saved settings offline. Only the legacy controls remove the billing object. Two no-request opens occur either before the follow-up or after it. The follow-up POST is held to check that the original debit has posted but the next one has not. Stage order, raw stamp continuity, transcript and usage order matter, not just the final dollar total.
+
+| First request: 10,000 input including 1,000 ordinary writes, 1,000 output | Saved rates | Legacy: current rates |
+|---|---:|---:|
+| 5,000 measured reads | $0.092 | $0.172 |
+| Zero measured reads | $0.132 | $0.247 |
+| Reads missing | $0.132 estimate | $0.247 estimate |
+
+The next request adds $0.0334 in all cases (2,000 input including 800 reads and 200 ordinary writes, 100 output). `Pricing.estimate` prices the selected tier. The missing-read case keeps 10,000 input tokens without read telemetry even after a measured follow-up. `ProviderCache.total` stays unknown there. These estimates are not invoices. Both write durations and quote protection have separate model checks; this fixture has no extended writes or provider quote.
+
+The 34 fields in each `pendingBillingBasis` row encode case, basis, read class, schedule, stage; wire and journal counts, pending presence, stamp order and outstanding receipt; saved and active model labels, cumulative counters, missing denominator, knowledge bits and cost; then the latest usage's two model labels, measured bit, counters and cost. Costs are integer microdollars. Assumptions include trustworthy normalized usage and prices, an intact matching image, fresh follow-up ID, one writer, and successful recovery writes. The test changes settings while stopped, not via a live switch. The command entry marker is already an effect; no claim about orphan processes, arbitrary shell effects, torn metadata, or failed storage operations follows.
+
 ### Unknown charges across recovery and resume
 
 [Handoff](Coder/System/Handoff.lean) proves that recovery of one reserved update supplies the saved-state invariant required by `GoalResume.history`, given a reachable pending request and a matching earlier journal length. `capped_after_recovery` proves that a missing charge keeps total spending unknown after any finite sequence of explicit restarts. Even a later priced reply cannot authorize another capped request.
@@ -490,6 +508,8 @@ Start **after** a fresh goal submission. The run, workspace, objective version, 
 | Interrupted repair | Cut and billing only; no new settled entry |
 
 [LineageFrame](Coder/System/LineageFrame.lean) adds the settled prefix to this contract. `local_step` proves an exact zero-or-one append, `trace` frames untouched projections across arbitrary prefixes, and `replay` checks reads including participation of the prior book. The archived origin is proof state, **not** input to `Image.load`. Use `Lineage.safe` for validity and pre-effect permission on reachable states. Six isolated hidden-write challenges to the physical frame failed, including clearing a queued or cancelled latch at settlement. `Footprint.simultaneous` reaches both latches with two charged calls; accounting alone would miss that corruption.
+
+[LineageOrder](Coder/System/LineageOrder.lean) locates a prior matching reservation in the **unfiltered** execution for every live tool settlement or crash. It exposes the prior book, fresh stamp, permission and remaining trace, including a possible loss during repair. Only rejected substitutions can intervene while held. `deny_safe` restricts the same machine to rejections and still proves safety; `deny_fails` proves it cannot execute the required successful trace. Acceptance needs the productive witness as well as safety.
 
 [VisitSettlement](Coder/System/VisitSettlement.lean) joins the successful Full report to that same live machine. `joined` requires an admissible submission, first ticket, ordinary text and singleton completion classifications, a continuation route on the first posted state and a matching callback history. Visits 13 and 32 issue logical requests 1 and 2. Finish 18 posts directly; reserve 37 precedes tools 38 and finish 39. The projected history ends with a **model challenge** to send a third time. It is denied, not a third wire attempt. `witness` reaches completion at 54 units and rejects a text-only report. The earlier `VisitBridge.foreground` counts normalized calls; that lemma alone does not establish the first reply's shape.
 

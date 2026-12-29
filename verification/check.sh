@@ -1207,6 +1207,23 @@ reject_changed_observation deliveryFailureSites 'revoking the original session o
 reject_changed_observation deliveryFailureSites 'dispatching the stale view guard' 's/\[10,103,0,0,10,10,9,9,0,0,0,0,1,1,1,1,2,2,1,2,3,3,1,3,4,4,2,4,5,5,1,5,6,6,3,6,7,7,1,7,8,8,1,8,9,19,1,8,10,9,10,0\]/[10,103,0,0,10,10,9,9,0,0,0,0,1,1,1,1,2,2,1,2,3,3,1,3,4,4,2,4,5,5,1,5,6,6,3,6,7,7,1,7,8,8,1,8,9,19,1,8,10,9,10,9]/'
 reject_changed_observation deliveryFailureSites 'performing work after a failed view' 's/\[10,103,0,0,10,10,9,9,0,0,0,0,/[10,103,0,0,10,10,9,9,0,0,0,1,/'
 reject_changed_observation deliveryFailureSites 'dropping a send after fresh preparation' 's/\[11,0,1,2,35,0,0,32,2,/[11,0,1,2,35,0,0,32,1,/'
+reject_changed_observation pendingBillingBasis 'dropping the original basis before reopen' 's/\[0,1,0,0,0,/[0,0,0,0,0,/'
+reject_changed_observation pendingBillingBasis 'dispatching an unsolicited model call on quiet recovery' 's/\[6,1,0,1,1,1,/[6,1,0,1,1,2,/'
+reject_changed_observation pendingBillingBasis 'losing the recovered stamp' 's/\[0,1,0,0,3,2,0,2,1,2,1,1,1,/[0,1,0,0,3,2,0,2,1,2,1,1,0,/'
+reject_changed_observation pendingBillingBasis 'repricing a measured hit at the new rate' 's/\[0,1,0,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,5000,1000,1000,0,1,1,92000,1,1,1,10000,5000,1000,1000,92000\]/[0,1,0,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,5000,1000,1000,0,1,1,92000,1,1,1,10000,5000,1000,1000,172000]/'
+reject_changed_observation pendingBillingBasis 'reporting the recovery route instead of the request model' 's/\[0,1,0,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,5000,1000,1000,0,1,1,92000,1,/[0,1,0,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,5000,1000,1000,0,1,1,92000,2,/'
+reject_changed_observation pendingBillingBasis 'leaking the temporary tariff into the follow-up' 's/\[0,1,0,0,4,2,0,2,1,2,2,12,2,0,2,2,2,2,12000,5800,1200,1100,0,1,1,125400,2,2,1,2000,800,200,100,33400\]/[0,1,0,0,4,2,0,2,1,2,2,12,2,0,2,2,2,2,12000,5800,1200,1100,0,1,1,125400,2,2,1,2000,800,200,100,17000]/'
+reject_changed_observation pendingBillingBasis 'forgetting the prior expense on the next call' 's/\[0,1,0,0,4,2,0,2,1,2,2,12,2,0,2,2,2,2,12000,5800,1200,1100,0,1,1,125400,/[0,1,0,0,4,2,0,2,1,2,2,12,2,0,2,2,2,2,12000,5800,1200,1100,0,1,1,33400,/'
+reject_changed_observation pendingBillingBasis 'reusing the prior billing identity' 's/\[0,1,0,0,4,2,0,2,1,2,2,12,/[0,1,0,0,4,2,0,2,1,2,2,11,/'
+reject_changed_observation pendingBillingBasis 'posting twice on a quiet reopen' 's/\[0,1,0,0,2,2,0,4,1,2,2,/[0,1,0,0,2,2,0,4,1,2,3,/'
+reject_changed_observation pendingBillingBasis 'conflating a measured zero with absent reads' 's/\[1,1,1,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,0,1000,1000,0,1,1,132000,1,1,1,/[1,1,1,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,0,1000,1000,0,1,1,132000,1,1,0,/'
+reject_changed_observation pendingBillingBasis 'inventing a measured zero' 's/\[2,1,2,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,0,1000,1000,10000,1,1,132000,1,1,0,/[2,1,2,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,0,1000,1000,10000,1,1,132000,1,1,1,/'
+reject_changed_observation pendingBillingBasis 'forgetting missing input after the next call' 's/\[2,1,2,0,4,2,0,2,1,2,2,12,2,0,2,2,2,2,12000,800,1200,1100,10000,/[2,1,2,0,4,2,0,2,1,2,2,12,2,0,2,2,2,2,12000,800,1200,1100,0,/'
+reject_changed_observation pendingBillingBasis 'recovering a removed legacy rate from nowhere' 's/\[3,0,0,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,5000,1000,1000,0,1,1,172000,/[3,0,0,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,5000,1000,1000,0,1,1,92000,/'
+reject_changed_observation pendingBillingBasis 'charging ordinary writes as plain input' 's/\[4,0,1,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,0,1000,1000,0,1,1,247000,2,2,1,10000,0,1000,1000,247000\]/[4,0,1,0,3,2,0,2,1,2,1,1,1,0,2,2,1,1,10000,0,1000,1000,0,1,1,247000,2,2,1,10000,0,1000,1000,240000]/'
+reject_changed_observation pendingBillingBasis 'retaining a pending debit after the first quiet open' 's/\[6,1,0,1,1,1,0,/[6,1,0,1,1,1,1,/'
+reject_changed_observation pendingBillingBasis 'inheriting the old scope on a later open' 's/\[7,1,2,1,3,2,0,4,1,2,1,1,1,0,2,2,/[7,1,2,1,3,2,0,4,1,2,1,1,1,0,2,1,/'
+reject_changed_observation pendingBillingBasis 'losing the final estimated subtotal' 's/\[7,1,2,1,4,2,0,4,1,2,2,12,2,0,2,2,2,2,12000,800,1200,1100,10000,1,1,165400,/[7,1,2,1,4,2,0,4,1,2,2,12,2,0,2,2,2,2,12000,800,1200,1100,10000,1,1,33400,/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

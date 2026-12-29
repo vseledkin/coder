@@ -131,6 +131,14 @@ private def requiredBindings : List (String × String × String × String) := [
   ("crates/sigil-runtime/src/text.rs::execute_observed", "-", "System.FailureSites.witnesses", "deliveryFailureSites"),
   ("crates/sigil-runtime/src/lib.rs::Run < \\'a , \\'_ >::invoke", "-", "System.FailureSites.stop", "deliveryFailureSites"),
   ("crates/sigil-runtime/src/text.rs::turn_script", "-", "System.LiveBudget.witness", "foregroundDelivery"),
+  ("src/session.rs::Session::pending", "-", "System.Basis.compatible", "pendingBillingBasis"),
+  ("src/usage.rs::Meter::billing_basis", "-", "System.Basis.independent", "pendingBillingBasis"),
+  ("src/usage.rs::Meter::apply_basis", "-", "System.Basis.restored", "pendingBillingBasis"),
+  ("src/session.rs::Session::open_locked", "-", "System.Basis.legacy", "pendingBillingBasis"),
+  ("src/usage/pricing.rs::Input::read", "-", "System.Basis.partition", "pendingBillingBasis"),
+  ("src/usage/pricing.rs::Input::bill", "-", "System.Basis.exact_charge", "pendingBillingBasis"),
+  ("src/usage.rs::Meter::record", "-", "System.Basis.priced_pair", "pendingBillingBasis"),
+  ("src/session.rs::Session::account", "-", "System.Basis.handoff", "pendingBillingBasis"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
