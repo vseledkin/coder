@@ -3614,6 +3614,12 @@ Coder.System.EditorWitness.joined	L4	theorem	integration	Applies the general cor
 Coder.System.EditorWitness.larger	L4	theorem	integration	Constructs the successful suffix on both controllers and tests denial at exact spending.
 Coder.System.EditorWitness.order	L4	theorem	integration	The next request carries the saved batch in transcript order rather than notification order.
 Coder.System.EditorWitness.savedItems	L2	definition	integration	Describes both tool calls before the two saved outputs and interruption note.
+Coder.System.EvidenceReplay.answer	L1	definition	integration	Selects omitted usage or measured counters priced by the shared tariff kernel.
+Coder.System.EvidenceReplay.pay	L3	definition	integration	Projects a single answered request under the common token and spending caps.
+Coder.System.EvidenceReplay.row	L4	definition	integration	Projects the native or graph sampling order, meter, ticket and publication relations of one answer.
+Coder.System.EvidenceReplay.tariff	L0	definition	integration	Selects a fixture tier with no complete rate vector for the measured reads.
+Coder.System.EvidenceReplay.usage	L0	definition	integration	Fixes the reported read, write, output and quote inputs for the measured arm.
+Coder.System.EvidenceReplay.witness	L4	theorem	integration	Joins each capped fixture payment to its private refusal, inherited meter and persistent admission failure.
 Coder.System.ExchangeAudit.blocked	L3	theorem	uniform	Joins physical exchange debits and final update to the actual lifecycle launch and blocking evidence.
 Coder.System.Exchanges.Legal	L3	predicate	integration	Hypothesis on a proposed future packet list and its admission checks, not guaranteed by a reached window.
 Coder.System.Exchanges.Open	L3	predicate	mixed	Dispatch guard combines active goal and spending permission, not a persistent fact.
@@ -4414,6 +4420,16 @@ Coder.System.LockIdentity.stale	L1	theorem	writer	A mismatched key gives a stale
 Coder.System.LockIdentity.system	L3	definition	writer	Connects descriptor validation to the writer transition and result.
 Coder.System.LockIdentity.witnesses	L4	theorem	writer	Controller-specific histories joining identity, writer turns and saved session effects.
 Coder.System.Machine	L1	type	second	Interface for one state machine; no relation to a second machine is present.
+Coder.System.MissingWindow.Controls.blind	L4	theorem	integration	Shows that even equal admission events, projected visits and continuations need not identify count completeness.
+Coder.System.MissingWindow.Controls.contrast	L4	theorem	integration	Separates missing usage, measured zero and unavailable price at a common second visit.
+Coder.System.MissingWindow.Controls.firstPaid	L3	definition	integration	Supplies a second admission sample from the reminder after a posted answer.
+Coder.System.MissingWindow.Controls.omitted	L1	definition	integration	Omits the token sample but retains the supplied charge in an answer.
+Coder.System.MissingWindow.Controls.secondWindow	L4	theorem	integration	Reaches the second private frame and the synchronized sampler from a common paid opening.
+Coder.System.MissingWindow.Controls.zero	L1	definition	integration	Supplies a measured zero instead of an omitted sample with the same charge.
+Coder.System.MissingWindow.absent	L3	theorem	integration	Derives missing goal usage and independent price completeness from a reachable posted answer.
+Coder.System.MissingWindow.admitted	L3	theorem	integration	Joins synchronized admission and rejected attempts to the same private answer and the same post-charge ledger.
+Coder.System.MissingWindow.permitted	L3	theorem	integration	Exactly characterizes private continuation and common admission on an uncounted progress reply.
+Coder.System.MissingWindow.stopped	L3	theorem	integration	Excludes private asks and both grants after missing budgeted usage before any pricing decision.
 Coder.System.Mixed.asking	L1	definition	mixed	Derives a pending wire observation from ticket and bill counts under the fixture layout.
 Coder.System.Mixed.binding	L1	definition	mixed	Assigns visit, stamp and base to the supplied completion using the fixture source.
 Coder.System.Mixed.cfg	L0	definition	mixed	Changes the fixture limit to three in one record update.
@@ -5406,6 +5422,7 @@ Coder.System.Posting.initial	L3	theorem	mixed	Transfers accounted goal validity 
 Coder.System.Posting.missing	L3	theorem	mixed	Relates a physical packet trace with missing terminal usage to logical retirement, incomplete accounting and closed dispatch.
 Coder.System.Posting.settle	L3	theorem	mixed	Aligns a closing stamped callback with exchange legality, idempotent lifecycle settlement and the accounting fold.
 Coder.System.Posting.snoc	L2	theorem	mixed	Extends an existing physical run with one successful transition equation.
+Coder.System.PriceWindow.capped	L3	theorem	integration	Protects an unpriced posting across all later session proposals and isolates the active spending veto.
 Coder.System.PrivateGate.coupled	L3	theorem	integration	Relate every sampled writer cut to its produced private host, exact successor ticket and fresh authority requirement, including partial prefixes.
 Coder.System.PrivateGate.vetoed	L4	theorem	integration	Carry the real spent host through the second active but price-denied callback and rule out a continuation or reset.
 Coder.System.PrivateReplay.Registers	L1	type	integration	Track source handles and choose current or substituted inputs for one primitive.
@@ -6745,6 +6762,12 @@ Coder.System.Stale.sample	L1	definition	integration	Project two saved records to
 Coder.System.Stale.seed	L3	definition	integration	Execute or describe the priced pause with optional peer edit against the accounted lifecycle.
 Coder.System.Stale.snapshot	L0	definition	integration	Encode supplied goal and bill fields without authorizing a command.
 Coder.System.Stale.witnesses	L4	theorem	integration	Reach both paused histories and contrast an admitted continuation with two separate stale refusals.
+Coder.System.StaleWindow.Blocked	L3	invariant	integration	Every future prefix retains both writer projections and denies every private send after a conflicting sample.
+Coder.System.StaleWindow.again	L1	definition	integration	Samples a candidate binding and then restores the registered writer scope.
+Coder.System.StaleWindow.compare	L3	theorem	integration	Splits a reachable send point on a binding change without invalidating the private ask transition.
+Coder.System.StaleWindow.incompatible	L3	theorem	integration	Connects failed record refresh to dispatch exclusion when both bindings and the actual conflicting observation are supplied.
+Coder.System.StaleWindow.retained	L3	theorem	integration	Carries a past mismatched sample through arbitrary host steps and writer updates.
+Coder.System.StaleWindow.witness	L4	theorem	integration	Separates stale session detection from grant rotation at an unchanged record stamp on a reachable continuation.
 Coder.System.State	L3	type	integration	Combines selected writer coordinates, accounted goal, answer journal and one outstanding question in the system namespace.
 Coder.System.SummaryAttempts.Accounted	L3	invariant	confirmed	Maintains the repaired durable boundary for one stamp, reconciling retry class, log, meter delta and unknown spending.
 Coder.System.SummaryAttempts.Cut	L0	type	second	Names four interruption positions but does not encode the transitions taken at them.
@@ -7852,6 +7875,7 @@ Coder.followups	L3	definition	uniform	Combines spending admission and agent stat
 Coder.foregroundAdmission	L4	definition	integration	Bind both row families to the same live Full callback clock.
 Coder.foregroundDecision	L4	definition	integration	Predict live continuation observations for both controllers including cap equality.
 Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and graph foreground histories for the six specified schedules.
+Coder.foregroundEvidence	L4	definition	integration	Enumerates the two capped schedules on both controllers in receipt order.
 Coder.foregroundFuel	L4	definition	integration	Pair a completed and interrupted local Full goal for the real foreground replay.
 Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
 Coder.foregroundLastSlot	L4	definition	integration	Pairs the compacting native and Sigil projections for the same resumed goal.

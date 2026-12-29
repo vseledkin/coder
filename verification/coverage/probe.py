@@ -63,7 +63,8 @@ def verify(text):
     check(len(functions) == len(keys) + len(linked) - len({(r['subject'], r['guard']) for r in linked}),
           'unexpected function multiplicity')
     check({r['receipt'] for r in linked if r['subject'] == ACCOUNT} ==
-          {'goalRecovery', 'goalCacheEvidence', 'goalLifecycle', 'goalWindowUnknown', 'writerPair'},
+          {'goalRecovery', 'goalCacheEvidence', 'goalLifecycle', 'goalWindowUnknown', 'writerPair',
+           'foregroundEvidence'},
           'shared declaration')
     check(all(r['theorem'] == '-' and r['level'] == '-' and r['receipt'] == '-'
               for r in rows if r['evidence'] != 'replay-link'), 'evidence leaked to unlinked rows')
@@ -171,6 +172,9 @@ def exercise(directory, indexes):
            'duplicate declaration: ' + RUN)
     mutate('missing unlinked row', index, lambda s: '\tsrc/main.rs::main\t' in s, drop,
            'index coverage mismatch: src/main.rs::main')
+    mutate('lost foreground evidence receipt', index,
+           lambda s: ACCOUNT in s and 'foregroundEvidence' in s, drop,
+           'index coverage mismatch: ' + ACCOUNT)
     mutate('lost writer pair receipt', index, lambda s: ACCOUNT in s and 'writerPair' in s, drop,
            'index coverage mismatch: ' + ACCOUNT)
     mutate('lost usage window receipt', index, lambda s: ACCOUNT in s and 'goalWindowUnknown' in s, drop,

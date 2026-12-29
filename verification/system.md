@@ -2003,6 +2003,64 @@ a failed scope sample before reservation prevents publication even after a good 
 `Selective.no_bypass` forbids a direct completion. Once the writer **holds** the reply,
 `PairAuthority.debt` permits its unique settlement despite a later loss of consent.
 
+### Why did the next request stop?
+
+For the first Full foreground profile, compare **each** controller with its own
+prediction. A request here means a physical local POST unless explicitly qualified.
+Use separate children for native and Sigil; compare ownership and billing relations
+within a child, not UUIDs across children. One history cannot stand in for another.
+
+| Challenge | Independent observation and distinction |
+|---|---|
+| Completion and equality | [CLI goal turns](../tests/cli/goal.rs) (`systemTurns`) check both goal offers, request prefix and appended roles, reminder balances, ordered usage and distinct bills. At exact token exhaustion the budget wins even over a completion report. [Delivery](../src/agent/loopback/foreground.rs) and `foregroundAdmission` add actual host and VM order to the successful and bounded cases. |
+| No usage versus no price | `foregroundEvidence` compares the **same** 100-unit budget, three-turn allowance and four-cent cap with either omitted usage or a measured but unpriced text answer. `goalWindowUnknown` separately covers multiple exchanges and a budget-free case. |
+| Cancellation and queued input | `foregroundPaid` tests an interruption, a pending `/exit`, then both at the paid cut. A waiting line bypasses the interruption check. `foregroundScreen` separately checks which kind of prompt and tools actually reach a second request. |
+| Stale session | `staleGoalSession` checks ID or working directory replacement at idle reclaim, with and without a peer edit. Refusal makes no new request, graph entry or posting. A valid two-request resume uses the retained 27 units, leaving 73 then 46. |
+| Exhausted visits | `foregroundLastSlot` checks the same multipart workload, prompt, tools, summary and main traffic against journal and meter. Only Sigil has a visit ceiling. It saves at visit 384 and cannot begin again; native makes the third main request. `foregroundFuel` separately reaches a Begin without a following ask. |
+
+[MissingWindow](Coder/System/MissingWindow.lean) links the synchronized admission sampler
+to a reachable private answer. With a token budget, missing usage preserves the prior
+debit, marks the estimate incomplete and stops before checking price. This applies even
+if a charge was supplied. With no token budget, progress still requires turn room, clear
+inputs and spending admission. `Controls.contrast` compares omission with a measured
+zero under the same charge. `Controls.blind` shows how even the same admission events
+and a real next turn can conceal different completeness bits.
+
+[PriceWindow.capped](Coder/System/PriceWindow.lean) blocks every subsequent session
+attempt to dispatch after an unpriced posting under a cap. The refusal site still
+depends on the earlier guards. [EvidenceReplay](Coder/System/EvidenceReplay.lean)
+uses the shared cache pricing kernel with no complete rate vector for the measured
+reads. There is no provider quote. Neither zero subtotal below means free service.
+
+| Text reply | Goal after posting | Delivery and publication |
+|---|---|---|
+| No `usage` field | Zero recorded units, incomplete, estimated, usage-limited | Native bypasses consideration. Sigil checks an empty queue, sees an inactive goal and returns done. Neither samples continuation price. |
+| 100 input including 80 reads and 5 short writes, 0 extended writes, 7 output; read rate unpublished | 27 units, complete, still active | Both reach the cost check. Unknown spend is an error, not a reached cap. No reminder; the goal parks paused. |
+
+The four `foregroundEvidence` rows have 39 fields each: engine and schedule; peer
+usage and quote presence; charge and lifetime knowledge, subtotal and counters;
+estimate, units and settled status; consideration, queue, active, interrupt, spending
+and save samples; final and queue visit IDs and exit; Begin, ask, Send, POST, journal
+starts, usage and reminders; result, saved status, owner and stamp retention. A zero
+for an unsampled check is not a false answer. The fixture also checks each request
+and persisted prefix. Neither the provider's actual bill nor live private handles
+can be recovered from these rows.
+
+[StaleWindow.compare](Coder/System/StaleWindow.lean) starts at a send-enabled cursor.
+A conflicting sampled binding followed by the original still admits the same private
+ask **in isolation**. The joined writer forbids it through every later prefix, even
+if only the grant epoch changed. `incompatible` needs an actual sample plus the
+record projections. The idle test does not establish a disk reread at delivery.
+
+[Interpreter variants](../tests/cli/delivery.rs) independently skip Begin (case 5),
+repeat finalization (6) and substitute another session at delivery (8), with the
+original session as a positive control (9). `deliveryFailureSites` checks the failed
+site and missing adapter call, not merely a final error. These are scripted adapter
+runs, not modified graphs admitted by the pinned CLI. The [comparison controls](check.sh)
+separately challenge those results, idle identity, price sampling, order and billing.
+No claim here covers arbitrary exhaustion cuts, concurrent replacement during a held
+write, provider-side charging or general engine equivalence.
+
 ### Saving a reminder on the last visit
 
 [LastSlot](Coder/System/LastSlot.lean) checks a separate fuel boundary. After

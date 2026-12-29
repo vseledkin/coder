@@ -294,6 +294,12 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/agent.rs::continue_goal", "-", "System.PaidVeto.cut", "foregroundPaid"),
   ("src/agent/loopback.rs::run_session", "-", "System.LateSignal.after_post", "foregroundPaid"),
   ("src/session/billing.rs::Session::commit_charge", "-", "System.LateSignal.after_post", "foregroundPaid"),
+  ("src/goal.rs::Goal::account", "-", "System.MissingWindow.stopped", "foregroundEvidence"),
+  ("src/usage.rs::Meter::record", "-", "System.MissingWindow.absent", "foregroundEvidence"),
+  ("src/usage.rs::Meter::limit_cost", "-", "System.PriceWindow.capped", "foregroundEvidence"),
+  ("src/agent.rs::check_cost", "-", "System.EvidenceReplay.witness", "foregroundEvidence"),
+  ("src/agent.rs::continue_goal", "-", "System.EvidenceReplay.witness", "foregroundEvidence"),
+  ("src/session/billing.rs::Session::commit_charge", "-", "System.MissingWindow.admitted", "foregroundEvidence"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

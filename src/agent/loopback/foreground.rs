@@ -31,6 +31,7 @@ thread_local! {
 }
 #[derive(Default)]
 struct Trace {
+    evidence: bool,
     paid: Option<Paid>,
     slot: Option<SlotLog>,
     cuts: Option<Vec<StampCut>>,
@@ -426,6 +427,7 @@ fn wire_items(s: &State) -> Vec<Value> {
 }
 
 struct Wire {
+    evidence: Option<u64>,
     decision: bool,
     events: Vec<Event>,
     first: Option<Value>,
@@ -442,6 +444,16 @@ impl Wire {
             .find(|h| h.field.equiv("session_id"))
             .unwrap();
         let id = uuid::Uuid::parse_str(key.value.as_str()).unwrap();
+        if self.evidence.is_some() {
+            assert_eq!(
+                req.headers()
+                    .iter()
+                    .filter(|h| h.field.equiv("session_id"))
+                    .count(),
+                1
+            );
+            assert!(key.value.as_str() == id.to_string());
+        }
         assert!(!req.headers().iter().any(|h| h.field.equiv("authorization")));
         let mut raw = Vec::new();
         req.as_reader().read_to_end(&mut raw).unwrap();
@@ -536,7 +548,13 @@ impl Wire {
             };
             json!({"status":"completed","output":[output],"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7}})
         };
-        if c.usd.is_some() {
+        if let Some(case) = self.evidence {
+            // Cap and quote are independent. Remove the field, not just its contents.
+            assert!(!busy && self.replies == 1 && case < 2);
+            if case == 0 {
+                response.as_object_mut().unwrap().remove("usage").unwrap();
+            }
+        } else if c.usd.is_some() {
             assert!(!busy);
             response["usage"]["cost_usd"] = json!(if self.replies == 1 { 0.03 } else { 0.01 });
         }
@@ -1096,6 +1114,15 @@ pub(in crate::agent) fn cost(
     decision: &crate::agent::admission::Decision,
 ) {
     use crate::agent::admission::Decision;
+    if LOG.with_borrow(|t| t.as_ref().is_some_and(|t| t.evidence)) {
+        // Native may bypass Watch entirely. Check the actual limit even there.
+        assert!(control.interactive && !control.allow_bash && control.acp.is_none());
+        assert!(control.queue().is_none() && !control.cancelled.load(Ordering::Relaxed));
+        assert_eq!(control.cost_limit, Some(0.04));
+        assert_eq!(cap, control.cost_limit);
+        assert_eq!(control.context_policy, crate::agent::context::Policy::Full);
+        assert!(s.meter.pricing == json!({"input":0.0001,"output":0.0002,"read_published":false}));
+    }
     let outcome = match decision {
         Decision::Allow => 1,
         Decision::Unknown => 2,
@@ -2198,6 +2225,7 @@ fn veto_rows(mut trace: Trace) -> Vec<Vec<u64>> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Capture {
+    Evidence,
     Paid,
     Veto,
     Producer,
@@ -2208,8 +2236,8 @@ enum Capture {
 
 impl Capture {
     fn case(self, n: u64) -> Case {
-        if self == Self::Paid {
-            // Same paid text, spare turn and headroom in all three arms.
+        if matches!(self, Self::Paid | Self::Evidence) {
+            // One visible answer with spare turns under the same four-cent limit.
             Case {
                 replies: 1,
                 complete: false,
@@ -2231,7 +2259,8 @@ const ARGS: [&str; 3] = [
 fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
     let veto = capture == Capture::Veto;
     let paid = capture == Capture::Paid;
-    let decision = capture == Capture::Decision || veto || paid;
+    let evidence = capture == Capture::Evidence;
+    let decision = capture == Capture::Decision || veto || paid || evidence;
     let producer = capture == Capture::Producer;
     let mut c = capture.case(n);
     if veto {
@@ -2243,9 +2272,13 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
         c.retry = true;
     }
     let server = Server::http("127.0.0.1:0").unwrap();
-    let cfg = json!({"provider":"openai-responses","api_base":format!("http://{}",server.server_addr()),
+    let mut cfg = json!({"provider":"openai-responses","api_base":format!("http://{}",server.server_addr()),
         "model":"local","stream":false,"auth":"none","session_titles":"off","project_instructions":false,
         "context_window":32768,"request_max_retries":1,"stream_max_retries":0,"unbounded_connection_retries":false});
+    if evidence {
+        cfg["request_max_retries"] = json!(0);
+        cfg["pricing_per_token"] = json!({"input":0.0001,"output":0.0002,"read_published":false});
+    }
     let home = PathBuf::from(env::var_os("CODER_HOME").unwrap())
         .canonicalize()
         .unwrap();
@@ -2275,7 +2308,7 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
                 "--timeout-s",
                 "10",
             ];
-            if producer || veto || paid {
+            if producer || veto || paid || evidence {
                 args.push("--no-bash");
             }
             if let Some(usd) = c.usd {
@@ -2286,6 +2319,7 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
             }
             let cli = crate::Cli::try_parse_from(args).unwrap();
             LOG.set(Some(Trace {
+                evidence,
                 paid: paid.then(|| Paid {
                     queued: n != 0,
                     cancel: n != 1,
@@ -2308,6 +2342,7 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
         .unwrap();
     let start = Instant::now();
     let mut wire = Wire {
+        evidence: evidence.then_some(n),
         decision: decision || producer,
         events: Vec::new(),
         first: None,
@@ -2329,6 +2364,9 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
     );
     assert_eq!(wire.replies, c.replies);
     log.events.extend(wire.events);
+    if evidence {
+        return vec![evidence_row(log, graph, n, wire.first.unwrap())];
+    }
     if paid {
         return vec![paid_row(log, graph)];
     }
@@ -2374,7 +2412,10 @@ fn replay(capture: Capture) {
     let admission = capture == Capture::Admission;
     let decision = capture == Capture::Decision;
     let paid = capture == Capture::Paid;
-    let count = if paid {
+    let evidence = capture == Capture::Evidence;
+    let count = if evidence {
+        2
+    } else if paid {
         3
     } else if decision || veto {
         8
@@ -2389,7 +2430,9 @@ fn replay(capture: Capture) {
     } else {
         0..2 * count
     };
-    if paid {
+    if evidence {
+        args[1] = "agent::loopback::foreground::foreground_evidence";
+    } else if paid {
         args[1] = "agent::loopback::foreground::foreground_paid";
     } else if veto {
         args[1] = "agent::loopback::foreground::foreground_veto";
@@ -2443,6 +2486,12 @@ fn replay(capture: Capture) {
         assert!(status.success(), "failed child {i}");
         let data = fs::read(root.path().join("foreground.json")).unwrap();
         let case: Vec<Vec<u64>> = serde_json::from_slice(&data).unwrap();
+        if evidence {
+            assert!(case.len() == 1 && case[0].len() == 39);
+            assert_eq!(case[0][..2], [i / count, i % count]);
+            rows.extend(case);
+            continue;
+        }
         if paid {
             assert!(case.len() == 1 && case[0].len() == 30);
             let n = i % count;
@@ -2470,6 +2519,21 @@ fn replay(capture: Capture) {
                     && r[1] == i % count)
         );
         rows.extend(case);
+    }
+    if evidence {
+        assert_eq!(rows.len(), 4);
+        let (native, sigil) = rows.split_at(2);
+        for (a, b) in native.iter().zip(sigil) {
+            // No VM serials on native. An inactive goal bypasses the native poll.
+            assert_eq!(a[1..16], b[1..16]);
+            if a[1] == 1 {
+                assert_eq!(a[16..25], b[16..25]);
+            }
+            assert_eq!(a[28], b[28]);
+            assert_eq!(a[30..], b[30..]);
+        }
+        crate::receipts::observe("foregroundEvidence.json", &rows);
+        return;
     }
     if paid {
         assert_eq!(rows.len(), 6);
@@ -2512,6 +2576,15 @@ fn replay(capture: Capture) {
         return;
     }
     crate::receipts::observe("foregroundDelivery.json", &rows);
+}
+
+fn goal_offers() -> Value {
+    json!([
+        {"type":"function","name":"get_goal","description":"Read the user's session objective, status, elapsed time, usage and remaining token budget.","strict":false,
+        "parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}},
+        {"type":"function","name":"update_goal","description":"End goal work. First tell the user the result. Complete only after verifying the entire objective. Blocked requires the same blocker on three consecutive goal turns and no safe progress possible. Pause only if the user explicitly asks. Never stop merely because the task is difficult.","strict":false,
+        "parameters":{"type":"object","properties":{"status":{"type":"string","enum":["complete","blocked","paused"]}},"required":["status"],"additionalProperties":false}}
+    ])
 }
 
 // A real prior reply supplies enough history to spend the normal visit budget.
@@ -2597,12 +2670,7 @@ fn fuel_run(parts: usize, slot: Option<bool>) -> Vec<u64> {
         .collect::<String>()
         + "end";
     let prior = format!("[User]: seed\n\n[Assistant]: {seed}");
-    let offers = json!([
-        {"type":"function","name":"get_goal","description":"Read the user's session objective, status, elapsed time, usage and remaining token budget.","strict":false,
-        "parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}},
-        {"type":"function","name":"update_goal","description":"End goal work. First tell the user the result. Complete only after verifying the entire objective. Blocked requires the same blocker on three consecutive goal turns and no safe progress possible. Pause only if the user explicitly asks. Never stop merely because the task is difficult.","strict":false,
-        "parameters":{"type":"object","properties":{"status":{"type":"string","enum":["complete","blocked","paused"]}},"required":["status"],"additionalProperties":false}}
-    ]);
+    let offers = goal_offers();
     let input = |role: &str, text: &str| json!({"type":"message","role":role,"content":[{"type":"input_text","text":text}]});
     let opening = input(
         "user",
@@ -3606,31 +3674,13 @@ struct Paid {
     flag: std::cell::Cell<Option<bool>>,
 }
 
-// Reuse the strict nested visit walker through the actual final.ready return.
-// Only the last queue can fail. Native has host marks but no VM serials.
-fn paid_path(trace: &Trace, graph: bool, queued: bool, tick: u64) -> [u64; 3] {
+// Both single-text captures require every event through the returned final view.
+fn first_text<'a>(
+    trace: &'a Trace,
+    visits: Option<&'a [Value]>,
+    samples: &'a [(Stage, u64, u64)],
+) -> SlotPath<'a> {
     use Stage::{Cost, Request as Issue, Settlement, Submit};
-    let visits = trace.report.as_ref().map(|r| {
-        assert!(r["calls"] == 1 && r["summary"]["sent"] == 0);
-        if queued {
-            assert!(r["exit"] == "success" && r["output"]["answer"] == "section 1 checked");
-        } else {
-            assert!(r["exit"] == "LoopbackFailure" && r.get("output").is_none());
-        }
-        r["visits"].as_array().unwrap().as_slice()
-    });
-    assert_eq!(visits.is_some(), graph);
-    let admission = trace.admission.as_ref().unwrap();
-    let samples: Vec<_> = admission
-        .iter()
-        .map(|a| {
-            assert!(a.ledger && a.bound == (a.stage == Issue));
-            if a.stage == Cost {
-                assert_eq!((a.money, a.outcome), ([true, true], 1));
-            }
-            (a.stage, a.tick, a.state.count("usage"))
-        })
-        .collect();
     let mut p = SlotPath {
         events: trace.events.iter(),
         samples: samples.iter(),
@@ -3643,7 +3693,7 @@ fn paid_path(trace: &Trace, graph: bool, queued: bool, tick: u64) -> [u64; 3] {
     p.check(Cost);
     p.check(Cost);
     p.check(Submit);
-    if graph {
+    if visits.is_some() {
         p.visit("open", "ready", |p| {
             p.take(Open);
         });
@@ -3681,6 +3731,35 @@ fn paid_path(trace: &Trace, graph: bool, queued: bool, tick: u64) -> [u64; 3] {
     p.visit("final", "ready", |p| {
         p.take(Checked);
     });
+    p
+}
+
+// Reuse the strict nested visit walker through the actual final.ready return.
+// Only the last queue can fail. Native has host marks but no VM serials.
+fn paid_path(trace: &Trace, graph: bool, queued: bool, tick: u64) -> [u64; 3] {
+    use Stage::{Cost, Request as Issue};
+    let visits = trace.report.as_ref().map(|r| {
+        assert!(r["calls"] == 1 && r["summary"]["sent"] == 0);
+        if queued {
+            assert!(r["exit"] == "success" && r["output"]["answer"] == "section 1 checked");
+        } else {
+            assert!(r["exit"] == "LoopbackFailure" && r.get("output").is_none());
+        }
+        r["visits"].as_array().unwrap().as_slice()
+    });
+    assert_eq!(visits.is_some(), graph);
+    let admission = trace.admission.as_ref().unwrap();
+    let samples: Vec<_> = admission
+        .iter()
+        .map(|a| {
+            assert!(a.ledger && a.bound == (a.stage == Issue));
+            if a.stage == Cost {
+                assert_eq!((a.money, a.outcome), ([true, true], 1));
+            }
+            (a.stage, a.tick, a.state.count("usage"))
+        })
+        .collect();
+    let mut p = first_text(trace, visits, &samples);
     let ids = if let Some(visits) = visits {
         let ready = &trace.events[p.tick as usize - 1];
         let queue = p.take(Running);
@@ -3900,4 +3979,446 @@ fn paid_ledger(trace: &Trace, paid: &State, end: &State, queued: bool) -> (bool,
             && m["cost_limit_extra_usd"] == 0.0
     );
     (owner, same_stamp)
+}
+
+// Omitted usage and valid but unpriced usage are different reasons to stop.
+#[test]
+fn foreground_evidence() {
+    replay(Capture::Evidence);
+}
+
+// Return the actual Consider/probe projection, then the two VM visit IDs and close.
+fn evidence_path(trace: &Trace, graph: bool, measured: bool) -> [u64; 12] {
+    let visits = trace.report.as_ref().map(|r| {
+        assert!(r["calls"] == 1 && r["summary"]["sent"] == 0);
+        if measured {
+            assert!(r["exit"] == "LoopbackFailure" && r.get("output").is_none());
+        } else {
+            assert!(r["exit"] == "success" && r["output"]["answer"] == "section 1 checked");
+        }
+        r["visits"].as_array().unwrap().as_slice()
+    });
+    assert_eq!(visits.is_some(), graph);
+    let samples: Vec<_> = trace
+        .admission
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            let posts = a.state.count("usage");
+            assert!(a.ledger && a.bound == (a.stage == Stage::Request));
+            if a.stage == Stage::Cost {
+                assert_eq!(a.money, [true, posts == 0]);
+                assert_eq!(a.outcome, if posts == 0 { 1 } else { 2 });
+            }
+            if a.stage == Stage::Settlement {
+                assert_eq!((a.outcome, a.active), (1, measured));
+            }
+            (a.stage, a.tick, posts)
+        })
+        .collect();
+    let mut p = first_text(trace, visits, &samples);
+    let ready = &trace.events[p.tick as usize - 1];
+    let open = graph.then(|| p.take(Running));
+    if graph {
+        p.take(Deliver);
+    }
+    let probes = trace.decisions.as_deref().unwrap();
+    let consider = trace.events.iter().filter(|e| e.point == Consider).count();
+    assert_eq!(consider, probes.len());
+    let probe = if graph || measured {
+        let &[(tick, probe)] = probes else {
+            panic!("expected one probe")
+        };
+        assert_eq!(p.take(Consider).seq, tick);
+        assert_eq!(probe.queue, Some([2, 0, 0, 0, 1]));
+        assert_eq!(probe.active, Some(measured));
+        if measured {
+            assert_eq!(probe.check, 1);
+            assert_eq!(probe.price, Some((2, Some(0.04), None)));
+            p.check(Stage::Cost);
+        } else {
+            assert!(probe.check == 0 && probe.price.is_none());
+            p.take(Declined);
+            p.take(Skipped);
+        }
+        assert!(probe.saved.is_none());
+        probe
+    } else {
+        assert!(probes.is_empty());
+        p.take(NativeStop);
+        Default::default()
+    };
+    let (final_id, queue_id, queue_end) = if let Some(open) = open {
+        let visits = visits.unwrap();
+        assert_eq!(
+            (ready.point, ready.id, open.id, visits.len()),
+            (Returned, 19, 20, 20)
+        );
+        assert_eq!((open.site, open.frame), (site("Coder", "queue"), 0));
+        let close = p.take(if measured { Failed } else { Returned });
+        assert_eq!(
+            (close.id, close.site, close.frame),
+            (open.id, open.site, open.frame)
+        );
+        let v = &visits[close.id - 1];
+        assert!(
+            v["agent"] == "Coder" && v["site"] == "queue" && v["frame"] == 0 && v["id"] == close.id
+        );
+        assert!(v["outcome"] == if measured { "failed" } else { "done" });
+        assert_eq!(p.take(GraphExit).result, u64::from(!measured));
+        (
+            ready.id as u64,
+            close.id as u64,
+            1 + u64::from(close.point == Failed),
+        )
+    } else {
+        (0, 0, 0)
+    };
+    assert_eq!(p.take(DispatchExit).result, 1);
+    assert!(p.events.next().is_none() && p.samples.next().is_none());
+    let queue = probe.queue.unwrap_or_default();
+    let (price, cap, spent) = probe.price.unwrap_or_default();
+    [
+        consider as u64,
+        queue[0],
+        queue[4],
+        probe.active.map_or(0, |b| 1 + u64::from(b)),
+        probe.check,
+        price,
+        cap.is_some().into(),
+        spent.is_some().into(),
+        probe.saved.map_or(0, |b| if b { 1 } else { 2 }),
+        final_id,
+        queue_id,
+        queue_end,
+    ]
+}
+
+fn evidence_row(mut trace: Trace, graph: bool, case: u64, packet: Value) -> Vec<u64> {
+    trace.events.sort_unstable_by_key(|e| e.seq);
+    let events = &trace.events;
+    let at = |point| events.iter().find(|e| e.point == point).unwrap();
+    let peer = at(Peer);
+    let held = peer.state.as_ref().unwrap();
+    let reply = peer.reply.as_ref().unwrap();
+    // Trace response indexing collapses absent and null. Classify at the peer.
+    let kind = match reply.get("usage") {
+        None => 0,
+        Some(Value::Null) => 1,
+        Some(Value::Object(_)) => 2,
+        _ => panic!("invalid usage field"),
+    };
+    let measured = kind == 2;
+    assert!(kind != 1 && case == u64::from(measured));
+    let quote = ["cost_usd", "cost"]
+        .iter()
+        .any(|&k| reply["usage"].get(k).is_some());
+    assert!(!quote && reply["status"] == "completed" && reply["output"] == json!([message(1)]));
+    if measured {
+        assert!(
+            reply["usage"]
+                == json!({"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7})
+        );
+    }
+    let path = evidence_path(&trace, graph, measured);
+    let settled = at(Settled).state.as_ref().unwrap();
+    let end = at(DispatchExit).state.as_ref().unwrap();
+    // Wire::attempt checks the exact opening text, POST bytes, and session header.
+    assert!(
+        packet
+            == json!({
+                "model":"local", "instructions":"You are Coder. No tools are available. Answer the user's request directly.",
+                "input":wire_items(held), "tools":goal_offers(), "parallel_tool_calls":true,
+                "reasoning":{"effort":"high","summary":"auto"}, "include":["reasoning.encrypted_content"],
+                "store":false, "stream":false, "prompt_cache_key":held.meta["session_id"]
+            })
+    );
+    assert!(
+        held.transport.len() == 1
+            && end.transport.len() == 2
+            && end.transport.starts_with(&held.transport)
+    );
+    // The trace uses a digest of the whole JSON response in addition to the
+    // nullable usage projection. Bind both, including omission rather than null.
+    let digest = |v: &Value| crate::session::hex(&Sha256::digest(serde_json::to_vec(v).unwrap()));
+    let request = &held.transport[0];
+    assert!(request["key"] == "input" && request["keep"] == 0 && request["items"] == 1);
+    assert!(request["add"] == json!([digest(&packet["input"][0])]));
+    let response = &end.transport[1];
+    assert!(
+        response["response"] == digest(reply) && response["output"] == json!([digest(&message(1))])
+    );
+    assert!(
+        response["kind"] == "response"
+            && response["ok"] == true
+            && response["n"] == 1
+            && response.get("usage") == Some(&reply["usage"])
+    );
+    assert!(at(Received).state.as_ref().unwrap().transport == end.transport);
+    assert!(
+        held.items.len() == 1
+            && settled.items.starts_with(&held.items)
+            && settled.items.len() == 2
+            && wire_items(settled)[1] == message(1)
+    );
+    let log = &settled.journal;
+    assert!(log.iter().map(|e| e["type"].as_str().unwrap()).eq([
+        "session",
+        "user",
+        "model_call",
+        "assistant",
+        "usage"
+    ]));
+    assert!(
+        held.journal == log[..3]
+            && log[1]["recall_text"] == "/goal --budget 100 verify the ledger"
+            && log[1]["text"] == packet["input"][0]["content"][0]["text"]
+    );
+    assert!(log[2]["turn"] == 1 && log[3]["text"] == "section 1 checked");
+    let mut tail = end.journal.strip_prefix(log.as_slice()).unwrap().iter();
+    if let Some(report) = &trace.report {
+        let g = tail.next().unwrap();
+        assert!(
+            g["type"] == "sigil_graph"
+                && g["revision"] == crate::program::FULL_REVISION
+                && g["exit"] == report["exit"]
+        );
+    }
+    let result = tail.next().unwrap();
+    assert!(tail.next().is_none() && result["type"] == "result" && result["session"] == end.record);
+    let status = match result["status"].as_str().unwrap() {
+        "done" => 1,
+        "interrupted" => 2,
+        "error" => 3,
+        "stopped_max_cost" => 4,
+        _ => panic!("unexpected turn status"),
+    };
+    let m = &end.meta;
+    if measured {
+        assert!(
+            status == 3
+                && result["summary"] == "Cannot enforce a cost limit without pricing and usage"
+        );
+        assert!(
+            decision_status(settled) == 1 && decision_status(end) == 4 && m["status"] == "error"
+        );
+    } else {
+        assert!(status == 1 && result["summary"] == "section 1 checked");
+        assert!(
+            decision_status(settled) == 5 && decision_status(end) == 5 && m["status"] == "idle"
+        );
+    }
+    let (owner, stamp) = evidence_ledger(&trace, held, settled, end, measured);
+    let usage = &log[4];
+    let goal = &settled.meta["thread_goal"];
+    let count = |point| events.iter().filter(|e| e.point == point).count() as u64;
+    let bit = |v: &Value| u64::from(v.as_bool().unwrap());
+    let mut row = vec![
+        graph.into(),
+        case,
+        kind,
+        quote.into(),
+        bit(&usage["cache_measured"]),
+        bit(&usage["usage_complete"]),
+        bit(&usage["cost_known"]),
+        bit(&m["cost_known"]),
+        (m["cost_usd"].as_f64().unwrap() * 1_000_000.).round() as u64,
+        usage["input_tokens"].as_u64().unwrap(),
+        usage["cached_tokens"].as_u64().unwrap(),
+        usage["cache_write_tokens"].as_u64().unwrap(),
+        usage["output_tokens"].as_u64().unwrap(),
+        bit(&goal["estimated"]),
+        goal["tokens_used"].as_u64().unwrap(),
+        decision_status(settled),
+    ];
+    row.extend(path);
+    row.extend([
+        count(Begin),
+        events
+            .iter()
+            .filter(|e| e.point == Running && e.site == site("Coder", "ask"))
+            .count() as u64,
+        count(Send),
+        count(Peer),
+        end.count("model_call"),
+        end.count("usage"),
+        end.count("goal_continuation"),
+        status,
+        decision_status(end),
+        owner.into(),
+        stamp.into(),
+    ]);
+    row
+}
+
+fn evidence_ledger(
+    trace: &Trace,
+    held: &State,
+    settled: &State,
+    end: &State,
+    measured: bool,
+) -> (bool, bool) {
+    let usage = &settled.journal[4];
+    assert!(usage["request"] == 1 && usage["turn"] == 1 && usage["kind"] == "model_call");
+    assert!(usage["cache_measured"] == measured && usage["usage_complete"] == measured);
+    assert!(
+        usage.get("purpose").is_none()
+            && usage["request_model"] == "local"
+            && usage["model"] == "local"
+    );
+    assert!(
+        usage["cost_known"] == false
+            && usage.get("cost_usd") == Some(&Value::Null)
+            && usage.get("provider_cost_usd").is_none()
+    );
+    let id = &usage["billing_id"];
+    assert!(
+        !uuid::Uuid::parse_str(id.as_str().unwrap())
+            .unwrap()
+            .is_nil()
+    );
+    let m = &end.meta;
+    assert!(m["cost_known"] == false && m["cost_usd"] == 0.0 && m["cost_limit_extra_usd"] == 0.0);
+    assert!(
+        m["model_calls"] == 1
+            && m["turn"] == 1
+            && m["economics"]["calls"] == 1
+            && m["usage_complete"] == measured
+    );
+    assert!(m["tool_calls"] == 0 && m["bash_calls"] == 0);
+    assert!(m["economics_scope"] == json!(["openai-responses", "local"]));
+    let ledger = &m["economics"];
+    assert!(
+        ledger["input"] == m["input_tokens"]
+            && ledger["read"] == m["cached_tokens"]
+            && ledger["summary_calls"] == 0
+    );
+    assert!(ledger.get("missing") == Some(&if measured { json!(0) } else { Value::Null }));
+    for (k, n) in [
+        ("input_tokens", 100),
+        ("cached_tokens", 80),
+        ("cache_write_tokens", 5),
+        ("output_tokens", 7),
+    ] {
+        assert!(usage[k] == if measured { n } else { 0 });
+        assert!(m[k] == usage[k]);
+    }
+    let meter = &end.journal.last().unwrap()["usage"];
+    for k in [
+        "model_calls",
+        "turn",
+        "input_tokens",
+        "cached_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "usage_complete",
+        "cost_known",
+        "cost_usd",
+        "cost_limit_extra_usd",
+        "economics",
+        "economics_checksum",
+        "economics_scope",
+    ] {
+        assert!(
+            !m[k].is_null() && m[k] == settled.meta[k] && meter[k] == m[k],
+            "meter mismatch: {k}"
+        );
+    }
+    let samples = trace.admission.as_ref().unwrap();
+    let owner = trace
+        .events
+        .iter()
+        .filter_map(|e| e.state.as_ref())
+        .chain(samples.iter().map(|a| &a.state))
+        .all(|s| {
+            s.dir == end.dir
+                && s.directory == end.directory
+                && s.record == end.record
+                && s.cwd == end.cwd
+                && s.provider == end.provider
+                && s.meta["economics_scope"] == m["economics_scope"]
+        });
+    // Bind the one submitted prefix to the real issue and held POST. Cost
+    // samples at tick zero may precede Submit; do not infer a prompt there.
+    for a in samples {
+        let s = &a.state;
+        match a.stage {
+            Stage::Submit | Stage::Request => {
+                let len = if a.stage == Stage::Submit { 2 } else { 3 };
+                assert!(a.active && s.items == held.items && s.journal == held.journal[..len]);
+                assert!(s.meta["generation"] == held.meta["generation"]);
+            }
+            Stage::Cost if a.tick == 0 => {
+                assert!(s.items.is_empty() && s.journal == held.journal[..1]);
+            }
+            Stage::Cost | Stage::Settlement => {
+                let s0 = if a.state.count("usage") == 0 {
+                    held
+                } else {
+                    settled
+                };
+                assert!(s.items == s0.items && s.meta["generation"] == s0.meta["generation"]);
+                assert!(s.meta["last_billing_id"] == s0.meta["last_billing_id"]);
+                assert!(s.meta["economics_checksum"] == s0.meta["economics_checksum"]);
+                if a.state.count("usage") != 0 {
+                    assert!(
+                        s.journal == settled.journal
+                            && decision_status(s) == decision_status(settled)
+                    );
+                }
+            }
+            Stage::Attempt => unreachable!(),
+        }
+    }
+    let base = held.meta["generation"].as_u64().unwrap();
+    let mut posted = false;
+    let mut stamp = true;
+    for e in &trace.events {
+        let Some(s) = &e.state else { continue };
+        posted |= e.point == Settled;
+        let goal = &s.meta["thread_goal"];
+        assert!(goal["objective"] == "verify the ledger" && goal["token_budget"] == 100);
+        assert!(s.meta["generation"] == base + u64::from(posted));
+        assert!(s.meta["turn"] == u64::from(posted));
+        assert!(
+            s.count("usage") == u64::from(posted) && s.meta["model_calls"] == u64::from(posted)
+        );
+        assert!(
+            goal["tokens_used"] == 27 * u64::from(posted && measured)
+                && goal["estimated"] == (posted && !measured)
+        );
+        if posted {
+            assert!(
+                s.items == settled.items
+                    && s.journal.starts_with(&settled.journal)
+                    && s.transport == end.transport
+            );
+            assert!(s.meta["economics_checksum"] == m["economics_checksum"]);
+            if e.point != DispatchExit {
+                assert!(
+                    s.journal == settled.journal
+                        && s.meta["thread_goal"] == settled.meta["thread_goal"]
+                );
+            }
+            stamp &= s.meta["last_billing_id"] == *id;
+        } else {
+            let len = match e.point {
+                Open | Begin => 2,
+                Prepared | Send | Peer | Received => 3,
+                _ => panic!("unexpected pre-settlement snapshot"),
+            };
+            assert!(s.items == held.items && s.journal == held.journal[..len]);
+            if !matches!(e.point, Peer | Received) {
+                assert!(s.transport.is_empty());
+            }
+            assert!(
+                s.meta["last_billing_id"].is_null()
+                    && s.meta["cost_known"] == true
+                    && decision_status(s) == 1
+            );
+        }
+    }
+    assert!(owner && posted && stamp);
+    (owner, stamp)
 }

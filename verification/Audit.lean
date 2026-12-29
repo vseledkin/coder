@@ -104,6 +104,22 @@ end SourceCheck
 -- module-wide trust check above also covers all unlisted theorems.
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.StaleWindow.retained,
+  ``System.StaleWindow.incompatible,
+  ``System.StaleWindow.compare,
+  ``System.StaleWindow.witness,
+  ``System.MissingWindow.admitted,
+  ``System.MissingWindow.absent,
+  ``System.MissingWindow.stopped,
+  ``System.MissingWindow.permitted,
+  ``System.MissingWindow.Controls.secondWindow,
+  ``System.MissingWindow.Controls.contrast,
+  ``System.MissingWindow.Controls.blind,
+  ``System.PriceWindow.capped,
+  ``System.EvidenceReplay.witness]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.TurnEdge.saved,
   ``System.TurnEdge.withheld,
   ``System.TurnEdge.completed,
@@ -2685,6 +2701,8 @@ run_cmd Lean.Elab.Command.liftCoreM do
     ``System.RewindLedger.Demo.before, ``System.RewindLedger.Demo.after, ``System.RewindLedger.Demo.trace,
     ``System.RewindLedger.Demo.follow, ``System.RewindLedger.Demo.denials, ``System.RewindLedger.Demo.no_link,
     ``System.RewindLedger.Demo.failures, ``System.RewindLedger.Demo.unknown,
+    ``System.EvidenceReplay.answer, ``System.EvidenceReplay.pay, ``System.EvidenceReplay.witness,
+    ``System.EvidenceReplay.row, ``foregroundEvidence,
     ``System.Basis.price, ``System.Basis.receipt, ``System.Basis.partition,
     ``System.Basis.measured, ``System.Basis.absent, ``System.Basis.fallback,
     ``System.Basis.unavailable, ``System.Basis.protection, ``System.Basis.Row.call,
