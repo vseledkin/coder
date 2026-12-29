@@ -13,7 +13,7 @@ gateway, helper and Copilot recovery SDK decisions. The integrated
 1. Look up the exact profile ID, status, selection, outcome and source ranges
    in `profiles.tsv`. Split `assumptions` on commas. Each token joins to one
    `scope=profile` row by `key`. Its `profiles` field lists the exact reverse
-   links, sorted by ID. There are 22 such keys and 443 links across 239 rows,
+   links, sorted by ID. There are 22 such keys and 451 links across 243 rows,
    including rejected and unreviewed rows. These are direct annotations, not
    a transitive dependency analysis. Follow other boundaries actually entered.
 2. Consider all 12 `scope=global` rows (`profiles=*`) for **every** profile,

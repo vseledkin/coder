@@ -1,9 +1,9 @@
 # 01.2 — reviewed launch profiles (profiles-v1)
 
-[profiles.tsv](profiles.tsv) records **239 selections** in eleven families:
-**118 supported**, **116 rejected**, **5 unreviewed**. This is source review,
-not runtime certification. The 165 earlier decisions retain their classifications;
-74 narrower decisions add 40 supported paths and 34 specific refusals.
+[profiles.tsv](profiles.tsv) records **243 selections** in eleven families:
+**121 supported**, **118 rejected**, **4 unreviewed**. This is source review,
+not runtime certification. Of the previous 239 entries, one changed status. Four new rows distinguish
+local decisions from broader questions about the environment.
 
 From the checkout root, with Python 3.11+:
 
@@ -79,7 +79,16 @@ authorization. No assumed service response establishes model truth.
   another provider's rewrite. Input-size checks still apply. Chat-shaped results
   do not select OpenAI Chat. There is no combined crash/reopen/SDK history here.
 
-## Five open questions
+## Native checkout and release packaging
+
+`install.windows` is a package constraint, not an observed diagnostic.
+The root CLI unconditionally includes `program`, which uses Unix-only
+`MetadataExt`. The required `scope-window` library also imports `UnixStream`.
+A standard native Windows target lacks these interfaces. This does not cover
+WSL or a patched port. `release.voice-member` is a separate archive check:
+even on a permitted target, an extra helper is outside the member allowlist.
+
+## Four open questions
 
 | Unreviewed ID | What the narrower rows establish, and where they stop |
 | --- | --- |
@@ -87,7 +96,14 @@ authorization. No assumed service response establishes model truth.
 | `route.catalog` | Gateway routing, discovery, deployment formatting, image substitution and stream-option retry are local operations, not per-deployment compatibility. |
 | `scope.reconnect` | Grant checks, alias reuse, relay replacement and retained writes do not guarantee desktop delivery across concurrent switches or restarts. |
 | `voice.multi` | Manifest edges, separate lint requests and helper backend options do not establish that a combined native build links or runs. |
-| `install.windows` | Rejecting an unlisted archive host is not a native checkout installer guard. |
+
+Three narrower positive decisions concern local handling, not eventual success:
+
+* `external.interrupt` attempts cancellation but does not wait for confirmation.
+* `route.gateway-image-limit` can announce a retry after image removal even
+  when no step remains to send it.
+* `scope.closed-current` can still attempt an already queued End on the
+  current output. Closing the tap does not flush the queue.
 
 For Antigravity, `external.no-id` covers only a prompt deadline refresh. An
 absent ID differs from JSON null. For ID-bearing requests, session equality at
@@ -124,7 +140,7 @@ The fixed family digests bind all fields and the text of **every** cited range.
 The checker never updates pins. Review changed source, anchors, classifications
 and required IDs before separately changing the affected constants.
 
-`--probe` expects the exact diagnostic for each of 83 in-memory mutations,
+`--probe` expects the exact diagnostic for each of 88 in-memory mutations,
 including both promotions of each open question, altered delegation, and source
 changes that leave primary markers intact. It clears mutated source caches and
 rechecks the original rows. Uncited callees and new entry points can still

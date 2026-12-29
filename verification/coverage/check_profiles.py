@@ -30,18 +30,18 @@ REQUIRED = {
     'editor': ('native agent inactive chat sigil mcp', 'no-optin chat-mcp flag chat-bash sse replaced busy lease capacity', ''),
     'route': (
         'responses plan codex chat messages gateway vertex-chat vertex-claude minimal copilot websocket '
-        'gateway-list deploy-map deploy-shadow deploy-fallback gateway-image gateway-stream gateway-buffered',
+        'gateway-list deploy-map deploy-shadow deploy-fallback gateway-image gateway-stream gateway-buffered gateway-image-limit',
         'codex-key vertex-off vertex-base vertex-protocol vertex-list copilot-base copilot-options other changed '
         'gateway-place gateway-hidden gateway-reuse',
         'catalog'),
     'external': (
-        'agy allow-once no-id keep advertised',
+        'agy allow-once no-id keep advertised interrupt',
         'restricted input login deny-once cancel-once inactive duplicate-option '
         'method persistent only-deny bad-title local-tools unadvertised queue-full bad-session',
         'permissions'),
     'scope': (
         'saved chat agent alias-resume alias-gap alias-append alias-replace repair reopen retap relay-restore '
-        'relay-detach end-loss',
+        'relay-detach end-loss closed-current',
         'trust display local flags native alias-zero alias-busy alias-full agent-switch closed closed-pair tap-mismatch',
         'reconnect'),
     'voice': (
@@ -50,8 +50,8 @@ REQUIRED = {
         'multi'),
     'offline': ('inspect script loop compact', 'stdin invalid mixed directory command entry steering', ''),
     'bench': ('offline history rehearsal live harbor', 'planned live-guard harbor-reuse', ''),
-    'install': ('checkout mac linux', 'glibc intel', 'windows'),
-    'release': ('linux mac review', 'other signed-linux flags draft approval', ''),
+    'install': ('checkout mac linux', 'glibc intel windows', ''),
+    'release': ('linux mac review', 'other signed-linux flags draft approval voice-member', ''),
 }
 STATUS = {f'{family}.{name}': status for family, groups in REQUIRED.items()
           for status, group in zip(('supported', 'rejected', 'unreviewed'), groups, strict=True)
@@ -62,15 +62,15 @@ ASSUMPTIONS = set('agy apple audio brew ci containers desktop editor fixture goo
 PINS = {
     'bench': 'abff85d441ff345143d879da01247a010c3db3273baf434d564e130d4312b47e',
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
-    'external': '90e876d2e26d5557d08a6d1ccd8d9b531d8fc1982f1d244a0765e091e8d03089',
-    'install': '04656358afd090046bdc3746e805d3e8406f5c18041a06ab216503413b3b0faa',
+    'external': '74d389ce1b5bcf799ccdfa0a518be2015020e0c4433ee2838ed210f3eb657116',
+    'install': '4bdafd36aa5eae6000475aca2edfb5b74677f5fbbd7601bbe0ace71d21e7efac',
     'native': 'e4535a8ccac79398da3ce1aa02af4976be942cf189352362ebcd38da413afc03',
     'offline': 'd4518a119816e3dc2cc88a5e83cf1a56dd7b7c220eb189ab5c1204321e52bc38',
-    'release': '08deb134b7693c5fc559e06970cbcf4dc5d330627ec94889538e30fdf1e1bcc9',
-    'route': '6b6fb1aa12f93662f8b97cd1d1fe8609afb66b2e4ead8711632331b0d48139e4',
-    'scope': 'dc3a4772e5d0addb1a835a2d8f559a059cde42f6ad9e4ae40f25263504c30056',
+    'release': 'cebfb6aba70010338eb966983878fc7500d9b49efde2098fd2ce5fd5443b292a',
+    'route': 'd8d72c205ca6a14be7a2563aa0e6d753793a5d62d52faae659e6c178e694644a',
+    'scope': '7b9725cc74006bdc061e80b9806bc9246faace0d94d9dcf5adf8d631bc688177',
     'sigil': '83d643b5dbd0dd2de3cd7830910c890c64debb1c3e6b26f7dc2827ab86cb8715',
-    'voice': '371b250762560bd46040927bb299c39a0810c628a48362dc5e68e18e2869e22b',
+    'voice': '2ad04027bec403a336e1039256b36bfac162c1e205f020bd90d84067c54db86e',
 }
 
 
@@ -204,6 +204,13 @@ def probes(lines):
         ('scope.closed-pair', 'status', 'supported', 'wrong classification: scope.closed-pair'),
         ('scope.end-loss', 'status', 'rejected', 'wrong classification: scope.end-loss'),
         ('voice.multi-map', 'status', 'unreviewed', 'wrong classification: voice.multi-map'),
+        ('install.windows', 'status', 'supported', 'wrong classification: install.windows'),
+        ('install.windows', 'status', 'unreviewed', 'wrong classification: install.windows'),
+        ('install.windows', 'outcome', 'Make rejects the host', 'review drift: install'),
+        ('release.voice-member', 'status', 'supported', 'wrong classification: release.voice-member'),
+        ('external.interrupt', 'outcome', 'Confirmed external cancellation', 'review drift: external'),
+        ('route.gateway-image-limit', 'outcome', 'Retry reached the gateway', 'review drift: route'),
+        ('scope.closed-current', 'outcome', 'Closed flag prevents the write', 'review drift: scope'),
         # Crossing the delegation boundary in either direction must fail before hashing.
         ('external.allow-once', 'permission', 'bash', 'wrong delegation boundary: external.allow-once'),
         ('external.advertised', 'controller', 'native', 'wrong delegation boundary: external.advertised'),
