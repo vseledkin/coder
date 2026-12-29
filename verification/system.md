@@ -531,6 +531,42 @@ Scope: separate roots and single writers, ordered attempts, atomic successful re
 
 `goal::goal_quote_boundary` records `goalQuoteBoundary.json`: engine, quote, first estimate, sends, saved calls, goal units, final subtotal, extra protection and completion bit. Money in this receipt is in microdollars; the ledger uses nanodollars. This is a final-response fixture, not a proof of floating-point conversion or physical retry billing.
 
+### When the price of output changes the decision
+
+Keeping a 513-token request with 384 measured reads costs less **for input**
+than resetting to 512 cold tokens: 3,348 versus 5,120 microdollars. But
+only the longer request crosses the tariff threshold. With 100 output
+tokens per request, changing its output rate alone can reverse the decision.
+[TierCrossing](Coder/TierCrossing.lean) prices the first request and fully
+warm later calls separately. Here are sums in microdollars over the same
+three possible counts of later calls (0, 1 and 7):
+
+| Long output rate | Keep | Reset | Sum of positive reset losses | Reset wins, weights 0 / 1 |
+|---:|---:|---:|---:|---|
+| 40 | 62,252 | 63,456 | 3,030 | no / no |
+| 60 | 84,252 | 63,456 | 0 | yes / yes |
+
+`reversal` checks both decisions. `horizons` separates this sampled comparison
+from the native economic policy: that policy uses only seven later calls and
+resets in **both** cases. Fully warm later calls are a forecast, not a cache
+guarantee. `usage::checkpoint_tests::tier_crossing` records `tierCrossing.json`:
+six samples and four paired decisions (94 fields, money in picodollars).
+The split samples use 20 short and 5 extended writes. At 511, 512 and 513
+input tokens the respective charges are 1,824, 1,834 and 3,648 microdollars.
+No live catalog or general floating-point equivalence is assumed.
+
+[Accounting](Coder/Accounting.lean) rejects impossible write durations before
+adding cached tokens. Missing rates instead preserve valid measured counts.
+A missing read count and measured zero can yield the same ledger cost but
+only the latter supports a measured projection. `switchPrices.json` checks
+this distinction at a configured route change. It compares two cumulative
+costs, the final admission bit and both journal usage rows: each has one
+output token at zero price and no measured reads. `migration_agrees` proves
+why an input-only subtotal happened to agree; it cannot justify discarding
+those fields. `VerifyUsage` separately checks every supplied numeric row via
+`ProviderCache.checked`; two wrong prices that cancel must still fail. The
+adapter does not independently choose the catalog rates.
+
 ## Summary retries and recovery
 
 [SummaryAttempts](Coder/System/SummaryAttempts.lean) starts **after** [the session](../src/session/billing.rs) saves one automatic compaction intent. Physical transport invocations have consecutive ordinals under the same billing ID, timestamp and prompt fingerprint. A retry needs both transport advice and a safe billing classification (`unsent` or `rejected`) plus room in the supplied retry budget. [The transport](../src/transport.rs) applies this extra ambiguity check to summaries, **not** to every ordinary request.

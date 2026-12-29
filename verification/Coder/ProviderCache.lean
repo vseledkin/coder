@@ -50,11 +50,19 @@ namespace Coder.ProviderCache
   have ok : Pricing.Valid ⟨n,h,0,0⟩ := by simp [Pricing.Valid, valid]
   simp [quote, Pricing.estimate, Pricing.valid_split _ ok, Pricing.approved, guard, bill]
 
-@[coder_level 0] theorem balance (n h plain read : Nat) (valid : h ≤ n) (discount : read ≤ plain) :
-    bill n h plain read + h * (plain - read) = n * plain := by
-  unfold bill
+-- The closed form is algebra, not a price for an invalid split. Derive
+-- the discount identity from the kernel and only then specialize to bill.
+@[coder_level 0] theorem quote_balance (n h plain read : Nat) (valid : h ≤ n) (discount : read ≤ plain) :
+    (quote n h 0 0 0 [plain,read,0,0,0]).map (· + h * (plain - read)) = some (n * plain) := by
+  have ok : Pricing.Valid ⟨n,h,0,0⟩ := by simp [Pricing.Valid, valid]
+  simp [quote, Pricing.estimate, Pricing.valid_split _ ok, Pricing.approved, guard]
   rw [Nat.add_assoc, ← Nat.mul_add, Nat.add_sub_of_le discount, ← Nat.add_mul,
       Nat.sub_add_cancel valid]
+
+@[coder_level 0] theorem balance (n h plain read : Nat) (valid : h ≤ n) (discount : read ≤ plain) :
+    bill n h plain read + h * (plain - read) = n * plain := by
+  simpa only [pricing_agrees n h plain read valid, Option.map_some, Option.some.injEq] using
+    quote_balance n h plain read valid discount
 
 -- Fixed tier, projected input shorter by d, projected cache reads reduced by l.
 -- Extra cost includes any additional output, writes or downstream recovery.
@@ -93,9 +101,7 @@ namespace Coder.ProviderCache
     quote 5000 0 0 0 0 [10,1,0,0,0] = some 50000 ∧
     quote 10000 9000 1000 200 50 [10,1,12,20,40] = some 24600 := by decide
 
-end Coder.ProviderCache
 
-namespace Coder.ProviderCache
 -- Conformance scenarios: lose, win, tie, unknown rates, an explicit write,
 -- and a price tier reduction. Rates supplied separately for each request.
 @[coder_level 1] def compare (n h w after : Nat) (rates next : List Int) :=
@@ -170,7 +176,38 @@ def cheaper (baseline candidate : List Request) := rewrite (total baseline) (tot
 -- discount on 9000 reads at 10 vs 1. No price rounding is needed here.
 @[coder_level 0] theorem warm_guard (n d : Nat) (big : 9000 ≤ n) (small : d ≤ 8100) :
     ¬ bill (n-d) 0 10 1 < bill n 9000 10 1 := by
-  simpa [bill] using (show ¬ (n-d)*10 < (n-9000)*10 + 9000*1 by omega)
+  have eq := break_even n 9000 d 9000 10 1 0 big (by omega) (by decide) (by omega) (by decide)
+  simp only [Nat.sub_self, Nat.add_zero] at eq
+  omega
+
+-- Only use the algebraic comparisons as price tests after validating both
+-- splits. Extra is a supplied charge in the same units, not a token count.
+@[coder_level 1] theorem quote_break_even (n h d l plain read extra : Nat)
+    (a : h ≤ n) (b : h - l ≤ n - d) (c : l ≤ h) (e : d ≤ n) (r : read ≤ plain) :
+    rewrite (quote n h 0 0 0 [plain,read,0,0,0])
+      ((quote (n-d) (h-l) 0 0 0 [plain,read,0,0,0]).map (· + extra)) = true ↔
+      l * (plain-read) + extra < d * plain := by
+  rw [pricing_agrees _ _ _ _ a, pricing_agrees _ _ _ _ b]
+  simpa [rewrite] using break_even n h d l plain read extra a b c e r
+
+@[coder_level 1] theorem quote_worst_case (n h d plain read hits : Nat)
+    (old : h ≤ n) (removed : d ≤ n) (valid : hits ≤ n-d) (discount : read ≤ plain)
+    (win : forecast n (some h) 0 (n-d) [plain,read,0,0,0] [plain,read,0,0,0] = true) :
+    d + (n-d) = n ∧ rewrite (quote n h 0 0 0 [plain,read,0,0,0])
+      (quote (n-d) hits 0 0 0 [plain,read,0,0,0]) = true := by
+  refine ⟨by omega, ?_⟩
+  simp [forecast,compare,pricing_agrees _ _ _ _ old,pricing_agrees _ _ _ _ (Nat.zero_le (n-d)),
+    rewrite] at win
+  rw [pricing_agrees _ _ _ _ old, pricing_agrees _ _ _ _ valid]
+  simpa [rewrite] using worst_case n h d plain read hits valid discount win
+
+@[coder_level 1] theorem keep_warm (n d : Nat) (big : 9000 ≤ n) (small : d ≤ 8100) :
+    forecast n (some 9000) 0 (n-d) [10,1,0,0,0] [10,1,0,0,0] = false := by
+  have was := pricing_agrees n 9000 10 1 big
+  have now := pricing_agrees (n-d) 0 10 1 (Nat.zero_le _)
+  change quote n 9000 0 0 0 [10,1,0,0,0] = some (bill n 9000 10 1) at was
+  change quote (n-d) 0 0 0 0 [10,1,0,0,0] = some (bill (n-d) 0 10 1) at now
+  simp [forecast,compare,was,now,rewrite,warm_guard n d big small]
 
 @[coder_level 1] def wire := [some 9000,some 0,none].map fun h =>
   let replace := forecast 10000 h 0 9300 [10,1,0,0,0] [10,1,0,0,0]
@@ -194,4 +231,66 @@ namespace Coder.ProviderCache
 
 @[coder_level 0] theorem flat_agrees (n h rate : Nat) (ok : h ≤ n) : flat n h rate = some (n * rate) := by
   simpa [flat, quote] using Pricing.flat_rate ⟨n,h,0,0⟩ 0 rate (by simp [Pricing.Valid, ok])
+
+/-- The billing meter uses a zero-read estimate when telemetry is absent.
+Keep the original request for cache decisions: `charge` still needs evidence. -/
+@[coder_level 1] def meter (q : Request) :=
+  quote q.input (q.reads.getD 0) q.writes q.extended q.output q.rates
+
+@[coder_level 1] theorem measured_meter (q : Request) (measured : q.reads.isSome = true) :
+    meter q = charge q := by
+  cases h : q.reads <;> simp_all [charge,meter]
+
+@[coder_level 1] theorem unmeasured_meter (q : Request) (absent : q.reads = none) :
+    charge q = none ∧ meter q = charge {q with reads := some 0} := by
+  simp [charge,meter,absent]
+
+/-- Even with separate write durations, only the unassigned (non-write)
+input can move between plain and read. No estimate of the hit rate needed. -/
+@[coder_level 0] theorem equal_reads (n h w e out p s t o : Nat)
+    (valid : Pricing.Valid ⟨n,h,w,e⟩) :
+    quote n h w e out [p,p,s,t,o] = quote n 0 w e out [p,p,s,t,o] := by
+  have zero : Pricing.Valid ⟨n,0,w,e⟩ := by simp only [Pricing.Valid] at *; omega
+  simp [quote, Pricing.estimate, Pricing.valid_split _ valid, Pricing.valid_split _ zero,
+    Pricing.approved, guard]
+  rw [← Nat.add_assoc, ← Nat.add_mul, show n - h - w + h = n - w by simp only [Pricing.Valid] at valid; omega]
+
+/-- An append keeps the old prefix eligible for at most its own length.
+Given a measured hit count under that bound and writes confined to the new
+suffix, both quotes are defined. The difference is the read discount alone:
+no assumption that every eligible token hit, or that writes are free. -/
+@[coder_level 2] theorem append_discount (prefixTokens suffix : List Nat) (scope live : Bool)
+    (minimum block h w e out p r s t o : Nat)
+    (hits : h ≤ eligible scope live minimum block (common prefixTokens (prefixTokens ++ suffix)))
+    (writes : w ≤ suffix.length) (extended : e ≤ w) (discount : r ≤ p) :
+    let n := (prefixTokens ++ suffix).length
+    let rates : List Int := [p,r,s,t,o]
+    ∃ paid, charge ⟨n,some h,w,e,out,rates⟩ = some paid ∧
+      charge ⟨n,some 0,w,e,out,rates⟩ = some (paid + h * (p-r)) := by
+  rw [append_only] at hits
+  have bound := Nat.le_trans hits (eligibility_bound scope live minimum block prefixTokens.length)
+  have warm : Pricing.Valid ⟨prefixTokens.length + suffix.length,h,w,e⟩ := by
+    simp only [Pricing.Valid]; omega
+  have coldSplit : Pricing.Valid ⟨prefixTokens.length + suffix.length,0,w,e⟩ := by
+    simp only [Pricing.Valid]; omega
+  let n := (prefixTokens ++ suffix).length
+  let rates : List Int := [p,r,s,t,o]
+  change ∃ paid, quote n h w e out rates = some paid ∧
+    quote n 0 w e out rates = some (paid + h * (p-r))
+  simp [quote, Pricing.estimate, n, rates, Pricing.valid_split _ warm,
+    Pricing.valid_split _ coldSplit, Pricing.approved, guard]
+  have exactCost : (prefixTokens.length + suffix.length - h - w) * p + h * r + h * (p-r) =
+      (prefixTokens.length + suffix.length - w) * p := by
+    rw [Nat.add_assoc, ← Nat.mul_add, Nat.add_sub_of_le discount, ← Nat.add_mul]
+    congr 1; omega
+  omega
+
+/-- Per-row check for the numeric journal adapter. A later row may not
+compensate for a wrong amount. Invalid price and valid mismatch differ. -/
+@[coder_level 1] def checkRow (q : Request) (expected : Nat) : Option Bool :=
+  (charge q).map (· == expected)
+
+@[coder_level 1] theorem checked (q : Request) (expected : Nat) :
+    checkRow q expected = some true ↔ charge q = some expected := by
+  cases h : charge q <;> simp [checkRow,h]
 end Coder.ProviderCache

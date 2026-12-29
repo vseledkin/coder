@@ -270,6 +270,21 @@ if printf '10000 9000 0 0 0 10 1 0 0 0 100000\n' | lake env lean --run VerifyUsa
     echo 'Expected Lean to reject a cache-blind journal price' >&2
     exit 1
 fi
+printf '%s\n' '512 384 25 5 2 10 1 12 20 40 1834' '513 384 25 5 2 20 2 24 40 60 3648' |
+    lake env lean --run VerifyUsage.lean > "$dir/cache-tiers.txt"
+grep -qx '2 5482' "$dir/cache-tiers.txt"
+if printf '%s\n' '512 384 25 5 2 10 1 12 20 40 1835' '513 384 25 5 2 20 2 24 40 60 3647' |
+    lake env lean --run VerifyUsage.lean > "$dir/cache-offset.log" 2>&1 ||
+    ! grep -q 'Per-request price mismatch' "$dir/cache-offset.log"; then
+    echo 'Expected Lean to reject offsetting price errors with the right sum' >&2
+    exit 1
+fi
+if printf '%s\n' '513 384 25 26 2 20 2 24 40 60 3648' |
+    lake env lean --run VerifyUsage.lean > "$dir/cache-duration.log" 2>&1 ||
+    ! grep -q 'Invalid cache partition or price' "$dir/cache-duration.log"; then
+    echo 'Expected Lean to reject a write duration beyond the total' >&2
+    exit 1
+fi
 lake env python3 -B contract_probe.py > "$dir/contract-controls.log" ||
     { cat "$dir/contract-controls.log"; exit 1; }
 python3 -B control_probe.py > "$dir/controlPool.json"
@@ -2789,6 +2804,36 @@ reject_changed_observation delayedGoal 'pausing before fresh consent' 's/\[3,2,1
 reject_changed_observation delayedGoal 'claiming pause on rejection' 's/\[3,2,1,1,3,0,0,1,1,2,3,5,1,1,2,5,21121,5,5,0,1,5,3,/[3,2,1,1,3,0,0,1,1,2,3,5,1,1,2,5,21121,5,5,0,1,5,2,/'
 reject_changed_observation delayedGoal 'forgetting the final pause' 's/\[3,2,1,1,3,0,0,1,1,2,3,5,1,1,2,5,21121,5,5,0,1,5,3,1,4,/[3,2,1,1,3,0,0,1,1,2,3,5,1,1,2,5,21121,5,5,0,1,5,3,1,5,/'
 reject_changed_observation delayedGoal 'losing a worker exit' 's/\[3,2,1,1,3,0,0,1,1,2,3,5,1,1,2,5,21121,5,5,0,1,5,3,1,4,1,2,1,1,2,1,2\]/[3,2,1,1,3,0,0,1,1,2,3,5,1,1,2,5,21121,5,5,0,1,5,3,1,4,1,2,1,1,2,1,1]/'
+reject_changed_observation tierCrossing 'charging all writes at the short rate' 's/\[511,1,1,384,25,1,1824000000\]/[511,1,1,384,25,1,1784000000]/'
+reject_changed_observation tierCrossing 'switching tiers at equality' 's/\[512,1,1,384,25,1,1834000000\]/[512,1,1,384,25,1,3628000000]/'
+reject_changed_observation tierCrossing 'ignoring the long tariff' 's/\[513,1,1,384,25,1,3648000000\]/[513,1,1,384,25,1,1844000000]/'
+reject_changed_observation tierCrossing 'forgetting measured reads' 's/\[513,1,1,384,/[513,1,1,0,/'
+reject_changed_observation tierCrossing 'omitting extended writes from total writes' 's/\[513,1,1,384,25,/[513,1,1,384,20,/'
+reject_changed_observation tierCrossing 'inventing a read observation' 's/\[511,1,0,0,/[511,1,1,0,/'
+reject_changed_observation tierCrossing 'waiving the unmeasured bill' 's/\[511,1,0,0,0,1,5190000000\]/[511,1,0,0,0,1,0]/'
+reject_changed_observation tierCrossing 'erasing measured zero' 's/\[511,1,1,0,/[511,1,0,0,/'
+reject_changed_observation tierCrossing 'accepting the invalid duration split' 's/\[513,0,0,0,/[513,1,0,0,/'
+reject_changed_observation tierCrossing 'billing a malformed sample' 's/\[513,0,0,0,0,0,/[513,0,0,0,0,1,/'
+reject_changed_observation tierCrossing 'changing input costs with output rates' 's/\[60,100,3348000000,/[60,100,5348000000,/'
+reject_changed_observation tierCrossing 'using the long input tier on reset' 's/\[60,100,3348000000,5120000000,/[60,100,3348000000,10240000000,/'
+reject_changed_observation tierCrossing 'ignoring the first output premium' 's/\[60,100,3348000000,5120000000,9348000000,/[60,100,3348000000,5120000000,7348000000,/'
+reject_changed_observation tierCrossing 'missing the later output premium' 's/\[60,100,3348000000,5120000000,9348000000,7026000000,/[60,100,3348000000,5120000000,9348000000,5026000000,/'
+reject_changed_observation tierCrossing 'applying the premium below threshold' 's/\[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,/[60,100,3348000000,5120000000,9348000000,7026000000,11120000000,/'
+reject_changed_observation tierCrossing 'keeping reset cold forever' 's/\[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,/[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,9120000000,/'
+reject_changed_observation tierCrossing 'dropping the last tail' 's/\[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,84252000000,/[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,25722000000,/'
+reject_changed_observation tierCrossing 'replacing paid reset with free reset' 's/\[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,84252000000,63456000000,/[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,84252000000,0,/'
+reject_changed_observation tierCrossing 'zeroing downside before crossing' 's/\[40,100,3348000000,5120000000,7348000000,5026000000,9120000000,4512000000,62252000000,63456000000,3030000000,/[40,100,3348000000,5120000000,7348000000,5026000000,9120000000,4512000000,62252000000,63456000000,0,/'
+reject_changed_observation tierCrossing 'preserving stale downside' 's/\[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,84252000000,63456000000,0,/[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,84252000000,63456000000,3030000000,/'
+reject_changed_observation tierCrossing 'authorizing reset before crossing' 's/\[40,100,3348000000,5120000000,7348000000,5026000000,9120000000,4512000000,62252000000,63456000000,3030000000,0,/[40,100,3348000000,5120000000,7348000000,5026000000,9120000000,4512000000,62252000000,63456000000,3030000000,1,/'
+reject_changed_observation tierCrossing 'refusing reset after crossing' 's/\[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,84252000000,63456000000,0,1,/[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,84252000000,63456000000,0,0,/'
+reject_changed_observation tierCrossing 'overriding the paired-risk win' 's/\[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,84252000000,63456000000,0,1,1\]/[60,100,3348000000,5120000000,9348000000,7026000000,9120000000,4512000000,84252000000,63456000000,0,1,0]/'
+reject_changed_observation switchPrices 'repricing the first charge' 's/\[1000000000,1001000000000,/[1000000000000,1001000000000,/'
+reject_changed_observation switchPrices 'waiving the second charge' 's/\[1000000000,1001000000000,/[1000000000,1000000000,/'
+reject_changed_observation switchPrices 'allowing work past the cap' 's/\[1000000000,1001000000000,0\]/[1000000000,1001000000000,1]/'
+reject_changed_observation switchPrices 'losing an output at zero price' 's/\[1000,1,/[1000,0,/'
+reject_changed_observation switchPrices 'inventing measured reads before migration' 's/\[1000,1,0,/[1000,1,1,/'
+reject_changed_observation switchPrices 'inventing measured reads after migration' 's/\[1000,1,0,0,0\],\[1000,1,0,/[1000,1,0,0,0],[1000,1,1,/'
+reject_changed_observation switchPrices 'creating a write at migration' 's/\[1000,1,0,0,0\],\[1000,1,0,0,0\]/[1000,1,0,0,0],[1000,1,0,0,1]/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

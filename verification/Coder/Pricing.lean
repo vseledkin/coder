@@ -11,6 +11,13 @@ namespace Coder.Pricing
     charge := ((estimate counts out rates).or quote).map (· * 1000),
     quote := quote.getD 0 * 1000 }
 
+-- Counts carry a measured (or separately normalized) read count. This
+-- equality retains rejection, provider fallback and the units conversion.
+@[coder_level 1] theorem measured_call (c : Counts) (out : Nat) (rates : List Int) (q : Option Nat) :
+    (call (some c) out rates q).charge =
+      ((ProviderCache.charge ⟨c.input,some c.cached,c.written,c.extended,out,rates⟩).or q).map
+        (· * 1000) := rfl
+
 @[coder_level 1] theorem quote_survives (counts : Option Counts) (out : Nat) (rates : List Int) (q : Nat)
     (h : estimate counts out rates = none) :
     (call counts out rates (some q)).charge = some (q * 1000) := by

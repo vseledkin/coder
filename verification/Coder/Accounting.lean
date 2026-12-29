@@ -245,4 +245,43 @@ def views (m : Evidence) : List Nat :=
 @[coder_level 0] def reject (f : Field) (m : Evidence) : Evidence :=
   fun k => if k = f then some false else m k
 
+
+-- Supplied rates here are nanodollars/token, not Pricing.call's microdollars.
+@[coder_level 1] def metered (q : ProviderCache.Request) : Call :=
+  let counts : Pricing.Counts := ⟨q.input,q.reads.getD 0,q.writes,q.extended⟩
+  let counted := (Pricing.split counts).isSome
+  {input := q.input, cached := if counted then counts.cached else 0, output := q.output,
+    counted, charge := ProviderCache.meter q}
+
+-- A bad partition cannot contribute phantom reads, whereas a missing
+-- tariff does not erase valid measured usage. Neither supplies a charge.
+@[coder_level 2] theorem invalid_meter (s : Ledger) (q : ProviderCache.Request)
+    (bad : ¬ Pricing.Valid ⟨q.input,q.reads.getD 0,q.writes,q.extended⟩) :
+    let t := record s (metered q)
+    t.input = s.input + q.input ∧ t.output = s.output + q.output ∧ t.cached = s.cached ∧
+    t.complete = false ∧ t.priced = false ∧ t.cost = s.cost := by
+  simp [metered,record,ProviderCache.meter,ProviderCache.quote,Pricing.bad_counts _ _ _ bad,
+    Pricing.invalid _ bad]
+
+@[coder_level 2] theorem missing_rates (s : Ledger) (q : ProviderCache.Request)
+    (valid : Pricing.Valid ⟨q.input,q.reads.getD 0,q.writes,q.extended⟩) (absent : q.rates = []) :
+    let t := record s (metered q)
+    t.cached = s.cached + q.reads.getD 0 ∧ t.complete = s.complete ∧
+    t.priced = false ∧ t.cost = s.cost := by
+  simp [metered,record,ProviderCache.meter,ProviderCache.quote,Pricing.estimate,
+    Pricing.valid_split _ valid,absent,guard]
+  rfl
+
+@[coder_level 2] theorem split_control (s : Ledger) :
+    let bad := metered ⟨513,some 384,25,26,2,[20,2,24,40,60]⟩
+    let unknown := metered ⟨513,some 384,25,5,2,[]⟩
+    (record s bad).cached = s.cached ∧ (record s unknown).cached = s.cached + 384 ∧
+    bad.counted = false ∧ unknown.counted = true ∧ bad.charge = none ∧ unknown.charge = none := by
+  exact ⟨Nat.add_zero _,rfl,rfl,rfl,rfl,rfl⟩
+
+@[coder_level 2] theorem rounded_unmeasured :
+    let sample : ProviderCache.Request := ⟨3,none,0,0,0,[100,10,125,250,500]⟩
+    let next := record {} (metered sample)
+    ProviderCache.charge sample = none ∧ (metered sample).charge = some 300 ∧
+    next.cost = 0 ∧ next.extra = 300 ∧ next.priced = true := by decide
 end Coder.Accounting

@@ -18,7 +18,10 @@ Coder.Accounting.harborRow	L0	definition	uniform	Encodes given stop, ledger and 
 Coder.Accounting.history_counts	L2	theorem	uniform	Relates saved-field validation after a recording history to every prior token-count decision.
 Coder.Accounting.history_price	L2	theorem	uniform	Relates saved-field validation after a recording history to availability of all prior charges.
 Coder.Accounting.independent	L1	theorem	uniform	One quoted but uncounted update hides token input without hiding known cost.
+Coder.Accounting.invalid_meter	L2	theorem	integration	Reject malformed splits before recording reads while retaining input and output subtotals.
 Coder.Accounting.legacy	L0	definition	uniform	Fixed evidence lookup with absent old-format flags and extra field.
+Coder.Accounting.metered	L1	definition	integration	Apply validated counts and nanodollar tariff to a single supplied request without inventing a read observation.
+Coder.Accounting.missing_rates	L2	theorem	integration	Preserve previously counted and measured reads even when no price can be determined.
 Coder.Accounting.optional	L1	definition	uniform	Classifies which fields may be absent under the compatibility rule.
 Coder.Accounting.priceFields	L0	definition	uniform	Enumerates the known-price flag and cost and extra keys needed for price evidence.
 Coder.Accounting.pricedCall	L1	definition	uniform	Forms one counted call by applying a fixed provider tariff to supplied token counts.
@@ -31,10 +34,12 @@ Coder.Accounting.rejected_field	L1	theorem	uniform	Shows explicit rejection cann
 Coder.Accounting.render	L0	definition	uniform	Joins rendered field checks into a named Rust function body.
 Coder.Accounting.required_field	L1	theorem	uniform	Shows a missing required field fails validation on a nonempty record.
 Coder.Accounting.rounded	L0	definition	uniform	Computes the nearest thousand with a parity test at the midpoint.
+Coder.Accounting.rounded_unmeasured	L2	theorem	integration	Retain a sub-microdollar estimate in the ledger even though projected cache cost lacks evidence.
 Coder.Accounting.roundtrip	L1	theorem	uniform	Checks that field validation recovers both flags from a single saved ledger.
 Coder.Accounting.row	L0	definition	uniform	Serializes one ledger to eight numbers without interpreting them.
 Coder.Accounting.saved	L0	definition	uniform	Projects completeness and price flags into the saved evidence representation.
 Coder.Accounting.source	L0	definition	uniform	Concatenates amount-checking text and the two generated validation functions without executing them.
+Coder.Accounting.split_control	L2	theorem	integration	Compare an invalid extended write with an unpriced valid split against an arbitrary prior ledger.
 Coder.Accounting.tokenFields	L0	definition	uniform	Enumerates the completeness flag and input and output keys needed for token evidence.
 Coder.Accounting.trials	L2	definition	uniform	Exercises a first posting, stop decision, conditional second posting and publication over accounting cases.
 Coder.Accounting.turn_stop	L1	theorem	uniform	Checks the exhausted-call branch in the absence of a spending cap.
@@ -992,6 +997,7 @@ Coder.Pricing.conserves	L0	theorem	uniform	Any successful split has four parts w
 Coder.Pricing.estimate	L0	definition	uniform	Computes one checked five-rate dot product from partitioned counts and output.
 Coder.Pricing.flat_rate	L0	theorem	uniform	Reduces equal-rate estimation to multiplying total tokens by the common rate.
 Coder.Pricing.invalid	L0	theorem	uniform	Violating the count inequalities makes the arithmetic split undefined.
+Coder.Pricing.measured_call	L1	theorem	integration	Relate call valuation to measured request pricing, retaining provider fallback and unit conversion.
 Coder.Pricing.no_discount	L0	theorem	uniform	A negative rate fails the estimator guard rather than offsetting other amounts.
 Coder.Pricing.observed	L3	definition	uniform	Applies capped spending to published ledger cost plus protection after pricing a call, separately reporting completeness.
 Coder.Pricing.partition	L0	theorem	uniform	Characterizes the checked split by its input inequalities and exact arithmetic components.
@@ -1078,6 +1084,7 @@ Coder.PromptReload.source	L0	definition	uniform	Instantiates rendering with the 
 Coder.PromptReload.substitutions	L0	theorem	uniform	Expands one fixed template and spells out the exact two resulting concatenations.
 Coder.PromptReload.template	L0	definition	uniform	Inserts the two known placeholders between three literal segments.
 Coder.ProviderCache.Request	L0	type	uniform	Raw token, optional read and rate fields for one request without evidence checks.
+Coder.ProviderCache.append_discount	L2	theorem	integration	Compose append eligibility, measured reads and disjoint suffix writes to relate two full request prices.
 Coder.ProviderCache.append_only	L0	theorem	uniform	Appending to one side leaves the whole original list as common prefix.
 Coder.ProviderCache.balance	L0	theorem	uniform	Rearranges the two-rate bill plus the cache discount into the full-price input amount.
 Coder.ProviderCache.bill	L0	definition	uniform	Calculates a two-rate input bill from total and cached counts.
@@ -1086,27 +1093,37 @@ Coder.ProviderCache.casesObserved	L1	definition	uniform	Exercises local comparis
 Coder.ProviderCache.charge	L1	definition	uniform	Requires an observed read value before computing a request quote.
 Coder.ProviderCache.cheaper	L2	definition	uniform	Applies strict rewrite eligibility to independently accumulated complete baseline and candidate lists.
 Coder.ProviderCache.cheaper_iff	L1	theorem	uniform	Only the strict known-amount decision is needed; both totals can be treated as opaque options.
+Coder.ProviderCache.checkRow	L1	definition	integration	Compare an individual numeric journal charge against the shared estimate, separating invalid from mismatch.
+Coder.ProviderCache.checked	L1	theorem	integration	Require both valid pricing and equality to accept a numeric journal row.
 Coder.ProviderCache.cold	L1	theorem	uniform	Checks conditions forcing zero eligibility including failed scope, expiry, short prefix and zero block size.
 Coder.ProviderCache.common	L0	definition	uniform	Computes only the length of an equal token prefix.
 Coder.ProviderCache.compare	L1	definition	uniform	Applies one rewrite rule to a warm quote and a cold alternative, refusing explicit writes.
 Coder.ProviderCache.decisions	L1	theorem	uniform	Checks exact decision bits from the six fixed comparison cases.
 Coder.ProviderCache.eligibility_bound	L0	theorem	uniform	Only division and multiplication rounding or the zero branch are needed for the numeric upper bound.
 Coder.ProviderCache.eligible	L1	definition	uniform	Gates block-rounded prefix length by scope, liveness and minimum length.
+Coder.ProviderCache.equal_reads	L0	theorem	integration	At equal rates redistribute input between plain tokens and reads without changing writes or output.
 Coder.ProviderCache.first_change	L0	theorem	uniform	Unequal next elements stop the common-length calculation exactly after the equal prefix.
 Coder.ProviderCache.flat	L0	definition	uniform	Supplies an equal rate for every token class of a single request.
 Coder.ProviderCache.flat_agrees	L0	theorem	uniform	Simplifies a valid flat-rate estimate to tokens times rate independently of the hit partition.
 Coder.ProviderCache.forecast	L1	definition	uniform	Combines evidence availability, non-growth and strict comparison in one forecast admission rule.
+Coder.ProviderCache.keep_warm	L1	theorem	integration	Refuse a projection when its input reduction cannot repay the measured read discount.
+Coder.ProviderCache.measured_meter	L1	theorem	integration	Equate billing and projection estimates when reads are supplied, retaining split and rate errors.
+Coder.ProviderCache.meter	L1	definition	integration	Apply the billing estimate for absent reads without changing the request used for planning.
 Coder.ProviderCache.missing_reads	L1	theorem	uniform	Uses the local missing-read veto and optional summation to invalidate any containing total.
 Coder.ProviderCache.output_delta	L0	theorem	uniform	Fixed partition and rates make the incremental cost exactly the additional output times its rate.
 Coder.ProviderCache.prepend	L0	theorem	uniform	A common prepended list adds its length to the original equal prefix.
 Coder.ProviderCache.pricing_agrees	L0	theorem	uniform	Reduces a zero-write zero-output estimate to the two-term bill by arithmetic partitioning.
 Coder.ProviderCache.quote	L0	definition	uniform	Packages supplied counts and rates for one arithmetic estimate without selecting a tariff or history.
+Coder.ProviderCache.quote_balance	L0	theorem	integration	Decompose a valid fixed-tier price into full input price less read discount.
+Coder.ProviderCache.quote_break_even	L1	theorem	integration	Require a strict improvement between validated fixed-tier quotes after lost reads and a supplied surcharge.
+Coder.ProviderCache.quote_worst_case	L1	theorem	integration	A cold candidate win extends to any valid candidate reads at that same discounted tier.
 Coder.ProviderCache.rewrite	L1	definition	uniform	Allows a change only on strict savings between two available amounts.
 Coder.ProviderCache.shorter_costs_more	L0	theorem	uniform	Evaluates three fixed cost calculations, including explicit writes, without a rewrite decision.
 Coder.ProviderCache.strict	L1	theorem	uniform	Expands true rewrite into existence of two known amounts and a strict inequality.
 Coder.ProviderCache.total	L1	definition	uniform	Aggregates supplied requests only when each individual charge is present.
 Coder.ProviderCache.total_append	L0	theorem	uniform	Distribution of optional mapping and summation over concatenation needs no pricing semantics.
 Coder.ProviderCache.unknown_not_cold	L1	theorem	uniform	The local forecast distinguishes omitted reads from an explicitly measured zero on the same input.
+Coder.ProviderCache.unmeasured_meter	L1	theorem	integration	Preserve an unknown planning quote despite estimating a ledger amount with zero reads.
 Coder.ProviderCache.warm_guard	L0	theorem	uniform	Fixed-rate arithmetic shows the allowed shrinkage cannot repay the lost read discount.
 Coder.ProviderCache.wire	L1	definition	uniform	Evaluates one forecast on measured warm, measured zero and missing read evidence.
 Coder.ProviderCache.worst_case	L0	theorem	uniform	A cold strict win survives valid discounted hits by the same price arithmetic.
@@ -1578,11 +1595,14 @@ Coder.SessionEconomics.destination_only	L2	theorem	confirmed	Relates changing a 
 Coder.SessionEconomics.display	L2	definition	confirmed	Computes notices from several billing histories and a fixed footer sample, not a terminal execution.
 Coder.SessionEconomics.duplicate_ignored	L2	theorem	confirmed	After successful acceptance the previous ticket cannot debit the resulting session a second time.
 Coder.SessionEconomics.durable	L0	definition	confirmed	Projects persistent fields by replacing only the transient batch with absence.
+Coder.SessionEconomics.equal_summary	L1	theorem	integration	Prove that the summary billing estimate is exact under every valid read split at equal rates.
 Coder.SessionEconomics.estimatedSummary	L2	definition	confirmed	Starts a batch, accepts a missing-read estimate and marks rate sensitivity without treating missing as measured zero.
 Coder.SessionEconomics.evidence	L0	definition	confirmed	Projects attempt, summary, removal, pricing and estimate fields to numeric observations.
 Coder.SessionEconomics.finish	L1	definition	confirmed	Records one installation and adds only the nonnegative decrease in context size.
 Coder.SessionEconomics.fits_footer	L0	theorem	lifecycle	A width inequality on natural numbers without a rendering or session transition.
 Coder.SessionEconomics.footerSamples	L0	definition	confirmed	Pads predefined label combinations at selected widths and serializes them with a fixed cost.
+Coder.SessionEconomics.footerState	L2	definition	integration	Construct the ledger state for the settled footer after two ordinary calls and a completed summary.
+Coder.SessionEconomics.footer_amount	L2	theorem	integration	Verify displayed cents, paid subtotal and measured read counts on the same session prefix.
 Coder.SessionEconomics.history_resume	L2	theorem	confirmed	Inserting save and reload at any split of a history preserves the final durable projection.
 Coder.SessionEconomics.installation_preserves_billing	L1	theorem	confirmed	The installation update leaves ordinary and summary spending and cache counts untouched.
 Coder.SessionEconomics.legacyLedger	L2	definition	confirmed	Carries a billed session through version-one load, upgrade and route change with history-label samples.
@@ -1593,12 +1613,15 @@ Coder.SessionEconomics.lower_bound	L0	theorem	lifecycle	Compares an integer quot
 Coder.SessionEconomics.measured	L0	theorem	lifecycle	Converts a valid pricing partition to measured counts and a subtraction identity, not a quote.
 Coder.SessionEconomics.merge	L0	definition	lifecycle	Adds three counter fields componentwise, without a session transition.
 Coder.SessionEconomics.migration	L3	definition	confirmed	Charges before and after a tariff switch and submits the cumulative result to independent spending admission.
+Coder.SessionEconomics.migrationRequest	L1	definition	integration	Preserve absent reads and one output token at a zero output price on a configured route.
+Coder.SessionEconomics.migration_agrees	L2	theorem	integration	Recover the flat input subtotal without assuming a measured hit count or omitting output.
 Coder.SessionEconomics.move	L1	definition	confirmed	Replaces only the current destination rate without recomputing prior spending.
 Coder.SessionEconomics.nearest	L0	theorem	lifecycle	Remainder and rounding error inequalities for a single fully measured ratio.
 Coder.SessionEconomics.no_overhead_credit	L0	theorem	lifecycle	Cancels a common additive term from truncated subtraction, not a cache savings proof.
 Coder.SessionEconomics.notice	L0	definition	confirmed	Rounds the optional batch amount to mills and encodes a fixed-format compaction label.
 Coder.SessionEconomics.old_attempt_ignored	L2	theorem	confirmed	Beginning another attempt makes the previous summary ticket ineffective on that later state.
 Coder.SessionEconomics.percent	L0	definition	lifecycle	Renders one ratio, including missing and threshold markers, as text.
+Coder.SessionEconomics.postMigration	L1	definition	integration	Add the configured-route meter estimate without discarding unknown past spending.
 Coder.SessionEconomics.preserves	L0	theorem	lifecycle	Proves the merge inequality by arithmetic; the conserved predicate is Counts.valid, not this theorem.
 Coder.SessionEconomics.price	L1	definition	confirmed	Chooses a tier from input size, quotes measured reads, writes and output, then scales the optional price.
 Coder.SessionEconomics.price_priority	L0	theorem	lifecycle	Bounds space occupied by the indicator under one width hypothesis.
@@ -1615,6 +1638,7 @@ Coder.SessionEconomics.separate	L0	theorem	lifecycle	Constructs a valid count tr
 Coder.SessionEconomics.snapshot	L0	definition	confirmed	Serializes ledger fields, scaled spending and the percentage string without updating the ledger.
 Coder.SessionEconomics.step	L1	definition	confirmed	Dispatches one ledger event to its local update, using save and load for the resume branch.
 Coder.SessionEconomics.summaryRecovery	L2	definition	confirmed	Compares first and repeated recovery of submitted and both already committed journal cases.
+Coder.SessionEconomics.summarySample	L1	definition	integration	Construct the lower-tier summary request with absent read evidence and explicit read price.
 Coder.SessionEconomics.tenths	L0	definition	lifecycle	Computes a scaled ratio with an optional rounding term, not a sequence of sessions.
 Coder.SessionEconomics.ticket	L0	definition	lifecycle	Projects two counters into a pair; ticket validity is checked by accept.
 Coder.SessionEconomics.trace	L2	definition	confirmed	Tracks tiered charges, installations, attempts and restart through successive session snapshots.
@@ -1622,6 +1646,7 @@ Coder.SessionEconomics.unknown_blocks	L1	theorem	confirmed	A matching summary wi
 Coder.SessionEconomics.unknown_persists	L2	theorem	confirmed	Once summary spending is unknown no event history in this machine restores a known amount.
 Coder.SessionEconomics.unpriced	L0	theorem	lifecycle	Unknown is absorbing on either side of the optional sum.
 Coder.SessionEconomics.upgrade_history	L2	theorem	confirmed	Relates every continuation from a valid migrated snapshot on another route to the original durable history.
+Coder.SessionEconomics.wholeCents	L0	definition	integration	Format supplied integer picodollars for exact cent samples without inventing a value on missing data.
 Coder.SessionFiles.Effects	L0	type	confirmed	Encodes five observable reopen outcomes without computing them.
 Coder.SessionFiles.Layout	L0	definition	confirmed	List encoding pairs each supplied path with its observed shape.
 Coder.SessionFiles.Role	L0	type	lifecycle	Encodes folder, input and log categories independently of the safety check.
@@ -9275,6 +9300,15 @@ Coder.Terminal.window	L1	definition	uniform	Local output-size priority selects t
 Coder.Terminal.window_fallback	L1	theorem	uniform	Absence of output geometry returns the supplied fallback unchanged.
 Coder.Terminal.writeNeeded	L0	definition	uniform	Compares a proposed frame with an optional prior frame by equality.
 Coder.Terminal.writes	L2	definition	uniform	Combines frame and cursor changes with cell and time accounting across consecutive draws.
+Coder.TierCrossing.branch	L1	definition	integration	Pair first demand and projected warm continuation for one input size.
+Coder.TierCrossing.comparison	L3	definition	integration	Compare both action branches over shared demand tails with input-only quotes and two risk decisions.
+Coder.TierCrossing.distinct	L2	theorem	integration	Preserve the distinction between missing reads, measured zero and invalid duration evidence through metering.
+Coder.TierCrossing.horizons	L3	theorem	integration	Contrast the fixed economic horizon with a sampled hybrid comparison over unchanged branches.
+Coder.TierCrossing.rates	L0	definition	integration	Select the supplied five rates on the strict input threshold.
+Coder.TierCrossing.request	L1	definition	integration	Assign the appropriate tier and all usage categories for one request.
+Coder.TierCrossing.reversal	L3	theorem	integration	Show that changing output price alone reverses paired checkpoint decisions at fixed input estimates.
+Coder.TierCrossing.sample	L2	definition	integration	Project telemetry and charge separately through split validation and meter estimation.
+Coder.TierCrossing.split_price	L1	theorem	integration	Price measured usage under the selected tariff, preserving invalid partitions.
 Coder.ToolResult.Block	L0	type	uniform	Tagged shape encoding for individual content blocks.
 Coder.ToolResult.Block.valid	L1	definition	uniform	One block validation rule checks text type and rejects malformed blocks.
 Coder.ToolResult.Content	L0	type	uniform	Encodes content alternatives including structured absence and malformed envelopes.
@@ -9868,6 +9902,7 @@ Coder.terminalPlayback	L2	definition	uniform	Tests fresh pairing after interrupt
 Coder.terminalSwitch	L2	definition	uniform	Follows declined, accepted and draft-bearing route transitions through their terminal observations.
 Coder.terminalThemes	L1	definition	uniform	Chooses initial palette and background query from saved mode and light background.
 Coder.thinkingFrames	L2	definition	uniform	Threads pending, heading, finish and retry events through the summary frame state.
+Coder.tierCrossing	L3	definition	integration	Export six metering samples and four paired policy comparisons under the two-tier catalog.
 Coder.timedNotes	L2	definition	uniform	Propagates progress state across observations and polls straddling the delivery time boundary.
 Coder.tls	L3	definition	uniform	Reports transport attempts and readiness together with agent calls on the same unanswered exchange; handshake bytes are fixed.
 Coder.toolGroups	L2	definition	uniform	Uses prior duplicate results and eligible boundaries to choose which scanned call groups survive.

@@ -418,6 +418,22 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/goal.rs::Goal::accept_stop", "-", "System.Goal.accepted", "delayedGoal"),
   ("src/console.rs::run", "-", "System.Goal.crossing", "delayedGoal"),
   ("src/console/goal.rs::Console < \\'_ >::goal", "-", "System.DelayedReplay.same_final", "delayedGoal"),
+  ("src/usage/pricing.rs::Input::read", "-", "TierCrossing.distinct", "tierCrossing"),
+  ("src/usage/pricing.rs::Input::estimate", "-", "TierCrossing.split_price", "tierCrossing"),
+  ("src/usage/pricing.rs::cache_quotes", "-", "TierCrossing.reversal", "tierCrossing"),
+  ("src/usage/pricing.rs::checkpoint_cost", "-", "TierCrossing.reversal", "tierCrossing"),
+  ("src/usage/checkpoint.rs::Score::compare", "-", "TierCrossing.reversal", "tierCrossing"),
+  ("src/usage/checkpoint.rs::Score::wins", "-", "TierCrossing.reversal", "tierCrossing"),
+  ("src/usage/pricing.rs::cache_sample", "-", "TierCrossing.distinct", "tierCrossing"),
+  ("src/usage/pricing.rs::Input::estimate", "-", "TierCrossing.split_price", "tierCrossing"),
+  ("src/usage/pricing.rs::cache_quotes", "-", "TierCrossing.reversal", "tierCrossing"),
+  ("src/usage/pricing.rs::checkpoint_cost", "-", "TierCrossing.reversal", "tierCrossing"),
+  ("src/usage/checkpoint.rs::Score::compare", "-", "TierCrossing.reversal", "tierCrossing"),
+  ("src/usage/checkpoint.rs::Score::wins", "-", "TierCrossing.reversal", "tierCrossing"),
+  ("src/usage/pricing.rs::rates", "-", "SessionEconomics.migration_agrees", "switchPrices"),
+  ("src/usage/pricing.rs::Input::bill", "-", "SessionEconomics.migration_agrees", "switchPrices"),
+  ("src/usage.rs::Meter::record", "-", "SessionEconomics.migration_agrees", "switchPrices"),
+  ("src/session.rs::Session::account", "-", "SessionEconomics.migration_agrees", "switchPrices"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

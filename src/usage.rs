@@ -595,4 +595,93 @@ mod checkpoint_tests {
         assert!(Score::compare(keep, max, &[u64::MAX; 2]).is_none());
         crate::receipts::observe("riskReplay.json", &rows);
     }
+
+    #[test]
+    fn tier_crossing() {
+        use super::{cache_quotes, cache_sample, checkpoint_cost};
+
+        let catalog = |long_output: u64| {
+            json!({
+                "long_above": 512,
+                "per_million": [10, 1, 12, 40],
+                "cache_write_12h": 0.000020,
+                "long": {
+                    "per_million": [20, 2, 24, long_output],
+                    "cache_write_12h": 0.000040
+                }
+            })
+        };
+        let mut rows: Vec<Vec<u64>> = Vec::new();
+        let prices = catalog(60);
+        for (n, cached, writes, extended, out) in [
+            (511, Some(384), 25, 5, 2),
+            (512, Some(384), 25, 5, 2),
+            (513, Some(384), 25, 5, 2),
+            (511, None, 0, 0, 2),
+            (511, Some(0), 0, 0, 2),
+            (513, Some(384), 25, 26, 2),
+        ] {
+            let mut usage = json!({
+                "input_tokens": n, "output_tokens": out,
+                "input_tokens_details": {
+                    "cache_write_tokens": writes,
+                    "cache_write_tokens_details": {"ttl_12h_tokens": extended}
+                }
+            });
+            if let Some(hits) = cached {
+                usage["input_tokens_details"]["cached_tokens"] = json!(hits);
+            }
+            let sample = cache_sample(&usage);
+            let (_, hits, written) = sample.unwrap_or_default();
+            let charge = Input::read(&usage, n)
+                .and_then(|input| input.estimate(&prices, out))
+                .map(|usd| {
+                    let pico = (usd * 1e12).round();
+                    assert!((0.0..(1u64 << 53) as f64).contains(&pico));
+                    pico as u64
+                });
+            assert_eq!(sample, (extended <= writes).then_some((n, cached, writes)));
+            assert_eq!(charge.is_some(), sample.is_some());
+            rows.push(vec![
+                n,
+                u64::from(sample.is_some()),
+                u64::from(hits.is_some()),
+                hits.unwrap_or_default(),
+                written,
+                u64::from(charge.is_some()),
+                charge.unwrap_or_default(),
+            ]);
+        }
+
+        for (long_output, out) in [(40, 0), (60, 0), (40, 100), (60, 100)] {
+            let prices = catalog(long_output);
+            let [input_keep, input_reset] = cache_quotes(&prices, 513, 384, 0, 512).unwrap();
+            let keep = checkpoint_cost(&prices, 513, 384, out).unwrap();
+            let reset = checkpoint_cost(&prices, 512, 0, out).unwrap();
+            let score = Score::compare(keep, reset, &[0, 1, 7]).unwrap();
+            rows.push(vec![
+                long_output,
+                out,
+                input_keep,
+                input_reset,
+                keep.first,
+                keep.later,
+                reset.first,
+                reset.later,
+                score.keep.try_into().unwrap(),
+                score.reset.try_into().unwrap(),
+                score.downside.try_into().unwrap(),
+                u64::from(score.wins(0).unwrap()),
+                u64::from(score.wins(1).unwrap()),
+            ]);
+        }
+        // Only the keep path crosses the threshold. Its output premium
+        // changes both decisions without changing either input-only quote.
+        assert_eq!(&rows[6][1..], &rows[7][1..]);
+        assert_eq!(&rows[8][2..4], &rows[9][2..4]);
+        assert_eq!(&rows[8][6..8], &rows[9][6..8]);
+        assert!(rows[8][11] < rows[9][11]);
+        assert!(rows[8][12] < rows[9][12]);
+        crate::receipts::observe("tierCrossing.json", &rows);
+    }
 }

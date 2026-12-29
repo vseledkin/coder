@@ -2479,6 +2479,7 @@ src/usage.rs::Meter::token_status	-	390220d179ccea5c43ded528b5ddbbc45f51536f3fb8
 src/usage.rs::Meter::update_profile	-	35035e8bc4a3ae3c8bc9395283f9888b7ec26f18d51d73c57dc999bd13242bdb
 src/usage.rs::base_model	-	9f336e793a14e6be5251876bf1b5167cbc064324755b09338633406f0e87b55f
 src/usage.rs::checkpoint_tests::downside_is_paired_before_averaging	cfg (test);test	194da9040870af8281f4f32d2b84b6482daad2258a924fd4fe6947721f1a19b7
+src/usage.rs::checkpoint_tests::tier_crossing	cfg (test);test	877c70fa13656001d6326512da65427610482bff2650b712483cccfe87d5246f
 src/usage.rs::complete	-	4fc2dc0d492bb25fd8575560f5e6ca2619c2cab05fe7e64a98338fcffbd32c63
 src/usage.rs::display_cost	-	ebc9c445da7b7a98c3217b2b2ad97c5d256f0d8a340e5b853dd87d9a4d3a57ea
 src/usage.rs::rounded_usd	-	87c8ab716ac14e8ffe0a4cbd2fe84884e5d412acbcf58fefa0626659cbf53bfd

@@ -2065,7 +2065,25 @@ fn switched_prices_apply_only_to_future_charges() {
         "costs: {costs:?}, sent: {sent}"
     );
     costs.push(sent);
-    super::design::observe("switchPrices.json", &[costs]);
+    // Equal costs can hide a lost output token or a fictitious measured
+    // cache miss. Check both charges in the journal after the refused send.
+    let journal =
+        fs::read_to_string(super::runtime::session(&f).join("log/journal.jsonl")).unwrap();
+    let mut rows = vec![costs];
+    for line in journal.lines() {
+        let event: Value = serde_json::from_str(line).unwrap();
+        if event["type"] == "usage" {
+            rows.push(vec![
+                event["input_tokens"].as_u64().unwrap(),
+                event["output_tokens"].as_u64().unwrap(),
+                u64::from(event["cache_measured"].as_bool().unwrap()),
+                event["cached_tokens"].as_u64().unwrap(),
+                event["cache_write_tokens"].as_u64().unwrap(),
+            ]);
+        }
+    }
+    assert_eq!(rows.len(), 3);
+    super::design::observe("switchPrices.json", &rows);
 }
 
 #[test]

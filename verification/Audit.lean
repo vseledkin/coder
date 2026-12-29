@@ -3285,6 +3285,13 @@ run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``CoreContext.bounded, ``CoreContext.edge_cases,
   ``ProviderCache.prepend, ``ProviderCache.append_only, ``ProviderCache.first_change,
   ``ProviderCache.eligibility_bound, ``ProviderCache.cold, ``ProviderCache.pricing_agrees,
+  ``Pricing.measured_call, ``Accounting.rounded_unmeasured, ``SessionEconomics.equal_summary,
+  ``ProviderCache.measured_meter, ``ProviderCache.unmeasured_meter, ``ProviderCache.equal_reads,
+  ``ProviderCache.quote_balance, ``ProviderCache.quote_break_even, ``ProviderCache.quote_worst_case,
+  ``ProviderCache.append_discount, ``ProviderCache.keep_warm, ``TierCrossing.split_price,
+  ``TierCrossing.reversal, ``TierCrossing.distinct, ``TierCrossing.horizons,
+  ``SessionEconomics.migration_agrees, ``ProviderCache.checked, ``Accounting.missing_rates,
+  ``Accounting.invalid_meter, ``Accounting.split_control, ``SessionEconomics.footer_amount,
   ``ProviderCache.balance, ``ProviderCache.break_even, ``ProviderCache.worst_case,
   ``ProviderCache.strict, ``ProviderCache.shorter_costs_more, ``ProviderCache.decisions,
   ``CacheReplay.read_bound, ``CacheReplay.valid_split, ``CacheReplay.expired,
@@ -3561,7 +3568,7 @@ namespace CacheAudit
 open Lean Coder
 
 private partial def reachesPricing (env : Environment) (n : Name) : StateM NameSet Bool := do
-  if n == ``Pricing.estimate || n == ``ProviderCache.bill then return true
+  if n == ``Pricing.estimate then return true
   if !(Name.isPrefixOf `Coder n) || (← get).contains n then return false
   modify (·.insert n)
   let some decl := env.find? n | return false
@@ -3569,9 +3576,219 @@ private partial def reachesPricing (env : Environment) (n : Name) : StateM NameS
     if ← reachesPricing env dep then return true
   return false
 
+-- Independent pins for selected price sources. A path somewhere in the proof
+-- does not establish which function the statement compares. Likewise a
+-- definition must use the source in its value, not just in its type.
+private def requireUse (n source : Name) : CoreM Unit := do
+  let subject ← match ← getConstInfo n with
+    | .thmInfo t => pure t.type
+    | .defnInfo d => pure d.value
+    | _ => throwError "Not a price definition or theorem: {n}"
+  unless subject.getUsedConstants.contains source do
+    throwError "Missing direct price dependency: {n} -> {source}"
+
+-- (required direct source, registered consumers). Keep these independent
+-- of the registration list so deleting a registration is detectable.
+private def priceUses : List (Name × List Name) := [
+  (``ProviderCache.charge, [``ProviderCache.checkRow, ``ProviderCache.checked]),
+  (``SessionEconomics.call, [``SessionEconomics.footerState]),
+  (``SessionEconomics.footerState, [``SessionEconomics.display, ``SessionEconomics.footer_amount]),
+  (``SessionEconomics.wholeCents, [``SessionEconomics.display, ``SessionEconomics.footer_amount]),
+  (``ProviderCache.checkRow, [``ProviderCache.checked]),
+  (``Accounting.metered, [``Accounting.invalid_meter, ``Accounting.missing_rates, ``Accounting.split_control]),
+  (``ProviderCache.charge, [``ProviderCache.append_discount, ``SessionEconomics.migration_agrees]),
+  (``CheckpointRisk.native, [``TierCrossing.horizons]),
+  (``SessionEconomics.postMigration, [``SessionEconomics.migration, ``SessionEconomics.migration_agrees]),
+  (``SessionEconomics.migrationRequest, [``SessionEconomics.postMigration, ``SessionEconomics.migration]),
+  (``ProviderCache.meter, [``SessionEconomics.postMigration]),
+  (``ProviderCache.quote, [``ProviderCache.quote_balance, ``ProviderCache.quote_break_even,
+    ``ProviderCache.quote_worst_case, ``ProviderCache.equal_reads, ``ProviderCache.meter,
+    ``TierCrossing.split_price]),
+  (``ProviderCache.forecast, [``ProviderCache.keep_warm, ``ProviderCache.quote_worst_case,
+    ``TierCrossing.reversal]),
+  (``Pricing.call, [``Pricing.measured_call]),
+  (``ProviderCache.charge, [``Pricing.measured_call, ``ProviderCache.measured_meter,
+    ``ProviderCache.unmeasured_meter, ``Accounting.rounded_unmeasured, ``SessionEconomics.equal_summary,
+    ``TierCrossing.split_price, ``TierCrossing.distinct, ``TierCrossing.comparison]),
+  (``ProviderCache.meter, [``ProviderCache.measured_meter, ``ProviderCache.unmeasured_meter,
+    ``Accounting.metered, ``SessionEconomics.estimatedSummary, ``SessionEconomics.equal_summary,
+    ``TierCrossing.sample]),
+  (``Accounting.metered, [``partialUsage, ``usageQuotes, ``roundedUsage, ``Accounting.rounded_unmeasured]),
+  (``CheckpointRisk.costs, [``TierCrossing.comparison, ``TierCrossing.reversal]),
+  (``TierCrossing.sample, [``tierCrossing]),
+  (``TierCrossing.comparison, [``tierCrossing]),
+  (``Pricing.estimate, [``Pricing.no_discount, ``Pricing.bad_counts, ``Pricing.flat_rate,
+    ``Pricing.call, ``Pricing.quote_survives, ``Pricing.capped_stop, ``ProviderCache.quote]),
+  (``Pricing.call, [``Pricing.quote_survives, ``Pricing.capped_stop, ``Pricing.observed,
+    ``System.Basis.price, ``System.GoalQuote.receipt, ``System.ActiveReplay.reading,
+    ``System.EditorReplay.receipt, ``System.EditorPaidReplay.receipt,
+    ``System.LaunchWindow.Replay.answer, ``System.Authority.RefusalReplay.answer]),
+  -- The fixed-tier algebra uses bill. Pin both sides of its conditional
+  -- bridge; this does not discharge the valid-hit premise for a caller.
+  (``ProviderCache.bill, [``ProviderCache.pricing_agrees, ``ProviderCache.balance,
+    ``ProviderCache.break_even, ``ProviderCache.worst_case, ``ProviderCache.warm_guard]),
+  (``ProviderCache.quote, [``ProviderCache.pricing_agrees, ``ProviderCache.shorter_costs_more,
+    ``ProviderCache.output_delta, ``ProviderCache.charge, ``ProviderCache.flat, ``ProviderCache.compare,
+    ``Accounting.pricedCall, ``SessionEconomics.price, ``UsageRepair.price, ``Pareto.examplePoint,
+    ``MarkedContext.last_note_costs]),
+  (``ProviderCache.flat, [``ProviderCache.flat_agrees, ``SessionEconomics.chargeInput]),
+  (``ProviderCache.charge, [``ProviderCache.total, ``Continuation.weighted, ``SemanticMemory.batching]),
+  (``ProviderCache.total, [``ProviderCache.total_append, ``ProviderCache.missing_reads,
+    ``ProviderCache.cheaper, ``ProviderCache.cheaper_iff, ``Continuation.weighted,
+    ``WorkPlanner.quotePlan, ``SigilRecovery.expense, ``MarkedContext.break_even]),
+  (``ProviderCache.cheaper, [``ProviderCache.cheaper_iff, ``Adaptive.wins, ``MarkedContext.break_even,
+    ``MarkedContext.cache_reversal, ``SemanticMemory.cheaperTrace, ``SemanticMemory.batching,
+    ``SemanticMemory.batching_reversal]),
+  (``ProviderCache.compare, [``ProviderCache.casesObserved, ``ProviderCache.forecast]),
+  (``ProviderCache.casesObserved, [``ProviderCache.decisions, ``cacheChoices]),
+  (``ProviderCache.forecast, [``ProviderCache.unknown_not_cold, ``ProviderCache.wire]),
+  (``ProviderCache.wire, [``cacheWire]),
+  (``Pricing.observed, [``cachePrices]),
+  (``Accounting.pricedCall, [``Accounting.trials, ``System.RewindLedger.Demo.call]),
+  (``SessionEconomics.price, [``SessionEconomics.call]),
+  (``SessionEconomics.call, [``SessionEconomics.trace, ``SessionEconomics.compactionTotals,
+    ``SessionEconomics.recovery, ``SessionEconomics.legacyLedger, ``SessionEconomics.display]),
+  (``SessionEconomics.estimatedSummary, [``SessionEconomics.recovery]),
+  (``SessionEconomics.chargeInput, [``SessionEconomics.migration_agrees, ``SessionEconomics.destination_only]),
+  (``SessionEconomics.trace, [``sessionEconomics]),
+  (``SessionEconomics.display, [``sessionEconomics]),
+  (``SessionEconomics.compactionTotals, [``compactionTotals]),
+  (``SessionEconomics.recovery, [``economicRecovery]),
+  (``SessionEconomics.legacyLedger, [``legacyLedger]),
+  (``SessionEconomics.migration, [``switchPrices]),
+  (``Continuation.weighted, [``CheckpointRisk.costs, ``Continuation.price]),
+  (``CheckpointRisk.costs, [``CheckpointRisk.native]),
+  (``CheckpointRisk.native, [``CheckpointRisk.preserve_prefix, ``CheckpointRisk.no_writes,
+    ``CheckpointRisk.unmeasured]),
+  (``CacheReplay.receipt, [``checkpointReplay]),
+  (``Adaptive.receipt, [``adaptiveReplay]),
+  (``Continuation.receipt, [``continuationReplay]),
+  (``CheckpointRisk.receipt, [``riskReplay]),
+  (``CheckpointRisk.wire, [``nativePolicies])]
+
+-- missing_reads states a property of total. Unfolding charge in the proof
+-- must not make it a statement directly about charge.
+/-- error: Missing direct price dependency: Coder.ProviderCache.missing_reads -> Coder.ProviderCache.charge -/
+#guard_msgs in
+run_cmd Lean.Elab.Command.liftCoreM do
+  requireUse ``ProviderCache.missing_reads ``ProviderCache.charge
+
+-- Screen even *registered* declarations: an unrelated estimator call does
+-- not justify a new multiplication at a posting site. This is a review
+-- tripwire on direct references, not a proof of data flow.
+private def postingMath (refs : Array Name) : Bool :=
+  refs.any [``HMul.hMul, ``Nat.mul, ``Mul.mul, ``Int.mul].contains &&
+  refs.any [``Accounting.Call.mk, ``System.Session.Receipt.mk, ``Accounting.record,
+    ``Accounting.Ledger.mk, ``SessionEconomics.accept, ``Billing.debitCall].contains
+
+private def conversions := [
+  -- Scale provider quotes, estimates and supplied cents; no new tariff.
+  ``Pricing.call, ``System.Basis.protection, ``System.GoalQuote.receipt,
+  ``SessionEconomics.estimatedSummary, ``System.GoalResume.billed,
+  ``System.WindowReplay.reading, ``System.ResponsesReplay.priced,
+  -- Multiply counts of activity, not prices.
+  ``System.ForegroundInput.row, ``System.LastSlot.row]
+
+private def checkSubject (sources : NameSet) (n : Name) (refs : Array Name) : CoreM Unit := do
+  if postingMath refs && !conversions.contains n then
+    throwError "Review arithmetic at charge boundary: {n}"
+  if refs.contains ``ProviderCache.bill && ![``ProviderCache.pricing_agrees, ``ProviderCache.balance,
+      ``ProviderCache.break_even, ``ProviderCache.worst_case, ``ProviderCache.warm_guard].contains n then
+    throwError "Unexpected use of fixed-tier arithmetic: {n}"
+  if !sources.contains n && refs.any sources.contains then
+    -- Two generated eliminators share an indexed history's source span.
+    unless [``System.EditorPaidReplay.Suffix.casesOn,
+        ``System.EditorPaidReplay.Suffix.recOn].contains n do
+      throwError "Unregistered cache consumer: {n}"
+
+-- Negative controls on the same direct-reference sets as the inventory.
+/-- error: Review arithmetic at charge boundary: Coder.decoy -/
+#guard_msgs in
+run_cmd Lean.Elab.Command.liftCoreM do
+  checkSubject (({} : NameSet).insert `Coder.decoy) `Coder.decoy
+    #[``Pricing.estimate, ``Accounting.Call.mk, ``HMul.hMul]
+
+/-- error: Unexpected use of fixed-tier arithmetic: Coder.decoy -/
+#guard_msgs in
+run_cmd Lean.Elab.Command.liftCoreM do
+  checkSubject (({} : NameSet).insert `Coder.decoy) `Coder.decoy
+    #[``ProviderCache.bill, ``ProviderCache.quote]
+
+/-- error: Unregistered cache consumer: Coder.ProviderCache.shorter_costs_more -/
+#guard_msgs in
+run_cmd Lean.Elab.Command.liftCoreM do
+  let n := ``ProviderCache.shorter_costs_more
+  checkSubject (({} : NameSet).insert ``ProviderCache.quote) n
+    (← getConstInfo n).type.getUsedConstants
+
+-- Look for new consumers independently of the direct-use pins. Inspect
+-- theorem statements, not proof bodies, and definitions with source spans.
+private def checkConsumers (env : Environment) (registered : NameSet) : CoreM Unit := do
+  let sources := (registered.insert ``Pricing.estimate).insert ``ProviderCache.bill
+  let mut found := #[]
+  for mod in env.header.moduleNames, data in env.header.moduleData do
+    unless (`Coder).isPrefixOf mod do continue
+    for info in data.constants do
+      let n := info.name
+      let refs ← match info with
+        | .thmInfo t => pure t.type.getUsedConstants
+        | .defnInfo f => pure f.value.getUsedConstants
+        | .opaqueInfo f => pure f.value.getUsedConstants
+        | _ => continue
+      unless refs.any sources.contains || postingMath refs do continue
+      if (← findDeclarationRanges? n).isNone then continue
+      checkSubject sources n refs
+      if postingMath refs then found := found.push n
+  unless found.size == conversions.length do throwError "Review changed unit conversions: {found}"
+
+set_option maxHeartbeats 5000000 in
 run_cmd Lean.Elab.Command.liftCoreM do
   let env ← getEnv
   let economic := [``Accounting.pricedCall, ``Pricing.call, ``Pricing.flat_rate,
+    ``Pricing.measured_call, ``Accounting.rounded_unmeasured, ``SessionEconomics.equal_summary,
+    ``ProviderCache.measured_meter, ``ProviderCache.unmeasured_meter, ``ProviderCache.equal_reads,
+    ``ProviderCache.quote_balance, ``ProviderCache.quote_break_even, ``ProviderCache.quote_worst_case,
+    ``ProviderCache.append_discount, ``ProviderCache.keep_warm, ``ProviderCache.meter, ``Accounting.metered, ``roundedUsage,
+    ``TierCrossing.split_price, ``TierCrossing.sample, ``TierCrossing.comparison, ``TierCrossing.reversal,
+    ``TierCrossing.distinct, ``TierCrossing.horizons, ``tierCrossing,
+    ``SessionEconomics.footerState, ``SessionEconomics.footer_amount,
+    ``SessionEconomics.postMigration, ``SessionEconomics.migration_agrees,
+    ``ProviderCache.checkRow, ``ProviderCache.checked, ``Accounting.invalid_meter,
+    ``Accounting.missing_rates, ``Accounting.split_control,
+    -- Downstream consumers, including capacity and scheduling results.
+    -- A dependency on a priced path does not make these savings claims.
+    ``Adaptive.capacity, ``Adaptive.causal, ``Adaptive.run, ``Adaptive.safe_step,
+    ``CheckpointRisk.capacity, ``CheckpointRisk.safe, ``Continuation.causal,
+    ``Continuation.runOnline, ``Continuation.safe, ``System.ActiveReplay.Witness.halted,
+    ``System.ActiveReplay.Witness.path, ``System.ActiveReplay.Witness.segment,
+    ``System.Authority.ParkReplay.atCut, ``System.Authority.ParkReplay.contrast,
+    ``System.Authority.ParkReplay.difference, ``System.Authority.ParkReplay.pending,
+    ``System.Authority.ParkReplay.record, ``System.Authority.ParkReplay.row,
+    ``System.Authority.ParkReplay.settledAt, ``System.Authority.ParkReplay.stable,
+    ``System.Authority.PrefixReplay.contrast, ``System.Authority.PrefixReplay.copied,
+    ``System.Authority.PrefixReplay.disk, ``System.Authority.PrefixReplay.earlier,
+    ``System.Authority.PrefixReplay.job, ``System.Authority.PrefixReplay.message,
+    ``System.Authority.PrefixReplay.origin, ``System.Authority.PrefixReplay.row,
+    ``System.Authority.PrefixReplay.turn, ``System.Authority.RouteDebt.coarseImage,
+    ``System.Authority.RouteDebt.corrected, ``System.Authority.RouteDebt.indistinguishable,
+    ``System.GoalQuote.reachable, ``WorkPlanner.finite, ``WorkPlanner.pass_requires_check,
+    ``WorkPlanner.progress, ``WorkPlanner.stopped, ``ttyPark, ``ttyPrefix,
+    -- Kernel contracts, cache decisions and their measured/unknown controls.
+    ``Pricing.no_discount, ``Pricing.bad_counts, ``Pricing.quote_survives, ``Pricing.capped_stop,
+    ``ProviderCache.pricing_agrees, ``ProviderCache.shorter_costs_more, ``ProviderCache.decisions,
+    ``ProviderCache.total_append, ``ProviderCache.missing_reads, ``ProviderCache.unknown_not_cold,
+    ``ProviderCache.flat_agrees, ``ProviderCache.balance, ``ProviderCache.warm_guard,
+    ``CheckpointRisk.preserve_prefix, ``CheckpointRisk.no_writes, ``CheckpointRisk.unmeasured,
+    ``ProviderCache.quote, ``ProviderCache.charge, ``ProviderCache.cheaper, ``ProviderCache.compare,
+    ``ProviderCache.casesObserved, ``ProviderCache.wire, ``ProviderCache.flat,
+    ``Pricing.observed, ``Accounting.trials, ``SessionEconomics.call,
+    ``SessionEconomics.estimatedSummary, ``SessionEconomics.trace, ``SessionEconomics.compactionTotals,
+    ``SessionEconomics.recovery, ``SessionEconomics.migration, ``SessionEconomics.legacyLedger,
+    ``SessionEconomics.display,
+    -- Check the observation producers as well as the helpers they are meant to use.
+    ``cachePrices, ``cacheChoices, ``cacheWire, ``partialUsage, ``usageQuotes,
+    ``sessionEconomics, ``compactionTotals, ``economicRecovery, ``legacyLedger, ``switchPrices,
+    ``checkpointReplay, ``adaptiveReplay, ``continuationReplay, ``riskReplay, ``nativePolicies,
     ``System.Authority.RefusalReplay.answer,
     ``System.Authority.RefusalReplay.job,
     ``System.Authority.RefusalReplay.task,
@@ -3664,10 +3881,19 @@ run_cmd Lean.Elab.Command.liftCoreM do
   for n in economic do
     unless ((reachesPricing env n).run {}).1 do
       throwError "Cost declaration bypasses cache pricing: {n}"
+  let mut registered : NameSet := {}
+  for n in economic do
+    if registered.contains n then throwError "Duplicate cache registration: {n}"
+    registered := registered.insert n
+  for (source, consumers) in priceUses do
+    for n in consumers do
+      unless registered.contains n do throwError "Missing cache registration: {n}"
+      requireUse n source
+  checkConsumers env registered
   -- Negative control: raw token arithmetic must not pass as a monetary proof.
   if ((reachesPricing env ``MarkedContext.token_break_even).run {}).1 then
     throwError "Token-only negative control unexpectedly reached cache pricing"
-  IO.println s!"Verified cache dependency of {economic.length} economic declarations."
+  IO.println s!"Verified cache dependency of {economic.length} registered consumers (including downstream uses)."
 end CacheAudit
 
 -- The conformance runner appends a 250-case source selection matrix.

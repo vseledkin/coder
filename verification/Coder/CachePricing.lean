@@ -1,5 +1,6 @@
 /- Caches partition input. A negative rate cannot offset a different
-   category. Rates here are signed integer microdollars per token. -/
+   category. Callers supply signed integer rates in a common unit per
+   token and convert the result at the ledger or replay boundary. -/
 namespace Coder.Pricing
 
 structure Counts where

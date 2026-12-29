@@ -91,6 +91,7 @@ import Coder.CacheReplay
 import Coder.Adaptive
 import Coder.Continuation
 import Coder.CheckpointRisk
+import Coder.TierCrossing
 import Coder.SessionEconomics
 import Coder.Billing
 import Coder.Terminal
@@ -239,7 +240,7 @@ open Pricing in
 
 open Accounting in
 @[coder_level 2] def partialUsage : List (List Nat) :=
-  let exchange : List Call := [{}, pricedCall 50 0 4]
+  let exchange : List Call := [{}, metered ⟨50,none,0,0,4,[10000,1000,12500,25000,50000]⟩]
   let first := exchange.foldl record {}
   let flags := exchange.map fun c => c.counted.toNat
   [row first ++ flags, row (exchange.foldl record first) ++ flags ++ flags]
@@ -247,11 +248,11 @@ open Accounting in
 open Accounting in
 def usageQuotes : List (List Nat) :=
   [40000000,1000000].map fun quote =>
-    row (record {} {pricedCall 1000 0 100 with quote}) ++ [quote]
+    row (record {} {metered ⟨1000,none,0,0,100,[10000,1000,12500,25000,50000]⟩ with quote}) ++ [quote]
 
 open Accounting in
 def roundedUsage : List (List Nat) :=
-  [row (record {} {input := 3, counted := true, charge := some (3 * 100)})]
+  [row (record {} (metered ⟨3,none,0,0,0,[100,10,125,250,500]⟩))]
 
 open Accounting in
 @[coder_level 2] def usageReports : List (List Nat) :=

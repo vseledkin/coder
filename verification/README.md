@@ -93,14 +93,24 @@ The checked split rejects overlapping counts. Missing reads are not zero:
 a strict reduction. Zero reads is one explicit scenario. A separately reported
 provider quote may still be authoritative for the ledger. Ledger, retry and
 spending invariants quantify over already settled charges; they do not
-reconstruct a provider price from token counts. `CacheAudit` checks the Lean
-dependency graph of the registered pricing calculations and comparisons,
-including their statements; a token-only theorem is a negative control. Add
-new economic declarations to that list. It is not a classifier for arbitrary
-new theorems or a proof of the provider's cache implementation.
+reconstruct a provider price from token counts. For billing only, `meter` estimates a missing
+read count as zero without changing the observation. `equal_reads` proves
+that estimate exact for every valid split when read and plain rates coincide.
+
+**Adding a price or savings comparison:** use `ProviderCache` and
+`Pricing.estimate`, name the units at the call boundary and register the
+calculation and its consumers in [`CacheAudit`](Audit.lean). Pin the source
+in `priceUses` against the theorem statement or definition body. The gate
+checks reachability, rejects new direct consumers with source positions and
+flags multiplication at selected posting boundaries even beside a genuine
+estimator call. Downstream scheduling and recovery consumers are not extra
+savings proofs. A token-only result, a missing registration and a decoy
+estimate beside raw arithmetic must fail. These checks support source
+review; they cannot classify every possible encoding of a price or prove
+that a provider implements its advertised cache policy.
 
 For fixed rates, no change in write mix and a nonnegative read discount,
-`ProviderCache.break_even` gives an exact test for the modeled transition:
+`ProviderCache.quote_break_even` gives an exact test for the modeled transition:
 
 ```text
 removed_input × plain_rate > lost_hits × (plain_rate - read_rate) + extra_cost
@@ -109,7 +119,11 @@ removed_input × plain_rate > lost_hits × (plain_rate - read_rate) + extra_cost
 Use per-request quotes, not this shortcut, across tier or write changes.
 `first_change` describes the exact matching token prefix. `eligible` applies
 scope, lifetime, minimum and block assumptions; eligibility never guarantees a
-hit. `worst_case` bounds loss of the assumed hits, not future provider behavior.
+hit. `append_discount` relates eligible measured hits to a full cold quote
+with writes in the new suffix. `quote_worst_case` extends a cold win to
+valid discounted reads at the same tier. Neither predicts future hits.
+[Per-request tiers](system.md#when-the-price-of-output-changes-the-decision)
+explain why comparing only input can recommend the wrong checkpoint.
 `cacheChoices` checks the Rust forecasts (including ties, writes, unavailable
 rates and a tier transition). `cacheWire` checks the prefix, replacement and
 decision on loopback CLI requests with warm, cold and missing counters.

@@ -159,7 +159,7 @@ theorem roundtrip (s : Session) (route : Nat) :
     (load v scope).summaries = 0 ∧ (load v scope).removed = 0 := by
   rcases bad with h | ⟨h, h'⟩ <;> simp_all [load]
 
--- The reference scenario uses two price tiers in picodollars, with separate
+-- The reference scenario converts two microdollar tiers to picodollars, with separate
 -- input, cache-read, cache-write and output rates.
 @[coder_level 1] def price (input read write output : Nat) :=
   let rates := if input > 100000 then [20,4,24,48,40] else [10,2,12,24,30]
@@ -248,13 +248,30 @@ def trace : List (List Nat) :=
   let digits := toString (1000 + mills % 1000)
   ("Compaction cost $" ++ toString (mills / 1000) ++ "." ++ (digits.drop 1).toString).toList.map Char.toNat
 
+-- One successful summary and two ordinary charges. This fixture has an
+-- exact whole-cent cost; no claim about rounding fractional cents.
+@[coder_level 2] def footerState : Session :=
+  let first := call (beginAttempt (call {} 100000 80000 0 1000)) 10000 0 0 1000 true
+  call (finish first 120000 30000) 40000 0 0 1000
+
+@[coder_level 0] def wholeCents (spent : Option Nat) : String :=
+  match spent with
+  | none => "?"
+  | some p =>
+    let cents := p / 10000000000
+    "$" ++ toString (cents / 100) ++ "." ++ ((toString (100 + cents % 100)).drop 1).toString
+
+@[coder_level 2] theorem footer_amount :
+    footerState.spent = some 950000000000 ∧ wholeCents footerState.spent = "$0.95" ∧
+    footerState.counts.input = 150000 ∧ footerState.counts.read = 80000 := by decide
+
 def display : List (List Nat) :=
   let first := call (beginAttempt (call {} 100000 80000 0 1000)) 10000 0 0 1000 true
-  let s := call (finish first 120000 30000) 40000 0 0 1000
+  let s := footerState
   let failed := call (beginAttempt s) 5000 0 0 0 true
   let second := call (beginAttempt failed) 4000 2000 1000 100 true
   let last := call (beginAttempt (call {} 10000 10000 0 0)) 10000 0 0 1 true
-  let label := "voice off   bash off   cache: " ++ percent s.counts ++ " · $0.95"
+  let label := "voice off   bash off   cache: " ++ percent s.counts ++ " · " ++ wholeCents s.spent
   let left := "  fixture   ? for shortcuts"
   let gap := String.ofList (List.replicate (100 - 2 - left.length - label.length) ' ')
   [notice first, notice second, notice last, (left ++ gap ++ label).toList.map Char.toNat]
@@ -337,10 +354,22 @@ def compactionTotals :=
   [metrics compacted, metrics resumed, metrics continued, billing continued,
    billing (step continued (.resume 0 1))]
 
--- Missing reads do not affect the expense if plain and read rates coincide.
+-- This 10k summary is in the lower tier. Missing reads are not measured
+-- zero; the metered estimate is exact for any valid split at equal rates.
+@[coder_level 1] def summarySample (readRate : Nat) : ProviderCache.Request :=
+  ⟨10000,none,0,0,1000,[10,readRate,12,24,30]⟩
+
+@[coder_level 1] theorem equal_summary (hits : Nat) (valid : hits ≤ 10000) :
+    let q := summarySample 10
+    ProviderCache.charge q = none ∧
+    ProviderCache.charge {q with reads := some hits} = ProviderCache.meter q := by
+  refine ⟨rfl, ?_⟩
+  exact ProviderCache.equal_reads 10000 hits 0 0 1000 10 12 24 30 (by simp [Pricing.Valid,valid])
+
 def estimatedSummary (s : Session) (readRate : Nat) : Session :=
   let a := beginAttempt s
-  let b := accept a (ticket a) ⟨10000,0,10000⟩ (price 10000 0 0 1000)
+  let cost := (ProviderCache.meter (summarySample readRate)).map (· * 1000000)
+  let b := accept a (ticket a) ⟨10000,0,10000⟩ cost
   {b with estimated := b.estimated || readRate != 10}
 
 def recovery :=
@@ -423,9 +452,40 @@ theorem destination_only (s : Tariff) (rate tokens hits : Nat) (ok : hits ≤ to
   cases s with
   | mk past old => cases past <;> simp [move, chargeInput, ProviderCache.flat_agrees _ _ _ ok]
 
+-- Local configured prices, not the legacy synchronized catalog. With
+-- only input/output set, reads default to zero price and the two write
+-- rates to one and two times input. No cache fields were reported.
+@[coder_level 1] def migrationRequest (rate : Nat) : ProviderCache.Request :=
+  ⟨1000,none,0,0,1,[rate,0,rate,2*rate,0]⟩
+
+@[coder_level 1] def postMigration (s : Tariff) : Tariff :=
+  {s with spent := do
+    let past ← s.spent
+    let price ← s.rate
+    return past + (← ProviderCache.meter (migrationRequest price))}
+
+-- Equal subtotals do not mean that the cache sample was measured.
+@[coder_level 2] theorem migration_agrees (s : Tariff) (price : Nat) :
+    ProviderCache.charge (migrationRequest price) = none ∧
+    postMigration (move s (some price)) = chargeInput (move s (some price)) 1000 0 ∧
+    (postMigration (move s (some price))).spent = s.spent.map (· + 1000 * price) ∧
+    (postMigration (move s none)).spent = none := by
+  have agree : ProviderCache.meter (migrationRequest price) = some (1000 * price) := by
+    have ok : Pricing.Valid ⟨1000,0,0,0⟩ := by simp [Pricing.Valid]
+    have long : (0:Int) ≤ 2 * price := by omega
+    simp [ProviderCache.meter,migrationRequest,ProviderCache.quote,Pricing.estimate,
+      Pricing.valid_split _ ok,Pricing.approved,guard,long]
+  refine ⟨rfl,?_,?_,?_⟩ <;> cases s with
+  | mk past old => cases past <;> simp [move,postMigration,chargeInput,agree,
+      ProviderCache.flat_agrees 1000 0 price (by decide)]
+
 @[coder_level 3] def migration :=
-  let a := chargeInput ⟨some 0, some 1000000⟩ 1000 0
-  let b := chargeInput (move a (some 1000000000)) 1000 0
-  [[a.spent.getD 0, b.spent.getD 0, (Spending.policy (some 100000000000) b.spent == .allow).toNat]]
+  let a := postMigration ⟨some 0, some 1000000⟩
+  let b := postMigration (move a (some 1000000000))
+  let evidence (rate : Nat) :=
+    let q := migrationRequest rate
+    [q.input,q.output,q.reads.isSome.toNat,q.reads.getD 0,q.writes]
+  [[a.spent.getD 0, b.spent.getD 0, (Spending.policy (some 100000000000) b.spent == .allow).toNat],
+    evidence 1000000, evidence 1000000000]
 
 end Coder.SessionEconomics

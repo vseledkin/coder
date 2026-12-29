@@ -202,7 +202,7 @@ src/transport/live.rs acknowledge begin_continuation drop enabled exchange finis
 src/transport/proxy.rs bypass connect http_client local proxy_bypass_and_authority request setting
 src/transport/retry.rs backoff delay_parses_dates_and_finite_seconds exhausted fallback fmt interrupted network new reconnect_delay reconnection_waits_level_off_after_a_minute retry retry_after
 src/transport/retry/plan.rs next
-src/usage.rs account_latency apply_basis base_model billing_basis calls complete context context_status context_warning display_cost downside_is_paired_before_averaging for_route known_cost limit_cost line meta model_pricing new observe plan_pricing record reported_cost resolve_at resume rounded_usd session_usage set_auth token_status update_profile
+src/usage.rs account_latency apply_basis base_model billing_basis calls complete context context_status context_warning display_cost downside_is_paired_before_averaging for_route known_cost limit_cost line meta model_pricing new observe plan_pricing record reported_cost resolve_at resume rounded_usd session_usage set_auth tier_crossing token_status update_profile
 src/usage/checkpoint.rs compare total wins
 src/usage/economics.rs batch_expense begin_compaction cache_ratio charge checksum compacted default economics_report missing_reads money ratio ratio record_economics record_summary restore save saved_cache_ratio scope_totals summary_id units verified
 src/usage/economics/tests.rs legacy_ledger_keeps_cache_and_charges_only snapshot summary_evidence_recovery_and_route_changes unpublished_cache_rates_leave_cost_unknown
