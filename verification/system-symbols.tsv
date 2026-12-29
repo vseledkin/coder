@@ -560,6 +560,7 @@ src/agent/loopback/foreground.rs::<Bound < \'_ , \'_ > as Adapter>::perform	-	33
 src/agent/loopback/foreground.rs::<Bound < \'_ , \'_ > as Adapter>::tool_grant	-	fa872d82ecd4a565f7605ef091a65849fdda7bc6390d55cd138b6ec8caeaad5e
 src/agent/loopback/foreground.rs::<Watch < \'_ > as Drop>::drop	-	537af90527a4c0cd5e35d367b0c467abf1c5675894eda559bd777780c3c9db70
 src/agent/loopback/foreground.rs::Bound < \'_ , \'_ >::session	-	edde6cf67a5e2cb3c677180d463e185701926ccd7204f803ac45d50301141511
+src/agent/loopback/foreground.rs::Capture::case	-	07eaa35ca77bba4450162da7ab68ff9cf454c980549de8922663573d620a47c7
 src/agent/loopback/foreground.rs::Event::new	-	037ad3444c19e9bd1f3bdfd1187957945f579f8c5eff8b5401017e45b75eeac0
 src/agent/loopback/foreground.rs::SlotPath < \'a >::check	-	08d3dd8ac9e94b81bad838fe1f0408580310fcfbdd74c00847744a863d36196d
 src/agent/loopback/foreground.rs::SlotPath < \'a >::leaf	-	b3ceac9f7b64551bea76be7a571c3b76736d552a67f0fc643154fa02c2fe7361
@@ -587,29 +588,33 @@ src/agent/loopback/foreground.rs::foreground_decision	test	7476ed0d220e5fcfee1f7
 src/agent/loopback/foreground.rs::foreground_delivery	test	01cff367b5a531045bc7c83d3fd459a9fd89062b0b3b3a326dd2e31b6bcd3002
 src/agent/loopback/foreground.rs::foreground_fuel	test	e106d304255f426f413a4d080e5a70ef5d7e77e2c6a29cda0303bfa89df11127
 src/agent/loopback/foreground.rs::foreground_last_slot	test	0850413f0c8d820f7b21f67d0251c90ddc378f67073e7093cebf60b75bf78467
+src/agent/loopback/foreground.rs::foreground_paid	test	10524c567b37034cad36a6802900ae9bbefc821800cf7ff3d7e1477363fc8958
 src/agent/loopback/foreground.rs::foreground_producer	test	896906d3ca59322ebdea971b2a6f4308fa923f6a2d71ff1dc858befa5c8c35d1
 src/agent/loopback/foreground.rs::foreground_veto	test	0b743d3baf078e0368a048b0465515e08a48750e71cb4bae42c0c3c4847957c2
 src/agent/loopback/foreground.rs::fuel_child	-	e50ff4215bf2fe0b64a4fc6753b403f1cee95d1c736f1b82371bac9da1190b53
 src/agent/loopback/foreground.rs::fuel_replay	-	058dffd89c8658630a20432bf5aec6b925e710ea1f267aee0f539e8684b53a35
 src/agent/loopback/foreground.rs::fuel_run	-	2551493ee9677415907b6a9d959f1d1efd90f88512707e3df8125290a30d3705
-src/agent/loopback/foreground.rs::isolated	-	51eab1a00bed7da402a4bc97e6810aa83b599f87d39d2abf2936944c383c614c
+src/agent/loopback/foreground.rs::isolated	-	1aeabb46759d3f32f952eeeaf250cdc2fa628dd9aa637c0100a401eb75e2958a
 src/agent/loopback/foreground.rs::join_visits	-	5aa8ca4e2b8e2b26444aa51ec399f663e99a9c609f13c5842ddca3d996964310
 src/agent/loopback/foreground.rs::last_slot_path	-	794e127da6c10a3235593db528e0443517e730e2bf23c86818571f492ed557a4
 src/agent/loopback/foreground.rs::last_slot_row	-	c1e655c30d290e536c6f40af35c2ff0e0db00d0fff39b1f82bf733e672229318
 src/agent/loopback/foreground.rs::mark	-	d2148225e6e35000753e8f44856f06df7e133b45a985d7140e100ff2369f7d28
 src/agent/loopback/foreground.rs::message	-	edf8d26b7a3f9f4f0c903d1ceff1d2133f80828a10980933c8c9f4b15e033c92
 src/agent/loopback/foreground.rs::observe	-	1f364952c4846c5b218ced653241347d12a91e6cd9f4e155b8e36cef2bcbafdd
+src/agent/loopback/foreground.rs::paid_ledger	-	61c9a81311b718320562fc0cc4ccd1869816fc3437a4957440f3aa40baee686b
+src/agent/loopback/foreground.rs::paid_path	-	f7c7989362ef591223ca062db6a53be5ed356e913dc7b308ad44737da49657e4
+src/agent/loopback/foreground.rs::paid_row	-	dbdfa26c5313a649bb437717ca71d671f6448310aea36da99ca960327f269d4f
 src/agent/loopback/foreground.rs::producer_rows	-	be3e079a1fe720f51b214ec15dc6478b74ab67270e69baeeb1c3834f51879f1f
 src/agent/loopback/foreground.rs::project	-	b7ebfdfb5729820928cd6c84ceba90ed9954dd1ac4644672b026215562c57686
 src/agent/loopback/foreground.rs::reached	-	720a7482b880d3e7704033d42e75fe7b41b2dd9d9a2b2956ce13bc054f7b0fa8
-src/agent/loopback/foreground.rs::replay	-	4dc9cdc7a745cec949c28a762bfb46cf1381aedab5fc4fb3a77d8e242bb22cc4
+src/agent/loopback/foreground.rs::replay	-	165ae54df4780a877c11b1c1d8979f8e0d49a55faa07ba60bab53d3aeea27587
 src/agent/loopback/foreground.rs::sample	-	204676c88566d2f23fa61aefed3a1785f0f11e8d824f631d11b290feda57c3f6
 src/agent/loopback/foreground.rs::scenario	-	38833fd8b019264ba6724ac61d775a295706c8d0ed1c04883ce21b8a8eaf8da2
 src/agent/loopback/foreground.rs::site	-	c460c04bb4fecfe140b2d53bfa82f3a8efd2924040ec7bb8ad3b914579f2c201
 src/agent/loopback/foreground.rs::slot_charges	-	8851a04db09d9224e0ba636e23d1c10bd8b9db79a12a76d0fe83d72c9d5fb9f2
 src/agent/loopback/foreground.rs::submitted	-	7deca6bdfe0b99e2c82614e587bbb69f907b457658c6bb8aae50c4f4da969ff7
 src/agent/loopback/foreground.rs::veto_rows	-	ba08b7cf65f8f1cc3fff740a407136f15bad8e6b2ea5eb0550b7a87e3e82c24b
-src/agent/loopback/foreground.rs::watch	-	385e849da690a66062a51d05f685f3e35f8a52ac483ee74865a2d9d6bbc8b96c
+src/agent/loopback/foreground.rs::watch	-	94f5b8e4b809edcbaa214ddb283ed8afda77157cb5a8763f80ac38b662af14f6
 src/agent/loopback/foreground.rs::wire_items	-	1663a9f00cdcc614ff7d5e22871c165efe396d5f9f9fa7fd1fef83768efe7c31
 src/agent/options.rs::allowed	-	057741f543c5995da25220e01d2992551f09ad08624e9ddbd64d59cade193ae2
 src/agent/planner.rs::Limits::choose	-	3fda8aacae3e65c8379a32bdfca6455d650593f32daafb7c783c00f055a9fadf

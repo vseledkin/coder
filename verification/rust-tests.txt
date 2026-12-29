@@ -27,6 +27,7 @@ core agent::loopback::foreground::foreground_fuel foregroundFuel
 core agent::loopback::foreground::foreground_last_slot foregroundLastSlot
 core agent::loopback::foreground::foreground_producer foregroundProducer
 core agent::loopback::foreground::foreground_veto foregroundVeto
+core agent::loopback::foreground::foreground_paid foregroundPaid
 core agent::conformance::chat_effort_and_replay_follow_the_service_and_tagged_model
 core agent::conformance::chat_reselects_key_but_keeps_stream_options_omitted
 reference agent::conformance::reference_parity_offline_model_catalog

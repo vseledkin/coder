@@ -289,6 +289,11 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::submit", "-", "System.EditorPaidReplay.contrast", "editorRenewal"),
   ("src/acp.rs::serve", "-", "System.EditorPayment.interrupted", "editorRenewal"),
   ("src/agent.rs::check_cost", "-", "System.EditorPaidReplay.refused", "editorRenewal"),
+  ("src/control.rs::Control::goal_waiting", "-", "System.PaidVeto.cut", "foregroundPaid"),
+  ("src/control.rs::Control::check", "-", "System.PaidVeto.cut", "foregroundPaid"),
+  ("src/agent.rs::continue_goal", "-", "System.PaidVeto.cut", "foregroundPaid"),
+  ("src/agent/loopback.rs::run_session", "-", "System.LateSignal.after_post", "foregroundPaid"),
+  ("src/session/billing.rs::Session::commit_charge", "-", "System.LateSignal.after_post", "foregroundPaid"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

@@ -3179,6 +3179,12 @@ Coder.System.Chronology.lossless	L3	predicate	integration	Require both source hi
 Coder.System.Chronology.pair	L4	definition	integration	Bind both row families to the same live Full callback clock.
 Coder.System.Chronology.weave	L2	definition	integration	Interleave reduced and raw observations with delivery callback order.
 Coder.System.Chronology.width	L1	definition	integration	Count the samples associated with a delivery cut by phase and controller.
+Coder.System.ClockBranch.completion	L4	theorem	integration	Extracts both turns, reminder and reservation basis from one decoded cross-controller completion word.
+Coder.System.ClockBranch.debit	L1	definition	integration	Selects attempt, acceptance, posting, goal units and status at a settlement event.
+Coder.System.ClockBranch.deliveryIds	L1	definition	integration	Reads actual callback visits separately from the normalized stop.
+Coder.System.ClockBranch.limit	L4	theorem	integration	Distinguishes the absent graph delivery at the one-turn bound from a polled queue refusal.
+Coder.System.ClockBranch.opening	L0	definition	integration	Encodes ordered admission checks and the saved user entry at tick zero.
+Coder.System.ClockBranch.round	L0	definition	integration	Encodes ordered preparation, bound request, wire attempt, receipt and checked view of a successful turn.
 Coder.System.Common.Controls.blind	L4	theorem	integration	Exhibit a matched item-count error beyond that monitor.
 Coder.System.Common.Controls.bump	L0	definition	integration	Increase one raw value.
 Coder.System.Common.Controls.correlated	L4	theorem	integration	Expose matched debit errors via the monitor.
@@ -3308,6 +3314,17 @@ Coder.System.Coupled.hostEvent	L0	definition	integration	Project labels without 
 Coder.System.Coupled.project	L2	theorem	integration	Trace simulation for a component view, retaining all visible occurrences in order.
 Coder.System.Coupled.safe	L2	theorem	integration	Generic composition lifts local permission and checks parent authority separately.
 Coder.System.Coupled.system	L2	definition	integration	Synchronize two interfaces while distinguishing transition checks and effect permission.
+Coder.System.CursorTrace.chain	L2	theorem	integration	Concatenates two cursor histories at a shared intermediate state.
+Coder.System.CursorTrace.challenge	L4	theorem	integration	Instantiates the paired dispatch challenge from the enrolled screen withdrawal profile.
+Coder.System.CursorTrace.dispatch	L3	theorem	integration	Combines reachability, the exact pre-dispatch store, sampled authority and unique ledger even after later samples.
+Coder.System.CursorTrace.locate	L3	theorem	integration	Locates the actual writer action and the terminal sample suffix within an interleaved controller path.
+Coder.System.CursorTrace.marks	L1	definition	integration	Extracts local private milestones, including the ask emitted only by a send action.
+Coder.System.CursorTrace.one_answer	L3	theorem	integration	Binds a single reachable paid cut to its sampled gate, input history and single-use visit debit over every prefix.
+Coder.System.CursorTrace.origin	L3	theorem	integration	Derives a permitted writer transition and fresh claim at the prepared PC; dropping the view preserves callbacks but loses authorization.
+Coder.System.CursorTrace.project	L3	theorem	integration	Relates reached cursor and writer histories to exactly the ordered marks and number of successful asks.
+Coder.System.CursorTrace.resampled	L3	theorem	integration	Pairs two reachable paths with the same ending observations but different positions of a failed sample relative to dispatch.
+Coder.System.CursorTrace.sends	L1	definition	integration	Counts one logical dispatch for a send action and none for other local actions.
+Coder.System.CursorTrace.stale	L3	theorem	integration	A failed scope observation inhibits any send in the joined machine, including across later samples.
 Coder.System.Custody.Checked	L3	invariant	mixed	Requires unique inventory identifiers and exact agreement with raw plan ownership as a fixed input invariant.
 Coder.System.Custody.Published	L1	invariant	mixed	A closed slot with the exact successful claim keeps its bytes through later writer steps, unlike mere path presence.
 Coder.System.Custody.Table	L0	definition	mixed	A list of owner and identifier pairs carries no registration or uniqueness condition.
@@ -4152,6 +4169,9 @@ Coder.System.LastSlot.run	L1	definition	integration	Interprets the three-turn pl
 Coder.System.LastSlot.saved	L1	definition	integration	Lists planned visits through the second reminder in global admission order.
 Coder.System.LastSlot.third	L1	definition	integration	Plans the remaining ordinary turn, without assuming that it is admitted.
 Coder.System.LastSlot.witnesses	L4	theorem	integration	Checks actual three-turn capacity with 68 summary parts, two asks and no third Begin.
+Coder.System.LateSignal.after_post	L3	theorem	integration	Carries the posted debit through a late signal suffix to a consumed delivery slot and rejection by both engines.
+Coder.System.LateSignal.change	L3	theorem	integration	Substitutes only the new reply in an already reached session and private frame window.
+Coder.System.LateSignal.latch	L2	theorem	integration	Relates post-payment input events to the same endpoint without rewriting the recorded order of events.
 Coder.System.Lease.Action	L1	type	writer	Local vocabulary for ownership, snapshots and restart attempts; no consistency assertion.
 Coder.System.Lease.Allowed	L3	predicate	writer	Relates holder authority and saved state to consistent ledger use or permitted restart.
 Coder.System.Lease.Key	L0	type	writer	Process and epoch pair, independent of writer policy.
@@ -4857,6 +4877,13 @@ Coder.System.Ownership.square	L3	theorem	integration	The recovered child agrees 
 Coder.System.Ownership.start	L3	theorem	integration	Establishes cross-component coherence of the empty starting state for any supplied selection.
 Coder.System.Ownership.update	L2	definition	integration	Records refusals and uncertainty separately and checks paid source identity and stamp freshness.
 Coder.System.Ownership.waiting	L3	theorem	integration	Preserves coherence and both logical goal and journal across a currently authorized physical launch.
+Coder.System.PaidVeto.box	L1	definition	integration	Encodes an already pending occurrence separately from the empty channel.
+Coder.System.PaidVeto.cut	L4	theorem	integration	Checks both controllers after late signals and the positive control without a signal on a fixed measured reply.
+Coder.System.PaidVeto.paid	L3	definition	integration	Posts a single quoted answer through the shared admission and session transition.
+Coder.System.PaidVeto.reply	L1	definition	integration	Builds a coherent answer from the occurrence list and matching plain queue sample.
+Coder.System.PaidVeto.row	L4	definition	integration	Projects the fixed schedule to private visits, sampled checks, dispatch counts and published goal and billing observations.
+Coder.System.PaidVeto.signals	L1	definition	integration	Enumerates the pending input and cancellation occurrences for one test cut.
+Coder.System.PaidVeto.text	L0	definition	integration	Supplies the measured text reply with the pre-existing three-cent bill and quote.
 Coder.System.PairAudit.Record	L3	invariant	integration	Track exact writer labels and the guards already passed at each point of a joined prefix.
 Coder.System.PairAudit.Reserved	L3	predicate	integration	Keep separate reachable evidence for dispatch and for the fresh scope sample used at reservation.
 Coder.System.PairAudit.Sent	L3	predicate	integration	Keep separate reachable evidence for dispatch and for the fresh scope sample used at reservation.
@@ -5443,6 +5470,22 @@ Coder.System.PublishPair.published	L3	theorem	integration	Relate release, retire
 Coder.System.PublishPair.refused	L3	theorem	integration	Changing the writer key or ordered journal precludes successful publication.
 Coder.System.PublishPair.suffix	L3	theorem	integration	Arbitrary subsequent lease actions preserve the session prefix and charge floors while excluding the old writer.
 Coder.System.PublishPair.witness	L4	theorem	integration	Show a two-reply publication and refusals of a dropped journal and stale key on each controller.
+Coder.System.RawChronology.Controls.clock	L0	definition	integration	Read that row's identity prefix and tick.
+Coder.System.RawChronology.Controls.displaced	L3	theorem	integration	Reject a different interleaving hidden by stripped track equality.
+Coder.System.RawChronology.Controls.shifted	L0	definition	integration	Replace one clock field in the thirteenth raw row.
+Coder.System.RawChronology.Controls.tick	L4	theorem	integration	Reject the case-four budget tick moved to recheck despite lossless projections.
+Coder.System.RawChronology.admission	L0	definition	integration	Select admission rows and strip their final tick for replay.
+Coder.System.RawChronology.decode	L3	definition	integration	Require exact raw clock and independent shared-word inverse.
+Coder.System.RawChronology.delivery	L0	definition	integration	Select original delivery rows by width.
+Coder.System.RawChronology.exact_clock	L3	theorem	integration	Successful parsing covers all slots and reconstructs both projections.
+Coder.System.RawChronology.fits	L1	definition	integration	Check admission arity, row width and numbered child headers.
+Coder.System.RawChronology.headers	L4	theorem	integration	Check header restoration, arity and nonempty output for twelve child predictions.
+Coder.System.RawChronology.inverse	L3	definition	integration	Restore a controller-specific raw interleaving from common and admission events.
+Coder.System.RawChronology.joined	L4	theorem	integration	One nonempty word reconstructs both controller clocks per schedule.
+Coder.System.RawChronology.merge	L2	definition	integration	Replay the tick-zero prefix and ordered two-track weave.
+Coder.System.RawChronology.read	L4	theorem	integration	Decode each predicted raw child to its original tagged word.
+Coder.System.RawChronology.slots	L1	definition	integration	Count all admission slots owned by the delivery clock.
+Coder.System.RawChronology.unique	L3	theorem	integration	Fixing the controller and shared stream determines the complete input.
 Coder.System.Reachable	L2	relation	second	Initial and successor closure for a single transition system. This generates the domain of runs, not a separate preserved assertion on it.
 Coder.System.ReadOnly.Watch	L0	type	mixed	Four observation-mode tags without operating a viewer.
 Coder.System.ReadOnly.calls	L1	definition	mixed	Applies provider reply visibility to the refusal or answer branch.
@@ -6939,6 +6982,28 @@ Coder.System.Trial.shared	L3	theorem	integration	Keep all policy slots and sessi
 Coder.System.Trial.step	L2	definition	integration	Authorize publication and deletion using same-attempt ownership, comparison and seal checks.
 Coder.System.Trial.teardown	L3	definition	integration	Authorize publication and deletion using same-attempt ownership, comparison and seal checks.
 Coder.System.Trial.witnesses	L4	theorem	integration	Exhibit both complete but unmatched batches plus rejected jobs and duplicate registration.
+Coder.System.TurnEdge.close	L4	theorem	integration	Joins the private send, matching completion and arbitrary validator suffix to both replays with one original user prompt.
+Coder.System.TurnEdge.completed	L4	theorem	integration	Constructs a reachable private send and singleton completion with a legal publication and no subsequent dispatch.
+Coder.System.TurnEdge.initial_history	L3	theorem	integration	Recovers the replay prefix from the reached writer launch using the opening ticket and original saved session.
+Coder.System.TurnEdge.issued	L3	theorem	integration	Connects the actual private cursor move, authority and sent writer to the continuation issue with arbitrary later inputs.
+Coder.System.TurnEdge.saved	L4	theorem	integration	Connects an actual private continuation edge to its successful retry publication and both normalized replay states.
+Coder.System.TurnEdge.terminal	L3	theorem	integration	Derives denial after a completion even when settlement prioritizes budget or missing usage.
+Coder.System.TurnEdge.withheld	L3	theorem	integration	Shows session posting permission alone cannot restore publication following a failed pre-reservation scope sample.
+Coder.System.TurnFrame.collision	L4	theorem	integration	Swapping same-address paid payloads preserves billed cost but changes the protected spending total.
+Coder.System.TurnFrame.confirmed	L4	theorem	integration	Joins the original submission and both continuation replays to the same first matching receipt and draft handoff.
+Coder.System.TurnFrame.drain	L3	theorem	integration	Accounts for every accepted input and at most the first matching post after a stop while waiting.
+Coder.System.TurnFrame.frame	L3	theorem	integration	Carries the original objective, allowance, pending debt and ordered signal projection across arbitrary stopped validator suffixes.
+Coder.System.TurnFrame.halt	L3	theorem	integration	Turns a waiting latch or last spent ticket into a denial at settlement, not a veto on payment.
+Coder.System.TurnFrame.inputs	L2	theorem	integration	Proves the accepted input projection retains all proposal occurrences in order.
+Coder.System.TurnFrame.latches	L1	theorem	integration	Combines consecutive input updates without losing either inhibit bit.
+Coder.System.TurnFrame.locate	L3	theorem	integration	Locates the winning response at the actual proposal index, accounting for rejected and latched predecessors.
+Coder.System.TurnFrame.matching	L0	definition	integration	Selects a proposed post by the full visit address, not its serial alone.
+Coder.System.TurnFrame.paid	L3	theorem	integration	Closes the productive projection at a winning receipt whose settlement denies further admission.
+Coder.System.TurnFrame.passive	L1	theorem	integration	Excludes bare queue and cancellation events from the productive projection.
+Coder.System.TurnFrame.quiet	L2	theorem	integration	Excludes productive accepted events when the validator reports zero progress.
+Coder.System.TurnFrame.race	L0	definition	integration	Constructs competing visit, post and input proposals with a deliberately repeated queue occurrence.
+Coder.System.TurnFrame.unsettled	L4	theorem	integration	Exhibits an enabled raw host at a reachable exhausted pending cut without permission for another dispatch.
+Coder.System.TurnFrame.waiting	L2	theorem	integration	Computes pending validator state in the absence of a matching response proposal.
 Coder.System.Turns.Chain	L3	invariant	first	Conditional history invariant: each round has the expected view and a delivered host trace at the threaded session state. split establishes prefix closure.
 Coder.System.Turns.Delivered	L2	predicate	first	Describes one host execution containing a sent callback; admitted separately connects that to session authorization.
 Coder.System.Turns.Round	L1	type	first	A record of view, host events and receipt. Its fields need not describe an admissible execution.
@@ -7790,6 +7855,7 @@ Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and gr
 Coder.foregroundFuel	L4	definition	integration	Pair a completed and interrupted local Full goal for the real foreground replay.
 Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
 Coder.foregroundLastSlot	L4	definition	integration	Pairs the compacting native and Sigil projections for the same resumed goal.
+Coder.foregroundPaid	L4	definition	integration	Enumerates both controllers over the three late veto schedules without treating absent checks as denials.
 Coder.foregroundProducer	L4	definition	integration	Predicts the ordered three-attempt receipt of the submitted Full fixture.
 Coder.foregroundScreen	L4	definition	integration	Enumerate native and reviewed graph screen histories.
 Coder.foregroundVeto	L4	definition	integration	Collect both successful and refused observation rows for the live text profile.

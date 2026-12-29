@@ -1878,6 +1878,131 @@ This uses one invocation, fixed input after payment and sampled authority;
 it does not authenticate arbitrary handles, guarantee a suffix, or model
 asynchronous revocation at the HTTP boundary.
 
+### Can both controller clocks be recovered?
+
+For the six paired `foregroundAdmission` schedules, yes. One isolated plain Full child
+produces **both** tracks of each history; native and Sigil use different children. The
+same controller and schedule must reconstruct all 23-column delivery rows and all
+24-column admission rows in place, including each admission sample's preceding delivery
+tick. Equal ticks do not permit sorting. This is a comparison of the finite schedules, not
+an equivalence for arbitrary inputs. The 692 raw rows are compared independently with Rust.
+
+| Cut | Producer and identity retained |
+|---|---|
+| Submission | `Console::goal` checks spending before installation; the turn checks again with the active objective and budget. `Session::user` saves one user entry. The command and saved prompt are different observations. |
+| Turn and admission | The native loop or reviewed Full graph begins the turn. Budget and recheck are separate checks. Preparation records `model_call`; host Send is not the later bound Request. Keep the child, case, turn, request ordinal and visit report distinct. |
+| Wire and answer | The local peer checks the session, request items and tool offers; the transport reports the physical attempt. Received, Settled and Checked are distinct. Session accounting relates the accepted request to `usage.request`, its billing stamp and the saved goal. Admission generations include the user save; delivery generations start after it. |
+| Next or stop | The host checks the finalized view. Successful consideration, price check, developer reminder save and fresh Begin are distinct. At a turn bound the graph can exit without a delivery callback. A refusal after a real poll is different. |
+
+[RawChronology.joined](Coder/System/RawChronology.lean) gives one nonempty common word and
+two exact inverses, not agreement between failed decoders. [Common.pick and layout](Coder/System/Common.lean)
+normalize graph Begin by occurrence. They remove reconstructible visit brackets, opening,
+wrappers and echoes. Stop normalizes native stop, graph Skip or a bound graph exit. The
+inverse restores these distinctions, admission headers and ticks and rejects leftovers.
+`Controls.tick` moves the first graph budget check in case 4 from tick 9 to 19. The two
+stripped tracks still agree; reconstruction fails.
+
+[ClockBranch.completion and limit](Coder/System/ClockBranch.lean) read the decoded words.
+Case 4 posts 27 units, saves a reminder, begins again and completes at 54. Graph deliveries
+20 and 41 are not requests 1 and 2. The reservation basis comes from the prefix through the
+second receipt, not the final bill. Case 2 posts 27 units and exits at the bound without a
+graph delivery. These children are not the separate retry, private-handle or late-input
+experiments. Identity checks are relative to the child. No global ID allocation, literal
+private store extraction or compilation proof is inferred.
+
+### Can a finalized answer authorize two continuations?
+
+No, within one live foreground invocation. The distinction is between *saving* a reminder,
+*starting* another turn and *sending* its request. None guarantees the next. This result
+uses the restricted session in **02.5** and the prefix and projection rules of **02.6**.
+
+1. [Route.source](Coder/System/Route.lean) starts at a reachable request and its own private
+   frame. Finishing the view exposes a matching delivery token. `Goal.settle` updates the
+   objective's status and the accounting ledger supplies protected spending (including extra).
+   `SigilGoal.routes` agrees with the sampled gate. `SigilQueue.delivery` consumes the slot
+   even when continuation is refused; consumption does not mean a reminder was saved.
+2. [CursorTrace.one_answer](Coder/System/AnswerTrace.lean) follows **every finite prefix**
+   from one reached paid writer, not only successful callback reports. The gate uses the
+   writer's actual input edits. Its history fixes the sampled inbox and latched signals.
+   There can be at most one reminder and one logical send. A host-only step cannot hide an ask.
+3. [CursorTrace.dispatch](Coder/System/AnswerDispatch.lean) locates that send in the same
+   execution. It requires the current scope, room, an active goal, no inhibitor and an allowed
+   post-charge cap. Finish, delivery, `BeginTurn` and view preparation precede `ask`.
+   Erasing preparation keeps the visible callbacks but invalidates the private claim.
+   `SigilGoal.fresh_visit` consumes a single visit on the same ledger as the writer.
+   No suffix can send again. [The paired challenge](Coder/System/AnswerChallenge.lean)
+   moves the same failed check and matching resample across the send. The final sample lists
+   are equal. Only the run with the failure **after** dispatch can have sent.
+
+[LateSignal.after_post](Coder/System/LateSignal.lean) also allows inputs **after** posting but
+before sampling. It preserves the order of events, the charge and goal settlement. Moving the
+signals to the pending interval gives the same session endpoint, not the same external history.
+[PaidVeto.cut](Coder/System/PaidVeto.lean) includes the positive no-signal case. In the other
+three cases, the [foreground observer](../src/agent/loopback/foreground.rs) injects real inputs
+at `Consider` before the poll, not a probe result. Each case runs once per engine:
+
+| Input | Decision | Sigil queue | Published result |
+|---|---|---|---|
+| Cancellation | Empty queue, active, interruption check fails | Failed | Interrupted, with note |
+| Pending `/exit` | Waiting, no active or interruption check | Returned | Done |
+| Both | Waiting, cancellation flag set but not tested | Returned | Done |
+
+All six `foregroundPaid` rows retain one request, one usage entry, a three-cent provider
+quote, 27 goal units (100 input less 80 reads, plus seven output; five writes measured), the
+owner and stamp. No continuation price check or reminder occurs. The observer checks actual
+journal order, private visit return and closure in the runtime report, and billing identity;
+Lean compares projections, not the literal UUID. The pending line is present at the poll;
+this is not a test of terminal delivery timing. Separate `foregroundScreen` and `withdrawal`
+checks distinguish retained from withdrawn input and last from first eligible occurrence.
+
+Scope: one borrowed Full text-answer window, enrolled local Responses route, no shell,
+successful local storage and sampled authority. Edits are fixed during the private cursor
+trace. [Live controls](Coder/System/RouteLive.lean) include a successful withdrawal, a queued
+refusal and abandonment. Restarting the private graph from just the writer is **not** a legal
+step. No claim of atomic revocation, unique physical POST under retries, private-store
+inspection in Rust, or general implementation refinement.
+
+### What can still change after the last ticket?
+
+A ticket is spent at dispatch. The bill changes at settlement. In between, the session can
+refuse a new send and **still owe the current reply**. A ready host callback is not enough:
+[TurnFrame.unsettled](Coder/System/TurnFrame.lean) reaches that exact state on the final
+continuation. A valid matching post is still possible there.
+
+- [TurnEdge.issued](Coder/System/TurnEdge.lean) uses the private send above. It checks
+  sampled scope at that step, consumes the sample, and carries the writer's actual sent
+  session into `Continuation.Issued`. The offered scope is still read/update, not Bash.
+  The objective, budget, usage and spending survive issue. The turn number advances by one.
+- `TurnFrame.frame` covers **every finite list of proposed session events** from the pending
+  state after queued input, cancellation or the last ticket. The validator may accept inputs
+  and at most the first post to the full address. It cannot accept another send. No matching
+  post means the obligation survives. `locate` uses the proposal index, not the accepted rank.
+  A visit is not a receipt authenticator: `collision` reverses competing payloads at the same
+  address. Billed cost agrees; protected spending changes from 7,000 to 8,000 model units.
+- [TurnEdge.close](Coder/System/TurnClose.lean) obtains the opening replay from the same
+  writer launch. If the first matching post carries the planned completion, both normalized
+  replays have one user entry, two usages and one intervening reminder. The stopped endpoint
+  includes both charges on the original ledger. No send or duplicate posting is possible.
+  The proof allows a budget or missing-usage status to take precedence over completion.
+  `TurnFrame.confirmed` preserves ordered text occurrences through one final handoff when
+  the corresponding input labels are supplied, including repeats. Booleans alone cannot
+  recover text.
+
+Independent observations: `systemTurns` checks repeated reminders and allowance on both
+engines. `goalPending` and `foregroundInput` distinguish settlement, withheld replies,
+ordinary follow-up and restored drafts. `channelSample` checks repeated inputs. These are
+separate histories. The arbitrary suffix is over session proposals, not arbitrary runtime
+or disk operations. The no-answer interruption path is a separate transition, not a way
+to discard an already held receipt. No eventual response or remote invoice is assumed.
+
+[TurnEdge.completed](Coder/System/TurnSave.lean) constructs a private send with a singleton
+completion, fresh reservation sample and successful publication on a local retry. The saved
+session equals both replays. This is a separate enrolled writer example, not the 54-unit
+child above. `withheld` distinguishes permission at the session from a successful save:
+a failed scope sample before reservation prevents publication even after a good resample.
+`Selective.no_bypass` forbids a direct completion. Once the writer **holds** the reply,
+`PairAuthority.debt` permits its unique settlement despite a later loss of consent.
+
 ### Saving a reminder on the last visit
 
 [LastSlot](Coder/System/LastSlot.lean) checks a separate fuel boundary. After

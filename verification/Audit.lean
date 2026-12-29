@@ -104,6 +104,54 @@ end SourceCheck
 -- module-wide trust check above also covers all unlisted theorems.
 open Coder in
 run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.TurnEdge.saved,
+  ``System.TurnEdge.withheld,
+  ``System.TurnEdge.completed,
+  ``System.RawChronology.exact_clock,
+  ``System.RawChronology.unique,
+  ``System.RawChronology.headers,
+  ``System.RawChronology.read,
+  ``System.RawChronology.joined,
+  ``System.RawChronology.Controls.displaced,
+  ``System.RawChronology.Controls.tick,
+  ``System.ClockBranch.completion,
+  ``System.ClockBranch.limit]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
+  ``System.CursorTrace.project,
+  ``System.CursorTrace.one_answer,
+  ``System.CursorTrace.locate,
+  ``System.CursorTrace.origin,
+  ``System.CursorTrace.dispatch,
+  ``System.CursorTrace.chain,
+  ``System.CursorTrace.stale,
+  ``System.CursorTrace.resampled,
+  ``System.CursorTrace.challenge,
+  ``System.LateSignal.latch,
+  ``System.LateSignal.change,
+  ``System.LateSignal.after_post,
+  ``System.PaidVeto.cut,
+  ``System.TurnFrame.inputs,
+  ``System.TurnFrame.quiet,
+  ``System.TurnFrame.waiting,
+  ``System.TurnFrame.halt,
+  ``System.TurnFrame.locate,
+  ``System.TurnFrame.latches,
+  ``System.TurnFrame.passive,
+  ``System.TurnFrame.paid,
+  ``System.TurnFrame.drain,
+  ``System.TurnFrame.frame,
+  ``System.TurnFrame.confirmed,
+  ``System.TurnFrame.unsettled,
+  ``System.TurnFrame.collision,
+  ``System.TurnEdge.issued,
+  ``System.TurnEdge.initial_history,
+  ``System.TurnEdge.terminal,
+  ``System.TurnEdge.close]
+
+open Coder in
+run_cmd Lean.Elab.Command.liftCoreM <| audit [
   ``System.EditorPayment.payment,
   ``System.EditorPayment.admissible,
   ``System.EditorPayment.authorized,

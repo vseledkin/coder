@@ -31,6 +31,7 @@ thread_local! {
 }
 #[derive(Default)]
 struct Trace {
+    paid: Option<Paid>,
     slot: Option<SlotLog>,
     cuts: Option<Vec<StampCut>>,
     events: Vec<Event>,
@@ -1317,6 +1318,19 @@ pub(in crate::agent) fn watch(control: &crate::control::Control) -> Option<Watch
                 .replace(Some(Default::default()))
                 .is_none()
         );
+        if let Some(paid) = &trace.paid {
+            // The paid answer has reached Consider. Inject inputs, not probe results.
+            assert!(control.queue().is_none() && !control.cancelled.load(Ordering::Relaxed));
+            assert_eq!(control.cost_limit, Some(0.04));
+            if paid.queued {
+                control.unreserve(std::iter::once(String::from("/exit").into()));
+            }
+            if paid.cancel {
+                control.cancelled.store(true, Ordering::Relaxed);
+            }
+            let flag = control.cancelled.load(Ordering::Relaxed);
+            assert!(paid.flag.replace(Some(flag)).is_none());
+        }
         Some(Watch(control, enter.seq))
     })
 }
@@ -2184,11 +2198,27 @@ fn veto_rows(mut trace: Trace) -> Vec<Vec<u64>> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Capture {
+    Paid,
     Veto,
     Producer,
     Delivery,
     Admission,
     Decision,
+}
+
+impl Capture {
+    fn case(self, n: u64) -> Case {
+        if self == Self::Paid {
+            // Same paid text, spare turn and headroom in all three arms.
+            Case {
+                replies: 1,
+                complete: false,
+                ..scenario(6)
+            }
+        } else {
+            scenario(n)
+        }
+    }
 }
 
 const CHILD: &str = "CODER_TEST_TRACE_DELIVERY";
@@ -2200,9 +2230,10 @@ const ARGS: [&str; 3] = [
 
 fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
     let veto = capture == Capture::Veto;
-    let decision = capture == Capture::Decision || veto;
+    let paid = capture == Capture::Paid;
+    let decision = capture == Capture::Decision || veto || paid;
     let producer = capture == Capture::Producer;
-    let mut c = scenario(n);
+    let mut c = capture.case(n);
     if veto {
         assert!(graph && n == 6);
         c.complete = false;
@@ -2244,7 +2275,7 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
                 "--timeout-s",
                 "10",
             ];
-            if producer || veto {
+            if producer || veto || paid {
                 args.push("--no-bash");
             }
             if let Some(usd) = c.usd {
@@ -2255,6 +2286,11 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
             }
             let cli = crate::Cli::try_parse_from(args).unwrap();
             LOG.set(Some(Trace {
+                paid: paid.then(|| Paid {
+                    queued: n != 0,
+                    cancel: n != 1,
+                    flag: Default::default(),
+                }),
                 slot: None,
                 cuts: producer.then(Vec::new),
                 events: Vec::with_capacity(160),
@@ -2293,6 +2329,9 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
     );
     assert_eq!(wire.replies, c.replies);
     log.events.extend(wire.events);
+    if paid {
+        return vec![paid_row(log, graph)];
+    }
     if veto {
         return veto_rows(log);
     }
@@ -2334,7 +2373,14 @@ fn replay(capture: Capture) {
     let producer = capture == Capture::Producer;
     let admission = capture == Capture::Admission;
     let decision = capture == Capture::Decision;
-    let count = if decision || veto { 8 } else { 6 };
+    let paid = capture == Capture::Paid;
+    let count = if paid {
+        3
+    } else if decision || veto {
+        8
+    } else {
+        6
+    };
     let mut args = ARGS;
     let cases = if veto {
         count + 6..count + 7
@@ -2343,7 +2389,9 @@ fn replay(capture: Capture) {
     } else {
         0..2 * count
     };
-    if veto {
+    if paid {
+        args[1] = "agent::loopback::foreground::foreground_paid";
+    } else if veto {
         args[1] = "agent::loopback::foreground::foreground_veto";
     } else if producer {
         args[1] = "agent::loopback::foreground::foreground_producer";
@@ -2384,7 +2432,7 @@ fn replay(capture: Capture) {
         writeln!(
             child.stdin.take().unwrap(),
             "{}",
-            command(scenario(i % count))
+            command(capture.case(i % count))
         )
         .unwrap();
         let Some(status) = child.wait_timeout(Duration::from_secs(24)).unwrap() else {
@@ -2395,6 +2443,13 @@ fn replay(capture: Capture) {
         assert!(status.success(), "failed child {i}");
         let data = fs::read(root.path().join("foreground.json")).unwrap();
         let case: Vec<Vec<u64>> = serde_json::from_slice(&data).unwrap();
+        if paid {
+            assert!(case.len() == 1 && case[0].len() == 30);
+            let n = i % count;
+            assert_eq!(case[0][..3], [i / count, (n != 0).into(), (n != 1).into()]);
+            rows.extend(case);
+            continue;
+        }
         if veto {
             assert!(case.len() == 2 && case.iter().all(|r| r.len() == 20));
             crate::receipts::observe("foregroundVeto.json", &case);
@@ -2415,6 +2470,17 @@ fn replay(capture: Capture) {
                     && r[1] == i % count)
         );
         rows.extend(case);
+    }
+    if paid {
+        assert_eq!(rows.len(), 6);
+        let (native, sigil) = rows.split_at(3);
+        for (a, b) in native.iter().zip(sigil) {
+            assert_eq!(a[1..12], b[1..12]);
+            assert_eq!(a[15], b[15]);
+            assert_eq!(a[17..], b[17..]);
+        }
+        crate::receipts::observe("foregroundPaid.json", &rows);
+        return;
     }
     if decision {
         crate::control::verify_goal_probe();
@@ -3526,4 +3592,312 @@ fn last_slot_row(
         same.into(),
         distinct as u64,
     ]
+}
+
+// One isolated dispatch per input: cancellation, pending exit, then both.
+#[test]
+fn foreground_paid() {
+    replay(Capture::Paid);
+}
+
+struct Paid {
+    queued: bool,
+    cancel: bool,
+    flag: std::cell::Cell<Option<bool>>,
+}
+
+// Reuse the strict nested visit walker through the actual final.ready return.
+// Only the last queue can fail. Native has host marks but no VM serials.
+fn paid_path(trace: &Trace, graph: bool, queued: bool, tick: u64) -> [u64; 3] {
+    use Stage::{Cost, Request as Issue, Settlement, Submit};
+    let visits = trace.report.as_ref().map(|r| {
+        assert!(r["calls"] == 1 && r["summary"]["sent"] == 0);
+        if queued {
+            assert!(r["exit"] == "success" && r["output"]["answer"] == "section 1 checked");
+        } else {
+            assert!(r["exit"] == "LoopbackFailure" && r.get("output").is_none());
+        }
+        r["visits"].as_array().unwrap().as_slice()
+    });
+    assert_eq!(visits.is_some(), graph);
+    let admission = trace.admission.as_ref().unwrap();
+    let samples: Vec<_> = admission
+        .iter()
+        .map(|a| {
+            assert!(a.ledger && a.bound == (a.stage == Issue));
+            if a.stage == Cost {
+                assert_eq!((a.money, a.outcome), ([true, true], 1));
+            }
+            (a.stage, a.tick, a.state.count("usage"))
+        })
+        .collect();
+    let mut p = SlotPath {
+        events: trace.events.iter(),
+        samples: samples.iter(),
+        visits,
+        tick: 0,
+        opened: 0,
+        parent: 0,
+        posted: 0,
+    };
+    p.check(Cost);
+    p.check(Cost);
+    p.check(Submit);
+    if graph {
+        p.visit("open", "ready", |p| {
+            p.take(Open);
+        });
+    }
+    p.visit("turn", "ready", |p| {
+        p.take(Begin);
+    });
+    p.leaf("edit", "ready");
+    p.visit("budget", "allowed", |p| p.check(Cost));
+    p.leaf("drain", "ready");
+    p.leaf("gate", "probe");
+    p.visit("auto", "done", |p| p.leaf("measure", "fits"));
+    p.visit("recheck", "allowed", |p| p.check(Cost));
+    p.leaf("progress", "ready");
+    p.visit("context", "ready", |p| {
+        p.take(Prepared);
+    });
+    p.leaf("fit", "ready");
+    p.visit("ask", "returned", |p| {
+        p.take(Send);
+        p.check(Issue);
+        let peer = p.take(Peer);
+        assert!(peer.wire_bound && peer.result == 200);
+        p.take(Received);
+    });
+    p.leaf("prior", "drained");
+    p.leaf("decode", "valid");
+    p.leaf("accept", "ready");
+    p.leaf("classify", "final");
+    p.visit("finish", "final", |p| {
+        assert_eq!(p.take(Settled).result, 1);
+        p.posted += 1;
+        p.check(Settlement);
+    });
+    p.visit("final", "ready", |p| {
+        p.take(Checked);
+    });
+    let ids = if let Some(visits) = visits {
+        let ready = &trace.events[p.tick as usize - 1];
+        let queue = p.take(Running);
+        assert_eq!((ready.id, queue.id, visits.len()), (19, 20, 20));
+        assert_eq!((queue.site, queue.frame), (site("Coder", "queue"), 0));
+        p.take(Deliver);
+        assert_eq!(p.take(Consider).seq, tick);
+        if queued {
+            p.take(Declined);
+            p.take(Skipped);
+        }
+        let close = p.take(if queued { Returned } else { Failed });
+        assert_eq!(
+            (close.id, close.site, close.frame),
+            (queue.id, queue.site, 0)
+        );
+        let v = visits.last().unwrap();
+        assert!(
+            v["id"] == close.id && v["agent"] == "Coder" && v["site"] == "queue" && v["frame"] == 0
+        );
+        assert!(v["outcome"] == if queued { "done" } else { "failed" });
+        assert_eq!(p.take(GraphExit).result, u64::from(queued));
+        [
+            ready.id as u64,
+            close.id as u64,
+            1 + u64::from(close.point == Failed),
+        ]
+    } else {
+        assert_eq!(p.take(Consider).seq, tick);
+        if queued {
+            p.take(Declined);
+            p.take(NativeStop);
+        }
+        [0; 3]
+    };
+    assert_eq!(p.take(DispatchExit).result, 1);
+    assert!(p.events.next().is_none() && p.samples.next().is_none());
+    ids
+}
+
+fn paid_row(mut trace: Trace, graph: bool) -> Vec<u64> {
+    trace.events.sort_unstable_by_key(|e| e.seq);
+    let input = trace.paid.as_ref().unwrap();
+    let queued = input.queued;
+    let flag = input.flag.get().unwrap();
+    assert_eq!(flag, input.cancel);
+    let &[(tick, probe)] = trace.decisions.as_deref().unwrap() else {
+        panic!("expected one consideration")
+    };
+    let queue = probe.queue.unwrap();
+    assert_eq!(
+        queue,
+        if queued {
+            [2, 1, 1, 0, 2]
+        } else {
+            [2, 0, 0, 0, 1]
+        }
+    );
+    assert_eq!(probe.active, (!queued).then_some(true));
+    assert_eq!(probe.check, if queued { 0 } else { 2 });
+    assert!(probe.price.is_none() && probe.saved.is_none());
+    let ids = paid_path(&trace, graph, queued, tick);
+    let events = &trace.events;
+    let paid = events[tick as usize - 1].state.as_ref().unwrap();
+    let end = events.last().unwrap().state.as_ref().unwrap();
+    let (owner, same_stamp) = paid_ledger(&trace, paid, end, queued);
+    let m = &end.meta;
+    let result = end.journal.last().unwrap();
+    let count = |point| events.iter().filter(|e| e.point == point).count() as u64;
+    let asks = events
+        .iter()
+        .filter(|e| e.point == Running && e.site == site("Coder", "ask"))
+        .count();
+    let mut row = vec![graph.into(), queued.into(), flag.into()];
+    row.extend(queue);
+    row.extend([
+        probe.active.map_or(0, |b| 1 + u64::from(b)),
+        probe.check,
+        probe.price.map_or(0, |(v, _, _)| v),
+        probe.saved.map_or(0, |b| if b { 1 } else { 2 }),
+    ]);
+    row.extend(ids);
+    row.extend([
+        count(Begin),
+        asks as u64,
+        count(Send),
+        count(Peer),
+        end.count("model_call"),
+        end.count("usage"),
+        m["model_calls"].as_u64().unwrap(),
+        (m["cost_usd"].as_f64().unwrap() * 100.).round() as u64,
+        m["thread_goal"]["tokens_used"].as_u64().unwrap(),
+        end.count("goal_continuation"),
+        end.count("interrupt"),
+        1 + u64::from(result["status"] == "interrupted"),
+        decision_status(end),
+        owner.into(),
+        same_stamp.into(),
+    ]);
+    row
+}
+
+// The POST still has no charge. Settled must already expose the only
+// debit; neither returning the view nor interruption can replace it.
+fn paid_ledger(trace: &Trace, paid: &State, end: &State, queued: bool) -> (bool, bool) {
+    let admissions = trace.admission.as_ref().unwrap();
+    let states = trace.events.iter().filter_map(|e| e.state.as_ref());
+    let owner = states.chain(admissions.iter().map(|a| &a.state)).all(|s| {
+        s.dir == end.dir
+            && s.directory == end.directory
+            && s.record == end.record
+            && s.cwd == end.cwd
+            && s.provider == end.provider
+    });
+    assert!(owner && decision_status(paid) == 1 && decision_status(end) == 4);
+    let mut kinds = vec!["session", "user", "model_call", "assistant", "usage"];
+    let names = |s: &State, names: &[&str]| {
+        s.journal
+            .iter()
+            .map(|e| e["type"].as_str().unwrap())
+            .eq(names.iter().copied())
+    };
+    assert!(names(paid, &kinds) && end.journal.starts_with(&paid.journal));
+    if let Some(report) = &trace.report {
+        let g = &end.journal[kinds.len()];
+        assert!(g["exit"] == report["exit"] && g["revision"] == crate::program::FULL_REVISION);
+        kinds.push("sigil_graph");
+    }
+    assert!(
+        end.items.starts_with(&paid.items)
+            && paid.items.len() == 2
+            && wire_items(paid)[1] == message(1)
+    );
+    if !queued {
+        kinds.push("interrupt");
+        assert!(
+            end.items[2]["role"] == "developer"
+                && end.items[2]["content"][0]["text"]
+                    == "[harness] the user interrupted your previous turn."
+        );
+    }
+    kinds.push("result");
+    assert!(names(end, &kinds) && end.items.len() == 2 + usize::from(!queued));
+    let result = end.journal.last().unwrap();
+    assert!(
+        result["session"] == end.record
+            && result["status"] == if queued { "done" } else { "interrupted" }
+    );
+    let usage = &paid.journal[4];
+    let stamp = &usage["billing_id"];
+    assert!(
+        !uuid::Uuid::parse_str(stamp.as_str().unwrap())
+            .unwrap()
+            .is_nil()
+    );
+    let mut posted = false;
+    let mut same_stamp = true;
+    for e in &trace.events {
+        let Some(s) = &e.state else { continue };
+        posted |= e.point == Settled;
+        let goal = &s.meta["thread_goal"];
+        assert!(goal["token_budget"] == 100 && goal["estimated"] == false);
+        let n = u64::from(posted);
+        assert!(
+            s.count("usage") == n && s.meta["model_calls"] == n && goal["tokens_used"] == 27 * n
+        );
+        if posted {
+            assert!(s.journal.starts_with(&paid.journal) && s.transport == end.transport);
+            same_stamp &= s.meta["last_billing_id"] == *stamp;
+        } else {
+            assert!(s.meta["last_billing_id"].is_null());
+        }
+    }
+    assert!(posted && same_stamp && end.transport.len() == 2);
+    let reply = &end.transport[1];
+    assert!(
+        reply["kind"] == "response"
+            && reply["ok"] == true
+            && reply["n"] == 1
+            && reply["usage"]["cost_usd"] == 0.03
+    );
+    assert!(
+        usage["request"] == reply["n"] && usage["turn"] == 1 && usage["provider_cost_usd"] == 0.03
+    );
+    let m = &end.meta;
+    assert!(
+        usage["cache_measured"] == true
+            && usage["usage_complete"] == true
+            && usage["cost_usd"] == m["cost_usd"]
+    );
+    for (k, n) in [
+        ("input_tokens", 100),
+        ("cached_tokens", 80),
+        ("cache_write_tokens", 5),
+        ("output_tokens", 7),
+    ] {
+        assert!(usage[k] == n && m[k] == n);
+    }
+    for k in [
+        "turn",
+        "model_calls",
+        "cost_known",
+        "cost_usd",
+        "cost_limit_extra_usd",
+        "usage_complete",
+        "economics_checksum",
+    ] {
+        assert!(!m[k].is_null() && m[k] == paid.meta[k] && result["usage"][k] == m[k]);
+    }
+    assert!(
+        m["status"] == "idle" && m["turn"] == 1 && m["tool_calls"] == 0 && m["bash_calls"] == 0
+    );
+    assert!(
+        m["cost_known"] == true
+            && m["usage_complete"] == true
+            && m["cost_usd"] == 0.03
+            && m["cost_limit_extra_usd"] == 0.0
+    );
+    (owner, same_stamp)
 }
