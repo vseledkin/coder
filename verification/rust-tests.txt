@@ -621,6 +621,7 @@ core terminal::opt_in_tui_metrics_count_actual_frames_without_printing_content
 core terminal::tools_changes_bash_for_the_selected_chat toolsMenu
 core terminal::tools_does_not_grant_from_text_or_failed_storage toolsRepair
 core terminal::bash_grants_follow_the_selected_terminal_session_only bashGrants
+core terminal::revocation_changes_next_open_not_other_live_chat peerGrant
 core terminal::bash_grants_never_follow_a_changed_folder_or_connection
 core terminal::bash_grants_restore_manual_shell_and_switch_with_the_picker
 core terminal::tests::context_edits_keep_the_command_gutter_and_copy_only_the_notice contextGutter
@@ -690,6 +691,7 @@ core sigil_editor_guard::hook_denial sigilEditorHook
 core sigil_mcp::after_cancel sigilEditorReset
 core sigil_mcp::renewal_spending editorRenewal
 core sigil_tty::transitions sigilTty
+core sigil_tty::origin_boundary ttyOrigin
 core sigil_tty_cancel::interrupt sigilTtyCancel
 core sigil_tty_guard::admission sigilTtyAdmission
 core sigil_tty_guard::switch sigilTtySwitch

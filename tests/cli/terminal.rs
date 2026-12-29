@@ -2864,6 +2864,286 @@ fn bash_grants_follow_the_selected_terminal_session_only() {
     super::design::observe("bashGrants.json", &rows);
 }
 
+// Removing a saved native grant affects the next open, not another live terminal.
+#[test]
+fn revocation_changes_next_open_not_other_live_chat() {
+    use std::{collections::HashSet, os::unix::fs::MetadataExt};
+
+    // Match both parts of the same frame. Do not print screen contents on timeout.
+    fn frame(t: &mut Terminal, marker: &str, footer: &str) {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let screen = t.visible();
+            if screen.contains(marker) && screen.contains(footer) {
+                return;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(!left.is_zero(), "missing peer grant frame");
+            let bytes = t.output.recv_timeout(left).expect("peer grant frame");
+            t.screen.process(&bytes);
+        }
+    }
+
+    const PRIVATE: &str = "peer-project-instruction-not-for-wire";
+    let f = Fixture::new();
+    let project = tempfile::tempdir().unwrap();
+    let cwd = project.path().canonicalize().unwrap();
+    fs::write(cwd.join("AGENTS.md"), PRIVATE).unwrap();
+    let settings = json!({
+        "provider":"openai-responses", "api_base":f.base, "model":"unpriced-local",
+        "auth":"none", "stream":false, "session_titles":"off", "next_question":false,
+        "mid_turn_steering":false, "status_line":false, "progress_updates":false,
+        "projects":{(cwd.to_str().unwrap()):"untrusted"}
+    });
+    fs::write(f.home.path().join("config.json"), settings.to_string()).unwrap();
+    let open = |args: &[&str], badge: &str| {
+        let mut t = Terminal::run(
+            f.cmd(&["--context-policy", "full"])
+                .args(args)
+                .current_dir(&cwd),
+            36,
+            128,
+        );
+        frame(&mut t, badge, "? for shortcuts");
+        t
+    };
+    let mut seed = open(&["--allow-bash"], "bash on");
+    let dir = super::runtime::session(&f);
+    let sid = dir.file_name().unwrap().to_str().unwrap();
+    let read = |name: &str| -> Value {
+        serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap()
+    };
+    let provider = read(".state/meta.json")["session_id"].clone();
+    assert!(provider.is_string());
+    let lock_path = dir.join(".state/session.lock");
+    let lock = fs::File::open(&lock_path).unwrap();
+    let held = || {
+        let current = fs::symlink_metadata(&lock_path).unwrap();
+        let original = lock.metadata().unwrap();
+        assert!(current.dev() == original.dev() && current.ino() == original.ino());
+        match lock.try_lock() {
+            Err(fs::TryLockError::WouldBlock) => true,
+            Err(fs::TryLockError::Error(e)) => panic!("session lock probe failed: {e}"),
+            Ok(()) => {
+                lock.unlock().unwrap();
+                false
+            }
+        }
+    };
+    let grants = f.home.path().join("bash-grants");
+    let name: String = Sha256::digest(sid.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let file = grants.join(name);
+    let original = fs::read(&file).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<String>(&original).unwrap().len(),
+        64
+    );
+    let saved = || {
+        let mut entries = fs::read_dir(&grants).unwrap();
+        let Some(entry) = entries.next() else {
+            return 0_u64;
+        };
+        let entry = entry.unwrap();
+        assert!(entry.file_type().unwrap().is_file() && entry.path() == file);
+        assert!(entries.next().is_none() && fs::read(&file).unwrap() == original);
+        1
+    };
+
+    let mut rows = Vec::new();
+    let mut history: Vec<Value> = Vec::new();
+    let mut journal: Vec<Value> = Vec::new();
+    let mut opened = HashSet::new();
+    let mut turn = |t: &mut Terminal, owner: u64| {
+        let step = rows.len() + 1;
+        let prompt = format!("peer question {step}");
+        let answer = format!("peer answer {step}");
+        let enabled = t.visible().contains("bash on");
+        let on_submit = saved();
+        t.send(&format!("{prompt}\r"));
+        let mut req = f.request("/responses");
+        frame(t, &prompt, "esc to interrupt");
+        let busy = held();
+        assert!(busy);
+        let before = saved();
+        assert_eq!(before, on_submit);
+        let session = uuid::Uuid::parse_str(header(&req, "session_id").unwrap()).unwrap();
+        assert!(header(&req, "Authorization").is_none());
+        assert!(provider == session.simple().to_string());
+        let wire = body(&mut req);
+        assert!(wire["model"] == "unpriced-local" && wire["stream"] == false);
+        assert!(wire["prompt_cache_key"] == provider);
+        let leak = wire.to_string().contains(PRIVATE);
+        assert!(!leak);
+        let tools = wire["tools"].as_array().unwrap();
+        assert!(
+            tools
+                .iter()
+                .all(|t| t["type"] == "function" && t["name"] == "bash")
+        );
+        assert_eq!(tools.len(), usize::from(enabled));
+        let input = wire["input"].as_array().unwrap();
+        let [last] = input
+            .strip_prefix(history.as_slice())
+            .expect("saved prefix")
+        else {
+            panic!("expected one new message");
+        };
+        assert!(last["role"] == "user");
+        let text_in = last["content"][0]["text"].as_str().unwrap();
+        if step == 1 {
+            assert!(text_in.contains("<environment>"));
+        }
+        assert!(text_in.ends_with(&prompt) && text_in.matches(&prompt).count() == 1);
+        let users = input.iter().filter(|m| m["role"] == "user").count();
+        let answers = input.iter().filter(|m| m["role"] == "assistant").count();
+        assert_eq!((users, answers), (step, step - 1));
+
+        let cached = if step == 1 { 8 } else { 0 };
+        let mut response = text(&answer);
+        response["usage"] = json!({"input_tokens":40, "output_tokens":step,
+            "input_tokens_details":{"cached_tokens":cached}});
+        reply(req, 200, response);
+        // A receipt is delivered only after idle() releases the session lock.
+        frame(t, &answer, "? for shortcuts");
+        let released = !held();
+        assert!(released);
+        assert_eq!(t.visible().contains("bash on"), enabled);
+        let after = saved();
+        assert_eq!(before, after);
+        assert!(f.server.try_recv().unwrap().is_none());
+        assert_eq!(
+            fs::read_dir(f.home.path().join("sessions"))
+                .unwrap()
+                .count(),
+            1
+        );
+        let info = read("session.json");
+        assert!(info["id"] == sid && info["cwd"] == cwd.to_str().unwrap());
+        assert_eq!(info["agent"], enabled);
+        assert_eq!(read("config.json")["project_instructions"], false);
+
+        // Only Responses item IDs are stripped from this text-only wire history.
+        history = read("transcript.json")["items"].as_array().unwrap().clone();
+        for item in &mut history {
+            assert!(item["type"] == "message");
+            assert_eq!(item["content"].as_array().unwrap().len(), 1);
+            item.as_object_mut().unwrap().remove("id");
+        }
+        let [tail] = history
+            .strip_prefix(input.as_slice())
+            .expect("submitted input")
+        else {
+            panic!("expected one saved answer");
+        };
+        assert!(tail["role"] == "assistant" && tail["content"][0]["text"] == answer);
+        let messages = read("messages.json");
+        let messages = messages.as_array().unwrap();
+        assert_eq!(messages.len(), step);
+        for (i, m) in messages.iter().enumerate() {
+            assert!(m["text"] == format!("peer question {}", i + 1) && m["items"] == 2 * i);
+        }
+
+        let log: Vec<Value> = fs::read_to_string(dir.join("log/journal.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let mut delta = log
+            .strip_prefix(journal.as_slice())
+            .expect("journal prefix");
+        if opened.insert(owner) {
+            assert!(delta[0]["type"] == "session" && delta[0]["id"] == sid);
+            delta = &delta[1..];
+        }
+        let [user, call, assistant, usage, result] = delta else {
+            panic!("unexpected peer turn events");
+        };
+        assert!(user["type"] == "user" && user["text"] == prompt);
+        assert!(call["type"] == "model_call" && call["turn"] == step);
+        assert!(assistant["type"] == "assistant" && assistant["text"] == answer);
+        assert!(usage["type"] == "usage" && usage["turn"] == step);
+        assert_eq!(usage["input_tokens"], 40);
+        assert_eq!(usage["output_tokens"], step);
+        assert_eq!(usage["cached_tokens"], cached);
+        assert_eq!(usage["cache_write_tokens"], 0);
+        assert!(usage["usage_complete"] == true && usage["cache_measured"] == true);
+        assert!(usage["cost_known"] == false && usage["cost_usd"].is_null());
+        assert!(
+            result["type"] == "result" && result["status"] == "done" && result["session"] == sid
+        );
+        let opens = log.iter().filter(|e| e["type"] == "session").count();
+        let bills: Vec<_> = log
+            .iter()
+            .filter(|e| e["type"] == "usage")
+            .map(|e| e["billing_id"].as_str().unwrap())
+            .collect();
+        let distinct = bills.iter().copied().collect::<HashSet<_>>().len();
+        assert!(bills.iter().all(|id| !id.is_empty()));
+        assert_eq!((opens, bills.len(), distinct), (opened.len(), step, step));
+        let meta = read(".state/meta.json");
+        assert!(meta["session_id"] == provider && meta["last_billing_id"] == usage["billing_id"]);
+        assert!(meta["billing_receipt"].is_null() && meta["cost_known"] == false);
+        assert_eq!(meta["transcript_edits"], 0);
+        assert_eq!(meta["cache_write_tokens"], 0);
+        assert_eq!(meta["bash_calls"], 0);
+        assert_eq!(meta["tool_calls"], 0);
+        assert_eq!(meta["model_calls"], step);
+        assert_eq!(meta["input_tokens"], 40 * step);
+        assert_eq!(meta["output_tokens"], step * (step + 1) / 2);
+        assert_eq!(meta["cached_tokens"], 8);
+        rows.push([
+            step as u64,
+            owner,
+            before,
+            tools.len() as u64,
+            after,
+            leak.into(),
+            users as u64,
+            answers as u64,
+            busy.into(),
+            released.into(),
+            opens as u64,
+            bills.len() as u64,
+            distinct as u64,
+            meta["model_calls"].as_u64().unwrap(),
+            meta["input_tokens"].as_u64().unwrap(),
+            meta["output_tokens"].as_u64().unwrap(),
+            meta["cached_tokens"].as_u64().unwrap(),
+            messages.len() as u64,
+        ]);
+        journal = log;
+    };
+
+    assert_eq!(saved(), 1);
+    turn(&mut seed, 1);
+    seed.finish();
+    assert_eq!(saved(), 1);
+    let resume = ["--resume", sid];
+    let mut live = open(&resume, "bash on");
+    turn(&mut live, 2);
+    assert_eq!(saved(), 1);
+    let mut peer = open(&["--resume", sid, "--no-bash"], "bash off");
+    assert_eq!(saved(), 0);
+    turn(&mut peer, 3);
+    peer.finish();
+    // Same PTY must load the peer answer, not reopen or inherit again.
+    assert_eq!(saved(), 0);
+    frame(&mut live, "bash on", "? for shortcuts");
+    turn(&mut live, 2);
+    live.finish();
+    assert_eq!(saved(), 0);
+    let mut next = open(&resume, "bash off");
+    assert_eq!(saved(), 0);
+    turn(&mut next, 4);
+    next.finish();
+    assert_eq!(saved(), 0);
+    assert!(f.server.try_recv().unwrap().is_none());
+    super::receipts::observe("peerGrant.json", &rows);
+}
+
 #[test]
 fn bash_grants_never_follow_a_changed_folder_or_connection() {
     let f = grant_fixture();

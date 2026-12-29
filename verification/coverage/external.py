@@ -127,7 +127,7 @@ PINS = {
     "verification/Coder/System/Trial.lean": "9934efdbdc34f49eed56f13c2789f5750d5d3afaa0b53214658107dbf5cbe25f",
     "verification/Coder/TaskRegistry.lean": "7b6013803640c5b37200ac993729e68c077efa285fd0039d81d76c9b463371a3",
     "verification/Coder/Trajectory.lean": "ab07f3c11bf942f807344a94d8e55b3224f5ce0c3f6863249ec4c138fb6c3bb5",
-    "verification/check.sh": "c64d632291a51693c2c08555ffacf576570136c97dd767fb5b1cd337118b0978",
+    "verification/check.sh": "233f8b53f274a3282ae967cb4bea5807f94015b5d6d952f837729199f8439fa3",
     "verification/evidence.py": "1499c2a3672b48e0791568ac7a82eaeb31ed466daa14f4814a408927393ca4f2",
     "verification/harbor_local.py": "81e2bc7884e912bd53a86c6e4abb8d4e299fd2533bc9b022df01708efa9d9bc5",
     "verification/install_probe.py": "fcaec79b87fdbdd7afac3b52cb28424a1e15ccdf58ac4b9afd0874b737cbc905",

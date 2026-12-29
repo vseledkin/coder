@@ -300,6 +300,17 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/agent.rs::check_cost", "-", "System.EvidenceReplay.witness", "foregroundEvidence"),
   ("src/agent.rs::continue_goal", "-", "System.EvidenceReplay.witness", "foregroundEvidence"),
   ("src/session/billing.rs::Session::commit_charge", "-", "System.MissingWindow.admitted", "foregroundEvidence"),
+  ("src/console/bash.rs::resolve", "-", "System.Authority.PeerReplay.offer", "peerGrant"),
+  ("src/console/bash.rs::grant", "-", "System.Authority.PeerReplay.witness", "peerGrant"),
+  ("src/session/shared.rs::Session::reclaim", "-", "System.Authority.PeerReplay.acquired", "peerGrant"),
+  ("src/session/shared.rs::Session::idle", "-", "System.Authority.PeerReplay.preserve", "peerGrant"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.Authority.PeerReplay.reconciled", "peerGrant"),
+  ("src/terminal/input.rs::Screen::paste", "-", "System.CommandText.Replay.witness", "ttyOrigin"),
+  ("src/terminal/paste.rs::literal", "-", "System.CommandText.Replay.witness", "ttyOrigin"),
+  ("src/terminal/input.rs::Screen::prepare_submission", "-", "System.CommandText.Replay.same", "ttyOrigin"),
+  ("src/console/bash.rs::tools", "-", "System.CommandText.consent", "ttyOrigin"),
+  ("src/shell.rs::manual", "-", "System.CommandText.dispatch", "ttyOrigin"),
+  ("src/shell/policy.rs::may_share", "-", "System.CommandText.Replay.witness", "ttyOrigin"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

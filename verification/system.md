@@ -1532,6 +1532,85 @@ reuse or second initialization, and truthful outcomes. It does not establish
 physical revocation timing, uninterrupted OS custody, recovery from ambiguous
 writes or eventual delivery.
 
+### Which terminal can still offer Bash?
+
+A saved grant answers a question about the **next open**. An idle chat has
+already made its selection. A third question, whether that chat holds the
+session lock **now**, has to be answered again before work starts.
+
+| Native Full, one shared session | Saved grant | Bash offered | Prior answers loaded |
+| --- | --- | --- | --- |
+| Seed with explicit allow, then exit | yes | yes | 0 |
+| A resumes and remains open | yes | yes | 1 |
+| B resumes with `--no-bash`, answers, exits | no | no | 2 |
+| The same A submits again, then exits | no | yes | 3 |
+| C resumes without flags | no | no | 4 |
+
+[The four-terminal test](../tests/cli/terminal.rs) withholds each local
+response, probes the named lock while busy and after idle, and checks the
+exact message prefix. In particular A loads B's answer, not B's local tool
+selection. No request includes the untrusted project's instruction marker.
+The test checks five distinct postings and measured cache reads (eight,
+then four zeroes), not a price. `peerGrant` matched all 90 predicted fields.
+The test observes offers, not a shell launch. This is the [documented live
+chat behavior](../doc-for-human/sessions.md), not a global revoke operation.
+
+* [Authority](Coder/System/Authority.lean) separates project trust from
+  shell consent. A project-bearing payload requires positive trust; a
+  tool-free request can still have a current grant. [The joint machine](Coder/System/AuthoritySystem.lean)
+  projects onto the writer and descriptor lock. `current_iff` and `bridge`
+  test the actual pre-state at inspection, reservation and send. A policy
+  resample invalidates a prepared request even if the same policy returns.
+  [Release](Coder/System/LeaseLoss.lean) retires this lease permanently;
+  [an accepted answer](Coder/System/AuthorityCases.lean) still settles once
+  after trust loss. Local posting is not publication to a released disk.
+* In the initially disabled, fixed-owner machine, [LiveChoice.dispatch](Coder/System/LiveChoice.lean)
+  finds a successful off-to-on choice under the lock and uninterrupted live
+  consent on that route through dispatch. A redundant choice is not that
+  edge. [The driver](Coder/System/GuardedWriter.lean) also checks the lock
+  for edits and refuses initial setup over pending work or a paid journal.
+  [Native reselection](Coder/System/RouteSelection.lean) can restore a
+  matching saved fingerprint on return; the conservative writer alone
+  drops permission on departure. [ConsentPath](Coder/System/ConsentPath.lean)
+  distinguishes failed removal (off here, still saved) from repaired removal.
+* [The peer history](Coder/System/PeerLifetime.lean) tracks exits separately
+  from cached bits. [PeerSource](Coder/System/PeerSource.lean) finds the last
+  live opening for an offered refresh. If inherited, the saved write must
+  have survived **until inheritance**, not through every later refresh.
+  Equal repeated opens and writes are different occurrences. A refresh after
+  exit is rejected even with a cached grant. [PeerLaunch](Coder/System/PeerLaunch.lean)
+  uses that same row for the loaded checkpoint, new lease and both writer
+  checks on a synthetic goal request. This extra request is not in the test.
+
+### Can command-shaped text enable Bash?
+
+[CommandText](Coder/System/CommandText.lean) distinguishes a submitted draft,
+a dialog choice and data. A short pasted `/tools` may open a menu. It cannot
+select Enable. A registered long single-bang or slash draft is a prompt;
+this does **not** make every paste inert. A private command still requires
+live permission. [ToolOrigin](Coder/System/ToolOrigin.lean) separately
+checks decoded tool batches, enclosing declarations, goal progress and
+identity samples. A structured call is not a submitted terminal command.
+
+[The native and Sigil PTYs](../tests/cli/sigil_tty.rs) use fixed test keys,
+never keys reconstructed from output. A structured Bash call prints private
+command syntax as data. The assistant repeats it and later answers `/tools`.
+No marker appears. The same private command submitted explicitly while off
+is denied. After an affirmative choice it writes exactly one byte, with no
+extra transcript item. Both runs offer Bash on requests 1, 2 and 4 only,
+record one structured call and post all four answers. The native grant is
+saved, the reviewed graph grant is not. `ttyOrigin` matched 58 predicted
+fields. The [model](Coder/System/OriginReplay.lean) compares normalized
+items and counts; Rust separately checks literal text, route, conversation,
+ordered journal, output file and final marker. Neither test infers money
+from counts or treats unknown cost as zero.
+
+These L3 interactions and L4 witnesses assume authenticated user events,
+supplied canonical identities, stable local fixtures and serialized successful
+storage for the replays. They do not prove arbitrary byte classification,
+credential binding, continuous lock monitoring, or that the Rust host
+revalidates every permission on every physical attempt or tool launch.
+
 ### External permission replies and peer receipt
 
 **What did the selected agent receive?** A permission dialog is not a
