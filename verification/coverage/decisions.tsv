@@ -5461,6 +5461,18 @@ Coder.System.Hierarchy.readInventory	L1	definition	second	Reads and parses one t
 Coder.System.Hierarchy.root	L1	definition	second	Path-classification rule for CLI modules and workspace members, not a Rust-to-Lean correspondence claim.
 Coder.System.Hierarchy.rustOwners	L0	definition	second	Expands source-root labels into pairs. Ownership validation is elsewhere.
 Coder.System.Hierarchy.words	L0	definition	second	Tokenizes a space-separated roster, filtering empty fragments.
+Coder.System.HybridReplay.boundaries	L3	theorem	integration	Distinguish cap equality, exact fit, cancellation, no turns and paid versus bare failure.
+Coder.System.HybridReplay.earlier	L0	definition	integration	Start with the opening debit and a numbered receipt before the second launch.
+Coder.System.HybridReplay.entries	L0	definition	integration	Use an accepted short Hybrid note to replace only the assistant evidence.
+Coder.System.HybridReplay.marker	L0	definition	integration	Specify the paid marker receipt including measured cache reads.
+Coder.System.HybridReplay.packet	L0	definition	integration	Encode source positions and the marker invitation separately from their payload.
+Coder.System.HybridReplay.projection	L0	definition	integration	Reserve zero for a replacement item not present in the saved source.
+Coder.System.HybridReplay.reading	L0	definition	integration	Normalize a synthetic unpriced route using shared pricing and a provider quote.
+Coder.System.HybridReplay.request	L0	definition	integration	Identify current source positions and the assistant marker appended to the history.
+Coder.System.HybridReplay.room	L0	definition	integration	Supply a locally fitting request independently of later provider rejection.
+Coder.System.HybridReplay.row	L4	definition	integration	Compare wire order, projections, refusals and spending for the real two-launch schedule.
+Coder.System.HybridReplay.seed	L0	definition	integration	Specify the opening assistant receipt including one write and measured cold reads.
+Coder.System.HybridReplay.unknown_blocked	L3	theorem	integration	An unpriced marker blocks capped reuse without imposing a cap on an uncapped user.
 Coder.System.IdleEdit.Pending	L2	type	integration	Track the submitted draft and completion observation separately from peer state..
 Coder.System.IdleEdit.Replay.attempt	L3	definition	integration	Compare guarded and unrestricted edits including a possible third turn..
 Coder.System.IdleEdit.Replay.contrast	L3	theorem	integration	Reach both peer outcomes and distinguish local, paid and refused edits..
@@ -5968,6 +5980,59 @@ Coder.System.LockIdentity.stale	L1	theorem	writer	A mismatched key gives a stale
 Coder.System.LockIdentity.system	L3	definition	writer	Connects descriptor validation to the writer transition and result.
 Coder.System.LockIdentity.witnesses	L4	theorem	writer	Controller-specific histories joining identity, writer turns and saved session effects.
 Coder.System.Machine	L1	type	second	Interface for one state machine; no relation to a second machine is present.
+Coder.System.ManualGate.Control.allow	L0	definition	integration	Caller checks passed, no dollar limit.
+Coder.System.ManualGate.Control.clear	L0	definition	integration	Synthetic over-limit plan with no uncertainty.
+Coder.System.ManualGate.Control.lost_vs_partial	L3	theorem	integration	Unknown versus partially counted but priced evidence after parking.
+Coder.System.ManualGate.Control.paid	L0	definition	integration	Normalized counts with both write durations and independent supplied amounts.
+Coder.System.ManualGate.Control.same_receipt	L3	theorem	integration	Same receipt, three owners, exact cap boundary and no new ordinary turn.
+Coder.System.ManualGate.Control.sample	L1	definition	integration	Synthetic owner for live, inactive and absent tests.
+Coder.System.ManualGate.Control.separation	L3	theorem	integration	Positive and negative trigger, owner and host controls.
+Coder.System.ManualGate.Control.valid	L3	theorem	integration	Every synthetic starting status satisfies the interaction invariant.
+Coder.System.ManualGate.Frame	L1	type	integration	Pairs joint ownership with compaction counts and separate sticky estimate.
+Coder.System.ManualGate.Plan	L1	type	integration	Nonempty planned hashes and existing suppression context; no planning algorithm.
+Coder.System.ManualGate.Site	L0	type	integration	Caller-owned idle, live pursuit or stopped foreground; never infer the site from generated text.
+Coder.System.ManualGate.Valid	L3	invariant	integration	Ready owner without pending main and linked compaction meter.
+Coder.System.ManualGate.block_suffix	L3	theorem	integration	Later unresolved hash denies the entire autonomous plan.
+Coder.System.ManualGate.caller	L3	theorem	integration	Manual permission exactly at checked, inactive idle with spending room.
+Coder.System.ManualGate.clean_open	L3	theorem	integration	Clear pending slot parks without an extra bill.
+Coder.System.ManualGate.foreground_stop	L3	theorem	integration	Stopped foreground cannot borrow idle authority.
+Coder.System.ManualGate.gate	L3	definition	integration	Whole-plan policy plus site-specific control and protected spending.
+Coder.System.ManualGate.live_refusal	L3	theorem	integration	Paid unusable summary exhausts budget, blocks suffix and revokes follow-up dispatch.
+Coder.System.ManualGate.no_debit	L3	theorem	integration	Admitted unsent or rejected outcome differs from a veto without changing balances.
+Coder.System.ManualGate.orphan	L3	definition	integration	Recover a reserved unknown part against the old owner before parking.
+Coder.System.ManualGate.outside	L3	theorem	integration	Inactive posting preserves local state and attributes known units outside pursuit.
+Coder.System.ManualGate.parked_auto	L3	theorem	integration	Ordinary automatic summary possible outside a goal when routing permits.
+Coder.System.ManualGate.partial_usage	L3	theorem	integration	Missing output retains measured reads and known charge without complete usage.
+Coder.System.ManualGate.pending	L3	theorem	integration	Relates one unresolved hash to caller-only retry and excludes forced replay.
+Coder.System.ManualGate.preserve	L3	theorem	integration	Valid preserved through admitted and denied outcomes.
+Coder.System.ManualGate.protected_gate	L3	theorem	integration	Admission implies both caller checks and lifetime spending permission.
+Coder.System.ManualGate.protected_stop	L3	theorem	integration	A quote reaching protected spend blocks a new capped manual command.
+Coder.System.ManualGate.pursuit	L3	theorem	integration	Specializes nonmanual foreground admission to shared pursuit checks.
+Coder.System.ManualGate.recover	L3	theorem	integration	Reconcile goal and disk, preserve linkage and prohibit a second recovery debit.
+Coder.System.ManualGate.retry	L3	theorem	integration	Join ordered orphan and explicit new receipt; deny automation and every capped retry.
+Coder.System.ManualGate.run	L3	definition	integration	Single gated part with explicit non-submission; settlement independent of text usability.
+Coder.System.ManualGate.submitted	L3	theorem	integration	Bridge to shared effect, meter linkage, usability and unchanged ordinary context.
+Coder.System.ManualGate.veto	L3	theorem	integration	Veto returns untouched frame and no terminal result.
+Coder.System.ManualReplay.Event	L1	type	integration	Separate interrupted main activity from a summary with a persisted submission.
+Coder.System.ManualReplay.Snapshot	L1	type	integration	Track the session and pending owner separately from counts of submitted work.
+Coder.System.ManualReplay.act	L3	definition	integration	Settle the original intent before parking active status and charge a fresh manual command only after spending admission.
+Coder.System.ManualReplay.capped	L3	theorem	integration	A paid refusal exhausts the protected cap even when the locally estimated cost alone would fit.
+Coder.System.ManualReplay.different_owner	L3	theorem	integration	Equal incomplete session ledgers need not imply equal eligibility or goal estimates at restart.
+Coder.System.ManualReplay.histories	L1	definition	integration	Six ordered schedules, with the same receipts supplied across both engine selections.
+Coder.System.ManualReplay.partialUsage	L0	definition	integration	Preserve missing summary output and distinguish fallback provider quote from a local tariff.
+Coder.System.ManualReplay.purchase	L1	definition	integration	Supply an uncapped manual purchase eligible to install usable text.
+Coder.System.ManualReplay.restart	L2	definition	integration	Reopen via the shared lifecycle boundary rather than authorizing another goal turn.
+Coder.System.ManualReplay.row	L4	definition	integration	Project goal status and metering separately from the session bill and compaction outcomes.
+Coder.System.ManualTrace.Aligned	L3	invariant	integration	Require a ready owner with a linked compaction meter, parked lifecycle and matching estimate.
+Coder.System.ManualTrace.Command	L1	type	integration	One safe one-part plan, caller spending cap and possible provider result.
+Coder.System.ManualTrace.apply	L3	definition	integration	Use the host-authorized idle manual transition and shared admission policy.
+Coder.System.ManualTrace.debits	L3	definition	integration	Order the actual gated receipt stream independently of the projected fixture state.
+Coder.System.ManualTrace.outcome	L2	definition	integration	Distinguish missing result after submission from received evidence unsuitable for installation.
+Coder.System.ManualTrace.parked	L3	theorem	integration	Across arbitrary manual histories keep the entire parked local state, no invented posts, and exact lifetime bill.
+Coder.System.ManualTrace.posted	L2	definition	integration	An idle spending veto is not a missing debit and contributes no receipt.
+Coder.System.ManualTrace.reopen_idle	L2	theorem	integration	Reopening a parked local owner cannot start work or erase prior settlement.
+Coder.System.ManualTrace.simulate	L3	theorem	integration	A single fixture command simulates the host gate and preserves the inactive goal even at a crash cut.
+Coder.System.ManualTrace.update	L2	definition	integration	Use the same command inputs for the fixture model and joint frame.
 Coder.System.MissingWindow.Controls.blind	L4	theorem	integration	Shows that even equal admission events, projected visits and continuations need not identify count completeness.
 Coder.System.MissingWindow.Controls.contrast	L4	theorem	integration	Separates missing usage, measured zero and unavailable price at a common second visit.
 Coder.System.MissingWindow.Controls.firstPaid	L3	definition	integration	Supplies a second admission sample from the reminder after a posted answer.
@@ -7455,6 +7520,42 @@ Coder.System.ReadOnly.row	L4	definition	mixed	Combines the two-envelope Full goa
 Coder.System.ReadOnly.seen	L3	definition	mixed	Drives attachment and stream capture for supplied Send counts and observer timing, not the host goal run.
 Coder.System.ReadOnly.settled	L3	theorem	mixed	Matches visibility under refusal to reachable journal, goal status and unchanged metered units.
 Coder.System.ReadOnly.work	L3	definition	mixed	Uses provider-visible calls to choose the goal update in a two-offer session replay.
+Coder.System.RecallDispatch.Bound	L3	invariant	integration	Align the pending unsent window with the current committed spending ledger.
+Coder.System.RecallDispatch.Offer	L1	type	integration	Separate offered tools and instructions from the protected history cost.
+Coder.System.RecallDispatch.example_window	L4	theorem	integration	At a protected tool boundary distinguish whole-request fit, liveness, stale checkpoint and reordered source.
+Coder.System.RecallDispatch.gate	L2	definition	integration	Calculate fit on the whole request without altering writer spending state.
+Coder.System.RecallDispatch.handoff	L3	definition	integration	Dispatch only the actual supplied full image, deriving lifetime costs from the writer.
+Coder.System.RecallDispatch.issued	L3	theorem	integration	An actual handoff preserves book and authority and carries the selected protected references within the offered limit.
+Coder.System.RecallDispatch.paid_before_send	L3	theorem	integration	An unanswered overflow following that handoff preserves the earlier submitted marker debit under its original ordinal.
+Coder.System.RecallWindow.Accepted	L2	predicate	integration	Require measured protected spending strictly below every supplied cap and an admissible size.
+Coder.System.RecallWindow.Action	L1	type	integration	Separate preparation, unanswered rejection and a reported reply.
+Coder.System.RecallWindow.Book	L1	type	integration	Maintain lifetime spending and ordered request numbers side by side.
+Coder.System.RecallWindow.Flight	L2	predicate	integration	Bind an eligible preparation in the action prefix to the complete selected image.
+Coder.System.RecallWindow.Flight.later	L2	theorem	integration	An admitted preparation persists as evidence under suffix extension.
+Coder.System.RecallWindow.Gate	L1	type	integration	Separate live turn and spending checks from the optional replay size limit.
+Coder.System.RecallWindow.Phase	L1	type	integration	Separate waiting, refusal, local and remote size failure, paid failure and decode.
+Coder.System.RecallWindow.State	L1	type	integration	Keep the selected transcript distinct from a dispatched wire image.
+Coder.System.RecallWindow.Trace	L2	invariant	integration	Tie payment, phase and image to an actual dispatch prefix and subsequent report.
+Coder.System.RecallWindow.Trace.later	L2	theorem	integration	Keep existing ordered witnesses when the action log grows without changing state.
+Coder.System.RecallWindow.Trace.next	L3	theorem	integration	Preserve payment provenance, source and phase together on every action.
+Coder.System.RecallWindow.admitted	L3	theorem	integration	An issued image equals the selected source and required both admission and fit.
+Coder.System.RecallWindow.allowed	L2	definition	integration	Check protected lifetime cost after marker settlement, including unpriced denial.
+Coder.System.RecallWindow.authorized	L2	theorem	integration	Derive the semantic budget and limit conditions from the executable decision.
+Coder.System.RecallWindow.bare	L3	theorem	integration	A bare refusal after a send leaves no extra charge even with delayed callbacks.
+Coder.System.RecallWindow.charged	L3	theorem	integration	An accepted receipt posts once, independently of successful text decoding.
+Coder.System.RecallWindow.fits	L1	definition	integration	Accept equality at the local projection limit and distinguish an absent limit.
+Coder.System.RecallWindow.history	L3	theorem	integration	Derive the complete trace relation from a successfully purchased initial marker.
+Coder.System.RecallWindow.numbered	L3	theorem	integration	Recover the ordered journal and full meter, including any admitted reply after the marker.
+Coder.System.RecallWindow.openWindow	L3	definition	integration	Join one-use marker recognition, a real saved note and posting before dispatch.
+Coder.System.RecallWindow.pending_pin	L3	theorem	integration	Exclude both automatic and forced compaction while preserving manual authority.
+Coder.System.RecallWindow.post	L2	definition	integration	Use the shared cache-normalized ledger to append one numbered local receipt.
+Coder.System.RecallWindow.rearmed	L3	theorem	integration	Return an ordinary Hybrid request to its overflow policy after actual decoding.
+Coder.System.RecallWindow.recognized	L3	theorem	integration	Require a fresh tool-free marker with an accepted note and forbid another grant.
+Coder.System.RecallWindow.refuses	L3	theorem	integration	A blocked or oversized replay cannot change wire, selected history or lifetime bill.
+Coder.System.RecallWindow.routing	L2	definition	integration	Project a pending or failed window into the existing checkpoint routing rule.
+Coder.System.RecallWindow.sealed_run	L3	theorem	integration	Arbitrary later callback histories preserve every terminal field.
+Coder.System.RecallWindow.step	L3	definition	integration	Guard sends and preserve exactly one payment even when decoding fails.
+Coder.System.RecallWindow.terminal	L3	theorem	integration	An action cannot abandon a completed or refused state and reopen a dispatch.
 Coder.System.ReceiptWriter.Bytes	L0	definition	mixed	Octet list representation without serialization or I/O semantics.
 Coder.System.ReceiptWriter.Claim	L0	type	mixed	Stores one creator, byte sequence and optional retained length without enforcing exclusivity.
 Coder.System.ReceiptWriter.Claim.payload	L0	definition	mixed	Projects all proposed bytes or takes the supplied prefix length.
@@ -10660,6 +10761,7 @@ Coder.heartbeatDeadlines	L1	definition	uniform	Computes the last qualifying pack
 Coder.heartbeatRecovery	L1	definition	uniform	Selects the next retry layer from a supplied failure cause and availability flags.
 Coder.historyGuard	L1	definition	uniform	Tests candidate histories for slot equality and retained subsequences, repeating the same check for each label.
 Coder.hookLists	L1	definition	uniform	Enumerates the local gate and observation rules over ternary hook lists without running commands.
+Coder.hybridOverflow	L4	definition	integration	Expose the ordered two-launch forecast as the single-row Rust comparison.
 Coder.idleGoalEdit	L4	definition	integration	Compare four overlapping edit schedules for each of two controllers..
 Coder.ignoredPaths	L1	definition	uniform	Applies path collision and removal guards to paired names without performing a workspace merge.
 Coder.imageMentions	L1	definition	uniform	Counts pre-resolved file endings accepted by the path boundary rule, not file discovery.
@@ -10679,6 +10781,7 @@ Coder.liveRoutes	L1	definition	uniform	Enumerates live readiness decisions on su
 Coder.lockIdentity	L4	definition	uniform	Exports that complete reclaim profile for both controller labels and unchanged or replaced paths.
 Coder.loginCallbacks	L2	definition	uniform	Advances the login flow past unrelated and wrong-state callbacks to exchange and save decisions.
 Coder.manual	L1	definition	uniform	Computes permission and manual delivery with supplied boundary labels, not actual shell execution.
+Coder.manualOwnership	L4	definition	integration	Require the two observations of every schedule in engine order.
 Coder.markedProjection	L1	definition	uniform	Tests note acceptance on individual user exchanges with a supplied character-based estimate.
 Coder.milestoneBudget	L0	definition	uniform	Tabulates division for example totals and prompt counts.
 Coder.milestoneGrades	L1	definition	uniform	Exports the local grading examples without modeling coordinator execution.

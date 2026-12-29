@@ -8,7 +8,7 @@ commits or follow-up discussions when it helps identify the work.
 
 - [Change a feature: guide, screen, proof level and tests](features.md)
 - [Build, test and maintain the guides](development.md) · [MBX setup and measurements](build-acceleration.md)
-- [Whole-system verification plan](../lean-system-plan.md) · [Proof hierarchy and gaps](../verification/system.md)
+- [Whole-system verification plan](backlog/lean-system-plan.md) · [Proof hierarchy and gaps](../verification/system.md)
 - [Verify the model and implementation](../verification/README.md) · [Compare with Freehand](parity-tests.md) · [Historical upstream issue log](https://github.com/vseledkin/coder/blob/aa29271d58f0120cc1131a4bab7147b9df7566a8/freehand-bugs.md)
 - [Release gates](release.md) · [Security policy](../SECURITY.md) · [Data sources and licenses](development.md#data-sources-and-licenses)
 - [Session recovery and ACP internals](session-internals.md)

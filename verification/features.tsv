@@ -10,7 +10,7 @@
 /context	context#edit-the-transcript	src/session/edits.rs	Pairs.matched	variable
 /thinking	terminal#show-or-hide-reasoning-summaries	src/reasoning.rs	gap	variable
 /export;coder sessions export	sessions#export-a-conversation	src/history.rs	Selection.override_extension	cli
-/compact	context#compact-older-messages	src/compaction.rs	Compaction.interrupted_blocks	variable
+/compact	context#compact-older-messages	src/compaction.rs	System.ManualTrace.parked	variable
 /resume	sessions#choose-a-conversation	src/console.rs	Launch.picker_first	private
 /rename	terminal#control-automatic-titles-and-suggestions	src/history.rs	gap	private
 /status	pricing#read-session-totals	src/console.rs	gap	private
@@ -60,7 +60,7 @@ coder help;--help;--version	getting-started#look-up-a-command	src/main.rs	gap	cl
 --max-cost-usd	pricing#enforce-spending-limits	src/agent.rs	Spending.safe_history	cli
 --timeout-s	scripting#set-a-deadline	src/control.rs	gap	cli
 --max-turns	scripting#limit-turns-and-spending	src/agent.rs	Product.bounded	cli
---context-policy	context#choose-a-context-policy	src/agent/context.rs	ContextPolicies.fallback	cli
+--context-policy	context#choose-a-context-policy	src/agent/context.rs	System.RecallWindow.pending_pin	cli
 --allow-bash	sessions#remember-or-revoke-bash-access	src/shell.rs	BashGrants.remember	cli
 --no-bash	sessions#remember-or-revoke-bash-access	src/shell.rs	BashGrants.revoked	cli
 --provider;--api-base;--api-key-env;--auth	authentication#choose-which-credential-to-send	src/config.rs	Connection.current_key	private

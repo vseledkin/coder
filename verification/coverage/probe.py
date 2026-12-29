@@ -65,7 +65,7 @@ def verify(text):
     check({r['receipt'] for r in linked if r['subject'] == ACCOUNT} ==
           {'goalRecovery', 'goalCacheEvidence', 'goalLifecycle', 'goalWindowUnknown', 'writerPair',
            'foregroundEvidence', 'successiveStops', 'goalRetryUsage', 'goalSummaryMixed', 'goalResumeParts',
-           'goalForcedContext'},
+           'goalForcedContext', 'manualOwnership'},
           'shared declaration')
     check(all(r['theorem'] == '-' and r['level'] == '-' and r['receipt'] == '-'
               for r in rows if r['evidence'] != 'replay-link'), 'evidence leaked to unlinked rows')
@@ -178,6 +178,10 @@ def exercise(directory, indexes):
            'index coverage mismatch: ' + ACCOUNT)
     mutate('lost writer pair receipt', index, lambda s: ACCOUNT in s and 'writerPair' in s, drop,
            'index coverage mismatch: ' + ACCOUNT)
+    mutate('lost manual ownership receipt', index, lambda s: ACCOUNT in s and 'manualOwnership' in s, drop,
+           'index coverage mismatch: ' + ACCOUNT)
+    mutate('lost recall gate receipt', index, lambda s: 'src/agent/context.rs::Policy::pinned' in s and 'hybridOverflow' in s, drop,
+           'index coverage mismatch: src/agent/context.rs::Policy::pinned')
     mutate('lost forced context receipt', index, lambda s: ACCOUNT in s and 'goalForcedContext' in s, drop,
            'index coverage mismatch: ' + ACCOUNT)
     mutate('lost usage window receipt', index, lambda s: ACCOUNT in s and 'goalWindowUnknown' in s, drop,

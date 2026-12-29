@@ -1,6 +1,6 @@
 # How the Coder system proofs fit together
 
-[Plan](../lean-system-plan.md) · [Verification gates](README.md) · [Root proof](Coder/System.lean) · [Source inventory](system-functions.txt)
+[Plan](../doc-for-agent/backlog/lean-system-plan.md) · [Verification gates](README.md) · [Root proof](Coder/System.lean) · [Source inventory](system-functions.txt)
 
 There are two different hierarchies. **Ownership** assigns one primary location to each imported model and workspace source root. **Behavior** connects components by projections and proves their assumptions where they meet. A node in the first hierarchy does not imply a proof in the second.
 
@@ -2681,6 +2681,67 @@ or oversized error bodies may leave no evidence. The proof starts at
 normalized reports and the comparison uses local, nonstreaming Responses
 with successful storage. It does not verify parsing, remote billing, loss
 before publication, SDK adapters or WebSocket continuation ownership.
+
+### Who pays for a manual summary after restart?
+
+The saved goal status matters **when the summary was submitted**.
+[ManualReplay](Coder/System/ManualReplay.lean) gives two interrupted
+purchases with identical session bills. Missing usage stops an active
+goal but leaves a paused goal at 27 units. A later priced summary cannot
+make either lifetime total known. Reopening resolves the old intent;
+it does not authorize another foreground turn.
+
+[ManualGate](Coder/System/ManualGate.lean) separates an idle command from
+a foreground request and a stopped foreground caller. The manual command
+requires an inactive goal and a fresh check of the protected session total,
+including earlier summary charges. [ManualTrace](Coder/System/ManualTrace.lean)
+proves that for any sequence of these parked commands, the replay and
+the goal and compaction meters stay aligned. Each admitted part contributes
+one ordered receipt, including an unknown receipt after interruption.
+A refused purchase adds an attempt but no send. Neither path changes the
+parked goal or its usage estimate.
+
+`manualOwnership` compares six histories per engine (16 fields each),
+including unusable paid text, missing output usage, and a cap reached only
+when summary costs are included. The induction starts with aligned meters,
+a parked writer, safe one-part plans and completed caller checks. It does
+not cover plan selection, overlapping writers or arbitrary storage faults.
+The active interruption and main-call cut are finite replay cases, not
+additional steps in the parked induction.
+
+### What happens if a recall does not fit?
+
+A Hybrid marker buys a turn, not an exemption from the next spending or
+size check. [RecallWindow](Coder/System/RecallWindow.lean) joins the
+one-use projection rule to the compaction gate. A pending request uses
+the checkpoint policy for automatic and overflow summaries, but does
+not disable manual commands. A bare refusal ends the window. A response
+with usage can instead add a debit even if its text is unusable.
+[RecallTrail](Coder/System/RecallTrail.lean) proves the ordered journal
+for arbitrary actions, including premature and repeated callbacks. After
+the marker there is at most one more posting. It requires an earlier
+admissible send in this window and the later report that supplied the
+receipt. A quote cannot replenish a missing lifetime price.
+
+[RecallDispatch](Coder/System/RecallDispatch.lean) requires the committed
+writer ledger, protected source references in order, current grant,
+checkpoint and turn, and no open summary. It checks the whole envelope:
+a 13-unit history with two units of overhead fits at 15 but not at 14.
+For a supplied valid writer and aligned paid marker, a bare rejection
+preserves that particular posting and the writer's bill. A changed
+checkpoint or reordered tail fails even if it would fit. These are
+specification obligations at a stable handoff, not proof of a durable
+revision counter in Rust or exact tokenization. Callbacks are scoped to
+one request window, not unauthenticated replies from different jobs.
+
+[HybridReplay](Coder/System/HybridReplay.lean) predicts one native
+Responses trace (`hybridOverflow`): three POSTs, two local debits, $0.03
+in supplied quotes and no summary. The second request sends a note; the
+third uses the current four saved items including the paid marker. The
+peer refuses it with a bare 413. The observer compares request positions,
+journal, usage, exit and saved history. A separate local-size test checks
+that an oversized replay never reaches the peer. Neither test establishes
+remote billing, Sigil correspondence or arbitrary edit races.
 
 ### Which history does recall restore?
 

@@ -110,6 +110,289 @@ fn hybrid_recall_and_cli_override() {
 }
 
 #[test]
+fn hybrid_recall_overflow_declines_without_buying_a_summary() {
+    use std::time::{Duration, Instant};
+
+    const OPEN: &str = "Record the exact sample designation.";
+    const FACT: &str = "iris-482";
+    const RECALL: &str = "⏮RECALL⏭";
+    const BASE: &str = "You are Coder. No tools are available. Answer the user's request directly.";
+    const REPLAY: &str = "This request uses the current unprojected session history. Prior edits and summaries still apply. Continue without another recall.";
+    const RESTORED: &str = "Original evidence restored";
+    const META: &str = "batch/.state/meta.json";
+    const TRANSCRIPT: &str = "batch/transcript.json";
+
+    let f = Fixture::new();
+    task(&f, "hybrid");
+    let mut cfg = f.read("batch/config.json");
+    cfg["model"] = json!("unpriced-local");
+    cfg["context_window"] = json!(20000);
+    cfg["compaction"] = json!({"enabled":true, "threshold_tokens":16000,
+        "reserve_tokens":0, "keep_recent_tokens":64});
+    fs::write(f.home.path().join("batch/config.json"), cfg.to_string()).unwrap();
+
+    // The marker alone is below keep_recent_tokens; the follow-up exceeds it.
+    // A forced cut would summarize precisely the old user/assistant pair.
+    let original = format!("{FACT} {} ⏮sample recorded⏭", "x".repeat(2048));
+    let follow = format!(
+        "Verify the exact designation against this list: {}",
+        "y".repeat(512)
+    );
+    let paid = |s: &str, input: u64, reads: u64, output: u64, cost: f64| {
+        let mut v = text(s);
+        v["usage"] = json!({"input_tokens":input,"input_tokens_details":{
+            "cached_tokens":reads,"cache_write_tokens":1},"output_tokens":output,"cost_usd":cost});
+        v
+    };
+    let summary = |p: &Value| {
+        p["input"][0]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("<conversation>"))
+    };
+    let restored = |p: &Value| p["instructions"].as_str().unwrap().contains(RESTORED);
+    let run = |prompt: &str, first: Value| {
+        let mut child = submit(&f, prompt, &[]);
+        let start = Instant::now();
+        let mut posts = Vec::new();
+        let mut checkpoint = None;
+        while child.try_wait().unwrap().is_none() {
+            if start.elapsed() >= Duration::from_secs(10) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("Hybrid recall fixture stalled");
+            }
+            let Some(mut req) = f.server.recv_timeout(Duration::from_millis(15)).unwrap() else {
+                continue;
+            };
+            assert!(req.method() == &tiny_http::Method::Post && req.url() == "/responses");
+            let p = body(&mut req);
+            // Keep serving through exit, including the forbidden path. A valid
+            // paid summary deliberately omits FACT; do not mask a stale retry
+            // by disconnecting the peer or making the summary fail.
+            if summary(&p) {
+                reply(req, 200, paid("sample reviewed", 660, 12, 3, 0.04));
+            } else if posts.is_empty() {
+                reply(req, 200, first.clone());
+            } else if posts.len() == 1 {
+                checkpoint = Some((f.read(TRANSCRIPT), f.read(META)["last_billing_id"].clone()));
+                reply(req, 413, json!({}));
+            } else {
+                reply(req, 200, paid("unsupported answer", 220, 0, 2, 0.08));
+            }
+            posts.push(p);
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success() && f.server.try_recv().unwrap().is_none());
+        (posts, checkpoint, out)
+    };
+    let user = |s: &str| json!({"type":"message","role":"user","content":[{"type":"input_text","text":s}]});
+    let assistant = |s: &str| text(s)["output"][0].clone();
+    let (seed, _, out) = run(OPEN, paid(&original, 48, 0, 520, 0.01));
+    assert!(seed.len() == 1 && seed[0]["input"] == json!([user(OPEN)]));
+    assert!(String::from_utf8_lossy(&out.stdout).contains(FACT));
+    let seeded = f.read(META);
+    let seed_id = seeded["last_billing_id"].clone();
+
+    let (posts, checkpoint, out) = run(&follow, paid(RECALL, 320, 16, 4, 0.02));
+    let (saved, marker_id) = checkpoint.expect("missing recall request");
+    assert!(posts[0]["input"] == json!([user(OPEN), assistant("sample recorded"), user(&follow)]));
+    assert!(posts[0]["instructions"].as_str().unwrap().contains(RECALL));
+    let invitations =
+        |p: &Value| p["instructions"].as_str().unwrap().matches(RECALL).count() as u64;
+    for p in [&seed[0], &posts[0]] {
+        assert_eq!(invitations(p), 1);
+        assert!(
+            p["instructions"]
+                .as_str()
+                .unwrap()
+                .contains("reply only ⏮RECALL⏭ without tools.")
+        );
+        assert!(!restored(p));
+    }
+    let note = seeded["context_memory"]["spans"][0]["body"]
+        .as_str()
+        .unwrap();
+    assert!(posts[0]["input"][1] == assistant(note));
+    let raw = json!([
+        user(OPEN),
+        assistant(&original),
+        user(&follow),
+        assistant(RECALL)
+    ]);
+    assert!(posts[1]["input"] == raw);
+    // Include every unexpected POST in the failure without dumping the bodies.
+    let wire: Vec<_> = posts
+        .iter()
+        .map(|p| {
+            (
+                summary(p),
+                restored(p),
+                p["input"].to_string().contains(FACT),
+            )
+        })
+        .collect();
+    assert_eq!(
+        wire,
+        [(false, false, false), (false, false, true)],
+        "follow-up POSTs: (summary, claims restoration, contains original fact)"
+    );
+    // The marker belongs in the replayed assistant item, never in a second invitation.
+    let replay = posts[1]["instructions"].as_str().unwrap();
+    let exact = replay == format!("{BASE}\n{REPLAY}");
+    assert!(exact && !restored(&posts[1]));
+    assert_eq!(invitations(&posts[1]), 0);
+    let final_history = f.read(TRANSCRIPT);
+    assert!(final_history == saved);
+    let mut items = saved["items"].clone();
+    // The native transcript retains local message IDs, unlike store=false POSTs.
+    for item in items.as_array_mut().unwrap() {
+        item.as_object_mut().unwrap().remove("id");
+    }
+    assert!(items == raw);
+
+    let m = f.read(META);
+    assert_eq!(m["status"], "context_full");
+    let reason = m["finish_summary"].as_str().unwrap();
+    let lower = reason.to_ascii_lowercase();
+    let specific = lower.contains("recall") || lower.contains("evidence");
+    let fit = ["fit", "context", "limit", "overflow"]
+        .into_iter()
+        .any(|word| lower.contains(word));
+    assert!(specific);
+    assert!(fit);
+    assert!(!lower.contains("evidence restored") && !reason.contains(RECALL));
+    assert!(String::from_utf8_lossy(&out.stderr).contains(reason));
+    assert!(out.stdout.is_empty());
+
+    let journal = fs::read_to_string(f.home.path().join("batch/log/journal.jsonl")).unwrap();
+    let events: Vec<Value> = journal
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let kind = |name: &str| {
+        events
+            .iter()
+            .filter(|e| e["type"] == name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kind("context_recall").len(), 1);
+    assert_eq!(kind("model_call").len(), 3);
+    assert_eq!(kind("assistant").len(), 1);
+    assert!(kind("compaction_start").is_empty() && kind("compaction").is_empty());
+    let results = kind("result");
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[1]["status"], "context_full");
+    assert_eq!(results[1]["summary"], reason);
+    let charges = kind("usage");
+    assert_eq!(charges.len(), 2);
+    assert!(seed_id.is_string() && marker_id.is_string() && seed_id != marker_id);
+    assert!(charges[0]["billing_id"] == seed_id && charges[1]["billing_id"] == marker_id);
+    assert!(
+        charges
+            .iter()
+            .all(|e| e["purpose"] != "compaction" && e["cache_measured"] == true)
+    );
+    assert_eq!(charges[1]["provider_cost_usd"], 0.02);
+    assert!(m["last_billing_id"] == marker_id && m["summary_submission"].is_null());
+    assert_eq!(m["economics"]["summary_calls"], 0);
+    assert!(m["cost_known"] == true && m["usage_complete"] == true);
+    assert_eq!(m["model_calls"], 2);
+    assert_eq!(m["turn"], 2);
+    assert_eq!(m["input_tokens"], 368);
+    assert_eq!(m["cached_tokens"], 16);
+    assert_eq!(m["cache_write_tokens"], 2);
+    assert_eq!(m["output_tokens"], 524);
+    assert!((m["cost_usd"].as_f64().unwrap() - 0.03).abs() < 1e-9);
+
+    let projections = kind("context_projection");
+    assert_eq!(projections.len(), 1);
+    let accepted = projections.iter().filter(|e| e["accepted"] == true).count();
+    assert_eq!(accepted, 1);
+    assert!(projections[0]["policy"] == "hybrid" && projections[0]["asked"] == true);
+    assert!(kind("compaction_failed").is_empty());
+    let micros = |v: &Value| {
+        let n = v.as_f64().unwrap() * 1e6;
+        assert!(n >= 0.0 && (n - n.round()).abs() < 1e-6);
+        n.round() as u64
+    };
+    let counters = |v: &Value| {
+        [
+            "input_tokens",
+            "cached_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+        ]
+        .map(|key| v[key].as_u64().unwrap())
+    };
+    let mut totals = [0u64; 4];
+    let mut expense = 0;
+    for (i, e) in charges.iter().enumerate() {
+        assert!(e["request"] == i + 1 && e["turn"] == i + 1);
+        assert!(e["usage_complete"] == true && e["cost_known"] == true);
+        for (total, value) in totals.iter_mut().zip(counters(e)) {
+            *total += value;
+        }
+        assert_eq!(micros(&e["cost_usd"]), micros(&e["provider_cost_usd"]));
+        expense += micros(&e["cost_usd"]);
+    }
+    for ledger in [&m, &results[1]["usage"]] {
+        assert_eq!(counters(ledger), totals);
+        assert_eq!(micros(&ledger["cost_usd"]), expense);
+    }
+
+    // Record only after both processes exited and all checks passed. Use the
+    // held transcript, not the scripted responses, as the source of identity.
+    let count = |name: &str| kind(name).len() as u64;
+    let packets = seed.iter().chain(&posts);
+    let mut row = vec![
+        packets.clone().count() as u64,
+        packets.clone().filter(|p| summary(p)).count() as u64,
+        count("model_call"),
+        charges.len() as u64,
+        m["turn"].as_u64().unwrap(),
+        m["model_calls"].as_u64().unwrap(),
+        m["economics"]["summary_calls"].as_u64().unwrap(),
+        charges[0]["request"].as_u64().unwrap(),
+        charges[1]["request"].as_u64().unwrap(),
+    ];
+    row.extend(totals);
+    row.extend(charges.iter().map(|e| micros(&e["provider_cost_usd"])));
+    row.push(micros(&m["cost_usd"]));
+    let source = items.as_array().unwrap();
+    for packet in packets.clone() {
+        let input = packet["input"].as_array().unwrap();
+        row.push(input.len() as u64);
+        // One-based source position, or zero for a non-source item (the note).
+        row.extend(input.iter().map(|v| {
+            source
+                .iter()
+                .position(|item| item == v)
+                .map_or(0, |i| i as u64 + 1)
+        }));
+        row.push(invitations(packet));
+    }
+    row.extend([
+        u64::from(exact),
+        packets.filter(|p| restored(p)).count() as u64,
+        projections.len() as u64,
+        accepted as u64,
+        count("context_recall"),
+        count("assistant"),
+        count("compaction_start"),
+        count("compaction"),
+        count("compaction_failed"),
+        u64::from(m["summary_submission"].is_object()),
+        final_history["items"].as_array().unwrap().len() as u64,
+        u64::from(final_history == saved),
+        u64::from(m["status"] == "context_full"),
+        u64::from(specific),
+        u64::from(fit),
+    ]);
+    assert_eq!(row.len(), 45);
+    super::design::observe("hybridOverflow.json", &[row]);
+}
+
+#[test]
 fn preserve_tool_pairs_and_reject_untrusted_markers() {
     let f = Fixture::new();
     task(&f, "marked");
@@ -162,6 +445,203 @@ fn edited_history_invalidates_saved_projection() {
     let request = exchange(&f, text("OK"));
     assert!(request["input"].to_string().contains("corrected original"));
     success(child);
+}
+
+#[test]
+fn oversized_pending_hybrid_recall_stops_before_post() {
+    use std::{collections::HashSet, process::Output, time::Duration};
+    use wait_timeout::ChildExt;
+
+    const META: &str = "batch/.state/meta.json";
+    const MARKER: &str = "⏮RECALL⏭";
+    const LIMIT: usize = 640;
+    const RESERVE: usize = 128;
+    const SMALL: usize = LIMIT + RESERVE;
+
+    fn answer(s: &str, input: u64, reads: u64, writes: u64, output: u64, usd: f64) -> Value {
+        let mut value = text(s);
+        value["usage"] = json!({"input_tokens":input,"output_tokens":output,"cost_usd":usd,
+            "input_tokens_details":{"cached_tokens":reads,"cache_write_tokens":writes}});
+        value
+    }
+
+    // No provider rejection or quiet-time assumption. Answer even an erroneous
+    // extra POST, then check the complete wire sequence after the child exits.
+    fn serve(f: &Fixture, prompt: &str, answers: &[Value]) -> (Vec<Value>, Output) {
+        let mut child = submit(f, prompt, &[]);
+        let mut posts = Vec::new();
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| {
+                let exit = child.wait_timeout(Duration::from_secs(12));
+                f.server.unblock();
+                if !matches!(exit, Ok(Some(_))) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("Hybrid task stalled");
+                }
+            });
+            for mut req in f.server.incoming_requests() {
+                assert!(req.method() == &tiny_http::Method::Post && req.url() == "/responses");
+                let data = body(&mut req);
+                let response = answers
+                    .get(posts.len())
+                    .cloned()
+                    .unwrap_or_else(|| text("unexpected"));
+                posts.push(data);
+                reply(req, 200, response);
+            }
+            waiter.join().unwrap();
+        });
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success() && f.server.try_recv().unwrap().is_none());
+        assert_eq!(posts.len(), answers.len());
+        assert!(
+            posts
+                .iter()
+                .all(|p| p["tools"] == json!([]) && p["parallel_tool_calls"] == false)
+        );
+        (posts, out)
+    }
+
+    let user = |s: &str| json!({"type":"message","role":"user","content":[{"type":"input_text","text":s}]});
+    let assistant = |s: &str| text(s)["output"][0].clone();
+    let evidence = format!("raw evidence {} ⏮state⏭", "x".repeat(3200));
+    // Normal answer at the small limit, eligible recall with room, local veto.
+    for (recall, window, total) in [
+        (false, SMALL, 0.04),
+        (true, 4096, 0.06),
+        (true, SMALL, 0.03),
+    ] {
+        let f = Fixture::new();
+        task(&f, "hybrid");
+        let dir = f.home.path().join("batch");
+        let mut cfg = f.read("batch/config.json");
+        cfg["model"] = json!("unpriced-local");
+        cfg["auth"] = json!("none");
+        cfg["parallel_tool_calls"] = json!(false);
+        cfg["mid_turn_steering"] = json!(false);
+        cfg["context_window"] = json!(4096);
+        cfg["compaction"] = json!({"reserve_tokens":RESERVE,"keep_recent_tokens":1});
+        fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
+        let mut replies = vec![answer(&evidence, 124, 4, 1, 806, 0.01)];
+        let (seed, _) = serve(&f, "remember", &replies);
+        assert!(seed[0]["input"] == json!([user("remember")]));
+        assert_eq!(f.read(META)["context_memory"]["spans"][0]["body"], "state");
+
+        cfg["context_window"] = json!(window);
+        fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
+        let blocked = recall && window == SMALL;
+        if recall {
+            replies.push(answer(MARKER, 173, 31, 2, 5, 0.02));
+        }
+        if !blocked {
+            let input = if recall { 1051 } else { 173 };
+            replies.push(answer("verified", input, 0, 3, 2, 0.03));
+        }
+        let (posts, out) = serve(&f, "verify", &replies[1..]);
+        let projected = &posts[0];
+        assert!(
+            projected["input"] == json!([user("remember"), assistant("state"), user("verify")])
+        );
+        // Even with the marker appended, ordinary projection fits. JSON
+        // bytes bound the counted characters for these tool-free text rows.
+        let instructions = projected["instructions"].as_str().unwrap();
+        assert!(instructions.contains(MARKER));
+        let mut with_marker = projected["input"].clone();
+        with_marker.as_array_mut().unwrap().push(assistant(MARKER));
+        let bound = with_marker.to_string().len().div_ceil(4) + instructions.len().div_ceil(4);
+        assert!(bound < LIMIT && evidence.chars().count() > 4 * LIMIT);
+        let mut raw = vec![user("remember"), assistant(&evidence), user("verify")];
+        if recall {
+            raw.push(assistant(MARKER));
+            if !blocked {
+                assert!(posts[1]["input"] == Value::Array(raw.clone()));
+            }
+        }
+        if !blocked {
+            raw.push(assistant("verified"));
+        }
+        let mut saved = f.read("batch/transcript.json")["items"].take();
+        for item in saved.as_array_mut().unwrap() {
+            item.as_object_mut().unwrap().remove("id");
+        }
+        assert!(saved == Value::Array(raw));
+
+        let log: Vec<Value> = fs::read_to_string(dir.join("log/journal.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(
+            !log.iter()
+                .any(|e| e["type"].as_str().unwrap().starts_with("compaction"))
+        );
+        assert_eq!(
+            log.iter().filter(|e| e["type"] == "context_recall").count(),
+            usize::from(recall)
+        );
+        assert!(
+            !log.iter()
+                .any(|e| e["type"] == "assistant" && e["text"] == MARKER)
+        );
+        let bills: Vec<_> = log.iter().filter(|e| e["type"] == "usage").collect();
+        assert_eq!(bills.len(), replies.len());
+        let mut ids = HashSet::new();
+        for (i, (bill, response)) in bills.iter().zip(&replies).enumerate() {
+            let id = bill["billing_id"].as_str().unwrap();
+            assert!(!id.is_empty() && ids.insert(id) && bill["purpose"].is_null());
+            assert!(
+                bill["request"] == i + 1 && bill["turn"] == i + 1 && bill["cache_measured"] == true
+            );
+            let u = &response["usage"];
+            for k in ["input_tokens", "output_tokens", "cost_usd"] {
+                assert_eq!(bill[k], u[k]);
+            }
+            for k in ["cached_tokens", "cache_write_tokens"] {
+                assert_eq!(bill[k], u["input_tokens_details"][k]);
+            }
+        }
+        let meta = f.read(META);
+        let result = log.last().unwrap();
+        assert!(result["type"] == "result" && meta["context_window"] == window);
+        assert!(meta["last_billing_id"] == bills.last().unwrap()["billing_id"]);
+        assert!(meta["billing_receipt"].is_null() && meta["summary_submission"].is_null());
+        for m in [&meta, &result["usage"]] {
+            assert!(m["turn"] == replies.len() && m["model_calls"] == replies.len());
+            assert!(m["economics"]["attempts"] == 0 && m["economics"]["summary_calls"] == 0);
+            assert_eq!(m["cost_usd"], total);
+            if blocked {
+                assert!(
+                    m["last_context_tokens"] == 173
+                        && m["input_tokens"] == 297
+                        && m["output_tokens"] == 811
+                );
+                assert!(m["cached_tokens"] == 35 && m["cache_write_tokens"] == 3);
+            }
+        }
+        if blocked {
+            assert!(meta["status"] == "context_full" && result["status"] == "context_full");
+            let reason = result["summary"].as_str().unwrap();
+            assert!(
+                meta["finish_summary"] == reason
+                    && String::from_utf8_lossy(&out.stderr).contains(reason)
+            );
+            let lower = reason.to_ascii_lowercase();
+            assert!(lower.contains("recall") && lower.contains("limit"));
+            assert!(
+                lower
+                    .split(|ch: char| !ch.is_ascii_digit())
+                    .any(|s| s.parse::<usize>() == Ok(LIMIT))
+            );
+        } else {
+            assert!(
+                result["status"] == "replied"
+                    && result["summary"] == "verified"
+                    && meta["status"] == "idle"
+            );
+            assert_eq!(String::from_utf8(out.stdout).unwrap().trim(), "verified");
+        }
+    }
 }
 
 #[test]

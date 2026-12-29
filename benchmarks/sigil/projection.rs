@@ -32,7 +32,13 @@ enum Test {
     Basic,
 }
 
-fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<Capture> {
+fn run(
+    bin: &Path,
+    program: Option<&Path>,
+    policy: &str,
+    test: Test,
+    oversized: bool,
+) -> Result<Capture> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();
     let task = root.join("task");
@@ -42,6 +48,7 @@ fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<C
         fs::create_dir(&task)?;
     }
     let recall = matches!(test, Test::Recall | Test::RecallLimit);
+    ensure!(!oversized || recall, "expected a recall case");
     let turns = if test == Test::RecallLimit { 2 } else { 3 };
     let mut key = None;
     let mut requests = vec![];
@@ -60,7 +67,17 @@ fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<C
             || (index > 0 && matches!(test, Test::Fits | Test::Recall | Test::RecallLimit))
         {
             cfg["context_window"] = json!(20000);
-            cfg["compaction"] = json!({"enabled":true,"threshold_tokens":if test==Test::Pinned{256}else{1800},"keep_recent_tokens":64});
+            // Exercise the original 1,800-token veto and the turn cap
+            // separately: the unprojected reply alone exceeds 3,000 tokens.
+            let threshold = if test == Test::Pinned {
+                256
+            } else if recall && !oversized {
+                8000
+            } else {
+                1800
+            };
+            cfg["compaction"] =
+                json!({"enabled":true,"threshold_tokens":threshold,"keep_recent_tokens":64});
         }
         let message = match test {
             Test::Replay => format!(
@@ -140,11 +157,15 @@ fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<C
                 if recall && index == 1 {
                     let second = requests.len() == before + 1;
                     ensure!(
+                        !oversized || requests.len() == before,
+                        "oversized recall sent"
+                    );
+                    let instructions = body["instructions"].as_str().context("instructions")?;
+                    ensure!(
                         body["input"].to_string().contains("original-evidence") == second
-                            && body["instructions"]
-                                .to_string()
-                                .contains("Original evidence restored")
-                                == second,
+                            && instructions.contains("This request uses the current unprojected session history. Prior edits and summaries still apply. Continue without another recall.") == second
+                            && !instructions.contains("Original evidence restored")
+                            && (!second || (!instructions.contains("⏮RECALL⏭") && !instructions.contains("Context memory:"))),
                         "restored evidence must appear only on request two"
                     );
                 }
@@ -195,7 +216,17 @@ fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<C
                 .last()
                 .context("missing result")?,
         )?;
-        if test == Test::Pinned {
+        if oversized && index == 1 {
+            let diagnostic = if program.is_some() {
+                "No safe projection fits the configured input limit"
+            } else {
+                "Recall exceeds the configured input limit of 1800 tokens."
+            };
+            ensure!(
+                result["status"] == "context_full" && result["summary"] == diagnostic,
+                "missing local recall veto: {result}"
+            );
+        } else if test == Test::Pinned {
             ensure!(
                 result["status"] == "context_full"
                     && result["summary"] == "No safe projection fits the configured input limit",
@@ -208,7 +239,11 @@ fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<C
                 "missing pinned overflow"
             );
         } else if index == 1 && test == Test::RecallLimit {
-            ensure!(result["status"] == "stopped_max_turns", "recall turn cap");
+            ensure!(
+                result["status"] == "stopped_max_turns",
+                "recall turn cap: {}",
+                result["status"]
+            );
         } else {
             ensure!(result["status"] == "replied", "unexpected projection stop");
         }
@@ -232,7 +267,16 @@ fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<C
                     "wrong pinned overflow path"
                 );
             }
-            if recall && index == 1 {
+            if oversized && index == 1 {
+                ensure!(
+                    visits
+                        .iter()
+                        .filter(|v| v["site"] == "fit")
+                        .map(|v| &v["outcome"])
+                        .eq(["ready", "tooLarge"]),
+                    "missing second fit veto"
+                );
+            } else if recall && index == 1 {
                 ensure!(
                     visits
                         .iter()
@@ -254,7 +298,13 @@ fn run(bin: &Path, program: Option<&Path>, policy: &str, test: Test) -> Result<C
                 "wrong projection guard"
             );
         }
-        events.push(json!([result["status"], result["summary"]]));
+        // The CLI names its measured ceiling, the graph uses a fixed
+        // diagnostic. Both are asserted exactly before comparing status.
+        if oversized && index == 1 {
+            events.push(result["status"].clone());
+        } else {
+            events.push(json!([result["status"], result["summary"]]));
+        }
         if index + 1 < count {
             let meta: Value = serde_json::from_slice(&fs::read(task.join(".state/meta.json"))?)?;
             prior_receipts = meta["model_calls"].as_u64().context("receipt count")?;
@@ -343,6 +393,14 @@ pub(super) fn compare(bin: &Path, program: &Path) -> Result<Vec<Vec<u64>>> {
     let mut rows = vec![];
     let policies = ["full", "marked", "rolling", "hybrid", "selective"];
     let checkpoint = ["cache-first", "economic", "adaptive"];
+    for test in [Test::RecallLimit, Test::Recall] {
+        let native = run(bin, None, "hybrid", test, true)?;
+        let graph = run(bin, Some(program), "hybrid", test, true)?;
+        ensure!(
+            native == graph && graph.row == [1, 1, 0, 1, 0, 0],
+            "oversized recall mismatch"
+        );
+    }
     for (policy, test) in policies
         .map(|p| (p, Test::Replay))
         .into_iter()
@@ -355,9 +413,9 @@ pub(super) fn compare(bin: &Path, program: &Path) -> Result<Vec<Vec<u64>>> {
         .chain(checkpoint.map(|p| (p, Test::Overflow)))
         .chain(["core", "cache-first", "economic", "adaptive"].map(|p| (p, Test::Basic)))
     {
-        let native =
-            run(bin, None, policy, test).with_context(|| format!("native policy {policy}"))?;
-        let graph = run(bin, Some(program), policy, test)
+        let native = run(bin, None, policy, test, false)
+            .with_context(|| format!("native policy {policy}"))?;
+        let graph = run(bin, Some(program), policy, test, false)
             .with_context(|| format!("graph policy {policy}"))?;
         ensure!(
             native.requests == graph.requests,
@@ -368,6 +426,6 @@ pub(super) fn compare(bin: &Path, program: &Path) -> Result<Vec<Vec<u64>>> {
             rows.push(graph.row);
         }
     }
-    eprintln!("Current native: 18 projection and resume comparisons across nine policies matched");
+    eprintln!("Current native: 20 projection and resume comparisons across nine policies matched");
     Ok(rows)
 }

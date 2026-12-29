@@ -1511,7 +1511,11 @@ reported replies, model-call journal entries, repair events and saved slots.
 [SigilProjection](Coder/Sigil/Projection.lean) reuses note and compaction
 models and checks one-shot recall and pinned limits. `sigilProjection`
 compares five replay rows and nine fit/recall/overflow rows; four additional
-short resumes compare native and graph outputs directly. SIGINT in `sigilTools`
+short resumes compare native and graph outputs directly. Two additional
+Hybrid cases check both engines at the original 1,800-token threshold:
+the marker is paid but the unprojected request cannot be sent. At 8,000
+tokens, the replay fits. A repeated marker is empty output, so the turn
+cap applies even though no further note is requested. SIGINT in `sigilTools`
 retains a physical effect without inventing a process exit. See the [fixture
 contracts](../benchmarks/sigil/README.md#repair-and-projection).
 

@@ -484,7 +484,7 @@ src/agent.rs::reply_text	-	e601ed5f40f313f3bb619d309bfe7e4c838c6986b0e45103f7036
 src/agent.rs::request	-	311dcb9f45c1e3306e7e85a93c912ed59b7eb7e26239b5c2f37ae81eee48fd59
 src/agent.rs::reserve	-	1327d35fb2d56f5f046219c62e6c1a5677492acaf29c3b538368c7b7143a0940
 src/agent.rs::responses_body	-	91dfcb2375f832d437a65cda523e6eb5b362e99aacac9f8d8941edde39ce4c49
-src/agent.rs::run	-	fd735a445f90096a4e966f92c3fb991bd0d312507e706bf692611db91274d8cf
+src/agent.rs::run	-	d41ba13523edea6ce471623b24131e94205a3cb532d17a5a288666c12ee8f504
 src/agent.rs::stop_status	-	4a3f7d1a360aa3403f30313189af8b1e98f1442a5b444081409af3feeb528321
 src/agent.rs::visible_models	-	cd5c57a4b0ff6588eccf1e01b236e70ef45e9b656c3f7d82081c61efcd5ff6d6
 src/agent/admission.rs::decide	-	8180c043576e06c6fa6a265d27c5bd25ff2aadd8b4f23d331d6d88150a439833
@@ -500,10 +500,11 @@ src/agent/context.rs::Memory::project	-	4869134ded5b4d2677dfc5072a1e8b7478fa063d
 src/agent/context.rs::Policy::checkpoint	-	eec3e19bf22729495778e3e7da547e6455ec6da07ad723dd87ecff7895e2ec84
 src/agent/context.rs::Policy::host	-	e8b022cd4b6dd7f021df02ebac8b1c337700dfa3061e501df6b9e9a70fdf73d9
 src/agent/context.rs::Policy::notes	-	80c88a3179412528177b90087131d46c5c75920ec2fab5296433ce2a6dab29f4
-src/agent/context.rs::View::extract	-	de5a975a746f0f08e4377ba820c41211b42f2f02674c7147df4528bc14cf0c30
+src/agent/context.rs::Policy::pinned	-	b80282a8e14b183ab5d5b6dcb483c292df5724ae465b8d6e4f590587a2939e7f
+src/agent/context.rs::View::extract	-	6da0e73cda585d336d7a9e9e3754771adb0d400ad4881764bc07cd0ca9a8970f
 src/agent/context.rs::View::finish	-	d992a6ebd7abfcb5f6072ae9afe29204ab4ada8594ff1709531e3b0ee5361960
 src/agent/context.rs::View::fits	-	99f9bcbe15b617a6cba18523503afa7251e937fadf9d432355a538992e927956
-src/agent/context.rs::View::new	-	57bfbceffd04a0a5535de94e59086ff32c18809367da0b22a48e21c3e47f1be4
+src/agent/context.rs::View::new	-	b2692e4e14c43c05b423c88a71f67206b61cf91f4bba9e728ee9c52ec50868c2
 src/agent/context.rs::View::recall	-	1d0cb6845c7e78aaae687faba4059ff47b944361294e737350a5feba45b75ee8
 src/agent/context.rs::append	-	8c823b09d2fca0139230fe04efe8adb6d2a819ddbfb91988f9e136cf9f53ef06
 src/agent/context.rs::closed	-	8bbb350cc66b69c89ee003e7c343d3b63743980903f439910c98511aaec5a343
@@ -527,7 +528,7 @@ src/agent/context/core.rs::slot	-	67448940ed9dc0f991b617212c40d2c83637de59e8ae7c
 src/agent/context/core/cache.rs::Anchor::protect	-	c70ac29c15dda60c860c8e5185522519201853b17402e8cc449edcc6424a5f2a
 src/agent/context/core/cache.rs::Plan::can_recall	-	b534cdea9869ab0dd705caa86281b9e3879f8b5a5a3dd3e3033961d6ae99fa29
 src/agent/context/core/cache.rs::Plan::finish	-	77feaca1ece64d2842248935275ace0d007815dedaf0acf4127e623e128a5cc3
-src/agent/context/core/cache.rs::Plan::prepare	-	071140971ca232f0120f237def805c9e65db1a0a696b83d9ff0816091639ae2c
+src/agent/context/core/cache.rs::Plan::prepare	-	073b80c9a070dcc88a4cbc2be8ea0e5345beb13391a7dac55e708fce55ef9523
 src/agent/context/core/cache.rs::choose	-	f0ca2dfc472c3739dce3e8549c23de03f1fa5c8206f8a7091a5d332926beb7b3
 src/agent/context/core/cache.rs::scope	-	480e9e2c8f6372a259915ce9eccd744e93d0cb4112b62cd0f2f3a737502761b3
 src/agent/context/core/cache.rs::tests::prices	cfg (test);test	d5761e4626b5134b8171351947bb592f24f66e3552d8352453ebebe3d0651010
@@ -543,7 +544,7 @@ src/agent/loopback.rs::<Local < \'_ > as Adapter>::perform	-	fac04f05ad496fdd517
 src/agent/loopback.rs::<Local < \'_ > as Adapter>::tool_grant	-	d77a0c1aebc169be355a60bf018470e2647151c380b3e6893629edfe0bc1aa36
 src/agent/loopback.rs::Binding < \'_ >::session	-	52b65cd9c408fc510a3f4f6fa4f0a5aad5cccdc899ca634d84ba146100b73508
 src/agent/loopback.rs::Local < \'a >::account_pending	-	95e72b51c1468ec9c1d9811dd793802b5ac4d55dacf33e1a192bd39dd14419a8
-src/agent/loopback.rs::Local < \'a >::apply	-	82a150d3a6d56b70d3f539be6bd5e35982a3307cb7a98ff903ecb0a9f0f17af2
+src/agent/loopback.rs::Local < \'a >::apply	-	92e83e1da90d86f8a9dca3cd97c2d315044ec0cbc648e941c116beb5f58000e3
 src/agent/loopback.rs::Local < \'a >::drain_continuations	-	369b1f51dadf7cd8cbbdab61f225a04873e83a9f7925ccc3a640d53d4aa8dc49
 src/agent/loopback.rs::Local < \'a >::new	-	8b65b97375b90b50160f560188e3ff13b7f8e766158783e8ff4336b88dca30d1
 src/agent/loopback.rs::Local < \'a >::open	-	a3fc4ca6e7b7cab7b19d390951a4f42f8dff239f887057c6fb4347ecf8f3e6ab
@@ -997,9 +998,10 @@ src/compaction.rs::Measurement::start	-	df681011f3e36d2911157cbaff8b605e876e858b
 src/compaction.rs::Measurement::validate	-	85b0332de191de1f5ba2ec2f8a3498806b748176817848bc443ba9f230722216
 src/compaction.rs::Plan::preflight	-	960f0072b9cda43edb1274093dba27622d5bd70b4dd127c84551daa7f1303fda
 src/compaction.rs::Policy::budget	-	846f4e981af1549dd4d483a9738956e466e717c6d158e9268e93f583a1cb3235
+src/compaction.rs::Policy::checked_projection_limit	-	906e7d94007cfa859dd29102a6b4946c3c06a145c2d4ff58d7b7c56164b269c7
 src/compaction.rs::Policy::description	-	374f2b5f31ce7b0ddfe79446aa69c59697fcb436dde300cba30b6ba8cc6ea362
 src/compaction.rs::Policy::new	-	109f5d8034e438b66bb71d86df9521d3d9c5016c31768ba55d369484208c5466
-src/compaction.rs::Policy::projection_limit	-	5124b3031c50ac17dd2579bbf61d318232a1049aa343e984995c68edc6cf6f05
+src/compaction.rs::Policy::projection_limit	-	4117bb968c1bec711ba62ace5eef0661b4d8187794b7ff8137b12ee41eb2394d
 src/compaction.rs::Policy::resolve	-	b6e24d0fa458453274ded79b449b0903e0b820e26be6631d915c5b6f9582ecd3
 src/compaction.rs::admit	-	683477b396b3fa38bd6d9a9eeec91ebc370c2f68661df07192be7d272dacb3e7
 src/compaction.rs::assistant	-	fa7c158cc38da6f8b9373abe042fe22f633371736c24030ad518e20fb8e03371

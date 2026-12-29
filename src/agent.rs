@@ -961,7 +961,8 @@ pub fn run(
         {
             *reminder = Reminder::new(Instant::now());
         }
-        if !compacted && !policy.checkpoint() {
+        let pinned = policy.pinned(recall);
+        if !compacted && !pinned {
             crate::compaction::compact(&mut http, session, control, &tools, None)?;
             check_cost(session, control)?;
         }
@@ -993,16 +994,17 @@ pub fn run(
                 None => (&s.items, &s.instructions, s.anthropic_ends.as_slice()),
             };
             // Never silently replace pinned evidence with a generated summary.
-            if policy.checkpoint()
-                && let Some(limit) = crate::compaction::Policy::projection_limit(s, route)
+            if pinned
+                && let Some(limit) = crate::compaction::Policy::checked_projection_limit(s, route)?
+                && !view.context("Missing pinned view")?.fits(&tools, limit)
             {
-                let size = crate::compaction::tokens(items)
-                    .saturating_add(crate::compaction::tokens(&tools))
-                    .saturating_add((instructions.chars().count() as u64).div_ceil(4));
-                if size > limit {
-                    return Err(anyhow::Error::new(Overflow)
-                        .context("No safe projection fits the configured input limit"));
+                if recall {
+                    return Err(anyhow::Error::new(Overflow).context(format!(
+                        "Recall exceeds the configured input limit of {limit} tokens."
+                    )));
                 }
+                return Err(anyhow::Error::new(Overflow)
+                    .context("No safe projection fits the configured input limit"));
             }
             #[cfg(test)]
             trace_mark(s, TracePoint::Send, u64::from(view.is_some()));
@@ -1012,7 +1014,13 @@ pub fn run(
             if let Some(data) = tool_cut::retarget::answer(&http, items, &tools) {
                 return Ok(ProviderReply::Responses(data));
             }
-            request(&http, items, instructions, &tools, &s.record.cwd, ends)
+            request(&http, items, instructions, &tools, &s.record.cwd, ends).map_err(|e| {
+                if recall && e.is::<Overflow>() && !e.is::<crate::transport::Reported>() {
+                    e.context("The provider rejected the recalled history for exceeding its context limit")
+                } else {
+                    e
+                }
+            })
         };
         let result = match send(session, view.as_ref()) {
             Err(e)
@@ -1111,7 +1119,7 @@ pub fn run(
             }
             Err(e) if e.is::<Overflow>() => {
                 control.discard_stream();
-                if policy.checkpoint() {
+                if pinned {
                     return Err(e);
                 }
                 if compacted

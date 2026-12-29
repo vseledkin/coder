@@ -87,12 +87,12 @@ PINS = {
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
     'external': '85817cae56bd3fcc544cbfcc765ec5d03eebd1ab5a670262fa43515529018e45',
     'install': '3c9cdf92d905114b683f1266a5c15ec42535758e092b2c0c6f6c7117d5fdaa20',
-    'native': 'a52b7592d2b4cf6ce2d0518c9922952a8e5b13c76b6795d598d6630caf06d30f',
+    'native': 'd406b2e1dcfc9d785631d445ad9c8c1e5b9854d4acda48b76686ba0e11edecc3',
     'offline': 'a72b7a2ccf5e2a0b0be3a7d185c706661af9c1b4a9cbb62cfb47d890f32d267f',
     'release': '69dc01261dc86f6d9acf167a5685e6fcc2728d263e727905801976bbd51b4ce3',
-    'route': '596d687acbbf24173652385884c84b9f356c3c41012f39505c075e2652fd4c64',
+    'route': 'c7a8a2bba0afca8b6c008061b842cfd40d67f320e116fdfc513586145d54cfb3',
     'scope': '8e1382f70207a34cfa0ad25ebc69800f1be1e3b5b3dc6bbbeb30a62decb09fe9',
-    'sigil': '280286e1c91bfab0f16d830b7dd9a2f9bdca527c522508910b21f894904f44d9',
+    'sigil': '9e9baadcab9944eabd8dc9fcedee0a4a2279290da2df901ac3553a1219ae8b13',
     'voice': '521e85085da4936966dde593c6c44505f96129d932932355d3bfbb8222e8da11',
 }
 
@@ -361,7 +361,7 @@ def probes(lines):
         ('crates/coder-scope/src/live.rs', 267, '< 4', '<= 4', 'review drift: scope'),
         ('voice/src/engine.rs', 24, '= gpu;', '= !gpu;', 'review drift: voice'),
         ('src/antigravity.rs', 269, 'end_turn', 'early_stop', 'review drift: external'),
-        ('src/agent.rs', 1298, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
+        ('src/agent.rs', 1306, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
         ('src/agent/loopback.rs', 665, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
         ('src/antigravity/wire.rs', 45, 'sync_channel::<Vec<u8>>(8)', 'sync_channel::<Vec<u8>>(1)',
          'review drift: external'),
@@ -397,7 +397,7 @@ def guide_block(lines, label):
 SPLIT_HEADER = 'profile cut precondition axes partition anchors'.split()
 SPLIT_PINS = {
     'external.permissions': '8cebc5c6a5f1a72eabf50cb0ea554bc6d88a6b504720ada220a08f43112b7ba0',
-    'route.catalog': '9ecc559a1db8c2ed5dc63ba5e3c7b60c131083da66b973ee384dcb043bfa2b48',
+    'route.catalog': '64df0fe43f063410bad4bfb40dae3bcf33c6033ae9950ede227d2e5331e20a56',
     'scope.reconnect': '4fa2e0079f2d1856c635b1537f2c3f52c66cd73377fd044f421b2b121ce4c208',
     'voice.multi': '07d2ce70d9bb054504a1727e8ce7014bf575c4ad15768f924caabaab6403010d',
 }
@@ -606,7 +606,7 @@ EDGE_RULES = {
                  'fresh-recovery>keep-pin-a>select-a>post-a>retry-503>same-recovery>select-a>post-a '
                  'later:new-chat>empty-pin>latched>strip>fresh-recovery>select-b>pin-b>post-b'),
     'image': ('route.catalog', 'route.gateway-image-limit', 'stream,options,image,status,step,credential,pin,recovery',
-              'src/transport.rs:1049-1071', 'src/agent.rs:1088-1103',
+              'src/transport.rs:1049-1071', 'src/agent.rs:1096-1111',
               'default:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
               'select-a>post-image>image-422>remove>save>discard>turn-limit '
               'changed:pin-a>post-image-options>options-400>latch>strip>fresh-recovery>keep-pin-a>'
@@ -693,7 +693,7 @@ EDGE_PINS = {
     'discovery': '60b547638457e918b3c0ba9c30dd4c27b81cb4ef5c5cafabc32f76111d5814b6',
     'deployment': 'a638672746a9e30f2b70e255a19dd413522a1d7e45d04212aad44304af043475',
     'identity': '8dd683ecd0f573af4e3e70100bb9538e6b88d1b0b03ce75e9e66139d6b495b88',
-    'image': 'b1c700c64ec1fc4ba9d787fb3e2a8af8f4c0b390b970647e8d5ae6638e045973',
+    'image': '66de9263eea7c93e18d4f1b635388598a33b5268fa9d276b003cf834ade99878',
     'acp-open': '0e5a317e58e0ce4727eaa977e3e9ecbc0743156667fdac0cd4666dfa74a3b723',
     'acp-refresh': 'ab67d3eeb6464b3b143051d17d7b24587ef68870f448274f51900065f51de69d',
     'return': 'aca984f3c7e6ed9ae3e9cad8f9eb4f48f7bfc04f2a692c0a1af86a0d43299c36',
@@ -823,7 +823,7 @@ def edge_probes(lines, profiles):
         trial[i] = trial[i].replace(old, new)
         reject(trial, reason + ': ' + edge)
     changes = [('phase', 'src/antigravity.rs', 246, 'false', 'true'),
-               ('image', 'src/agent.rs', 1096, '== 400', '!= 400'),
+               ('image', 'src/agent.rs', 1104, '== 400', '!= 400'),
                ('acp-open', 'src/acp.rs', 155, '!p.accepts_editor_mcp()', 'p.accepts_editor_mcp()'),
                ('acp-open', 'src/sdk/google.rs', 62, 'cfg!(feature = "vertex")', 'true'),
                ('acp-refresh', 'src/config.rs', 594, 'expected.select_model(&next.model);', ''),

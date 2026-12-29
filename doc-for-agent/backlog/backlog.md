@@ -9,6 +9,9 @@ reordering items. When closing an item, check its box and append the
 commit and verification evidence. Open boxes include missing evidence
 as well as confirmed defects.
 
+The [whole-system Lean plan](lean-system-plan.md) is paused. Its numbered
+proof milestones are tracked separately from the `CODER-NNN` items below.
+
 ## P0 · Extend the integrated Lean product model
 
 [Product.lean](../../verification/Coder/Product.lean) follows one

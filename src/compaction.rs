@@ -78,7 +78,12 @@ fn validate(cfg: &Value, override_only: bool) -> Result<()> {
 
 impl Policy {
     pub(crate) fn projection_limit(s: &Session, r: &Route) -> Option<u64> {
-        Self::new(s, r).ok()?.limit
+        Self::checked_projection_limit(s, r).ok().flatten()
+    }
+    // A scheduling hint may be absent. At dispatch an invalid policy must
+    // not look like a valid configuration with no known input ceiling.
+    pub(crate) fn checked_projection_limit(s: &Session, r: &Route) -> Result<Option<u64>> {
+        Ok(Self::new(s, r)?.limit)
     }
     fn new(s: &Session, r: &Route) -> Result<Self> {
         Self::resolve(

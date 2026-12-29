@@ -404,6 +404,7 @@ impl<'a> Local<'a> {
         let s = self.binding.session().context("Session not open")?;
         let route = self.http.route;
         let policy = self.control.context_policy;
+        let pinned = policy.pinned(self.recall);
         if let Action::Send { grant } | Action::Reserve { grant } | Action::Perform { grant } =
             &action
         {
@@ -445,13 +446,11 @@ impl<'a> Local<'a> {
                 }
                 self.phase = Phase::SteeringDrained;
             }
-            (Phase::SteeringDrained, Action::AutomaticGate)
-                if self.latched || policy.checkpoint() =>
-            {
+            (Phase::SteeringDrained, Action::AutomaticGate) if self.latched || pinned => {
                 self.phase = Phase::Admitted;
                 return Ok(Observation::Skip);
             }
-            (Phase::Overflow, Action::OverflowGate) if policy.checkpoint() => {
+            (Phase::Overflow, Action::OverflowGate) if pinned => {
                 return Ok(Observation::Pinned);
             }
             (Phase::Overflow, Action::OverflowGate) if self.latched => {
@@ -526,8 +525,9 @@ impl<'a> Local<'a> {
                 self.phase = Phase::Prepared;
             }
             (Phase::Prepared, Action::ProjectionGuard) => {
-                if policy.checkpoint()
-                    && let Some(limit) = crate::compaction::Policy::projection_limit(s, route)
+                if pinned
+                    && let Some(limit) =
+                        crate::compaction::Policy::checked_projection_limit(s, route)?
                     && !self
                         .view
                         .as_ref()

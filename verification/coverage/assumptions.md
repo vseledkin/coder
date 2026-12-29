@@ -24,7 +24,7 @@ gateway, helper and Copilot recovery SDK decisions. The integrated
    `services` concerns third-party behavior; `service` is the inference route.
 3. `foreground` cites the original A-IDs extended by this boundary, not a claim
    that the original proof covers the listed profiles. `claims` names affected
-   `lean-system-plan.md` item IDs, including **open** obligations. The exact
+   [whole-system plan](../../doc-for-agent/backlog/lean-system-plan.md) item IDs, including **open** obligations. The exact
    local claims are the joined profile outcomes. Neither link promotes a profile
    or proves that any combination of rows is reachable.
 4. `assumed` states the premise; `observed` records source facts or the scope

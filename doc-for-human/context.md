@@ -93,6 +93,13 @@ cannot be used. A confirmed pre-send connection failure adds no model
 call. If a summary may have reached the provider but no usage comes back,
 Coder records an unknown charge rather than retrying it automatically.
 A failed compaction still shows the expense of that attempt.
+
+Running `/compact` with a paused goal charges the session, not the goal.
+It does not resume the goal. If an earlier summary was interrupted while
+that goal was active, Coder accounts for it on reopening. Missing usage
+can stop the goal. Earlier summary costs also count toward the session
+spending limit, so another `/compact` can be refused before it sends.
+
 Silent summaries use the configured stream idle timeout. A rate-limit
 error mentioning context size does not trigger a summary. Reordering
 JSON object keys preserves saved usage estimates across clients. A
@@ -179,8 +186,9 @@ charges already incurred. A successful summary archives the original in
 `log/outputs/compaction-*.json`. Empty summaries, tool calls, summaries
 that do not shorten the conversation and stale summaries after an edit
 are discarded. If no safe cut exists outside the recent token budget,
-shorten the input or reduce that budget. An overflow gets one recovery
-attempt. If the summary fails, Coder keeps the original `context_full`
+shorten the input or reduce that budget. An overflow normally gets one
+recovery attempt. Pinned requests, including a pending Hybrid recall,
+do not. If the summary fails, Coder keeps the original `context_full`
 diagnostic and any recorded usage. A spending limit reached during
 recovery still stops the task. A successful compaction saves the new
 context estimate with the transcript. Coder validates compaction settings
@@ -212,6 +220,15 @@ complete exchange. Changing how a conversation is sent does not delete it:
 transcripts, journals and traces can still contain the original content.
 With these policies, queued messages arrive between requests rather than
 interrupting the current response.
+
+**If Hybrid recall runs out of space:** recall uses the current session,
+not an archive. It does not undo edits or restore text replaced by an
+earlier summary. If that history plus tools and instructions exceeds
+the configured input limit, Coder stops before sending the replay. If
+the provider rejects it for size, Coder stops rather than buying a summary.
+The marker turn still counts. Check the saved history and shorten the
+input or explicitly compact before trying a new task. Compaction changes
+what a future recall can retrieve.
 
 ### Cache-first and economic checkpoints
 

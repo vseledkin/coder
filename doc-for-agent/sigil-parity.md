@@ -203,9 +203,15 @@ storage protocol so no worker can fabricate a successful archive receipt.
 | Context mode | Automatic/forced summary | Other behavior to retain |
 | --- | --- | --- |
 | `full` | Eligible | Native history, measured checkpoint, configured mid-response steering. |
-| `marked`, `rolling`, `hybrid`, `selective` | Eligible, first test projected fit on automatic path | Notes are untrusted. Validate spans, closed exchanges, provider and prefix digest. Rolling/hybrid replace old note bodies; hybrid pins users and permits eligible recall; selective has size and savings gates. |
+| `marked`, `rolling`, `hybrid`, `selective` | Eligible except while a Hybrid recall is pending. First test projected fit on the automatic path. | Notes are untrusted. Validate spans, closed exchanges, provider and prefix digest. Rolling/hybrid replace old note bodies; hybrid pins users and permits eligible recall; selective has size and savings gates. |
 | `core` | Eligible, first test projected fit on automatic path | Host-owned conservative projection and cache anchor protection. Not a checkpoint policy. |
 | `cache-first`, `economic`, `adaptive` | Neither automatic nor forced overflow summary | Protect pinned evidence, validate projected input, update cache anchors only on valid completion. Recall needs actual omitted evidence. Adaptive samples close only on eligible successful task completion. |
+
+Test the pending flag separately from the one-use latch. A Hybrid replay
+pins the current session, not a pre-compaction archive. Skip both summary
+gates, check size including tools and instructions, and do not invite a
+second marker. Refusal leaves the first turn paid; a decoded replay
+restores ordinary Hybrid routing without resetting the one-use latch.
 
 Model-visible context is not security memory. For parity, record what the
 legacy baseline actually preserves. For the future safety kernel, explicitly
@@ -383,7 +389,7 @@ the fixture supplies usage and rejection facts. Do not compare wall clocks.
 | D09 | Edited transcript rejected with an image error and an eligible rollback | Restore the accepted revision before trying image deletion. A later turn sees current tool results exactly once. |
 | D10 | A completed tool followed by an incomplete call in a cutoff reply | Preserve both slots, one actual launch, cutoff record and continuation. A duplicate ID instead releases zero tools for the entire batch. |
 | D11 | Kill the worker after the first real tool effect, before saving its result | Pending placeholders survive; observe the external sink on restart. Do not assume a missing result means no effect. |
-| D12 | Hybrid recall marker, restored request, second marker | At most one original-evidence replay per invocation. Both replies must have the reference accounting and visible-output treatment. |
+| D12 | Hybrid recall marker, unprojected request, second marker | At most one current-history replay per invocation. Both replies must have the reference accounting and visible-output treatment. |
 | D13 | Acknowledged steering followed by a failing final response | Earlier response and acknowledged inputs remain ordered and charged once. No duplicate delivery on recovery. |
 | D14 | Receipt with usage but unusable main payload vs explicit refusal | Preserve both charges, distinguish ordinary error and refusal, and compare transcript tails and surface stop codes. |
 | D15 | Explicit manual compact after uncertain automatic summary | Require explicit user command; compare pending identity, budget admission, private archive and manual status. No automatic retry privilege for a graph. |

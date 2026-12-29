@@ -668,6 +668,8 @@ core stats_parity::recovered_receipts_keep_original_day_and_count_once_across_fo
 core session::billing::pending_recovery_replays_only_unfinished_work pendingBilling
 core context_policy::policies_survive_resume policyReplay
 core context_policy::hybrid_recall_and_cli_override
+core context_policy::hybrid_recall_overflow_declines_without_buying_a_summary hybridOverflow
+core context_policy::oversized_pending_hybrid_recall_stops_before_post
 core context_policy::preserve_tool_pairs_and_reject_untrusted_markers
 core context_policy::edited_history_invalidates_saved_projection
 core context_policy::core_replays_file_evidence coreReplay
@@ -810,6 +812,7 @@ core goal::goal_blocker goalBlocker
 core goal::goal_confirmation goalConfirmation
 core goal::goal_window_unknown goalWindowUnknown
 core goal::goal_summary_active goalSummaryActive
+core goal::manual_goal::manual_summary_respects_saved_goal_ownership manualOwnership
 core goal::goal_summary_mixed goalSummaryMixed
 core goal::goal_summary_interrupted goalSummaryInterrupted
 core goal::goal_forced_context goalForcedContext

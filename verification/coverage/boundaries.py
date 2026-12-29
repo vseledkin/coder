@@ -43,7 +43,7 @@ class Evidence:
             for item in row['assumptions'].split(','):
                 self.trust[item].add(key)
         self.claims = set(re.findall(r'^- \[.\] \*\*(\d\d\.\d+)\*\*',
-                                     Path('lean-system-plan.md').read_text(), flags=re.M))
+                                     Path('doc-for-agent/backlog/lean-system-plan.md').read_text(), flags=re.M))
         self.proofs = {}
         with (indexes / 'proof-index.tsv').open(encoding='utf8') as stream:
             for row in csv.DictReader(stream, delimiter='\t', quoting=csv.QUOTE_NONE):

@@ -4704,6 +4704,681 @@ fn goal_summary_active() {
     design::observe("goalSummaryActive.json", &rows);
 }
 
+// A saved active bit can own an old debit, never the next /compact.
+// Build both histories through the console: no edited metadata or fake outbox.
+mod manual_goal {
+    use super::*;
+    use std::time::Instant;
+    use wait_timeout::ChildExt;
+
+    const OPEN: &str = "/goal --budget 123 verify the ledger";
+    const STEP: &str = "first section checked";
+    const SUMMARY: &str = "ledger checkpoint";
+    const DECLINED: &str = "Model declined the task";
+    const LIMIT: &str = "Reached cost limit of $0.04";
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Case {
+        Paused,
+        Partial,
+        SavedActive,
+        OrphanManual,
+        OrphanAuto,
+        LiveRefusal,
+    }
+    use Case::*;
+
+    struct Live(Child);
+    impl Drop for Live {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    impl Live {
+        // Keep the request open until the writer is gone. A disconnect would
+        // settle the attempt in the old process instead of testing recovery.
+        fn cut(mut self, held: Request) {
+            self.0.kill().unwrap();
+            assert!(!self.0.wait().unwrap().success());
+            drop(held);
+        }
+        fn finish(mut self, f: &Fixture, error: Option<&str>) {
+            let until = Instant::now() + Duration::from_secs(8);
+            loop {
+                assert!(
+                    f.server.try_recv().unwrap().is_none(),
+                    "unexpected fallback or replay"
+                );
+                if let Some(status) = self.0.wait_timeout(Duration::from_millis(20)).unwrap() {
+                    assert!(status.success());
+                    break;
+                }
+                assert!(Instant::now() < until, "CLI did not finish");
+            }
+            assert!(f.server.try_recv().unwrap().is_none());
+            let mut stderr = String::new();
+            std::io::Read::read_to_string(&mut self.0.stderr.take().unwrap(), &mut stderr).unwrap();
+            assert_eq!(
+                stderr.matches("/compact failed,").count(),
+                usize::from(error.is_some())
+            );
+            if let Some(message) = error {
+                assert!(stderr.contains(&format!("/compact failed, {message}")));
+            }
+        }
+    }
+
+    fn hash(bytes: &[u8]) -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|v| format!("{v:02x}"))
+            .collect()
+    }
+    fn refusal() -> Value {
+        active_reply(
+            json!({"status":"completed","output":[{"type":"message","role":"assistant",
+            "content":[{"type":"refusal","refusal":"declined"}]}]}),
+            1,
+        )
+    }
+    fn summary(f: &Fixture, wire: &mut Vec<Value>) -> (Request, Value) {
+        let req = pending_goal_request(f, wire);
+        let m = metadata(f);
+        let actual = wire.last().unwrap();
+        goal_wire_owner(&req, actual, &m);
+        assert!(header(&req, "Authorization").is_none());
+        let mut expected = wire[0].clone();
+        let opening = expected["input"][0]["content"][0]["text"].as_str().unwrap();
+        let prompt = format!(
+            "<conversation>\n[User]: {opening}\n</conversation>\n\n{ACTIVE_SUMMARY_FORMAT}"
+        );
+        expected["input"] = json!([active_message("user", &prompt)]);
+        expected["instructions"] = json!(ACTIVE_SUMMARY_SYSTEM);
+        expected["tools"] = json!([]);
+        expected["parallel_tool_calls"] = json!(true);
+        expected["max_output_tokens"] = json!(16384);
+        assert!(*actual == expected);
+        let stamp = &m["summary_submission"];
+        assert!(stamp["model"] == "local" && stamp["ts"].is_number());
+        assert!(
+            stamp["id"].as_str().is_some_and(|id| !id.is_empty())
+                && stamp["id"] != m["last_billing_id"]
+        );
+        assert!(stamp["prompt_hash"] == hash(prompt.as_bytes()));
+        assert!(m["status"] == "running" && m["billing_receipt"].is_null());
+        (req, stamp.clone())
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Evidence {
+        Full,
+        NoOutput,
+        Lost,
+    }
+    use Evidence::*;
+    // Only summary receipts. A killed ordinary main has no such intent.
+    struct Debit {
+        stamp: Value,
+        post: usize,
+        evidence: Evidence,
+    }
+
+    fn ledger(f: &Fixture, bills: &[Debit], attempts: usize, installed: bool) {
+        let m = metadata(f);
+        let log = pending_goal_log(f);
+        let entries = log
+            .iter()
+            .filter(|e| e["type"] == "usage")
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1 + bills.len());
+        assert!(
+            m["turn"] == 1 && m["model_calls"] == entries.len() && m["last_context_tokens"] == 1000
+        );
+        assert!(m["tool_calls"] == 0 && m["bash_calls"] == 0 && m["billing_receipt"].is_null());
+        assert!(m["last_billing_id"] == entries.last().unwrap()["billing_id"]);
+        let mut ids = std::collections::HashSet::new();
+        // Lost has no known price. Zero in the accumulator means no addition
+        // to the known subtotal, never evidence that the attempt was free.
+        let mut totals = [0_u64; 4];
+        let mut local = 0_u64;
+        let mut protected = 0_u64;
+        let mut expense = 0_u64;
+        let mut lost = false;
+        let mut complete = true;
+        for (i, e) in entries.iter().enumerate() {
+            let id = e["billing_id"].as_str().unwrap();
+            assert!(!id.is_empty() && ids.insert(id));
+            assert!(
+                e["kind"] == "model_call"
+                    && e["turn"] == 1
+                    && e["request_model"] == "local"
+                    && e["model"] == "local"
+            );
+            let (counts, price, quote) = if i == 0 {
+                assert!(e["purpose"].is_null() && e["request"] == 1);
+                ([1000_u64, 980, 5, 7], 14400_u64, 20000_u64)
+            } else {
+                let b = &bills[i - 1];
+                assert!(
+                    e["purpose"] == "compaction"
+                        && e["billing_id"] == b.stamp["id"]
+                        && e["ts"] == b.stamp["ts"]
+                );
+                let marker = &m["uncertain_summaries"][b.stamp["prompt_hash"].as_str().unwrap()];
+                if b.evidence == Lost {
+                    assert!(e.get("request").is_none() && *marker == id);
+                    assert!(e["cost_usd"].is_null() && e["provider_cost_usd"].is_null());
+                    lost = true;
+                    ([0; 4], 0, 0)
+                } else {
+                    assert!(e["request"] == b.post && *marker != id);
+                    if b.evidence == NoOutput {
+                        ([200, 120, 10, 0], 30000, 30000)
+                    } else {
+                        ([200, 120, 10, 16], 15000, 30000)
+                    }
+                }
+            };
+            let evidence = if i == 0 { Full } else { bills[i - 1].evidence };
+            let known = evidence != Lost;
+            assert!(e["cache_measured"] == known && e["cost_known"] == known);
+            assert!(e["usage_complete"] == (evidence == Full));
+            complete &= evidence == Full;
+            if known {
+                assert_eq!(active_micros(&e["cost_usd"]), price);
+                assert_eq!(active_micros(&e["provider_cost_usd"]), quote);
+            }
+            for (j, key) in MIXED_COUNTERS.iter().copied().enumerate() {
+                assert_eq!(e[key], counts[j]);
+                totals[j] += counts[j];
+            }
+            local += price;
+            protected += price.max(quote);
+            if i > 0 {
+                expense += price;
+            }
+        }
+        for (key, n) in MIXED_COUNTERS.into_iter().zip(totals) {
+            assert_eq!(m[key], n);
+        }
+        assert!(m["cost_known"] == !lost && m["usage_complete"] == complete);
+        assert_eq!(active_micros(&m["cost_usd"]), local);
+        assert_eq!(active_micros(&m["cost_limit_extra_usd"]), protected - local);
+        let ec = &m["economics"];
+        assert!(
+            ec["calls"] == entries.len() && ec["input"] == totals[0] && ec["read"] == totals[1]
+        );
+        assert!(ec["attempts"] == attempts && ec["summary_calls"] == bills.len());
+        assert!(
+            ec["compacted"] == usize::from(installed)
+                && (ec["removed"].as_u64().unwrap() > 0) == installed
+        );
+        assert!(ec.get("summaries") == Some(&json!((!lost).then_some(expense * 1_000_000))));
+        assert!(ec.get("missing") == Some(&json!((!lost).then_some(0))));
+        assert_eq!(
+            m["uncertain_summaries"].as_object().map_or(0, |v| v.len()),
+            usize::from(lost)
+        );
+    }
+
+    fn manual_marker(log: &[Value], graph: bool, status: &str) {
+        if graph {
+            let e = log.last().unwrap();
+            assert!(
+                e["type"] == "sigil_graph"
+                    && e["entry"] == "CompactContext"
+                    && e["status"] == status
+            );
+            assert!(e["revision"] == hash(&fs::read(GRAPH).unwrap()));
+        }
+    }
+
+    fn exercise(graph: bool, case: Case) -> [u64; 16] {
+        let f = setup();
+        let automatic = matches!(case, OrphanAuto | LiveRefusal);
+        let continued = automatic || case == SavedActive;
+        let mut cfg = f.read("config.json");
+        cfg["context_window"] = json!(32768);
+        cfg["compaction"] = json!({"enabled":true,"threshold_tokens":if automatic {1050} else {20000},"keep_recent_tokens":1});
+        cfg["parallel_tool_calls"] = json!(false);
+        cfg["mid_turn_steering"] = json!(false);
+        cfg["unbounded_connection_retries"] = json!(false);
+        cfg["request_max_retries"] = json!(0);
+        cfg["stream_max_retries"] = json!(0);
+        cfg["pricing_per_token"] =
+            json!({"input":0.0001,"cached_input":0.00001,"cache_write":0.0002,"output":0.0003});
+        fs::write(f.home.path().join("config.json"), cfg.to_string()).unwrap();
+        let launch = |cmd: &str, capped: bool| {
+            let mut args = vec![
+                "--max-turns",
+                if continued { "4" } else { "1" },
+                "--timeout-s",
+                "15",
+            ];
+            if graph {
+                args.extend(["--session-program", GRAPH]);
+            } else {
+                args.extend(["--context-policy", "full"]);
+            }
+            if cmd != OPEN {
+                args.push("--continue");
+            }
+            if capped {
+                args.extend(["--max-cost-usd", "0.04"]);
+            }
+            Live(plain(&f, &args, cmd))
+        };
+        // No queued line or /quit: EOF lets the live goal continue.
+        let first = launch(OPEN, false);
+        let mut wire = vec![];
+        let main = unknown_post(&f, &mut wire);
+        let start = metadata(&f);
+        goal_wire_owner(&main, &wire[0], &start);
+        goal_opening(&f, &wire[0], "verify the ledger", Some(123), false);
+        assert!(
+            header(&main, "Authorization").is_none() && wire[0]["parallel_tool_calls"] == false
+        );
+        assert!(
+            start["thread_goal"]["status"] == "active" && start["thread_goal"]["tokens_used"] == 0
+        );
+        reply(main, 200, active_reply(text(STEP), 0));
+        let mut bills = Vec::new();
+        let mut attempts = 0;
+        let mut lost = None;
+        if automatic {
+            let (held, stamp) = summary(&f, &mut wire);
+            attempts += 1;
+            let live = metadata(&f);
+            active_state(&live, 123, "active", 1);
+            ledger(&f, &bills, attempts, false);
+            let log = pending_goal_log(&f);
+            goal_order(
+                &log,
+                graph,
+                "session user model_call assistant usage goal_continuation compaction_start",
+            );
+            assert!(log[6]["reason"] == "threshold" && log[6]["tokens_before"] == 1078);
+            if case == OrphanAuto {
+                first.cut(held);
+                lost = Some(stamp);
+            } else {
+                reply(held, 200, refusal());
+                first.finish(&f, None);
+                bills.push(Debit {
+                    stamp,
+                    post: 2,
+                    evidence: Full,
+                });
+                let end = pending_goal_log(&f);
+                assert!(end.starts_with(&log));
+                goal_order(
+                    &end[log.len()..],
+                    graph,
+                    if graph {
+                        "usage compaction_failed model_call sigil_graph result"
+                    } else {
+                        "usage compaction_failed result"
+                    },
+                );
+                assert!(
+                    end[8]["error"] == DECLINED && end[8]["economics"] == "Compaction cost $0.015"
+                );
+                let result = end.last().unwrap();
+                if graph {
+                    assert!(
+                        end[10]["exit"] == "LoopbackFailure"
+                            && result["status"] == "error"
+                            && result["summary"] == ACTIVE_GRANT_ERROR
+                    );
+                } else {
+                    assert!(result["status"] == "done");
+                }
+            }
+        } else if case == SavedActive {
+            let held = unknown_post(&f, &mut wire);
+            goal_wire_owner(&held, &wire[1], &metadata(&f));
+            assert!(header(&held, "Authorization").is_none());
+            assert!(metadata(&f)["summary_submission"].is_null());
+            first.cut(held);
+            goal_order(
+                &pending_goal_log(&f),
+                graph,
+                "session user model_call assistant usage goal_continuation model_call",
+            );
+        } else {
+            first.finish(&f, None);
+            goal_order(
+                &pending_goal_log(&f),
+                graph,
+                "session user model_call assistant usage sigil_graph result",
+            );
+        }
+        let saved = metadata(&f);
+        let mut goal = saved["thread_goal"].clone();
+        assert!(
+            goal["objective"] == "verify the ledger"
+                && goal["token_budget"] == 123
+                && goal["estimated"] == false
+        );
+        assert!(goal["tokens_used"] == if case == LiveRefusal { 123 } else { 27 });
+        assert!(
+            goal["status"]
+                == match case {
+                    OrphanAuto | SavedActive => "active",
+                    LiveRefusal => "budget_limited",
+                    _ => "paused",
+                }
+        );
+        ledger(&f, &bills, attempts, false);
+        let dir = session(&f);
+        let read = |name: &str| {
+            serde_json::from_slice::<Value>(&fs::read(dir.join(name)).unwrap()).unwrap()
+        };
+        let history = read("transcript.json");
+        let messages = read("messages.json");
+        let mut items = vec![wire[0]["input"][0].clone(), text(STEP)["output"][0].clone()];
+        items[1]["id"] = Value::Null;
+        if continued {
+            items.push(active_message("developer","[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. Token budget: 123; remaining: 96."));
+        }
+        assert!(
+            saved["compaction_usage"]["tokens"] == 1000 && saved["compaction_usage"]["count"] == 1
+        );
+        assert!(
+            history == json!({"items":items})
+                && read(".state/transcript.last_good.json") == history
+        );
+        assert!(messages.as_array().unwrap().len() == 1 && messages[0]["recall_text"] == OPEN);
+        assert!(saved["transcript_edit_pending"] == false && saved["transcript_edits"] == 0);
+        let mut log = pending_goal_log(&f);
+        // Manual measurement excludes goal tools. It cannot reuse the live
+        // request fingerprint: 19 instruction units + ceil((467+tail)/4).
+        let (prior_size, next_size) = if continued {
+            (214u64, 141u64)
+        } else {
+            (148, 76)
+        };
+        if case == OrphanManual {
+            let child = launch("/compact", false);
+            let (held, stamp) = summary(&f, &mut wire);
+            attempts += 1;
+            ledger(&f, &bills, attempts, false);
+            assert!(metadata(&f)["thread_goal"] == goal);
+            let current = pending_goal_log(&f);
+            assert!(current.starts_with(&log));
+            goal_order(&current[log.len()..], graph, "session compaction_start");
+            assert!(
+                current.last().unwrap()["reason"] == "manual"
+                    && current.last().unwrap()["tokens_before"] == prior_size
+            );
+            child.cut(held);
+            log = current;
+            lost = Some(stamp);
+        }
+        // An outstanding automatic intent belongs to the saved active goal;
+        // a manual intent with the identical provider prompt does not.
+        if case == SavedActive {
+            goal["status"] = json!("paused");
+        }
+        if case == OrphanAuto {
+            goal["status"] = json!("usage_limited");
+            goal["estimated"] = json!(true);
+        }
+        let recovered = lost.is_some();
+        if let Some(stamp) = lost {
+            assert!(metadata(&f)["summary_submission"] == stamp);
+            bills.push(Debit {
+                stamp,
+                post: 2,
+                evidence: Lost,
+            });
+        }
+        let child = launch("/compact", false);
+        let (held, stamp) = summary(&f, &mut wire);
+        attempts += 1;
+        assert!(bills.iter().all(|b| b.stamp["id"] != stamp["id"]));
+        if !bills.is_empty() {
+            assert!(wire[1] == wire[2]);
+        }
+        let before = pending_goal_log(&f);
+        assert!(before.starts_with(&log));
+        goal_order(
+            &before[log.len()..],
+            graph,
+            if recovered {
+                "session usage compaction_start"
+            } else {
+                "session compaction_start"
+            },
+        );
+        let trigger = before.last().unwrap();
+        assert!(
+            trigger["reason"] == "manual"
+                && trigger["turn"] == 1
+                && trigger["tokens_before"] == prior_size
+        );
+        assert!(before[log.len()]["resumed"] == true && before[log.len()]["id"] == log[0]["id"]);
+        assert!(metadata(&f)["thread_goal"] == goal && read("transcript.json") == history);
+        ledger(&f, &bills, attempts, false);
+        let installed = case != SavedActive;
+        let mut answer = if installed {
+            active_reply(text(SUMMARY), 1)
+        } else {
+            refusal()
+        };
+        let evidence = if case == Partial {
+            answer["usage"]
+                .as_object_mut()
+                .unwrap()
+                .remove("output_tokens");
+            NoOutput
+        } else {
+            Full
+        };
+        let last_usage = answer["usage"].clone();
+        reply(held, 200, answer);
+        child.finish(&f, (!installed).then_some(DECLINED));
+        bills.push(Debit {
+            stamp,
+            post: wire.len(),
+            evidence,
+        });
+        ledger(&f, &bills, attempts, installed);
+        let after = metadata(&f);
+        assert!(after["thread_goal"] == goal && after["summary_submission"].is_null());
+        let journal = pending_goal_log(&f);
+        assert!(journal.starts_with(&before));
+        let added = &journal[before.len()..];
+        goal_order(
+            added,
+            graph,
+            if installed {
+                "usage compaction sigil_graph"
+            } else {
+                "usage compaction_failed sigil_graph"
+            },
+        );
+        manual_marker(added, graph, if installed { "compacted" } else { "error" });
+        let event = &added[1];
+        assert!(
+            event["economics"]
+                == if case == Partial {
+                    "Compaction cost $0.030"
+                } else {
+                    "Compaction cost $0.015"
+                }
+        );
+        let archives = fs::read_dir(dir.join("log/outputs"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect::<Vec<_>>();
+        assert_eq!(archives.len(), usize::from(installed));
+        if installed {
+            assert!(
+                event["reason"] == "manual" && event["tokens_before"] == trigger["tokens_before"]
+            );
+            assert!(event["old_items"] == items.len() && event["new_items"] == items.len());
+            assert!(
+                event["estimated_tokens_after"] == after["context_estimate"]
+                    && after["accepted_items"] == items.len()
+            );
+            assert!(after["compaction_usage"].is_null() && after["context_estimate"] == next_size);
+            assert!(after["economics"]["removed"] == prior_size - next_size);
+            assert!(event["archive"] == archives[0].canonicalize().unwrap().to_str().unwrap());
+            assert!(
+                serde_json::from_slice::<Value>(&fs::read(&archives[0]).unwrap()).unwrap()
+                    == history
+            );
+            items[0] = active_message(
+                "user",
+                &format!(
+                    "The conversation history before this point was compacted into the following summary:\n\n<summary>\n## Current Task (Early Messages)\n{SUMMARY}\n</summary>"
+                ),
+            );
+        } else {
+            assert!(
+                event["error"] == DECLINED
+                    && after["compaction_usage"] == saved["compaction_usage"]
+            );
+        }
+        assert!(
+            after["generation"] == saved["generation"].as_u64().unwrap() + u64::from(installed)
+        );
+        assert!(after["transcript_edit_pending"] == installed && after["transcript_edits"] == 0);
+        // Inspect before the first passive reopen, not just after recovery.
+        let disk = fs::read(dir.join("transcript.json")).unwrap();
+        assert!(
+            after["transcript_sha"] == hash(&disk)
+                && read("transcript.json") == json!({"items":items})
+        );
+        assert!(
+            read(".state/transcript.last_good.json") == history
+                && read("messages.json") == messages
+        );
+        let trace = || foreground_trace(&f, log[0]["id"].as_str().unwrap());
+        let frames = trace();
+        let mut cursor = frames.iter();
+        for (i, packet) in wire.iter().enumerate() {
+            let req = cursor.next().unwrap();
+            assert!(
+                req["kind"] == "request"
+                    && req["n"] == i + 1
+                    && req["turn"] == if i == 0 { 1 } else { 2 }
+            );
+            assert!(req["items"] == packet["input"].as_array().unwrap().len());
+            if i == 1 && matches!(case, SavedActive | OrphanAuto | OrphanManual) {
+                continue;
+            }
+            let resp = cursor.next().unwrap();
+            assert!(resp["kind"] == "response" && resp["n"] == i + 1 && resp["ok"] == true);
+            // A refusal is a successful HTTP reply but an unusable summary.
+            if i + 1 == wire.len() {
+                assert!(resp["usage"] == last_usage);
+            } else {
+                assert!(resp["usage"] == active_reply(text(""), i)["usage"]);
+            }
+        }
+        if installed {
+            let edit = cursor.next().unwrap();
+            assert!(edit["kind"] == "edit" && edit["when"] == "compaction" && edit["turn"] == 2);
+        }
+        assert!(cursor.next().is_none());
+        let mut prior = journal;
+        for pass in 0..2 {
+            // 0.04 lies between the local subtotal and the protected spend.
+            let capped = !installed && pass == 0;
+            launch(if capped { "/compact" } else { "/goal" }, capped)
+                .finish(&f, capped.then_some(LIMIT));
+            let now = pending_goal_log(&f);
+            assert!(now.starts_with(&prior));
+            let diff = &now[prior.len()..];
+            if capped {
+                attempts += 1;
+                goal_order(
+                    diff,
+                    graph,
+                    "session compaction_start compaction_failed sigil_graph",
+                );
+                assert!(
+                    diff[1]["reason"] == "manual"
+                        && diff[2]["error"] == LIMIT
+                        && diff[2]["economics"] == "Compaction cost $0.000"
+                );
+                manual_marker(diff, graph, "error");
+            } else {
+                goal_order(diff, graph, "session");
+            }
+            prior = now;
+            let m = metadata(&f);
+            assert!(
+                m["thread_goal"] == goal
+                    && m["summary_submission"].is_null()
+                    && m["generation"] == after["generation"]
+            );
+            assert!(
+                m["transcript_sha"] == after["transcript_sha"]
+                    && fs::read(dir.join("transcript.json")).unwrap() == disk
+            );
+            assert!(
+                m["transcript_edit_pending"] == installed
+                    && read(".state/transcript.last_good.json") == history
+            );
+            assert!(read("messages.json") == messages && trace() == frames);
+            for file in [".state/pending.json", ".state/checkpoint.json"] {
+                assert!(!dir.join(file).try_exists().unwrap());
+            }
+            ledger(&f, &bills, attempts, installed);
+        }
+        let m = metadata(&f);
+        let g = &m["thread_goal"];
+        // Local numeric comparison only. Never export identities or time.
+        let status = match g["status"].as_str().unwrap() {
+            "paused" => 1,
+            "usage_limited" => 2,
+            "budget_limited" => 3,
+            _ => panic!("goal unexpectedly resumed"),
+        };
+        [
+            wire.len() as u64,
+            status,
+            g["tokens_used"].as_u64().unwrap(),
+            u64::from(g["estimated"] == true),
+            m["model_calls"].as_u64().unwrap(),
+            m["economics"]["attempts"].as_u64().unwrap(),
+            m["economics"]["summary_calls"].as_u64().unwrap(),
+            m["economics"]["compacted"].as_u64().unwrap(),
+            m["input_tokens"].as_u64().unwrap(),
+            m["cached_tokens"].as_u64().unwrap(),
+            m["cache_write_tokens"].as_u64().unwrap(),
+            m["output_tokens"].as_u64().unwrap(),
+            active_micros(&m["cost_usd"]),
+            active_micros(&m["cost_limit_extra_usd"]),
+            u64::from(m["cost_known"] == true),
+            u64::from(m["usage_complete"] == true),
+        ]
+    }
+
+    #[test]
+    fn manual_summary_respects_saved_goal_ownership() {
+        let mut rows = Vec::new();
+        for case in [
+            Paused,
+            Partial,
+            SavedActive,
+            OrphanManual,
+            OrphanAuto,
+            LiveRefusal,
+        ] {
+            let native = exercise(false, case);
+            let graph = exercise(true, case);
+            assert_eq!(native, graph, "{case:?}");
+            rows.extend([native.to_vec(), graph.to_vec()]);
+        }
+        design::observe("manualOwnership.json", &rows);
+    }
+}
+
 const MIXED_COUNTERS: [&str; 4] = [
     "input_tokens",
     "cached_tokens",
