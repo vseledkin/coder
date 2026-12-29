@@ -3071,6 +3071,23 @@ Coder.System.Continuation.seed	L3	theorem	integration	Derive both opening replay
 Coder.System.Continuation.single_user	L0	theorem	integration	Count the unique submission tag in that encoding.
 Coder.System.Continuation.text	L0	definition	integration	Filter supplied IDs into ordered text parts.
 Coder.System.Continuation.tools	L1	definition	integration	Apply the local active/no-shell offer rule.
+Coder.System.Coupled.EffectAllowed	L2	predicate	integration	Synchronize two interfaces while distinguishing transition checks and effect permission.
+Coder.System.Coupled.Event	L1	type	integration	Types for one host and a channel with a fixed synchronization scheme.
+Coder.System.Coupled.Granted	L1	predicate	integration	Optional local movement and permission, or initial host with empty channel.
+Coder.System.Coupled.Init	L1	predicate	integration	Optional local movement and permission, or initial host with empty channel.
+Coder.System.Coupled.Move	L1	predicate	integration	Optional local movement and permission, or initial host with empty channel.
+Coder.System.Coupled.Profile	L1	type	integration	Types for one host and a channel with a fixed synchronization scheme.
+Coder.System.Coupled.State	L1	type	integration	Types for one host and a channel with a fixed synchronization scheme.
+Coder.System.Coupled.Step	L2	predicate	integration	Synchronize two interfaces while distinguishing transition checks and effect permission.
+Coder.System.Coupled.Valid	L2	invariant	integration	Joint state satisfies both local predicates and a separate relational invariant.
+Coder.System.Coupled.channel	L2	definition	integration	Simulation of a participating component with equality on hidden steps.
+Coder.System.Coupled.channelEvent	L0	definition	integration	Project labels without inspecting either participant state.
+Coder.System.Coupled.granted	L2	theorem	integration	Generic composition lifts local permission and checks parent authority separately.
+Coder.System.Coupled.host	L2	definition	integration	Simulation of a participating component with equality on hidden steps.
+Coder.System.Coupled.hostEvent	L0	definition	integration	Project labels without inspecting either participant state.
+Coder.System.Coupled.project	L2	theorem	integration	Trace simulation for a component view, retaining all visible occurrences in order.
+Coder.System.Coupled.safe	L2	theorem	integration	Generic composition lifts local permission and checks parent authority separately.
+Coder.System.Coupled.system	L2	definition	integration	Synchronize two interfaces while distinguishing transition checks and effect permission.
 Coder.System.Custody.Checked	L3	invariant	mixed	Requires unique inventory identifiers and exact agreement with raw plan ownership as a fixed input invariant.
 Coder.System.Custody.Published	L1	invariant	mixed	A closed slot with the exact successful claim keeps its bytes through later writer steps, unlike mere path presence.
 Coder.System.Custody.Table	L0	definition	mixed	A list of owner and identifier pairs carries no registration or uniqueness condition.
@@ -4302,6 +4319,49 @@ Coder.System.Physical.safe	L3	theorem	mixed	Uses legal exchange payment to prove
 Coder.System.Physical.serials	L2	theorem	mixed	Derives consecutive stamp numbering from callback acceptance and counter increments without needing exchange legality.
 Coder.System.Physical.stamp	L0	definition	mixed	Pairs the turn key with the incremented bill count.
 Coder.System.Physical.stopped	L2	theorem	mixed	Tracks the local closure rule when the goal ceases to be active across physical transitions.
+Coder.System.Port.Allowed	L1	predicate	integration	One-channel authorization and transition rules independent of any host.
+Coder.System.Port.Event	L1	type	integration	Local operation state and proposed producer, delivery and refusal actions.
+Coder.System.Port.Phase	L1	type	integration	Local operation state and proposed producer, delivery and refusal actions.
+Coder.System.Port.State	L1	type	integration	Local operation state and proposed producer, delivery and refusal actions.
+Coder.System.Port.Step	L1	relation	integration	One-channel authorization and transition rules independent of any host.
+Coder.System.Port.Valid	L1	invariant	integration	One outstanding operation balances the counters; a queued result agrees with the producer.
+Coder.System.Port.safe	L2	theorem	integration	Derives pre-state permissions and preserves outstanding and queued result agreement.
+Coder.System.Port.system	L1	definition	integration	One-channel authorization and transition rules independent of any host.
+Coder.System.PortHistory.Balance	L2	invariant	integration	Maintained port history invariant relating counters, ordered streams and endpoint residuals.
+Coder.System.PortHistory.Balance.append	L2	theorem	integration	Preserves the history invariant across adjacent segments with a common cut.
+Coder.System.PortHistory.Balance.lookup	L2	theorem	integration	Matches a retirement index to producer, enqueue and issue streams across the segment.
+Coder.System.PortHistory.Balance.per_key	L2	theorem	integration	Conserves each key across arbitrary port segments including live endpoints.
+Coder.System.PortHistory.Controls.duplicate	L2	theorem	integration	Excludes a second consumption separated only by a rejection.
+Coder.System.PortHistory.Controls.reuse	L2	theorem	integration	Constructs a repeated-key execution with a real second cycle and a rejected proposal.
+Coder.System.PortHistory.Controls.substitution	L2	theorem	integration	Accepts the original result and excludes a substituted consumption on the same prefix.
+Coder.System.PortHistory.Trace	L2	predicate	integration	Names the unabridged execution history of one port subsystem.
+Coder.System.PortHistory.active	L0	definition	integration	Encodes the optional outstanding key as a list.
+Coder.System.PortHistory.active_count	L0	theorem	integration	Relates the singleton list count to its key indicator.
+Coder.System.PortHistory.answered	L0	definition	integration	Extracts the optional producer result from a slot.
+Coder.System.PortHistory.at_event	L2	theorem	integration	Locates the valid transition and pre-effect permission at any trace occurrence.
+Coder.System.PortHistory.at_prefix	L2	theorem	integration	Identifies both counter values and every key balance at an actual execution cut.
+Coder.System.PortHistory.balance	L2	theorem	integration	Derives the invariant for any port execution from a valid start.
+Coder.System.PortHistory.between	L2	theorem	integration	Forces reissue and a full fresh sequence in the interval between two retirements.
+Coder.System.PortHistory.consuming	L2	theorem	integration	Exposes the exact live evidence, retirement update and suffix at a consume occurrence.
+Coder.System.PortHistory.cycle	L0	definition	integration	Encodes the five ordered milestones for a completed envelope.
+Coder.System.PortHistory.effect	L0	definition	integration	Classifies the event constructor for the non-rejection projection.
+Coder.System.PortHistory.empty	L1	theorem	integration	Obtains the local port validity predicate at initialization.
+Coder.System.PortHistory.exclusive	L2	theorem	integration	Excludes alternative accepted results after the same prefix from a fixed valid start.
+Coder.System.PortHistory.factor	L0	theorem	integration	Splits a filtered four-label list suffix back into raw list fragments.
+Coder.System.PortHistory.issue	L0	definition	integration	Extracts only the key of an issue event.
+Coder.System.PortHistory.issuedAt	L0	definition	integration	Counts occurrences of a key in the issue projection.
+Coder.System.PortHistory.local_step	L1	theorem	integration	Checks the balance equations for one allowed machine transition.
+Coder.System.PortHistory.mail	L0	definition	integration	Extracts only the key and result of an enqueue event.
+Coder.System.PortHistory.ordinal	L2	theorem	integration	Determines the three ordered precursor streams immediately before consumption.
+Coder.System.PortHistory.output	L0	definition	integration	Extracts only the key and result of a producer event.
+Coder.System.PortHistory.outstanding	L0	definition	integration	Computes the zero or one indicator for a key in the live slot.
+Coder.System.PortHistory.pending	L1	definition	integration	Interprets a local slot phase and queue as unfinished milestones.
+Coder.System.PortHistory.provenance	L2	theorem	integration	Recovers earlier identical production and enqueue in the same initialized history.
+Coder.System.PortHistory.receipt	L0	definition	integration	Extracts only the key and result of a retirement event.
+Coder.System.PortHistory.refusals	L2	theorem	integration	Characterizes entire rejection-only port histories by stuttering and proposal mismatches.
+Coder.System.PortHistory.retiredAt	L0	definition	integration	Counts occurrences of a key in the consumption projection.
+Coder.System.PortHistory.split	L1	theorem	integration	Decomposes a single machine execution at a supplied list boundary.
+Coder.System.PortHistory.unique_cut	L0	theorem	integration	Identifies a retained list element and its raw position from a filtered index.
 Coder.System.Posting.Attempts	L2	predicate	mixed	Alias for execution retaining every input and effect, not a maintained invariant on such histories.
 Coder.System.Posting.Demo.capped	L3	theorem	mixed	Demonstrates active ready physical state yet denied continuation at the exact accounting cap.
 Coder.System.Posting.Demo.endState	L2	definition	mixed	Computes the physical record update for the missing packet including the new phase and estimate.
@@ -4845,6 +4905,84 @@ Coder.System.Sample.stable	L1	theorem	integration	One readiness check transfers 
 Coder.System.Sample.update	L1	definition	integration	Implement the flat list counterpart of one inbox change.
 Coder.System.Sample.visible	L0	definition	integration	Distinguish the two inbox constructors.
 Coder.System.Sample.witnesses	L4	theorem	integration	Contrast queue, withdrawal and cancellation on the same issued first request and measured receipt.
+Coder.System.SaveFrame.Agree	L1	predicate	integration	Compares two states on selected fields; not an inductive safety assertion.
+Coder.System.SaveFrame.Cell	L0	type	integration	Names the four independent channel fields.
+Coder.System.SaveFrame.Cell.Agree	L1	predicate	integration	Restricts equality to a list of local channel fields.
+Coder.System.SaveFrame.Cell.Same	L0	predicate	integration	Compares one selected channel projection.
+Coder.System.SaveFrame.Cell.frame	L1	theorem	integration	Each local port transition preserves every channel field outside its writes.
+Coder.System.SaveFrame.Cell.permissionReads	L1	definition	integration	Selects the slot and queue consulted by local grants, or only the queue on rejection.
+Coder.System.SaveFrame.Cell.permission_support	L1	theorem	integration	Local port grants depend only on the indicated fields, without a well-formedness premise.
+Coder.System.SaveFrame.Cell.reads	L1	definition	integration	Selects local transition guards and input counters used to compute written values.
+Coder.System.SaveFrame.Cell.replay	L1	theorem	integration	Replays any channel step from matching local reads with matching written projections.
+Coder.System.SaveFrame.Cell.writes	L1	definition	integration	Lists the port fields replaced or incremented by each local step.
+Coder.System.SaveFrame.Channel	L0	definition	integration	Specializes the existing port state representation to save keys and replies.
+Coder.System.SaveFrame.Field	L0	type	integration	Tags a Bridge part or channel cell without identifying the two namespaces.
+Coder.System.SaveFrame.Message	L0	definition	integration	Specializes the existing port alphabet to save keys and replies.
+Coder.System.SaveFrame.Same	L0	predicate	integration	Compares the single host or channel projection selected by the tag.
+Coder.System.SaveFrame.agree_fields	L1	theorem	integration	Decomposes structural list agreement into two projection comparisons without invoking dynamics.
+Coder.System.SaveFrame.authority_support	L3	theorem	integration	Transfers SavePort authority including the host fence, writer checks and queued reply across agreeing states.
+Coder.System.SaveFrame.channel_replay	L1	theorem	integration	Extends local port replay to the absent event using an unchanged channel.
+Coder.System.SaveFrame.extra	L1	definition	integration	Names the extra host fields for local save authority when no host event runs.
+Coder.System.SaveFrame.fields	L0	definition	integration	Tags and concatenates host and channel selectors.
+Coder.System.SaveFrame.frame	L3	theorem	integration	Every synchronized save transition leaves nonwriters unchanged in both projections.
+Coder.System.SaveFrame.hostEvent	L0	definition	integration	Translates the coupled label to its optional Bridge label via the fixed save route.
+Coder.System.SaveFrame.host_replay	L3	theorem	integration	Lifts joint writer and foreground replay to optional Bridge events including stutter.
+Coder.System.SaveFrame.permissionReads	L2	definition	integration	Collects dependencies of both routed permissions and the additional save checks by event.
+Coder.System.SaveFrame.permission_support	L3	theorem	integration	Transfers the complete coupled pre-dispatch permission including both grants and SavePort authority.
+Coder.System.SaveFrame.reads	L2	definition	integration	Combines operational dependencies over the full routed save alphabet.
+Coder.System.SaveFrame.replay	L3	theorem	integration	Reconstructs both moves for the original checked label and identifies all written host and channel values.
+Coder.System.SaveFrame.separates	L1	theorem	integration	The seven field comparisons determine the entire record independently of any transition.
+Coder.System.SaveFrame.step_iff	L2	theorem	integration	Exposes the save system step as a label check and the two prescribed optional moves.
+Coder.System.SaveFrame.support	L0	definition	integration	Returns the footprint of a present label and the empty list for absence.
+Coder.System.SaveFrame.writes	L2	definition	integration	Combines write bounds over the full routed save alphabet.
+Coder.System.SavePort.Authority	L3	predicate	integration	Specialize synchronization to a held writer, reservation and exact result evidence.
+Coder.System.SavePort.Event	L1	definition	integration	Save identity, host with outstanding channel and complete event alphabet.
+Coder.System.SavePort.Example.answer	L3	theorem	integration	Build concrete joint executions for acquisition, production, substitution refusal and retry.
+Coder.System.SavePort.Example.cases_reached	L3	theorem	integration	Compose writer and channel paths and show lock contention is inert on that desk.
+Coder.System.SavePort.Example.challenges	L4	theorem	integration	End-to-end schedules separate contradictory results, stale attempts, settlement and readback after uncertainty.
+Coder.System.SavePort.Example.job	L1	definition	integration	Construct a single writer schedule, address and envelope states.
+Coder.System.SavePort.Example.loss	L4	theorem	integration	End-to-end schedules separate contradictory results, stale attempts, settlement and readback after uncertainty.
+Coder.System.SavePort.Example.queued	L1	definition	integration	Construct a single writer schedule, address and envelope states.
+Coder.System.SavePort.Example.retry	L3	theorem	integration	Build concrete joint executions for acquisition, production, substitution refusal and retry.
+Coder.System.SavePort.Example.setup	L1	definition	integration	Construct a single writer schedule, address and envelope states.
+Coder.System.SavePort.Example.start	L3	theorem	integration	Build concrete joint executions for acquisition, production, substitution refusal and retry.
+Coder.System.SavePort.Example.writing	L1	definition	integration	Construct a single writer schedule, address and envelope states.
+Coder.System.SavePort.Joined	L3	invariant	integration	Save host and producer agree on activity, binding and any produced confirmation.
+Coder.System.SavePort.Key	L1	type	integration	Save identity, host with outstanding channel and complete event alphabet.
+Coder.System.SavePort.Pending	L2	invariant	integration	Outstanding identity links the address, window and held payload.
+Coder.System.SavePort.Quiet	L1	invariant	integration	No outstanding write in the host window.
+Coder.System.SavePort.State	L1	definition	integration	Save identity, host with outstanding channel and complete event alphabet.
+Coder.System.SavePort.Trace	L1	predicate	integration	Full unfiltered delayed-save trace alphabet.
+Coder.System.SavePort.accept	L2	theorem	integration	Derive routing or phase predicates from an outstanding operation.
+Coder.System.SavePort.active	L3	theorem	integration	Recover writer authority, visit permit and freshness from host validity and the pending identity.
+Coder.System.SavePort.at_consume	L3	theorem	integration	Join host permission, per-key counts and producer provenance at actual cuts of the same parent history.
+Coder.System.SavePort.check	L1	predicate	integration	Local label projection, payload comparison and exclusion of bypass labels.
+Coder.System.SavePort.enabled	L3	theorem	integration	A queued result has producer evidence and is sufficient and necessary for delivery on reachable histories.
+Coder.System.SavePort.evidence	L3	theorem	integration	A queued result has producer evidence and is sufficient and necessary for delivery on reachable histories.
+Coder.System.SavePort.fits	L1	predicate	integration	Local label projection, payload comparison and exclusion of bypass labels.
+Coder.System.SavePort.local_frame	L3	theorem	integration	Joint authority and preservation across host-only and shared steps.
+Coder.System.SavePort.occupied	L2	theorem	integration	Derive routing or phase predicates from an outstanding operation.
+Coder.System.SavePort.operations	L0	definition	integration	Project all channel events in order, including refusals.
+Coder.System.SavePort.packet	L0	definition	integration	Package an existing address, writer, attempt and result for routing.
+Coder.System.SavePort.prefix_balance	L3	theorem	integration	Join host permission, per-key counts and producer provenance at actual cuts of the same parent history.
+Coder.System.SavePort.preserve	L3	theorem	integration	Joint authority and preservation across host-only and shared steps.
+Coder.System.SavePort.profile	L3	definition	integration	Specialize synchronization to a held writer, reservation and exact result evidence.
+Coder.System.SavePort.refusal	L2	theorem	integration	A mismatched proposal is exactly an inert rejection.
+Coder.System.SavePort.retired	L3	theorem	integration	Exclude renewed authority over arbitrary suffixes of coupled histories.
+Coder.System.SavePort.route	L1	definition	integration	Local label projection, payload comparison and exclusion of bypass labels.
+Coder.System.SavePort.safe	L3	theorem	integration	Joint authority and preservation across host-only and shared steps.
+Coder.System.SavePort.split	L2	theorem	integration	Split the full parent trace at an exact event boundary.
+Coder.System.SavePort.substitute	L3	theorem	integration	Reject substitutions while retaining enabledness of the original result.
+Coder.System.SavePort.system	L3	definition	integration	Specialize synchronization to a held writer, reservation and exact result evidence.
+Coder.System.SavePort.uncertain	L3	theorem	integration	Exclude renewed authority over arbitrary suffixes of coupled histories.
+Coder.System.SaveReturn.Stop	L0	type	integration	Enumerate synchronous persist outcomes and their observation codes.
+Coder.System.SaveReturn.code	L0	definition	integration	Enumerate synchronous persist outcomes and their observation codes.
+Coder.System.SaveReturn.installed	L1	definition	integration	Distinguish installed metadata, checkpoint recovery and caller knowledge.
+Coder.System.SaveReturn.normalize_return	L2	theorem	integration	Relate the installed cut to checkpoint replay, settlement and repeated reopen.
+Coder.System.SaveReturn.recovered	L1	definition	integration	Distinguish installed metadata, checkpoint recovery and caller knowledge.
+Coder.System.SaveReturn.result	L1	definition	integration	Distinguish installed metadata, checkpoint recovery and caller knowledge.
+Coder.System.SaveReturn.returned	L4	theorem	integration	Reachable producer outputs and controlled consumption during a busy writer history.
+Coder.System.SaveReturn.row	L3	definition	integration	Joint predictions of return, contending lease, live and durable evidence and two opens.
 Coder.System.SecondWriter.Allowed	L3	predicate	integration	Joint pre-action obligation checks writer, lineage guard and exact send records without granting future permission.
 Coder.System.SecondWriter.Bound	L3	invariant	integration	At the held stage writer evidence, exact visits, delivery order, fresh allocation and one posted debit agree.
 Coder.System.SecondWriter.Continued	L2	predicate	integration	Requires a host execution and exact ticket agreement on the same delivery window, not a global invariant.
@@ -6285,6 +6423,7 @@ Coder.retryLayers	L2	definition	uniform	Follows retries through competing server
 Coder.riskReplay	L1	definition	uniform	Exports the local risk comparison samples including the exact penalty boundary.
 Coder.roundedUsage	L1	definition	uniform	Records one small priced call to expose the ledger rounding rule.
 Coder.rulerLabels	L3	definition	uniform	Uses price-derived reserve geometry to position terminal usage and reserve labels without overlap assumptions.
+Coder.saveReturn	L3	definition	integration	Joint predictions of return, contending lease, live and durable evidence and two opens.
 Coder.savedUsage	L1	definition	uniform	Checks legacy, missing and rejected evidence fields through the same local visibility predicates.
 Coder.schedulerRepair	L2	definition	uniform	Exports the sequential scheduler examples, not evidence of all threaded interleavings.
 Coder.scopeActivity	L1	definition	uniform	Exercises the local manual camera rule and display encoding in two expansion modes.

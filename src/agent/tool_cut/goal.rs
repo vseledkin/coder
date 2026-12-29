@@ -754,3 +754,394 @@ fn pending_image() {
     }
     crate::receipts::observe("pendingImage.json", &rows);
 }
+
+// No asynchronous save interface exists. Keep the actual finish_turn Result
+// uninspected while a competing open tries the same lease, then consume once.
+#[test]
+fn save_return() {
+    use crate::{
+        agent,
+        auth::Store,
+        config::{RESPONSES, Route},
+        control::Control,
+        goal::Goal,
+        history::Record,
+        session::{OpenMode, Session},
+    };
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::FileExt;
+    use std::time::Instant;
+    const STATE: &str = ".state/checkpoint.json";
+    const GOOD: &str = ".state/transcript.last_good.json";
+    const ITEMS: &str = "transcript.json";
+    let mut rows: Vec<[u64; 24]> = Vec::new();
+    for (case, target) in [None, Some(META), Some(STATE), Some(GOOD)]
+        .into_iter()
+        .enumerate()
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store(tmp.path().canonicalize().unwrap());
+        let route = Route {
+            provider: RESPONSES.into(),
+            model: "local".into(),
+            base: "https://example.invalid".into(),
+            effort: "high".into(),
+            mode: "none".into(),
+            key: None,
+            gateway: Value::Null,
+        };
+        let mut record = Record::new(&route, false, store.0.clone(), "save").unwrap();
+        record.cwd = store.0.clone();
+        record.config = json!({"project_instructions":false,"context_window":32768});
+        let mut owner = Session::open(&store, &json!({}), record, OpenMode::New, false).unwrap();
+        let dir = Store(owner.dir.0.clone());
+        let original_id = owner.record.id.clone();
+        let path = &dir.0;
+        let reopen = || -> anyhow::Result<Session> {
+            Session::open(
+                &store,
+                &json!({}),
+                Record::load(&dir)?,
+                OpenMode::Resume,
+                false,
+            )
+        };
+        let mut goal = Goal::new("verify the save", Some(100)).unwrap();
+        goal.start().unwrap();
+        let prompt = goal.prompt();
+        owner.goal = Some(goal);
+        crate::session::task::append_prompt(&mut owner, &route, &prompt).unwrap();
+        let base = read(&path.join(META));
+        let digest = || -> [u8; 32] { Sha256::digest(fs::read(path.join(ITEMS)).unwrap()).into() };
+        let prior = digest();
+        assert!(base["transcript_sha"] == crate::session::hex(&prior));
+        let generation = base["generation"].as_u64().unwrap();
+        let delta = |m: &Value| {
+            m["generation"]
+                .as_u64()
+                .unwrap()
+                .checked_sub(generation)
+                .unwrap()
+        };
+        let usage = json!({"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7,"cost_usd":0.03});
+        let call = json!({"type":"function_call","call_id":"finish","name":"update_goal","arguments":json!({"status":"complete"}).to_string()});
+        let mut turn =
+            agent::decode_response(json!({"status":"completed","output":[call],"usage":usage}))
+                .unwrap();
+        let reservation = agent::reserve(&mut owner, &route, &mut turn).unwrap();
+        let held = read(&path.join(PENDING));
+        assert!(
+            held["tail"][0] == call
+                && held["tail"][1]["output"] == MISSING
+                && held["tool_calls"] == 0
+        );
+        let control =
+            Control::preview(Default::default(), Instant::now() + Duration::from_secs(30));
+        agent::perform(
+            reservation,
+            &mut owner,
+            &route,
+            &control,
+            &mut turn,
+            |_, _, _, _, _| panic!("unexpected shell dispatch"),
+        )
+        .unwrap();
+        let pending = read(&path.join(PENDING));
+        let stamp = &pending["stamp"];
+        assert!(
+            stamp == &held["stamp"]
+                && stamp["ts"].is_number()
+                && !uuid::Uuid::parse_str(stamp["id"].as_str().unwrap())
+                    .unwrap()
+                    .is_nil()
+        );
+        assert!(
+            pending["billing"] == held["billing"]
+                && pending["usage"] == usage
+                && pending["generation"] == generation
+        );
+        assert!(
+            pending["tool_calls"] == 1
+                && pending["bash_calls"] == 0
+                && pending["tail"] == json!(turn.items)
+        );
+        let mut expected = owner.items.clone();
+        expected.extend_from_slice(&turn.items);
+        let preview: Value = serde_json::from_str(expected[2]["output"].as_str().unwrap()).unwrap();
+        assert!(preview["status"] == "complete" && preview["tokens_used"] == 27);
+        let contender = Record::load(&dir).unwrap();
+        // A directory at the destination forces a real persist error even as
+        // a privileged user. Move any old file intact, never invent its bytes.
+        let backup = store.0.join("previous");
+        if let Some(name) = target {
+            let file = path.join(name);
+            assert_eq!(file.try_exists().unwrap(), name != STATE);
+            if name != STATE {
+                fs::rename(&file, &backup).unwrap();
+            }
+            fs::create_dir(file).unwrap();
+        }
+        let protected = || {
+            [
+                META,
+                STATE,
+                GOOD,
+                ITEMS,
+                PENDING,
+                crate::history::files::JOURNAL,
+            ]
+            .map(|name| {
+                let file = path.join(name);
+                if !file.try_exists().unwrap() {
+                    None
+                } else if file.is_dir() {
+                    Some((true, Vec::new()))
+                } else {
+                    Some((false, fs::read(file).unwrap()))
+                }
+            })
+        };
+        let returned = owner.finish_turn(&route, turn.items, &turn.usage, false);
+        let cut = protected();
+        let busy = Session::open(&store, &json!({}), contender, OpenMode::Resume, false)
+            .err()
+            .expect("competing open succeeded");
+        let denied = matches!(
+            busy.downcast_ref::<fs::TryLockError>(),
+            Some(fs::TryLockError::WouldBlock)
+        );
+        let untouched = protected() == cut;
+        assert!(denied && untouched);
+        let live = owner.meta("running");
+        assert!(
+            live["last_billing_id"] == stamp["id"]
+                && live["model_calls"] == 1
+                && live["thread_goal"]["status"] == "complete"
+        );
+        let (ok, kind) = match returned {
+            Ok(()) => (true, 0),
+            Err(error) => {
+                let persist = error
+                    .downcast_ref::<tempfile::PersistError>()
+                    .expect("wrong error carrier");
+                let temp = persist.file.path().to_owned();
+                assert!(temp.parent() == Some(path.as_path()));
+                let file = persist.file.as_file();
+                let mut bytes = vec![0; usize::try_from(file.metadata().unwrap().len()).unwrap()];
+                file.read_exact_at(&mut bytes, 0).unwrap();
+                assert!(bytes.ends_with(b"\n") && bytes == fs::read(&temp).unwrap());
+                let attempt: Value = serde_json::from_slice(&bytes).unwrap();
+                let role = if attempt["billing_receipt"].is_object() {
+                    let receipt = &attempt["billing_receipt"];
+                    assert!(
+                        receipt["billing_id"] == stamp["id"]
+                            && receipt["ts"] == stamp["ts"]
+                            && receipt["type"] == "usage"
+                    );
+                    assert!(
+                        attempt["session_id"] == base["session_id"]
+                            && delta(&attempt) == 0
+                            && attempt["thread_goal"] == live["thread_goal"]
+                    );
+                    1
+                } else if attempt["meta"].is_object() {
+                    assert!(attempt["items"] == json!(expected) && delta(&attempt) == 1);
+                    assert!(
+                        attempt["meta"]["last_billing_id"] == stamp["id"]
+                            && attempt["meta"]["billing_receipt"].is_null()
+                    );
+                    2
+                } else {
+                    assert!(attempt == json!({"items":expected}));
+                    3
+                };
+                drop(error);
+                assert!(!temp.try_exists().unwrap());
+                (false, role)
+            }
+        };
+        assert_eq!(kind, case);
+        assert_eq!(ok, target.is_none());
+        assert_eq!(delta(&live), u64::from(case != 1));
+        let intent = live["billing_receipt"].is_object();
+        assert_eq!(intent, case == 1);
+        assert!(protected() == cut);
+        drop(owner);
+        let mut refused = false;
+        if let Some(name) = target {
+            let e = reopen().err().expect("accepted obstructed session layout");
+            refused = e.to_string() == format!("Expected a regular session file at {name}");
+            assert!(refused && protected() == cut);
+            fs::remove_dir(path.join(name)).unwrap();
+            if name != STATE {
+                fs::rename(&backup, path.join(name)).unwrap();
+            }
+        }
+        // Inspect surviving evidence before production recovery, never retry
+        // finish_turn on the partially advanced in-memory session.
+        let disk = read(&path.join(META));
+        let tx = path.join(STATE).try_exists().unwrap();
+        let owed = path.join(PENDING).try_exists().unwrap();
+        let transcript = read(&path.join(ITEMS));
+        let items = transcript["items"].as_array().unwrap().len();
+        let prefix = journal(path);
+        let posted = events(&prefix, "usage").len();
+        let mut kinds = vec!["session", "user", "tool_start", "tool_end"];
+        if case != 1 {
+            kinds.push("usage");
+        }
+        assert!(prefix.iter().map(|e| e["type"].as_str().unwrap()).eq(kinds));
+        assert!(
+            prefix[2]["call_id"] == call["call_id"]
+                && prefix[2]["name"] == call["name"]
+                && prefix[2]["args"] == call["arguments"]
+        );
+        assert!(
+            prefix[3]["call_id"] == call["call_id"] && prefix[3]["result"] == expected[2]["output"]
+        );
+        assert_eq!((tx, owed, posted), (case == 3, !ok, usize::from(case != 1)));
+        if owed {
+            assert!(read(&path.join(PENDING)) == pending);
+        }
+        assert_eq!(delta(&disk), u64::from(ok));
+        assert_eq!(items, if ok || tx { 3 } else { 1 });
+        if case == 1 {
+            assert!(disk == base);
+        } else {
+            assert!(disk["last_billing_id"] == stamp["id"]);
+        }
+        let saved = &disk["billing_receipt"];
+        assert_eq!(saved.is_object(), case >= 2);
+        if saved.is_object() {
+            let posting = events(&prefix, "usage")[0];
+            assert!(
+                saved
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .all(|(k, v)| posting.get(k.as_str()) == Some(v))
+            );
+            assert!(saved["billing_id"] == stamp["id"] && saved["ts"] == stamp["ts"]);
+        }
+        if tx {
+            let cp = read(&path.join(STATE));
+            assert!(cp["previous_hash"] == json!(prior) && cp["hash"] == json!(digest()));
+            assert!(
+                cp["meta"]["generation"] == cp["generation"]
+                    && pending["generation"] == disk["generation"]
+            );
+            assert!(
+                delta(&cp) == 1
+                    && cp["items"] == transcript["items"]
+                    && cp["items"] == json!(expected)
+            );
+            assert!(
+                cp["meta"]["last_billing_id"] == stamp["id"]
+                    && cp["meta"]["billing_receipt"].is_null()
+            );
+        }
+        let recover = || {
+            let resumed = reopen().unwrap();
+            let meta = read(&path.join(META));
+            assert!(meta["transcript_sha"] == crate::session::hex(&digest()));
+            let log = journal(path);
+            assert!(
+                log.starts_with(&prefix)
+                    && resumed.items == expected
+                    && resumed.record.id == original_id
+            );
+            assert!(
+                meta["session_id"] == base["session_id"] && meta["last_billing_id"] == stamp["id"]
+            );
+            assert!(
+                meta["billing_receipt"].is_null()
+                    && delta(&meta) == 1
+                    && meta["tool_calls"] == 1
+                    && meta["bash_calls"] == 0
+            );
+            assert!(
+                resumed.meter.meta()["model_calls"] == 1
+                    && meta["model_calls"] == 1
+                    && meta["thread_goal"]["tokens_used"] == 27
+            );
+            assert!(meta["thread_goal"]["status"] == if case == 1 { "paused" } else { "complete" });
+            assert!(
+                !path.join(STATE).try_exists().unwrap()
+                    && !path.join(PENDING).try_exists().unwrap()
+            );
+            assert!(
+                read(&path.join(ITEMS))["items"] == json!(expected)
+                    && read(&path.join(GOOD))["items"] == json!(expected)
+            );
+            let charges = events(&log, "usage");
+            assert_eq!(charges.len(), 1);
+            let u = charges[0];
+            assert!(
+                u["billing_id"] == stamp["id"]
+                    && u["ts"] == stamp["ts"]
+                    && u.get("request").is_none()
+            );
+            assert!(
+                u["cached_tokens"] == 80
+                    && u["cache_write_tokens"] == 5
+                    && u["input_tokens"] == 100
+                    && u["output_tokens"] == 7
+                    && u["provider_cost_usd"] == 0.03
+            );
+            assert!(
+                events(&log, "tool_start").len() == 1
+                    && events(&log, "tool_end").len() == 1
+                    && events(&log, "result").is_empty()
+            );
+            assert_eq!(events(&log, "recovery").len(), usize::from(owed && !tx));
+            (meta, log)
+        };
+        let (once, log) = recover();
+        let mut suffix = vec!["session"];
+        if case == 1 {
+            suffix.push("usage");
+        }
+        if owed && !tx {
+            suffix.push("recovery");
+        }
+        assert!(
+            log[prefix.len()..]
+                .iter()
+                .map(|e| e["type"].as_str().unwrap())
+                .eq(suffix)
+        );
+        let (twice, final_log) = recover();
+        let stable = once == twice
+            && final_log.starts_with(&log)
+            && final_log.len() == log.len() + 1
+            && final_log.last().unwrap()["type"] == "session";
+        assert!(stable);
+        rows.push([
+            case as u64,
+            ok.into(),
+            kind as u64,
+            denied.into(),
+            untouched.into(),
+            delta(&live),
+            live["thread_goal"]["tokens_used"].as_u64().unwrap(),
+            intent.into(),
+            refused.into(),
+            owed.into(),
+            tx.into(),
+            items as u64,
+            delta(&disk),
+            disk["model_calls"].as_u64().unwrap(),
+            saved.is_object().into(),
+            posted as u64,
+            delta(&once),
+            once["model_calls"].as_u64().unwrap(),
+            events(&log, "usage").len() as u64,
+            events(&log, "recovery").len() as u64,
+            u64::from(once["thread_goal"]["status"] == "complete"),
+            once["thread_goal"]["tokens_used"].as_u64().unwrap(),
+            events(&final_log, "usage").len() as u64,
+            stable.into(),
+        ]);
+    }
+    crate::receipts::observe("saveReturn.json", &rows);
+}

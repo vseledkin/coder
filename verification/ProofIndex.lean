@@ -220,6 +220,11 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/agent.rs::continue_goal", "-", "System.Veto.witness", "foregroundVeto"),
   ("src/agent/loopback.rs::run_session", "-", "System.Veto.witness", "foregroundVeto"),
   ("src/session/billing.rs::Session::commit_charge", "-", "System.Veto.witness", "foregroundVeto"),
+  ("src/session.rs::Session::finish_turn", "-", "System.SaveReturn.returned", "saveReturn"),
+  ("src/session/billing.rs::Session::commit_charge", "-", "System.SaveReturn.normalize_return", "saveReturn"),
+  ("src/session.rs::Session::checkpoint", "-", "System.SaveReturn.normalize_return", "saveReturn"),
+  ("src/session.rs::Session::merge_turn", "-", "System.SaveReturn.normalize_return", "saveReturn"),
+  ("src/session.rs::Session::open", "-", "System.SaveReturn.returned", "saveReturn"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

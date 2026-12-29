@@ -1272,3 +1272,67 @@ obligations, not attested Rust fields. Control and credential checks on
 retry are not a full workspace or grant resample. Neither receipt proves
 continuous authority, unobserved replacement detection, uncertain billing,
 stream retries, general tool branches or arbitrary interpreter execution.
+
+### Save results under one writer
+
+[Coupled](Coder/System/Coupled.lean) pairs one host with one
+[operation channel](Coder/System/Port.lean). The host and channel projections
+use fixed labels. A hidden step leaves that component unchanged. `Coupled.safe`
+requires the parent's own pre-state authority and preservation of the join,
+not just local safety. The full event list retains rejected proposals.
+
+[SavePort](Coder/System/SavePort.lean) uses the single-update `Bridge` writer.
+Issuing binds an address (slot and birth), lease key, attempt and held
+reservation. Launch checks the writer, ticket and unused stamp even though
+it does not advance the host. A result is produced once and retained through
+enqueue. Host-only steps cannot issue, fail or confirm a save. Both a failed
+write and a successful write of the held image satisfy the old routing test
+in the same writing window. **Only the queued outcome can be consumed**;
+[enabled and substitute](Coder/System/SaveDelivery.lean) also ensure a
+replacement cannot destroy the genuine result.
+
+* [PortHistory](Coder/System/PortHistory.lean) preserves the ordered issue,
+  production, enqueue and consumption streams. Keys may recur in the generic
+  machine. [SaveHistory](Coder/System/SaveHistory.lean) locates the writer's
+  permission and matching producer occurrence on the same parent trace.
+  At every prefix and for each key, issued = consumed + outstanding. In the
+  writer instance an accepted attempt is retired even if the debt remains.
+* [SaveFrame](Coder/System/SaveFrame.lean) separates desk, front, window,
+  slot, queue and both counters. It proves unchanged nonwriters, replay from
+  equal reads with agreement on writes, and separate permission support.
+* [SaveExample](Coder/System/SaveExample.lean) reaches the writing window
+  through acquisition, refresh, release, reacquisition, dispatch and
+  reservation. Refuse a confirmation before production, preserve a queued
+  failure through two attempted substitutions, then retry the same binding
+  with a new attempt. A stale failure, changed stamp, wrong slot or wrong
+  birth cannot replace the new result. Success publishes one book entry
+  and 27 units. In the alternative uncertain case the old writer can neither
+  release nor settle late. Separate exclusive readback can recover the same
+  debit with different goal statuses. Busy opens are a desk trace at the
+  specified cut, not extra events silently injected into the parent trace.
+
+**Implementation boundary.** Rust `Session::finish_turn` returns synchronously.
+[save_return](../src/agent/tool_cut/goal.rs) holds the actual uninspected
+`Result` while a peer attempts to open the same locked session. In a disposable
+root it obstructs one replacement with a directory, checks the failed temporary
+file against the held update, requires refusal on the malformed layout,
+restores the original layout and opens twice. No retry uses the partially
+advanced in-memory writer. [SaveReturn](Coder/System/SaveReturn.lean) predicts
+four rows of 24 fields (`saveReturn`), including these differences:
+
+| Replacement obstructed | Evidence at return after removing obstruction | First clean open |
+|---|---|---|
+| None | Merged, no pending work | Complete, no repair |
+| Billing metadata | Live debit only, no durable usage entry | One charge, paused |
+| Checkpoint | Durable debit and usage, old transcript | Merge once, complete |
+| Last-good transcript | Old metadata plus new transcript and checkpoint | Replay checkpoint, skip stale pending, complete |
+
+All four finish with one usage entry and 27 units, stable on the next open.
+The fixture also checks stamp, checkpoint identity, error type and unchanged
+files directly; the numeric export does not authenticate them. The modeled
+lock comparison projects only writer identity, and the stability bit compares
+selected counters. Every persist error maps to uncertainty, **not** proof of
+noncommit. The mailbox, stale deliveries and definite-failure retry stress
+the contract only. No Rust network acknowledgment, fairness, generic failure
+recovery, independently verified storage durability or two-reply publication
+follows from this instance.

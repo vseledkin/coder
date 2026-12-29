@@ -637,6 +637,7 @@ src/agent/tool_cut/goal.rs::observe	-	eb3e4f24c45789485cffb9b94b3a438c979d0b6d8d
 src/agent/tool_cut/goal.rs::pending_image	test	01637ca1e0aa77a715a8e38fcd086c7e6d472e7316622fd0b6356869ac526c88
 src/agent/tool_cut/goal.rs::restart_isolation	test	3f6d587c84f8b4524cf46b74cda4c492b8a5e4d6b1ba9cc04eff20f2b4baeaeb
 src/agent/tool_cut/goal.rs::run	-	7784401ed0c2389df9bedf2b146d1556e908689aaab4909fbc0e30ba2f71b341
+src/agent/tool_cut/goal.rs::save_return	test	40676924eedc9055f68f595556b1dacd4ebfd2cbb511d9b16c09be9e1aaf387a
 src/agent/tool_cut/goal/mixed.rs::History::dispatch	-	948a6e1824a4c59bcf4f5828587ad98b6aac690a859f47b2c2e9f2f479971edc
 src/agent/tool_cut/goal/mixed.rs::History::sample	-	f2c6411ad652522738f3168ac4be6b089022a0a20a6804b5953630004350aa69
 src/agent/tool_cut/goal/mixed.rs::Image::billing	-	3478622e01dea4ff7d3df861528e2a95982a08f25e6a50f810ec08b8c5beac6e

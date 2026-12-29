@@ -196,11 +196,12 @@ def exercise(directory, indexes):
            lambda s: s.replace('vertex', 'missing'), 'orphan or stale index: ' + GOOGLE)
     mutate('missing receipt owner', 'rust-tests.txt', lambda s: s.endswith(' systemGoalHistory\n'), drop,
            'wrong test owner: systemGoalHistory')
-    mutate('missing replay state owner', 'owners.tsv', lambda s: '\t'+RUN+'\t' in s, drop,
-           'missing replay owner: ' + RUN)
+    for symbol in (RUN, 'src/session.rs::Session::checkpoint'):
+        mutate('missing replay state owner: ' + symbol, 'owners.tsv',
+               lambda s: '\t'+symbol+'\t' in s, drop, 'missing replay owner: ' + symbol)
     for symbol in ('src/agent/context.rs::Memory::project', 'crates/coder-scope/src/browser.rs::Browser::draw',
                    'src/history.rs::Record::read', 'src/usage/economics.rs::Ledger::save',
-                   'src/compaction.rs::Measurement::validate', 'src/session.rs::Session::checkpoint'):
+                   'src/compaction.rs::Measurement::validate', 'src/session.rs::Session::save'):
         mutate('missing individual review: ' + symbol, 'owners.tsv',
                lambda s: '\t'+symbol+'\t' in s, drop, 'missing individual source review: ' + symbol)
     # The native call sits inside ensure!, outside the lexical call visitor.
