@@ -1733,3 +1733,63 @@ completed goal. The stamped save is a separate successful publication step.
 Directory identity, raw bytes and lock samples are additional Rust checks,
 not proofs of continuous OS exclusion. Neither profile covers process loss,
 partial streams, provider invoices or arbitrary overlapping writers.
+
+`SeriesExit.contrast` constructs two pending histories with the same launches,
+inputs and local bill. One has no result and the other has a queued success.
+Only the first can use the no-result exit. `window` bounds the projected
+follow-up by one call and retains the veto from a submitted line.
+
+### From a finalized view to an authorized send
+
+A saved reminder does not entitle the host to send a request. In the borrowed
+Full text path, [Route](Coder/System/Route.lean) starts at a successful session
+send and private open. Each next window uses the preceding sent path and its
+resumed frame. `source` derives the gate from the posted receipt, turn bound,
+finalized private slot, cancellation and inbox. The matching delivery consumes
+the slot even on refusal. That consumption does **not** count a saved reminder.
+[RouteCases](Coder/System/RouteCases.lean) constructs continuations and refusals
+including a withdrawn line, a latched enqueue, cancellation, exhaustion and
+unknown or exactly capped spending.
+
+[RouteClaim](Coder/System/RouteClaim.lean) requires the matching `BeginTurn`
+and prepared view. The activation returns the session ticket. Every issuing
+prefix uses the ordered path once, and the returned ledger refuses replay.
+[RouteReady](Coder/System/RouteReady.lean) checks this **before** dispatch:
+deleting preparation from the prefix leaves even the extended public callback
+log unchanged but loses both the claim and the prepared endpoint. Conversely,
+[RouteChecks](Coder/System/RouteChecks.lean) shows why a raw host alone cannot
+enforce the graph order.
+
+[RouteWriter](Coder/System/RouteWriter.lean) relates the private path to the
+paid screen writer, translating the internal view index to the enrolled view.
+[RouteCursor](Coder/System/RouteCursor.lean) keeps the actual graph position.
+Its `Joined` invariant relates a reachable writer to its private prefix; a send
+must advance both projections with the same fresh ticket. Host-only steps leave
+the writer unchanged. [RouteLive](Coder/System/RouteLive.lean) checks a send,
+a queued refusal and abandonment after delivery. Even a matching authority
+sample can leave the writer ready while the halted graph cannot send again.
+This uses one invocation, fixed input after payment and sampled authority;
+it does not authenticate arbitrary handles, guarantee a suffix, or model
+asynchronous revocation at the HTTP boundary.
+
+### Saving a reminder on the last visit
+
+[LastSlot](Coder/System/LastSlot.lean) checks a separate fuel boundary. After
+multipart compaction and two paid answers, the visit that saves the second
+reminder can be the last one admitted. One more visit permits `BeginTurn`,
+not an ask or debit. [LastSlotReplay](Coder/System/LastSlotReplay.lean) and
+`agent::loopback::foreground::foreground_last_slot` compare a resumed 3,000-unit
+goal with 68 summary parts, three allowed turns and one earlier non-goal call.
+
+| Controller | At second save | After the save | Saved goal at exit |
+|---|---|---|---|
+| Sigil | Visit 384; 1,110 units left | Visit limit error before the third begin | Paused at 1,890 |
+| Native | 1,110 units left | Third begin and POST | Paused at 1,917 |
+
+The Rust fixture checks prompt order, durable reminders, journal and meter,
+owner and distinct stamps. Mutations include an unfunded begin, an extra
+debit, a stale balance and a reused stamp. This difference is observable,
+not an erased internal event. The projection assumes successful measured
+local responses, one completed compaction and no retry or intervening input.
+It does not prove arbitrary visit plans, failed saves or equivalence of the
+controllers under exhaustion.

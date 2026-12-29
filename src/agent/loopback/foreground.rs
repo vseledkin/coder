@@ -31,6 +31,7 @@ thread_local! {
 }
 #[derive(Default)]
 struct Trace {
+    slot: Option<SlotLog>,
     cuts: Option<Vec<StampCut>>,
     events: Vec<Event>,
     report: Option<Value>,
@@ -1018,6 +1019,27 @@ fn sample(
     binding: impl FnOnce() -> bool,
 ) {
     LOG.with_borrow_mut(|slot| {
+        // A resumed dispatch has a seed before Submit. Don't run the fresh-only
+        // submission binding, or copy its large transcript on every summary.
+        if let Some(run) = slot.as_mut().and_then(|t| t.slot.as_mut()) {
+            let seed = &run.seed;
+            assert!(
+                s.record.id == seed.record
+                    && s.record.cwd == seed.cwd
+                    && s.dir.0.canonicalize().unwrap() == seed.dir
+            );
+            assert!(s.extra["session_id"] == seed.meta["session_id"]);
+            match stage {
+                Stage::Cost => assert_eq!((outcome, money), (1, [false, true])),
+                Stage::Submit => assert!(s.items.len() == 3 && s.items.starts_with(&seed.items)),
+                Stage::Request => assert!(binding()),
+                Stage::Settlement => assert_eq!(outcome, 1),
+                Stage::Attempt => unreachable!(),
+            }
+            run.samples
+                .push((stage, CLOCK.load(Ordering::SeqCst), s.meter.calls()));
+            return;
+        }
         let Some(samples) = slot.as_mut().and_then(|t| t.admission.as_mut()) else {
             return;
         };
@@ -2233,6 +2255,7 @@ fn isolated(graph: bool, n: u64, capture: Capture) -> Vec<Vec<u64>> {
             }
             let cli = crate::Cli::try_parse_from(args).unwrap();
             LOG.set(Some(Trace {
+                slot: None,
                 cuts: producer.then(Vec::new),
                 events: Vec::with_capacity(160),
                 report: None,
@@ -2428,6 +2451,14 @@ fn replay(capture: Capture) {
 // A real prior reply supplies enough history to spend the normal visit budget.
 fn fuel_child(parts: usize) -> Vec<u64> {
     assert!(matches!(parts, 42 | 46));
+    fuel_run(parts, None)
+}
+
+// None is the original pair of two-turn graphs. Some selects a controller
+// for the matched three-turn run; never override the interpreter visit bound.
+fn fuel_run(parts: usize, slot: Option<bool>) -> Vec<u64> {
+    let graph = slot.unwrap_or(true);
+    let budget = if slot.is_some() { 3000 } else { 2000 };
     let home = PathBuf::from(env::var_os("CODER_HOME").unwrap())
         .canonicalize()
         .unwrap();
@@ -2448,7 +2479,7 @@ fn fuel_child(parts: usize) -> Vec<u64> {
         .unwrap();
     let run = thread::Builder::new()
         .stack_size(8 * 1024 * 1024)
-        .spawn(|| {
+        .spawn(move || {
             let dispatch = |args: &[&str]| {
                 let cli = crate::Cli::try_parse_from(args.iter().copied()).unwrap();
                 assert!(crate::dispatch(cli).unwrap() == ExitCode::SUCCESS);
@@ -2463,23 +2494,32 @@ fn fuel_child(parts: usize) -> Vec<u64> {
                 "seed",
             ]);
             LOG.set(Some(Trace {
-                events: Vec::with_capacity(600),
+                events: Vec::with_capacity(if slot.is_some() { 960 } else { 600 }),
+                slot: slot.map(|_| SlotLog {
+                    seed: State::read(),
+                    samples: vec![],
+                }),
+                decisions: slot.map(|_| Vec::new()),
                 ..Default::default()
             }));
-            dispatch(&[
+            let mut args = vec![
                 "coder",
                 "--plain",
                 "--no-bash",
                 "--continue",
                 "--context-policy",
                 "full",
-                "--session-program",
-                "coder.sgl",
-                "--max-turns",
-                "2",
-                "--timeout-s",
-                "45",
-            ]);
+            ];
+            if graph {
+                args.extend(["--session-program", "coder.sgl"]);
+            }
+            let (turns, timeout) = if slot.is_some() {
+                ("3", "90")
+            } else {
+                ("2", "45")
+            };
+            args.extend(["--max-turns", turns, "--timeout-s", timeout]);
+            dispatch(&args);
             LOG.take().unwrap()
         })
         .unwrap();
@@ -2500,19 +2540,25 @@ fn fuel_child(parts: usize) -> Vec<u64> {
     let input = |role: &str, text: &str| json!({"type":"message","role":role,"content":[{"type":"input_text","text":text}]});
     let opening = input(
         "user",
-        "Pursue this session goal: verify the ledger\n\nKeep the full objective intact. Verify each requirement against current evidence before calling update_goal with status complete. Report concrete progress; unfinished work continues automatically. Use get_goal after compaction. Only use blocked after the same unavoidable blocker persists for three consecutive goal turns. Explain the outcome before updating status. Token budget: 2000; remaining: 2000.",
+        &format!(
+            "Pursue this session goal: verify the ledger\n\nKeep the full objective intact. Verify each requirement against current evidence before calling update_goal with status complete. Report concrete progress; unfinished work continues automatically. Use get_goal after compaction. Only use blocked after the same unavoidable blocker persists for three consecutive goal turns. Explain the outcome before updating status. Token budget: {budget}; remaining: {budget}."
+        ),
     );
-    let reminder = format!(
-        "[harness] Goal turn 2. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. Token budget: 2000; remaining: {}.",
-        2000 - 27 * (parts + 1)
-    );
+    let reminder = |step: usize| {
+        format!(
+            "[harness] Goal turn {}. Continue the user's active goal. Recover the objective with get_goal if needed. Take the next concrete step, verify results and use update_goal when complete or genuinely blocked. Token budget: {budget}; remaining: {}.",
+            step + 1,
+            budget - 27 * (parts + step)
+        )
+    };
+    let mut peers = Vec::new();
     let mut notes = vec![];
     let mut main = Vec::<Value>::new();
     let mut hashes = Vec::new();
     let mut sid = None;
     let start = Instant::now();
     while !run.is_finished() {
-        assert!(start.elapsed() < Duration::from_secs(55));
+        assert!(start.elapsed() < Duration::from_secs(if slot.is_some() { 100 } else { 55 }));
         let Some(mut req) = server.recv_timeout(Duration::from_millis(10)).unwrap() else {
             continue;
         };
@@ -2551,7 +2597,8 @@ fn fuel_child(parts: usize) -> Vec<u64> {
             notes.push(format!("part {i}"));
             json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":notes[i]}]})
         } else {
-            assert!(notes.len() == parts && main.len() < 2 && b["tools"] == offers);
+            let ceiling = if slot == Some(false) { 3 } else { 2 };
+            assert!(notes.len() == parts && main.len() < ceiling && b["tools"] == offers);
             let compacted = format!(
                 "The conversation history before this point was compacted into the following summary:\n\n<summary>\n{}\n</summary>",
                 notes.join("\n\n")
@@ -2559,21 +2606,41 @@ fn fuel_child(parts: usize) -> Vec<u64> {
             let mut expected = vec![input("user", &compacted), opening.clone()];
             if let Some(first) = main.first() {
                 assert!(first["instructions"] == b["instructions"] && first["tools"] == b["tools"]);
-                expected.extend([message(1), input("developer", &reminder)]);
+                for i in 1..=main.len() {
+                    expected.extend([message(i), input("developer", &reminder(i))]);
+                }
             }
             assert!(b["input"] == json!(expected) && wire_items(&State::read()) == expected);
             main.push(b);
             message(main.len())
         };
         let reply = json!({"status":"completed","output":[output],"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":5},"output_tokens":7}});
+        if slot.is_some() && hashes.len() > 1 {
+            // The controller cannot return from this synchronous send until
+            // the peer releases it. Record receipt, not a client attempt.
+            let mut peer = Event::new(Peer, hashes.len() as u64);
+            if !main.is_empty() {
+                peer.state = Some(State::read());
+            }
+            peer.reply = Some(reply.clone());
+            peers.push(peer);
+        }
         req.respond(
             Response::from_string(reply.to_string())
                 .with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
         )
         .unwrap();
     }
-    let trace = run.join().unwrap();
+    let mut trace = run.join().unwrap();
     assert!(server.try_recv().unwrap().is_none());
+    if let Some(graph) = slot {
+        assert_eq!(notes.len(), 68);
+        assert!(Some(trace.slot.as_ref().unwrap().seed.provider) == sid);
+        trace.events.extend(peers);
+        trace.events.sort_unstable_by_key(|e| e.seq);
+        let notes = [1, 2].map(|i| input("developer", &reminder(i)));
+        return last_slot_row(&trace, graph, &main, &hashes, &opening, &notes);
+    }
     let report = trace.report.as_ref().unwrap();
     let cut = report["exit"] == "ActivationLimit";
     assert_eq!(cut, parts == 46);
@@ -2766,7 +2833,7 @@ fn fuel_child(parts: usize) -> Vec<u64> {
             && saved.meta["generation"] == second.meta["generation"]
     );
     let mut delivered = main[0]["input"].as_array().unwrap().clone();
-    delivered.extend([message(1), input("developer", &reminder)]);
+    delivered.extend([message(1), input("developer", &reminder(1))]);
     assert!(
         wire_items(saved) == delivered
             && saved.count("goal_continuation") == 1
@@ -2809,24 +2876,47 @@ fn fuel_child(parts: usize) -> Vec<u64> {
 
 #[test]
 fn foreground_fuel() {
-    const SELECT: &str = "CODER_TEST_FOREGROUND_FUEL";
-    let args = [
-        "--exact",
-        "agent::loopback::foreground::foreground_fuel",
-        "--nocapture",
-    ];
-    if let Ok(value) = env::var(SELECT) {
+    fuel_replay(false);
+}
+
+#[test]
+fn foreground_last_slot() {
+    fuel_replay(true);
+}
+
+fn fuel_replay(last: bool) {
+    let (select, test, cases) = if last {
+        (
+            "CODER_TEST_LAST_SLOT",
+            "agent::loopback::foreground::foreground_last_slot",
+            [0_u64, 1],
+        )
+    } else {
+        (
+            "CODER_TEST_FOREGROUND_FUEL",
+            "agent::loopback::foreground::foreground_fuel",
+            [42, 46],
+        )
+    };
+    let args = ["--exact", test, "--nocapture"];
+    if let Ok(value) = env::var(select) {
         assert!(
             env::args_os()
                 .skip(1)
                 .eq(args.map(std::ffi::OsString::from))
         );
-        let row = fuel_child(value.parse().unwrap());
+        let n = value.parse::<u64>().unwrap();
+        assert!(cases.contains(&n));
+        let row = if last {
+            fuel_run(68, Some(n == 1))
+        } else {
+            fuel_child(n as usize)
+        };
         serde_json::to_writer(fs::File::create_new("fuel.json").unwrap(), &row).unwrap();
         return;
     }
     let mut rows = vec![];
-    for n in [42_u64, 46] {
+    for n in cases {
         let root = tempfile::tempdir().unwrap();
         let mut child = Command::new(env::current_exe().unwrap())
             .args(args)
@@ -2835,7 +2925,7 @@ fn foreground_fuel() {
             .env("HOME", root.path())
             .env("CODER_HOME", root.path())
             .env("TMPDIR", root.path())
-            .env(SELECT, n.to_string())
+            .env(select, n.to_string())
             .current_dir(root.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -2844,10 +2934,14 @@ fn foreground_fuel() {
             .unwrap();
         writeln!(
             child.stdin.take().unwrap(),
-            "/goal --budget 2000 verify the ledger"
+            "/goal --budget {} verify the ledger",
+            if last { 3000 } else { 2000 }
         )
         .unwrap();
-        let Some(status) = child.wait_timeout(Duration::from_secs(65)).unwrap() else {
+        let Some(status) = child
+            .wait_timeout(Duration::from_secs(if last { 115 } else { 65 }))
+            .unwrap()
+        else {
             let _ = child.kill();
             let _ = child.wait();
             panic!("fuel child timeout")
@@ -2855,8 +2949,581 @@ fn foreground_fuel() {
         assert!(status.success());
         let row: Vec<u64> =
             serde_json::from_slice(&fs::read(root.path().join("fuel.json")).unwrap()).unwrap();
-        assert_eq!((row[0], row.len()), (n, 16));
+        assert_eq!((row[0], row.len()), (n, if last { 36 } else { 16 }));
         rows.push(row);
     }
-    crate::receipts::observe("foregroundFuel.json", &rows);
+    if last {
+        crate::receipts::observe("foregroundLastSlot.json", &rows);
+    } else {
+        crate::receipts::observe("foregroundFuel.json", &rows);
+    }
+}
+
+struct SlotLog {
+    seed: State,
+    samples: Vec<(Stage, u64, u64)>,
+}
+
+// Consume the actual event stream, with grants/checks anchored to its most
+// recent event. Native shares host order but has no synthetic visit IDs.
+struct SlotPath<'a> {
+    events: std::slice::Iter<'a, Event>,
+    samples: std::slice::Iter<'a, (Stage, u64, u64)>,
+    visits: Option<&'a [Value]>,
+    tick: u64,
+    opened: usize,
+    parent: usize,
+    posted: u64,
+}
+impl<'a> SlotPath<'a> {
+    fn take(&mut self, point: Point) -> &'a Event {
+        let e = self.events.next().unwrap();
+        self.tick += 1;
+        assert_eq!((e.seq, e.point), (self.tick, point));
+        e
+    }
+    fn check(&mut self, stage: Stage) {
+        assert_eq!(
+            self.samples.next().copied(),
+            Some((stage, self.tick, self.posted))
+        );
+    }
+    fn visit(&mut self, name: &str, outcome: &str, inside: impl FnOnce(&mut Self)) {
+        let Some(visits) = self.visits else {
+            inside(self);
+            return;
+        };
+        let e = self.take(Running);
+        self.opened += 1;
+        let v = &visits[self.opened - 1];
+        let agent = if self.parent == 0 {
+            "Coder"
+        } else {
+            "CompactContext"
+        };
+        assert_eq!(
+            (e.id, e.frame, e.site),
+            (self.opened, self.parent, site(agent, name))
+        );
+        assert!(
+            v["id"] == e.id
+                && v["frame"] == e.frame
+                && v["site"] == name
+                && v["agent"] == agent
+                && v["outcome"] == outcome
+        );
+        self.parent = e.id;
+        inside(self);
+        self.parent = e.frame;
+        let close = self.take(Returned);
+        assert_eq!((close.id, close.frame, close.site), (e.id, e.frame, e.site));
+    }
+    fn leaf(&mut self, name: &str, outcome: &str) {
+        self.visit(name, outcome, |_| {});
+    }
+    fn peer(&mut self, main: bool) {
+        let e = self.take(Peer);
+        assert_eq!((e.result, e.state.is_some()), (self.posted + 1, main));
+    }
+}
+
+fn last_slot_path(trace: &Trace, graph: bool, visits: &[Value], parts: usize, main: usize) {
+    use Stage::{Cost, Request as Issue, Settlement, Submit};
+    let mut p = SlotPath {
+        events: trace.events.iter(),
+        samples: trace.slot.as_ref().unwrap().samples.iter(),
+        visits: graph.then_some(visits),
+        tick: 0,
+        opened: 0,
+        parent: 0,
+        posted: 1,
+    };
+    p.check(Cost);
+    p.check(Cost);
+    p.check(Submit);
+    if graph {
+        p.visit("open", "ready", |p| {
+            p.take(Open);
+        });
+    }
+    for i in 0..main {
+        p.visit("turn", "ready", |p| {
+            let begin = p.take(Begin);
+            assert_eq!(begin.result, if graph { 0 } else { i as u64 + 1 });
+        });
+        p.leaf("edit", "ready");
+        p.visit("budget", "allowed", |p| p.check(Cost));
+        p.leaf("drain", "ready");
+        p.leaf("gate", "probe");
+        p.visit("auto", "done", |p| {
+            if i > 0 {
+                p.leaf("measure", "fits");
+                return;
+            }
+            p.leaf("measure", "required");
+            p.leaf("plan", "ready");
+            p.leaf("check", "clear");
+            for _ in 0..parts {
+                p.leaf("chunk", "available");
+                p.visit("admit", "ready", |p| p.check(Cost));
+                p.visit("send", "returned", |p| p.peer(false));
+                p.leaf("settle", "reported");
+                p.posted += 1;
+                p.leaf("append", "valid");
+            }
+            p.leaf("chunk", "complete");
+            p.leaf("validate", "ready");
+            p.leaf("commit", "saved");
+        });
+        p.visit("recheck", "allowed", |p| p.check(Cost));
+        p.leaf("progress", "ready");
+        p.visit("context", "ready", |p| {
+            p.take(Prepared);
+        });
+        p.leaf("fit", "ready");
+        p.visit("ask", "returned", |p| {
+            p.take(Send);
+            p.check(Issue);
+            p.peer(true);
+            p.take(Received);
+        });
+        p.leaf("prior", "drained");
+        p.leaf("decode", "valid");
+        p.leaf("accept", "ready");
+        p.leaf("classify", "final");
+        p.visit("finish", "final", |p| {
+            p.take(Settled);
+            p.posted += 1;
+            p.check(Settlement);
+        });
+        p.visit("final", "ready", |p| {
+            p.take(Checked);
+        });
+        if i < 2 {
+            p.visit("queue", "delivered", |p| {
+                if graph {
+                    p.take(Deliver);
+                }
+                p.take(Consider);
+                p.check(Cost);
+                p.take(Saved);
+                if graph {
+                    p.take(Delivered);
+                }
+            });
+        } else {
+            assert!(!graph);
+            p.take(NativeStop);
+        }
+    }
+    if graph {
+        assert_eq!(p.take(GraphExit).result, 0);
+    }
+    assert!(p.events.next().is_none() && p.samples.next().is_none());
+    assert_eq!(p.opened, visits.len());
+}
+
+// The one seed exchange predates the armed trace. Summary usage advances
+// lifetime calls, not turns. Check both axes and the intervening trace edit.
+fn slot_charges(end: &State, peers: &[&Event], hashes: &[String], parts: usize) -> usize {
+    let mut wire = end.transport.iter();
+    let mut charges = end.journal.iter().filter(|u| u["type"] == "usage");
+    let mut ids = std::collections::HashSet::new();
+    let mut turns = 0;
+    let mut total = 0.0;
+    assert_eq!(hashes.len(), peers.len() + 1);
+    for (i, sha) in hashes.iter().enumerate() {
+        if i == parts + 1 {
+            let edit = wire.next().unwrap();
+            assert!(edit["kind"] == "edit" && edit["when"] == "compaction" && edit["turn"] == 2);
+        }
+        let req = wire.next().unwrap();
+        let reply = wire.next().unwrap();
+        let charge = charges.next().unwrap();
+        assert!(
+            req["kind"] == "request"
+                && req["n"] == i + 1
+                && req["sha"] == sha.as_str()
+                && req["turn"] == turns + 1
+        );
+        assert!(reply["kind"] == "response" && reply["n"] == req["n"] && reply["ok"] == true);
+        if i > 0 {
+            let body = peers[i - 1].reply.as_ref().unwrap();
+            assert!(
+                reply["usage"] == body["usage"]
+                    && reply["response"]
+                        == crate::session::hex(&Sha256::digest(serde_json::to_vec(body).unwrap()))
+            );
+        }
+        if (1..=parts).contains(&i) {
+            assert!(charge["purpose"] == "compaction");
+        } else {
+            assert!(charge["purpose"].is_null());
+            turns += 1;
+        }
+        assert!(
+            charge["kind"] == "model_call"
+                && charge["request"] == req["n"]
+                && charge["turn"] == turns
+        );
+        let stamp = uuid::Uuid::parse_str(charge["billing_id"].as_str().unwrap()).unwrap();
+        assert!(!stamp.is_nil() && stamp != end.provider && ids.insert(stamp));
+        assert!(
+            charge["input_tokens"] == 100
+                && charge["cached_tokens"] == 80
+                && charge["cache_write_tokens"] == 5
+                && charge["output_tokens"] == 7
+        );
+        assert!(
+            charge["usage_complete"] == true
+                && charge["cache_measured"] == true
+                && charge["cost_known"] == true
+        );
+        total += charge["cost_usd"].as_f64().unwrap();
+    }
+    assert!(wire.next().is_none() && charges.next().is_none());
+    let m = &end.meta;
+    assert!(
+        m["turn"] == turns && m["model_calls"] == ids.len() && m["economics"]["calls"] == ids.len()
+    );
+    assert!(m["economics"]["summary_calls"] == parts && m["economics"]["compacted"] == 1);
+    assert!(m["usage_complete"] == true && m["cost_known"] == true && total > 0.0);
+    assert!((m["cost_usd"].as_f64().unwrap() - total).abs() < 1e-10);
+    for (key, units) in [
+        ("input_tokens", 100),
+        ("cached_tokens", 80),
+        ("cache_write_tokens", 5),
+        ("output_tokens", 7),
+    ] {
+        assert!(m[key] == ids.len() * units);
+    }
+    ids.len()
+}
+
+fn last_slot_row(
+    trace: &Trace,
+    graph: bool,
+    main: &[Value],
+    hashes: &[String],
+    opening: &Value,
+    notes: &[Value; 2],
+) -> Vec<u64> {
+    let slot = trace.slot.as_ref().unwrap();
+    let seed = &slot.seed;
+    let end = State::read();
+    let m = &end.meta;
+    let events = &trace.events;
+    let peers: Vec<_> = events.iter().filter(|e| e.point == Peer).collect();
+    let parts = peers.iter().filter(|e| e.state.is_none()).count();
+    assert_eq!((parts, main.len()), (68, if graph { 2 } else { 3 }));
+    let (visits, cut) = if let Some(r) = &trace.report {
+        assert!(graph && r["calls"] == main.len() && r.get("output").is_none());
+        assert!(r["summary"] == json!({"sent":parts,"reported":parts,"archives":1}));
+        let v = r["visits"].as_array().unwrap();
+        assert_eq!(v.len(), 384);
+        (v.as_slice(), r["exit"] == "ActivationLimit")
+    } else {
+        (&[][..], false)
+    };
+    assert_eq!(graph, cut);
+    last_slot_path(trace, graph, visits, parts, main.len());
+    let distinct = slot_charges(&end, &peers, hashes, parts);
+    let same = events
+        .iter()
+        .filter_map(|e| e.state.as_ref())
+        .chain([&end])
+        .all(|s| {
+            s.directory == seed.directory
+                && s.dir == seed.dir
+                && s.record == seed.record
+                && s.cwd == seed.cwd
+                && s.provider == seed.provider
+                && s.meta["economics_scope"] == seed.meta["economics_scope"]
+        });
+    assert!(same && seed.cwd == env::current_dir().unwrap().canonicalize().unwrap());
+    let mut prior = seed;
+    for state in events.iter().filter_map(|e| e.state.as_ref()).chain([&end]) {
+        assert!(
+            state.journal.starts_with(&prior.journal)
+                && state.transport.starts_with(&prior.transport)
+        );
+        let u = state
+            .journal
+            .iter()
+            .rfind(|e| e["type"] == "usage")
+            .unwrap();
+        let calls = state.count("usage");
+        let goal = &state.meta["thread_goal"];
+        assert!(
+            state.meta["model_calls"] == calls
+                && state.meta["last_billing_id"] == u["billing_id"]
+                && state.meta["turn"] == u["turn"]
+        );
+        assert!(
+            goal["objective"] == "verify the ledger"
+                && goal["token_budget"] == 3000
+                && goal["estimated"] == false
+        );
+        assert!(goal["tokens_used"] == 27 * (calls - 1));
+        prior = state;
+    }
+    let journal = &end.journal;
+    let mut kinds = vec![
+        "session",
+        "user",
+        "model_call",
+        "assistant",
+        "usage",
+        "result",
+        "session",
+        "user",
+        "compaction_start",
+    ];
+    kinds.extend(std::iter::repeat_n("usage", parts));
+    kinds.push("compaction");
+    for i in 0..main.len() {
+        kinds.extend(["model_call", "assistant", "usage"]);
+        if i < 2 {
+            kinds.push("goal_continuation");
+        }
+    }
+    if graph {
+        kinds.push("sigil_graph");
+    }
+    kinds.push("result");
+    assert!(
+        journal
+            .iter()
+            .map(|e| e["type"].as_str().unwrap())
+            .eq(kinds)
+    );
+    assert!(
+        seed.journal.len() == 6
+            && journal[0]["resumed"] == false
+            && journal[6]["resumed"] == true
+            && journal[6]["id"] == seed.record
+    );
+    assert!(
+        journal[5]["session"] == seed.record
+            && journal[5]["status"] == "done"
+            && journal[5]["usage"]["model_calls"] == 1
+    );
+    let command = "/goal --budget 3000 verify the ledger";
+    assert!(
+        journal[7]["recall_text"] == command && journal[7]["text"] == opening["content"][0]["text"]
+    );
+    let messages: Vec<Value> =
+        serde_json::from_slice(&fs::read(end.dir.join("messages.json")).unwrap()).unwrap();
+    assert!(
+        messages.len() == 2
+            && messages[0]["text"] == "seed"
+            && messages[1]["recall_text"] == command
+            && messages[1]["text"] == journal[7]["text"]
+    );
+    let edit = &journal[9 + parts];
+    assert!(
+        edit["reason"] == "price_threshold"
+            && edit["turn"] == 1
+            && edit["old_items"] == 3
+            && edit["new_items"] == 2
+    );
+    let result = journal.last().unwrap();
+    assert!(result["session"] == seed.record && result["turn"] == m["turn"]);
+    if graph {
+        let exit = &journal[journal.len() - 2];
+        assert!(
+            exit["revision"] == crate::program::FULL_REVISION
+                && exit["exit"] == "ActivationLimit"
+                && exit["turn"] == m["turn"]
+        );
+        assert!(
+            result["status"] == "error"
+                && result["summary"] == "Coder graph failed: ActivationLimit"
+                && m["status"] == "error"
+        );
+    } else {
+        assert!(
+            result["status"] == "done"
+                && result["summary"] == "section 3 checked"
+                && m["status"] == "idle"
+        );
+    }
+    assert!(m["thread_goal"]["status"] == "paused" && m["summary_submission"].is_null());
+    assert!(m["bash_calls"] == 0 && m["tool_calls"] == 0 && m["economics_checksum"].is_string());
+    for k in [
+        "turn",
+        "model_calls",
+        "input_tokens",
+        "cached_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "cost_usd",
+        "cost_limit_extra_usd",
+        "cost_known",
+        "usage_complete",
+        "economics_scope",
+        "economics",
+        "economics_checksum",
+    ] {
+        assert!(!m[k].is_null() && result["usage"][k] == m[k], "{k}");
+    }
+    let points = |point| {
+        events
+            .iter()
+            .filter(move |e| e.point == point)
+            .collect::<Vec<_>>()
+    };
+    let begins = points(Begin);
+    let settled = points(Settled);
+    let consider = points(Consider);
+    let saved = points(Saved);
+    let probes = trace.decisions.as_ref().unwrap();
+    assert_eq!(probes.len(), 2);
+    let mut history = main[0]["input"].as_array().unwrap().clone();
+    for (i, packet) in main.iter().enumerate() {
+        let held = peers[parts + i].state.as_ref().unwrap();
+        let start = held.journal.last().unwrap();
+        let req = held.transport.last().unwrap();
+        assert!(
+            start["kind"] == "request_start"
+                && start["turn"] == i + 2
+                && req["turn"] == start["turn"]
+        );
+        assert!(
+            req["kind"] == "request"
+                && req["n"] == parts + i + 2
+                && held.count("usage") == (parts + i + 1) as u64
+        );
+        assert!(packet["input"] == json!(history) && wire_items(held) == history);
+        history.push(message(i + 1));
+        let paid = settled[i].state.as_ref().unwrap();
+        assert!(wire_items(paid) == history && paid.meta["thread_goal"]["status"] == "active");
+        let [answer, usage] = paid.journal.strip_prefix(held.journal.as_slice()).unwrap() else {
+            panic!("expected one posted answer")
+        };
+        assert!(
+            answer["text"] == history.last().unwrap()["content"][0]["text"]
+                && usage["request"] == req["n"]
+        );
+        if i == 2 {
+            continue;
+        }
+        let (tick, probe) = probes[i];
+        assert_eq!(tick, consider[i].seq);
+        assert_eq!(probe.queue, Some([2, 0, 0, 0, 1]));
+        assert!(probe.active == Some(true) && probe.check == 1 && probe.saved == Some(true));
+        let Some((1, None, Some(spent))) = probe.price else {
+            panic!("missing known uncapped decision")
+        };
+        let before = consider[i].state.as_ref().unwrap();
+        let after = saved[i].state.as_ref().unwrap();
+        assert!(before.items == paid.items && before.journal == paid.journal);
+        assert!(
+            (spent
+                - before.meta["cost_usd"].as_f64().unwrap()
+                - before.meta["cost_limit_extra_usd"].as_f64().unwrap())
+            .abs()
+                < 1e-10
+        );
+        let [reminder] = after
+            .journal
+            .strip_prefix(before.journal.as_slice())
+            .unwrap()
+        else {
+            panic!("expected one reminder")
+        };
+        assert!(reminder["type"] == "goal_continuation" && reminder["turn"] == usage["turn"]);
+        history.push(notes[i].clone());
+        assert!(wire_items(after) == history && after.meta["thread_goal"]["status"] == "active");
+        assert!(after.meta["generation"] == before.meta["generation"].as_u64().unwrap() + 1);
+        // At the limit, graph exit (not a fabricated third Begin) owns the saved suffix.
+        let next = begins
+            .get(i + 1)
+            .copied()
+            .unwrap_or_else(|| events.last().unwrap());
+        let next = next.state.as_ref().unwrap();
+        assert!(
+            after.items == next.items
+                && after.journal == next.journal
+                && after.meta["generation"] == next.meta["generation"]
+        );
+        for key in [
+            "turn",
+            "model_calls",
+            "cost_usd",
+            "cost_limit_extra_usd",
+            "economics_checksum",
+            "last_billing_id",
+        ] {
+            assert!(
+                paid.meta[key] == before.meta[key]
+                    && before.meta[key] == after.meta[key]
+                    && after.meta[key] == next.meta[key]
+            );
+        }
+    }
+    assert!(wire_items(&end) == history);
+    let second = saved[1];
+    let store = second.state.as_ref().unwrap();
+    let remaining = store.items.last().unwrap()["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .rsplit_once("remaining: ")
+        .unwrap()
+        .1
+        .strip_suffix('.')
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    let num = |x: &Value| x.as_u64().unwrap();
+    let visit = |name: &str, n: usize| {
+        visits
+            .iter()
+            .filter(|v| v["site"] == name)
+            .nth(n)
+            .map_or(0, |v| num(&v["id"]))
+    };
+    let checks = |stage| slot.samples.iter().filter(|x| x.0 == stage).count() as u64;
+    let latest = journal.iter().rfind(|u| u["type"] == "usage").unwrap();
+    vec![
+        graph.into(),
+        visits.len() as u64,
+        cut.into(),
+        visit("ask", 0),
+        visit("queue", 0),
+        visit("turn", 1),
+        visit("ask", 1),
+        visit("final", 1),
+        visit("queue", 1),
+        visit("turn", 2),
+        parts as u64,
+        main.len() as u64,
+        hashes.len() as u64,
+        begins.len() as u64,
+        checks(Stage::Request),
+        checks(Stage::Cost),
+        probes.len() as u64,
+        probes.iter().filter(|(_, p)| p.saved == Some(true)).count() as u64,
+        store.count("usage"),
+        num(&store.meta["thread_goal"]["tokens_used"]),
+        store.items.len() as u64,
+        remaining,
+        begins.iter().filter(|e| e.seq > second.seq).count() as u64,
+        peers
+            .iter()
+            .filter(|e| e.state.is_some() && e.seq > second.seq)
+            .count() as u64,
+        end.count("model_call"),
+        end.count("usage"),
+        num(&latest["request"]),
+        num(&m["turn"]),
+        num(&m["model_calls"]),
+        end.count("goal_continuation"),
+        end.items.len() as u64,
+        num(&m["thread_goal"]["tokens_used"]),
+        (m["thread_goal"]["status"] == "paused").into(),
+        (result["status"] == "error").into(),
+        same.into(),
+        distinct as u64,
+    ]
 }

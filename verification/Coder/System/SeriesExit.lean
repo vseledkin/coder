@@ -286,4 +286,131 @@ variable {c : Config} {s t : State} {pre : List Block} {b : Block}
     · rw [← inputs]; exact out
     · rw [out.calls,count,calls]; rfl
 
+-- The clean/edit schedules may continue only if all other checks also
+-- pass. One projected advance then contributes exactly one more call.
+@[coder_level 3] theorem window (reach : Reachable (Session.machine c) s)
+    (run : Run c s (pre ++ [b]) t) (charge : payments [b] ≠ [])
+    (graph : Bool) (next : Receipt) :
+    let go := (if graph then Session.ticket c t else Session.nativeTicket c t).isSome
+    let p := screen c graph t next
+    (go = true ↔ samples b = [] ∧ t.goal.status = .active ∧ t.bill.calls < c.limit ∧
+      Spending.policy c.cap (Session.spent t) = .allow) ∧
+    (go = true → ∀ v, Progress.Successor c t v next) ∧
+    p.bill = (if go then Accounting.record t.bill next.call else t.bill) ∧
+    p.bill.calls = s.bill.calls + pre.length + 1 + go.toNat ∧
+    p.goal.used = t.goal.used + (if go then next.amount.getD 0 else 0) ∧
+    p.goal.status ≠ .active := by
+  intro go p
+  obtain ⟨a,_,_,_,_,_,prior,kind⟩ := last reach run
+  rcases kind with ⟨nil,_⟩|⟨r,_,_,idle,out⟩
+  · exact (charge nil).elim
+  have same : go = (Session.ticket c t).isSome := by
+    simp [go,← Session.native_agrees c (out.settled 0).1]
+  have test : go = true ↔ ¬ Progress.Denial c t := by
+    rw [same]
+    constructor
+    · intro yes deny
+      rw [(Progress.stopped c (out.settled 0) deny).graph] at yes; contradiction
+    · exact Progress.available c (out.settled 0).1 idle
+  have num := out.calls.trans (congrArg Nat.succ prior)
+  refine ⟨?_,fun yes v => Progress.successor c (out.settled v) (test.mp yes) next,?_,?_,?_,
+    Goal.no_unattended_restart _⟩
+  · constructor
+    · intro yes
+      have ok := test.mp yes
+      have on := Progress.gate_open c t ok
+      simp [SigilGoal.allowed,Session.gate] at on
+      have clear : samples b = [] := by
+        by_cases h : samples b = []
+        · exact h
+        · exact (ok (Continuation.inhibitor c out h)).elim
+      grind
+    · rintro ⟨clear,active,room,spend⟩
+      apply test.mpr
+      have queue := out.queued
+      have cancel := out.cancelled
+      rw [clear] at queue cancel
+      simp at queue cancel
+      intro denial; cases denial <;> grind
+  all_goals
+    have kept (g : Goal.State) : (Goal.reopen g).used = g.used := by unfold Goal.reopen; split <;> rfl
+    unfold p screen
+    rw [same]
+    cases ticket : Session.ticket c t with
+    | none =>
+      simp only [Session.advance,← Session.native_agrees c (out.settled 0).1,ticket,ite_self]
+      first | rfl | (rw [kept]; rfl) | exact num
+    | some l =>
+      have active := (Session.ticket_spec c t l ticket).1.2.2.2.2.1
+      have post : Session.step c (Session.dispatched t l) (.post (Session.fresh c t) next) =
+          some (Session.posted c (Session.dispatched t l) next) := by
+        simp [Session.step,Session.dispatched,Session.fresh]
+      simp only [Session.advance,← Session.native_agrees c (out.settled 0).1,ticket,ite_self,post]
+      first | rfl | exact congrArg Nat.succ num |
+        (rw [kept]; simp [Session.posted,Session.dispatched,Goal.settle,active])
+
+-- Same prefix, retry attempts, ordered samples, live session and local
+-- charges. One path stops before production; the other already owns a
+-- measured answer. Dropping the latter via the former's exit is unjustified.
+@[coder_level 3] theorem contrast {q : ResponsesPort.Request} {xs : List ResponsesBook.Block}
+    (reach : Reachable (Session.machine q.cfg) s) (prior : ResponsesBook.Run q.cfg s xs q.before)
+    (send : Session.step q.cfg q.before (.send q.visit) = some q.waiting)
+    (ds : List Nat) (room : ResponsesPort.room q ds = true)
+    (r : Receipt) (fit : ResponsesPort.Fits (.ok r)) (inputs : List Input) :
+    let u := latched q.waiting inputs
+    let pre := xs.map ResponseSeries.checked
+    ∃ a b, Run q.cfg s (pre ++ [a]) u ∧ Run q.cfg s (pre ++ [b]) u ∧
+      samples a = inputs ∧ samples b = inputs ∧
+      (erase a).wire.filterMap ResponsesPort.wire = (erase b).wire.filterMap ResponsesPort.wire ∧
+      payments [a] = [] ∧ payments [b] = [] ∧
+      produced a = [] ∧ produced b = [(q.visit,r)] := by
+  intro u pre
+  have opened : ResponsesPort.Opened q := ⟨(ResponsesBook.project prior).reachable reach,send⟩
+  have init := (ResponsesPort.safe q).initial _ ⟨opened,rfl⟩
+  let k := ResponsesPort.key q ds
+  let result := ResponsesPort.Reply.ok r
+  obtain ⟨es,tries,_⟩ := ResponsesPort.retries q opened ds room
+  have whole := ResponsesPort.append q tries (ResponsesPort.queue q opened room fit)
+  let left := es ++ [Port.Event.issue k,Port.Event.launch k]
+  let right := left ++ [.produce k result,.enqueue k result]
+  let z := ResponsesPort.queued q ds result
+  have path : ResponsesPort.Trace q (ResponsesPort.start q) right z := by
+    unfold right left; rw [List.append_assoc]; exact whole
+  obtain ⟨m,before,after⟩ := ResponsesPort.split q (es := left)
+    (fs := [.produce k result,.enqueue k result]) path
+  have working : m.io.slot = some (k,.working) := by
+    cases after with
+    | cons step _ => exact ((ResponsesPort.safe q).transition _ _ _
+        ((ResponsesPort.safe q).reachable (before.reachable (.start ⟨opened,rfl⟩))) step).1.1.1
+  have pending := ((ResponsesPort.safe q).reachable (before.reachable (.start ⟨opened,rfl⟩)))
+  have same := (pending.slot _ _ working).1.1
+  have make {as : List ResponsesPort.Event} {v : ResponsesPort.State}
+      (trace : ResponsesPort.Trace q (ResponsesPort.start q) as v) (wait : v.live = q.waiting) :
+      ∃ b, Run q.cfg s (pre ++ [b]) u ∧ samples b = inputs ∧ (erase b).wire = as ∧
+        payments [b] = [] ∧ produced b = (PortHistory.answered v.io).filterMap success := by
+    have lifted := ResponseInputs.lift q init trace
+    have on : (live ⟨v,[],none⟩).pending = true := by
+      change v.live.pending = true; rw [wait]; exact (ResponsesPort.admission q opened).2.1
+    obtain ⟨d,rest,base,signals,_⟩ := ResponseInputs.samples q on inputs
+    have joined := ResponseInputs.append q lifted rest
+    let b : Block := ⟨q.visit,as.flatMap ResponseInputs.checked ++ inputs.map ResponseInputs.Event.sample⟩
+    have eq : live d = u := by simp [live,base,wait,signals,u]
+    have run : Run q.cfg s (pre ++ [b]) u := eq ▸ ResponseSeries.extend reach prior send joined
+    have unpaid := (accounting reach run).2.2.2.1.mp (ResponsesPort.admission q opened).2.1
+    have seen : samples b = inputs := ((ResponseInputs.project q joined).2.2.1).symm.trans signals
+    have erased (xs : List Input) :
+        (xs.map ResponseInputs.Event.sample).filterMap ResponseInputs.transport = [] := by
+      induction xs with
+      | nil => rfl
+      | cons _ _ ih => exact ih
+    refine ⟨b,run,seen,?_,unpaid,?_⟩
+    · simp only [erase,b,List.filterMap_append,(ResponseInputs.erase as).1,erased,List.append_nil]
+    · rw [residual (b := b) joined,unpaid,List.nil_append,base]
+  obtain ⟨a,ra,sa,wa,pa,da⟩ := make before same
+  obtain ⟨b,rb,sb,wb,pb,db⟩ := make path rfl
+  refine ⟨a,b,ra,rb,sa,sb,?_,pa,pb,?_,db⟩
+  · rw [wa,wb]; simp only [right,List.filterMap_append,List.filterMap_cons,ResponsesPort.wire,
+      List.filterMap_nil,List.append_nil]
+  · simpa [PortHistory.answered,working] using da
+
 end Coder.System.SeriesExit

@@ -23,6 +23,7 @@ core agent::loopback::foreground::foreground_delivery foregroundDelivery
 core agent::loopback::foreground::foreground_admission foregroundAdmission
 core agent::loopback::foreground::foreground_decision foregroundDecision
 core agent::loopback::foreground::foreground_fuel foregroundFuel
+core agent::loopback::foreground::foreground_last_slot foregroundLastSlot
 core agent::loopback::foreground::foreground_producer foregroundProducer
 core agent::loopback::foreground::foreground_veto foregroundVeto
 core agent::conformance::chat_effort_and_replay_follow_the_service_and_tagged_model

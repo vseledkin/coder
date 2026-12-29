@@ -3876,6 +3876,15 @@ Coder.System.IntentReplay.row	L4	definition	mixed	Follows the interrupted summar
 Coder.System.IntentReplay.snapshot	L3	definition	mixed	Collects lifetime bill and lifecycle status alongside paid and unresolved intent history.
 Coder.System.IntentReplay.start	L3	definition	mixed	Runs goal creation and paid progress through the lifecycle and meter window.
 Coder.System.IntentReplay.witnesses	L4	theorem	mixed	Checks the named interruption history through recovery, duplicate callback and spending refusal.
+Coder.System.LastSlot.cut	L2	theorem	integration	Derives the refused third Begin and a one-visit extension without another ask.
+Coder.System.LastSlot.layout	L2	theorem	integration	Connects multipart compaction and request positions to the last successful reminder.
+Coder.System.LastSlot.paid	L1	definition	integration	Plans a summary and two complete answer windows through the second saved reminder.
+Coder.System.LastSlot.preserved	L3	theorem	integration	Proves both visit cuts retain the same ordered payments, balances and goal offset.
+Coder.System.LastSlot.row	L4	definition	integration	Projects instrumented native and graph dispatches onto saved reminder, wire and lifetime ledger fields.
+Coder.System.LastSlot.run	L1	definition	integration	Interprets the three-turn plan under a separate visit allowance.
+Coder.System.LastSlot.saved	L1	definition	integration	Lists planned visits through the second reminder in global admission order.
+Coder.System.LastSlot.third	L1	definition	integration	Plans the remaining ordinary turn, without assuming that it is admitted.
+Coder.System.LastSlot.witnesses	L4	theorem	integration	Checks actual three-turn capacity with 68 summary parts, two asks and no third Begin.
 Coder.System.Lease.Action	L1	type	writer	Local vocabulary for ownership, snapshots and restart attempts; no consistency assertion.
 Coder.System.Lease.Allowed	L3	predicate	writer	Relates holder authority and saved state to consistent ledger use or permitted restart.
 Coder.System.Lease.Key	L0	type	writer	Process and epoch pair, independent of writer policy.
@@ -5578,6 +5587,104 @@ Coder.System.RewindReplay.same_gate	L3	theorem	rewind	Connects the chosen transc
 Coder.System.RewindReplay.survive	L3	theorem	rewind	Connects the chosen transcript and file change to retained spending or the next payload.
 Coder.System.RewindReplay.tariff	L0	definition	rewind	Synthetic tariff or measured input literals; no pricing result yet.
 Coder.System.RewindReplay.usage	L0	definition	rewind	Synthetic tariff or measured input literals; no pricing result yet.
+Coder.System.Route.Reply	L1	type	integration	Groups pending signals, normalized receipt, inbox and edits for one reply window without granting a continuation.
+Coder.System.Route.Window	L3	relation	integration	Generates matched private frames and logical pending states from first admission or a prior sent path and successful resume.
+Coder.System.Route.align	L3	theorem	integration	Derives reachable pre-send state, actual session dispatch and canonical sampled frame alignment from the window derivation.
+Coder.System.Route.inboxLines	L1	definition	integration	Folds changes over the visible contents of one input source.
+Coder.System.Route.observe	L2	definition	integration	Constructs one post-reply session observation by latching, posting and sampling its inbox.
+Coder.System.Route.readGate	L3	definition	integration	Builds the continuation gate from private host controls, input occurrences and the newly recorded spending ledger.
+Coder.System.Route.sealed	L1	definition	integration	Forms the local host image clearing only the pending view without asserting that finalization succeeded.
+Coder.System.Route.source	L3	theorem	integration	Links reachable finalization and token consumption to the same goal settlement, ledger gate and exact queue delivery criterion.
+Coder.System.Route.token	L1	definition	integration	Interprets the single borrowed slot as the configured owner only when no view remains pending.
+Coder.System.RouteCases.Continue	L3	relation	integration	Bundles evidence for one permitted send, its handle path, the resumed frame and the successor window.
+Coder.System.RouteCases.Controls.accumulated	L3	theorem	integration	Relates the second raw spending gate to the carried ledger for billed and unpriced answers.
+Coder.System.RouteCases.Controls.cancel	L4	theorem	integration	Reaches a callback fault from a cancellation with an otherwise eligible progress reply.
+Coder.System.RouteCases.Controls.cfg	L0	definition	integration	Encodes the turn, goal and supplied spending bounds of the fixture.
+Coder.System.RouteCases.Controls.exactCap	L4	theorem	integration	Reaches the second-window fault exactly at the cumulative supplied spending cap.
+Coder.System.RouteCases.Controls.exhausted	L4	theorem	integration	Reaches the host limit on the second paid answer while the goal remains active.
+Coder.System.RouteCases.Controls.handoff	L4	theorem	integration	Exhibits both linked baseline windows, their ordered ticket history and first goal charge.
+Coder.System.RouteCases.Controls.latched	L4	theorem	integration	Distinguishes pending enqueue from screen withdrawal through the resulting host skip.
+Coder.System.RouteCases.Controls.middle	L3	definition	integration	Projects the settled first session with the actual withdrawal and ledger for the second window.
+Coder.System.RouteCases.Controls.overlap	L4	theorem	integration	Shows host limit outranking skip and skip outranking cancellation on matched text inputs.
+Coder.System.RouteCases.Controls.proceed	L4	theorem	integration	Constructs the withdrawn-line continuation across the family of eligible billed text fixtures.
+Coder.System.RouteCases.Controls.queued	L1	definition	integration	Specifies a screen arrival followed by a sample with no pending signal.
+Coder.System.RouteCases.Controls.regular	L0	definition	integration	Selects baseline turn, goal and spending bounds.
+Coder.System.RouteCases.Controls.submission	L3	theorem	integration	Instantiates the session and private host opening for arbitrary replies under the baseline bounds.
+Coder.System.RouteCases.Controls.terminal	L4	theorem	integration	Reaches a goal-budget skip with a private turn still available and no tool update.
+Coder.System.RouteCases.Controls.text	L1	definition	integration	Supplies a billed progress answer and an initially empty screen for one window.
+Coder.System.RouteCases.Controls.unknown	L4	theorem	integration	Reaches a capped unknown-price fault despite complete usage and an active goal.
+Coder.System.RouteCases.Controls.unpriced	L1	definition	integration	Substitutes the measured progress fixture without a supplied price.
+Coder.System.RouteCases.Controls.waiting	L4	theorem	integration	Reaches a queue skip from the submitted text profile with a remaining screen line.
+Coder.System.RouteCases.Controls.withdrawn	L1	definition	integration	Appends a screen withdrawal by index to the same arrival history.
+Coder.System.RouteCases.Refused	L3	relation	integration	Records one witnessed queue halt, consumed slot and absence of logical or frame continuation.
+Coder.System.RouteCases.advanceWindow	L3	theorem	integration	Constructs the next session and frame from a delivered queue decision on the current window.
+Coder.System.RouteCases.claim	L1	theorem	integration	Identifies the precise ledger and Session send step when the ticket test succeeds.
+Coder.System.RouteCases.classify	L3	theorem	integration	Reduces the reachable host decision to its turn bound followed by the session callback.
+Coder.System.RouteCases.debit	L1	definition	integration	Constructs the proposed local ticket debit from existing fuel and occurrence history.
+Coder.System.RouteCases.first	L3	theorem	integration	Builds the first Window from submitted-session admissibility, an actual send and a private host open.
+Coder.System.RouteCases.outcome	L3	definition	integration	Evaluates the borrowed queue on the observed session, sealed host and original frame object.
+Coder.System.RouteCases.priority	L3	theorem	integration	Derives ordered limit, skip, fault and delivery branches from the raw gate and goal settlement.
+Coder.System.RouteCases.refuse	L3	theorem	integration	Constructs the actual finish-and-deny path and excludes every subsequent immediate send.
+Coder.System.RouteCases.second	L3	theorem	integration	Constructs the linked second window from first-reply inputs, ticket room and spending eligibility.
+Coder.System.RouteCases.sentState	L1	definition	integration	Applies the dispatch rule to the proposed ledger without asserting permission.
+Coder.System.RouteChecks.paid_cut	L3	theorem	integration	Equates the reachable paid writer successor for each ticket with a private entry path, intact fresh scope and the required event word.
+Coder.System.RouteChecks.raw_repeat	L4	theorem	integration	On the borrowed Full demo distinguishes a repeatable raw handle call from the terminal graph and pending session after a successful continuation.
+Coder.System.RouteChecks.skip_turn	L4	theorem	integration	On the Full submission fixture separates observer acceptance of a shortcut from its rejection by the settled private graph.
+Coder.System.RouteClaim.authorized	L3	theorem	integration	Recovers the exact sent script, producer bindings, route, permission, fresh debit and terminal non-replay from an actual private path.
+Coder.System.RouteClaim.binding	L1	definition	integration	Recognizes local begin and prepared marks and omits a view whose generation mismatches its turn.
+Coder.System.RouteClaim.denied	L3	theorem	integration	Transfers a canonical private delivery veto to both ticket denials, failed resume, spent-host reentry refusal and absence of sent asks.
+Coder.System.RouteClaim.equivalent	L3	theorem	integration	Relates the canonical script input claim to the sampled session ticket and complete private path for the identical ledger.
+Coder.System.RouteClaim.inputs	L2	theorem	integration	Extracts required turn and matching view mark membership from a successful claim against the projected activation store.
+Coder.System.RouteClaim.missing	L2	theorem	integration	Rules out the activation claim for either missing producer mark independently of gate and available ledger.
+Coder.System.RouteClaim.port	L0	definition	integration	Encodes a logical producer site and turn with fixed run, owner and port name.
+Coder.System.RouteClaim.request	L1	definition	integration	Defines the local two-input activation shape for a logical request ticket.
+Coder.System.RouteClaim.store	L1	definition	integration	Implements local schema lookup over the marks recognized as input producers.
+Coder.System.RouteCursor.Action	L1	type	integration	Distinguishes scope sampling, private mark segments and joined send occurrences.
+Coder.System.RouteCursor.Cursor	L1	type	integration	Holds a foreground writer, the current private node and its accumulated successful marks.
+Coder.System.RouteCursor.Init	L2	predicate	integration	Requires an already reachable paid writer and the corresponding opening cursor.
+Coder.System.RouteCursor.Joined	L3	invariant	integration	Maintains foreground reachability and the private run, tying a sent mark to the same ledger in both endpoints.
+Coder.System.RouteCursor.Move	L3	relation	integration	Joins samples and private steps to the current writer and checks fresh intact scope and the full report on an ask.
+Coder.System.RouteCursor.Permit	L3	predicate	integration	Requires projected foreground permission and a fresh producer-backed claim using the marks before dispatch.
+Coder.System.RouteCursor.advanceWriter	L3	definition	integration	Computes the foreground send successor with a stutter fallback, not evidence that the send succeeded.
+Coder.System.RouteCursor.before	L3	theorem	integration	Derives paid status and absence of an earlier ask whenever the current private node can step.
+Coder.System.RouteCursor.begin	L2	definition	integration	Pairs a writer with the opening private node and an empty history without proving eligibility.
+Coder.System.RouteCursor.machine	L3	definition	integration	Packages the joined cursor initial states, moves, maintained relation and pre-effect permission.
+Coder.System.RouteCursor.preserve	L3	theorem	integration	Establishes permission before each action, preserves the join and realizes its projected foreground move.
+Coder.System.RouteCursor.project	L1	definition	integration	Erases host actions and retains writer samples and sends in order.
+Coder.System.RouteCursor.refresh	L2	definition	integration	Records a new observation and sets the sampled flag without changing the session or edit source.
+Coder.System.RouteCursor.safe	L3	theorem	integration	Initializes the joined relation and proves authorization and preservation across every cursor move.
+Coder.System.RouteCursor.terminal	L3	theorem	integration	Shows any single step from a closed private node can only refresh scope with node and marks unchanged.
+Coder.System.RouteLive.Controls.abandonedSample	L4	theorem	integration	Contrasts a live continuation with abandonment and a matching post-halt sample that leaves the writer enabled but the joined cursor unable to send.
+Coder.System.RouteLive.Controls.positive	L4	theorem	integration	Realizes a joined send and shared pending ticket on the enrolled withdrawn-line screen profile.
+Coder.System.RouteLive.Controls.queued	L4	theorem	integration	Reaches a queue skip without foreground permission and excludes sends even across interleaved samples in the queued profile.
+Coder.System.RouteLive.Private	L3	predicate	integration	Relates reachable cursor cuts by an execution whose foreground projection is empty.
+Coder.System.RouteLive.Sent	L3	predicate	integration	Requires a reachable execution with a real writer successor and a shared debit across the full private script and pending session.
+Coder.System.RouteLive.Trace	L3	predicate	integration	Records all joined actions in execution order, including host actions with no successful marks.
+Coder.System.RouteLive.afterTwo	L3	theorem	integration	Identifies the precise delivered host and object at a live two-mark cut of an aligned private history.
+Coder.System.RouteLive.atSend	L3	theorem	integration	Locates the final actual send and its authorized pre-state in an execution projecting to one writer send.
+Coder.System.RouteLive.classify	L2	theorem	integration	Separates private steps without a sent ask from a singleton ask that closes the private node.
+Coder.System.RouteLive.fork	L3	theorem	integration	Realizes a sending suffix and an empty-mark abandonment from the same reachable delivered cut and paid writer.
+Coder.System.RouteLive.fromCut	L3	theorem	integration	Turns issue evidence at the current reachable paid cursor into a joined send with no reinitialization.
+Coder.System.RouteLive.fromEntry	L3	theorem	integration	Realizes an enabled paid foreground send from private entry by lifting its matching issue segment.
+Coder.System.RouteLive.frozen	L3	theorem	integration	Restricts every finite continuation of a closed node to scope samples and excludes send moves from its endpoint.
+Coder.System.RouteLive.lift	L3	theorem	integration	Lifts private runs from reachable cursors using full accumulated report agreement at asks and preserves the exact writer projection.
+Coder.System.RouteLive.prefixPath	L3	theorem	integration	Realizes a no-ask private prefix with its actual residual node, appended marks and unchanged writer.
+Coder.System.RouteLive.prepend	L2	theorem	integration	Prepends one cursor move to its residual action execution without erasing the action.
+Coder.System.RouteLive.sampleAfter	L3	theorem	integration	Constructs a reachable scope update after closure and excludes later sends while retaining the exact private cut.
+Coder.System.RouteLive.startPaid	L3	theorem	integration	Starts the joined machine from a reachable paid writer at its matching private entry.
+Coder.System.RouteLive.veto	L3	theorem	integration	Excludes sends along any finite execution from a vetoed sampled gate because only the unchanged edit history can feed that gate.
+Coder.System.RouteReady.preclaim	L3	theorem	integration	Before the private ask, dropping the prepared view loses authorization despite an unchanged public report.
+Coder.System.RouteWriter.Issue	L3	predicate	integration	Requires a sent private suffix from the supplied node, fresh intact writer samples and agreement with the projected callback word.
+Coder.System.RouteWriter.abandoned	L3	theorem	integration	Contrasts available entry dispatch with an actual abandoned reminder prefix that cannot issue under the same paid writer projection.
+Coder.System.RouteWriter.cases	L4	theorem	integration	Contrasts withdrawn and queued paid screen histories and an abandoned two-mark cut at the private issue boundary.
+Coder.System.RouteWriter.entry	L3	theorem	integration	Characterizes writer send availability by existence of an issuing segment from private entry, not from an arbitrary residual node.
+Coder.System.RouteWriter.frame	L1	definition	integration	Selects the canonical opening private frame using the profile turn bound.
+Coder.System.RouteWriter.issued	L3	theorem	integration	Splices a valid prefix and issuing suffix to recover one producer-backed claim, the matching writer step and no further issue from its endpoint.
+Coder.System.RouteWriter.reply	L2	definition	integration	Uses one foreground edit fold and the planned text receipt to form the pending-reply inputs.
+Coder.System.RouteWriter.report	L1	definition	integration	Projects private marks to callback events and replaces the local finish ordinal with the assigned view label.
+Coder.System.RouteWriter.session	L3	definition	integration	Projects the sampled session from the writer plan and its single source history.
+Coder.System.RouteWriter.stopped	L3	theorem	integration	Excludes writer issue from every halted private node regardless of log, authority or stop reason.
+Coder.System.RouteWriter.window	L3	theorem	integration	Obtains the initial private window from reachable paid foreground authority, launch ticket and successful opening.
 Coder.System.RuntimeCut.action	L1	definition	integration	Select adapter action for an observed visit.
 Coder.System.RuntimeCut.blocks	L2	definition	integration	Group the mixed interpreter route into root and nested visit blocks.
 Coder.System.RuntimeCut.boundary	L2	theorem	integration	Prove exact first refused site and admitted prefix for any allowance.
@@ -5910,6 +6017,7 @@ Coder.System.Selective.system	L3	definition	mixed	Combines selective transitions
 Coder.System.Selective.target	L2	definition	mixed	Computes normal posted state or interrupted job and image for the two reservation exit paths.
 Coder.System.Selective.view	L0	definition	mixed	Selects the first component of the reservation observation.
 Coder.System.SeriesExit.accounting	L3	theorem	integration	Links final-block payment, outstanding visit and ordered cumulative accounting.
+Coder.System.SeriesExit.contrast	L3	theorem	integration	Constructs equal live pending histories with identical launches and inputs but different receipt custody.
 Coder.System.SeriesExit.draft	L3	theorem	integration	Routes the paid draft once and keeps ordinary usage off the goal.
 Coder.System.SeriesExit.drain	L3	theorem	integration	Constructs the exact remaining mailbox transitions for an answered operation.
 Coder.System.SeriesExit.held	L3	theorem	integration	Extends the actual unpaid series with one authorized consumption under the original visit.
@@ -5923,6 +6031,7 @@ Coder.System.SeriesExit.residual	L3	theorem	integration	Conserves producer outpu
 Coder.System.SeriesExit.screen	L1	definition	integration	Selects a controller and parks after the proposed continuation.
 Coder.System.SeriesExit.stopped	L2	theorem	integration	Both controller refusals preserve the parked state on advance.
 Coder.System.SeriesExit.success	L0	definition	integration	Selects a successful visit and receipt from a physical reply.
+Coder.System.SeriesExit.window	L3	theorem	integration	Characterizes the post-payment continuation decision and its exact controller and goal effects.
 Coder.System.Session.Admissible	L1	predicate	second	Positive optional budget is an initialization guard, not a preserved property of a session execution.
 Coder.System.Session.Balanced	L3	invariant	confirmed	Links active pending work to ledger cache bounds, goal token conservation when complete and estimation when incomplete.
 Coder.System.Session.Config	L1	type	second	Local parameter record for one session, without any condition on a reachable configuration.
@@ -7098,6 +7207,7 @@ Coder.foregroundDecision	L4	definition	integration	Predict live continuation obs
 Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and graph foreground histories for the six specified schedules.
 Coder.foregroundFuel	L4	definition	integration	Pair a completed and interrupted local Full goal for the real foreground replay.
 Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
+Coder.foregroundLastSlot	L4	definition	integration	Pairs the compacting native and Sigil projections for the same resumed goal.
 Coder.foregroundProducer	L4	definition	integration	Predicts the ordered three-attempt receipt of the submitted Full fixture.
 Coder.foregroundScreen	L4	definition	integration	Enumerate native and reviewed graph screen histories.
 Coder.foregroundVeto	L4	definition	integration	Collect both successful and refused observation rows for the live text profile.
