@@ -511,6 +511,8 @@ type VisitObserver<'h> = &'h mut dyn FnMut(&str, &str, usize, usize, VisitPhase)
 
 struct Run<'a, 'h> {
     program: &'a Program,
+    #[cfg(test)]
+    handles: Option<tests::handles::Trace>,
     host: Host<'h>,
     observer: Option<VisitObserver<'h>>,
     visits: Vec<Visit<'a>>,
@@ -590,12 +592,24 @@ impl<'a> Run<'a, '_> {
                 outcome: "failed",
             });
             self.observe(id, VisitPhase::Running);
+            #[cfg(test)]
+            let cut = self
+                .handles
+                .as_ref()
+                .and_then(|trace| trace.before(id, node, &frame, &args, &self.host));
             let result = if self.program.agents().contains_key(&node.kind) {
                 self.invoke(&node.kind, id, args, granted)
                     .map(|ports| ("done", ports))
             } else {
                 self.host.primitive(&node.kind, args, granted)
             };
+            #[cfg(test)]
+            if let Some(cut) = cut {
+                self.handles
+                    .as_mut()
+                    .unwrap()
+                    .after(cut, &self.host, &result);
+            }
             let (outcome, ports) = result.inspect_err(|_| self.observe(id, VisitPhase::Failed))?;
             self.visits[id - 1].outcome = outcome;
             self.observe(id, VisitPhase::Returned);
@@ -706,6 +720,8 @@ fn with_host<'a, 'h>(
         program,
         visits: vec![],
         observer,
+        #[cfg(test)]
+        handles: None,
         host: Host {
             adapter,
             script,

@@ -53,12 +53,14 @@ class Evidence:
         with (indexes / 'contract-index.tsv').open(encoding='utf8') as stream:
             for row in csv.DictReader(stream, delimiter='\t', quoting=csv.QUOTE_NONE):
                 self.owners[row['symbol']].append(row)
-        self.receipts = {}
+        self.receipts = {'mixedRuntime': 'tests::mixed_runtime',
+                         'privateHandles': 'tests::handles::private_handles'}
         for line in Path('verification/rust-tests.txt').read_text().splitlines():
             if not line.strip() or line.startswith('#'):
                 continue
             _, test, *names = line.split()
             for name in names:
+                require(name not in self.receipts, f'duplicate receipt: {name}')
                 self.receipts[name] = test
         require(self.claims and self.proofs and self.owners and self.receipts, 'missing evidence index')
 

@@ -15,6 +15,8 @@ pub(crate) mod planner;
 #[cfg(test)]
 pub(crate) mod tool_cut;
 #[cfg(test)]
+pub(crate) use loopback::foreground::submitted;
+#[cfg(test)]
 use loopback::foreground::{Point as TracePoint, mark as trace_mark};
 
 use crate::{
@@ -638,7 +640,12 @@ fn decode_anthropic(mut result: Value) -> Result<Turn> {
 
 pub fn check_cost(session: &Session, control: &Control) -> Result<()> {
     use admission::Decision;
-    match admission::decide(control.cost_limit, session.meter.limit_cost()) {
+    let cap = control.cost_limit;
+    let spent = session.meter.limit_cost();
+    let decision = admission::decide(cap, spent);
+    #[cfg(test)]
+    loopback::foreground::cost(session, cap, spent, &decision);
+    match decision {
         Decision::Allow => Ok(()),
         Decision::Unknown => bail!("Cannot enforce a cost limit without pricing and usage"),
         Decision::Reached(cap) => Err(Limit::Cost(cap).into()),
@@ -934,6 +941,8 @@ pub fn run(
             }
             #[cfg(test)]
             trace_mark(s, TracePoint::Send, u64::from(view.is_some()));
+            #[cfg(test)]
+            loopback::foreground::before_request(s, &http, items, instructions, &tools);
             request(&http, items, instructions, &tools, &s.record.cwd, ends)
         };
         let result = match send(session, view.as_ref()) {

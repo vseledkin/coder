@@ -372,7 +372,7 @@ crates/sigil-runtime/src/lib.rs::Host < \'_ >::notify	-	2cfe0715961ff293bf72cf61
 crates/sigil-runtime/src/lib.rs::Host < \'_ >::primitive	-	0f8d4e6d8ea7967967eb4304e2c7af9ca80517d7526ca5945626cc481a3471dd
 crates/sigil-runtime/src/lib.rs::Report < \'_ >::exit	-	e254a1c64e9996b6b573c81b154861b95ed371834f16ee352112e11a42cf20f1
 crates/sigil-runtime/src/lib.rs::Report < \'_ >::succeeded	-	4fdff60b29c4d8d666a4e766829631e684cd6f2f0267da2eb0ad4ce4eba4be79
-crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::invoke	-	1d483fe7f83531d7de5a020b062826b49f009eb35013744446b8bcb987632849
+crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::invoke	-	2131f217ec6342f9f1b25be68435e99d27683459834f56660bab4833eb65a7b7
 crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::observe	-	ab027dd99a52473df574609016ed965f886dee29bfda5567346d17b09cada3f3
 crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::start	-	dbe9cda45cac218bf8b6bf717ecf907875b748be851336fc0df4eb888902830d
 crates/sigil-runtime/src/lib.rs::Value::nat	-	ba0ddd81d5b9460b0a3b0ea3438cebd73f78f7a55df7cdaedb3e3063c4d0a84f
@@ -380,17 +380,32 @@ crates/sigil-runtime/src/lib.rs::execute	-	2b59bb999f30012ba2e4bc65295de9a98ca91
 crates/sigil-runtime/src/lib.rs::execute_observed	-	4c2d6a6d454d470c8a26ec72a29f65b1a0b84c89d5824fb6af255afc557956c9
 crates/sigil-runtime/src/lib.rs::inputs	-	2356dc2fdd7196d16de20d3f4545612af0bf3dddfb18fac88f74b33a7b191a47
 crates/sigil-runtime/src/lib.rs::preflight	-	fe6bde954ce3c77c8b37894f8b8c4314f1af0cb7f4248ad0746cc47daa3f3c94
-crates/sigil-runtime/src/lib.rs::with_host	-	d864d6b8adbc20fa801b13c300463a5da014bf7b9e0e960b1fcd16600e6f076d
+crates/sigil-runtime/src/lib.rs::with_host	-	da07b6554b1ed7f5fb2ecb07385ef7fd3459bda8566019396d784b42e444d9b6
 crates/sigil-runtime/src/summary.rs::Host < \'_ >::gate	-	79352e9b890051be52869a2eab4428470d6f88db3f1ffc69a05341758b5c0635
 crates/sigil-runtime/src/summary.rs::Host < \'_ >::summary_step	-	72ec40cade0b990a54b7c96e624cb269b615f1893e5f4479d9cf76793bcd4bd1
 crates/sigil-runtime/src/summary.rs::Probe::observe	-	e4c106337e3395f003bc293685c66b2569caab0f787cf2eecfedfb974edbf17d
 crates/sigil-runtime/src/summary.rs::super :: Run < \'a , \'_ >::manual	-	543d7896910dde20507cf347101c251c5000aae279c1f84b49f7a44b3e747e7f
 crates/sigil-runtime/src/summary.rs::supports	-	3154fa74373dd8f2d2460b25b33e390a7ae38845daadffd6bded1a68a79c09a0
+crates/sigil-runtime/src/tests.rs::<MixedAdapter < \'_ > as Adapter>::perform	-	46aab11e11d20bc8fce96cee417d762ee89a361aa014f734d58145fc5e903210
+crates/sigil-runtime/src/tests.rs::<MixedAdapter < \'_ > as Adapter>::tool_grant	-	871b10ccc57ce83d1483bb2bae41c96bb8f1ce0e51995dc3ac1867489f737f51
 crates/sigil-runtime/src/tests.rs::adapter_notifications_bracket_dispatch_and_cannot_replace_its_error	test	f1ece31761d781439d1980cd2e8760d6ad04ab55d8b98eb20611edd4ca74ccff
 crates/sigil-runtime/src/tests.rs::adapter_notifications_bracket_dispatch_and_cannot_replace_its_error::<Host < \'_ > as Adapter>::perform	test	5fa59f65c39d9ce8ad53661a907dd208f2fefc90fad85d97434e4b3a4074ec82
 crates/sigil-runtime/src/tests.rs::endless_goal_reaches_the_largest_turn_bound	test	25d36062dc5652c5c78251929d44918517539f6f0d7bd7092a1a2aa63ae0da6d
 crates/sigil-runtime/src/tests.rs::endless_goal_reaches_the_largest_turn_bound::<Host as Adapter>::perform	test	7edf0981ad9a78e3e24009ea71901364bce980c939060705214a89aaf7e7dc7d
+crates/sigil-runtime/src/tests.rs::handles::<Goal as Adapter>::perform	-	85bfda8001fd665cee3534572d7793922e40ca981e18ec56d130de4fa5eeb6b0
+crates/sigil-runtime/src/tests.rs::handles::<Goal as Adapter>::tool_grant	-	9c5dc10a412f43fa3909cbfbfbe77341f7df65d124a1236be86e3a02602d4bb1
+crates/sigil-runtime/src/tests.rs::handles::Trace::after	-	665fa0b4a187350d98441f6f08fad48668795477812874a041f5aa41797f3171
+crates/sigil-runtime/src/tests.rs::handles::Trace::before	-	a23e4bdc83edbf8d1a6eb465a338e87786bf0a27193549d44cec7fcf4d44e1e1
+crates/sigil-runtime/src/tests.rs::handles::private_handles	test	876622be333bf451a0eca1494622ce4bdfbe9a4ba3e7cb409a28006edb019594
+crates/sigil-runtime/src/tests.rs::handles::relation	-	19af6375cc7b5cb333aa9b653f85c7d0146a1e67aa52e1630fa4549f9dd7ef6d
+crates/sigil-runtime/src/tests.rs::handles::source	-	cbda17c55d35f6c1741542d752a5f9b155b3d44d9056fc4c60bedc02a723baa3
+crates/sigil-runtime/src/tests.rs::handles::state	-	3ffa7f5fb74284489e3a56733aabbefa6e893f5cefdc0f7ae47ad5e843b8cf9e
 crates/sigil-runtime/src/tests.rs::input	-	d96b25dea007e274807fbd3cf3e90c68930dee548312965addc64e34d158c6d7
+crates/sigil-runtime/src/tests.rs::mixed_code	-	2bb90caa7e5815404681de9a028b831fbc5cef35cff44d13dbf850ba1d76e109
+crates/sigil-runtime/src/tests.rs::mixed_path	-	b3923ca8c613faf55743305bf302390e5ce014583d5df4837680249010edab93
+crates/sigil-runtime/src/tests.rs::mixed_run	-	6101fa5a5b010b23cf203bcd5f609fcc4eefc1991b6cfd5d6d5a725bfe0b53bb
+crates/sigil-runtime/src/tests.rs::mixed_runtime	test	5e213e566044ffd4d6015dbbecbc87bd7098c8ba564f1a7258dd6651ec850bc7
+crates/sigil-runtime/src/tests.rs::mixed_runtime_row	-	e05aaf283e089e72b47d766c8e74a58fbbe1e7efa42fafa123d39a84799815f7
 crates/sigil-runtime/src/tests.rs::nested_visits_close_inside_out_without_changing_scripted_reports	test	9826d49f1bb5b0c617dbb151191153e0f3399c58341bfc2051bb3d3e46952797
 crates/sigil-runtime/src/tests.rs::observer_panic_does_not_interrupt_scripted_execution	test	9a4f8ba6d154dc560a62b43edbac487c8f980d8553d976d777ba4e397d6217de
 crates/sigil-runtime/src/tests.rs::script	-	28753903a63fd71dd3d4116ca60d80e7b894ccfb24258fcebee3aa33397969ca
@@ -442,7 +457,7 @@ src/agent.rs::anthropic_body	-	634f5df6759ba743a829ebc0a89d370991f30dd6b1d089f78
 src/agent.rs::call	-	fedbac93ffeb4879c5498a27fa6bab5cf16b17288c199bf9597458732aabc48b
 src/agent.rs::chat_body	-	b8afc54c67240cefdd642a2759b5a1a4cb74f61b76ad5346985b4d3b4c5c4692
 src/agent.rs::chat_turn	-	1a260c4f5694d9c561fbe1fdd4d22c3bfa99ebeb4068d23a8e512fdf1a6b5f35
-src/agent.rs::check_cost	-	6155f4c50c8e66f1f4c8603d2f4ea998a6396d9e5a206b60b4d51a9bf2405baf
+src/agent.rs::check_cost	-	10cc0eb9324d014ff64e24a2971ede55110903ee360c00fdb82726542f7b8762
 src/agent.rs::context_full	-	28fdae2aaed30ce7ec41d53c1d7278fa526a9685e2217d71783be5e139ed970f
 src/agent.rs::continue_goal	-	6709ad119e6b2fe5a59db4af5e0bae03b2c0d3d696477edad2ccf38a5e2478ad
 src/agent.rs::decode_anthropic	-	79665b6617eb0dafb75a261fb4436c0d630c8671df0ff962877aabd086673187
@@ -460,7 +475,7 @@ src/agent.rs::reply_text	-	e601ed5f40f313f3bb619d309bfe7e4c838c6986b0e45103f7036
 src/agent.rs::request	-	2e3be58e7f30fca520c4f01ab632479cd7d8392eadc27213550ed57a97f94282
 src/agent.rs::reserve	-	1327d35fb2d56f5f046219c62e6c1a5677492acaf29c3b538368c7b7143a0940
 src/agent.rs::responses_body	-	91dfcb2375f832d437a65cda523e6eb5b362e99aacac9f8d8941edde39ce4c49
-src/agent.rs::run	-	81c9d97d54bb920a6b461ec96f22cab1d617260d1ac76f11380fe9a5692be36f
+src/agent.rs::run	-	bafd9ba3d4e169cda36b728f231566830f19a74ef4613bc704659365adfc3e68
 src/agent.rs::stop_status	-	4a3f7d1a360aa3403f30313189af8b1e98f1442a5b444081409af3feeb528321
 src/agent.rs::visible_models	-	cd5c57a4b0ff6588eccf1e01b236e70ef45e9b656c3f7d82081c61efcd5ff6d6
 src/agent/admission.rs::decide	-	8180c043576e06c6fa6a265d27c5bd25ff2aadd8b4f23d331d6d88150a439833
@@ -518,7 +533,7 @@ src/agent/loopback.rs::<Local < \'_ > as Adapter>::perform	-	fac04f05ad496fdd517
 src/agent/loopback.rs::<Local < \'_ > as Adapter>::tool_grant	-	d77a0c1aebc169be355a60bf018470e2647151c380b3e6893629edfe0bc1aa36
 src/agent/loopback.rs::Binding < \'_ >::session	-	52b65cd9c408fc510a3f4f6fa4f0a5aad5cccdc899ca634d84ba146100b73508
 src/agent/loopback.rs::Local < \'a >::account_pending	-	08bb71c7535f67d451295687b142c358dfdf9a67c4fd3992f6ad007a252c9e84
-src/agent/loopback.rs::Local < \'a >::apply	-	092b6cd5f1b73a0aa1883b8bc45db5a4b1ad3c881dd68c5f6496ae2ab36ebfdc
+src/agent/loopback.rs::Local < \'a >::apply	-	cb9b680289d82fe320a182af37c1319d2bbac8c0db58ec500c7aead6ca909bda
 src/agent/loopback.rs::Local < \'a >::drain_continuations	-	369b1f51dadf7cd8cbbdab61f225a04873e83a9f7925ccc3a640d53d4aa8dc49
 src/agent/loopback.rs::Local < \'a >::new	-	8b65b97375b90b50160f560188e3ff13b7f8e766158783e8ff4336b88dca30d1
 src/agent/loopback.rs::Local < \'a >::open	-	a3fc4ca6e7b7cab7b19d390951a4f42f8dff239f887057c6fb4347ecf8f3e6ab
@@ -536,25 +551,33 @@ src/agent/loopback.rs::run_session	-	db41e359bbd0423b46794ac41d70ca22e7ea48f58e2
 src/agent/loopback/foreground.rs::<Bound < \'_ , \'_ > as Adapter>::perform	-	31f51dd02cf62e6bac9080b23d9e3a69d2b09236a9d9e90a545d9121b43109e5
 src/agent/loopback/foreground.rs::<Bound < \'_ , \'_ > as Adapter>::tool_grant	-	fa872d82ecd4a565f7605ef091a65849fdda7bc6390d55cd138b6ec8caeaad5e
 src/agent/loopback/foreground.rs::Bound < \'_ , \'_ >::session	-	edde6cf67a5e2cb3c677180d463e185701926ccd7204f803ac45d50301141511
-src/agent/loopback/foreground.rs::Event::new	-	f3ca249cd4f39532d9faa76dd22526a778097716d241b4994269dfbdcf750e95
+src/agent/loopback/foreground.rs::Event::new	-	68d72425b67a843e6da21d9aac9e27e472aa06367a824fb080db4e5f105c316e
 src/agent/loopback/foreground.rs::State::count	-	2059bac578d2da694af3da55e13335e312c7a07ea422e66fcd0db2d9d5e8619c
 src/agent/loopback/foreground.rs::State::live	-	0097596fba28a4ed67a0db4120614928383b04d6e145b7a7f00458ba0a9c926b
-src/agent/loopback/foreground.rs::State::read	-	c72d9b0428c7df63d13da3214ea81bfe22ea76b992e6480f1e071b25121148d2
-src/agent/loopback/foreground.rs::Wire::attempt	-	a8e0fe69f97295054e7fa8b7150ed5a706b465a80c78daa9205d90ab4c75d86b
+src/agent/loopback/foreground.rs::State::read	-	0d6abaa677285bede174c1afe22963ca9afc5f07bc52daf2498e65ff994f607e
+src/agent/loopback/foreground.rs::State::snapshot	-	bd74de9e0e4d429b7774f3f457d16a4dfeb0b813c0b416f7e4d97e6e6b2ef834
+src/agent/loopback/foreground.rs::Wire::attempt	-	256654b6682991fed5fdec99fd663227a803483e14e3dcef7052c2ab85f6ae57
+src/agent/loopback/foreground.rs::admission_rows	-	c4015690f7401a8558c99e366cc71aedff30c0ea0bdd12ad5d4905e6c59b1780
 src/agent/loopback/foreground.rs::armed	-	4ecf397886d34e168ad2f215a4254bb7d2f42763a4a7156234980c3b559a1db1
+src/agent/loopback/foreground.rs::before_request	-	d0e9d4ba893da80c5efeb1034af4b4ee256ecd1e2a24571f2f68feeef8aab053
 src/agent/loopback/foreground.rs::check_path	-	aefde4411cc770ca54fc82065218be4bc32d0a6830560f28272ad350e610b1f1
 src/agent/loopback/foreground.rs::command	-	910d66a9c7ae6ab4927da911c8538deda19f005cf5e60326b9fc577584c272af
 src/agent/loopback/foreground.rs::completion	-	dd98731578da4c1af040cb26e974cc61601974f20c2114502d7c7977470dca77
+src/agent/loopback/foreground.rs::cost	-	b707fbacfddce8a1770f713195f2c3d8f8c64af9dcc383e0e552ba98a684a73c
 src/agent/loopback/foreground.rs::execute	-	529913ca9c211ef8aaf70b871b4eaed1fb80b519c1e0a42e7a2e6f2e3aea5852
-src/agent/loopback/foreground.rs::foreground_delivery	test	bec16d34e440576e46602111d7588664dc5812a5aa0ec78a5375ca810f280ae8
-src/agent/loopback/foreground.rs::isolated	-	9ca1e4cba3c96682e3e10ea013e5bf90230704c6aef76648c8585305d482db6d
+src/agent/loopback/foreground.rs::foreground_admission	test	4b2091cb5a28cb141090bc2edb209e356a95031d9dd00e9fcccd5f66733425a1
+src/agent/loopback/foreground.rs::foreground_delivery	test	2367aff81f807c7d9ebe1061e31b229861a7707094d60f0171c24934c007f31d
+src/agent/loopback/foreground.rs::isolated	-	75e16ea69f4d11a00654e6792c452065422ef8796bd0b5a01485cd1321ea3fe3
 src/agent/loopback/foreground.rs::join_visits	-	5aa8ca4e2b8e2b26444aa51ec399f663e99a9c609f13c5842ddca3d996964310
-src/agent/loopback/foreground.rs::mark	-	f0346b0d65ba27648c96b24b7a7cef5594d020798044c0c238c487e152ddf12b
+src/agent/loopback/foreground.rs::mark	-	d2148225e6e35000753e8f44856f06df7e133b45a985d7140e100ff2369f7d28
 src/agent/loopback/foreground.rs::message	-	edf8d26b7a3f9f4f0c903d1ceff1d2133f80828a10980933c8c9f4b15e033c92
 src/agent/loopback/foreground.rs::observe	-	1f364952c4846c5b218ced653241347d12a91e6cd9f4e155b8e36cef2bcbafdd
-src/agent/loopback/foreground.rs::project	-	b71510e7382fcc5a9f8d7407e7d32ff8e407eb5b6d0a6f4650a51f40a9a3a0cd
+src/agent/loopback/foreground.rs::project	-	ccec084285239f0ee5c16e8d49d9677d2ea15f37e593536988977e736a5fc19b
+src/agent/loopback/foreground.rs::replay	-	2cd9baca476e890cca5ae5b1fc346e7ef6e640429eac18a38b093aea94732d63
+src/agent/loopback/foreground.rs::sample	-	06072000981888065c3e0733583208d6b13b10c84472498ca75559ca2a89f098
 src/agent/loopback/foreground.rs::scenario	-	1e44bed71a9374202b8882172a82c905ee104306ac19ceb519de64a6d4df1015
 src/agent/loopback/foreground.rs::site	-	c460c04bb4fecfe140b2d53bfa82f3a8efd2924040ec7bb8ad3b914579f2c201
+src/agent/loopback/foreground.rs::submitted	-	7deca6bdfe0b99e2c82614e587bbb69f907b457658c6bb8aae50c4f4da969ff7
 src/agent/loopback/foreground.rs::wire_items	-	1663a9f00cdcc614ff7d5e22871c165efe396d5f9f9fa7fd1fef83768efe7c31
 src/agent/options.rs::allowed	-	057741f543c5995da25220e01d2992551f09ad08624e9ddbd64d59cade193ae2
 src/agent/planner.rs::Limits::choose	-	3fda8aacae3e65c8379a32bdfca6455d650593f32daafb7c783c00f055a9fadf
@@ -880,7 +903,7 @@ src/console.rs::Console < \'_ >::fresh	-	443317963d5e97c5eb8e9bc5e73f2d3841ce75d
 src/console.rs::Console < \'_ >::login	-	7156da60e91e6b27a4685f6a59b3e891e2fc3ea31530a828e7bfe8810f7206bb
 src/console.rs::Console < \'_ >::new_session	-	18fa72ce9225e84bc8799749417f0ae60c7175dd374a41a16969b57e6d80a278
 src/console.rs::Console < \'_ >::slash	-	9c9c829e0490287a1c7f3324ab9fec8e06d6715c84bc81c8caa06cb961a06b88
-src/console.rs::Console < \'_ >::turn	-	331db3b62d7c6c1cf3e2fd8098feac98155b6c2216ab4d47b208f0016453b483
+src/console.rs::Console < \'_ >::turn	-	0ea563faf9dddd37da21be9a7cfc8b9246cd7a6375d37e94c18a93c78799f44e
 src/console.rs::is_command	-	52cd2ca423b40f984f7b2c704f87b674cd9fab5fbbbe9c2427b03c439e799640
 src/console.rs::run	-	e8c65761badcc94d92936ec099fc3eb0d14cd06967c5911b6be63d8c64e94bfc
 src/console/antigravity.rs::Active::select	-	859d976eac76728d9a5731390ccea89f843c593eacd72e5ea9f6edbbbfa95530

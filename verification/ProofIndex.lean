@@ -165,6 +165,20 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/agent.rs::continue_goal", "-", "System.Sample.after_reply", "foregroundInput"),
   ("src/control.rs::Control::goal_waiting", "-", "System.Sample.decision", "foregroundInput"),
   ("src/session.rs::Session::record_input", "-", "System.Continuation.keep_text", "foregroundInput"),
+  ("crates/sigil-runtime/src/lib.rs::Run < \\'a , \\'_ >::invoke", "-", "System.RuntimeCut.safe_cut", "mixedRuntime"),
+  ("crates/sigil-runtime/src/lib.rs::with_host", "-", "System.RuntimeCut.boundary", "mixedRuntime"),
+  ("crates/sigil-runtime/src/lib.rs::Host < \\'_ >::primitive", "-", "System.RuntimeCut.posted", "mixedRuntime"),
+  ("crates/sigil-runtime/src/lib.rs::Run < \\'a , \\'_ >::invoke", "-", "System.Handles.occurrence", "privateHandles"),
+  ("crates/sigil-runtime/src/lib.rs::Host < \\'_ >::primitive", "-", "System.Handles.no_second", "privateHandles"),
+  ("crates/sigil-runtime/src/full.rs::Host < \\'_ >::full_step", "-", "System.Handles.Completion.joint", "privateHandles"),
+  ("src/console/goal.rs::Console < \\'_ >::goal", "-", "System.Chronology.joined", "foregroundAdmission"),
+  ("src/console.rs::Console < \\'_ >::turn", "-", "System.Chronology.joined", "foregroundAdmission"),
+  ("src/agent.rs::check_cost", "-", "System.Admission.agreement", "foregroundAdmission"),
+  ("src/agent.rs::run", "-", "System.Admission.preserve", "foregroundAdmission"),
+  ("src/agent.rs::continue_goal", "-", "System.Chronology.joined", "foregroundAdmission"),
+  ("src/agent/loopback.rs::run_session", "-", "System.Common.certified", "foregroundAdmission"),
+  ("src/agent/loopback.rs::Local < \\'a >::apply", "-", "System.Chronology.joined", "foregroundAdmission"),
+  ("src/transport.rs::Transport < \\'a >::with_retries", "-", "System.Admission.preserve", "foregroundAdmission"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried
@@ -186,7 +200,11 @@ private def contractIndex (env : Environment) (dest : System.FilePath)
     if prior.any (fun link => link.2 == receipt) then throwError "Duplicate Rust contract: {key}"
     let name := "Coder." ++ proof
     let some (.thmInfo _) := env.find? name.toName | throwError "{sym}: not a theorem: {name}"
-    unless tests.contains s!"core {test} {receipt}" do throwError "{sym}: wrong receipt owner: {receipt}"
+    let library := [("tests::mixed_runtime", "mixedRuntime"),
+                    ("tests::handles::private_handles", "privateHandles")]
+    let owned := if library.any (·.2 == receipt) then library.contains (test, receipt)
+                 else tests.contains s!"core {test} {receipt}"
+    unless owned do throwError "{sym}: wrong receipt owner: {receipt}"
     let some (.defnInfo _) := env.find? ("Coder." ++ receipt).toName
       | throwError "{sym}: missing prediction: {receipt}"
     let detail := String.intercalate "\t" ["replay",entry,effect,name,test,receipt,gap]

@@ -33,6 +33,7 @@ thread_local! {
 struct Trace {
     events: Vec<Event>,
     report: Option<Value>,
+    admission: Option<Vec<Sample>>,
 }
 
 // Aliases of reviewed sites. In particular 'final' is not 'finish', and 'auto'
@@ -102,6 +103,7 @@ struct Event {
     frame: usize,
     result: u64,
     state: Option<State>,
+    wire_bound: bool,
 }
 impl Event {
     fn new(point: Point, result: u64) -> Self {
@@ -113,6 +115,7 @@ impl Event {
             frame: 0,
             result,
             state: None,
+            wire_bound: false,
         }
     }
 }
@@ -123,6 +126,7 @@ struct State {
     dir: PathBuf,
     directory: (u64, u64),
     record: String,
+    cwd: PathBuf,
     provider: uuid::Uuid,
     meta: Value,
     items: Vec<Value>,
@@ -131,6 +135,21 @@ struct State {
 }
 impl State {
     fn read() -> Self {
+        let mut state = Self::snapshot();
+        state.transport = fs::read_to_string(
+            PathBuf::from("trace")
+                .join(&state.record)
+                .join("requests.jsonl"),
+        )
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+        state
+    }
+    // Cost and user submission precede Transport::configure_session. Do not
+    // initialize the trace on behalf of the controller to observe those cuts.
+    fn snapshot() -> Self {
         let mut dirs = fs::read_dir("sessions").unwrap();
         let dir = dirs.next().unwrap().unwrap().path().canonicalize().unwrap();
         assert!(dirs.next().is_none());
@@ -138,7 +157,9 @@ impl State {
         let read = |file: &str| {
             serde_json::from_slice::<Value>(&fs::read(dir.join(file)).unwrap()).unwrap()
         };
-        let record = read("session.json")["id"].as_str().unwrap().to_owned();
+        let info = read("session.json");
+        let record = info["id"].as_str().unwrap().to_owned();
+        let cwd = PathBuf::from(info["cwd"].as_str().unwrap());
         assert!(dir.file_name().unwrap() == record.as_str());
         let meta = read(".state/meta.json");
         let provider = uuid::Uuid::parse_str(meta["session_id"].as_str().unwrap()).unwrap();
@@ -149,12 +170,6 @@ impl State {
             .lines()
             .map(|s| serde_json::from_str(s).unwrap())
             .collect::<Vec<Value>>();
-        let transport =
-            fs::read_to_string(PathBuf::from("trace").join(&record).join("requests.jsonl"))
-                .unwrap()
-                .lines()
-                .map(|line| serde_json::from_str(line).unwrap())
-                .collect();
         assert!(journal[0]["type"] == "session" && journal[0]["id"] == record);
         assert!(!dir.join(".state/pending.json").try_exists().unwrap());
         assert!(meta["billing_receipt"].is_null());
@@ -162,11 +177,12 @@ impl State {
             dir,
             directory: (stat.dev(), stat.ino()),
             record,
+            cwd,
             provider,
             meta,
             items,
             journal,
-            transport,
+            transport: Vec::new(),
         }
     }
     fn live(s: &Session) -> Self {
@@ -223,6 +239,9 @@ pub(in crate::agent) fn mark(s: &Session, point: Point, result: u64) {
     }
     let mut e = Event::new(point, result);
     e.state = Some(State::live(s));
+    if point == Settled {
+        sample(s, Stage::Settlement, result, [false; 2], || false);
+    }
     LOG.with_borrow_mut(|slot| slot.as_mut().unwrap().events.push(e));
 }
 
@@ -407,6 +426,9 @@ impl Wire {
         assert_eq!(request["turn"], self.replies + 1);
         assert_eq!(request["bytes"], raw.len());
         assert!(request["sha"] == crate::session::hex(&Sha256::digest(&raw)));
+        e.wire_bound = id == s.provider
+            && body["prompt_cache_key"] == s.meta["session_id"]
+            && body["input"].as_array().unwrap() == &wire_items(&s);
         assert!(id == s.provider && body["prompt_cache_key"] == s.meta["session_id"]);
         assert_eq!(body["stream"], false);
         assert_eq!(
@@ -890,6 +912,313 @@ fn project(mut log: Trace, graph: bool, n: u64, c: Case) -> Vec<Vec<u64>> {
     assert_eq!(attempts, c.replies as u64 + u64::from(c.retry));
     assert_eq!(seen.len(), c.replies);
     assert!(rows.iter().all(|r| r.len() == 23));
+    if let Some(samples) = log.admission.take() {
+        // Keep the original delivery rows from this very execution. Tick zero
+        // precedes the first callback; equal clocks preserve the order of
+        // the two preflights, submission, and consecutive native checks.
+        let extra = admission_rows(samples, log.events, graph, n, c);
+        let mut extra = extra.into_iter().peekable();
+        let mut both = Vec::new();
+        for tick in 0..=rows.len() {
+            if tick != 0 {
+                let row = std::mem::take(&mut rows[tick - 1]);
+                assert_eq!(row[2], tick as u64);
+                both.push(row);
+            }
+            while extra.peek().is_some_and(|r| r[23] == tick as u64) {
+                both.push(extra.next().unwrap());
+            }
+        }
+        assert!(extra.next().is_none());
+        return both;
+    }
+    rows
+}
+
+// New observations are on the dispatch thread, never in the interpreter
+// callback. Read the delivery clock without consuming a delivery sequence ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u64)]
+enum Stage {
+    Cost = 1,
+    Submit,
+    Request,
+    Attempt,
+    Settlement,
+}
+
+struct Sample {
+    tick: u64,
+    stage: Stage,
+    outcome: u64,
+    money: [bool; 2],
+    active: bool,
+    ledger: bool,
+    bound: bool,
+    state: State,
+}
+
+fn sample(
+    s: &Session,
+    stage: Stage,
+    outcome: u64,
+    money: [bool; 2],
+    binding: impl FnOnce() -> bool,
+) {
+    LOG.with_borrow_mut(|slot| {
+        let Some(samples) = slot.as_mut().and_then(|t| t.admission.as_mut()) else {
+            return;
+        };
+        let state = State::snapshot();
+        assert!(s.dir.0.canonicalize().unwrap() == state.dir && s.record.id == state.record);
+        assert!(s.record.cwd == state.cwd && s.extra["session_id"] == state.meta["session_id"]);
+        assert!(s.items == state.items && json!(s.goal) == state.meta["thread_goal"]);
+        let active = s.goal.as_ref().is_some_and(crate::goal::Goal::active);
+        let live = s.meta(state.meta["status"].as_str().unwrap());
+        let ledger = live["economics_checksum"].is_string()
+            && [
+                "generation",
+                "transcript_sha",
+                "last_billing_id",
+                "model_calls",
+                "turn",
+                "input_tokens",
+                "cached_tokens",
+                "cache_write_tokens",
+                "output_tokens",
+                "cost_usd",
+                "cost_known",
+                "cost_limit_extra_usd",
+                "usage_complete",
+                "economics_scope",
+                "economics",
+                "economics_checksum",
+            ]
+            .iter()
+            .all(|&k| live[k] == state.meta[k]);
+        assert!(ledger);
+        if stage == Stage::Cost {
+            assert_eq!(state.meta["cost_known"], money[1]);
+        }
+        samples.push(Sample {
+            tick: CLOCK.load(Ordering::SeqCst),
+            stage,
+            outcome,
+            money,
+            active,
+            ledger,
+            bound: binding(),
+            state,
+        });
+    });
+}
+
+pub(in crate::agent) fn cost(
+    s: &Session,
+    cap: Option<f64>,
+    spent: Option<f64>,
+    decision: &crate::agent::admission::Decision,
+) {
+    use crate::agent::admission::Decision;
+    let outcome = match decision {
+        Decision::Allow => 1,
+        Decision::Unknown => 2,
+        Decision::Reached(_) => 3,
+    };
+    sample(
+        s,
+        Stage::Cost,
+        outcome,
+        [cap.is_some(), spent.is_some()],
+        || false,
+    );
+}
+
+pub(crate) fn submitted(s: &Session, prompt: &str) {
+    sample(s, Stage::Submit, 0, [false; 2], || {
+        assert!(s.items.len() == 1 && s.items[0]["content"][0]["text"] == prompt);
+        false
+    });
+}
+
+// Unlike the earlier adapter-entry Send, this runs after the real Sigil grant,
+// phase and cancellation checks, at the same boundary as native Full.
+pub(in crate::agent) fn before_request(
+    s: &Session,
+    http: &super::Transport<'_>,
+    items: &[Value],
+    instructions: &str,
+    tools: &[Value],
+) {
+    sample(s, Stage::Request, 0, [false; 2], || {
+        http.cache_key
+            && s.extra["session_id"] == http.session_id.simple().to_string()
+            && http.route.provider == s.record.route.provider
+            && http.route.model == s.record.route.model
+            && http.route.base == s.record.route.base
+            && items == s.items.as_slice()
+            && instructions == s.instructions
+            && tools == crate::goal::tools()
+    });
+}
+
+fn admission_rows(
+    mut samples: Vec<Sample>,
+    events: Vec<Event>,
+    graph: bool,
+    n: u64,
+    c: Case,
+) -> Vec<Vec<u64>> {
+    use Stage::{Attempt, Cost, Request as SendRequest, Settlement, Submit};
+    // Anchor each dispatch-side observation to the last original event. In
+    // particular do not count the adapter-entry Send as an admitted request.
+    let mut sites = Vec::new();
+    for p in &samples {
+        if p.tick == 0 {
+            assert!(matches!(p.stage, Cost | Submit));
+            continue;
+        }
+        let prior = &events[p.tick as usize - 1];
+        match p.stage {
+            Cost if prior.point == Consider => (),
+            Cost if graph => {
+                sites.push(prior.site);
+                assert_eq!(prior.point, Running);
+                assert!(
+                    prior.site == site("Coder", "budget") || prior.site == site("Coder", "recheck")
+                );
+            }
+            Cost => assert_eq!(prior.point, Begin),
+            SendRequest => assert_eq!(prior.point, Send),
+            Settlement => assert_eq!(prior.point, Settled),
+            _ => panic!("misplaced admission sample"),
+        }
+    }
+    if graph {
+        assert_eq!(
+            sites,
+            [site("Coder", "budget"), site("Coder", "recheck")].repeat(c.replies)
+        );
+    }
+    for e in events.into_iter().filter(|e| e.point == Peer) {
+        samples.push(Sample {
+            tick: e.seq,
+            stage: Attempt,
+            outcome: e.result,
+            money: [false; 2],
+            active: false,
+            ledger: false,
+            bound: e.wire_bound,
+            state: e.state.unwrap(),
+        });
+    }
+    // Stable order preserves consecutive costs at the same native Begin.
+    samples.sort_by_key(|p| (p.tick, p.stage != Attempt));
+    let mut expected = vec![Cost, Cost, Submit];
+    for i in 0..c.replies {
+        if i != 0 {
+            expected.push(Cost);
+        }
+        expected.extend([Cost, Cost, SendRequest]);
+        if i == 0 && c.retry {
+            expected.push(Attempt);
+        }
+        expected.extend([Attempt, Settlement]);
+    }
+    assert_eq!(
+        samples.iter().map(|p| p.stage).collect::<Vec<_>>(),
+        expected
+    );
+    let first = &samples[0].state;
+    let submitted = &samples[2].state.meta["thread_goal"];
+    let mut stamps = Vec::new();
+    let mut rows = Vec::new();
+    for (index, p) in samples.iter().enumerate() {
+        let s = &p.state;
+        let m = &s.meta;
+        let goal = &m["thread_goal"];
+        let status = match goal["status"].as_str() {
+            None if goal.is_null() => 0,
+            Some("active") => 1,
+            Some("budget_limited") => 2,
+            Some("complete") => 3,
+            Some("paused") => 4,
+            _ => panic!("unexpected effective goal"),
+        };
+        let local = s.dir == first.dir
+            && s.directory == first.directory
+            && s.record == first.record
+            && s.cwd == first.cwd;
+        assert!(
+            m["economics_scope"].is_array()
+                && m["economics_scope"] == first.meta["economics_scope"]
+        );
+        let provider = s.provider == first.provider;
+        let objective = goal["objective"] == submitted["objective"]
+            && goal["token_budget"] == submitted["token_budget"];
+        assert!(local && provider && objective == (index != 0));
+        assert_eq!(p.bound, matches!(p.stage, SendRequest | Attempt));
+        assert_eq!(p.active, p.stage != Attempt && status == 1);
+        if p.stage == Cost {
+            assert!(!p.money[0]);
+            assert_eq!(p.outcome, 1);
+        }
+        if index != 0 && p.stage != Settlement {
+            assert_eq!(status, 1);
+        }
+        let stamp = match m["last_billing_id"].as_str() {
+            None if stamps.is_empty() => 0,
+            Some(id) if stamps.last() == Some(&id) => 1,
+            Some(id) if !id.is_empty() && !stamps.contains(&id) => {
+                assert!(s.journal.last().unwrap()["billing_id"] == id);
+                stamps.push(id);
+                2
+            }
+            _ => panic!("lost or reused billing stamp"),
+        };
+        assert_eq!(stamp == 2, p.stage == Settlement);
+        assert_eq!(s.count("usage"), stamps.len() as u64);
+        let (attempt, turn) = if p.stage == Attempt {
+            let request = s.transport.last().unwrap();
+            (
+                request["n"].as_u64().unwrap(),
+                request["turn"].as_u64().unwrap(),
+            )
+        } else {
+            (0, 0)
+        };
+        let delta = m["generation"]
+            .as_u64()
+            .unwrap()
+            .checked_sub(first.meta["generation"].as_u64().unwrap())
+            .unwrap();
+        rows.push(vec![
+            graph.into(),
+            n,
+            index as u64 + 1,
+            p.stage as u64,
+            p.outcome,
+            p.money[0].into(),
+            p.money[1].into(),
+            status,
+            p.active.into(),
+            goal["token_budget"].as_u64().unwrap_or_default(),
+            goal["tokens_used"].as_u64().unwrap_or_default(),
+            delta,
+            s.items.len() as u64,
+            s.count("model_call"),
+            s.count("usage"),
+            local.into(),
+            provider.into(),
+            objective.into(),
+            p.ledger.into(),
+            stamp,
+            attempt,
+            turn,
+            p.bound.into(),
+            p.tick,
+        ]);
+    }
     rows
 }
 
@@ -900,7 +1229,7 @@ const ARGS: [&str; 3] = [
     "--nocapture",
 ];
 
-fn isolated(graph: bool, n: u64) -> Vec<Vec<u64>> {
+fn isolated(graph: bool, n: u64, admission: bool) -> Vec<Vec<u64>> {
     let c = scenario(n);
     let server = Server::http("127.0.0.1:0").unwrap();
     let cfg = json!({"provider":"openai-responses","api_base":format!("http://{}",server.server_addr()),
@@ -942,6 +1271,7 @@ fn isolated(graph: bool, n: u64) -> Vec<Vec<u64>> {
             LOG.set(Some(Trace {
                 events: Vec::with_capacity(160),
                 report: None,
+                admission: admission.then(Vec::new),
             }));
             let code = crate::dispatch(cli).unwrap();
             let mut e = Event::new(DispatchExit, u64::from(code == ExitCode::SUCCESS));
@@ -978,15 +1308,28 @@ fn isolated(graph: bool, n: u64) -> Vec<Vec<u64>> {
 
 #[test]
 fn foreground_delivery() {
+    replay(false);
+}
+
+#[test]
+fn foreground_admission() {
+    replay(true);
+}
+
+fn replay(admission: bool) {
+    let mut args = ARGS;
+    if admission {
+        args[1] = "agent::loopback::foreground::foreground_admission";
+    }
     if let Ok(index) = env::var(CHILD) {
         assert!(
             env::args_os()
                 .skip(1)
-                .eq(ARGS.map(std::ffi::OsString::from))
+                .eq(args.map(std::ffi::OsString::from))
         );
         let i = index.parse::<u64>().unwrap();
         assert!(i < 12);
-        let rows = isolated(i >= 6, i % 6);
+        let rows = isolated(i >= 6, i % 6, admission);
         let mut file = fs::File::create_new("foreground.json").unwrap();
         serde_json::to_writer(&mut file, &rows).unwrap();
         return;
@@ -995,7 +1338,7 @@ fn foreground_delivery() {
     for i in 0..12u64 {
         let root = tempfile::tempdir().unwrap();
         let mut child = Command::new(env::current_exe().unwrap())
-            .args(ARGS)
+            .args(args)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", root.path())
@@ -1020,9 +1363,24 @@ fn foreground_delivery() {
             !case.is_empty()
                 && case
                     .iter()
-                    .all(|r| r.len() == 23 && r[0] == i / 6 && r[1] == i % 6)
+                    .all(|r| (r.len() == 23 || (admission && r.len() == 24))
+                        && r[0] == i / 6
+                        && r[1] == i % 6)
         );
         rows.extend(case);
+    }
+    if admission {
+        // Check the admission payload separately from the engine-specific
+        // clock. The joint replay includes every clock and callback.
+        let samples: Vec<_> = rows.iter().filter(|row| row.len() == 24).collect();
+        assert!(!samples.is_empty());
+        let (native, sigil) = samples.split_at(samples.partition_point(|row| row[0] == 0));
+        assert_eq!(native.len(), sigil.len());
+        for (left, right) in native.iter().zip(sigil) {
+            assert_eq!(&left[1..23], &right[1..23]);
+        }
+        crate::receipts::observe("foregroundAdmission.json", &rows);
+        return;
     }
     crate::receipts::observe("foregroundDelivery.json", &rows);
 }

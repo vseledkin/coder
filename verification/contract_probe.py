@@ -42,6 +42,11 @@ def mutations():
     fields = row.split('\t')
     others = [r for r in contracts if r != row]
 
+    lib = next(r for r in contracts if '\tmixedRuntime\t' in r)
+    wrong = lib.replace('\ttests::mixed_runtime\t', '\ttests::handles::private_handles\t')
+    yield (lib.split('\t')[0] + ': wrong receipt owner: mixedRuntime',
+           [wrong if r == lib else r for r in contracts], symbols)
+
     def change(column, value):
         edited = fields.copy()
         edited[column] = value

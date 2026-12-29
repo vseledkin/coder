@@ -45,6 +45,7 @@ cmp "$dir/terminal.txt" tests/terminal-scenarios.json || {
     echo "Review the Lean journey in $dir/terminal.txt and update tests/terminal-scenarios.json." >&2
     exit 1
 }
+unset SIGIL_TEST_RECEIPTS
 export CODER_TEST_RECEIPTS="$dir"
 # Both profiles share the proof cache. Neither can replace target/debug/coder
 # while a parity suite or a developer is using it.
@@ -64,7 +65,22 @@ run_tests() {
 }
 # The default workspace member is the CLI, not the interpreter. Exercise
 # adversarial graph transitions separately from the CLI result inventory.
-"$mbx_cargo" test --locked -p sigil-runtime
+(
+    unset CODER_TEST_RECEIPTS
+    "$mbx_cargo" test --locked -p sigil-runtime
+    # Separate discovery and one fresh directory per library receipt owner.
+    stage="$dir/sigil"
+    mkdir "$stage"
+    "$mbx_cargo" test --locked -p sigil-runtime --lib -- --list --format terse --exact \
+        tests::mixed_runtime tests::handles::private_handles > "$stage/compiled.log"
+    capture_sigil() {
+        mkdir "$stage/$2"
+        (SIGIL_TEST_RECEIPTS="$stage/$2" run_tests "$stage/$2.log" -p sigil-runtime --lib \
+            -- --exact "$1" --format pretty --color never)
+    }
+    capture_sigil tests::mixed_runtime mixedRuntime
+    capture_sigil tests::handles::private_handles privateHandles
+)
 # Scope runs CPU-only egui tests; neither executable starts a window here.
 mkdir "$dir/viewer"
 SCOPE_TEST_RECEIPTS="$dir/viewer" "$mbx_cargo" test --locked -p coder-observe -p coder-scope -p scope-window
@@ -111,6 +127,27 @@ if lake env lean --run "$PWD/Suite.lean" "$dir/missing" "$mode" > "$dir/missing.
     exit 1
 fi
 echo 'Lean rejected the missing Rust result as expected.'
+# Keep the CLI control intact; vary only the library inputs to these checks.
+bad="$dir/bad-sigil"
+mkdir "$bad"
+cp "$dir/compiled.log" "$dir/all.log" "$bad/"
+if test -f "$dir/neovim-ready"; then touch "$bad/neovim-ready"; fi
+cp -R "$dir/sigil" "$bad/"
+reject_sigil() {
+    if lake env lean --run "$PWD/Suite.lean" "$bad" "$mode" > "$dir/$1.log" 2>&1 ||
+        ! grep -Fq "$2" "$dir/$1.log"; then
+        echo "Expected Suite to reject $1: $2" >&2
+        exit 1
+    fi
+}
+sed '/^tests::handles::private_handles: test$/d' "$dir/sigil/compiled.log" > "$bad/sigil/compiled.log"
+reject_sigil missing-sigil-owner 'compiled inventory mismatch. Missing [tests::handles::private_handles]'
+cp "$dir/sigil/compiled.log" "$bad/sigil/"
+sed '/^test tests::mixed_runtime \.\.\. ok$/d' "$dir/sigil/mixedRuntime.log" > "$bad/sigil/mixedRuntime.log"
+reject_sigil missing-sigil 'mixedRuntime.log passed mismatch. Missing [tests::mixed_runtime]'
+cp "$dir/sigil/mixedRuntime.log" "$bad/sigil/"
+mv "$bad/sigil/privateHandles/privateHandles.json" "$bad/sigil/privateHandles/mixedRuntime.json"
+reject_sigil wrong-sigil 'privateHandles files mismatch. Missing [privateHandles.json], unexpected [mixedRuntime.json]'
 # The release checker consumes Python 3.11+ and OpenSSH, not Cargo. Keep its
 # receipt separate from the exact Rust inventory audited in Suite.lean.
 (cd .. && python3 verification/release_evidence.py) > "$dir/releaseGate.json"
@@ -154,6 +191,17 @@ echo paretoFront >> "$dir/observations"
 echo workPlanner >> "$dir/observations"
 printf '%s\n' sigilGraph sigilReplay sigilFrames sigilFull sigilLoopback sigilRecovery sigilTools sigilRepair sigilProjection sigilSteered sigilManual sigilCheckpoint sigilQueue sigilDisconnect sigilStorage sigilBilling sigilReplacement sigilProgress sigilJoint sigilOverhead sigilLease >> "$dir/observations"
 printf '%s\n' buildReuse usageRepair evidencePool fixtureOrder >> "$dir/observations"
+# Suite registered these names separately from the CLI. Publish without
+# replacing a prior receipt, after the other example and test producers.
+for id in mixedRuntime privateHandles; do
+    src="$dir/sigil/$id/$id.json"
+    if test "$(grep -Fxc "$id" "$dir/observations")" != 1 ||
+        test ! -f "$src" || test ! -s "$src" || test -L "$src"; then
+        echo "Expected one registered, regular, nonempty $id receipt" >&2
+        exit 1
+    fi
+    ln "$src" "$dir/"
+done
 (cd .. && python3 -B verification/coverage/external.py --indexes "$dir" --receipts "$dir" --probe)
 printf '10000 9000 0 0 0 10 1 0 0 0 19000\n' | lake env lean --run VerifyUsage.lean > "$dir/cache-price.txt"
 grep -qx '1 19000' "$dir/cache-price.txt"
@@ -1310,6 +1358,57 @@ reject_changed_observation foregroundInput 'losing the second cache write' 's/\[
 reject_changed_observation foregroundInput 'refunding the opening debit after the follow-up' 's/\[1,1,1,0,1,1,0,2,2,0,2,0,2,2,2,0,2,27,1,2,112,84,7,10,3\]/[1,1,1,0,1,1,0,2,2,0,2,0,2,2,2,0,2,27,1,2,112,84,7,10,2]/'
 reject_changed_observation foregroundInput 'submitting cancelled text' 's/\[1,2,1,1,1,1,0,1,2,0,1,/[1,2,1,1,1,1,0,1,2,0,2,/'
 reject_changed_observation foregroundInput 'leaving the interrupted goal active' 's/\[1,2,1,1,1,1,0,1,2,0,1,0,0,0,1,1,1,0,1,/[1,2,1,1,1,1,0,1,2,0,1,0,0,0,1,1,1,0,0,/'
+reject_changed_observation mixedRuntime 'allocating a visit at zero fuel' 's/\[0,1,0,0,0,0,0,0,0,0,/[0,1,0,0,1,0,0,0,0,0,/'
+reject_changed_observation mixedRuntime 'losing the first unwinding parent' 's/\[7,1,0,0,7,7,7,6,6,0,/[7,1,0,0,7,0,7,6,6,0,/'
+reject_changed_observation mixedRuntime 'sending from a denied first ask' 's/\[12,1,0,0,12,0,0,11,11,0,/[12,1,0,0,12,0,0,11,11,1,/'
+reject_changed_observation mixedRuntime 'settling at first dispatch' 's/\[13,1,0,1,13,0,0,12,12,1,0,/[13,1,0,1,13,0,0,12,12,1,1,/'
+reject_changed_observation mixedRuntime 'posting before progress returns' 's/\[17,1,0,1,17,0,0,15,15,1,0,/[17,1,0,1,17,0,0,15,15,1,1,/'
+reject_changed_observation mixedRuntime 'dropping the admitted progress post' 's/\[18,1,0,1,18,0,0,16,16,1,1,/[18,1,0,1,18,0,0,16,16,1,0,/'
+reject_changed_observation mixedRuntime 'scheduling on a denied queue' 's/\[19,1,0,1,19,0,0,17,17,1,1,1,0,0,/[19,1,0,1,19,0,0,17,17,1,1,1,0,1,/'
+reject_changed_observation mixedRuntime 'losing the first delivered reminder' 's/\[20,1,0,1,20,0,0,18,18,1,1,1,1,1,/[20,1,0,1,20,0,0,18,18,1,1,1,1,0,/'
+reject_changed_observation mixedRuntime 'reporting second measurement failure on no site' 's/\[26,1,0,1,26,26,7,23,23,1,/[26,1,0,1,26,26,0,23,23,1,/'
+reject_changed_observation mixedRuntime 'calling the second adapter at the guard' 's/\[31,1,0,1,31,0,0,28,28,1,/[31,1,0,1,31,0,0,28,28,2,/'
+reject_changed_observation mixedRuntime 'losing the admitted second ask' 's/\[32,1,0,2,32,0,0,29,29,2,/[32,1,0,2,32,0,0,29,29,1,/'
+reject_changed_observation mixedRuntime 'reserving before the reserve site' 's/\[36,1,0,2,36,0,0,32,32,2,1,1,1,1,0,/[36,1,0,2,36,0,0,32,32,2,1,1,1,1,1,/'
+reject_changed_observation mixedRuntime 'performing at the reserve site' 's/\[37,1,0,2,37,0,0,33,33,2,1,1,1,1,1,0,/[37,1,0,2,37,0,0,33,33,2,1,1,1,1,1,1,/'
+reject_changed_observation mixedRuntime 'settling merely performed work' 's/\[38,1,0,2,38,0,0,34,34,2,1,/[38,1,0,2,38,0,0,34,34,2,2,/'
+reject_changed_observation mixedRuntime 'losing the second settled charge' 's/\[39,1,0,2,39,0,0,35,35,2,2,/[39,1,0,2,39,0,0,35,35,2,1,/'
+reject_changed_observation mixedRuntime 'delivering past the final guard' 's/\[40,1,0,2,40,0,0,36,36,2,2,2,1,/[40,1,0,2,40,0,0,36,36,2,2,2,2,/'
+reject_changed_observation mixedRuntime 'failing at exactly sufficient fuel' 's/\[41,0,1,2,41,0,0,37,37,2,/[41,1,1,2,41,0,0,37,37,2,/'
+reject_changed_observation mixedRuntime 'losing publication with excess capacity' 's/\[384,0,1,2,41,0,0,37,37,2,/[384,0,0,2,41,0,0,37,37,2,/'
+reject_changed_observation privateHandles 'binding no object on open' 's/\[0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1\]/[0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0]/'
+reject_changed_observation privateHandles 'keeping the finished turn active' 's/\[0,18,5,3,5,0,1,0,0,0,1,0,0,0,0,/[0,18,5,3,5,0,1,0,0,0,1,0,0,0,1,/'
+reject_changed_observation privateHandles 'leaving the finalized view reusable' 's/\[0,19,6,1,6,0,1,1,1,0,0,1,1,0,0,0,/[0,19,6,1,6,0,1,1,1,0,0,1,1,0,0,1,/'
+reject_changed_observation privateHandles 'failing to consume delivery authority' 's/\[0,20,7,4,7,1,0,0,0,1,0,0,1,0,0,0,0,/[0,20,7,4,7,1,0,0,0,1,0,0,1,0,0,0,1,/'
+reject_changed_observation privateHandles 'reusing an old turn' 's/\[0,21,2,1,2,1,0,0,0,0,0,0,0,1,1,0,0,2,1\]/[0,21,2,1,2,1,0,0,0,0,0,0,0,1,1,0,0,2,0]/'
+reject_changed_observation privateHandles 'invoking the adapter at the turn ceiling' 's/\[1,20,7,5,0,1,0,0,0,0,/[1,20,7,5,7,1,0,0,0,0,/'
+reject_changed_observation privateHandles 'calling delivery without finalization' 's/\[2,19,7,103,0,1,0,0,0,1,/[2,19,7,103,7,1,0,0,0,1,/'
+reject_changed_observation privateHandles 'accepting a second finish' 's/\[3,20,6,103,0,0,1,1,1,0,/[3,20,6,1,0,0,1,1,1,0,/'
+reject_changed_observation privateHandles 'repeating a consumed delivery' 's/\[4,21,7,103,0,1,0,0,0,1,/[4,21,7,103,7,1,0,0,0,1,/'
+reject_changed_observation privateHandles 'asking before begin' 's/\[5,21,4,103,0,0,1,1,1,0,/[5,21,4,103,4,0,1,1,1,0,/'
+reject_changed_observation privateHandles 'aliasing a decoy session' 's/\[6,21,7,103,0,2,0,0,0,1,/[6,21,7,103,0,1,0,0,0,1,/'
+reject_changed_observation privateHandles 'retaining the token after a foreign comparison' 's/\[6,21,7,103,0,2,0,0,0,1,0,0,1,0,0,0,0,/[6,21,7,103,0,2,0,0,0,1,0,0,1,0,0,0,1,/'
+reject_changed_observation privateHandles 'rejecting the original session with a spare object' 's/\[7,21,7,4,7,1,0,0,0,1,/[7,21,7,103,7,1,0,0,0,1,/'
+reject_changed_observation privateHandles 'accepting a stale same-turn view serial' 's/\[8,14,4,103,0,0,1,1,2,0,/[8,14,4,103,0,0,1,1,1,0,/'
+reject_changed_observation privateHandles 'rejecting the newest same-turn view' 's/\[9,14,4,2,4,0,1,1,1,0,/[9,14,4,103,4,0,1,1,1,0,/'
+reject_changed_observation foregroundAdmission 'claiming the command already installed a goal' 's/\[0,3,1,1,1,0,1,0,0,0,/[0,3,1,1,1,0,1,1,0,0,/'
+reject_changed_observation foregroundAdmission 'saving user text before turn admission' 's/\[0,3,2,1,1,0,1,1,1,54,0,0,/[0,3,2,1,1,0,1,1,1,54,0,1,/'
+reject_changed_observation foregroundAdmission 'losing the saved objective' 's/\[0,3,3,2,0,0,0,1,1,54,0,1,1,0,0,1,1,1,/[0,3,3,2,0,0,0,1,1,54,0,1,1,0,0,1,1,0,/'
+reject_changed_observation foregroundAdmission 'charging native retry twice' 's/\[0,3,9,5,1,0,0,1,1,54,27,2,2,1,1,/[0,3,9,5,1,0,0,1,1,54,27,2,2,1,2,/'
+reject_changed_observation foregroundAdmission 'moving budget to recheck' 's/\[1,3,4,1,1,0,1,1,1,54,0,1,1,0,0,1,1,1,1,0,0,0,0,9\]/[1,3,4,1,1,0,1,1,1,54,0,1,1,0,0,1,1,1,1,0,0,0,0,19]/'
+reject_changed_observation foregroundAdmission 'moving recheck to budget' 's/\[1,3,5,1,1,0,1,1,1,54,0,1,1,0,0,1,1,1,1,0,0,0,0,19\]/[1,3,5,1,1,0,1,1,1,54,0,1,1,0,0,1,1,1,1,0,0,0,0,9]/'
+reject_changed_observation foregroundAdmission 'omitting the pre-send model entry' 's/\[1,3,6,3,0,0,0,1,1,54,0,1,1,1,/[1,3,6,3,0,0,0,1,1,54,0,1,1,0,/'
+reject_changed_observation foregroundAdmission 'posting a rejected attempt' 's/\[1,3,7,4,503,0,0,1,0,54,0,1,1,1,0,/[1,3,7,4,503,0,0,1,0,54,0,1,1,1,1,/'
+reject_changed_observation foregroundAdmission 'hiding the rejected response' 's/\[1,3,7,4,503,0,0,1,0,54,/[1,3,7,4,200,0,0,1,0,54,/'
+reject_changed_observation foregroundAdmission 'advancing logical identity on retry' 's/\[1,3,8,4,200,0,0,1,0,54,0,1,1,1,0,1,1,1,0,0,2,1,/[1,3,8,4,200,0,0,1,0,54,0,1,1,1,0,1,1,1,0,0,2,2,/'
+reject_changed_observation foregroundAdmission 'using the previous billing stamp' 's/\[1,3,9,5,1,0,0,1,1,54,27,2,2,1,1,1,1,1,1,2,/[1,3,9,5,1,0,0,1,1,54,27,2,2,1,1,1,1,1,1,1,/'
+reject_changed_observation foregroundAdmission 'inventing a known lifetime cost' 's/\[1,3,10,1,1,0,0,1,1,54,/[1,3,10,1,1,0,1,1,1,54,/'
+reject_changed_observation foregroundAdmission 'refunding before the reminder check' 's/\[1,3,10,1,1,0,0,1,1,54,27,/[1,3,10,1,1,0,0,1,1,54,0,/'
+reject_changed_observation foregroundAdmission 'losing the reminder generation' 's/\[1,3,11,1,1,0,0,1,1,54,27,3,/[1,3,11,1,1,0,0,1,1,54,27,2,/'
+reject_changed_observation foregroundAdmission 'issuing an unbound second request' 's/\[1,3,13,3,0,0,0,1,1,54,27,3,3,2,1,1,1,1,1,1,0,0,1,/[1,3,13,3,0,0,0,1,1,54,27,3,3,2,1,1,1,1,1,1,0,0,0,/'
+reject_changed_observation foregroundAdmission 'reusing a physical attempt number' 's/\[1,3,14,4,200,0,0,1,0,54,27,3,3,2,1,1,1,1,0,1,3,/[1,3,14,4,200,0,0,1,0,54,27,3,3,2,1,1,1,1,0,1,2,/'
+reject_changed_observation foregroundAdmission 'replacing exact exhaustion with completion' 's/\[1,3,15,5,1,0,0,2,0,54,/[1,3,15,5,1,0,0,3,0,54,/'
+reject_changed_observation foregroundAdmission 'dropping the second posting' 's/\[1,3,15,5,1,0,0,2,0,54,54,4,4,2,2,/[1,3,15,5,1,0,0,2,0,54,54,4,4,2,1,/'
 # Resolve the pinned Lean executable and import paths once for all workers.
 lake env python3 controls.py "$dir"
 printf 'Conformance passed. Lean checked %s source files and %s behavior comparisons.\n' \

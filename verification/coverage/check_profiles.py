@@ -64,13 +64,13 @@ PINS = {
     'editor': 'd5677926c649254df8f52efe4375916e9a89643a1b8c577faa666a2e7f862dce',
     'external': '74d389ce1b5bcf799ccdfa0a518be2015020e0c4433ee2838ed210f3eb657116',
     'install': '4bdafd36aa5eae6000475aca2edfb5b74677f5fbbd7601bbe0ace71d21e7efac',
-    'native': 'e4535a8ccac79398da3ce1aa02af4976be942cf189352362ebcd38da413afc03',
-    'offline': 'd4518a119816e3dc2cc88a5e83cf1a56dd7b7c220eb189ab5c1204321e52bc38',
+    'native': '4818b6d0299d65c1ce04c6747ecf19eb8a74412244a699d7957b32de954d0f52',
+    'offline': '70c7a3f24a5613372186ebbc5dccbf468d9029fc38c871bcf7a9dbb50ae3a843',
     'release': 'cebfb6aba70010338eb966983878fc7500d9b49efde2098fd2ce5fd5443b292a',
-    'route': 'd8d72c205ca6a14be7a2563aa0e6d753793a5d62d52faae659e6c178e694644a',
-    'scope': '7b9725cc74006bdc061e80b9806bc9246faace0d94d9dcf5adf8d631bc688177',
-    'sigil': '83d643b5dbd0dd2de3cd7830910c890c64debb1c3e6b26f7dc2827ab86cb8715',
-    'voice': '2ad04027bec403a336e1039256b36bfac162c1e205f020bd90d84067c54db86e',
+    'route': '004ddf6c980cc0be648ffb5dfeef16588b0b2b110267becc2124eafecdf910e1',
+    'scope': 'e7048d73e6eed137bd88c056a2dbed100640f0f24455b07b0277001b9df43fa9',
+    'sigil': '06cec9e54808ed2bd6fd2e99f5d30eea134b6972f8352c8e49f5438cd4ec05e5',
+    'voice': '62fabb38d6e239ec025af6922b4d053dbe06426949b734cd1d057d250d4f573b',
 }
 
 
@@ -258,8 +258,8 @@ def probes(lines):
     # Exercise the shared stop guard and secondary-only decode and writer
     # ranges. Discard each mutated cache and read the originals again.
     source_cases = [
-        ('src/agent.rs', 1215, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
-        ('src/agent/loopback.rs', 638, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
+        ('src/agent.rs', 1224, 'goal.stopping(&turn.usage)', 'false', 'review drift: native,sigil'),
+        ('src/agent/loopback.rs', 640, 'self.grant != ToolGrant::Goal', 'true', 'review drift: sigil'),
         ('src/antigravity/wire.rs', 45, 'sync_channel::<Vec<u8>>(8)', 'sync_channel::<Vec<u8>>(1)',
          'review drift: external'),
     ]

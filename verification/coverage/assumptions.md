@@ -47,8 +47,10 @@ only a progress claim needs eventual scheduling and suitable service behavior.
 UTF-8, one header, literal tabs, no quoting. Lists are comma-separated except
 `anchors` (semicolon-separated checkout-relative `path:first-last`, inclusive,
 1-based). `-` means no direct foreground mapping or no named Rust test receipt,
-only in `foreground` or `receipts`. Each receipt is the third token of a unique
+only in `foreground` or `receipts`. Each CLI receipt is the third token of a unique
 `verification/rust-tests.txt` entry; resolve the second token for its test ID.
+The two `sigil-runtime` library receipt owners are pinned separately in
+`Suite.lean`, `ProofIndex.lean` and the coverage checks.
 Where present, join **all** matching rows in `verification/system-contracts.tsv`
 for symbol, theorem and scope limits. Other observations (`sigilLoopback`,
 `releaseGate`, `installPlan`) are separately registered by `verification/check.sh`,

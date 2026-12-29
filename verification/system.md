@@ -122,6 +122,64 @@ The [binary test](../src/agent/loopback/foreground.rs) starts a separate disposa
 
 [VisitReplay](Coder/System/VisitReplay.lean) predicts `foregroundDelivery` for six schedules per engine. All **558** ordered events are retained. The 23 columns are controller, case, ordinal, point, site, visit, frame, result, session and provider match bits, generation delta, items, starts, meter turn, calls, usage rows, goal units, reminders, status, billing relation, latest attempt, latest success and last posted attempt. Notification rows have no ledger sample. Under a 503 followed by success and one continuation, POSTs 2 and 3 are charged, not POST 1. Equality at 27 or 54 units blocks more calls. Completion on either reply stops the goal. These retry and tool cases are **finite observations**, not extensions of the text-only theorem. The observer does not expose private interpreter handles, prove failure-free tracing or make cancellation atomic with dispatch.
 
+### Admission, private handles and interpreter cutoffs
+
+**One clock, two evidence tracks.** `foregroundAdmission` reruns those six
+schedules under each controller. The [observer](../src/agent/loopback/foreground.rs)
+keeps all 558 delivery rows from these runs. It adds 134 rows at the actual
+spending decision, saved user input, logical request start, physical peer
+and posting. The extra column gives the preceding delivery ordinal (zero
+before execution); equal ticks keep capture order. The two initial cost
+checks are different: command admission precedes installation, turn admission
+precedes submission. Budget and recheck can see identical balances and still
+be separate events. A 503 precedes the accepted retry on the same logical
+turn. Only the accepted response creates a local charge. Unknown subsequent
+cost is permitted here because the fixture is uncapped.
+
+* [Admission.preserve](Coder/System/Admission.lean) links a granted ticket,
+  a synchronized ledger and any number of rejected attempts without receipts
+  to one post. `agreement` compares the whole generated admission sequence
+  for arbitrary script fuel, not arbitrary transport failures.
+* [Common.certified](Coder/System/Common.lean) checks the six pairs against
+  a shared event sequence and reconstructs each controller's raw delivery rows
+  from the shared samples and its layout. [Chronology.joined](Coder/System/Chronology.lean)
+  checks the merged order and projects both original tracks without loss.
+  Comparing only reduced rows is insufficient: `Controls.blind` exhibits a
+  change outside the common projection. The gate compares the full 16,050
+  fields. This is finite conformance, not a proof for other providers.
+
+**What the terminal observer cannot see.** [Handles](Coder/System/Handles.lean)
+derives private producers on the text path and joins the first continuation to
+one `update_goal` completion in `Completion.joint`. The second dispatch needs
+a settled ledger, sufficient room, no sampled inhibitor and an accepted
+report. `Completion.veto` keeps report acceptance but enqueues input: the
+frame remains aligned, delivery skips and neither controller has a ticket.
+Report position, session index, prepared-view serial and billing identity
+are different coordinates. A spare session must not redirect delivery; a
+second preparation can supersede a view **within the same turn**.
+
+Two isolated [library tests](../crates/sigil-runtime/src/tests.rs) run a
+scripted adapter, not the terminal peer. [PrivateReplay](Coder/System/PrivateReplay.lean)
+predicts selected relations before and after seven primitive kinds: ten
+routes, 92 samples. Six reject missing or repeated finalization, double
+delivery, send before begin, a wrong session or a stale view. A failed
+session comparison can consume the pending delivery token without calling
+the adapter. Positive controls include an unused spare object and the
+newest view. [RuntimeCut.safe_cut](Coder/System/RuntimeCut.lean) relates
+any visit allowance on the successful mixed script to a reachable ordered
+prefix of the same two-entry ledger, with no repeated stamps. `mixedRuntime`
+checks allowances 0 through 41 plus 384. At 7 and 26 the admitted parent
+fails and the denied child never receives a visit. At 38 the tool has run
+but the second post is absent. The harness does not lower the public limit.
+
+[Suite](Suite.lean) checks exact discovery and passing names for each isolated
+library owner, and one uniquely named file per stage. [The gate](check.sh)
+publishes them without replacement and tests missing and redirected owners.
+These private-port observations and the terminal receipt are **separate
+runs**. They do not establish runtime identity across processes, correctness
+of arbitrary graph rewrites, storage durability, atomic cancellation or
+compiled-Rust refinement.
+
 ### Pending inputs and terminal handoff
 
 [PendingInputs](Coder/System/PendingInputs.lean) relates an ordered list of enqueue/cancel events to actual `Session.step` executions, at every cut. Each input remains visible. The waiting visit stays exclusive and its pre-reply ledger unchanged. The two latches summarize presence, not a FIFO. There are two distinct exits:

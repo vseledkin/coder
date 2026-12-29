@@ -645,6 +645,8 @@ impl Console<'_> {
                 _ => crate::session::Delivery::Turn,
             },
         )?;
+        #[cfg(test)]
+        agent::submitted(s, prompt);
         let position = s
             .dir
             .read::<Vec<Value>>("messages.json", vec![])?

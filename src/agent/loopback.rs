@@ -529,6 +529,8 @@ impl<'a> Local<'a> {
                     Some(view) => (&view.items, &view.instructions, &[][..]),
                     None => (&s.items, &s.instructions, s.anthropic_ends.as_slice()),
                 };
+                #[cfg(test)]
+                foreground::before_request(s, &self.http, items, instructions, &self.tools);
                 let result = super::request(
                     &self.http,
                     items,

@@ -151,6 +151,8 @@ Start with one session, Full context, a local Responses fixture, no shell, one p
 
 **First acceptance trace:** 100 input tokens, 80 reported reads, 5 writes included in input and 7 output consume 27 goal units. At a 27-unit budget there is no second send. With room, two such replies consume 54 units, not two user prompts. Repeat with a spending cap that independently blocks the second send. These numbers are token units, not a price.
 
+**03.1–03.4 development evidence** | `27fed01` + [reviewed declarations and source fingerprints](verification/system-contracts.tsv) | [Admission, private handles and interpreter cutoffs](verification/system.md#admission-private-handles-and-interpreter-cutoffs): `Admission.preserve`, `Common.certified`, `Chronology.joined`, `Handles.Completion.joint`, `RuntimeCut.safe_cut` | `foreground_admission` / `foregroundAdmission` (692 rows), library `mixed_runtime` / `mixedRuntime` (43 limits), `handles::private_handles` / `privateHandles` (10 variants) | late budget, double debit, missing delivery token, stale serial, reserve without visit; `Completion.veto` rejects continuation despite an accepted report | Matched focused Rust observations on both terminal controllers and a separate scripted interpreter. Not one combined live run, arbitrary graphs, transport failure recovery or phase 02 closure. Keep the dependent items open.
+
 ## 04. Authority and information flow — after 03
 
 - [ ] **04.1** Compose workspace trust, session lock, user consent, command origin, route identity and grant lifetime in `System.Authority`. Require current authorization at observation, reservation and dispatch as appropriate. A graph, tool output, pasted text, recovered transcript or model reply cannot grant itself authority.
