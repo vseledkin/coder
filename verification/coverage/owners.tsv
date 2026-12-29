@@ -20,33 +20,33 @@ foreground	src/agent.rs::deliver_queue	Control / Session	/goal	submit queued inp
 foreground	crates/sigil-runtime/src/lib.rs::Run < \'a , \'_ >::invoke	Run	Coder Full adapter	route visits
 foreground	crates/sigil-runtime/src/lib.rs::Host < \'_ >::primitive	Host	Coder Full adapter	dispatch primitive
 foreground	crates/sigil-runtime/src/full.rs::Host < \'_ >::full_step	Host	Coder Full adapter	step Full profile
-adapter	src/transport.rs::Transport < \'a >::request	Transport	/goal	Responses request
+adapter	src/transport.rs::Transport < \'a >::request	Request credential source and retry context	Model discovery, inference and connection checks	Re-select credentials for each retry and reject changed source before delegating to attempt for supplied path, including /models, /responses, chat and Messages routes
 adapter	src/transport.rs::Transport < \'a >::chat_request	Transport	Chat Completions	issue chat request
 adapter	src/agent.rs::anthropic	Transport	Anthropic	issue messages request
-adapter	src/transport.rs::Transport < \'a >::exchange	Transport	HTTP	exchange provider messages
-adapter	src/transport/live.rs::exchange	Chain	Responses WebSocket	steer live turns
-adapter	src/transport/proxy.rs::connect	proxy connection	WebSocket proxy	connect via proxy
+adapter	src/transport.rs::Transport < \'a >::exchange	HTTP request and summary submission state	Physical provider HTTP attempt	Mark summary uncertain before send, distinguish builder or connect failure, classified rejection and reported usage, handle eligible unauthorized refresh signal or provider error and decode successful body
+adapter	src/transport/live.rs::exchange	WebSocket stream and steer reservations	Responses WebSocket	Prepare authenticated headers when supplied, connect through proxy selector, distinguish fallback and upgrade errors, send create and eligible steers, process ordered acknowledgements and continuation batches until completion or interruption
+adapter	src/transport/proxy.rs::connect	Direct TCP or proxy tunnel	WebSocket connection	Honor bypass and proxy environment; connect directly or issue CONNECT over plain or TLS proxy, check bounded headers and distinguish retryable status from successful tunnel; not service upgrade
 adapter	src/sdk/bridge.rs::invoke	Bridge	Copilot SDK	invoke subprocess adapter
-adapter	src/sdk/google.rs::Google::token	Google	Vertex AI	resolve access or reject unsupported build
+adapter	src/sdk/google.rs::Google::token	Google SDK refresh slot	Vertex token acquisition	With vertex take cached session or start fresh, run cancellable time-bounded SDK token lookup and restore slot only on success; without vertex return installation error
 adapter	src/oauth.rs::OpenAi < \'a >::exchange	OpenAi	OpenAI OAuth	exchange tokens
 adapter	src/auth/codex.rs::acquire	Codex grant	Codex	obtain authorization
 adapter	src/antigravity.rs::Agent::prompt	Agent	Antigravity	send ACP prompt
 adapter	src/acp.rs::serve	Server	ACP	serve editor requests
 adapter	src/mcp.rs::Rpc < \'a >::open	Rpc	MCP	open server transport
 adapter	src/mcp/editor.rs::Broker::start	Broker	editor MCP	start editor broker
-adapter	src/shell.rs::execute	shell child	Bash	execute command
-adapter	src/hooks.rs::invoke	hook child	hooks	invoke configured hook
-adapter	src/git.rs::run	worktree	Git	run Git subprocess
+adapter	src/shell.rs::execute	Shell child, output file and control	Tool, manual, fixture or connectivity check	Ordinary tool or manual shell applies policy and pre_bash gate; fixture and connectivity check use restricted /bin/sh with cleared base environment and skip hooks. Set session variables, spawn process group, poll output and stop conditions, attempt post_bash for ordinary path and mark matching check result
+adapter	src/hooks.rs::invoke	Lifecycle hook child and event files	Configured session or shell hook	Stage event on stdin and capture stdout and stderr in files; start separate /bin/sh -c process group with linked Git isolation, not the tool environment policy; poll exit and attempt kill on timeout or control error
+adapter	src/git.rs::run	Checkout, commit and upstream actions	Git CLI	Select status, staged or unstaged diff, commit with supplied message or push via Git wrappers and print nonempty output; not limited to worktree inspection
 adapter	src/images.rs::clipboard	clipboard	attachments	read clipboard image
 adapter	src/terminal/copy.rs::native_copy	clipboard	terminal copy	write selected text
-adapter	src/terminal/editor.rs::Screen::external_editor	Screen	terminal editor	launch external editor
+adapter	src/terminal/editor.rs::Screen::external_editor	Editor command selection	Draft or transcript editor	Prefer nonempty VISUAL then EDITOR, otherwise nano for drafts if found or vi; construct arguments and delegate interactive spawn and wait to run_external
 adapter	src/terminal/notify.rs::Screen::notify	Screen	terminal notifications	notify user
-adapter	src/coderscope.rs::open	viewer	Scope	open viewer
+adapter	src/coderscope.rs::open	Viewer focus or child launch	Scope Sessions	Request focus on existing private home window first; otherwise select executable, reject symlink root, spawn viewer and background reaper; not confirmation of display
 adapter	crates/scope-window/src/hub.rs::Address::listen	Address	Scope IPC	listen for peers
-adapter	src/terminal/voice.rs::Helper::spawn	Helper	/voice	start helper
+adapter	src/terminal/voice.rs::Helper::spawn	Voice child, diagnostic sink and event channel	Selected voice helper	Spawn with piped stdin and stdout, attempt append or create for CODER_VOICE_LOG else discard stderr, forward parseable events on reader thread and signal Exited on read end, not a checked process exit
 adapter	voice/src/audio.rs::microphone	Input	coder-voice	capture audio
 adapter	voice/src/engine.rs::<Whisper as Engine>::transcribe	Whisper	coder-voice	transcribe audio
-adapter	voice/src/download.rs::fetch	model files	coder-voice	download model
+adapter	voice/src/download.rs::fetch	Partial and final model files	Voice model or isolator download	Create parent, try ordered sources into bin.part staging path, compare digest before rename, attempt to remove mismatched partial and collect source failures; not a directory sync
 foreground	src/console.rs::Console < \'_ >::slash	Console	/goal	route slash command to goal handler
 foreground	src/session.rs::Session::user	Session	/goal	record user input
 foreground	crates/sigil-runtime/src/text.rs::execute_observed	Run / Adapter	Coder Full adapter	observe visits from text entry
@@ -1784,7 +1784,7 @@ adapter	src/hints.rs::public_message	Hint user context	Terminal input projection
 adapter	src/hints.rs::public_text	Hint text redaction	Context preparation	Replace regex-matched credential-like fragments with redaction marker, not a general secrecy guarantee
 adapter	src/hints.rs::request	Hint worker and reply channel	Preview dispatch	Clone route with low effort, spawn catalog-fit preview with cancellation and 15-second deadline and send successful answer
 adapter	src/hints.rs::suggestion	Terminal suggestion text	Preview acceptance	Trim quotes, reject invisible, long, control-bearing or command-like text and return accepted suggestion
-adapter	src/hooks.rs::environment	Hook child environment	Shell policy application	Leave null policy untouched; otherwise rebuild inherited environment by patterns, skipping BASH_ENV and filtering KEY/TOKEN/SECRET substrings when ignore_default_excludes is false, then apply explicit sets
+adapter	src/hooks.rs::environment	Ordinary tool command environment	Bash or sh policy before pre_bash	Leave null policy untouched; otherwise rebuild inheritance with pattern filters, skip inherited BASH_ENV, apply default substring exclusions when explicitly enabled, then apply explicit sets; not the separate hook process
 adapter	src/hooks.rs::finish	Session hook event	Turn completion	Invoke post_turn with status and elapsed tenths, discarding hook result
 adapter	src/hooks.rs::parse	Hook specification	Event plan parsing	Validate command string or object fields, reject empty or NUL, default timeout to 15 or clamp finite seconds to 1–120
 adapter	src/hooks.rs::reason	Hook output file	Failure reason extraction	Rewind and read up to 65536 bytes, trim lossy UTF-8 and take 1000 characters

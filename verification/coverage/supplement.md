@@ -46,3 +46,15 @@ Read the effects as boundaries, not implications:
 * `Trace::record` in `src/trace/shared.rs` invokes the send callback even when recording fails. A missing trace is not proof of no dispatch. Observe the provider boundary independently.
 
 **Evidence gap.** The 90 replay links cover 59 production keys; **1,886** have no link. The syntax visitor does not determine callees, aliasing, mutation order, generated functions or transitive effects. Review these per declaration and profile, starting with admission, physical submission, recovery and delivery. The inventory covers the local adapter entry points and explicitly classified checkout material, not arbitrary runtime servers, interpreters, provider implementations, user scripts, ignored downloads or compiler expansions. A source note cannot discharge profile support, execution, safety or implementation refinement.
+
+## Independent inventory challenge
+
+At `b8a75ee`, a separate review compared the checkout partition, Cargo targets, scripts, lexical Rust declarations and balanced configuration sites to the indexed records. It found 2,393 textual function candidates: 2,392 declarations plus one `fn main() {}` string inside a rendering test. The 216 module paths comprise 197 production and 19 test-only paths. All 55 inline module names and 119 configuration sites reconciled (33 production, 86 excluded). This cross-check is not a second compiler or a macro expansion pass.
+
+The review changed 13 adapter records and seven operation descriptions. Three counterexamples now have [permanent controls](probe.py):
+
+* [Ordinary shell dispatch](../../src/shell.rs) applies `hooks::environment` to the tool command, not the [lifecycle hook](../../src/hooks.rs). A variable set only by the tool policy need not reach the pre-hook. An empty inheritance policy for the tool does not clear the hook environment.
+* The [voice launcher](../../src/terminal/voice.rs) can create or append `CODER_VOICE_LOG` before launching the helper. Failed launch does not imply no file effect.
+* The [voice model script](../../scripts/publish-voice-model.sh) can download and stage data even when printing a plan. Only `--publish` as the first argument requests publication.
+
+All 44 inventory controls, including these reversals, failed for the expected reasons and the original passed. Review is required on drift; a pinned source note is not a proof that the described effect occurs.

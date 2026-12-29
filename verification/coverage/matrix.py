@@ -303,7 +303,7 @@ def other(rows, tracked, sources):
     operations = {
         '.github/workflows/homebrew.yml': ('Homebrew tap and prefix', 'compare formula, check fetched URL and digest in Lean, install and test'),
         '.github/workflows/licenses.yml': ('CI license and packaging workspace', 'install tools, check licenses and build distribution'),
-        '.github/workflows/release-build.yml': ('tagged Linux candidates', 'verify version, package, upload artifacts and attest, not publish'),
+        '.github/workflows/release-build.yml': ('tagged Linux candidates', 'check protected ref and version, package, extract and run candidate --version in build job, upload artifacts and separately attest without executing them in attest job; no release publication'),
         '.github/workflows/verification.yml': ('CI model and implementation jobs', 'check models, replay implementation and inspect conformance log'),
         'verification/Audit.lean': ('Lean environment', 'audit model imports, declarations, dependencies and allowed axioms'),
         'verification/CheckCatalog.lean': ('bundled and offline model data', 'verify catalog rates, capabilities and effort values'),
@@ -327,18 +327,18 @@ def other(rows, tracked, sources):
         'verification/evidence.py': ('producer workspace', 'dispatch capture workers and publish checked output sets'),
         'verification/install_probe.py': ('installation dry run', 'observe Make selection without installing packages'),
         'verification/release_evidence.py': ('disposable release fixtures', 'exercise archive and approval checks with isolated keys and simulated services'),
-        'Makefile': ('build workspace', 'dispatch builds, checks and packaging'),
+        'Makefile': ('build, install and CLI launch environment', 'dispatch builds, checks, packaging, local installs and optional live CLI actions including sign-in, trust changes, prompts and unsandboxed Bash agent modes'),
         'Formula/coder-agent.rb': ('Homebrew prefix', 'install packaged binary'),
         'coder_harbor.py': ('Harbor environment', 'run Coder agent'),
         'editors/winc/sigil/scripts/check.sh': ('Winc plugin', 'invoke Coder Sigil checker'),
         'scripts/dist.py': ('release staging', 'build and archive distribution'),
         'scripts/linux-license-tools.sh': ('Linux runner', 'install pinned license tools'),
-        'scripts/mbx-cargo': ('build environment', 'dispatch MBX'),
-        'scripts/publish-voice-model.sh': ('model release', 'publish voice model'),
-        'scripts/release_gate.py': ('release evidence', 'check draft, platform and approvals'),
+        'scripts/mbx-cargo': ('build environment', 'require mbx, refuse conflicting compiler wrappers, unset CARGO, set development job defaults and override remote and cache settings before exec'),
+        'scripts/publish-voice-model.sh': ('local model staging and remote models-v1 release', 'reuse or download model and check digest even for plan; only first argument --publish requests gh release create with asset'),
+        'scripts/release_gate.py': ('draft review and approval evidence', 'query GitHub, inspect tag and jobs, download and verify staged assets and platform evidence; review emits manifest, check also verifies detached approval; neither publishes'),
         'scripts/verify_release.py': ('archive', 'check binary and licenses'),
-        'voice/native/whisper.cmake': ('native build tree', 'prepare private source copies'),
-        'verification/catalog_evidence.py': ('catalog evidence', 'fetch public catalog data'),
+        'voice/native/whisper.cmake': ('native build tree', 'substitute checked source copies into Whisper and optional ggml-metal targets; gate first-window encoder reuse and change Metal descriptor dimensions'),
+        'verification/catalog_evidence.py': ('catalog evidence and optional linked account', 'fetch public data, optionally run authenticated Codex metadata listing under CODER_VERIFY_CODEX=1, write observations and check generated Lean source'),
     }
     for path, mode in tracked.items():
         p = Path(path)

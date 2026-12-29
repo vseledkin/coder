@@ -196,6 +196,18 @@ def exercise(directory, indexes):
     mutate('lost macro-hidden inference', 'owners.tsv',
            lambda s: '\tvoice/src/isolation/graph.rs::Network::run\t' in s,
            drop, 'missing individual source review: voice/src/isolation/graph.rs::Network::run')
+    mutate('tool environment attributed to lifecycle hook', 'owners.tsv',
+           lambda s: '\tsrc/hooks.rs::environment\t' in s,
+           lambda s: s.replace('Ordinary tool command environment', 'Hook child environment'),
+           'summary drift', *locked)
+    mutate('lost optional voice log persistence', 'owners.tsv',
+           lambda s: '\tsrc/terminal/voice.rs::Helper::spawn\t' in s,
+           lambda s: s.replace('attempt append or create for CODER_VOICE_LOG else discard stderr',
+                               'always discard stderr'), 'summary drift', *locked)
+    mutate('publication mistaken for default action', 'matrix.tsv',
+           lambda s: '\tscripts/publish-voice-model.sh\t' in s,
+           lambda s: s.replace('only first argument --publish requests', 'always request'),
+           'matrix drift', *compare)
     mutate('candidate mistaken for installed transcript', 'owners.tsv',
            lambda s: '\tsrc/compaction.rs::Measurement::validate\t' in s,
            lambda s: s.replace('Candidate transcript', 'Replacement history'), 'summary drift', *locked)
