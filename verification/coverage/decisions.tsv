@@ -2803,6 +2803,48 @@ Coder.System.Confirmation.script	L0	definition	mixed	Literal dialog inputs witho
 Coder.System.Confirmation.seed	L3	definition	mixed	Combines goal start and a metered pause to prepare a joint state, not the confirmation run.
 Coder.System.Confirmation.selection	L1	definition	mixed	Folds navigation from Keep into the current menu choice.
 Coder.System.Confirmation.witnesses	L3	theorem	mixed	Contrasts admission verdicts on the paused seed under caps and consent variations, not the completed replay.
+Coder.System.Continuation.Demo.a	L3	definition	integration	Opening replay state with supplied usage.
+Coder.System.Continuation.Demo.arrivals	L0	definition	integration	Literal ordered repeated chunks and cancellation.
+Coder.System.Continuation.Demo.b	L3	definition	integration	Graph controller settlement of the second receipt.
+Coder.System.Continuation.Demo.cap_stop	L4	theorem	integration	Isolate price equality as the only stop after this fresh run.
+Coder.System.Continuation.Demo.cfg	L0	definition	integration	Literal bounded example configuration.
+Coder.System.Continuation.Demo.chain	L4	theorem	integration	Realize two successive Full deliveries from the fresh first state.
+Coder.System.Continuation.Demo.checks	L4	theorem	integration	Fix all three observable scenarios for both engine choices.
+Coder.System.Continuation.Demo.d	L3	definition	integration	Third controller settlement at the protected price boundary.
+Coder.System.Continuation.Demo.interrupted	L4	theorem	integration	Contrast a live control with the interrupted second call, stale rejection and draft recovery.
+Coder.System.Continuation.Demo.last_ticket	L4	theorem	integration	Complete a real cancelled final-ticket call under unknown uncapped spend.
+Coder.System.Continuation.Demo.paid	L0	definition	integration	Package an already billed amount and supplied quote.
+Coder.System.Continuation.Demo.positive	L4	theorem	integration	Reach a third send with precise remaining allowance and preceding ledger.
+Coder.System.Continuation.Demo.row	L4	definition	integration	Compute typed scope, ledger, ticket, queue and controller observations end to end.
+Coder.System.Continuation.Demo.second	L1	definition	integration	Populate one canonical window from the prior call count.
+Coder.System.Continuation.Demo.third	L1	definition	integration	Populate the next host window from its predecessor.
+Coder.System.Continuation.Frozen	L3	invariant	integration	Suffix relation links session frame, two replay engines and host denials.
+Coder.System.Continuation.Issued	L3	invariant	integration	Cross-history invariant joining delivery, waiting, draft, post, spending and stopped suffix.
+Coder.System.Continuation.Prefix	L4	invariant	integration	Fresh-profile history relation fixes both replays, call ledger, goal and allowance.
+Coder.System.Continuation.available	L3	theorem	integration	Equate session permission with realizable host and settlement histories.
+Coder.System.Continuation.extend	L4	theorem	integration	Extend the fresh profile through input and settlement on both replays.
+Coder.System.Continuation.first	L3	definition	integration	Dispatch and settle the first graph replay against the session.
+Coder.System.Continuation.freeze	L3	theorem	integration	Establish the stopped frame and no productive effects for arbitrary attempts.
+Coder.System.Continuation.has_text	L0	theorem	integration	List membership and no-image identity for the encoding.
+Coder.System.Continuation.inhibitor	L2	theorem	integration	Convert a nonempty input history to a settled session denial.
+Coder.System.Continuation.input	L0	definition	integration	Project enqueue and cancel tags from events.
+Coder.System.Continuation.issue	L3	theorem	integration	Construct the relation from an actual host execution at a settled boundary.
+Coder.System.Continuation.joint	L4	theorem	integration	Derive all resources at any continuation position from a fresh submission.
+Coder.System.Continuation.keep_text	L3	theorem	integration	Relate the posted session queue to exact Draft handoff.
+Coder.System.Continuation.latch	L0	definition	integration	Map one payload or cancellation to its latch tag.
+Coder.System.Continuation.latch_denial	L2	theorem	integration	A session stop survives any input prefix.
+Coder.System.Continuation.latch_settled	L2	theorem	integration	Actual input execution retains settled reachability and prior calls.
+Coder.System.Continuation.log	L0	definition	integration	Encode submission and reminder/usage pairs.
+Coder.System.Continuation.no_note	L3	theorem	integration	Host refinement and session stop permission exclude even a partial reminder.
+Coder.System.Continuation.only_inputs	L2	theorem	integration	Characterize attempted suffixes and productive counts within Session.
+Coder.System.Continuation.play	L3	definition	integration	Execute actual selected controller and receipt replay; no host relation required here.
+Coder.System.Continuation.preempt	L3	theorem	integration	Link prior queue inputs, arbitrary attempts and absence of host dispatch.
+Coder.System.Continuation.prefix_ok	L4	theorem	integration	Establish that relation for every delivered fresh prefix.
+Coder.System.Continuation.scope	L1	theorem	integration	Exact named local offer and exclusion of any shell batch.
+Coder.System.Continuation.seed	L3	theorem	integration	Derive both opening replays from spending, activation and pending settlement.
+Coder.System.Continuation.single_user	L0	theorem	integration	Count the unique submission tag in that encoding.
+Coder.System.Continuation.text	L0	definition	integration	Filter supplied IDs into ordered text parts.
+Coder.System.Continuation.tools	L1	definition	integration	Apply the local active/no-shell offer rule.
 Coder.System.Custody.Checked	L3	invariant	mixed	Requires unique inventory identifiers and exact agreement with raw plan ownership as a fixed input invariant.
 Coder.System.Custody.Published	L1	invariant	mixed	A closed slot with the exact successful claim keeps its bytes through later writer steps, unlike mere path presence.
 Coder.System.Custody.Table	L0	definition	mixed	A list of owner and identifier pairs carries no registration or uniqueness condition.
@@ -2996,6 +3038,12 @@ Coder.System.Footprint.state	L0	definition	mixed	Projects the current session fr
 Coder.System.Footprint.ticket_read	L1	theorem	mixed	Identifies inputs sufficient for the local ticket and fresh-key decision.
 Coder.System.Footprint.untouched	L3	theorem	mixed	Lifts nonparticipant field stability through a history spanning live and recovery participants.
 Coder.System.Footprint.writes	L2	definition	mixed	Bounds permitted updates by action and commit cut across posting, reservation and recovery.
+Coder.System.ForegroundInput.Case	L0	type	integration	Encode three predetermined input schedules.
+Coder.System.ForegroundInput.abandoned	L3	theorem	integration	Compose unanswered interruption with whole-editor restoration and no late posting or ordinary follow-up.
+Coder.System.ForegroundInput.row	L4	definition	integration	Run the no-shell submission, optional receipt and draft handoff through session and goal projections.
+Coder.System.ForegroundInput.separate	L3	theorem	integration	A matching post and queued text yield a second session charge without another goal debit.
+Coder.System.ForegroundInput.signals	L0	definition	integration	Encode three predetermined input schedules.
+Coder.System.ForegroundInput.writes	L0	definition	integration	Read short-duration writes from the normalized sample on the supplied measured receipts.
 Coder.System.GoalBatch.Batch	L1	type	confirmed	Accumulator for pending goal request, launched shells, reads and rejections.
 Coder.System.GoalBatch.Call	L1	type	confirmed	Local batch instruction alphabet includes goal reads and updates, shell requests and invalid entries.
 Coder.System.GoalBatch.Closed	L3	invariant	confirmed	Maintained after a stop: the batch request is nonprogress and its goal settlement preview stays inactive.
@@ -3840,15 +3888,19 @@ Coder.System.Refresh.Valid	L3	invariant	writer	Cross-checks local view and gate 
 Coder.System.Refresh.admit	L3	theorem	writer	Requires the proper writer and a compatible disk or cache state at the refresh boundary.
 Coder.System.Refresh.changed	L1	theorem	writer	Under two successful checks and one changed revision, reduces check to reload on the same input; no peer or new ledger is constructed.
 Coder.System.Refresh.charged	L4	theorem	writer	Session profile combining refresh, contention or controller restart with saved accounting.
-Coder.System.Refresh.check	L1	definition	writer	A single local selector uses force and snapshots of checks to choose current, failure or reload without taking a refresh transition.
+Coder.System.Refresh.check	L1	definition	integration	Require both ID and working directory on the current path as well as the full record check on reload.
+Coder.System.Refresh.checked	L1	theorem	integration	Success of either branch implies both identity checks on the provided sample.
 Coder.System.Refresh.claimed	L1	definition	writer	Constructs the checking state with supplied key and descriptor evidence. It neither verifies identity nor establishes a successful lock transition.
 Coder.System.Refresh.close	L1	definition	writer	Clears gate, holder and evidence while installing a supplied disk. No release authorization or relation to a restart is checked.
 Coder.System.Refresh.compatible	L1	theorem	writer	Exact Boolean guard for the successful reload branch on one Checks record, not a contract across successive reloads.
-Coder.System.Refresh.current_iff	L1	theorem	writer	Expands the current decision into conditions on one supplied set of observations. In particular, no cache-to-disk equality follows.
+Coder.System.Refresh.current_iff	L1	theorem	integration	Characterize one fast-path decision including both identity checks. This does not prove cache coherence.
 Coder.System.Refresh.forced	L1	theorem	writer	A true force argument rules out one branch of check; no persistence of force over a retry is asserted.
 Coder.System.Refresh.forward	L3	theorem	writer	Relates refresh permissions and preservation to the underlying identity-checked writer.
+Coder.System.Refresh.inert	L1	predicate	integration	Classify a busy acquisition or an explicit denial, not all acquisition attempts.
 Coder.System.Refresh.initial	L1	definition	writer	Builds a seed state with identical caches and an idle lock. Consistency of the chosen seed is an extra machine premise.
 Coder.System.Refresh.latest	L3	theorem	writer	Requires the proper writer and a compatible disk or cache state at the refresh boundary.
+Coder.System.Refresh.mismatch	L3	theorem	integration	Join the rejected identity sample with blocked writer authority through arbitrary peer schedules before repair.
+Coder.System.Refresh.origin	L2	theorem	integration	Recover the successful refresh on a writer trace or show that the writer stayed ready throughout.
 Coder.System.Refresh.prefixes	L3	theorem	writer	Relates refresh permissions and preservation to the underlying identity-checked writer.
 Coder.System.Refresh.projection	L3	definition	writer	Relates refresh permissions and preservation to the underlying identity-checked writer.
 Coder.System.Refresh.quiet	L2	theorem	writer	A commit-free execution of this one system leaves its disk field unchanged. The statement has no peer restart or physical write correspondence.
@@ -3868,6 +3920,7 @@ Coder.System.Refresh.under_lock	L3	theorem	writer	Requires the proper writer and
 Coder.System.Refresh.until_reloaded	L2	theorem	writer	Induction on one refresh trace preserves the process force bit and excludes its commit labels in the absence of repair. It compares no independent lock history.
 Coder.System.Refresh.updated	L1	definition	writer	Local state update for an already chosen outcome. Copying the disk on reload or setting force on failure does not validate the choice or justify a commit.
 Coder.System.Refresh.witnesses	L4	theorem	writer	Session profile combining refresh, contention or controller restart with saved accounting.
+Coder.System.Refresh.writer	L3	theorem	integration	Bind every reachable commit to its descriptor, saved ledger, own successful identity checks and intervening refusals.
 Coder.System.Reservation.Action	L1	type	writer	Reservation protocol data or aliases; no simulation or preservation assertion.
 Coder.System.Reservation.Allowed	L3	predicate	writer	Relates the reservation slot and its authorization to the foreground session or pending image.
 Coder.System.Reservation.Binding	L1	type	writer	Reservation protocol data or aliases; no simulation or preservation assertion.
@@ -4058,6 +4111,28 @@ Coder.System.RewindReplay.usage	L0	definition	rewind	Synthetic tariff or measure
 Coder.System.Safe	L2	relation	second	Remove coder_invariant: this is the certificate of initialization and step preservation plus pre-state permission for one machine. Its state invariant is m.valid, not the certificate itself.
 Coder.System.Safe.dispatch	L2	theorem	second	Extracts permission for an actual step of the same reachable machine; no projection is used.
 Coder.System.Safe.reachable	L2	theorem	second	Induction from one machine's safety certificate to validity at its own reachable states.
+Coder.System.Sample.Change	L1	type	integration	Tag and execute one local change to displayed or received input.
+Coder.System.Sample.Inbox	L1	type	integration	Represents a screen queue or the two storage locations of plain input.
+Coder.System.Sample.after_reply	L3	theorem	integration	Connect a reachable send and latched inputs through settlement to exactly the allowed next host callback.
+Coder.System.Sample.apply	L1	definition	integration	Tag and execute one local change to displayed or received input.
+Coder.System.Sample.callback	L3	theorem	integration	Join the concrete inbox gate to an executable host callback and exclude repeated sends.
+Coder.System.Sample.cases	L0	definition	integration	Project one length or supply literal channel fixtures.
+Coder.System.Sample.check	L1	definition	integration	One readiness check transfers at most one item and preserves the sequence. A second check is idempotent.
+Coder.System.Sample.contents	L1	definition	integration	Projects the FIFO, pending entries first.
+Coder.System.Sample.decision	L3	theorem	integration	Relate both ticket controllers to goal state, activation room, queue contents, cancellation and spending.
+Coder.System.Sample.drain	L1	definition	integration	Implement local pending-first read and bounded iteration on a closed channel.
+Coder.System.Sample.history	L2	theorem	integration	Arbitrary checks, arrivals and screen withdrawals preserve exact ordered occurrence identity.
+Coder.System.Sample.ordered	L2	theorem	integration	Account for duplicate occurrences through a full drain, including repeated probes before the first read.
+Coder.System.Sample.pending	L0	definition	integration	Project one length or supply literal channel fixtures.
+Coder.System.Sample.read	L1	definition	integration	Implement local pending-first read and bounded iteration on a closed channel.
+Coder.System.Sample.retained	L2	theorem	integration	Account for duplicate occurrences through a full drain, including repeated probes before the first read.
+Coder.System.Sample.row	L2	definition	integration	Observe two checks, ordered EOF drain and final empty probe.
+Coder.System.Sample.sampled	L2	definition	integration	Bind the readiness result to the existing session queue latch.
+Coder.System.Sample.settled	L3	theorem	integration	Lift an inbox observation to a reachable settlement with unchanged bill and preserved inbox content.
+Coder.System.Sample.stable	L1	theorem	integration	One readiness check transfers at most one item and preserves the sequence. A second check is idempotent.
+Coder.System.Sample.update	L1	definition	integration	Implement the flat list counterpart of one inbox change.
+Coder.System.Sample.visible	L0	definition	integration	Distinguish the two inbox constructors.
+Coder.System.Sample.witnesses	L4	theorem	integration	Contrast queue, withdrawal and cancellation on the same issued first request and measured receipt.
 Coder.System.Selection.Action	L1	type	mixed	Local sum distinguishes desktop input from an indexed feed event.
 Coder.System.Selection.Aligned	L2	invariant	mixed	Desktop count, selected graph range and catalog membership must hold together across edits.
 Coder.System.Selection.Demo.Checks	L1	predicate	mixed	One proposed host transition check, not a persistent property of states.
@@ -4309,6 +4384,25 @@ Coder.System.Slice.realize	L3	theorem	confirmed	Projects every accepted and reje
 Coder.System.Slice.safe_slice	L4	theorem	first	Line 66 (integrated 68): Aggregate safety for the named foreground slice across initialization, acceptance, refusal, crash and every reopen; not merely the live-state lemma.
 Coder.System.Slice.system	L3	definition	confirmed	Assembles live session, crash and recovery behavior with their phase-specific validity and permission contracts.
 Coder.System.Slice.witnesses	L4	theorem	confirmed	Runs the initialized foreground submission through normal closure and alternative crash cuts with repeated reopen and refusal.
+Coder.System.Stale.Identity	L1	type	integration	Represent the two fields checked on refresh separately from file revision.
+Coder.System.Stale.Record	L1	type	integration	Represent the two fields checked on refresh separately from file revision.
+Coder.System.Stale.cap	L0	definition	integration	Literal test cap, previous identity and optional replacements.
+Coder.System.Stale.enter	L3	definition	integration	Gate the lifecycle command and ledger transition on real refresh decisions for both identity fields.
+Coder.System.Stale.fast_path	L2	theorem	integration	Decide the guarded branch on the modeled samples including an unchanged file revision.
+Coder.System.Stale.guard	L3	theorem	integration	Gate the lifecycle command and ledger transition on real refresh decisions for both identity fields.
+Coder.System.Stale.obsolete	L3	theorem	integration	Combine peer edit retirement with stale callback rejection on every subsequent accounted history.
+Coder.System.Stale.old	L0	definition	integration	Literal test cap, previous identity and optional replacements.
+Coder.System.Stale.outcome	L2	theorem	integration	Decide the guarded branch on the modeled samples including an unchanged file revision.
+Coder.System.Stale.play	L3	definition	integration	Follow a guarded resume through progress and completion on the accounted goal machine.
+Coder.System.Stale.prior	L3	definition	integration	Execute or describe the priced pause with optional peer edit against the accounted lifecycle.
+Coder.System.Stale.record	L0	definition	integration	Literal test cap, previous identity and optional replacements.
+Coder.System.Stale.request	L1	definition	integration	Build the explicit resume proposal under a supplied cap.
+Coder.System.Stale.resume	L3	theorem	integration	Characterize authorized resume on the selected goal, ledger, identity and room and preserve that ledger.
+Coder.System.Stale.row	L4	definition	integration	Produce the terminal profile observations from idle, identity challenge and explicit resume through an optional reminder.
+Coder.System.Stale.sample	L1	definition	integration	Project two saved records to a revision observation and both identity flags.
+Coder.System.Stale.seed	L3	definition	integration	Execute or describe the priced pause with optional peer edit against the accounted lifecycle.
+Coder.System.Stale.snapshot	L0	definition	integration	Encode supplied goal and bill fields without authorizing a command.
+Coder.System.Stale.witnesses	L4	theorem	integration	Reach both paused histories and contrast an admitted continuation with two separate stale refusals.
 Coder.System.SummaryAttempts.Accounted	L3	invariant	confirmed	Maintains the repaired durable boundary for one stamp, reconciling retry class, log, meter delta and unknown spending.
 Coder.System.SummaryAttempts.Cut	L0	type	second	Names four interruption positions but does not encode the transitions taken at them.
 Coder.System.SummaryAttempts.Disk	L1	type	second	State container for summary metadata, receipts and counters. The type does not enforce any accounting relationship.
@@ -5164,6 +5258,7 @@ Coder.cacheChoices	L1	definition	uniform	Exports the single-step rewrite cases r
 Coder.cachePrices	L3	definition	uniform	Exercises pricing and quote fallback through accounting publication and capped spending, not just rate arithmetic.
 Coder.cacheWire	L1	definition	uniform	Exports the forecast evidence rows without a transport or provider execution.
 Coder.catalogRates	L0	definition	uniform	Checks signs of optional rate vectors and encodes approval as one bit per sample.
+Coder.channelSample	L2	definition	integration	Encode five closed-channel scripts; no terminal or model calls.
 Coder.checkpointReplay	L3	definition	uniform	Exports the combined cache simulation and provider charge comparison without a product run.
 Coder.choicePackets	L1	definition	uniform	Enumerates small index packets through the primary selection rule including malformed cases.
 Coder.choices	L2	definition	uniform	Threads explicit model or effort choice after a flag override through submit and saved settings.
@@ -5201,6 +5296,7 @@ Coder.fixtureOrder	L0	definition	uniform	Repeats a fixed identifier sequence thr
 Coder.folderTrust	L1	definition	uniform	Updates a single workspace approval and compares lookups for exact and whitespace-distinct keys.
 Coder.followups	L3	definition	uniform	Combines spending admission and agent status with dispatch, resumed budget and restored prompts.
 Coder.foregroundDelivery	L4	definition	mixed	Collects the complete native and graph foreground histories for the six specified schedules.
+Coder.foregroundInput	L4	definition	integration	Evaluate both no-shell controllers through interruption or queued follow-up with a supplied bill.
 Coder.forkBilling	L2	definition	uniform	Folds pending and replayed receipts through duplicate suppression and report time filtering.
 Coder.frameWrites	L2	definition	uniform	Accumulates requested and actual writes, cells and time across repeated frames and cursor changes.
 Coder.framing	L1	definition	uniform	Reassembles one line at selected cut positions with a bounded interchunk wait.
@@ -5406,6 +5502,7 @@ Coder.sourceTrust	L1	definition	uniform	Selects a catalog source and stale indic
 Coder.spending	L1	definition	uniform	Predicts one submission and admission verdict per cap and spend case, not three independent clients.
 Coder.spendingData	L1	definition	uniform	Applies the local cost gate to supplied missing or intact totals with fixed malformed-input rows.
 Coder.splitReports	L0	definition	uniform	Rejoins each split wire and drops its known length before projecting keys and supplied replies, not decoding them.
+Coder.staleGoalSession	L4	definition	integration	Observe both terminal controllers with and without a real peer edit in six scenarios each.
 Coder.startup	L2	definition	uniform	Carries the busy or invalid opening verdict or successful admission into the startup disk and diagnostic effects.
 Coder.steering	L2	definition	uniform	Follows send, acknowledgment and continuation histories into retained batches and returned queue items.
 Coder.streamCache	L2	definition	uniform	Tracks reuse and invalidation across content growth, width and rendering identity changes.

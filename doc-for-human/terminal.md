@@ -68,6 +68,12 @@ use `/goal resume`. A fork does not inherit an active run. A blocked run can
 be retried after the obstacle is removed. The model should report `blocked`
 only after the same obstacle persists through three consecutive goal turns.
 
+If another terminal edits the goal while yours is idle, `/goal resume` uses
+the updated objective. A title change alone is fine. If the saved session ID
+or working directory changed, Coder stops with `Session identity changed`
+before sending your prompt. Check the session and working directory, then
+reopen the intended session and inspect `/goal` before resuming.
+
 After an interruption, check `/goal` before resuming. A saved tool result
 can say “complete” even if Coder stopped before saving the goal status.
 In that case the goal can reopen paused, with that reply’s usage counted.

@@ -1,5 +1,5 @@
 # commands (semicolon-separated)	human guide#section	rust owner	related theorem or gap	visual
-/goal	terminal#work-toward-a-goal	src/console/goal.rs	System.Session.engines_agree	image
+/goal	terminal#work-toward-a-goal	src/console/goal.rs	System.Stale.resume	image
 /coderscope;coder coderscope	coder-scope#open-sessions	src/coderscope.rs	ScopeAttach.sessions_only	image
 --scope	coder-scope#watch-a-terminal-chat	src/coderscope/terminal.rs	System.Observe.equivalent	image
 /diff	git#review-changes	src/snapshots/diff.rs	gap	image

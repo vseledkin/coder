@@ -112,6 +112,14 @@ impl Session {
             .all(|key| saved.get(key) == self.record.config.get(key))
         {
             let info = session_json(&self.dir, "session.json", Value::Null)?;
+            // A rename need not force a reload, so revision excludes session.json.
+            // Check its identity even when the other files are unchanged.
+            ensure!(
+                info["id"].as_str() == Some(self.record.id.as_str())
+                    && info["cwd"].as_str().map(std::path::Path::new)
+                        == Some(self.record.cwd.as_path()),
+                "Session identity changed"
+            );
             if let Some(title) = info["title"].as_str() {
                 self.record.title = title.to_owned();
             }

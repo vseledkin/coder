@@ -529,6 +529,74 @@ Start **after** a fresh goal submission. The run, workspace, objective version, 
 
 In `goal::lock_identity` an idle terminal retains its open descriptor. A second regular file either replaces the lock in the same disposable directory or the lock stays intact. Both probes are free before submission. Replacement with the directory still present gives an error, **not** busy or session reset: no POST, journal change or debit. The control resumes with 73 units remaining, then completes at 54 used. [LockReplay](Coder/System/LockReplay.lean) predicts four rows in `lockIdentity.json`: controller, identity change, free and draft barriers; exit and three diagnostics; session and three file-preservation flags; added user rows, model rows and POSTs; remaining units, held and released probes, completion; final ledger as above. File identity, modification times, diagnostics, terminal restoration and the pre-submit barrier are Rust assertions or fixture conditions, not Lean filesystem semantics. Validation is sampled; the proof does not protect against a subsequent pathname swap, deletion/reset or distributed locking.
 
+### Identity at idle resume
+
+A title rename does not require a reload. `session.json` therefore isn't a
+revision input. It also contains the local session ID and working directory.
+The old fast path read the title without checking that pair. A regression on
+`1da7f02` with only a changed ID reached the provider in native mode. Now
+`Session::refresh` checks both fields before accepting the title, just as the
+full reload checks the decoded record. Directory equality is Rust path equality,
+not a guarantee about a symlink target or a comparison of directory contents.
+
+[Refresh](Coder/System/Refresh.lean) proves `checked` on **both** successful
+outcomes. `writer` locates the current holder's own successful check before a
+commit; only inert actions such as busy attempts may intervene. `mismatch`
+excludes commits by the failed terminal until it reloads, even across peer
+activity. [Stale](Coder/System/Stale.lean) derives both comparisons from the
+records. `resume` requires the matching pair, an admissible ledger and a goal
+with room to restart; it keeps the refreshed objective, budget, usage and meter.
+`obsolete` separately rejects a prior objective version's reply after a saved
+edit and any subsequent modeled history. The version is not a file revision.
+
+`goal::stale_goal_session` holds an idle draft, with or without another
+terminal editing the objective. It changes neither field, only the ID, or only
+the working directory under the original lock. Both controllers must refuse a
+mismatch with the specific diagnostic, no POST, unchanged files and no debit.
+The four admitted histories send the selected objective as user input (73 units
+left), then a developer reminder (46 left), completing at 81 units, three calls
+and six billed cents. `staleGoalSession` records 12 × 37 fields including
+revision and identity changes, exit, file and journal effects, prompt roles,
+offers and before/after ledgers. Raw identifiers and prompts stay local.
+Assume stable samples, coherent cached state and successful other checks. This
+does not prove that an arbitrary external rewrite is detected after validation.
+
+### Foreground input and continuation
+
+[Sample](Coder/System/Sample.lean) distinguishes visible screen lines from
+pending text followed by a plain input channel. Repeated checks preserve the
+ordered sequence, including duplicates; a screen withdrawal **before** sampling
+can remove an inhibitor. `after_reply` joins an issued request, matching post,
+ordered input changes and the host execution. A successful callback exists
+exactly for an active settled goal, remaining tickets, no latched cancellation
+or enqueue, an empty sampled queue and a permitted protected total. `callback`
+requires finalization → delivery → fresh begin → ask, exactly once, and rules
+out another send until settlement. This is not atomic with network I/O.
+
+[Continuation](Coder/System/Continuation.lean) starts at submission. `joint`
+selects a continuation in an arbitrary reachable chain; `extend` relates
+intervening input to the no-input replay. The `Prefix`, `Issued` and `Frozen`
+invariants track the sole user submission, fixed no-shell offers, objective,
+remaining allowance, ordered bill and the stopped suffix. `keep_text` keeps
+the same text in the editor or the ordinary handoff. A matching pending debit
+can still post. [ForegroundInput](Coder/System/ForegroundInput.lean) separates
+that case from abandoning a request **without** a reply. That exit parks the
+goal, rejects late posts and adds no local charge; it says nothing about remote
+cost. An accepted reply missing usage instead leaves an incomplete ledger entry.
+
+* `control::channel_sample` checks five closed-channel histories: two probes,
+  pending length, FIFO drain and EOF. No concurrent producer or TUI is inferred.
+* `goal::foreground_input` uses six no-shell PTY histories across native and
+  Sigil. Hold the first POST, then cancel, queue and answer, or queue and cancel.
+  Cancellation restores any queued draft for editing. A separate user turn
+  leaves the paused goal at 27 units but brings the session to 112 input,
+  84 reads, 7 writes, 10 output and three supplied cents across two calls.
+* The separate Bash-enabled `goal::pending_goal_input` also checks the exact
+  developer meter between the first answer and queued user text. Its 100-token
+  context is the input, not input plus output. The ordinary turn retains Bash,
+  not the goal tools. Neither fixture proves revocation, arbitrary arrivals,
+  mid-turn steering, attachments, upstream cancellation or transport fairness.
+
 ### Refreshing a held session after a peer reconnect
 
 [Refresh](Coder/System/Refresh.lean) separates holding the descriptor from being ready to submit. Each terminal has its own cached ledger. `Valid` requires a ready owner's cache to match the current disk and the grant to match the holder. `latest` checks this before commit; `refused` blocks work on failure, and `until_reloaded` excludes that terminal’s commits through arbitrary peer activity before successful reload. Configuration repair forces reload even if a later revision looks unchanged. The `Current` fast path **assumes** cache coherence: the Rust metadata checks are not a comparison of all ledger bytes. This model covers a settled ledger, not writes performed by recovery inside `open_locked`.

@@ -522,3 +522,56 @@ impl Control {
         self.check()
     }
 }
+
+#[test]
+fn channel_sample() {
+    let cases: &[(&[u64], &[u64])] = &[
+        (&[], &[]),
+        (&[], &[7, 9]),
+        (&[4, 5], &[7, 9]),
+        (&[], &[7, 7, 9]),
+        (&[4], &[]),
+    ];
+    let mut rows = Vec::new();
+    for (case, &(pending, channel)) in cases.iter().enumerate() {
+        let mut control = Control::base(Arc::new(AtomicBool::new(false)));
+        let (tx, rx) = mpsc::channel();
+        control.input = Some(rx);
+        control
+            .pending
+            .get_mut()
+            .extend(pending.iter().map(|n| Input::from(n.to_string())));
+        for n in channel {
+            tx.send(Input::from(n.to_string())).unwrap();
+        }
+        drop(tx);
+
+        let mut row = vec![case as u64];
+        let buffered = pending.len().max(usize::from(!channel.is_empty()));
+        for _ in 0..2 {
+            let waiting = control.goal_waiting();
+            let len = control.pending.borrow().len();
+            assert_eq!((waiting, len), (buffered != 0, buffered));
+            row.extend([u64::from(waiting), len as u64]);
+        }
+        // Bound the drain by the supplied occurrences, including duplicates.
+        for (i, expected) in pending.iter().chain(channel).enumerate() {
+            let mut polls = 0;
+            let input = control.line_with(|| polls += 1).expect("early EOF");
+            assert_eq!(polls, usize::from(i >= buffered));
+            assert_eq!(
+                control.pending.borrow().len(),
+                buffered.saturating_sub(i + 1)
+            );
+            assert_eq!(input.text, expected.to_string());
+            row.push(input.text.parse::<u64>().unwrap());
+        }
+        assert_eq!(control.line(), None);
+        let waiting = control.goal_waiting();
+        let len = control.pending.borrow().len();
+        assert_eq!((waiting, len), (false, 0));
+        row.extend([u64::from(waiting), len as u64]);
+        rows.push(row);
+    }
+    crate::receipts::observe("channelSample.json", &rows);
+}

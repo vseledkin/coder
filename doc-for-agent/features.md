@@ -9,13 +9,17 @@ From the repository root, with [the project tools](build-acceleration.md):
 ```sh
 rg -F '/goal' verification/features.tsv
 make proof-index
-rg -F 'Coder.System.Session.engines_agree' target/verification/proof-index.tsv
+rg -F 'Coder.System.Stale.resume' target/verification/proof-index.tsv
 ```
 
 The map gives the human section, Rust file, related theorem and visual decision.
 `terminal#work-toward-a-goal` means [this exact section](../doc-for-human/terminal.md#work-toward-a-goal).
 `gap` means no related proof is claimed. A nearby theorem is not evidence for
 an unrelated behavior. Read the statement and its assumptions before editing.
+
+For `/goal`, check [resume identity](../verification/system.md#identity-at-idle-resume)
+separately from `System.Session.engines_agree`. Test both an identity-only edit
+and a peer edit that forces reload; the latter can hide a stale fast path.
 
 ## Change checklist
 

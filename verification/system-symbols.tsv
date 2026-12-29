@@ -932,6 +932,7 @@ src/control.rs::Control::task	-	3ae973b457f791b3bb11fe13d8276fd867df78962245d63f
 src/control.rs::Control::unreserve	-	99516c62c79e98946417a36a34c3fe9c50adc5ef301da8815f3e651128d8bff6
 src/control.rs::Control::wait	-	7d5710bceef72fdc7fc1a9dc83b819ca658fafe8f9b4915303b1420fc9229884
 src/control.rs::Manual::start	-	0e57678264ae3ffc19cae08f115d841eea7bc1334c0c009caf1bd5bac6ea7be0
+src/control.rs::channel_sample	test	91c3b18074a81c35b4ab1dbec43ab7bff5a5b2639f13a91ffc90798a38d5d921
 src/control.rs::full_screen	-	e411417c3f1ae6674e9184f0f00dbc8df607d9238d1cd27d93ab9d24d58fb5d7
 src/control/retries.rs::configure	-	54623b527eccd323f673b7c91251d09bb68088929e3ad0089f95140073ed18b8
 src/control/retries.rs::count	-	5fea5c92da0fec4426cd65d0629f389ed65c6376df855c20cb7b5eb571792edf
@@ -1421,7 +1422,7 @@ src/session/rewind.rs::Session::rewind_points	-	d0dcd31a7fa41ffbf38eba99e463ebec
 src/session/rewind.rs::Session::rewind_target	-	b4556f6fe180e71c6a50d45c84f7ff84b6eeffb5ac062387aa2b3d53b58f4566
 src/session/shared.rs::Session::idle	-	4462f70e0f5b5ce6d748ed3b33a5b03dc8ce9b28afb6315c4af8b465cd78139e
 src/session/shared.rs::Session::reclaim	-	1ece92a02c84be9ce3d46d1339917d652db93d8875909a1706d045f45f644b15
-src/session/shared.rs::Session::refresh	-	c9edaa06300b503a12c430130c0447175e257c9ffc6b8c5e9a327115f1bb531d
+src/session/shared.rs::Session::refresh	-	a942af0b50f05f67bbab45e4fc4d14328abbd2a0a48dbd3055e3713672a20269
 src/session/shared.rs::Session::suggest_title	-	404c1f113800a7c8bbed4d97fab68bd492d23a927933ccedea94894a08b200e5
 src/session/shared.rs::revision	-	7b83d70fbab42af1c96dcf717c4b6135debeea469775feceb850771945781967
 src/session/shared.rs::saved_config	-	255a5c87f18b99b915505bde8fa986b8476338d061dabe3a38c0803e621a0a41

@@ -50,7 +50,8 @@ open GoalResume
       | some false => reload x
       | some true =>
         if (x.temporaryModel || x.window) && x.settings then
-          if x.titleRead then .current else .failed
+          if !x.titleRead then .failed
+          else if x.sameId && x.sameCwd then .current else .incompatible
         else reload x
 
 @[coder_level 1] theorem compatible (x : Checks) : reload x = .reloaded ↔
@@ -63,10 +64,12 @@ open GoalResume
 
 @[coder_level 1] theorem current_iff (force : Bool) (x : Checks) : check force x = .current ↔
     x.sessionAndDirs ∧ x.config ∧ force = false ∧ x.before ∧ x.revision = some true ∧
-    x.prompt = some true ∧ (x.temporaryModel ∨ x.window) ∧ x.settings ∧ x.titleRead := by
+    x.prompt = some true ∧ (x.temporaryModel ∨ x.window) ∧ x.settings ∧ x.titleRead ∧
+    x.sameId ∧ x.sameCwd := by
   have never : reload x ≠ .current := by simp [reload]; grind
   simp [check]
-  split <;> grind
+  repeat' split
+  all_goals grind
 
 @[coder_level 1] theorem changed (force : Bool) (x : Checks) (ok : x.sessionAndDirs ∧ x.config)
     (different : x.revision = some false) : check force x = reload x := by
@@ -462,5 +465,90 @@ theorem repair {s : State} (w : Lease.Writer) (held : s.lock.core.held = some w)
     have old : (wait.localView mine.process).saved.state.goal.used = 27 := by cases graph <;> rfl
     have now : wait.lock.core.disk.state.goal.used = 54 := by cases graph <;> rfl
     exact (by decide : (27 : Nat) ≠ 54) (old.symm.trans (eq.trans now))
+
+end Coder.System.Refresh
+
+namespace Coder.System.Refresh
+open GoalResume
+
+-- Configuration and I/O errors have priority. Even if a mismatched
+-- identity does not surface as .incompatible, it cannot authorize use.
+@[coder_level 1] theorem checked (force : Bool) (x : Checks)
+    (ok : check force x = .current ∨ check force x = .reloaded) : x.sameId ∧ x.sameCwd := by
+  rcases ok with fast | slow
+  · have h := (current_iff force x).mp fast
+    grind
+  · have full : reload x = .reloaded := by
+      unfold check at slow
+      split at slow <;> grind
+    have h := (compatible x).mp full
+    exact ⟨h.2.1,h.2.2.1⟩
+
+variable {fd : LockIdentity.Identity} {c : Session.Config} {seed : Saved}
+
+-- Read the history backwards from a ready writer. A successful refresh
+-- must occur in it, unless this very key was ready throughout. In either
+-- case, the suffix contains no writer or release by anyone.
+@[coder_level 1] def inert : Event → Prop
+  | .reclaim _ _ (.lease .busy) | .denied .. => True
+  | _ => False
+
+@[coder_level 2] theorem origin {s t xs k} (valid : Valid fd c s) (run : Trace fd c seed s xs t)
+    (ready : t.gate = .ready k) :
+    (s.gate = .ready k ∧ s = t ∧ ∀ a ∈ xs, inert a) ∨
+    ∃ pre post x o, xs = pre ++ .refresh k x o :: post ∧ (o = .current ∨ o = .reloaded) ∧
+      x.sameId ∧ x.sameCwd ∧ ∀ a ∈ post, inert a := by
+  induction run with
+  | nil => exact .inl ⟨ready,rfl,by simp⟩
+  | @cons s a u xs t hit _ ih =>
+    have good := ((safe fd c seed).transition _ _ _ valid hit).2
+    rcases ih good ready with ⟨r,rfl,rest⟩ | ⟨pre,post,x,o,rfl,ok⟩
+    · change Step fd c s a u at hit
+      cases hit with
+      | miss h =>
+        have owner : s.lock.core.held.map Lease.Writer.key = some k := by rw [← valid.2.1,r]; rfl
+        obtain ⟨w,held,_⟩ := Option.map_eq_some_iff.mp owner
+        simp [LockIdentity.apply,held] at h
+        subst_vars
+        exact .inl ⟨r,rfl,by simpa [inert]⟩
+      | denied => exact .inl ⟨r,rfl,by simpa [inert]⟩
+      | @refresh j x waiting coh =>
+        have ok : j = k ∧ (check (s.localView j.process).force x = .current ∨
+            check (s.localView j.process).force x = .reloaded) := by
+          cases h : check (s.localView j.process).force x <;>
+            simp [h,updated,State.put] at r ⊢ <;> assumption
+        have eq := ok.1
+        subst k
+        have h := checked _ _ ok.2
+        exact .inr ⟨[],xs,x,_,rfl,ok.2,h.1,h.2,rest⟩
+      | take | release | commit => cases r
+    · exact .inr ⟨a :: pre,post,x,o,rfl,ok⟩
+
+@[coder_level 3] theorem writer {s t xs k e} (init : Consistent c seed)
+    (run : Trace fd c seed (initial seed) xs s) (post : Step fd c s (.commit k e) t) :
+    s.lock.evidence = some (k,fd) ∧ (s.localView k.process).saved = s.lock.core.disk ∧
+    t.lock.core.disk = restart c s.lock.core.disk e ∧
+    ∃ pre tail x o, xs = pre ++ .refresh k x o :: tail ∧ (o = .current ∨ o = .reloaded) ∧
+      x.sameId ∧ x.sameCwd ∧ ∀ a ∈ tail, inert a := by
+  have reach := run.reachable (.start ⟨rfl,init⟩)
+  obtain ⟨ready,proof,disk,paid,_⟩ := latest fd c ((safe fd c seed).reachable reach) post
+  rw [disk] at paid
+  refine ⟨proof,disk,paid,?_⟩
+  exact (origin ((safe fd c seed).initial _ ⟨rfl,init⟩) run ready).resolve_left (by simp [initial])
+
+@[coder_level 3] theorem mismatch {s t u xs k x o} (valid : Valid fd c s)
+    (hit : Step fd c s (.refresh k x o) t) (bad : x.sameId = false ∨ x.sameCwd = false)
+    (run : Trace fd c seed t xs u) (noReload : ∀ a ∈ xs, ¬ a.repairs k.process) :
+    t.lock = s.lock ∧ t.gate = .blocked k ∧ (u.localView k.process).force = true ∧
+    ∀ a ∈ xs, ¬ a.writes k.process := by
+  have neither : o ≠ .current ∧ o ≠ .reloaded := by
+    cases hit with
+    | refresh =>
+      apply not_or.mp
+      intro ok
+      obtain ⟨a,b⟩ := checked _ _ ok
+      grind
+  obtain ⟨same,stop,_,force,_⟩ := refused fd c hit neither
+  exact ⟨same,stop,until_reloaded fd c seed ((safe fd c seed).transition _ _ _ valid hit).2 force run noReload⟩
 
 end Coder.System.Refresh

@@ -153,6 +153,18 @@ private def requiredBindings : List (String × String × String × String) := [
   ("crates/scope-window/src/lib.rs::Lease::open", "-", "System.Focus.window", "windowFocus"),
   ("crates/scope-window/src/lib.rs::Lease::requested", "-", "System.Focus.coalesced", "windowFocus"),
   ("crates/scope-window/src/lib.rs::Lease::acquire", "-", "System.Focus.resample", "windowFocus"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.Stale.fast_path", "staleGoalSession"),
+  ("src/console/goal.rs::Console < \\'_ >::goal", "-", "System.Stale.resume", "staleGoalSession"),
+  ("src/session.rs::Session::record_input", "-", "System.Stale.guard", "staleGoalSession"),
+  ("src/session.rs::Session::reminder", "-", "System.Turns.reminder", "staleGoalSession"),
+  ("src/control.rs::Control::goal_waiting", "-", "System.Sample.stable", "channelSample"),
+  ("src/control.rs::Control::line_with", "-", "System.Sample.ordered", "channelSample"),
+  ("src/control.rs::Control::line", "-", "System.Sample.retained", "channelSample"),
+  ("src/session.rs::Session::stopped", "-", "System.ForegroundInput.abandoned", "foregroundInput"),
+  ("src/session.rs::Session::account", "-", "System.ForegroundInput.separate", "foregroundInput"),
+  ("src/agent.rs::continue_goal", "-", "System.Sample.after_reply", "foregroundInput"),
+  ("src/control.rs::Control::goal_waiting", "-", "System.Sample.decision", "foregroundInput"),
+  ("src/session.rs::Session::record_input", "-", "System.Continuation.keep_text", "foregroundInput"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

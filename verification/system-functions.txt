@@ -80,7 +80,7 @@ src/console/bash.rs fingerprint grant resolve tools
 src/console/goal.rs goal replace save show
 src/console/live.rs new run supported
 src/console/rewind.rs age label overwrite rewind undo
-src/control.rs base begin build can_steer cancellable check complete configure continue_response delta detached discard_stream finish_text fixture_notes full_screen goal_waiting line line_with new partial policy preview queue reserve reset_stream set_bash start steering stopping task unreserve wait
+src/control.rs base begin build can_steer cancellable channel_sample check complete configure continue_response delta detached discard_stream finish_text fixture_notes full_screen goal_waiting line line_with new partial policy preview queue reserve reset_stream set_bash start steering stopping task unreserve wait
 src/control/retries.rs configure count number
 src/conversion.rs anthropic call_id chat convert expand image image_detail_and_missing_image_notes_survive_chat_conversion is_result nested_tool_media_follows_the_result_and_preserves_next_user_offset normalized_id parallel_calls_and_inline_images_survive_all_six_directions parts plain portable_response response_images result_images text
 src/conversion/continuity.rs a_summary_and_tool_history_must_survive_switching_and_returning carries context fragments preserved
