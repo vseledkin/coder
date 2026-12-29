@@ -731,3 +731,4 @@ core goal::goal_lifecycle goalLifecycle
 core goal::goal_blocker goalBlocker
 core goal::goal_confirmation goalConfirmation
 core goal::goal_window_unknown goalWindowUnknown
+core goal::goal_summary_active goalSummaryActive

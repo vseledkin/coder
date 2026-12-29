@@ -12,7 +12,7 @@ UTF-8, header, literal tabs, one resource partition per line. Split list fields 
 
 [Joint edges](joint.tsv) pairs individual producer decisions with downstream effects or refusals. Each row specifies the model hypotheses, theorem(s), exact Rust test and receipt, and residual gap. [The checker](boundaries.py) requires the declarations and ordered receipt owner to belong to that resource and pins the reviewed associations. Membership does not prove that two projections agree. For example, `providerSwitch` changes credentials **between** requests, not in a retry, and `sigilEditorHook` joins a refusal to a skipped write, not arbitrary subprocess behavior. The editor's busy control does not establish terminal writer epochs.
 
-These 33 mappings include Scope closure, delivery and headless execution, and the direct-route change after peer reconnect. Nine still lack a paired **core** theorem in the map: snapshot, offline, fixture, trial, harbor, candidate, installed, evidence and desktop. Standalone Python and benchmark captures must be reviewed on their own terms; do not substitute a similar core name. Other mapped resources also have open edges.
+These 34 mappings include Scope closure, delivery and headless execution, and the direct-route change after peer reconnect. Nine still lack a paired **core** theorem in the map: snapshot, offline, fixture, trial, harbor, candidate, installed, evidence and desktop. Standalone Python and benchmark captures must be reviewed on their own terms; do not substitute a similar core name. Other mapped resources also have open edges.
 
 ## Joint witnesses to inspect
 
@@ -33,6 +33,8 @@ Lean filenames below are relative to `verification/Coder/System/`. The `witnesse
 
 4. **Restart isolation.** `GoalResume.witnesses` and `goal_handoff` cover one interrupted owner. `RestartIsolation.two_owners`, `preserved`, `capped_denial` and `witnesses` cover the product. Compare the **observed** schedule (fixed controller and model, not every variation in the theorem example) with `src/agent/tool_cut/goal.rs::restart_isolation`. A is unpriced at Recorded; B priced at Debited. Reopen both, then probe A capped (deny), B capped (allow), A uncapped (allow), B capped (allow), A capped (deny). Compare both owners after reopen and every probe: calls, goal units, usage rows, known flag and subtotal. Check peer bytes, stamp uniqueness and absent peer requests in Rust, not just the projected integers. This rules out blanket denial on these histories, not shared-root races.
 5. **Summary ambiguity.** `SummaryAttempts.witnesses` / `summaryAttempts` and `SummaryGoal.witnesses` / `summaryGoalRecovery` cover separate slices. Summary intent is persisted **before** transport. An unresolved submission can produce an uncertain charge and hash suppression, unlike the unanswered main POST above. `SummaryGoal.reconcile` and `repeated_open` distinguish active budgeted, already paused and unbudgeted goals. No simultaneous tool tail is assumed there.
+
+6. **Automatic summary and redispatch.** [The live goal fixture](../system.md#automatic-summary-during-a-live-goal) joins a held summary submission, charged context replacement and the next guard. In `goalSummaryActive` a `model_call` preparation can end in a grant error **without** transport. The summary debit survives in either controller. `SummaryBatch.splice` requires the suffix to be admitted against that changed state.
 
 ## Cycles requiring joint induction
 

@@ -231,7 +231,7 @@ def contracts(verification, indexes, sources):
 
 # No fallback to module-level attribution after the declaration review.
 # A new production file in a completed subtree requires its own owners too.
-REVIEWED = re.compile(r'^(?:src/(?:agent|console|control|goal|program)(?:\.rs$|/)|'
+REVIEWED = re.compile(r'^(?:src/(?:agent|compaction|console|control|goal|history|program|session|usage)(?:\.rs$|/)|'
                       r'crates/(?:coder-scope|scope-window)/|voice/)')
 
 

@@ -253,6 +253,64 @@ nonstreaming replies, supplied provider charges and nonsaturating arithmetic.
 No general HTTP retry grouping, provider truth, durable intermediate image,
 concurrent edits, transport abandonment or implementation-wide refinement.
 
+### Automatic summary during a live goal
+
+The reminder is not an authorization. In the 124-unit fixture the first reply
+uses 27 units, so the reminder says **97 remaining**. Automatic compaction
+then consumes 96. The next main request sees the original reminder but the
+ledger admits it with **one** unit left. Its 34-unit completion reply takes
+the goal to 157 and the budget stop takes precedence. At a budget of 300 the
+same sequence completes.
+
+| Budget | Main / summary POSTs | Final goal | Native | Borrowed Sigil |
+|---|---|---|---|---|
+| 123 | 1 / 1 | budget limited, 123 | stops before preparing | prepares, then rejects changed grant |
+| 124 | 2 / 1 | budget limited, 157 | second reply charged | second reply charged |
+| 300 | 2 / 1 | complete, 157 | second reply charged | second reply charged |
+
+At equality, Sigil logs a second `model_call` preparation and exits with
+`LoopbackFailure` (`Sigil session grant changed`); native stops cleanly.
+**Neither sends a third POST.** Do not count preparation records as wire
+calls or erase the different exits when comparing controllers.
+[SummaryGuard](Coder/System/SummaryGuard.lean) `transport` and `after_budget`
+prove the common dispatch decision and distinct observations under a held
+goal offer and otherwise stable grants. They do not establish unrestricted
+equivalence of the two implementations.
+
+* [SummaryCut](Coder/System/SummaryCut.lean) separates text usability, token
+  evidence and price. Unsent and rejected outcomes leave the ledger alone;
+  uncertainty records one unknown call. A measured part uses the original
+  active goal without issuing a new turn or executing an update. A paused
+  goal is not charged. `outstanding` composes repair **before** parking;
+  `reopened` is idempotent on the repaired disk, not on an old pending image.
+  `Demo.pending_conflict` shows why an outstanding main request cannot be
+  treated as a settled boundary. `Demo.duplicate` shows why calling `post`
+  twice is not a deduplication protocol.
+* [SummarySequence](Coder/System/SummarySequence.lean) `history` inducts over
+  scheduled command/turn spans, admitted parts and preflight refusals. The
+  joint invariant preserves the exact ordered ledger, goal/other partition
+  and retirement of earlier keys. `unknown` keeps spending unknown and
+  capped requests denied even after later successful replies.
+* [SummaryBatch](Coder/System/SummaryBatch.lean) `splice` requires a suffix
+  valid on the **charged** state. Each part rechecks spending and activity.
+  Refusal discards only unattempted work; unusable text retains its charge.
+  `exhausted` excludes another part or main request even after usable text.
+  [ActiveReplay](Coder/System/ActiveReplay.lean) `Witness.witness` constructs
+  a physical send and matching post, exact exhaustion, two refusals and a
+  positive dispatch control. Local prices use `Pricing.call`; quotes only
+  raise the spending floor, not the reported subtotal.
+
+`goal::goal_summary_active` runs six fresh Full sessions against a loopback
+provider. It holds the summary request to inspect the saved submission ID,
+prompt hash and original transcript, checks the archive and retained reminder,
+and compares distinct billing IDs, journal order, tool grants and exit status.
+`goalSummaryActive` compares 45 numeric fields per history. Thirteen controls
+change the ledger, boundary, dispatch, preparation or result independently.
+These are one-part observations. The induction assumes serialized fresh
+terminal outcomes, normalized non-overflowing units and successful storage;
+control, space and plan checks are inputs. It does not establish arbitrary
+transport grouping, summary truth, crash atomicity or live ID freshness.
+
 ### Interactive replacement and spending
 
 [Confirmation](Coder/System/Confirmation.lean) starts the two-row selector

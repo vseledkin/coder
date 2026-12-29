@@ -175,13 +175,18 @@ def exercise(directory, indexes):
            'wrong test owner: systemGoalHistory')
     mutate('missing replay state owner', 'owners.tsv', lambda s: '\t'+RUN+'\t' in s, drop,
            'missing replay owner: ' + RUN)
-    for symbol in ('src/agent/context.rs::Memory::project', 'crates/coder-scope/src/browser.rs::Browser::draw'):
+    for symbol in ('src/agent/context.rs::Memory::project', 'crates/coder-scope/src/browser.rs::Browser::draw',
+                   'src/history.rs::Record::read', 'src/usage/economics.rs::Ledger::save',
+                   'src/compaction.rs::Measurement::validate', 'src/session.rs::Session::checkpoint'):
         mutate('missing individual review: ' + symbol, 'owners.tsv',
                lambda s: '\t'+symbol+'\t' in s, drop, 'missing individual source review: ' + symbol)
     # The native call sits inside ensure!, outside the lexical call visitor.
     mutate('lost macro-hidden inference', 'owners.tsv',
            lambda s: '\tvoice/src/isolation/graph.rs::Network::run\t' in s,
            drop, 'missing individual source review: voice/src/isolation/graph.rs::Network::run')
+    mutate('candidate mistaken for installed transcript', 'owners.tsv',
+           lambda s: '\tsrc/compaction.rs::Measurement::validate\t' in s,
+           lambda s: s.replace('Candidate transcript', 'Replacement history'), 'summary drift', *locked)
     mutate('socket write confused with queue', 'owners.tsv',
            lambda s: '\tsrc/coderscope/terminal/link.rs::send\t' in s,
            lambda s: s.replace('Relay socket', 'Link stack and output channel'), 'summary drift', *locked)
