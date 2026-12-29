@@ -575,6 +575,8 @@ pub fn replay(s: &Session, commands: crate::skills::Menu, full_summaries: bool) 
 pub(crate) enum Origin {
     #[default]
     Draft,
+    /// Driver only. Never restore as an unbound command or forward as a prompt.
+    GoalStop(crate::goal::StopRequest),
     /// A submitted full-screen follow-up, already checked for attachments.
     Queued,
     Shell,

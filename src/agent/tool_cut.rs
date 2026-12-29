@@ -3,6 +3,7 @@
 // Rust guideline compliant 2026-08-12
 
 mod goal;
+pub(crate) mod retarget;
 pub(crate) mod returned;
 
 use clap::Parser;
@@ -46,6 +47,11 @@ pub(crate) enum Cut {
     ReceiptCleared,
 }
 pub(crate) use Cut::*;
+
+/// Arm only the disposable passive-reopen test thread, never a normal dispatch.
+pub(crate) fn arm_recovery_debit() {
+    assert_eq!(CUT.replace(Debited as u8), 0);
+}
 
 /// Stop only the armed test dispatch at the selected tool boundary.
 ///

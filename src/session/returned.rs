@@ -793,13 +793,13 @@ mod task_checkpoint {
         drop(s);
 
         if conflict {
-            assert!(pending && installed);
-            // Neither broken JSON nor a valid external edit is evidence
-            // the pending tool pair can be discarded as already merged.
+            assert!(installed);
+            // A normal paid answer has no pending file. In both cases the
+            // installed transcript may be newer than the rollback copy.
             for raw in ["{", r#"{"items":[{"role":"user","content":"edited"}]}"#] {
                 fs::write(dir.join(TRANSCRIPT), raw).unwrap();
                 let damaged = image();
-                let saved = bytes(PENDING);
+                let saved = pending.then(|| bytes(PENDING));
                 for _ in 0..2 {
                     let attempt = open(&home, &dir);
                     if let Ok(reopened) = &attempt {
@@ -817,7 +817,9 @@ mod task_checkpoint {
                             .unwrap()
                             .is::<super::super::UnverifiedPrefix>()
                     );
-                    assert!(image() == damaged && bytes(PENDING) == saved);
+                    assert!(image() == damaged);
+                    assert_eq!(dir.join(PENDING).try_exists().unwrap(), pending);
+                    assert!(pending.then(|| bytes(PENDING)) == saved);
                 }
             }
             fs::write(dir.join(TRANSCRIPT), &next).unwrap();
@@ -862,5 +864,238 @@ mod task_checkpoint {
     #[test]
     fn task_conflicting_transcript() {
         fault(GOOD, true, "error", true);
+        fault(GOOD, false, "error", true);
+    }
+
+    const EDIT_CHILD: &str = "CODER_TEST_REOPEN_EDIT_DEBIT";
+    const EDIT_ARGS: [&str; 3] = [
+        "--exact",
+        "session::returned::task_checkpoint::pending_edit_survives_debit_cut",
+        "--nocapture",
+    ];
+
+    // Compare only synthetic contents and transitions, never paths, timestamps or IDs.
+    #[derive(Debug, PartialEq)]
+    struct EditTrace {
+        backup: Value,
+        rollback: Option<Vec<Value>>,
+        edit_pending: bool,
+        edits: u64,
+        restored: bool,
+        final_items: Vec<Value>,
+        events: [usize; 4],
+    }
+
+    fn paid_once(m: &Value) {
+        assert!(m["cost_known"] == true && m["cost_usd"] == 0.125);
+        assert!(m["input_tokens"] == 40 && m["cached_tokens"] == 8 && m["output_tokens"] == 2);
+    }
+
+    fn edit_events(dir: &Path, id: &Value) -> [usize; 4] {
+        let mut counts = [0; 4];
+        for line in fs::read_to_string(dir.join(files::JOURNAL))
+            .unwrap()
+            .lines()
+        {
+            let row: Value = serde_json::from_str(line).unwrap();
+            match row["type"].as_str().unwrap() {
+                "session" | "user" => (),
+                "usage" => {
+                    assert!(&row["billing_id"] == id && row["cache_measured"] == true);
+                    paid_once(&row);
+                    assert!(row["provider_cost_usd"] == 0.125);
+                    counts[0] += 1;
+                }
+                "context_edit" => {
+                    assert!(row["when"] == "mid-turn" && row["tail"] == 2);
+                    counts[1] += 1;
+                }
+                "recovery" => counts[2] += 1,
+                "transcript_revert" => {
+                    assert!(row["error"] == "HTTP 422");
+                    counts[3] += 1;
+                }
+                _ => panic!("unexpected recovery event"),
+            }
+        }
+        counts
+    }
+
+    fn recover_edit(cut: bool) -> EditTrace {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = Store(tmp.path().to_owned());
+        let dir = home.0.join("task");
+        fs::create_dir(&dir).unwrap();
+        let bytes = |name: &str| fs::read(dir.join(name)).unwrap();
+        let disk = |name: &str| serde_json::from_slice::<Value>(&bytes(name)).unwrap();
+        let absent = |name: &str| !dir.join(name).try_exists().unwrap();
+        let mut s = open(&home, &dir).unwrap();
+        let route = s.record.route.clone();
+        task::append_prompt(&mut s, &route, "accepted prefix").unwrap();
+        let accepted = s.items.clone();
+        let generation = s.generation;
+        assert!(generation == 1 && s.rollback.is_none());
+        let good = bytes(GOOD);
+        assert_eq!(disk(GOOD), json!({"items":accepted}));
+        assert!(good == bytes(TRANSCRIPT) && absent(STATE));
+        let pair = vec![
+            json!({"type":"function_call","call_id":"one","name":"inspect","arguments":"{}"}),
+            json!({"type":"function_call_output","call_id":"one","output":"finished-once"}),
+        ];
+        // Use a nonzero provider quote, not a price inferred from these counts.
+        let usage = json!({
+            "input_tokens": 40, "output_tokens": 2, "cost_usd": 0.125,
+            "input_tokens_details": {"cached_tokens": 8, "cache_write_tokens": 0}
+        });
+        s.pending(&pair, &usage).unwrap();
+        let pending = bytes(PENDING);
+        let p = disk(PENDING);
+        let id = &p["stamp"]["id"];
+        assert!(id.is_string() && p["generation"] == generation && p["tail"] == json!(pair));
+        assert!(p["usage"] == usage);
+        let base = disk(META);
+        assert!(base["model_calls"] == 0 && base["transcript_edit_pending"] == false);
+        assert!(base["transcript_sha"] == hex(&Sha256::digest(&good)));
+        // First interruption: a completed tool pair, no Finish, no debit yet.
+        drop(s);
+        let mut edited = vec![crate::session::message(RESPONSES, "user", "later edit")];
+        fs::write(
+            dir.join(TRANSCRIPT),
+            serde_json::to_vec_pretty(&json!({"items":edited})).unwrap(),
+        )
+        .unwrap();
+        let external = bytes(TRANSCRIPT);
+        assert!(external != good);
+        if cut {
+            use std::process::{Command, Stdio};
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args(EDIT_ARGS)
+                .current_dir(&home.0)
+                .env_clear()
+                .env("HOME", &home.0)
+                .env("CODER_HOME", &home.0)
+                .env(EDIT_CHILD, "1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .unwrap();
+            assert_eq!(status.code(), Some(88), "missed recovery debit cut");
+            let m = disk(META);
+            assert!(m["generation"] == generation && m["model_calls"] == 1);
+            assert!(&m["last_billing_id"] == id && &m["billing_receipt"]["billing_id"] == id);
+            paid_once(&m);
+            paid_once(&m["billing_receipt"]);
+            assert!(bytes(PENDING) == pending && bytes(GOOD) == good && absent(STATE));
+            assert!(bytes(TRANSCRIPT) == external);
+            assert_eq!(edit_events(&dir, id)[0], 0);
+        }
+
+        edited.extend_from_slice(&pair);
+        let first = open(&home, &dir).unwrap();
+        let merged = bytes(TRANSCRIPT);
+        let backup = disk(GOOD);
+        let m = disk(META);
+        ledger(&m, id, generation + 1, &merged, false);
+        assert_eq!(first.items, edited);
+        assert_eq!(disk(TRANSCRIPT)["items"], json!(edited));
+        assert!(absent(PENDING) && absent(STATE));
+        paid_once(&m);
+        let posted = edit_events(&dir, id);
+        let [usage_count, _, recoveries, reverts] = posted;
+        assert_eq!([usage_count, recoveries, reverts], [1, 1, 0]);
+        let rollback = first.rollback.clone();
+        drop(first);
+
+        // A second passive open must not silently accept the external edit.
+        let mut again = open(&home, &dir).unwrap();
+        assert_eq!(again.items, edited);
+        assert_eq!(again.rollback, rollback);
+        assert_eq!(disk(GOOD), backup);
+        assert!(bytes(TRANSCRIPT) == merged);
+        let stable = disk(META);
+        ledger(&stable, id, generation + 1, &merged, false);
+        paid_once(&stable);
+        assert_eq!(edit_events(&dir, id), posted);
+        assert!(absent(PENDING) && absent(STATE));
+        assert!(stable["transcript_edit_pending"] == m["transcript_edit_pending"]);
+        assert!(stable["transcript_edits"] == m["transcript_edits"]);
+
+        // Actually try rejection on both paths before comparing the two outcomes.
+        let restored = again.restore(&route, 422).unwrap();
+        let final_items = again.items.clone();
+        drop(again);
+        let last = open(&home, &dir).unwrap();
+        assert_eq!(last.items, final_items);
+        assert_eq!(disk(TRANSCRIPT)["items"], json!(final_items));
+        assert!(absent(PENDING) && absent(STATE));
+        let end = disk(META);
+        ledger(
+            &end,
+            id,
+            generation + 1 + u64::from(restored),
+            &bytes(TRANSCRIPT),
+            false,
+        );
+        paid_once(&end);
+        let trace = EditTrace {
+            backup,
+            rollback,
+            edit_pending: m["transcript_edit_pending"].as_bool().unwrap(),
+            edits: m["transcript_edits"].as_u64().unwrap(),
+            restored,
+            final_items,
+            events: edit_events(&dir, id),
+        };
+        // The uninterrupted oracle is independent of what the cut arm returns.
+        if !cut {
+            assert_eq!(trace.backup, json!({"items":accepted,"tail":pair}));
+            let mut safe = accepted;
+            safe.extend(pair);
+            assert_eq!(trace.rollback.as_ref(), Some(&safe));
+            assert!(trace.edit_pending && trace.edits == 1 && trace.restored);
+            assert_eq!(posted, [1, 1, 1, 0]);
+            assert_eq!(trace.events, [1, 1, 1, 1]);
+            assert_eq!(trace.final_items.len(), safe.len() + 1);
+            assert!(trace.final_items.starts_with(&safe));
+            let notice = &trace.final_items[safe.len()];
+            assert_eq!(notice["role"], "developer");
+            assert!(
+                notice["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("HTTP 422")
+            );
+        }
+        if restored {
+            assert!(last.rollback.is_none() && end["transcript_edit_pending"] == false);
+            assert_eq!(disk(GOOD), json!({"items":trace.final_items}));
+        }
+        trace
+    }
+
+    #[test]
+    fn pending_edit_survives_debit_cut() {
+        if std::env::var_os(EDIT_CHILD).is_some() {
+            assert!(
+                std::env::args_os()
+                    .skip(1)
+                    .eq(EDIT_ARGS.map(std::ffi::OsString::from))
+            );
+            let home = Store(std::env::current_dir().unwrap());
+            let dir = home.0.join("task");
+            assert!(dir.join(PENDING).is_file() && dir.join(GOOD).is_file());
+            let root = std::env::var_os("CODER_HOME").unwrap();
+            assert!(Path::new(&root).canonicalize().unwrap() == home.0.canonicalize().unwrap());
+            crate::agent::tool_cut::arm_recovery_debit();
+            let _session = open(&home, &dir).unwrap();
+            panic!("passive reopen missed the debit cut");
+        }
+        let control = recover_edit(false);
+        let interrupted = recover_edit(true);
+        assert_eq!(
+            interrupted, control,
+            "a receipt is not acceptance of the later edit"
+        );
     }
 }

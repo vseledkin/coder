@@ -128,7 +128,7 @@ fn public_message(input: &terminal::Input) -> String {
             .collect::<Vec<_>>()
             .join("\n\n"),
         Origin::Draft | Origin::Queued => public_text(&input.drops.recall(input.text.trim_end())),
-        Origin::Shell | Origin::Context(_) => String::new(),
+        Origin::Shell | Origin::Context(_) | Origin::GoalStop(_) => String::new(),
     }
 }
 

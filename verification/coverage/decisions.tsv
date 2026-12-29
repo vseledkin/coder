@@ -3600,6 +3600,72 @@ Coder.System.Bridge.torn	L3	theorem	integration	Independently reachable released
 Coder.System.Bridge.write_origin	L2	theorem	integration	Recovers the exact pending attempt and payload from the last non-refusal or an unchanged trace start.
 Coder.System.Bridge.writes	L2	definition	integration	Bounds participant updates for every action including failure and inert rejection.
 Coder.System.Bridge.wrong_stamp	L3	theorem	integration	A substituted stamp passes ordinary visit permission but fails allocation on every actual reservation.
+Coder.System.BusyGoal.Action	L2	type	integration	Enumerates foreground observations, checked command sources and driver boundaries for one record.
+Coder.System.BusyGoal.Controls.after_debit	L3	theorem	integration	Contrasts a stale active sample with a republished completion and checks late pause refusal after release.
+Coder.System.BusyGoal.Controls.cancellation	L3	theorem	integration	Demonstrates pending settlement despite cancellation, inhibited reissue and a later saved pause distinct from escape alone.
+Coder.System.BusyGoal.Controls.delayed	L2	definition	integration	Stages a paid foreground clear through stop and a later sample publication before reacquisition.
+Coder.System.BusyGoal.Controls.early	L1	definition	integration	Represents the initial active display before any receipt has settled.
+Coder.System.BusyGoal.Controls.gap	L3	theorem	integration	Contrasts a destructive command accepted by the underlying kernel with the busy adapter block and subsequent limited release.
+Coder.System.BusyGoal.Controls.paid	L1	definition	integration	Constructs the first logical reply with a supplied normalized receipt update.
+Coder.System.BusyGoal.Controls.receipt	L0	definition	integration	Supplies measured synthetic cache counts, output, charge and a parameterized goal update without price derivation.
+Coder.System.BusyGoal.Controls.retarget	L3	theorem	integration	Exhibits successful clearing of a different edited objective with charges retained alongside acquisition and save failure controls.
+Coder.System.BusyGoal.Controls.waiting	L2	definition	integration	Constructs a locked start, sample publication and permitted first dispatch on a single record.
+Coder.System.BusyGoal.Cut	L2	type	integration	Pairs the next panel and observation with an optional accounted proposal at this cut.
+Coder.System.BusyGoal.Frame	L2	type	integration	Couples the accounted record with the independent foreground panel without duplicating the ledger.
+Coder.System.BusyGoal.Input	L1	type	integration	Distinguishes normalized live inspection, canonical interruption, rejected goal input and standalone cancellation.
+Coder.System.BusyGoal.Intent	L1	type	integration	Associates a queued verb with its observed sample for comparison only.
+Coder.System.BusyGoal.Notice	L1	type	integration	Distinguishes local observations, outside-profile attempts, acquisition failure and actual owner verdicts.
+Coder.System.BusyGoal.Panel	L1	type	integration	Tracks the busy interval, sampled goal, cancellation latch and at most one delayed intent.
+Coder.System.BusyGoal.Sample	L1	type	integration	Records a delivered goal snapshot and its ghost revision, not a packet credential.
+Coder.System.BusyGoal.Sound	L3	invariant	integration	Relates accounted validity and the foreground requirement that every live active goal has a busy driver.
+Coder.System.BusyGoal.Verb	L0	type	integration	Encodes the two canonical deferred verbs without parsing text.
+Coder.System.BusyGoal.Verb.cmd	L0	definition	integration	Selects the corresponding existing Lifecycle command for a deferred verb.
+Coder.System.BusyGoal.busy_delivery	L3	theorem	integration	Prevents both immediate locked commands and deferred deliveries from bypassing a busy driver.
+Coder.System.BusyGoal.cancel_gate	L3	theorem	integration	Suppresses a new modeled dispatch while cancellation is latched.
+Coder.System.BusyGoal.carried	L3	theorem	integration	Preserves a pending delayed verb and its observed sample through every busy step including release.
+Coder.System.BusyGoal.clear_target	L3	theorem	integration	Proves successful fresh clear of the current record without comparing the displayed revision and with lifetime charges retained.
+Coder.System.BusyGoal.defer	L1	theorem	integration	Checks both possible canonical verbs against the sampled active flag with an available intent slot.
+Coder.System.BusyGoal.fresh	L3	theorem	integration	Applies a delayed command to the current book only on successful acquisition and consumes the local slot on either outcome.
+Coder.System.BusyGoal.history	L3	theorem	integration	Projects arbitrary initial histories to authorized Lifecycle runs and exact ordered bills with owner-matched unique reply identities.
+Coder.System.BusyGoal.hold	L3	theorem	integration	Requires a nonpending park for any busy release and preserves the delayed intent across that release.
+Coder.System.BusyGoal.launching	L3	theorem	integration	Derives the started verdict from an idle-to-active accounted transition using Lifecycle preservation.
+Coder.System.BusyGoal.local_frame	L3	theorem	integration	Establishes that screen input cannot post or mutate the accounted joint, irrespective of pending status.
+Coder.System.BusyGoal.no_command	L3	theorem	integration	Excludes every command proposal from a busy pre-state for every action, including after settlement.
+Coder.System.BusyGoal.observe	L1	theorem	integration	Checks busy display of the sampled record, local rejection and separate cancellation with no new verb.
+Coder.System.BusyGoal.origin	L3	theorem	integration	Requires an idle pre-state and a checked direct, deferred or peer source for every projected command.
+Coder.System.BusyGoal.pending_stop	L3	theorem	integration	Excludes release or a stop proposal while a reply remains pending.
+Coder.System.BusyGoal.post	L3	definition	integration	Attaches the verdict computed by AccountedGoal for the supplied proposal and pre-state.
+Coder.System.BusyGoal.preserve	L3	theorem	integration	Establishes the foreground and accounted invariant for every adapter step including stop and peer changes.
+Coder.System.BusyGoal.project	L3	theorem	integration	Identifies the final book of every adapter word with the actual AccountedGoal advance fold.
+Coder.System.BusyGoal.proposals	L3	definition	integration	Extracts proposals in order using each evolving pre-state rather than the final record.
+Coder.System.BusyGoal.provenance	L3	theorem	integration	Locates an initial sample or an actual earlier publication cut for the panel in any finite history.
+Coder.System.BusyGoal.publication	L3	theorem	integration	Limits any sample change to a publication from the actual pre-state.
+Coder.System.BusyGoal.reachable	L3	theorem	integration	Proves the invariant after arbitrary initial histories and excludes outstanding replies at idle cuts.
+Coder.System.BusyGoal.reply_window	L3	theorem	integration	Keeps the entire panel fixed while applying a busy reply through the actual accounted machine.
+Coder.System.BusyGoal.retained	L1	theorem	integration	Establishes retention of an occupied intent slot across screen operations within the bounded profile.
+Coder.System.BusyGoal.route	L3	definition	integration	Restricts owner commands to checked idle cuts, allowing serialized peer edits and busy reply settlement.
+Coder.System.BusyGoal.run	L2	definition	integration	Folds a finite word of adapter actions in order from a specified frame.
+Coder.System.BusyGoal.screen	L1	definition	integration	Routes local busy controls using sampled active status and the single-intent bound.
+Coder.System.BusyGoal.screen_busy	L1	theorem	integration	Preserves the foreground interval flag through all normalized screen actions.
+Coder.System.BusyGoal.screen_only	L3	theorem	integration	Shows that arbitrary runs of local screen actions preserve the book and busy flag without proposal emission.
+Coder.System.BusyGoal.screen_sample	L1	theorem	integration	Preserves the stored sample on every local screen operation.
+Coder.System.BusyGoal.simulate	L3	theorem	integration	Proves stuttering or an actual AccountedGoal system transition labeled by the adapter's computed verdict.
+Coder.System.BusyGoal.snapshot	L2	definition	integration	Reads the sampled goal and ghost revision from the current accounted record.
+Coder.System.BusyGoal.start	L2	definition	integration	Pairs the existing owner initial state with an idle empty panel.
+Coder.System.BusyGoal.step	L3	definition	integration	Advances the existing accounted joint only for the routed proposal while independently updating the panel.
+Coder.System.BusyGoal.submit	L3	definition	integration	Derives entry into busy handling from the actual locked command verdict after spending authorization.
+Coder.System.BusyGoal.versions	L3	theorem	integration	Transfers exact command run and revision increments from Lifecycle after live spending authorization.
+Coder.System.CancelWindow.Event	L2	type	integration	Distinguishes owner steps, run-window retirement, flag reset and a possibly delayed signal.
+Coder.System.CancelWindow.State	L2	type	integration	Adds run-local cancellation eligibility and one shared flag to the serialized parked driver.
+Coder.System.CancelWindow.erase	L3	theorem	integration	Proves flag actions alone never count as a command, a receipt or a change in the driver's ledger.
+Coder.System.CancelWindow.newer	L3	theorem	integration	Shows reopening a retired window requires a fresh start with a strictly greater run ordinal and a cleared flag.
+Coder.System.CancelWindow.permits	L2	definition	integration	Requires an open window on the original busy run, not merely the same console or objective.
+Coder.System.CancelWindow.project	L2	definition	integration	Erases flag-only actions without projecting them as writer instructions.
+Coder.System.CancelWindow.race	L3	theorem	integration	Separates interruption from parked mutation and refuses the old signal after an explicit successful resume.
+Coder.System.CancelWindow.raises	L3	theorem	integration	Attributes a newly set flag to the current owner, active job and sampled busy indicator.
+Coder.System.CancelWindow.retired	L3	theorem	integration	Excludes every later cancellation from an old packet, even after another launch or flag reset.
+Coder.System.CancelWindow.run	L3	definition	integration	Orders arbitrary driver, retirement, reset and signaling operations.
+Coder.System.CancelWindow.step	L3	definition	integration	Linearizes the check and store with window retirement; models a reset at launch.
 Coder.System.Challenges.allowed_fake	L2	theorem	second	A reinstated receipt separates local permission from reachability for a single stopped-phase step; no valid execution reaches this input.
 Coder.System.Challenges.arbitrary_payload	L4	theorem	confirmed	Follows reachable pending work through authorized crash and recovery despite unconstrained receipt, stamp and base.
 Coder.System.Challenges.completed_live	L3	theorem	confirmed	Combines posted session completion and progress denial with live slice acceptance of new queued input.
@@ -3749,6 +3815,24 @@ Coder.System.CommandText.handle	L2	definition	integration	Invokes the existing m
 Coder.System.CommandText.passive	L2	theorem	integration	Graph, reply, recovered and tool text cannot enter manual execution.
 Coder.System.CommandText.route	L2	definition	integration	Resolves registered pastes before slash or shell syntax and keeps remote content inert.
 Coder.System.CommandText.step	L3	definition	integration	Combines source-aware routing with terminal-only menu choices in both engines.
+Coder.System.CommittedImage.Choice	L2	type	integration	Distinguish missing transaction, discarded conversion, conflict and verified selection.
+Coder.System.CommittedImage.Context	L1	type	integration	Separate persisted migration identity and reader kind from presence of a pending tail.
+Coder.System.CommittedImage.Inspection	L1	type	integration	Observe the store, edit validity, receipt identity and role separately from file presence.
+Coder.System.CommittedImage.answer	L3	theorem	integration	Exhibit a paid answer absent from the backup despite paid metadata and no tool obligation.
+Coder.System.CommittedImage.applyCut	L2	definition	integration	Limit retry publication to the owner; branch readers do not repair their parent.
+Coder.System.CommittedImage.choose	L2	definition	integration	Decide compatibility with either exact transcript image or a missing file, independently of tool reservations.
+Coder.System.CommittedImage.committed	L1	definition	integration	Match the active configuration before installing a staged protocol conversion.
+Coder.System.CommittedImage.editedQuestion	L2	definition	integration	Verify the exact accepted backup, append shape, receipt and generation before retaining an edit.
+Coder.System.CommittedImage.fallbackEdit	L2	definition	integration	Permit the edit path only when neither checkpoint image applies.
+Coder.System.CommittedImage.parent	L2	theorem	integration	Preserve the parent through any number of read-only fork selections.
+Coder.System.CommittedImage.pending_independent	L2	theorem	integration	Prove adding or removing a pending file cannot override a chosen image or permit conflicting installation.
+Coder.System.CommittedImage.protected_conflict	L3	theorem	integration	Refuse conflicting tasks, malformed edits, changed receipts, pending work and committed switches across repeated attempts.
+Coder.System.CommittedImage.question_edit	L3	theorem	integration	Compose interrupted chat publication with the edit gate and a second stable load.
+Coder.System.CommittedImage.question_only	L3	theorem	integration	Derive the single user append and intact backup from successful fallback.
+Coder.System.CommittedImage.recover	L3	theorem	integration	Compose verified image selection with interrupted repairs until the owner finishes installing the ledger.
+Coder.System.CommittedImage.refuse	L3	theorem	integration	Preserve conflicting bytes through repeated retries; contrast the old no-pending selection.
+Coder.System.CommittedImage.selection	L2	theorem	integration	Characterize exactly when a committed transaction is selected or refused.
+Coder.System.CommittedImage.uncommitted	L2	theorem	integration	Never publish a staged migration whose configuration has not won.
 Coder.System.Common.Controls.blind	L4	theorem	integration	Exhibit a matched item-count error beyond that monitor.
 Coder.System.Common.Controls.bump	L0	definition	integration	Increase one raw value.
 Coder.System.Common.Controls.correlated	L4	theorem	integration	Expose matched debit errors via the monitor.
@@ -4010,6 +4094,11 @@ Coder.System.DeferredGoal.separation	L3	theorem	integration	Shows exact stamped 
 Coder.System.DeferredGoal.stable	L2	theorem	integration	Proves reopening once more fixes both results, including the defective order.
 Coder.System.DeferredGoal.weak	L3	theorem	integration	Proves the original recovery durability conditions alone also accept the defective order.
 Coder.System.DeferredGoal.zero_reads	L2	theorem	integration	Shows normalized zero implies measured-cache semantics even with unavailable raw read counts.
+Coder.System.DelayedReplay.code	L1	definition	integration	Encode the two displayed objectives and their parked or usage-limited states in the delayed-command fixture.
+Coder.System.DelayedReplay.launchReply	L2	definition	integration	Publish a live view before dispatch and settlement so the later busy input uses an older sample.
+Coder.System.DelayedReplay.receipt	L1	definition	integration	Supply measured cache reads and distinguish missing output from seven output tokens without a price quote.
+Coder.System.DelayedReplay.row	L3	definition	integration	Predict one delivery, its metadata consequence and any separate resubmission; lock digits and joins are fixture boundaries.
+Coder.System.DelayedReplay.same_final	L3	theorem	integration	Show that identical final goals and charges hide an earlier unauthorized write and missing fresh intent.
 Coder.System.Delivery.Action	L1	type	second	Local operation alphabet with turn, view and owner payloads; no acceptance rule here.
 Coder.System.Delivery.Event	L0	definition	second	Pair encoding of a proposed action and result, including failures.
 Coder.System.Delivery.Past	L3	invariant	confirmed	Maintains an upper bound on used activation serials from accounted calls plus the pending reservation.
@@ -4164,6 +4253,19 @@ Coder.System.DrawOrder.race	L2	theorem	integration	Separate a dropped stream fro
 Coder.System.DrawOrder.run	L2	definition	integration	Order the peer, worker and UI steps without assuming enqueue means consumption.
 Coder.System.DrawOrder.step	L2	definition	integration	Order the peer, worker and UI steps without assuming enqueue means consumption.
 Coder.System.DrawOrder.update	L2	definition	integration	Apply the projected control to the designated tap without stepping the host.
+Coder.System.EditDebit.Before	L2	predicate	integration	Characterize interruption states before merging an already completed tool pair.
+Coder.System.EditDebit.Opened	L1	type	integration	Distinguish visible merged transcript, backup, rollback permission and the recovered meter.
+Coder.System.EditDebit.Point	L1	type	integration	Split repeated interruption at debit, usage log and receipt cleanup.
+Coder.System.EditDebit.Store	L1	type	integration	Pair a stamped recovery ledger with the prior fingerprint, rollback prefix, raw edit and edit count.
+Coder.System.EditDebit.bill	L2	definition	integration	Repair any prior receipt before accounting a pending result as progress on restart.
+Coder.System.EditDebit.closed	L2	theorem	integration	Keep a retried receipt interruption within the reachable pre-merge billing cases.
+Coder.System.EditDebit.converge	L3	theorem	integration	Recover the same parked ledger whether the interrupted opener posted, logged or cleared the receipt.
+Coder.System.EditDebit.finish	L2	definition	integration	Append the completed tool pair to the visible file and to its separate rollback target when required.
+Coder.System.EditDebit.frame	L3	theorem	integration	Separate the edit fingerprint from all repeated pre-merge billing publications.
+Coder.System.EditDebit.premature	L3	theorem	integration	Show losing rollback under premature fingerprint publication despite an identical bill and visible reply.
+Coder.System.EditDebit.reject	L2	definition	integration	Restore the accepted prefix and completed results with one notice without changing the stamped posting.
+Coder.System.EditDebit.restore	L3	theorem	integration	Join arbitrary receipt interruptions to one balanced settlement and an available rollback containing the completed pair.
+Coder.System.EditDebit.retry	L2	definition	integration	Contrast preserving the prior edit fingerprint with publishing a new one during debit.
 Coder.System.EditorChallenge.cacheFlag	L4	theorem	integration	Checks absent measurement on an actual missing receipt and shows two distinct denials share a code.
 Coder.System.EditorChallenge.erased	L4	theorem	integration	Shows why the accounting projection cannot recover cache measurement or write evidence.
 Coder.System.EditorChallenge.fresh	L2	definition	integration	Offers the second receipt at the next worker serial rather than the first one.
@@ -4610,6 +4712,52 @@ Coder.System.FreshPair.id	L0	definition	integration	Keep local command sequence 
 Coder.System.FreshPair.joined	L3	theorem	integration	Match the released writer to a reachable fresh-command history with permanent rejection of both late replies.
 Coder.System.FreshPair.joint	L1	definition	integration	Select lifecycle and lifetime ledger fields after new goal issuance.
 Coder.System.FreshPair.post	L1	definition	integration	Associate an arbitrary normalized reply with its local turn.
+Coder.System.Goal.Bound	L3	invariant	integration	Require both balanced lifecycle accounting and agreement of every live slot with its writer.
+Coder.System.Goal.Controls.change	L2	definition	integration	Model a peer edit of the parked record through the normal persisted command path.
+Coder.System.Goal.Controls.disallowed	L3	theorem	integration	Reject active, restarted, reloaded, edit-away-back, wrong-owner and previously consumed identities with a live positive neighbor.
+Coder.System.Goal.Controls.gap	L2	definition	integration	Stage payment and parking with an optional peer edit followed by passive refresh.
+Coder.System.Goal.Controls.launch	L2	definition	integration	Construct the budgeted explicit start shared by the two-terminal cases.
+Coder.System.Goal.Controls.packets	L3	theorem	integration	Pair a successful usage-limited pause with substituted, expanded, unlocked, peer-edited and duplicate refusals.
+Coder.System.Goal.Controls.park	L2	definition	integration	End foreground work without changing the objective identity.
+Coder.System.Goal.Controls.schedules	L3	theorem	integration	Join the actual four panel schedules to run-bound delivery before and after the command including the full bill.
+Coder.System.Goal.Controls.seen	L2	definition	integration	Identify the first successful launch of the reviewed busy-command owner.
+Coder.System.Goal.Driver	L2	type	integration	Couple the accounted writer to one optional run identity for delayed management.
+Coder.System.Goal.Input	L2	type	integration	Separate ordinary lifecycle proposals from a captured busy verb with its lock result and checks.
+Coder.System.Goal.Packet	L1	type	integration	Pair the launch identity with one deferred verb and displayed objective.
+Coder.System.Goal.Token	L0	type	integration	Ghost owner, objective revision and launch number distinguish retained live identities, not a serialized Rust token.
+Coder.System.Goal.absent	L3	theorem	integration	Run monotonicity and explicit fresh births prevent reuse of any discarded identity from this writer's past.
+Coder.System.Goal.accepted	L3	theorem	integration	Extract current writer, lock, quiescence, consumed authority and exact billing frame for an admitted verb.
+Coder.System.Goal.admits	L2	definition	integration	Require a held lease, no outstanding request, no active goal and the same retained run identity.
+Coder.System.Goal.capture	L2	definition	integration	Construct an envelope from the actual screen interrupt transition and retained live slot.
+Coder.System.Goal.commandFor	L2	definition	integration	Translate a normalized stop verb into a local management command with its persistence checks.
+Coder.System.Goal.commit	L3	definition	integration	Mint only on admitted launch; discard after use, reload or revision change, otherwise preserve through settlement.
+Coder.System.Goal.committed	L3	theorem	integration	Preserve both accounting and live run binding across lifecycle outcomes and optional slot consumption.
+Coder.System.Goal.crossing	L3	theorem	integration	Join exact launch provenance, screen intent, lease, goal mutation, billing and irreversible consumption across arbitrary intervening histories.
+Coder.System.Goal.delivery	L3	theorem	integration	Every accepted previously sampled stop refines the revision guard with identical verdict, book and cleared slot.
+Coder.System.Goal.dispatch	L2	definition	integration	Match the local operand and current admission conditions before proposing any command.
+Coder.System.Goal.enter	L2	theorem	integration	Recover the sampled authority, normalized verb and cancellation signal from successful envelope construction.
+Coder.System.Goal.execute	L3	definition	integration	Fold ordered work and delayed deliveries through the same writer.
+Coder.System.Goal.fixed_objective	L2	theorem	integration	An unchanged revision preserves the objective label across all lifecycle events including settlement and restart.
+Coder.System.Goal.fromDisk	L1	definition	integration	Distinguish passive reopening from in-process parking at the command boundary.
+Coder.System.Goal.history	L3	theorem	integration	Preserve the owner, distinct reply keys, ordered bill and retired usage through arbitrary mixed histories.
+Coder.System.Goal.identity	L1	definition	integration	Extract the current run coordinates from one lifecycle record without granting authority.
+Coder.System.Goal.initial	L2	definition	integration	Start without a live slot on the empty accounted session.
+Coder.System.Goal.loaded	L2	theorem	integration	Passive reopening imports no authority even if the saved record is otherwise identical.
+Coder.System.Goal.management	L1	theorem	integration	Neither pause nor clear mints a launch, advances run identity or alters the accumulated session bill.
+Coder.System.Goal.mismatch	L2	theorem	integration	A substituted verb, unresolved operand or failed lease cannot dispatch or change the writer.
+Coder.System.Goal.once	L3	theorem	integration	No later suffix can resubmit a consumed identity even after a failed save, edit or new launch.
+Coder.System.Goal.panel	L2	definition	integration	Project the busy publication before any subsequent writer actions.
+Coder.System.Goal.preserve	L3	theorem	integration	Lift the commit invariant through the delivery guard including stuttering refusals.
+Coder.System.Goal.projection	L3	theorem	integration	Show exact agreement with accounted execution after erasing only rejected deliveries and control metadata.
+Coder.System.Goal.receivePacket	L3	definition	integration	Execute only the admitted driver event, without restoring mismatched input as a draft.
+Coder.System.Goal.refused	L2	theorem	integration	Denied delivery emits no command proposal and leaves the writer unchanged.
+Coder.System.Goal.route	L3	definition	integration	Submit a delayed proposal only through the pre-state run check, marking that use as consuming.
+Coder.System.Goal.sample	L2	definition	integration	Retain the displayed goal and its ghost revision at a live observation cut.
+Coder.System.Goal.script	L3	definition	integration	Extract admitted proposals in order while retaining the effect of earlier slot decisions.
+Coder.System.Goal.source	L3	theorem	integration	Locate a live identity's committed start in the actual command prefix unless it was present initially.
+Coder.System.Goal.stable	L3	theorem	integration	Extend the objective frame through arbitrary delivery histories using monotone revisions.
+Coder.System.Goal.started	L2	theorem	integration	Derive an explicit authorized command, current spending permission and fresh live run from a launch verdict.
+Coder.System.Goal.step	L3	definition	integration	Execute the admitted proposal or preserve the writer exactly on refusal.
 Coder.System.GoalBatch.Batch	L1	type	confirmed	Accumulator for pending goal request, launched shells, reads and rejections.
 Coder.System.GoalBatch.Call	L1	type	confirmed	Local batch instruction alphabet includes goal reads and updates, shell requests and invalid entries.
 Coder.System.GoalBatch.Closed	L3	invariant	confirmed	Maintained after a stop: the batch request is nonprogress and its goal settlement preview stays inactive.
@@ -4626,6 +4774,31 @@ Coder.System.GoalBatch.row	L4	definition	confirmed	Runs prior turns, terminal la
 Coder.System.GoalBatch.run	L2	definition	second	Folds the batch transition over supplied calls. The relation between a stop, goal settlement and allowed shell effects is asserted separately.
 Coder.System.GoalBatch.stop_closes	L3	theorem	confirmed	Uses both batch acceptance and goal settlement to establish closure after a stop request.
 Coder.System.GoalBatch.witnesses	L4	theorem	second	The named foreground fixture reaches an actual pending send and compares shell launch histories around a completion both with and without a grant. A bounded model witness, not evidence of OS execution.
+Coder.System.GoalMailbox.Action	L2	type	integration	Separates display publication, busy notification, classified Enter, owner work and consuming delivery attempts.
+Coder.System.GoalMailbox.Controls.first	L2	definition	integration	Encodes a normalized local pause in the pre-indicator interval.
+Coder.System.GoalMailbox.Controls.second	L2	definition	integration	Encodes a subsequent normalized local clear using a lagging snapshot.
+Coder.System.GoalMailbox.Controls.showing	L2	definition	integration	Publishes a freshly started budgeted goal before the terminal receives a busy indication.
+Coder.System.GoalMailbox.Controls.stop	L2	definition	integration	Supplies the explicit park transition without another request.
+Coder.System.GoalMailbox.Controls.two	L2	definition	integration	Retains two ordered requests for one run across a busy notification and park.
+Coder.System.GoalMailbox.Controls.windows	L3	theorem	integration	Distinguishes cancellation timing, one-shot consumption, lock failure and a reloaded writer with identical text.
+Coder.System.GoalMailbox.State	L2	type	integration	Tracks a single writer, last published display, independent busy indication and ordered stop mailbox.
+Coder.System.GoalMailbox.authorized	L3	theorem	integration	Links accepted delivery to actual publication, operand, owner, objective, unchanged bill and non-replay after any suffix.
+Coder.System.GoalMailbox.both	L2	theorem	integration	Proves the busy signal affects cancellation but not which packet is queued.
+Coder.System.GoalMailbox.cancel	L2	definition	integration	Computes the request to signal cancellation without inferring its observation or success.
+Coder.System.GoalMailbox.collect	L3	definition	integration	Records selected occurrences in order from their actual pre-states.
+Coder.System.GoalMailbox.drop	L2	theorem	integration	Shows a failed lock discards only the head packet, leaving the driver's authority unchanged.
+Coder.System.GoalMailbox.fifo	L3	theorem	integration	Derives ordered packet conservation through arbitrary terminal and writer actions.
+Coder.System.GoalMailbox.origin	L3	theorem	integration	Traces every retained packet from a fresh start through publication and a later Enter.
+Coder.System.GoalMailbox.pop	L2	definition	integration	Reads the oldest packet only on an attempted delivery.
+Coder.System.GoalMailbox.post	L3	definition	integration	Erases UI-only actions and routes the head packet through the current writer's guard.
+Coder.System.GoalMailbox.project	L3	theorem	integration	Proves the final writer equals the existing driver on the exact posted inputs.
+Coder.System.GoalMailbox.published	L2	theorem	integration	Locates a real display publication or an initial snapshot in a terminal history.
+Coder.System.GoalMailbox.put	L2	definition	integration	Captures a classified stop from the last published snapshot independent of the busy indicator.
+Coder.System.GoalMailbox.run	L3	definition	integration	Executes a finite terminal and writer interleaving in order.
+Coder.System.GoalMailbox.start	L2	definition	integration	Initializes a fresh writer with no published sample, busy indication or queued stop.
+Coder.System.GoalMailbox.step	L3	definition	integration	Advances the writer and terminal projections, dropping one delivery even on failed acquisition.
+Coder.System.GoalMailbox.transfer	L2	theorem	integration	Balances one FIFO transfer including refused attempts and an initially occupied mailbox.
+Coder.System.GoalMailbox.typed	L2	theorem	integration	Locates a classified Enter against the displayed snapshot for every emitted packet.
 Coder.System.GoalMeter.finish	L4	definition	confirmed	Starts the restricted budget-44 foreground profile with measured progress and advances the chosen controller on a second receipt.
 Coder.System.GoalMeter.reachable	L2	theorem	second	Reachability of the two advances in one session machine, without a terminal-status or balance conclusion. The profile comparison is in witnesses.
 Coder.System.GoalMeter.row	L4	definition	confirmed	Observes final goal status, estimate, accounting and sample fields after that initialized two-advance profile.
@@ -4696,6 +4869,54 @@ Coder.System.GoalResume.submit_eq	L3	theorem	confirmed	Reduces either controller
 Coder.System.GoalResume.unpriced_history	L2	theorem	first	Preserves a single saved price-knowledge bit over arbitrary restart steps. No recovery cut or subsequent cap decision in the conclusion.
 Coder.System.GoalResume.valid	L3	theorem	confirmed	Reestablishes goal, ticket and joined validity and accounting balance after an idle reset.
 Coder.System.GoalResume.witnesses	L4	theorem	confirmed	Contrasts completed, budget-limited and refused model-change restarts and their saved model histories.
+Coder.System.GuardedBusy.Controls.interrupted	L2	definition	integration	Constructs an interrupted interval spanning early delivery, settlement, limited parking and display publication.
+Coder.System.GuardedBusy.Controls.limited_edit	L3	theorem	integration	Exercises a usage-limited peer edit, a consumed stale clear, no replay and a new successful direct command.
+Coder.System.GuardedBusy.Controls.neighbors	L3	theorem	integration	Separates failed peer persistence, failed delivery persistence, unavailable custody and normal terminal refusal.
+Coder.System.GuardedBusy.Controls.own_changes	L3	theorem	integration	Shows that ordinary usage and status changes allow both matching delayed commands to save without losing the bill.
+Coder.System.GuardedBusy.Controls.restored	L3	theorem	integration	Rejects delayed pause after two peer saves restore the label and publish new samples.
+Coder.System.GuardedBusy.Controls.same_text	L3	theorem	integration	Contrasts unguarded deletion with guarded refusal on a text-preserving edit of the exact same pre-state.
+Coder.System.GuardedBusy.Dated	L3	invariant	integration	Combines foreground soundness with upper bounds on revisions in the current display and delayed observation.
+Coder.System.GuardedBusy.Unconsumed	L3	invariant	integration	Marks intervals before any idle delivery, allowing repeated busy delivery attempts in the history.
+Coder.System.GuardedBusy.agrees	L2	definition	integration	Requires a present captured objective and equal label and revision on the serialized current goal.
+Coder.System.GuardedBusy.busy	L3	theorem	integration	Proves all busy actions preserve BusyGoal routing and successor behavior including premature delivery.
+Coder.System.GuardedBusy.capture	L1	theorem	integration	Shows each occupied slot after screen input was already held or sampled from that input's panel.
+Coder.System.GuardedBusy.change	L2	definition	integration	Counts one peer edit only when the actual guarded verdict is saved.
+Coder.System.GuardedBusy.clear	L3	theorem	integration	Gives successful matching clear with a revision bump, retained lifetime bill and retirement of the current units.
+Coder.System.GuardedBusy.current	L3	theorem	integration	Gives the actual AccountedGoal verdict and successor for matching delivery and clears its automatic slot.
+Coder.System.GuardedBusy.deliver_iff	L3	theorem	integration	Characterizes proposal emission exactly by idle, checked acquisition, present matching intent and its stored verb.
+Coder.System.GuardedBusy.editable	L1	definition	integration	Restricts the peer edit extension to paused and usage-limited records.
+Coder.System.GuardedBusy.edited_idle	L3	theorem	integration	Derives an idle endpoint from any successful peer edit while the original intent remains outstanding.
+Coder.System.GuardedBusy.edits	L3	definition	integration	Sums successful peer revisions across a word using the actual intervening guarded frames.
+Coder.System.GuardedBusy.eligible	L3	theorem	integration	Equates submission after an unconsumed interval with idle fresh acquisition, original target agreement and zero saved peer edits.
+Coder.System.GuardedBusy.history	L3	theorem	integration	Projects arbitrary valid guarded histories to Lifecycle, monotone revisions, unique owner replies and ordered ledger replay.
+Coder.System.GuardedBusy.interval	L3	theorem	integration	Accumulates the exact revision increment over an occupied interval and preserves the target when no edits were saved.
+Coder.System.GuardedBusy.issuing	L1	theorem	integration	Shows that issuing a new logical turn cannot change objective identity or revision.
+Coder.System.GuardedBusy.mismatch	L3	definition	integration	Detects disagreement between a waiting intent and the idle book rather than the latest panel publication.
+Coder.System.GuardedBusy.no_retarget	L3	theorem	integration	Forces every posted delivery to address a present objective with the captured label and revision and exactly the stored command.
+Coder.System.GuardedBusy.occupied	L3	theorem	integration	Preserves an occupied slot through one nonconsuming action and relates revision movement to that actual peer decision.
+Coder.System.GuardedBusy.parking	L1	theorem	integration	Proves that either kind of park preserves objective identity even when status changes.
+Coder.System.GuardedBusy.pause	L3	theorem	integration	Gives a successful matching pause on a nonterminal goal without changing usage, meter or revision.
+Coder.System.GuardedBusy.pausing	L1	theorem	integration	Shows that a local pause cannot revise or rename the target whether saved or refused.
+Coder.System.GuardedBusy.peer	L3	theorem	integration	Proves panel and meter preservation and the exact successful or unchanged peer edit effect on the current book.
+Coder.System.GuardedBusy.peer_save	L3	theorem	integration	Gives the precise saved verdict criterion for checked edits of either eligible parked status.
+Coder.System.GuardedBusy.peer_totals	L3	theorem	integration	Preserves the full lifetime meter, current used units and optional budget for every peer attempt.
+Coder.System.GuardedBusy.preserve	L3	theorem	integration	Carries the revision bounds and foreground invariant through every guarded action.
+Coder.System.GuardedBusy.project	L3	theorem	integration	Identifies the book after any finite action list with the exact advance fold over its submitted proposals.
+Coder.System.GuardedBusy.proposals	L3	definition	integration	Projects the ordered proposal stream using each evolving guarded pre-state.
+Coder.System.GuardedBusy.reachable	L3	theorem	integration	Derives the dated invariant at every prefix from the original empty owner state.
+Coder.System.GuardedBusy.refused	L3	theorem	integration	Refuses a changed target without posting and consumes only the delayed slot on checked idle delivery.
+Coder.System.GuardedBusy.reuse	L3	theorem	integration	Transfers a guarded step to BusyGoal whenever the computed cuts agree.
+Coder.System.GuardedBusy.route	L3	definition	integration	Overrides fresh stale delivery and admits usage-limited peer edits through existing submission rules.
+Coder.System.GuardedBusy.run	L2	definition	integration	Folds arbitrarily many ordered actions using the guarded step from a supplied frame.
+Coder.System.GuardedBusy.same	L2	theorem	integration	Characterizes exact nonempty agreement for delivery without comparing the whole screen snapshot.
+Coder.System.GuardedBusy.settlement	L1	theorem	integration	Proves that Lifecycle receipt processing leaves the selected objective and its revision unchanged.
+Coder.System.GuardedBusy.simulate	L3	theorem	integration	Simulates each guarded action by a stutter or an actual verdict-labeled AccountedGoal transition.
+Coder.System.GuardedBusy.sound	L3	theorem	integration	Preserves BusyGoal foreground soundness through both the guarded and inherited actions.
+Coder.System.GuardedBusy.sources	L3	theorem	integration	Restricts sample and intent origins to retained observations, current publication or capture from the prior display.
+Coder.System.GuardedBusy.stale	L3	theorem	integration	Rejects any positively edited outstanding intent after arbitrary prefixes and removes just that delivery from later proposal replay.
+Coder.System.GuardedBusy.step	L3	definition	integration	Applies each routed proposal through AccountedGoal and uses the associated foreground panel on every cut.
+Coder.System.GuardedBusy.target	L1	definition	integration	Selects the objective incarnation revision and optional objective label without run counters, status or usage.
+Coder.System.GuardedBusy.unavailable	L3	theorem	integration	Retains the original unavailable handling without a book write or repeated automatic delivery.
 Coder.System.HandlePath.Controls.errors	L4	theorem	integration	Exercises wrong private session arguments, skipped delivery and controlled fault in the same profile.
 Coder.System.HandlePath.Controls.reset	L4	theorem	integration	Exercises reset, abandonment and stale producer splicing on the positive Full profile.
 Coder.System.HandlePath.Fits	L3	invariant	integration	Maintained correspondence between the milestone prefix, private position and logical admission.
@@ -6115,6 +6336,63 @@ Coder.System.PairReplay.ledger	L0	definition	integration	Name the exact post-dis
 Coder.System.PairReplay.plan	L1	definition	integration	Bind asymmetric measured progress and completion to their supplied provider charges.
 Coder.System.PairReplay.profile	L1	definition	integration	Choose the bounded no-shell test with the actual cap and visit budget.
 Coder.System.PairReplay.row	L4	definition	integration	Compute expected controller, request, usage, reminder, retry and reopen projections from the model.
+Coder.System.ParkedDriver.Action	L2	type	integration	Restricts proposals to typed owner, foreground, mailbox and custody actions.
+Coder.System.ParkedDriver.Controls.counterexample	L3	theorem	integration	Reproduces the premature underlying pause on exactly the busy settled book rejected by the overlay.
+Coder.System.ParkedDriver.Controls.create	L1	definition	integration	Selects a normalized replacement command with a variable save result.
+Coder.System.ParkedDriver.Controls.first_gap	L3	theorem	integration	Contrasts the pre-issue raw clear with direct exclusion and checks failed start and pending refusal.
+Coder.System.ParkedDriver.Controls.live	L2	definition	integration	Constructs an acquired foreground start with the original fixture objective and budget.
+Coder.System.ParkedDriver.Controls.packet	L2	definition	integration	Labels the expected synthetic pause packet with the live projected sample.
+Coder.System.ParkedDriver.Controls.pause	L1	definition	integration	Selects the normalized delayed pause attempt with ordinary checks.
+Coder.System.ParkedDriver.Controls.positive	L3	theorem	integration	Checks actual post-handoff pause, unchanged lifetime bill, consumed mail and refusal of a second attempt.
+Coder.System.ParkedDriver.Controls.refusals	L3	theorem	integration	Separates failed lock, reload, wrong operand, direct bypass and consumed failed save.
+Coder.System.ParkedDriver.Controls.settled	L2	definition	integration	Supplies the existing incomplete usage receipt to end activity without releasing custody.
+Coder.System.ParkedDriver.Controls.unlocked	L2	definition	integration	Constructs the explicit park and release boundary before reacquisition.
+Coder.System.ParkedDriver.Controls.waiting	L2	definition	integration	Builds a pending request and captures a pause before its reply.
+Coder.System.ParkedDriver.Cut	L2	type	integration	Describes the next control fields and at most one underlying driver input.
+Coder.System.ParkedDriver.Frame	L2	type	integration	Pairs a run-scoped driver with its foreground phase and one captured delivery.
+Coder.System.ParkedDriver.Lease	L1	type	integration	Classifies external acquisition and refresh outcomes without modeling the lock implementation.
+Coder.System.ParkedDriver.Phase	L1	type	integration	Separates unlocked, acquired, foreground-owned and finished-but-still-held cuts.
+Coder.System.ParkedDriver.Retained	L3	invariant	integration	Ties every occupied busy mailbox to the retained run token even after terminal settlement.
+Coder.System.ParkedDriver.Sound	L3	invariant	integration	Extends the accounted token invariant with active implying foreground custody.
+Coder.System.ParkedDriver.acquired	L3	theorem	integration	Traces every reachable ready cut to current or reloaded acquisition from unlocked idle.
+Coder.System.ParkedDriver.active_block	L3	theorem	integration	Derives direct command exclusion from actual goal activity rather than pending alone.
+Coder.System.ParkedDriver.authorized	L3	theorem	integration	Derives real capture and ordered handoff for every submission, preserving target, bill and one-shot refusal.
+Coder.System.ParkedDriver.available	L3	theorem	integration	Proves all eligible busy packets submit after park, release and current acquisition with matching operand.
+Coder.System.ParkedDriver.corridor	L3	theorem	integration	Extracts ordered successful park, release and current acquisition, excluding reload via token erasure.
+Coder.System.ParkedDriver.created	L3	theorem	integration	Limits new mail to a successful busy capture into an empty mailbox.
+Coder.System.ParkedDriver.dequeue	L3	theorem	integration	Consumes the mailbox at the ready attempt and computes the actual packet successor.
+Coder.System.ParkedDriver.direct_only	L3	theorem	integration	Inverts a projected successful start to an acquired direct command entering foreground.
+Coder.System.ParkedDriver.dropped	L3	theorem	integration	Drops the single delivery on failed acquisition without posting or revoking the writer slot.
+Coder.System.ParkedDriver.enters	L3	theorem	integration	Attributes newly active work outside the foreground to a committed accounted start.
+Coder.System.ParkedDriver.excluded	L3	theorem	integration	Freezes both owner command paths and lock turnover throughout foreground work.
+Coder.System.ParkedDriver.guarded	L3	theorem	integration	Matches the guarded command verdict and projected successor at accepted delivery cuts only.
+Coder.System.ParkedDriver.handoff	L3	theorem	integration	Shows parking alone and unlock alone cannot dispatch, while current reacquisition carries the parked ledger.
+Coder.System.ParkedDriver.history	L3	theorem	integration	Transfers validity, lifecycle evolution, unique owner replies, ordered bills and retirement bounds.
+Coder.System.ParkedDriver.holds	L3	theorem	integration	Every departure from busy executes a nonpending successful park and ends activity.
+Coder.System.ParkedDriver.incoming	L3	theorem	integration	Classifies changes yielding occupied nonforeground cuts by their preceding action and phase.
+Coder.System.ParkedDriver.inputs	L3	definition	integration	Extracts posted inputs in order using the actual evolving frame at each cut.
+Coder.System.ParkedDriver.keep	L3	theorem	integration	Proves each overlay action preserves busy-mail token retention.
+Coder.System.ParkedDriver.last_change	L2	theorem	integration	Decomposes a nontrivial action history at a change producing the final frame.
+Coder.System.ParkedDriver.launch	L3	theorem	integration	Connects entry with explicit authority, cap admission, fresh run identity and active goal.
+Coder.System.ParkedDriver.launch_iff	L3	theorem	integration	Characterizes direct entry to busy by acquisition, mailbox vacancy and a started verdict.
+Coder.System.ParkedDriver.locate	L3	theorem	integration	Lifts an indexed projected input to its action occurrence and exact preceding driver.
+Coder.System.ParkedDriver.minted	L3	theorem	integration	Recovers an actual successful direct start, cap and token identity for any reachable live slot.
+Coder.System.ParkedDriver.occupied	L3	theorem	integration	Suppresses reissue and overwriting while preserving the original reply-settlement path.
+Coder.System.ParkedDriver.origin	L3	theorem	integration	Finds the corresponding interrupt in the actual action prefix unless mail was already present.
+Coder.System.ParkedDriver.pending	L3	theorem	integration	Forbids parking while a normalized reply is owed.
+Coder.System.ParkedDriver.preserve	L3	theorem	integration	Preserves token and foreground consistency across every overlay action.
+Coder.System.ParkedDriver.previous	L3	theorem	integration	Lifts the preceding occupied-cut rule to an actual occurrence in a reachable prefix.
+Coder.System.ParkedDriver.project	L3	theorem	integration	Identifies the entire projected driver with execution of the extracted run-authority inputs.
+Coder.System.ParkedDriver.quiet	L3	theorem	integration	Derives absence of active and pending work outside foreground ownership.
+Coder.System.ParkedDriver.reachable	L3	theorem	integration	Establishes the composed invariant for all finite histories from initialization.
+Coder.System.ParkedDriver.retained	L3	theorem	integration	Establishes busy-mail retention along arbitrary reachable action histories.
+Coder.System.ParkedDriver.route	L3	definition	integration	Combines phase and mailbox eligibility with accounted verdicts, real capture and packet dispatch.
+Coder.System.ParkedDriver.run	L3	definition	integration	Iterates the composed driver on arbitrary finite action lists.
+Coder.System.ParkedDriver.start	L2	definition	integration	Initializes the overlay on the existing owner with no lock or packet.
+Coder.System.ParkedDriver.step	L3	definition	integration	Applies exactly the routed driver event while advancing the lease phase and mailbox.
+Coder.System.ParkedDriver.submit_iff	L3	theorem	integration	Equates posting with the ready phase and a stored packet passing the original dispatcher.
+Coder.System.ParkedDriver.view	L2	definition	integration	Projects the real phase and captured intent into the busy adapter, omitting unrelated display state.
+Coder.System.ParkedDriver.wrong	L3	theorem	integration	Consumes a mismatched automatic delivery without posting or changing the driver.
 Coder.System.PartFuel.all_stamps	L2	theorem	integration	Any prefix completing preparation has exactly these summary settlement indices.
 Coder.System.PartFuel.asks_project	L1	theorem	integration	Selecting foreground admissions commutes with prefix projection even on parent failure.
 Coder.System.PartFuel.atSite	L1	definition	integration	Read the root visit identifiers with a selected site and outcome.
@@ -9304,6 +9582,7 @@ Coder.conversionPairs	L1	definition	uniform	Projects one converted history into 
 Coder.coordinatorDecisions	L1	definition	uniform	Enumerates the grading truth table, not an ACP conversation or execution.
 Coder.coreEdges	L1	definition	uniform	Repeats the same local result-choice cases three times without modeling three adapters.
 Coder.coreReplay	L2	definition	uniform	Exports the evolving file-result projection, not a claim about executing the CLI or file commands.
+Coder.delayedGoal	L3	definition	integration	Compare four ordered delayed-command cases across the active screen, writer gap, delivery and fresh command.
 Coder.deliveryFailureSites	L3	definition	mixed	Collects the coupled session and delivery probes under the fixed answer adapter.
 Coder.deliveryWindow	L4	definition	confirmed	Exports all nine bounded graph window schedules including stale, exhausted and queued paths, not runtime visit authentication.
 Coder.dialogAccount	L3	definition	integration	Enumerates six direct switch and keep histories with a fixed intervening command.

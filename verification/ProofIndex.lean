@@ -397,6 +397,7 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::checkpoint", "-", "System.CheckpointGate.finish", "checkpointRefresh"),
   ("src/session/shared.rs::Session::refresh", "-", "System.CheckpointGate.guarded", "checkpointRefresh"),
   ("src/session.rs::Session::load_shared", "-", "System.CheckpointGate.external_edit", "checkpointRefresh"),
+  ("src/session.rs::Checkpoint::edited_question", "-", "System.CommittedImage.question_edit", "checkpointRefresh"),
   ("src/session.rs::Session::prepare_edit", "-", "System.CheckpointGate.stable", "checkpointRefresh"),
   ("src/session/returned.rs::Session::publish_pending", "-", "System.StopGuard.custody", "consoleReturned"),
   ("src/session/returned.rs::Session::check_pending_owner", "-", "System.StopGuard.custody", "consoleReturned"),
@@ -408,6 +409,15 @@ private def requiredBindings : List (String × String × String × String) := [
   ("src/session.rs::Session::open_locked", "-", "System.RestorePrefix.joins", "missingTranscript"),
   ("src/session.rs::Session::merge_turn", "-", "System.RestorePrefix.same_payment", "missingTranscript"),
   ("src/session/billing.rs::Session::recover_receipt", "-", "System.RestorePrefix.joins", "missingTranscript"),
+  ("src/goal.rs::StopRequest::cancel_if_running", "-", "System.CancelWindow.raises", "delayedGoal"),
+  ("src/goal.rs::Goal::start", "-", "System.Goal.source", "delayedGoal"),
+  ("src/goal.rs::Goal::stop_request", "-", "System.Goal.enter", "delayedGoal"),
+  ("src/terminal/input.rs::Screen::key_with_clipboard", "-", "System.BusyGoal.defer", "delayedGoal"),
+  ("src/goal.rs::Goal::edit", "-", "System.Goal.Controls.schedules", "delayedGoal"),
+  ("src/session/shared.rs::Session::refresh", "-", "System.Goal.loaded", "delayedGoal"),
+  ("src/goal.rs::Goal::accept_stop", "-", "System.Goal.accepted", "delayedGoal"),
+  ("src/console.rs::run", "-", "System.Goal.crossing", "delayedGoal"),
+  ("src/console/goal.rs::Console < \\'_ >::goal", "-", "System.DelayedReplay.same_final", "delayedGoal"),
   ("src/usage/pricing.rs::cache_sample", "-", "System.Session.Receipt.unknown_reads", "goalCacheEvidence")]
 
 -- Read the live metadata, not a cached include_str. Every inventoried

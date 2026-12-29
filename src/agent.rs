@@ -963,6 +963,10 @@ pub fn run(
             trace_mark(s, TracePoint::Send, u64::from(view.is_some()));
             #[cfg(test)]
             loopback::foreground::before_request(s, &http, items, instructions, &tools);
+            #[cfg(test)]
+            if let Some(data) = tool_cut::retarget::answer(&http, items, &tools) {
+                return Ok(ProviderReply::Responses(data));
+            }
             request(&http, items, instructions, &tools, &s.record.cwd, ends)
         };
         let result = match send(session, view.as_ref()) {
@@ -1138,6 +1142,8 @@ pub fn run(
         session.finish_turn(route, turn.items, &turn.usage, done)?;
         #[cfg(test)]
         trace_mark(session, TracePoint::Settled, if done { 1 } else { 2 });
+        #[cfg(test)]
+        tool_cut::retarget::settled(control);
         if let Some(v) = view
             && completed
         {

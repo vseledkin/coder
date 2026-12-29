@@ -401,6 +401,8 @@ pub fn run(
                 crate::terminal::Input::from(text)
             } else {
                 let before = session.idle()?;
+                #[cfg(test)]
+                agent::tool_cut::retarget::idle(&session);
                 // The receipt switches the composer back to idle. It must
                 // never advertise a finished turn while the lock is held.
                 if let Some(status) = driver.receipt.take() {
@@ -420,11 +422,21 @@ pub fn run(
                     if matches!(input.local_text(), Some("/quit" | "/exit")) {
                         break 'chat;
                     }
+                    #[cfg(test)]
+                    agent::tool_cut::retarget::received(&input);
                     match session.reclaim() {
                         Ok(true) => break input,
                         _ if matches!(input.origin, crate::terminal::Origin::Context(_)) => {
                             ui_eprintln!(
                                 "The session is unavailable. Command output was not shared."
+                            );
+                            continue;
+                        }
+                        Ok(false)
+                            if matches!(input.origin, crate::terminal::Origin::GoalStop(_)) =>
+                        {
+                            ui_eprintln!(
+                                "Session in use. Goal command dropped. Check /goal before submitting again."
                             );
                             continue;
                         }
@@ -437,7 +449,12 @@ pub fn run(
                                 &driver.settings,
                                 session.record.turn_limit(),
                             )?;
-                            let message = if input.model_choice.is_some() {
+                            let message = if matches!(
+                                input.origin,
+                                crate::terminal::Origin::GoalStop(_)
+                            ) {
+                                "The previous session was removed. Goal command dropped."
+                            } else if input.model_choice.is_some() {
                                 "The previous session was removed. New chat: choose a model with Alt+P."
                             } else {
                                 crate::terminal::restore(input);
@@ -463,13 +480,19 @@ pub fn run(
                 };
                 let before = (!reload_required).then_some(before);
                 let refresh = session.refresh(store, &driver.settings, before)?;
+                #[cfg(test)]
+                agent::tool_cut::retarget::refreshed(&session, &refresh);
                 // A rejected file must never become the new baseline. Keep
                 // the editor open for local help and a repair.
                 reload_required = matches!(refresh, Refresh::InvalidConfig(_));
                 if let Refresh::InvalidConfig(error) = refresh {
                     ui_eprintln!("Cannot reload session: {error:#}");
                     if input.local_text() != Some("/help") {
-                        if input.model_choice.is_some() {
+                        if matches!(input.origin, crate::terminal::Origin::GoalStop(_)) {
+                            ui_eprintln!(
+                                "Goal command dropped. Check /goal after fixing the configuration."
+                            );
+                        } else if input.model_choice.is_some() {
                             ui_eprintln!("Fix the configuration, then choose a model with Alt+P.");
                         } else if !matches!(input.origin, crate::terminal::Origin::Context(_)) {
                             crate::terminal::restore(input);
@@ -489,13 +512,30 @@ pub fn run(
                             crate::config::settings(store)?["show_thinking"] == "full",
                         );
                         crate::terminal::status(&session, &route, store);
-                        if !matches!(input.origin, crate::terminal::Origin::Context(_)) {
+                        if !matches!(
+                            input.origin,
+                            crate::terminal::Origin::Context(_)
+                                | crate::terminal::Origin::GoalStop(_)
+                        ) {
                             crate::terminal::delivered(&input.text);
                         }
                     }
                 }
                 input
             };
+            // Busy commands cross an unlock. Only consume on the original
+            // parked run, after reclaim, refresh and any controller changes.
+            if let crate::terminal::Origin::GoalStop(request) = &input.origin
+                && (driver.external.is_some()
+                    || input.model_choice.is_some()
+                    || !session
+                        .goal
+                        .as_mut()
+                        .is_some_and(|goal| goal.accept_stop(request, input.local_text())))
+            {
+                ui_eprintln!("Goal changed or no longer current. Check /goal and submit again.");
+                continue;
+            }
             match driver.external(&session, &route, &input) {
                 Ok(true) => continue,
                 Ok(false) => (),

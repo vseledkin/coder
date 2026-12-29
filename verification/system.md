@@ -997,6 +997,46 @@ The [Rust fixture](../src/agent/tool_cut/goal.rs) forks before the parent recove
 
 Scope: a single goal update, stable checked bindings, supplied transport outcomes, normalized billing data and successful child publication. The model does not prove allocator freshness, OS locking, a live Sigil producer from a visit label, tool consent from a slot, retry budgets, progress after uncertainty, arbitrary storage failures or compiled refinement. The replay tests four cuts, not all six. The full store, concurrent observers and external effects remain outside this machine.
 
+### Which run did Enter target?
+
+In a full-screen chat, the active goal can appear before the busy indicator.
+A local pause or clear submitted against that view carries the run identity
+in either order. The editor and console use one parser for the stop verbs,
+including mixed case and extra spaces. An ordinary idle command is still a
+draft. A delayed stop isn't a prompt, steering message or restorable draft.
+
+* [Goal.history](Coder/System/GoalAuthority.lean) projects accepted work onto
+  the lifecycle and lifetime meter. Starts mint an identity; settlement can
+  park it without changing the target. [Goal.once](Coder/System/GoalOnce.lean)
+  excludes replay after consumption, including across resume or edit back to
+  the same text. Losing the lock drops a delivery without consuming the slot.
+* [ParkedDriver.authorized](Coder/System/ParkedDriver.lean) traces one delayed
+  command back to launch and capture through parking, release and reacquisition.
+  [GoalMailbox.fifo and origin](Coder/System/GoalMailbox.lean) separately cover
+  multiple stops and retained views. `Controls.windows` exercises two copies:
+  accepting the first excludes the second; losing the first lock does not.
+* [CancelWindow.retired](Coder/System/CancelWindow.lean) orders a possible flag
+  store against retirement, not against command delivery. An old screen cannot
+  interrupt a subsequent resume. `race` still permits the original pause after
+  retirement. The Rust editor test `goal_stop_closed_window` schedules Enter
+  before the busy update, during work and after a new start with the old view.
+
+[The native PTY fixture](../src/agent/tool_cut/retarget.rs) holds the driver
+after a synthetic paid reply, with and without a peer edit. Compare the goal
+and file **before** any fresh command. With the edit, the old clear or pause
+must leave the peer's goal intact; a fresh submission can change it. Without
+the edit, the original stop works. [DelayedReplay](Coder/System/DelayedReplay.lean)
+checks the four schedules, including 27 goal units for a measured clear case
+and missing output usage for pause. The same final state can hide a stale
+mutation. The tests use local locks, not provider traffic.
+
+These are separate projections of a serialized driver. Assumptions include
+correct classification of local input, supplied lock and refresh outcomes,
+fresh allocation identity while any copy is held, and serialization of flag
+stores with retirement under one run-local mutex. They do not guarantee that
+a stop arrives before a send, that work observes the flag, or that the whole
+terminal implements the model under every interleaving.
+
 ### Who pays when a goal loses permission to launch?
 
 A tool refusal does not undo the model reply. In a borrowed Sigil terminal,
@@ -1124,6 +1164,43 @@ byte preservation and restores the installed transcript before two reopens.
 `TaskLedger.conflict` proves the selection and repair rule for a committed
 checkpoint with pending work, using exact image identities. It does not
 parse edits, authenticate hashes or merge the pending file.
+
+**An ordinary answer needs the same protection.** The pending-only
+selection in `TaskLedger` is a historical comparison, not the current
+rule. [CommittedImage.refuse](Coder/System/CommittedImage.lean) shows that
+repeated conflicting opens preserve the staged answer, ledger and raw
+bytes regardless of whether a tool reply is pending. A missing transcript
+or either recorded version allows repair. A fork cannot publish to the
+parent. An uncommitted protocol switch does not install the staged version.
+The [task tests](../src/session/returned.rs) cover ordinary and tool
+answers. A [migration test](../tests/cli/setup.rs) reconstructs two cuts
+of a committed switch to Chat Completions. Resume and fork both refuse a
+conflict before a prompt reaches the local server. These are direct Rust
+tests; the model takes the selected configuration and image equality as
+inputs, not as consequences of filesystem atomicity.
+
+**An edited question is not a lost answer.** A blanket refusal also broke
+`checkpoint_refresh` after an interrupted chat input save. The separate
+`edited_question` guard admits a well-formed edit only for a single user
+append with the original accepted prefix still in the rollback file, the
+next generation and the same billing identity. There must be no pending
+tool, earlier edit or migration. `CommittedImage.question_only` derives
+these constraints on the modeled images. `question_edit` joins the chat
+publication cut to `CheckpointGate.external_edit` and a stable second load.
+`protected_conflict` excludes tasks, changed receipts and committed switches
+from this exception. Role, decode success and receipt equality are supplied
+observations. The eight chat schedules check refresh and passive resume;
+they do not model concurrent edits inside the recovery operation.
+
+**A billing write does not accept an edit.** If an external edit follows a
+completed tool result, interrupting recovery just after the debit must not
+make that edit the new rollback copy. [EditDebit.restore](Coder/System/EditDebit.lean)
+composes receipt repair with the preserved edit identity. `premature` shows
+that even the correct live transcript and charge cannot detect a lost
+rollback. `pending_edit_survives_debit_cut` compares uninterrupted recovery
+with a subprocess exiting at the real debit boundary. It reopens and calls
+restoration directly: the previously accepted prefix and completed result
+must both survive, with one charge. It does not test HTTP classification.
 
 **A missing transcript is not a new chat.** For a matching pending turn,
 [load_shared](../src/session.rs) reconstructs the last-good prefix and checks

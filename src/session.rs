@@ -78,7 +78,7 @@ pub(crate) struct UnverifiedPrefix;
 
 impl std::fmt::Display for UnverifiedPrefix {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Cannot verify the last good transcript for the pending turn. Restore the original transcript before reopening.")
+        f.write_str("Cannot verify the last good transcript for the pending turn or interrupted save. Restore the original transcript before reopening.")
     }
 }
 
@@ -148,6 +148,8 @@ pub struct Session {
     pending_stamp: Option<billing::Stamp>,
     published: Option<returned::Published>,
     checkpoint_failed: bool,
+    // Only during open, until merge or the between-turn edit report.
+    unrecorded_edit: Option<edits::Footprint>,
     task_store: bool,
     pub(crate) checkpoints: crate::snapshots::Checkpoints,
     lock: history::SessionLock,
@@ -774,6 +776,7 @@ impl Session {
             pending_stamp: None,
             published: None,
             checkpoint_failed: false,
+            unrecorded_edit: None,
             task_store: task,
             goal: None,
             checkpoints: Default::default(),
@@ -831,7 +834,7 @@ impl Session {
             p.stamp
                 .get_or_insert_with(|| billing::Stamp::legacy(&s, generation));
         }
-        let mut reopened = s.reopened_edit();
+        let reopened = s.reopened_edit();
         if fork {
             // Recover interrupted work only in the branch. The original journal,
             // checkpoints and any pending result belong to the source session.
@@ -842,6 +845,9 @@ impl Session {
         } else if !refreshing {
             s.log(json!({"type":"session","schema":1,"id":s.record.id,"path":s.dir.0,"version":env!("CARGO_PKG_VERSION"),"resumed":resume}))?;
         }
+        // A receipt can be the only write to survive this open. Do not
+        // acknowledge a later edit as part of the interrupted request.
+        s.unrecorded_edit = reopened;
         s.recover_billing()?;
         if let Some(mut pending) = pending {
             let decision = recovery::select(
@@ -879,7 +885,8 @@ impl Session {
                         s.account(&origin, &pending.usage, None)?;
                     }
                 }
-                s.merge_turn(&route, pending.tail, false, reopened.take())?;
+                let before = s.unrecorded_edit.take();
+                s.merge_turn(&route, pending.tail, false, before)?;
                 s.log(json!({"type":"recovery","reason":"interrupted tool call"}))?;
                 ui_eprintln!("Recovered interrupted tool calls without running them again.");
             } else if !fork {
@@ -894,7 +901,7 @@ impl Session {
             goal.stop(false);
             s.save_meta("idle")?;
         }
-        if let Some(before) = reopened {
+        if let Some(before) = s.unrecorded_edit.take() {
             s.record_reopened_edit(before, "between turns", 0)?;
             s.save_meta("idle")?;
         }
@@ -1377,8 +1384,9 @@ impl Session {
             }
             // Neither saved hash matches. Metadata may already name the new
             // generation while the rollback copy still lacks the paid tail.
-            // Keep both recovery records and the user's conflicting bytes.
-            if committed && self.dir.0.join(PENDING).try_exists()? {
+            // Keep the checkpoint and conflicting bytes even for an ordinary
+            // answer (no pending file) or a committed protocol migration.
+            if committed && (task || !state.edited_question(&self.dir, &meta, raw.as_deref())?) {
                 return Err(UnverifiedPrefix.into());
             }
             if !fork {
@@ -1677,10 +1685,15 @@ impl Session {
             meta["t0"] = json!(crate::auth::now());
         }
         meta["generation"] = json!(self.generation);
-        meta["transcript_sha"] = json!(hex(&self.hash));
-        meta["transcript_bytes"] = json!(self.saved_bytes);
         meta["status"] = json!(status);
         meta["version"] = json!(env!("CARGO_PKG_VERSION"));
+        // Preserve the original fingerprint and rollback metadata together.
+        // The next open must still see an external edit after a debit cut.
+        if self.unrecorded_edit.is_some() {
+            return meta;
+        }
+        meta["transcript_sha"] = json!(hex(&self.hash));
+        meta["transcript_bytes"] = json!(self.saved_bytes);
         meta["transcript_edits"] = json!(self.edits);
         meta["transcript_edit_pending"] = json!(self.rollback.is_some());
         if self.rollback.is_some() {
@@ -2061,5 +2074,41 @@ impl Session {
         }
         self.published = None;
         Ok(())
+    }
+}
+
+impl Checkpoint {
+    // A new question may be edited after transcript replacement but before
+    // the rollback copy is refreshed. Only abandon this save if the entire
+    // accepted history is still available and no answer is being replaced.
+    fn edited_question(&self, dir: &Store, meta: &Value, raw: Option<&[u8]>) -> Result<bool> {
+        let Some((question, prior)) = self.items.split_last() else {
+            return Ok(false);
+        };
+        if self.migration.is_some()
+            || self.rollback.is_some()
+            || question["role"] != "user"
+            || meta["transcript_edit_pending"] != false
+            || meta["transcript_sha"] != hex(&self.previous_hash)
+            || meta["generation"].as_u64().and_then(|g| g.checked_add(1)) != Some(self.generation)
+            || meta["last_billing_id"] != self.meta["last_billing_id"]
+            || dir.0.join(PENDING).try_exists()?
+        {
+            return Ok(false);
+        }
+        let Some(Edit::Snapshot { items } | Edit::List(items)) =
+            raw.and_then(|bytes| serde_json::from_slice(bytes).ok())
+        else {
+            return Ok(false);
+        };
+        if !items.iter().all(Value::is_object) {
+            return Ok(false);
+        }
+        let mut accepted = serde_json::to_vec_pretty(&Snapshot { items: prior })?;
+        accepted.push(b'\n');
+        Ok(
+            <[u8; 32]>::from(Sha256::digest(&accepted)) == self.previous_hash
+                && files::read(dir, GOOD)? == accepted,
+        )
     }
 }

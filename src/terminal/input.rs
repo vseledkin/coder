@@ -1168,17 +1168,33 @@ impl Screen {
                     // Mutations go through the lock-owning driver, never the
                     // screen snapshot or the queue of provider-facing messages.
                     if local
-                        && self.busy.is_some()
-                        && matches!(text.trim_end(), "/goal pause" | "/goal clear")
-                        && self
+                        && let Some(verb) = crate::goal::StopVerb::parse(&text)
+                        && let Some(goal) = self
                             .status
                             .live
                             .as_ref()
                             .and_then(|s| s.goal.as_ref())
-                            .is_some_and(crate::goal::Goal::active)
+                            .filter(|g| g.active())
                     {
-                        cancel.store(true, Ordering::Relaxed);
-                        return tx.send(text.into()).is_ok();
+                        // Status may arrive before Active(true). Bind at Enter
+                        // in either order; cancellation still requires busy.
+                        let Some(request) = goal.stop_request(verb) else {
+                            self.notice(
+                                "Goal changed. Check /goal before submitting again.".into(),
+                                true,
+                            );
+                            return true;
+                        };
+                        if self.busy.is_some() {
+                            request.cancel_if_running(cancel);
+                        }
+                        return tx
+                            .send(super::Input {
+                                text,
+                                origin: super::Origin::GoalStop(request),
+                                ..Default::default()
+                            })
+                            .is_ok();
                     }
                     if local && self.local(&text) {
                         return true;

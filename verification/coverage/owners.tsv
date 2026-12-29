@@ -1,5 +1,5 @@
 # kind	symbol	state owner	entry	effect (source review only)
-foreground	src/console/goal.rs::Console < \'_ >::goal	Console / Session.goal	/goal	Parse intent and update objective; avoid parking on an unsafe returned writer
+foreground	src/console/goal.rs::Console < \'_ >::goal	Console / Session.goal	/goal	Parse intent with the shared stop parser; retire cancellation after the turn and avoid parking on an unsafe returned writer
 foreground	src/console/goal.rs::save	Session.goal	/goal	save metadata or restore prior goal
 foreground	src/console.rs::Console < \'_ >::turn	Console / Session	/goal	Submit turn and invoke controller; require recovery before saving error or interruption state
 foreground	src/program.rs::check_session	SessionProgram	/goal	check host and session grant; bound hosts may pin workspace state
@@ -13,7 +13,7 @@ foreground	src/agent.rs::ProviderReply::decode	ProviderReply	/goal	decode respon
 foreground	src/session.rs::Session::finish_turn	Session	/goal	finish transcript and usage
 foreground	src/session.rs::Session::account	Session.meter	/goal	post usage to session and goal
 foreground	src/goal.rs::Goal::account	Session.goal	/goal	settle token budget
-foreground	src/goal.rs::Goal::start	Session.goal	/goal	activate goal
+foreground	src/goal.rs::Goal::start	Session.goal	/goal	activate goal and allocate a new local run
 foreground	src/agent.rs::continue_goal	Session.goal / Control	/goal	check continuation and append reminder
 foreground	src/goal.rs::Goal::continuation	Session.goal	/goal	advance turn
 foreground	src/agent.rs::deliver_queue	Control / Session	/goal	submit queued input or unreserve
@@ -82,7 +82,7 @@ foreground	src/control.rs::Control::goal_waiting	Control.pending and terminal qu
 foreground	src/session.rs::Session::stopped	Session.journal	/goal	End stream; skip recovery writes on a failed one-shot task or deferred reservation; otherwise record partial text or interruption as needed
 foreground	src/goal.rs::Goal::stop	Session.goal	/goal	park active interrupted goal
 foreground	src/terminal/draft.rs::Screen::restore_queue	Screen.input	/goal	restore interrupted text draft
-foreground	src/session.rs::Session::open_locked	Session and pending tail	/goal resume	Distinguish task stores from reusable chats; recover usage before parking
+foreground	src/session.rs::Session::open_locked	Session and pending tail	/goal resume	Distinguish task stores from reusable chats; recover usage before parking without acknowledging a later edit during billing
 foreground	src/session/shared.rs::Session::reclaim	Session.lock	/goal resume	refuse busy goal writer
 foreground	src/session/shared.rs::Session::idle	Session.lock	/goal resume	release before explicit retry
 foreground	src/session/shared.rs::Session::refresh	Session.record and meter	/goal resume	load current ledger under lock
@@ -96,7 +96,7 @@ adapter	src/coderscope/terminal/link.rs::Link::close	Scope terminal link	--scope
 adapter	src/coderscope/terminal.rs::Tap::observe	Scope terminal link	--scope	preserve Full work under observation
 adapter	src/coderscope/terminal.rs::Tap::totals	Scope terminal link	--scope	report settled calls after completion or refusal
 foreground	src/console/goal.rs::replace	Session.goal	/goal	reject unconfirmed unfinished substitution
-foreground	src/goal.rs::Goal::edit	Session.goal	/goal	edit objective without discarding prior usage
+foreground	src/goal.rs::Goal::edit	Session.goal	/goal	edit objective and retire prior run without discarding usage
 foreground	src/terminal/dialog.rs::Dialog::event	Dialog.selected / reply	/goal	select a row without authorizing on escape
 foreground	src/console/goal.rs::show	borrowed Goal / terminal output	/goal status	select summary or absence notice and always emit help via UI macros; no save
 foreground	src/goal.rs::Status::label	Goal.status value	/goal status	map six statuses to display labels, using spaces for usage and budget limits
@@ -297,7 +297,7 @@ foreground	src/console.rs::Console < \'_ >::fresh	Session freshness predicate	Be
 foreground	src/console.rs::Console < \'_ >::login	Setup selection and current connection	Interactive login, provider choice or failed preflight	Compute freshness, delegate to sign-in with arguments or saved-provider picker, then apply the returned connection decision
 foreground	src/console.rs::Console < \'_ >::new_session	New interactive record and session store	New chat or removed-session recovery	Validate profile, create initially tool-free record carrying project, worktree, project-instruction choice and turn limit, then open as new
 foreground	src/console.rs::is_command	First input token	Console and terminal slash classification	Require slash then one or more lowercase ASCII letters, digits, hyphens or underscores in the first token; does not check registration
-foreground	src/console.rs::run	Console driver, selected session, cwd and control	CLI interactive or print startup	Resolve launch or resume route, optionally switch cwd, open session and run print turn or interactive selection loop; idle, reclaim and refresh before routing subsequent input
+foreground	src/console.rs::run	Console driver, selected session, cwd and control	CLI interactive or print startup	Resolve launch or resume route, optionally switch cwd, open session and run print turn or interactive selection loop; idle, reclaim and refresh before routing subsequent input; validate delayed stops before forwarding
 foreground	src/console/antigravity.rs::Active::select	Active external agent and model	Antigravity model change	Require connected agent and begin control, clear agent on selection error or update and display the new model on success
 foreground	src/console/antigravity.rs::Console < \'_ >::external	Console.external and parked native chat	Before local input dispatch	Validate choice, restrictions, revision and consent for external launch, disable local Bash, route supported drafts to agent and disconnect on failure; restore native settings and replay on confirmed return
 foreground	src/console/bash.rs::fingerprint	Session, cwd and connection identity	Saved Bash grant comparison or issuance	Read device and inode of session and working directories and hash them with session ID, cwd, route fields and connection ID; no permission mutation
@@ -712,6 +712,7 @@ adapter	src/history/timeline.rs::pictures	Attachment iterator	Journal rendering	
 adapter	src/history/timeline.rs::restore_legacy	Visible journal entries	Clipping repair	Count clipped prefixes, best-effort read transcript via Store, collect matching assistant text or wire arguments, substitute only sufficient unanimous values else mark partial arguments in memory
 adapter	src/history/timeline.rs::timeline	Playback event vector	Journal reconstruction	Index unambiguous image numbers, skip malformed JSON, pair serial tools across boundary checks, reserve attachment numbers before rewind truncation, exclude queued prompts from cut offsets and repair legacy views only in memory
 adapter	src/session.rs::<SwitchFailed as std :: fmt :: Display>::fmt	Switch error	Persistence diagnostic	Format instruction to reopen chat after failed switch save without attempting recovery
+adapter	src/session.rs::Checkpoint::edited_question	Session accepted history and prior receipt	Conflicting chat checkpoint	Verify a single user append, prior generation and exact backup with no migration, pending work or receipt change before retaining an edit
 adapter	src/session.rs::Migration::save_offsets	Migrated message offsets	Connection checkpoint	Only for nonempty converted messages serialize and replace messages.json through Store, separate from config and transcript
 adapter	src/session.rs::Session::apply_run_options	Run overrides	After shared reload	Select requested model on cloned route and store overrides, delegate changed model as ForRun or update route effort in memory for same model
 adapter	src/session.rs::Session::change_connection	Session selection	Authorized connection switch	Delegate destination settings and mutable route to connection selection, not a standalone transport handshake
@@ -723,9 +724,9 @@ adapter	src/session.rs::Session::discard_rejected_reasoning	Active and rollback 
 adapter	src/session.rs::Session::discard_rejected_reasoning::strip	Message vector	Provider reasoning filter	Remove Responses reasoning items with nonnull encrypted content or Anthropic assistant thinking and redacted-thinking blocks, returning count; other providers unchanged
 adapter	src/session.rs::Session::edit	Editable transcript and rollback	Between or during turns	Compare file digest, return notices for absent or invalid edits, install valid changed items in memory, trace best effort, retain first rollback, update estimates and edits, repair pairs and log before caller save
 adapter	src/session.rs::Session::fork	Branch session store	Fork under parent lock	Use saved route and config for new session, retain branch provider ID while copying extra and meter, copy images and selected files, rewrite prompt paths, fork snapshots, log origin and parent and checkpoint idle; not atomic tree copy
-adapter	src/session.rs::Session::load_shared	Session recovery state	Resume or fork	Read metadata and raw transcript, replay committed compatible checkpoint with migration and file completion outside fork, else parse or recover last-good, resume meter and edit state and handle missing initial task transcript; with a missing transcript and matching pending turn verify the reconstructed prefix before reuse at the saved generation; refuse conflicting raw bytes before discarding a committed checkpoint with a pending reply
+adapter	src/session.rs::Session::load_shared	Session recovery state	Resume or fork	Repair compatible images outside the parent on fork; refuse committed conflicts except a verified chat question edit; restore an absent pending prefix only at its original generation
 adapter	src/session.rs::Session::log	Session journal	Event publication	Fill timestamps, missing turn and normalized kind and tool fields, append journal first, then optionally print nonreasoning JSON; no metadata checkpoint or directory sync
-adapter	src/session.rs::Session::meta	Session metadata value	Snapshot assembly	Clone extra, include goal and meter totals, default null last context to zero, set generation, hash, status and edit state, include rollback footprint only when pending; no write
+adapter	src/session.rs::Session::meta	Session metadata value	Snapshot assembly	Include goal, meter, generation and status; preserve prior transcript identity and rollback fields during an unrecorded edit, otherwise set the current hash and edit state; no write
 adapter	src/session.rs::Session::no_project	Record project field	Project scope check	Return true only for explicit JSON null project, not absent legacy field
 adapter	src/session.rs::Session::path	Session directory exposure	Agent path query	Return borrowed directory only when agent mode enabled
 adapter	src/session.rs::Session::prepare	Session edit check	Between turns	Invoke prepare_edit with between-turn label before consuming new input
@@ -983,7 +984,7 @@ adapter	src/terminal/input.rs::Screen::history	Recall position, parked draft and
 adapter	src/terminal/input.rs::Screen::insert	Draft insertion point	Text entry	Splice at cursor via tracked replacement, advance to grapheme boundary and reset choice and preferred column
 adapter	src/terminal/input.rs::Screen::insert_images	Draft attachments and path mentions	Recognized image paths	Read each file under limit, reject invalid bytes with notice, store valid images and insert quoted references
 adapter	src/terminal/input.rs::Screen::key	Voice interaction and key result	Screen key event	Mark manual input, dispatch with production image clipboard callback, align cursor and propagate loop decision
-adapter	src/terminal/input.rs::Screen::key_with_clipboard	Key modes, draft, cancel flag and outbound inputs	Decoded keyboard action	Route editing, suspension, editor, clipboard and local actions; validated Enter can cancel and send active goal pause or clear, start manual work, queue busy drafts or send console input; submission errors flash
+adapter	src/terminal/input.rs::Screen::key_with_clipboard	Key modes, draft, cancel flag and outbound inputs	Decoded keyboard action	Route editing, suspension, editor, clipboard and local actions; validated Enter binds pause or clear to the displayed run and requests cancellation only when busy and still open, start manual work, queue busy drafts or send console input; submission errors flash
 adapter	src/terminal/input.rs::Screen::local	Local command handlers	Unexpanded submission	Dispatch voice, busy live command or copy, surfacing copy errors; return false for console routing otherwise
 adapter	src/terminal/input.rs::Screen::paste	Voice preview and draft paste state	Bracketed paste	Commit waiting spaces and normalize prompt to one line, otherwise try image insertion or clean text and mark large pastes
 adapter	src/terminal/input.rs::Screen::paste_image	Paste interpretation	Noncommand draft paste	Delegate recognized paths outside prompts to image insertion; recognition does not guarantee successful reads
@@ -1782,7 +1783,7 @@ adapter	src/hints.rs::Hints::complete	Hint title and recent context	Turn complet
 adapter	src/hints.rs::Hints::dismiss	Hints and terminal suggestion	Input dismissal	Discard suggestion and clear display, cancel title on rename or reset all hints on rewind
 adapter	src/hints.rs::Hints::poll	Hint completion queues	Foreground poll	Nonblocking receive, conditionally save visible title if fallback unchanged, display valid suggestion and clear completed jobs
 adapter	src/hints.rs::clean_title	Title display text	Hint cleanup	Strip first-line markup, labels and punctuation, terminal-clean and take 80 characters
-adapter	src/hints.rs::public_message	Hint user context	Terminal input projection	Recursively omit shell output and context origins, recall and filter draft or queued text
+adapter	src/hints.rs::public_message	Hint user context	Terminal input projection	Recursively omit shell output, delayed goal commands and context origins, recall and filter draft or queued text
 adapter	src/hints.rs::public_text	Hint text redaction	Context preparation	Replace regex-matched credential-like fragments with redaction marker, not a general secrecy guarantee
 adapter	src/hints.rs::request	Hint worker and reply channel	Preview dispatch	Clone route with low effort, spawn catalog-fit preview with cancellation and 15-second deadline and send successful answer
 adapter	src/hints.rs::suggestion	Terminal suggestion text	Preview acceptance	Trim quotes, reject invisible, long, control-bearing or command-like text and return accepted suggestion
@@ -1950,3 +1951,9 @@ adapter	src/session/returned.rs::Session::check_pending_owner	Pending witness	Re
 adapter	src/session/returned.rs::Session::defer_unperformed	Held interactive reservation	Sigil exit	Require a published reservation and no active goal before deferring an undispatched slot
 adapter	src/session/returned.rs::Session::requires_reopen	Unfinished writer	Console exit guard	Reject failed checkpoint or a published reply without explicit deferral
 adapter	src/session/returned.rs::Session::recover_returned	Pending reply and writer	Console error before stop	Check original ownership, config and route, then force reload and confirm closure unless explicitly deferred
+foreground	src/goal.rs::Goal::accept_stop	Parked goal run	Driver after refresh	Require original allocation and verb on a nonactive, stopped goal and consume before attempted mutation
+foreground	src/goal.rs::Goal::stop_request	Live goal snapshot	Terminal Enter	Capture allocation and normalized verb only for an active goal with a live run
+foreground	src/goal.rs::Goal::cancel_window	Goal run gate	Before goal publication	Retain the original gate through turn execution even if the session reloads
+foreground	src/goal.rs::StopRequest::cancel_if_running	Run gate and cancellation flag	Busy local stop	Check and signal inside the same critical section as retirement; does not guarantee observation
+foreground	src/goal.rs::<CancelWindow as Drop>::drop	Run gate	Goal driver exit	Close the original cancellation gate without consuming parked command identity
+foreground	src/goal.rs::StopVerb::parse	Local text	Goal command parsing	Recognize exact /goal prefix and a single ASCII case-insensitive pause or clear operand after trimming whitespace

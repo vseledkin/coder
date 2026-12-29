@@ -40,6 +40,17 @@ marks uncertain calls as interrupted. A child process may still be running.
 Check what changed before retrying, and inspect `log/journal.jsonl` to see
 the order of events.
 
+If Coder reports that it cannot verify the transcript after an interrupted
+save, stop editing and back up the whole session directory. A saved answer
+or provider switch may still need to finish. Restore the exact original
+`transcript.json` from before your edit, then reopen the session before
+reapplying the edit. Even valid JSON can conflict. Do not delete files in
+`.state/` or substitute the last-good copy: it may lack the latest answer.
+
+If only a new chat question was being saved, Coder can keep a valid edit
+when it verifies that the complete earlier conversation is still backed up.
+This exception does not apply to answers, pending tools or provider switches.
+
 ## Recover unmatched tool calls
 
 When a saved or edited transcript contains an unanswered tool call, Coder

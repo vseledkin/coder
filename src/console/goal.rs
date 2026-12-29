@@ -4,7 +4,7 @@
 
 use super::{Console, Route, Session};
 use crate::{
-    goal::{Goal, Status},
+    goal::{Goal, Status, StopVerb},
     terminal::{self, Input, dialog},
     transport,
 };
@@ -66,17 +66,20 @@ impl Console<'_> {
                 .context("No goal is currently set. Use /goal OBJECTIVE")
         };
         let (command, rest) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
-        let mut goal = match command.to_ascii_lowercase().as_str() {
-            "" | "status" if rest.is_empty() => {
+        let mut goal = match (
+            StopVerb::parse(&input.text),
+            command.to_ascii_lowercase().as_str(),
+        ) {
+            (None, "" | "status") if rest.is_empty() => {
                 show(s.goal.as_ref());
                 return Ok(());
             }
-            "clear" if rest.is_empty() => {
+            (Some(StopVerb::Clear), _) => {
                 save(s, None)?;
                 ui_println!("Goal cleared.");
                 return Ok(());
             }
-            "pause" if rest.is_empty() => {
+            (Some(StopVerb::Pause), _) => {
                 let mut goal = current()?;
                 ensure!(
                     !matches!(goal.status, Status::Complete | Status::BudgetLimited),
@@ -87,8 +90,8 @@ impl Console<'_> {
                 ui_println!("Goal paused. Use /goal resume to continue.");
                 return Ok(());
             }
-            "resume" if rest.is_empty() => current()?,
-            "edit" => {
+            (None, "resume") if rest.is_empty() => current()?,
+            (None, "edit") => {
                 let mut goal = current()?;
                 let text = if rest.is_empty() {
                     ensure!(terminal::enabled(), "Use /goal edit OBJECTIVE");
@@ -138,6 +141,8 @@ impl Console<'_> {
         transport::preflight(self.store, route)?;
         crate::agent::check_cost(s, &self.control)?;
         goal.start()?;
+        // Keep the original run even if returned-turn recovery replaces s.goal.
+        let window = goal.cancel_window();
         let prompt = goal.prompt();
         save(s, Some(goal))?;
         // Show the goal, and let /goal pause reach it, before preparing the
@@ -147,6 +152,7 @@ impl Console<'_> {
         let result = self
             .turn(s, route, &prompt, Some(input))
             .and_then(|t| t.answer);
+        drop(window);
         if s.requires_reopen()
             || result
                 .as_ref()

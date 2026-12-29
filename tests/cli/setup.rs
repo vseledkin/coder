@@ -2120,6 +2120,230 @@ fn interrupted_switch_selects_history_for_committed_route() {
 }
 
 #[test]
+fn committed_switch_refuses_conflicting_transcript_before_resume_or_fork() {
+    use sha2::{Digest, Sha256};
+    use std::path::Path;
+
+    const T: &str = "transcript.json";
+    const B: &str = ".state/transcript.last_good.json";
+    const M: &str = ".state/meta.json";
+    const C: &str = ".state/checkpoint.json";
+    const OFFSETS: &str = "messages.json";
+    fn read(dir: &Path, name: &str) -> Value {
+        serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap()
+    }
+    for (fork, installed) in [(false, false), (false, true), (true, false), (true, true)] {
+        let f = Fixture::new();
+        let base = format!("{}/new", f.base);
+        fs::write(
+            f.home.path().join("config.json"),
+            json!({"keep_reasoning_items":true,"stream":false,"session_titles":"off"}).to_string(),
+        )
+        .unwrap();
+        // A dropped source-only item makes the second offset observable.
+        let child = f.task(&["--provider", "openai-responses", "--auth", "none"]);
+        let mut first = text("answer");
+        first["output"].as_array_mut().unwrap().insert(
+            0,
+            json!({"type":"reasoning","encrypted_content":"source-only"}),
+        );
+        reply(f.request("/responses"), 200, first);
+        success(child);
+        let child = f.cmd(&["-c", "-p", "next"]).spawn().unwrap();
+        reply(f.request("/responses"), 200, text("again"));
+        success(child);
+        let dir = super::runtime::session(&f);
+        let raw = |name: &str| fs::read(dir.join(name)).unwrap();
+        let old = raw(T);
+        let old_meta = raw(M);
+        let old_offsets = raw(OFFSETS);
+        assert!(raw(B) == old && read(&dir, OFFSETS)[1]["items"] == 3);
+        assert!(read(&dir, T)["items"][1]["type"] == "reasoning");
+
+        // Obtain actual destination bytes, config, and remapped offsets
+        // from a successful protocol switch without submitting a turn.
+        // --plain with the fixture's null stdin exits after opening.
+        let switch = [
+            "-c",
+            "--plain",
+            "--switch-provider",
+            "--provider",
+            "openai-chat",
+            "--api-base",
+            &base,
+            "--model",
+            "local-chat",
+            "--auth",
+            "none",
+        ];
+        success(f.cmd(&switch).spawn().unwrap());
+        assert!(f.server.try_recv().unwrap().is_none());
+        let cfg = read(&dir, "config.json");
+        let offsets = read(&dir, OFFSETS);
+        let converted = raw(T);
+        let items = read(&dir, T)["items"].as_array().unwrap().clone();
+        let meta = read(&dir, M);
+        assert!(
+            cfg["migration_id"].is_string()
+                && cfg["provider"] == "openai-chat"
+                && cfg["api_base"] == base
+                && cfg["auth"] == "none"
+        );
+        assert!(offsets[1]["items"] == 2 && offsets[1]["text"] == "next");
+        assert_eq!(items.len(), 5);
+        assert!(
+            items[..4]
+                == [
+                    json!({"role":"user","content":"test"}),
+                    json!({"role":"assistant","content":"answer"}),
+                    json!({"role":"user","content":"next"}),
+                    json!({"role":"assistant","content":"again"})
+                ]
+        );
+        assert!(
+            items[4]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Chat Completions")
+        );
+
+        // Reconstruct C at two committed cuts: after config, or after T
+        // and offsets but before B. Neither has a pending tool batch.
+        let previous: [u8; 32] = Sha256::digest(&old).into();
+        let hash: [u8; 32] = Sha256::digest(&converted).into();
+        assert!(previous != hash);
+        let before: Value = serde_json::from_slice(&old_meta).unwrap();
+        assert!(meta["generation"] == before["generation"].as_u64().unwrap() + 1);
+        assert!(meta["model_calls"] == 2 && meta["model_calls"] == before["model_calls"]);
+        let cp = json!({"previous_hash":previous,"hash":hash,"items":items,"rollback":null,
+                "generation":meta["generation"],"meta":meta,
+                "migration":{"id":cfg["migration_id"],"messages":offsets}});
+        fs::write(dir.join(C), cp.to_string()).unwrap();
+        fs::write(dir.join(M), old_meta).unwrap();
+        fs::write(dir.join(B), &old).unwrap();
+        if !installed {
+            fs::write(dir.join(OFFSETS), old_offsets).unwrap();
+            fs::write(dir.join(T), &old).unwrap();
+        }
+        let original = raw(T);
+        assert!(!dir.join(".state/pending.json").try_exists().unwrap());
+        let snapshot = || {
+            [
+                T,
+                B,
+                M,
+                C,
+                OFFSETS,
+                "config.json",
+                "session.json",
+                "log/journal.jsonl",
+                "prompt.md",
+                "task.md",
+            ]
+            .map(raw)
+        };
+        let sessions = || {
+            fs::read_dir(f.home.path().join("sessions"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect::<Vec<_>>()
+        };
+        let reopen = |args: &[&str]| {
+            let mut cmd = f.cmd(args);
+            if fork {
+                cmd.arg("--fork");
+            }
+            cmd.spawn().unwrap()
+        };
+        for conflict in [
+            r#"{"items":[{"role":"user","content":"conflicting edit"}]}"#,
+            "{",
+        ] {
+            fs::write(dir.join(T), conflict).unwrap();
+            let damaged = snapshot();
+            refused_without_request(
+                &f,
+                reopen(&["-c", "-p", "resume"]),
+                "Restore the original transcript before reopening",
+            );
+            assert!(f.server.try_recv().unwrap().is_none());
+            assert!(snapshot() == damaged);
+            assert!(sessions().as_slice() == std::slice::from_ref(&dir));
+            assert!(!dir.join(".state/pending.json").try_exists().unwrap());
+        }
+        // Restore T alone. Inspect replay before submitting another turn:
+        // a new prompt would refresh B and could mask a missed repair.
+        fs::write(dir.join(T), original).unwrap();
+        let parent = snapshot();
+        success(reopen(&["-c", "--plain"]));
+        assert!(f.server.try_recv().unwrap().is_none());
+        let dirs = sessions();
+        assert_eq!(dirs.len(), 1 + usize::from(fork));
+        let active = if fork {
+            assert!(snapshot() == parent);
+            dirs.iter().find(|p| *p != &dir).unwrap()
+        } else {
+            &dir
+        };
+        let saved = read(active, "config.json");
+        for field in ["provider", "api_base", "model", "migration_id", "auth"] {
+            assert!(saved[field] == cfg[field]);
+        }
+        assert!(fs::read(active.join(T)).unwrap() == converted);
+        assert!(fs::read(active.join(B)).unwrap() == converted);
+        assert!(!active.join(C).try_exists().unwrap());
+        let repaired = read(active, M);
+        assert!(
+            repaired["transcript_sha"] == meta["transcript_sha"] && repaired["model_calls"] == 2
+        );
+        if !fork {
+            assert!(repaired["generation"] == meta["generation"]);
+        }
+        assert!(!active.join(".state/pending.json").try_exists().unwrap());
+        let remapped = read(active, OFFSETS);
+        assert_eq!(remapped.as_array().unwrap().len(), 2);
+        for i in 0..2 {
+            assert!(
+                remapped[i]["items"] == offsets[i]["items"]
+                    && remapped[i]["text"] == offsets[i]["text"]
+            );
+        }
+
+        // Select the recovered owner explicitly, even when the parent
+        // remains visible. Exercise the saved route, not a CLI override.
+        let info = read(active, "session.json");
+        let id = info["id"].as_str().unwrap();
+        let child = f.cmd(&["--resume", id, "-p", "resume"]).spawn().unwrap();
+        let mut req = f.request("/new/chat/completions");
+        let sent = body(&mut req);
+        let answer = json!({"role":"assistant","content":"done"});
+        reply(
+            req,
+            200,
+            json!({"choices":[{"finish_reason":"stop","message":answer}]}),
+        );
+        success(child);
+        assert!(f.server.try_recv().unwrap().is_none());
+        let messages = sent["messages"].as_array().unwrap();
+        let mut expected = items;
+        expected.push(json!({"role":"user","content":"resume"}));
+        assert!(sent["model"] == "local-chat" && messages[0]["role"] == "system");
+        assert!(&messages[1..] == expected.as_slice());
+        let appended = read(active, OFFSETS);
+        assert_eq!(appended.as_array().unwrap().len(), 3);
+        assert!(appended[2]["items"] == 5 && appended[2]["text"] == "resume");
+        expected.push(answer);
+        assert!(read(active, T)["items"] == json!(expected) && read(active, B) == read(active, T));
+        assert!(!active.join(C).try_exists().unwrap());
+        assert!(!active.join(".state/pending.json").try_exists().unwrap());
+        if fork {
+            assert!(snapshot() == parent);
+            assert!(!dir.join(".state/pending.json").try_exists().unwrap());
+        }
+    }
+}
+
+#[test]
 fn model_picker_switches_duplicate_ids_only_with_fresh_consent() {
     let f = Fixture::new();
     let other = Fixture::new();

@@ -21,6 +21,12 @@ For `/goal`, check [resume identity](../verification/system.md#identity-at-idle-
 separately from `System.Session.engines_agree`. Test both an identity-only edit
 and a peer edit that forces reload; the latter can hide a stale fast path.
 
+For [delayed stops](../verification/system.md#which-run-did-enter-target),
+run `agent::tool_cut::retarget::delayed_goal` and `terminal::tests::goal::`.
+Check the peer's objective **before** the fresh command. A stale clear and
+a fresh clear can produce the same final screen. Test cancellation separately
+with the old screen and the new run sharing one flag.
+
 For a [refused goal launch](../verification/system.md#who-pays-when-a-goal-loses-permission-to-launch),
 run `sigil_tty_guard::goal_park` as well as `goal_prefix`. Check usage **before**
 reopen and after two reopens. A single lifetime charge can hide lost goal units.

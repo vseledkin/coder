@@ -72,6 +72,12 @@ use `/goal resume`. A fork does not inherit an active run. A blocked run can
 be retried after the obstacle is removed. The model should report `blocked`
 only after the same obstacle persists through three consecutive goal turns.
 
+In full-screen chat, `/goal pause` and `/goal clear` target the active run
+shown when you press Enter. If another terminal edits that goal before
+Coder can apply the command, Coder drops it instead of changing the new
+objective. Check `/goal` and submit the command again if you still want it.
+Stopping a run does not undo work or charges already incurred.
+
 If another terminal edits the goal while yours is idle, `/goal resume` uses
 the updated objective. A title change alone is fine. If the saved session ID
 or working directory changed, Coder stops with `Session identity changed`
